@@ -299,7 +299,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
 | Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
-| Copy-else-shared inferred capture | Always shared; `[x]`/`[var x]` explicitly acquire owned storage |
+| Copy-else-shared inferred capture | Shared structural-place captures; `[x]`/`[var x]` explicitly acquire whole-binding owned storage |
 | Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `consume fn` means consuming invocation only |
 | Body-inferred closure invocation | `fn` shared, `mut fn` exclusive, `consume fn` consuming, or explicit Env receiver |
 
@@ -331,11 +331,14 @@ not merely because a construct is unimplemented.
 
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, always-shared inferred captures, explicit
-owned/writable/shared/exclusive entries, visible invocation access, first-order
-origin binders, full-domain interface adaptation, and no hidden heap promotion. Receiver lending uses actual environment storage. General
-opaque returns and associated type equalities must support ordinary library adapters,
-not just closures with fixed scalar signatures.
+public dependency/variance properties, always-shared inferred structural-place
+captures, explicit whole-binding owned/writable/shared/exclusive entries, visible
+invocation access, first-order origin binders, full-domain interface adaptation,
+and no hidden heap promotion. Lower selected capture places from the checked
+program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
+not private callee-body precision. Receiver lending uses actual environment storage.
+General opaque returns and associated type equalities must support ordinary library
+adapters, not just closures with fixed scalar signatures.
 
 Add tuples, named variant payloads, Array[T,N], bounded const expressions, fixed
 operator traits, indexing, and library-based for loops in their dependency order.

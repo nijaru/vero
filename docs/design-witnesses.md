@@ -1043,6 +1043,77 @@ Result. Each position keeps one concrete hidden type; two closure literals do no
 unify by signature. Dependency permission, validity, Copy exposure, and variance are
 distinct. Fixed captured origins cannot turn into fresh invocation binders.
 
+### Shared capture places and helper boundaries
+
+```vero
+struct CaptureStats { sum: I64, limit: I64 }
+struct CaptureContext { stats: CaptureStats, buffer: Array[U8, 1] }
+
+fn read_sum(sum: &I64) -> I64 { *sum }
+fn read_stats(stats: &CaptureStats) -> I64 { stats.sum }
+fn read_context(context: &CaptureContext) -> I64 { context.stats.sum }
+
+fn capture_parts() -> (I64, U8, I64) {
+    var context = CaptureContext {
+        stats: CaptureStats { sum: 42, limit: 0 }, buffer: [0]
+    }
+    let callback = fn() { read_sum(&context.stats.sum) }
+    context.buffer[0] = 1
+    context.stats.limit = 9
+    (callback(), context.buffer[0], context.stats.limit)
+}
+
+fn frozen_capture_target() -> (I64, I64) {
+    let first = CaptureStats { sum: 7, limit: 0 }
+    let second = CaptureStats { sum: 11, limit: 0 }
+    var current = &first
+    let callback = fn() { current.sum }
+    current = &second
+    (callback(), current.sum)
+}
+```
+
+Expected: capture_parts returns (42, 1, 9), without an alias local, cloning, or heap
+promotion. Its callback shared-borrows context.stats.sum, not the whole context.
+Reading the field directly or forwarding it to read_sum has the same capture.
+Changing the body to read_stats(&context.stats) retains the whole stats place:
+changing buffer still accepts, but the later limit assignment rejects. Changing it
+to read_context(&context) retains the whole context and rejects buffer mutation,
+even though read_context's private body only reads sum. An explicit [&context]
+also keeps the whole-binding borrow; an explicit [context] acquires the whole owner.
+
+Expected: frozen_capture_target returns (7, 11). The safe-reference projection
+resolves the first field's address during construction; rebinding current does not
+retarget the callback. This is a borrow of a place, not an inferred value snapshot.
+An explicit [&current], or a body that also uses current as a whole value, retains
+its descriptor slot and rejects that reassignment. Do not generalize this positive
+case to borrowed/exclusive descriptor storage whose ordinary loans retain a lease.
+
+Combine those cases with these distinct failure and lifecycle risks:
+
+- Mutating the inferred sum capture rejects. With an owning Bytes buffer instead,
+  returning context.buffer from an inferred shared capture also rejects. Declaring
+  exclusive or consuming invocation alone cannot upgrade that capture or remove
+  its nested readonly clamp.
+- Reads of both stats.sum and stats.limit keep two field captures. Also passing
+  &context.stats subsumes both with one stats capture; it must not retain duplicate
+  child captures or invent whole-context access. Different references to the same
+  stats object remain subject to ordinary alias checks, not path-name disjointness.
+- In context.buffer[index()], capture buffer and any free index operands, not an
+  element. Index calls, bounds checks, and optional-payload selection happen during
+  invocation, not construction; even an uncalled callback must not run them. A
+  conditional callback body cannot make an unavailable structural capture valid at
+  construction. A valid initialized field of a partial record remains capturable.
+- A nested literal retains exactly the outer places needed to construct its
+  environment. Its parameters/locals, including shadowing names, are not outer
+  captures. An inner explicit [context] still requires whole-value acquisition;
+  implicit sharing in the outer literal cannot supply an affine move or exclusive
+  borrow. A nested borrow of an owned outer slot cannot escape that slot's cleanup.
+- Shared field capture does not move its owner's fields or advance their cleanup.
+  Explicit [owner] retains all of owner, including fields unused by the callback;
+  dropping the uncalled environment runs their ordinary cleanup in its specified
+  order. Ancestor Drop and held-result checks still protect every live capture.
+
 ## Named callback requirements
 
 ```vero

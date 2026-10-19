@@ -1363,8 +1363,9 @@ allocation, or altered destruction. This is an internal ABI, not public C/Vero A
 ### Contextual closures and captures
 
 A closure is a concrete anonymous environment plus an ordinary call contract.
-Capture slots are lexical bindings, not publicly projectable/destructurable record
-fields, including through an explicit environment receiver.
+Capture slots represent lexical bindings or inferred borrowed parts, not publicly
+projectable/destructurable record fields, including through an explicit environment
+receiver.
 Write `fn`, `mut fn`, or `consume fn`, an optional origin binder list, an optional
 capture list, parameters, optional result/domain annotations, then its body:
 `fn['call] [value](item: &'call T) -> R { ... }` illustrates the order.
@@ -1374,15 +1375,45 @@ There are no type/const-generic literals or capture expressions/renamings.
 Parameter/result annotations may be omitted when contextual inference resolves them.
 Origin binders scope over the call contract/body; captured origins remain fixed.
 
-An omitted capture list always shared-borrows free runtime bindings, even for Copy
-values, in first lexical-use order. Capture the whole lexical binding, not inferred
-field paths. The literal's own parameters/locals, constants, and function items are
-not free runtime captures; enclosing functions' parameters are eligible outer bindings.
-Read inference never selects ownership, snapshots, exclusivity, or writability
-because of the body, specialization, or escape requirements.
+An omitted capture list always shared-borrows the runtime places used from enclosing
+bindings, even for Copy reads. Infer borrow granularity, never ownership, value
+snapshots, exclusivity, slot writability, or invocation access. Resolve captures from
+the checked source, not specialization, optimization, or escape requirements.
 
-An explicit list names distinct runtime lexical bindings, is exhaustive, and is
-constructed left-to-right:
+For each use, select its longest structural place path: a resolved binding followed
+by stored record/tuple fields and safe-reference dereferences, including reference
+shells traversed by ordinary field lookup. Stop before indexing, slicing, calls,
+computed projections, variant-payload selection, or raw-pointer dereferences. Capture
+the preceding place; the remaining operation executes during invocation. Thus
+`context.stats.sum` captures that field, while `context.rows[index()]` captures
+`context.rows`, not an element, and does not call index during construction. Collect
+free places used to compute indexes and call arguments separately. A method captures
+its receiver expression's structural prefix, not fields discovered inside its body.
+`inspect(&context.stats)` borrows stats; `inspect(&context)` borrows the whole context
+regardless of inspect's implementation.
+
+Each capture is ordinary shared-reference construction. Its place must already be
+initialized, safely addressable, and usable for the promised access; a callback's
+conditional execution cannot defer that obligation. An initialized field need not
+acquire an unavailable whole ancestor. Resolve the address once at construction:
+`(*pointer).stats` borrows the then-selected field, not pointer's descriptor slot or
+a copy of stats. Rebinding pointer, when ordinary loans permit it, does not retarget
+the closure. Preserve all actual data, descriptor-storage, and enclosing-owner
+loans; path selection grants no new lifetime or disjointness. Shared captures still
+clamp nested access read-only and cannot extract affine fields.
+
+Normalize paths by binding identity and checked structural projections. A used
+ancestor subsumes its descendants; other paths remain separate. Distinct paths
+through references need not denote distinct memory. Order surviving captures by the
+first lexical use contributing to each. The literal's own parameters/locals,
+constants, and function items are not free runtime captures; enclosing functions'
+parameters are eligible outer bindings. Nested literals contribute the outer places
+needed to construct their captures, not their own parameters/locals. An inner whole
+owned or exclusive entry cannot upgrade an implicitly shared outer capture.
+
+An explicit list names distinct whole runtime lexical bindings, is exhaustive, and
+is constructed left-to-right; there are no field-path entries. Do not prune unused
+owned captures or narrow an explicit whole-binding borrow based on the body:
 
 | Entry | Environment storage |
 |---|---|
