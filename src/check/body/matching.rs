@@ -93,7 +93,7 @@ impl FunctionChecker<'_> {
                     seen.push(tag);
                     (Some(tag), payload)
                 }
-                ast::PatternKind::Wildcard => (None, None),
+                ast::PatternKind::Wildcard | ast::PatternKind::Binding(_) => (None, None),
             };
             let reachable = self.program.inhabited(&value.ty)
                 && tag.map_or_else(

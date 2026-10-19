@@ -135,7 +135,7 @@ models the declared capability boundary and
 ordering, not execution of arbitrary hooks. Fixtures cannot establish a new source
 capability, qualify a design witness's native route, or prove language soundness.
 The production compiler is partially migrated; base consuming/reference matching
-is implemented, while ranges, alternatives, guards, whole-binding arms, modular call
+is implemented, while ranges, alternatives, guards, mixed whole-binding arms, modular call
 permissions, and later combined lending qualification remain unfinished.
 Historical platform checkpoints below are unchanged.
 

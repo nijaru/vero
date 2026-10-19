@@ -63,7 +63,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
-| Base value/reference matching, constructors, bindings, wildcards | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, constructors, bindings, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator

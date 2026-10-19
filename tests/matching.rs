@@ -23,6 +23,8 @@ fn read_wrap['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{**v}}}
 fn write_wrap['a](wrapped:&mut Wrap['a])->I64{match &mut *wrapped{Wrap.Wrap(v)=>{**v=7;**v}}}
 fn take_pick['a](value:Pick['a])->I64{match value{Pick.Empty=>{0},Pick.Full(v)=>{*v}}}
 fn touch(value:&Packet)->I64{0}
+fn same['a](value:&'a Packet)->&'a Packet{match value{whole=>{whole}}}
+fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}}}}
 "#;
 
 #[test]
@@ -35,7 +37,8 @@ fn native_matching_defaults_to_consuming_and_borrows_explicitly() {
 fn main()->Result[I64,IoError]{{
     var packet=Packet.Data(bytes())
     match &mut packet{{Packet.Data(data)=>{{data.push(65);()}},Packet.Empty=>{{()}}}}
-    print_i64(shared_packet(&packet))?;
+    let alias=same(&packet)
+    print_i64(shared_packet(alias))?;
     print_i64(exclusive_packet(&mut packet))?;
     let data=take_packet(packet)
     print_view(data.view())?;
@@ -101,6 +104,18 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
         (
             "fn main()->I64{var n=7;var p=&mut n;match p{_=>{()}};*p}",
             "B001",
+        ),
+        (
+            "enum E{A(I64),B}\nfn f(e:E)->I64{match e{E.A(n)=>{n},whole=>{0}}}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "enum E{A(I64),B}\nfn f(e:E)->I64{match e{whole=>{0},other=>{1}}}\nfn main()->I64{0}",
+            "T004",
+        ),
+        (
+            "enum E{Empty,Full(I64)}\nfn f(e:E)->I64{match e{Empty()=>{0},E.Full(n)=>{n}}}\nfn main()->I64{0}",
+            "N002",
         ),
         (
             "struct Inner{n:I64}\nstruct Holder['a]{v:&'a mut Inner}\nfn main()->I64{var inner=Inner{n:1};var holder=Holder{v:&mut inner};let Holder{v:Inner{n}}=holder;n}",

@@ -420,4 +420,5 @@ pub enum PatternKind {
         payload: Option<BindingPattern>,
     },
     Wildcard,
+    Binding(String),
 }

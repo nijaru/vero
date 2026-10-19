@@ -236,6 +236,17 @@ impl Elaborator<'_> {
         let structural = arms
             .iter()
             .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
+        if structural
+            && arms
+                .iter()
+                .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Binding(_)))
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "whole-binding arms cannot coexist with structural match arms yet",
+            ));
+        }
         let mut borrow = None;
         if structural {
             // A structural pattern peels reference shells only to reach its
@@ -255,7 +266,7 @@ impl Elaborator<'_> {
         if unresolved {
             let Some((arm, path)) = arms.iter().find_map(|arm| match &arm.pattern.kind {
                 ast::PatternKind::Constructor { path, .. } => Some((arm, path)),
-                ast::PatternKind::Wildcard => None,
+                ast::PatternKind::Wildcard | ast::PatternKind::Binding(_) => None,
             }) else {
                 // A catchall covers variants, but cannot guess a scrutinee type.
                 return Ok(self.deferred(span));
@@ -377,6 +388,15 @@ impl Elaborator<'_> {
                 self.facts
                     .constructors
                     .insert(arm.pattern.span, constructor);
+                (reachable, pattern)
+            } else if matches!(arm.pattern.kind, ast::PatternKind::Binding(_)) {
+                catchall = true;
+                let reachable = !unresolved
+                    && self.inhabited(&value_ty) != Some(false)
+                    && (!structural || tags.iter().any(|tag| !seen.contains(tag)));
+                let mut pattern = super::ResolvedPattern::default();
+                let local = self.flow.bindings[&arm.pattern.span];
+                self.pattern_leaf(local, arm.pattern.span, &value_ty, None, &[], &mut pattern)?;
                 (reachable, pattern)
             } else {
                 catchall = true;

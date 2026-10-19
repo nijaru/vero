@@ -466,6 +466,9 @@ impl Resolver {
                         ast::PatternKind::Wildcard => {
                             self.bind("_", false, arm.pattern.span);
                         }
+                        ast::PatternKind::Binding(name) => {
+                            self.bind(name, false, arm.pattern.span);
+                        }
                         _ => {}
                     }
                     self.block(&arm.body)?;

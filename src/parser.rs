@@ -1175,7 +1175,8 @@ impl<'a> Parser<'a> {
                     "'_' is a whole catchall, not a constructor path",
                 ));
             }
-            let payload = if !wildcard && self.eat(&Kind::LParen).is_some() {
+            let parenthesized = !wildcard && self.eat(&Kind::LParen).is_some();
+            let payload = if parenthesized {
                 self.newlines();
                 let binding = if self.at(&Kind::RParen) {
                     None
@@ -1193,10 +1194,17 @@ impl<'a> Parser<'a> {
             self.expect(&Kind::FatArrow, "'=>' after pattern")?;
             self.newlines();
             let body = self.block()?;
+            let binding = !wildcard
+                && !parenthesized
+                && payload.is_none()
+                && matches!(path.kind, ExprKind::Name(_))
+                && path.path().is_some_and(|path| path.names.len() == 1);
             arms.push(Arm {
                 pattern: Pattern {
                     kind: if wildcard {
                         PatternKind::Wildcard
+                    } else if binding {
+                        PatternKind::Binding(path.path().expect("binding path").names[0].clone())
                     } else {
                         PatternKind::Constructor { path, payload }
                     },
