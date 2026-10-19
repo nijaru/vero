@@ -78,6 +78,15 @@ algorithm performs at most 28 comparisons/swaps for eight rows, excluding compar
 work; large values can make moves expensive. This is not a general performance
 recommendation for large indexes.
 
+Sort/search take the comparator by ordinary value. A Copy named function passes
+directly; a stateful caller passes &mut compare to preserve its environment/state,
+or transfers an affine callback deliberately. Only directly invoked owned slots need
+var; sort's adapter instead owns [var compare] in a mutable environment and passes
+that adapter by value. Elided &T callback inputs remain independently fresh, not
+correlated by removing written origin names. Named watched comparators explicitly
+bind their retained counter origins; the function-value interface can fix those
+origins while keeping each operand borrow fresh.
+
 A comparator error returns the actual E and leaves the current permutation, possibly
 with earlier swaps, not a restored input. The Ordering-returning wrapper adapts through
 Result[Ordering,Never] and an empty match; it does not manufacture an impossible error
@@ -109,10 +118,13 @@ to remain alive. The temporary owned key lives through its ordinary call only.
 
 Choose the third for this one-shot report. It does not establish universal superiority
 or justify a new standard range-append operation yet. Initial ingress copies validated
-segments; duplicate checks bounds, start boundary, then end boundary. Each method
-reserves its full addition before mutation. Subsequent U8 pushes neither allocate nor
-invoke user Drop/callbacks. Each old byte is copied into a scalar before push; there
-is no source view held across mutation, and the loop uses the saved old endpoint.
+segments through Bytes.try_extend_from_slice, which preflights the complete addition
+and copies without callbacks or further allocation. Driver fixture ingress uses the
+same API. This is a standard reservation-and-Copy loop, not new borrowing permission.
+Self-range duplicate remains different: check bounds, start boundary, then end boundary;
+reserve before mutation, copy each old byte into a scalar before push, and use the
+saved old endpoint. There is no destination-backed view held across those pushes.
+The bulk API does not remove that algorithm or fixed-buffer output loops.
 
 The private buffer can temporarily end in an incomplete sequence while copying `é`.
 It is Bytes, not an exposed Text value. No recoverable exit or observing callback

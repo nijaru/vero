@@ -19,6 +19,9 @@ outcomes, not results from the current compiler.
 - Compare the existing Text/from_view/append route with Builder. Count the temporary
   owner, copied substring and final validation scan explicitly. Existing fatal copy/
   growth conveniences are not magically the same recoverable interface as Builder.
+- Substitute an ordinary generic reserve-and-copy helper for try_extend_from_slice.
+  Preserve Copy, full preflight refusal, old prefix and real embedded loans. Do not
+  add a trusted private-body borrowing postcondition or snapshot an overlapping input.
 - Replace duplication's index loop with a growing-end loop. It is not equivalent:
   the intended input is the old fixed range, not the newly appended suffix.
 
@@ -81,13 +84,18 @@ outcomes, not results from the current compiler.
   split and initialized exchange rather than moving out indexed affine elements.
 - Treat a comparator error as restoration. The prefix may already be reordered;
   preserve the actual remaining permutation and returned error. Comparator context
-  effects remain, and the borrowed context itself is not destroyed by sort.
+  effects remain. Passing &mut compare preserves that environment; passing an owned
+  affine comparator transfers it and runs its cleanup on the callee's exit.
 - Collapse unordered into Equal because neither operand is less. This silently
   changes a partial relation and can hide NaNs. Use the explicit fallible adapter
   or choose a documented ordering policy; an Ordering result alone proves no laws.
 - Require sorting to detect every unordered pair, including in a singleton. It only
   reports actual comparison failures. Validate the whole domain separately if that
   is an application requirement; do not fake the observation with an extra test.
+- Replace a named comparator pointer with an owned affine closure or &mut reference
+  to a nominal callable. Check state and exactly-once cleanup under the chosen
+  ownership. The borrowed route must forward through generic callable bounds, not
+  just direct call syntax. Shared &compare cannot upgrade a mut-only target.
 - Make the comparator stateful or nontransitive. The loop still makes bounded
   progress for returning calls and preserves owners, but sorted/search meaning is
   not promised. Do not use purity/transitivity as backend assumptions.

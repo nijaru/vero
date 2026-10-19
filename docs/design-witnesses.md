@@ -920,6 +920,49 @@ or immutable binding. An explicit owned-descriptor indexing helper can instead
 preserve the data origin under the ordinary rules used by the mutable iterator
 below. This is not permission to lengthen a borrowed exclusive-descriptor lease.
 
+## Bulk copying and reservation
+
+List.try_extend_from_slice duplicates Copy elements under the
+[container contract](core-design.md#4-nominal-data-and-ordinary-containers), not an
+affine transport exception. Source-composable generic use must retain the copied
+values' real dependencies, not the temporary descriptor/element slots:
+
+```vero
+fn copied_loans() -> Result[I64, alloc.AllocationError] {
+    let backing: I64 = 7
+    var destination = List[&I64].new()
+    {
+        let source = [&backing]
+        destination.try_extend_from_slice(source.view())?
+    }
+    Ok(*destination[0])
+}
+```
+
+Import std.alloc for that snippet. Expected: Ok(7), after source storage ends.
+A later mutation/destruction of backing while a copied reference is still needed
+rejects. Copying a view or nested shared-reference value preserves any real earlier
+exclusive-storage lease; Copy is not permission to detach that lease.
+
+- Append [3,4] to [1,2]: success leaves [1,2,3,4]. Refuse the full preflight
+  reservation: length, contents, and capacity remain unchanged, with no partial
+  suffix. Argument effects are not rolled back and errors need no new allocation.
+- Empty input allocates nothing. A covered sequence of pushes allocates nothing
+  further. Check length/metadata overflow before mutation, including Copy zero-sized
+  elements whose logical count can overflow without payload allocation.
+- Append from a destination-backed view: reject the overlapping arguments, rather
+  than snapshotting or treating metadata Copy as independent data. Scalar-offset
+  self-duplication remains a separate checked algorithm.
+- A shared slice of affine Bytes cannot use this copying API. Moving an owned
+  iterator's elements is a different ordinary operation, not a reason to weaken
+  the Copy bound or clone them implicitly.
+
+The text builder, driver ingress, and pipeline row copy use this API; fixed-buffer output and the
+builder's self-range loop remain explicit. Replacing incremental try_push growth
+with one preflight reservation can change allocation/refusal timing; claim the
+specified success/state guarantees, not identical allocator traces. A failure tag
+is not a new borrowing-effect annotation for arbitrary generic wrappers.
+
 ## Continuing slots and origin adaptation
 
 An inspector taking &T accepts an existing shared descriptor directly; asking the
@@ -1165,6 +1208,22 @@ fn demo() -> (I64, I64) {
     var count = lending_counter(0)
     forward_counter(&mut count, once(42))
 }
+
+fn invoke_twice[F](var callback: F) -> (Usize, Usize)
+where F: mut fn() -> Usize {
+    (callback(), callback())
+}
+
+fn forward_borrowed[F](callback: &mut F) -> (Usize, Usize)
+where F: mut fn() -> Usize {
+    invoke_twice(&mut *callback)
+}
+
+fn borrowed_counter_demo() -> (Usize, Usize, Usize) {
+    var next = counter(0)
+    let (first, second) = forward_borrowed(&mut next)
+    (first, second, next())
+}
 ```
 
 Expected: explicit scalar snapshot, owned unknown-T capture, actual-environment
@@ -1173,10 +1232,21 @@ uncalled once environment runs T's real cleanup. Consuming invocation cannot len
 its destroyed buffer. Ownership construction and invocation access are independent:
 the body cannot infer a stronger receiver or upgrade a borrowed capture.
 
-Expected demo result: (3, 42). Generic forwarding uses only the published contracts.
+Expected demo result: (3, 42); borrowed_counter_demo returns (1, 2, 3).
+The latter fixes F to an exclusive reference at invoke_twice's boundary: callable
+bound satisfaction must forward through that reference, not just special-case the
+surface call expression. The descriptor is acquired by value; its cleanup does not
+destroy next's environment. Passing &next instead rejects exclusive invocation.
+Passing an owned affine counter deliberately transfers it and changes its destruction
+point. Copy function pointers can instead be supplied directly, without caller var
+slots. Generic forwarding uses only the published contracts.
 The two tick calls explicitly reborrow the counter descriptor. Copying the first
 I64 before the second call permits reuse; keeping the first returned reference
-needed across the second exclusive call rejects. A nominal public inherent call
+needed across the second exclusive call rejects. If a helper owns a local
+`var view: &'data mut C` for a lending callable C, returning tick(&mut view) for
+data must also reject:
+the reference-callable subject's environment is that local descriptor slot. Its
+lending result cannot shed the real outer lease merely because C lives longer. A nominal public inherent call
 method with the same receiver/result contract supplies the same bound. Prefix
 shorthand remains valid when self is omitted, but `mut fn(self: &mut Env)` and
 `consume fn(self: Env)` must reject as duplicate invocation-access declarations.

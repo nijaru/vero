@@ -10,12 +10,7 @@ import "index.vro"
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
-    bytes.try_reserve(input.len())?
-    var index: Usize = 0
-    while index < input.len() {
-        bytes.push(input[index])
-        index = index + 1
-    }
+    bytes.try_extend_from_slice(input)?
     Ok(bytes)
 }
 
@@ -236,10 +231,11 @@ fn integer_order(left: I64, right: I64) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn watched_order(left: &watch.Watched[Keyed], right: &watch.Watched[Keyed])
+fn watched_order['left, 'right](left: &watch.Watched['left, Keyed],
+    right: &watch.Watched['right, Keyed])
     -> ops.Ordering { integer_order(left.value.key, right.value.key) }
 
-fn watched_key(left: &watch.Watched[Keyed], right: &I64)
+fn watched_key['counter](left: &watch.Watched['counter, Keyed], right: &I64)
     -> ops.Ordering { integer_order(left.value.key, *right) }
 
 fn affine_ordering() -> Bool {
@@ -249,10 +245,8 @@ fn affine_ordering() -> Bool {
     var values = [watch.Watched.new(Keyed { key: 2, serial: 0 }, &mut a),
         watch.Watched.new(Keyed { key: 1, serial: 1 }, &mut b),
         watch.Watched.new(Keyed { key: 1, serial: 2 }, &mut c)]
-    var compare = watched_order
-    index.sort(values.view_mut(), &mut compare)
-    var query = watched_key
-    let selected = index.lookup(values.view(), &1, &mut query).unwrap()
+    index.sort(values.view_mut(), watched_order)
+    let selected = index.lookup(values.view(), &1, watched_key).unwrap()
     let ordered = (selected.value.serial == 1 && values[1].value.serial == 2
         && values[2].value.serial == 0 && values[0].drop_count() == 0
         && values[1].drop_count() == 0 && values[2].drop_count() == 0)
@@ -272,15 +266,14 @@ fn float_order(left: &F64, right: &F64) -> Result[ops.Ordering, CompareError] {
 fn partial_ordering() -> Bool {
     let nan = F64.from_bits(0x7FF8_0000_0000_0000)
     var values = [3.0, 1.0, nan]
-    var compare = float_order
-    let unordered = match index.try_sort(values.view_mut(), &mut compare) {
+    let unordered = match index.try_sort(values.view_mut(), float_order) {
         Err(CompareError.Unordered) => { true },
         Ok(_) => { false }
     }
     let preserved = (values[0] == 1.0 && values[1] == 3.0
         && values[2].to_bits() == nan.to_bits())
     var singleton = [nan]
-    let unobserved = match index.try_sort(singleton.view_mut(), &mut compare) {
+    let unobserved = match index.try_sort(singleton.view_mut(), float_order) {
         Ok(_) => { true },
         Err(_) => { false }
     }

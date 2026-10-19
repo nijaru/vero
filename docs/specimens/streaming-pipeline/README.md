@@ -22,7 +22,11 @@ Start with [the driver](main.vro), then follow the implementations:
 A packet is one U8 length followed by that many bytes. A valid message has exactly
 two payload bytes: kind and value. Kind 1 with value at least the configured minimum
 is selected. Payloads are borrowed during processing, then explicitly copied into
-owned row storage; that allocation is not disguised as a zero-copy operation.
+owned row storage with Bytes.try_extend_from_slice; that allocation is not
+disguised as a zero-copy operation. Full preflight replaces incremental payload
+insertion, so allocator/refusal timing is not claimed identical. Both routes return
+an allocation error or the actual independent owned copy; neither returns partial
+payload progress or mutates the borrowed input.
 Each selected value is also written as one output byte. A payload checksum is
 computed after both accounting calls, keeping the actual byte view needed across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.

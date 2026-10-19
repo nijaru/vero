@@ -670,7 +670,7 @@ current opaque handles already provide that cost model.
 
 | Operation | Intended contract |
 |---|---|
-| `len()` | O(1), Usize |
+| `len()` | O(1), Usize; Copy views by value, owners and affine views through a shared receiver |
 | `at(index)` | Copy T under T:Copy; trap on bounds |
 | `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference; owners and SliceMut lend through the receiver, shared Slice preserves its data origin |
 | `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
@@ -679,6 +679,7 @@ current opaque handles already provide that cost model.
 | `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
 | `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
 | `try_push(value)` | Result[Unit,PushError[T]], returning actual uninserted value on failure |
+| `try_extend_from_slice(source)` | List-only bulk Copy insertion; reserve the whole addition before changing contents |
 | `remove(index)` / `swap_remove(index)` | Bounds-checked owned extraction; shift the suffix / fill the gap with the last element |
 | `clear()` | Destroy elements under existing type/origin obligations; do not retype storage |
 
@@ -728,6 +729,7 @@ include direct, wrapped, and function-value calls and the distinct backing-owner
 and exclusive-storage failures.
 
 Array/List getters and borrowed views instead borrow their owning receiver.
+Their len signature is `len(self: &Self) -> Usize`; it does not consume an owner.
 SliceMut likewise lends through its continuing descriptor for get/get_mut, view/
 view_mut, and shared slice/try_slice. Their results use that receiver loan, not
 freely the longer external data origin; exclusive extraction uses the consuming
@@ -775,6 +777,7 @@ split has this contract, with the ordinary well-formedness of its input:
 
 ```vero
 impl['data, T] SliceMut['data, T] where T: 'data {
+    pub fn len(self: &Self) -> Usize
     pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
     pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T]
     pub fn view['s](self: &'s Self) -> Slice['s, T]
@@ -818,6 +821,43 @@ reservation covers promised subsequent insertions, including zero-sized metadata
 Refusal leaves capacity/contents unchanged. Argument effects and later user Drop
 are outside the operation's no-destruction promise. OS termination is not recoverable
 allocator refusal. Error recovery cannot require Copy or static T.
+
+try_reserve(additional) leaves length unchanged and checks length/capacity arithmetic
+before allocating. If existing capacity covers the addition, it succeeds without
+allocation or changing capacity. Otherwise all required payload/metadata reservation
+succeeds before publication, or refusal preserves the original allocation, capacity,
+and initialized contents. Relocation transfers existing elements without invoking
+their Drop hooks. Covered subsequent pushes require no further allocation while
+that capacity remains available and intervening insertions have not consumed the
+reserved space. This is a public reservation
+contract, not an assumption about a particular growth factor.
+
+A List also provides ordinary fallible bulk copying:
+
+```vero
+impl[T] List[T] {
+    pub fn try_extend_from_slice['src](self: &mut Self, source: Slice['src, T])
+        -> Result[Unit, AllocationError] where T: Copy
+}
+```
+
+Preflight the full source length with try_reserve, then append copies in increasing
+source-index order. On refusal, destination contents/capacity and source are unchanged;
+no prefix was inserted. On success, the old prefix is unchanged and the new suffix
+contains exactly those copies. Empty input succeeds without allocation. No element
+Drop or user callback runs inside this operation; argument effects and later cleanup
+remain ordinary. Copies preserve T's actual embedded borrowing, including previously
+inherited storage leases, without adding a loan of a source element/descriptor slot
+merely to copy T. Mutable-call refinements still follow the ordinary interface rules;
+the failure guarantee does not introduce a body-derived borrowing postcondition.
+
+This is a source-composable reservation-and-copy loop, not a builtin-only transport
+privilege or a claim that arbitrary Copy values use one raw memcpy. Bytes inherits
+the method as List[U8]. Copy is necessary because shared source elements are duplicated;
+affine owned elements instead require explicit ownership transfer. A source view into
+the destination still conflicts at exclusive receiver activation, even when its
+metadata is Copy. Self-range duplication and fixed-buffer output keep their distinct
+algorithms; this API neither erases overlap nor silently allocates a temporary source.
 
 ## 5. Matching, destructuring, and control flow
 
@@ -929,8 +969,10 @@ pattern acquires its bindings and disposes of ignored components. A failed attem
 leaves the scrutinee initialized for later candidates; guard effects and retained
 loans still constrain its usability. A final wildcard
 or whole binding covers remaining cases; duplicates and later arms diagnose. Exhaustive
-named arms retain diagnostics when a variant is added. Impossible arms still
-undergo source checking but contribute no continuing type/state.
+named arms retain diagnostics when a variant is added. A zero-arm `match value {}`
+is exhaustive only when the scrutinee is proved uninhabited; it has no continuing
+edge or dummy result. A merely unknown generic T is not such a proof. Impossible
+written arms still undergo source checking but contribute no continuing type/state.
 
 An arm may carry a guard: `pattern if condition => { body }`. The Bool condition is
 evaluated after the pattern matches but before its bindings are acquired or ignored
@@ -1023,7 +1065,10 @@ member operations without the corresponding requirements.
 Bracket arguments belong to their written declaration: `Type['data].method[T](...)`
 keeps type/implementation binders separate from method binders. Elided input origins
 are inferred, not invisible explicit slots. Explicit vectors follow exposed binder
-order; `_` and `'_` request type/const and origin inference respectively. Trailing
+order; a type argument does not skip a declared origin slot. Thus a named parameter
+using Watched['counter,T] must declare/name counter; Watched[T] is a kind error, not
+origin elision. `_` and `'_` request type/const and origin inference respectively in
+applications where inference is permitted. Trailing
 declared type/const defaults use `= Type` / `= expression`, refer only to earlier
 binders, and must be trailing among their exposed parameters. There are no origin
 defaults or implementation-binder defaults.
@@ -1054,9 +1099,12 @@ Kinds, all bounds, and otherwise unused arguments must resolve and validate.
 
 Obtaining a function value resolves one type/const instantiation using these same
 rules and the local inference region. A binding is not re-instantiated at each call;
-later uses can resolve its holes, not make it type/const-polymorphic. Origins may
-remain invocation binders only as permitted in section 7; type inference does not
-manufacture a new higher-ranked contract from a fixed reference instantiation.
+later uses can resolve its holes, not make it type/const-polymorphic. Declaration
+origins may be fixed by explicit arguments or expected-interface constraints; any
+remaining invocation binders must satisfy the complete domain in section 7. A
+universal origin can instantiate at a fixed origin without shortening an invariant
+referent type. A fixed origin cannot conversely become universally quantified;
+type inference does not manufacture a new higher-ranked reference contract.
 
 Postfix brackets on a resolved generic declaration apply its binders; brackets on
 an ordinary value index that value. Value shadowing selects the value interpretation.
@@ -1399,12 +1447,17 @@ in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standa
 `mut fn`/`consume fn` erased value types do not exist; use a generic bound or an opaque
 concrete return. Explicit-Env receiver contracts likewise belong to callable
 literals, bounds, and opaque bounds, not standalone erased function-pointer types.
+Environment-free function pointers supply shared invocation; the ordinary access
+adaptation also admits compatible exclusive/consuming bounds. That changes environment
+access only, not parameter acquisition, result origins, or the declared failure policy.
 A named generic function resolves every type/const declaration parameter under
 section 6 before becoming a function value. Declaration-bound origin parameters
-may remain fresh invocation binders in a compatible `for[...] fn` interface; explicit fixed origin
-arguments and captured implementation origins cannot be promoted that way. Thus a
-named universally borrowing function can supply a higher-ranked callback without
-source rechecking. A noncapturing closure may become an expected compatible pointer;
+may remain fresh invocation binders in a compatible `for[...] fn` interface, or
+instantiate at fixed origins supplied by that interface. For example a callback's
+Watched['counter,T] can use the fixed counter origin of the fold's state while its
+outer &mut state borrow remains fresh per invocation. Explicit fixed origin arguments
+and captured implementation origins cannot be promoted to universal binders. These
+are public interface instantiations/adaptations, not source rechecking. A noncapturing closure may become an expected compatible pointer;
 capturing closures never implicitly become pointers. Direct and indirect calls with
 the same caller interface have the same argument acquisition/reservation rules,
 independent of target-body
@@ -1431,6 +1484,33 @@ This supplies `mut fn(step: I64) -> I64` without a separate callable
 implementation syntax or body-based invocation choice. Function pointers and anonymous
 environments have their intrinsic checked contracts. A closure's synthetic capture
 slots retain their declared writability even under exclusive environment access.
+
+Reference-shell callable lookup uses the same checked receiver adjustment for both
+invocation and callable-bound satisfaction. A shared target receiver can forward
+through &F or &mut F. An exclusive target receiver can forward through &mut F when
+the wrapper's invocation supplies exclusive access; shared wrapper access cannot
+upgrade it. An owning target receiver requires ordinary acquisition of F: a reference
+cannot move an affine pointee out of storage, while proved Copy acquisition remains
+allowed. Borrowed forwarding uses the actual target; it does not invent writable storage
+or allocate an adapter environment.
+
+In particular, a mut-callable F admits an &mut F subject for the corresponding
+mut-callable bound. Fresh target-call origins instantiate anew at each invocation;
+fixed/captured origins and the complete domain are preserved. An explicit environment-
+borrowed result remains bounded by the wrapper invocation's real storage/receiver
+lease, not freely by the longer origin inside a stored reference. Do not promote
+fixed origins to fresh binders, flatten stored exclusive-reference leases, or lend
+from a Copy snapshot destroyed by an owning invocation. The same public interface
+adaptation proof is required as for other forwarding, without rechecking a target body.
+
+Non-environment-lending generic helpers can take a callback by value and make its
+local slot writable when they invoke it exclusively. A caller may supply a Copy
+function pointer directly, transfer an affine environment, or pass &mut callback
+to retain that environment and its state. These are consequential ownership choices:
+owned environment cleanup occurs at the helper's exit; cleanup of a borrowed
+reference does not destroy its target. Returned borrowing and cleanup still obey
+section 8; a fixed result type cannot hide a borrow of a dying local environment.
+An environment-lending helper instead exposes the necessary receiver/result relation.
 
 ### Prepared-input boundary and native representation
 
@@ -1835,6 +1915,50 @@ bitwise &, ^, |, comparisons, &&, ||, pipe. Comparisons do not chain. Formatting
 parenthesizes bitwise/comparison mixtures. Assignment is a statement with RHS-first
 preparation as in section 2; no result-location optimization may change observable
 reads into incremental writes to the destination.
+
+### Primitive member interfaces and generic abstraction
+
+Primitive inherent members are compiler-owned declarations; users cannot add inherent
+implementations to reserved primitive types. Their fixed source/count requirements
+are part of the checked interface, not argument-directed lookup among user overloads.
+The following signature families use I for an integer primitive, F for a floating
+primitive, and S/C for exposed source/count type parameters:
+
+| Members | Signature / admitted source |
+|---|---|
+| I.try_add/sub/mul/div/rem | `(self: I, right: I) -> Result[I,NumericError]` |
+| I.try_neg | `(self: I) -> Result[I,NumericError]` |
+| I.try_shl/shr[C] | `(self: I, count: C) -> Result[I,NumericError]`; C integer |
+| I.from/wrapping_from/saturating_from[S] | `(value: S) -> I`; S integer |
+| I.try_from[S] | `(value: S) -> Result[I,NumericError]`; S integer or float |
+| I.from_trunc[S] / try_from_trunc[S] | `(value: S) -> I` / `Result[I,NumericError]`; S float |
+| F.round_from[S] / try_from[S] | `(value: S) -> F` / `Result[F,NumericError]`; S integer or float |
+| F32.from_bits / to_bits | `(bits: U32) -> F32` / `(self: F32) -> U32` |
+| F64.from_bits / to_bits | `(bits: U64) -> F64` / `(self: F64) -> U64` |
+
+The documented wrapping/saturating arithmetic uses the corresponding owned Self
+operands/result; unary negation has no right operand. Wrapping shifts/rotations use
+an exposed integer count parameter C and the count rules above. These families add
+no float remainder, float bitwise operation, saturating shift, or implicit conversion.
+The single try_from family uses the source-sensitive exact/range behavior above;
+it does not choose a different declaration by searching argument kinds.
+
+Normal local inference fixes S/C before checking the primitive-source requirement;
+explicit brackets can fix them directly. An unsuffixed conversion argument retains
+its own literal constraints/default, not the destination's width. Obtaining a member
+function value likewise fixes one source/count instantiation from explicit arguments,
+expected parameter types, or later local uses. It cannot stay type-polymorphic or
+acquire a source type from the desired result. Intrinsic identity and fully checked
+source/target types survive into the checked program before lowering.
+
+This baseline has no source-level Integer/Float kind bound. Bare generic T cannot
+call these members or gain them merely by implementing an arithmetic operator trait.
+Generic algorithms instead require the particular public trait operations they use,
+or accept a compatible conversion/checked-operation function value. User-owned traits
+can have coherent implementations for primitives; the compiler owns the intrinsic
+members and fixed primitive operator implementations. No generic body is rechecked
+under a favorable numeric specialization. A broad numeric hierarchy is excluded,
+not an unstated requirement for duplicating every parser/formatter by width.
 
 Decimal parsing, aggregation, and numeric formatting remain ordinary libraries.
 The [numeric report witness](specimens/numeric-report/README.md) compares a concrete

@@ -19,6 +19,10 @@ These are design expectations, not compiler results.
   rejects it; source literal grammar and UTF-8 validity do not imply decimal grammar.
 - Hoist `1 << 63` into `let source: U64` before U64.try_from(source). It changes
   source typing from the default I64 of the original argument and changes the value.
+- Materialize U8.try_from with an explicit fn(U64)->Result[U8,NumericError] interface,
+  or use U8.try_from[U64] directly. Preserve the same source-domain conversion.
+  A bare generic source has no implicit Integer/Float requirement; supply the
+  conversion callback or a public trait operation rather than rechecking its body.
 - Convert each whole U64 to Usize for formatting. That needlessly loses portable
   values on narrower targets. Only the bounded cursor/index needs resident size.
 
@@ -27,6 +31,10 @@ These are design expectations, not compiler results.
 - Compare read with read_via_fold, a contextually typed closure forwarding add_field,
   or a nominal callable with the same public call contract. Do not add Copy, static,
   CheckedAdd or a private-body permission summary to make the wrapper work.
+- Materialize add_watched or keep_failed as a function value. Fix their declared
+  counter origin from the state/item type while keeping the outer state borrow
+  fresh. Do not skip that origin's explicit argument slot with a type argument,
+  identify it with the fresh call origin, or promote a fixed instance to universal.
 - Install count before attempting sum. Failure then leaves an incremented count;
   the generic fold must return that actual mutated state, not reconstruct old state.
 - Capture state and iterator into an owning map_err callback. Their acquisition is

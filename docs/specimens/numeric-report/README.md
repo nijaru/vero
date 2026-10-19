@@ -39,6 +39,18 @@ cleaned up on exit, not returned for continuation. Preserving that environment w
 require borrowing it or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.
+The elided &mut state origin in the callback bound is fresh per call; naming a
+for['s] binder there would add no relationship. The watched-state callback explicitly
+names its counter origin in Watched['counter,T]. Forming its function value can fix
+that origin from S while preserving the independent fresh state borrow; keep_failed
+likewise fixes the item's/error's counter origin instead of pretending that it is
+fresh for every use of an invariant owned state.
+
+The checked-numeric case also materializes U8.try_from as a pointer with a U64
+input and explicitly applies its source-type binder. Both use the same checked
+primitive interface; the desired U8 result does not choose the source width.
+Generic code needs an operation bound or such a function value, not a body rechecked
+after substituting a convenient numeric primitive.
 
 ## Fixed operator interfaces
 

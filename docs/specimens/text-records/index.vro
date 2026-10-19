@@ -5,10 +5,9 @@ import std.ops
 import std.text
 import "document.vro"
 
-pub fn try_sort['data, T, E, C](var data: SliceMut['data, T], compare: &mut C)
+pub fn try_sort['data, T, E, C](var data: SliceMut['data, T], var compare: C)
     -> Result[Unit, E]
-where T: 'data,
-    C: for['a, 'b] mut fn(left: &'a T, right: &'b T) -> Result[ops.Ordering, E] {
+where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
     var index: Usize = 1
     while index < data.len() {
         var slot = index
@@ -28,22 +27,20 @@ where T: 'data,
     Ok(())
 }
 
-pub fn sort['data, T, C](data: SliceMut['data, T], compare: &mut C) -> Unit
-where T: 'data,
-    C: for['a, 'b] mut fn(left: &'a T, right: &'b T) -> ops.Ordering {
-    var adapt = mut fn[compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
+pub fn sort['data, T, C](data: SliceMut['data, T], compare: C) -> Unit
+where C: mut fn(left: &T, right: &T) -> ops.Ordering {
+    let adapt = mut fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
         Ok(compare(left, right))
     }
-    match try_sort(data, &mut adapt) {
+    match try_sort(data, adapt) {
         Ok(_) => {},
         Err(never) => { match never {} }
     }
 }
 
-pub fn lookup['data, T, K, C](data: Slice['data, T], key: &K, compare: &mut C)
+pub fn lookup['data, T, K, C](data: Slice['data, T], key: &K, var compare: C)
     -> Option[&'data T]
-where T: 'data,
-    C: for['a, 'b] mut fn(left: &'a T, right: &'b K) -> ops.Ordering {
+where C: mut fn(left: &T, right: &K) -> ops.Ordering {
     var low: Usize = 0
     var high = data.len()
     while low < high {
@@ -101,14 +98,12 @@ impl['doc] Index['doc] {
                 Err(error) => { return Err(BuildError.Allocation(error.error)) }
             }
         }
-        var compare = rows_order
-        sort(rows.view_mut(), &mut compare)
+        sort(rows.view_mut(), rows_order)
         Ok(Self { rows })
     }
 
     pub fn find(self: &Self, key: &text.Text) -> Option[document.RowView['doc]] {
-        var compare = row_key
-        match lookup(self.rows.view(), key, &mut compare) {
+        match lookup(self.rows.view(), key, row_key) {
             Some(row) => { Some(*row) },
             Option.None => { None }
         }

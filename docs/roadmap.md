@@ -179,7 +179,13 @@ The [shared-view accessors](design-witnesses.md#shared-view-results-and-descript
 must preserve backing-data origins across Copy descriptor locals, wrappers, and
 function values. Keep Array/List receiver loans and SliceMut's continuing exclusive
 storage leases distinct; changing shared Slice's library signatures grants neither
-temporary-owner extension nor a storage-lease escape.
+temporary-owner extension nor a storage-lease escape. The
+[bulk-copy witnesses](design-witnesses.md#bulk-copying-and-reservation) and
+[reference-callable forwarding](design-witnesses.md#closures-and-opaque-adapters)
+also precede library stabilization: ordinary generic wrappers must preserve Copy
+loans, callback ownership/cleanup, and the full fresh invocation domain. Primitive
+member source/count binders need checked declarations and function-value paths,
+not a later specialized-body reinterpretation.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 checks one readiness predicate across modeled owned acquisitions and ready

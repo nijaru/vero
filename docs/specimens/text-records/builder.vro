@@ -22,15 +22,7 @@ impl Builder {
 
     pub fn append(self: &mut Self, part: TextView) -> Result[Span, alloc.AllocationError] {
         let start = self.bytes.len()
-        let source = part.as_bytes()
-        self.bytes.try_reserve(source.len())?
-
-        var index: Usize = 0
-        while index < source.len() {
-            let byte = source[index]
-            self.bytes.push(byte)
-            index = index + 1
-        }
+        self.bytes.try_extend_from_slice(part.as_bytes())?
 
         Ok(Span { start, end: self.bytes.len() })
     }

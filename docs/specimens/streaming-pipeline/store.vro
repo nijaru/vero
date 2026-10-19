@@ -10,15 +10,7 @@ pub struct Row {
 
 pub fn own(record: &stream.Record) -> Result[Row, alloc.AllocationError] {
     var payload = Bytes.new()
-    var index: Usize = 0
-
-    while index < record.payload.len() {
-        match payload.try_push(record.payload[index]) {
-            Ok(_) => {},
-            Err(error) => { return Err(error.error) }
-        }
-        index = index + 1
-    }
+    payload.try_extend_from_slice(record.payload)?
 
     Ok(Row { value: record.value, payload })
 }
