@@ -96,7 +96,7 @@ impl FunctionChecker<'_> {
                     (MatchTest::Variant(tag), payload)
                 }
                 ast::PatternKind::Bool(value) => (MatchTest::Bool(value), None),
-                ast::PatternKind::Wildcard | ast::PatternKind::Binding(_) => {
+                ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
                     (MatchTest::Catchall, None)
                 }
             };

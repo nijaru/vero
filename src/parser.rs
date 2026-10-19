@@ -676,7 +676,7 @@ impl<'a> Parser<'a> {
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
         let pattern = self.binding_pattern()?;
-        let annotation = if matches!(pattern.kind, BindingPatternKind::Name(_))
+        let annotation = if matches!(pattern.kind, BindingPatternKind::Name { .. })
             && self.eat(&Kind::Colon).is_some()
         {
             Some(self.ty(false)?)
@@ -687,9 +687,12 @@ impl<'a> Parser<'a> {
         let value = self.expr(0, true, false)?;
         let span = start.join(value.span);
         let kind = match pattern.kind {
-            BindingPatternKind::Name(name) => StmtKind::Let {
+            BindingPatternKind::Name {
                 name,
-                mutable,
+                mutable: leaf_mutable,
+            } => StmtKind::Let {
+                name,
+                mutable: mutable || leaf_mutable,
                 annotation,
                 value,
             },
@@ -703,6 +706,23 @@ impl<'a> Parser<'a> {
     }
 
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        if let Some(start) = self.eat(&Kind::Var) {
+            let (name, span) = self.name()?;
+            if name == "_" {
+                return Err(Diagnostic::new(
+                    span,
+                    "parse",
+                    "'var' requires a named binding, not '_'",
+                ));
+            }
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Name {
+                    name,
+                    mutable: true,
+                },
+                span: start.join(span),
+            });
+        }
         let path = self.value_path()?;
         let start = path.span;
         if self.eat(&Kind::LBrace).is_none() {
@@ -710,7 +730,10 @@ impl<'a> Parser<'a> {
                 return Err(self.error("qualified bindings need a record pattern"));
             };
             return Ok(BindingPattern {
-                kind: BindingPatternKind::Name(name),
+                kind: BindingPatternKind::Name {
+                    name,
+                    mutable: false,
+                },
                 span: start,
             });
         }
@@ -734,7 +757,10 @@ impl<'a> Parser<'a> {
                     self.binding_pattern()?
                 } else {
                     BindingPattern {
-                        kind: BindingPatternKind::Name(name.clone()),
+                        kind: BindingPatternKind::Name {
+                            name: name.clone(),
+                            mutable: false,
+                        },
                         span,
                     }
                 };
@@ -1176,6 +1202,16 @@ impl<'a> Parser<'a> {
     }
 
     fn match_pattern(&mut self) -> Result<Pattern> {
+        if self.at(&Kind::Var) {
+            let pattern = self.binding_pattern()?;
+            let BindingPatternKind::Name { name, mutable } = pattern.kind else {
+                unreachable!("var pattern is a binding leaf")
+            };
+            return Ok(Pattern {
+                kind: PatternKind::Binding { name, mutable },
+                span: pattern.span,
+            });
+        }
         if matches!(self.peek().kind, Kind::True | Kind::False) {
             let token = self.bump();
             return Ok(Pattern {
@@ -1224,7 +1260,10 @@ impl<'a> Parser<'a> {
             kind: if wildcard {
                 PatternKind::Wildcard
             } else if binding {
-                PatternKind::Binding(path.path().expect("binding path").names[0].clone())
+                PatternKind::Binding {
+                    name: path.path().expect("binding path").names[0].clone(),
+                    mutable: false,
+                }
             } else {
                 PatternKind::Constructor { path, payload }
             },
@@ -1862,7 +1901,9 @@ pub fn handle(var
         else {
             panic!()
         };
-        assert!(matches!(&payload.kind, BindingPatternKind::Name(name) if name == "_"));
+        assert!(
+            matches!(&payload.kind, BindingPatternKind::Name { name, mutable: false } if name == "_")
+        );
         let PatternKind::Constructor { path, payload } = &arms[2].pattern.kind else {
             panic!()
         };
@@ -1924,7 +1965,7 @@ pub fn handle(var
                     else {
                         panic!("named field")
                     };
-                    let BindingPatternKind::Name(binding) = &pattern.kind else {
+                    let BindingPatternKind::Name { name: binding, .. } = &pattern.kind else {
                         panic!("leaf")
                     };
                     (name.as_str(), binding.as_str(), &text[span.start..span.end])

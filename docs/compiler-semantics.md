@@ -824,8 +824,11 @@ with `llvm.unreachable`, without materializing a result.
 Record binding and variant-payload syntax share recursive irrefutable patterns.
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,
-and logical pass kinds. One remainder per record expands only these checked
-facts: omitted fields receive anonymous identities in declaration order at the
+and logical pass kinds. The lexical resolver records each local's writability:
+a declaration's `var` default or that named leaf's `var` modifier, independently
+of acquisition and reference access. Arm-bound local names are removed from
+backward liveness before the match head. One remainder per record expands only
+these checked facts: omitted fields receive anonymous identities in declaration order at the
 remainder position. No executable AST is synthesized. Multiple leaves at one
 real remainder span have distinct local, inferred-origin, and pattern-loan IDs.
 
@@ -833,8 +836,9 @@ A checked destructuring statement carries one acquired aggregate and the complet
 leaf projection list. Each leaf receives its projected borrowed components and
 current-value authority without exercising referent DATA; standalone descriptors
 get inferred outer origins like ordinary local bindings. Variant patterns use
-the same projections relative to the selected payload: read leaves choose
-Copy/shared access, move leaves take, and mutable leaves borrow exclusively.
+the same projections relative to the selected payload: owning patterns take the
+acquired fields, while shared/exclusive inspection lends each leaf with that access,
+including Copy fields. A writable leaf changes neither its pass kind nor its type.
 Borrowed leaves address original scrutinee storage, not intermediate descriptor
 slots, and record the same checked referent-type validity witness as explicit
 borrowing. Transferred descriptors relate their original projected source type to

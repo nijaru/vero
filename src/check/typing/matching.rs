@@ -222,7 +222,7 @@ impl Elaborator<'_> {
                     !unresolved && cases.contains(&test),
                     super::ResolvedPattern::default(),
                 )
-            } else if matches!(arm.pattern.kind, ast::PatternKind::Binding(_)) {
+            } else if matches!(arm.pattern.kind, ast::PatternKind::Binding { .. }) {
                 catchall = true;
                 let reachable = !unresolved
                     && self.inhabited(&value_ty) != Some(false)

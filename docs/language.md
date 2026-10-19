@@ -69,9 +69,11 @@ fn main() -> Result[I64, IoError] {
 }
 ```
 
-Named functions have explicit parameter/result types. `let` creates immutable storage;
-`var` permits replacement and exclusive mutation. Local type/component/origin/numeric
-inference uses initializers, later uses, and declared call contracts within one body.
+Named functions have explicit parameter/result types. `let` defaults named bindings
+to immutable storage; `var` defaults them to writable storage. A `var name` pattern
+leaf makes that local writable even in a `let` or match arm. Local type/component/
+origin/numeric inference uses initializers, later uses, and declared call contracts
+within one body.
 A binding keeps one type; conflicting, infinitely recursive, or unresolved component
 constraints diagnose. Only numeric literals default. `return` without a value returns
 Unit; `()` is its value. Sequential shadowing resolves an initializer before creating
@@ -300,10 +302,15 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 Complete owned record patterns acquire every field. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
-at the remainder position. A declaration headed by `var` makes all resulting bindings
-writable; per-leaf `var name` patterns, inclusive integer ranges, alternative
-patterns, and borrowed-binding pattern guards belong to the accepted design, not
-current support.
+at the remainder position. A declaration headed by `var` makes all named leaves
+writable. An explicit `var name` leaf makes only that local writable, as in
+`let Pair { left: var left, right } = pair` or `Ok(var item) => { ... }`.
+A whole `var name` match arm is a writable catchall. The modifier requires a name,
+not `_` or a record subtree. Writability controls the new slot only: it changes
+neither acquisition nor reference access. A writable `&T` slot may be rebound but
+cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
+Inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards
+remain unimplemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -497,8 +504,8 @@ prevents consuming decomposition. Discarded components and consuming catchalls u
 immediate disposal as described above.
 
 Current arm syntax is a constructor path, a Bool literal `true`/`false`, `_`, or
-a whole binding name. Bool matches require both literals or a final catchall;
-duplicate literal arms diagnose. A whole binding acquires the scrutinee without
+a whole binding name (optionally `var name`). Bool matches require both literals
+or a final catchall; duplicate literal arms diagnose. A whole binding acquires the scrutinee without
 dereferencing it and must be the final arm.
 It may follow constructor arms: their tests inspect the same acquired value, but
 neither transfer payloads nor destroy components on a failed test. A catchall on a
@@ -782,7 +789,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
+| Match | Integer literals/ranges, alternative patterns, borrowed-binding guards, and recursive reference adjustment through record edges |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |

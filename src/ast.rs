@@ -212,7 +212,10 @@ pub struct BindingPattern {
 
 #[derive(Clone, Debug)]
 pub enum BindingPatternKind {
-    Name(String),
+    Name {
+        name: String,
+        mutable: bool,
+    },
     Record {
         path: Box<Expr>,
         fields: Vec<RecordPatternField>,
@@ -420,6 +423,9 @@ pub enum PatternKind {
         payload: Option<BindingPattern>,
     },
     Wildcard,
-    Binding(String),
+    Binding {
+        name: String,
+        mutable: bool,
+    },
     Bool(bool),
 }

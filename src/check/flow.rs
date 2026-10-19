@@ -67,7 +67,7 @@ impl Flow {
 
     fn kill_pattern(&self, pattern: &ast::BindingPattern, live: &mut Live) {
         match &pattern.kind {
-            ast::BindingPatternKind::Name(_) => {
+            ast::BindingPatternKind::Name { .. } => {
                 live.remove(&self.bindings[&pattern.span]);
             }
             ast::BindingPatternKind::Record { fields, .. } => {
@@ -248,12 +248,18 @@ impl Flow {
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
                     self.after.insert(arm.pattern.span, before.clone());
-                    if let ast::PatternKind::Constructor {
-                        payload: Some(pattern),
-                        ..
-                    } = &arm.pattern.kind
-                    {
-                        self.kill_pattern(pattern, &mut before);
+                    match &arm.pattern.kind {
+                        ast::PatternKind::Constructor {
+                            payload: Some(pattern),
+                            ..
+                        } => {
+                            self.kill_pattern(pattern, &mut before);
+                        }
+                        ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
+                            before.remove(&self.bindings[&arm.pattern.span]);
+                        }
+                        ast::PatternKind::Constructor { payload: None, .. }
+                        | ast::PatternKind::Bool(_) => {}
                     }
                     continuation.extend(before);
                 }
@@ -305,7 +311,10 @@ impl Resolver {
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
         match &pattern.kind {
-            ast::BindingPatternKind::Name(name) => {
+            ast::BindingPatternKind::Name {
+                name,
+                mutable: leaf_mutable,
+            } => {
                 if name != "_" && !names.insert(name.clone()) {
                     return Err(Diagnostic::new(
                         pattern.span,
@@ -313,7 +322,7 @@ impl Resolver {
                         "duplicate binding in one pattern",
                     ));
                 }
-                self.bind(name, mutable, pattern.span);
+                self.bind(name, mutable || *leaf_mutable, pattern.span);
             }
             ast::BindingPatternKind::Record { fields, .. } => {
                 for field in fields {
@@ -466,8 +475,8 @@ impl Resolver {
                         ast::PatternKind::Wildcard => {
                             self.bind("_", false, arm.pattern.span);
                         }
-                        ast::PatternKind::Binding(name) => {
-                            self.bind(name, false, arm.pattern.span);
+                        ast::PatternKind::Binding { name, mutable } => {
+                            self.bind(name, *mutable, arm.pattern.span);
                         }
                         _ => {}
                     }
