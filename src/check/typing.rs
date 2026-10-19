@@ -77,7 +77,7 @@ pub(super) struct Typing {
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
-    match_cases: BTreeMap<Span, Vec<MatchTest>>,
+    match_arms: BTreeMap<Span, (MatchTest, bool)>,
     patterns: BTreeMap<Span, ResolvedPattern>,
     destructures: BTreeMap<Span, Destructure>,
     operands: BTreeMap<Span, (Option<Ty>, Option<Ty>)>,
@@ -106,6 +106,9 @@ impl Typing {
             pending: false,
             constraints: Vec::new(),
             match_shapes: BTreeMap::new(),
+            numeric_matches: BTreeMap::new(),
+            numeric_contexts: Vec::new(),
+            numeric_loop_contexts: BTreeMap::new(),
             loops: BTreeMap::new(),
             constraint_scope: 0,
             deferred_results: Vec::new(),
@@ -123,6 +126,8 @@ impl Typing {
             let numeric_revision = elaborator.numbers.revision;
             elaborator.pending = false;
             elaborator.constraints.clear();
+            elaborator.numeric_matches.clear();
+            elaborator.numeric_loop_contexts.clear();
             elaborator.block(
                 &syntax.body,
                 Some(&program.signatures[function].result),
@@ -135,6 +140,9 @@ impl Typing {
                 }
                 if elaborator.numbers.revision == numeric_revision {
                     if elaborator.solve_contexts()? {
+                        continue;
+                    }
+                    if elaborator.default_match_numbers() {
                         continue;
                     }
                     elaborator.components.finalize()?;
@@ -184,8 +192,8 @@ impl Typing {
     pub fn constructor(&self, span: Span) -> &Constructor {
         &self.constructors[&span]
     }
-    pub fn match_cases(&self, span: Span) -> &[MatchTest] {
-        &self.match_cases[&span]
+    pub fn match_arm(&self, span: Span) -> (MatchTest, bool) {
+        self.match_arms[&span]
     }
     pub fn pattern(&self, span: Span) -> &ResolvedPattern {
         &self.patterns[&span]
@@ -310,6 +318,9 @@ struct Elaborator<'a> {
     pending: bool,
     constraints: Vec<constraints::Constraint>,
     match_shapes: BTreeMap<Span, Ty>,
+    numeric_matches: BTreeMap<Span, Vec<Ty>>,
+    numeric_contexts: Vec<Span>,
+    numeric_loop_contexts: BTreeMap<Span, std::collections::BTreeSet<Span>>,
     loops: BTreeMap<Span, Loop>,
     constraint_scope: usize,
     deferred_results: Vec<DeferredResults>,
@@ -516,6 +527,20 @@ impl Elaborator<'_> {
     fn break_result(&mut self, constraint: BreakConstraint) -> Result<()> {
         let target_scope = self.loops[&constraint.target].constraint_scope;
         if target_scope != self.constraint_scope {
+            // A deferred numeric catchall may withhold an escaping loop-result
+            // equation even though the arm's own result is Never.
+            for &controller in &self.numeric_contexts {
+                let contexts = self.numeric_matches.entry(controller).or_default();
+                contexts.push(constraint.value.clone());
+                self.numeric_loop_contexts
+                    .entry(constraint.target)
+                    .or_default()
+                    .insert(controller);
+                self.loops
+                    .get_mut(&constraint.target)
+                    .expect("target loop")
+                    .pending = true;
+            }
             let mut scope = self.constraint_scope;
             let mut recipient = None;
             while scope != target_scope {
@@ -605,14 +630,35 @@ impl Elaborator<'_> {
             true,
             admitted && continuing && !unknown,
         )?;
-        let control = self.loops.remove(&span).expect("lexical loop");
-        Ok(if unknown || control.pending {
-            self.deferred(span)
+        let mut control = self.loops.remove(&span).expect("lexical loop");
+        let result = if unknown || control.pending {
+            let result = self.deferred(span);
+            // Pending exits cannot erase the contextual type supplied by an
+            // already-admitted break; later uses must still constrain it.
+            if let Some(ty) = &control.ty {
+                self.constrain(ty, &result, span)?;
+            }
+            result
         } else if condition.is_some() && continuing {
             Ty::Unit
         } else {
-            control.ty.unwrap_or(Ty::Never)
-        })
+            control.ty.take().unwrap_or(Ty::Never)
+        };
+        // Later breaks and uses may supply the loop type. Retain its result
+        // variable too, rather than snapshotting an early break or Never.
+        if let Some(controllers) = self.numeric_loop_contexts.remove(&span) {
+            for controller in controllers {
+                self.numeric_matches.entry(controller).or_default().extend(
+                    control
+                        .ty
+                        .iter()
+                        .chain(&control.expected)
+                        .chain(std::iter::once(&result))
+                        .cloned(),
+                );
+            }
+        }
+        Ok(result)
     }
 
     fn expr(

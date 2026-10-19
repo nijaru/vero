@@ -27,26 +27,28 @@ impl Literal {
         }
     }
 
-    pub fn integer(&self, kind: IntegerType) -> Option<Value> {
+    pub fn mathematical_integer(&self) -> Option<i128> {
         assert!(!self.floating, "integer-selected mathematical literal");
         let magnitude = self.digits.chars().try_fold(0_u64, |n, digit| {
             n.checked_mul(u64::from(self.radix))?.checked_add(u64::from(
                 digit.to_digit(self.radix).expect("validated digit"),
             ))
         })?;
-        let value = if self.negative {
+        Some(if self.negative {
             -i128::from(magnitude)
         } else {
             i128::from(magnitude)
-        };
+        })
+    }
+
+    pub fn integer(&self, kind: IntegerType) -> Option<Value> {
+        let value = self.mathematical_integer()?;
         if value < kind.min() || value > kind.max() {
             return None;
         }
-        let bits = if self.negative {
-            0_u64.wrapping_sub(magnitude)
-        } else {
-            magnitude
-        };
+        // Representability is checked above; preserve the two's-complement
+        // bit pattern of a negative signed value before masking its width.
+        let bits = value as u64;
         Some(Value::Integer(bits & (u64::MAX >> (64 - kind.width()))))
     }
 

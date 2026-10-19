@@ -975,7 +975,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .iter()
                     .any(|arm| arm.reachable && arm.test != MatchTest::Catchall)
                     .then(|| {
-                        if inspected.ty == Ty::Bool {
+                        if matches!(inspected.ty, Ty::Bool | Ty::Integer(_)) {
                             self.load(&inspected)
                         } else {
                             self.load_raw(&inspected.ptr, "i64")
@@ -1005,6 +1005,32 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             } else {
                                 self.cond(test, &next, &selected);
                             }
+                        }
+                        MatchTest::Integer { low, high } => {
+                            let Ty::Integer(kind) = inspected.ty else {
+                                unreachable!("checked integer match")
+                            };
+                            let value = tested.as_ref().expect("integer match value");
+                            let lower = self.integer_constant(kind, low);
+                            let test = if low == high {
+                                self.integer_cmp(kind, "eq", value, &lower)
+                            } else {
+                                let upper = self.integer_constant(kind, high);
+                                let ge = self.integer_cmp(
+                                    kind,
+                                    if kind.signed() { "sge" } else { "uge" },
+                                    value,
+                                    &lower,
+                                );
+                                let le = self.integer_cmp(
+                                    kind,
+                                    if kind.signed() { "sle" } else { "ule" },
+                                    value,
+                                    &upper,
+                                );
+                                self.op(format!("arith.andi {ge}, {le} : i1"))
+                            };
+                            self.cond(&test, &selected, &next);
                         }
                         MatchTest::Catchall => self.br(&selected),
                     }

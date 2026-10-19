@@ -1201,7 +1201,42 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn integer_bound(&mut self) -> Result<IntegerBound> {
+        let minus = self.eat(&Kind::Minus);
+        let token = self.bump();
+        let Kind::Int(text) = token.kind else {
+            return Err(Diagnostic::new(
+                token.span,
+                "parse",
+                "expected an integer literal pattern bound",
+            ));
+        };
+        let ExprKind::Number(literal) = number(text, false, token.span).kind else {
+            unreachable!("integer literal")
+        };
+        Ok(IntegerBound {
+            literal,
+            negative: minus.is_some(),
+            span: minus.map_or(token.span, |minus| minus.join(token.span)),
+        })
+    }
+
     fn match_pattern(&mut self) -> Result<Pattern> {
+        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
+            let low = self.integer_bound()?;
+            let high = if self.eat(&Kind::DotDotEq).is_some() {
+                Some(self.integer_bound()?)
+            } else {
+                None
+            };
+            let span = high
+                .as_ref()
+                .map_or(low.span, |high| low.span.join(high.span));
+            return Ok(Pattern {
+                kind: PatternKind::Integer { low, high },
+                span,
+            });
+        }
         if self.at(&Kind::Var) {
             let pattern = self.binding_pattern()?;
             let BindingPatternKind::Name { name, mutable } = pattern.kind else {

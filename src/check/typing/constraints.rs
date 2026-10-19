@@ -4,6 +4,7 @@ use crate::{
     ir::{Ty, TypeVariable},
     source::{Diagnostic, Result, Span},
 };
+use std::collections::{BTreeMap, BTreeSet};
 
 enum Context {
     Value,
@@ -19,7 +20,79 @@ pub(super) struct Constraint {
     context: Context,
 }
 
+fn numeric_sites(ty: &Ty, sites: &mut BTreeSet<Span>) {
+    match ty {
+        Ty::NumericVariable(site) => {
+            sites.insert(*site);
+        }
+        Ty::Reference { referent, .. } | Ty::List(referent) => numeric_sites(referent, sites),
+        Ty::Result(ok, error) => {
+            numeric_sites(ok, sites);
+            numeric_sites(error, sites);
+        }
+        Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+            for argument in arguments {
+                if let crate::ir::parameters::Argument::Type(ty) = argument {
+                    numeric_sites(ty, sites);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl Elaborator<'_> {
+    pub(super) fn default_match_numbers(&mut self) -> bool {
+        let mut contexts = BTreeMap::<_, BTreeSet<_>>::new();
+        for (&site, types) in &self.numeric_matches {
+            if let Ty::NumericVariable(root) = self.numbers.ty(&Ty::NumericVariable(site)) {
+                let roots = contexts.entry(root).or_default();
+                for ty in types {
+                    numeric_sites(&self.resolved(ty), roots);
+                }
+            }
+        }
+        let mut dependencies: BTreeMap<_, BTreeSet<_>> = contexts
+            .keys()
+            .map(|&root| (root, BTreeSet::new()))
+            .collect();
+        for (&controller, roots) in &contexts {
+            for root in roots {
+                if let Some(required) = dependencies.get_mut(root) {
+                    required.insert(controller);
+                }
+            }
+        }
+        // A catchall can supply a numeric head's contextual type only after its
+        // controller is selected. Do not freeze that head (or an arm result)
+        // while those equations are withheld.
+        let mut ready: BTreeSet<_> = dependencies
+            .iter()
+            .filter(|(root, required)| required.iter().all(|dependency| dependency == *root))
+            .map(|(&root, _)| root)
+            .collect();
+        if ready.is_empty() {
+            // A smallest dependency closure is a terminal strongly connected
+            // component: default mutually dependent open heads together, but
+            // leave downstream heads available for the resulting contexts.
+            ready = dependencies
+                .keys()
+                .map(|&root| {
+                    let mut closure = BTreeSet::new();
+                    let mut pending = vec![root];
+                    while let Some(root) = pending.pop() {
+                        if closure.insert(root) {
+                            pending.extend(&dependencies[&root]);
+                        }
+                    }
+                    closure
+                })
+                .min_by_key(|closure| closure.len())
+                .unwrap_or_default();
+        }
+        self.numbers.select_defaults(&ready)
+    }
+
     pub(super) fn resolved(&self, ty: &Ty) -> Ty {
         self.numbers.ty(&self.components.ty(ty))
     }

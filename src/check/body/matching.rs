@@ -18,7 +18,9 @@ impl FunctionChecker<'_> {
         let structural = arms.iter().any(|arm| {
             matches!(
                 arm.pattern.kind,
-                ast::PatternKind::Constructor { .. } | ast::PatternKind::Bool(_)
+                ast::PatternKind::Constructor { .. }
+                    | ast::PatternKind::Bool(_)
+                    | ast::PatternKind::Integer { .. }
             )
         });
         let reference = matches!(value.ty, Ty::Reference { .. });
@@ -49,7 +51,6 @@ impl FunctionChecker<'_> {
                 dereferences += 1;
             }
         }
-        let cases = self.typing.match_cases(span).to_vec();
         let consuming = !reference;
         if consuming {
             self.consume_temporary(&value);
@@ -84,29 +85,18 @@ impl FunctionChecker<'_> {
         let mut paths = Vec::new();
         let mut checked_arms = Vec::new();
         let mut ty = Ty::Never;
-        let mut seen = Vec::new();
         for arm in arms {
             self.restore(before.clone());
-            let (test, payload) = match arm.pattern.kind {
-                ast::PatternKind::Constructor { .. } => {
-                    let (tag, owner, payload) = self.constructor(arm.pattern.span)?;
-                    if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
-                        return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
-                    }
-                    (MatchTest::Variant(tag), payload)
+            let (test, reachable) = self.typing.match_arm(arm.pattern.span);
+            let payload = if let MatchTest::Variant(_) = test {
+                let (_, owner, payload) = self.constructor(arm.pattern.span)?;
+                if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
+                    return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
                 }
-                ast::PatternKind::Bool(value) => (MatchTest::Bool(value), None),
-                ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
-                    (MatchTest::Catchall, None)
-                }
+                payload
+            } else {
+                None
             };
-            let reachable = self.program.inhabited(&value.ty)
-                && if test == MatchTest::Catchall {
-                    !structural || cases.iter().any(|case| !seen.contains(case))
-                } else {
-                    cases.contains(&test)
-                };
-            seen.push(test);
             let tag = if let MatchTest::Variant(tag) = test {
                 Some(tag)
             } else {

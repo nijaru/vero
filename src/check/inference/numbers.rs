@@ -3,7 +3,7 @@ use crate::{
     ir::{FloatType, IntegerType, Ty},
     source::{Diagnostic, Result, Span},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const INTEGERS: u16 = 0xff;
 const FLOATS: u16 = 0x300;
@@ -94,6 +94,23 @@ impl Numbers {
             ));
         }
         Ok(ty)
+    }
+
+    pub fn integer_pattern(&mut self, bound: &crate::ast::IntegerBound) -> Result<(Ty, i128)> {
+        let literal = Literal::new(&bound.literal, bound.negative);
+        let value = literal.mathematical_integer().ok_or_else(|| {
+            Diagnostic::new(
+                bound.span,
+                "T001",
+                "integer pattern literal exceeds the supported integer range",
+            )
+        })?;
+        let ty = self.literal(bound.span, literal)?;
+        assert!(self.integer(&ty), "integer literal pattern domain");
+        if bound.negative {
+            assert!(self.negatable(&ty), "signed literal pattern domain");
+        }
+        Ok((ty, value))
     }
 
     fn root(&self, mut site: Span) -> Span {
@@ -218,19 +235,41 @@ impl Numbers {
         }
     }
 
+    // Run only after lexical equations and contextual constraints have stalled.
+    // A numeric match can then resolve width-dependent catchall reachability;
+    // literal validation still waits for the final checked numeric selection.
+    fn default_node(node: &mut Node) -> bool {
+        if node.domain.count_ones() != 1 {
+            // Numeric equality never chooses a fitting width from a literal
+            // magnitude. Float-only domains default to F64, others to I64.
+            let default = if node.domain & INTEGERS != 0 {
+                Self::bit(&Ty::Integer(IntegerType::I64))
+            } else {
+                Self::bit(&Ty::Float(FloatType::F64))
+            };
+            assert_ne!(node.domain & default, 0);
+            node.domain = default;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn select_defaults(&mut self, sites: &BTreeSet<Span>) -> bool {
+        let mut changed = false;
+        for site in sites {
+            let root = self.root(*site);
+            changed |= Self::default_node(self.nodes.get_mut(&root).expect("numeric root"));
+        }
+        self.revision += usize::from(changed);
+        changed
+    }
+
     pub fn finalize(&mut self) -> Result<()> {
         assert!(!self.finalized, "numeric literals are selected once");
         for (&site, node) in &mut self.nodes {
-            if node.parent == site && node.domain.count_ones() != 1 {
-                // Numeric equality never chooses a fitting width from a literal
-                // magnitude. Float-only domains default to F64, others to I64.
-                let default = if node.domain & INTEGERS != 0 {
-                    Self::bit(&Ty::Integer(IntegerType::I64))
-                } else {
-                    Self::bit(&Ty::Float(FloatType::F64))
-                };
-                assert_ne!(node.domain & default, 0);
-                node.domain = default;
+            if node.parent == site {
+                Self::default_node(node);
             }
         }
         for (&site, state) in &mut self.literals {

@@ -239,6 +239,13 @@ impl Plan {
                             self.pattern(pattern, tokens);
                         }
                     }
+                    if let PatternKind::Integer { low, high } = &arm.pattern.kind {
+                        for bound in std::iter::once(low).chain(high) {
+                            if bound.negative {
+                                self.prefix.insert(bound.span.start);
+                            }
+                        }
+                    }
                     self.block(&arm.body, tokens);
                 }
             }

@@ -1013,6 +1013,7 @@ impl PatternBinding {
 pub(crate) enum MatchTest {
     Variant(Tag),
     Bool(bool),
+    Integer { low: i128, high: i128 },
     Catchall,
 }
 

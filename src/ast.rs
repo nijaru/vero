@@ -428,4 +428,15 @@ pub enum PatternKind {
         mutable: bool,
     },
     Bool(bool),
+    Integer {
+        low: IntegerBound,
+        high: Option<IntegerBound>,
+    },
+}
+
+#[derive(Clone, Debug)]
+pub struct IntegerBound {
+    pub literal: NumberLiteral,
+    pub negative: bool,
+    pub span: Span,
 }

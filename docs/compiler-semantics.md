@@ -357,7 +357,7 @@ old value. Primitive identity and concrete operand types are checked facts, not
 native spelling dispatch or a generic-body specialization.
 
 Numeric syntax retains unsigned digits, radix, and integer/floating literal
-class without machine-range clipping. Minus is always an ordinary prefix AST
+class without machine-range clipping. Expression minus is an ordinary prefix AST
 operation, so postfix precedence does not depend on whether its operand starts
 with a literal. Elaboration folds negation of a direct literal before range
 selection, including harmless parentheses, while restricting its type to signed
@@ -367,9 +367,19 @@ origin evidence.
 Annotations, assignments, operators, and declared signatures constrain one type
 per binding before defaulting open integer literal variables to I64 and floats
 to F64. Integer literals may select a floating type; concrete runtime integers
-cannot. Literal magnitudes do not choose a fitting width. Selection and range
-checking finish before access checking, including literals in discarded operand
-suffixes. The numeric graph is then immutable. Hypothetical access checking
+cannot. Literal magnitudes do not choose a fitting width. Integer-pattern bounds
+join the same numeric equations with an integer-only domain. Width-dependent
+catchall/exhaustiveness decisions wait for selection: if lexical and contextual
+equations stall, only the controlling numeric heads are defaulted, in dependency
+order (mutually dependent heads together), and elaboration resumes before literal
+validation. Arm-result and downstream head variables remain open for newly available
+contexts, including escaping loop-result equations withheld by a provisional arm.
+Such a loop remains provisional; dependencies retain its eventual result variable,
+not an early break-type snapshot or Never. An already-admitted break still
+constrains that provisional result, so later uses reach its established type.
+Catchall-only matches have no
+width-dependent tests and need no such deferral. Selection and range checking
+finish before access checking, including literals in discarded operand suffixes. The numeric graph is then immutable. Hypothetical access checking
 restores runtime facts and conditional origins, not lexical numeric selection.
 One Draft canonicalization then
 publishes concrete widths, signedness, and bit patterns. The checked program
@@ -861,13 +871,16 @@ may rewrite its own dying storage while full-expression suppliers remain alive;
 modular outgoing-store effects into surviving caller slots still reject temporary
 owners. Own-destination and capability checks remain unchanged.
 
-A final wildcard is checked once against the remaining inhabited tags. It has no
-constructor or payload projection; its checked IR tag is absent. Read/mut
-wildcards preserve the owner without binding a payload. A consuming wildcard
-transfers the entire acquired enum into transient owned storage and destroys it
-before checking/executing the body. Full borrowing/presence state and the runtime
-tag survive until that destruction. Whole-value custom Drop is permitted;
-consuming constructor patterns still reject custom Drop owners.
+Lexical matching records each arm's checked test and reachability for operational
+checking. Finite tags and Bool values use remaining cases; integers subtract
+inclusive mathematical intervals without enumerating values. Empty/fully covered
+integer arms contribute no continuing result, but still undergo source checking.
+A final wildcard is checked against the remaining cases/intervals. It has no
+constructor or payload projection. A borrowed wildcard ends the acquired descriptor,
+not its referent. A consuming wildcard transfers the entire acquired value into
+transient owned storage and destroys it before the body. Full borrowing/presence
+state and any runtime tag survive until that destruction. Whole-value custom Drop
+is permitted; consuming constructor patterns still reject custom Drop owners.
 Native lowering emits one default branch, installs the whole value before
 disabling source cleanup, and never emits an impossible wildcard.
 
@@ -1213,13 +1226,13 @@ unwinds those regions before branching to the header. Neither jump destroys
 outer preparations or mutates the emitter's region stack for sibling paths.
 Copy acquisition leaves its source and backing aggregate initialized.
 
-Match arms carry frozen payload acquisition kinds: Copy, shared reference,
-exclusive reference, or ownership transfer. The checked inspection expression
-records the reference dereferences introduced for literal or constructor tests,
+Match arms carry frozen owning/shared/exclusive payload acquisition plans. The
+checked inspection expression records the reference dereferences introduced for literal or constructor tests,
 rooted in one acquired scrutinee. Arm tests distinguish variant tags, Bool values,
-and catchalls; Bool lowering loads its scalar value rather than an enum tag. Lowering evaluates that root once, then projects its
-inspection address; constructor payloads use that address, while a whole-binding
-catchall acquires the original value with all reference layers intact. Failed
+integer intervals, and catchalls. Scalar tests load the selected Bool/integer width,
+not an enum tag; interval comparisons use the selected signedness. Lowering evaluates
+that root once, then projects its inspection address. Constructor payloads use that
+address, while a whole-binding catchall acquires the original value with all reference layers intact. Failed
 tests transfer and destroy nothing. Borrowed payloads address variant storage,
 not an arm-local descriptor slot. A fresh scrutinee stays in the surrounding
 expression region; its payload may be borrowed through invocation, but cannot

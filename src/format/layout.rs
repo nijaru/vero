@@ -182,6 +182,7 @@ fn class(kind: &Kind<'_>) -> Class {
         Kind::Eof => Class::Eof,
         Kind::MustUse | Kind::CopyAttribute => Class::Attribute,
         Kind::Arrow
+        | Kind::DotDotEq
         | Kind::FatArrow
         | Kind::Assign
         | Kind::Plus

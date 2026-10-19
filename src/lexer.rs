@@ -43,6 +43,7 @@ pub(crate) enum Kind<'a> {
     Comma,
     Dot,
     DotDot,
+    DotDotEq,
     Semi,
     Newline,
     Arrow,
@@ -210,7 +211,13 @@ fn scan<'a>(
                 b']' => Kind::RBracket,
                 b':' => Kind::Colon,
                 b',' => Kind::Comma,
-                b'.' if lexer.take(b'.') => Kind::DotDot,
+                b'.' if lexer.take(b'.') => {
+                    if lexer.take(b'=') {
+                        Kind::DotDotEq
+                    } else {
+                        Kind::DotDot
+                    }
+                }
                 b'.' => Kind::Dot,
                 b';' => Kind::Semi,
                 b'?' => Kind::Question,

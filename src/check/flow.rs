@@ -259,7 +259,8 @@ impl Flow {
                             before.remove(&self.bindings[&arm.pattern.span]);
                         }
                         ast::PatternKind::Constructor { payload: None, .. }
-                        | ast::PatternKind::Bool(_) => {}
+                        | ast::PatternKind::Bool(_)
+                        | ast::PatternKind::Integer { .. } => {}
                     }
                     continuation.extend(before);
                 }

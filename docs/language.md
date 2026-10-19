@@ -180,9 +180,8 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen or implement the remaining matching slices (ranges, alternatives,
-and guards). Whole-family List[T] forwarding
-also supports opaque, borrow-free, and captured Shared graphs through results and
+Option specimen or implement nested literal/range patterns, alternatives, or
+guards. Whole-family List[T] forwarding also supports opaque, borrow-free, and captured Shared graphs through results and
 writable member slots. Mutable generic helpers may forward, insert, and exchange
 whole lists without Copy/static bounds. Element and alternative exact destinations
 are updated weakly from every compatible supplier, retaining old members and loans;
@@ -309,8 +308,9 @@ A whole `var name` match arm is a writable catchall. The modifier requires a nam
 not `_` or a record subtree. Writability controls the new slot only: it changes
 neither acquisition nor reference access. A writable `&T` slot may be rebound but
 cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
-Inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards
-remain unimplemented.
+Literal/range patterns are currently supported only as root match arms, not
+irrefutable declarations or nested payload leaves. Alternative patterns and
+borrowed-binding guards remain unimplemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -503,16 +503,26 @@ validity-region relation. Nested records inherit the adjusted access. Custom Dro
 prevents consuming decomposition. Discarded components and consuming catchalls use
 immediate disposal as described above.
 
-Current arm syntax is a constructor path, a Bool literal `true`/`false`, `_`, or
-a whole binding name (optionally `var name`). Bool matches require both literals
-or a final catchall; duplicate literal arms diagnose. A whole binding acquires the scrutinee without
-dereferencing it and must be the final arm.
-It may follow constructor arms: their tests inspect the same acquired value, but
+Current arm syntax is a constructor path, a Bool or fixed-width integer literal,
+an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
+`var name`). Bool matches require both literals or a final catchall; duplicate Bool
+arms diagnose. Integer matches require every value of the selected type covered
+by literals/ranges or a final catchall. Bounds are integer literals of that same
+type, including negated signed literals and decimal/hexadecimal/binary spellings;
+both bounds must fit even in an empty or unreachable arm. Literal magnitudes do
+not select a fitting width: ordinary inference and the I64 default still apply.
+Ranges overlap in source order, so `0..=9`, `10..=15`, `0..=255` is an exhaustive
+U8 match. Reversed ranges are empty. Fully covered and empty arms still undergo
+source checking but contribute no continuing type or state. Open-ended, floating,
+and computed bounds reject.
+
+A whole binding acquires the scrutinee without dereferencing it and must be the
+final arm. It may follow constructor arms: their tests inspect the same acquired value, but
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
-those layers. Bool tests likewise inspect through references without changing a
-catchall's descriptor type. Integer literals/ranges, alternatives, guards, and
-nested literal patterns are not implemented. A wildcard-only match
+those layers. Bool and integer tests likewise inspect through references without
+changing a catchall's descriptor type. Alternatives, guards, nested literal/range
+patterns, and literal/range declarations are not implemented. A wildcard-only match
 discards or borrows the scrutinee without dereferencing it. Record patterns still require
 owned record edges; decomposing a record through a reference field is not yet
 supported in `let` or inside a match payload.
@@ -789,7 +799,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Integer literals/ranges, alternative patterns, borrowed-binding guards, and recursive reference adjustment through record edges |
+| Match | Nested literal/range patterns and irrefutable declarations, alternative patterns, borrowed-binding guards, and recursive reference adjustment through record edges |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |

@@ -43,9 +43,9 @@ The dependency order is:
    Element/coarse hidden descriptor effects, ungrounded
    source-less cycles, and the wider interface-only DATA boundary remain unfinished.
    The design-only Option specimen is not thereby delivered. Base consuming/reference
-   matching and root Bool literal arms are implemented; integer literal/range,
-   alternative, and guard slices remain.
-3. Land the remaining matching slices: inclusive integer ranges and alternatives,
+   matching and root Bool/integer literal and inclusive-range arms are implemented;
+   nested literal/range patterns, alternatives, and guards remain.
+3. Land nested literal/range patterns and irrefutable declarations, alternatives,
    then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
@@ -64,7 +64,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
-| Base value/reference matching, Bool literals, constructors, writable binding leaves, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, Bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
@@ -226,10 +226,12 @@ Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
 custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
-`#[equal]`, inclusive-range and alternative patterns, and borrowed-binding pattern
-guards; none of those is implemented yet. Shallow must-use and the general
-unused-value warning are implemented. Base consuming/reference matching is implemented;
-ranges, alternatives, guards, unknown destruction, and the complete new loan model are not.
+`#[equal]`, recursive literal/range and alternative patterns, and borrowed-binding
+guards. Root integer literal/range arms are implemented; nested patterns, irrefutable
+range declarations, alternatives, guards, and `#[equal]` remain. Shallow must-use and
+the general unused-value warning are implemented. Base consuming/reference matching
+and bounded whole-value generic cleanup are implemented; full hidden effects and
+the complete new loan model are not.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
@@ -281,7 +283,9 @@ Complete partial initialized records and generic custom Drop with the value/refe
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Base consuming/reference matching is implemented.
-Land inclusive integer ranges and alternatives next, then borrowed-binding guards. Qualify whole-reference transfer versus
+Root integer literal/range arms are implemented. Complete recursive literal/range
+patterns and irrefutable declarations, then alternatives and borrowed-binding guards.
+Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming
 the corresponding pattern slice. These slices share acquisition, exhaustiveness,
