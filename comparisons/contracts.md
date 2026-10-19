@@ -68,12 +68,13 @@ annotation was compiled.
 
 ## Contracts the corpus supports
 
-- **Copyable-versus-owned split.** Every model that distinguishes reuse from transfer
-  (Rust `Copy`, Mojo `Copyable`, Swift `~Copyable`, C++ deleted copy, ATS linear, Bend
-  `Data`/`Type`) passes the same observations. No port needed implicit copying to
-  reach 45/45, and none was weakened to avoid it. Bend 2 is the closest independent
-  confirmation that per-type reuse marking plus single-owner values is workable
-  without borrowing at all.
+- **Copyable-versus-owned split.** The full ports and focused affine kernels support
+  distinguishing reuse from transfer (Rust `Copy`, Mojo `Copyable`, Swift `~Copyable`,
+  C++ deleted copy, ATS linear, Bend `Data`/`Type`). The 45-case CLI observations
+  belong to full ports; Bend 2 supplies a focused selection/refusal kernel, not that
+  full route. Its reuse marking plus single-owner values work without borrowing,
+  but the copy costs are not equivalent: reusable Bend heap data can be reference
+  counted, whereas Vero's structural Copy promise has no user copy hook.
 - **Returning the actual refused owner.** All ports return the supplied value or
   handle from a bounded store, including GC languages and Bend's kind-generic
   `Result`. In by-value models the return is a copy of the same value or handle, so
@@ -112,10 +113,12 @@ annotation was compiled.
 - **Borrowed-resource destruction.** The ports and manual lowerings do not qualify
   Vero's transferred-loan contract. Rust Cell-based ordering controls are not the
   same evidence as publishing a ready resource through an exclusive reference.
-  Vero's [current conformance](../docs/conformance.md#bounded-ownership-model)
-  separates bounded model publication and non-generic compiler field publication
-  from the still-unqualified generic Pool/Lease path. Neither external execution
-  nor generic hook instantiation completes that path.
+  Vero's [current conformance](../docs/conformance.md#coverage-and-evidence-navigation)
+  owns the bounded source/native qualification, including the current-syntax
+  Result-based generic Pool/Lease path. That does not execute the Option design
+  specimen or establish the wider interface-only DATA and repeated/source-less
+  publication boundary. Neither external execution nor generic hook instantiation
+  establishes support beyond the qualified subset.
 - **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
   accept. There is no external support for the rule, only the internal witness.
 - **Descriptor-slot versus whole displacement.** The corpus does not isolate lending
@@ -126,10 +129,10 @@ annotation was compiled.
   quality of Vero's direct-marker/general-warning split. The accepted rule no longer
   propagates must-use through aggregate fields; acknowledgement proves neither
   resource completion nor successful cleanup.
-- **Declared defaults and `_` inference.** Rust and Haskell infer; Bend infers nothing
-  and pays with annotations on almost every literal and every generic call. Nothing
-  external models "infer absent lists locally, but a written partial list keeps
-  declared defaults".
+- **Declared defaults and `_` inference.** Rust and Haskell infer; Bend's tested
+  kind-generic helpers explicitly supply quantities/types and use more type
+  annotations. Nothing external models "infer absent lists locally, but a written
+  partial list keeps declared defaults".
 - **Callable access declared once with `self`.** Rust cannot implement `Fn` on stable,
   so no port has a nominal callable protocol with declared receiver access.
 - **Deterministic cleanup order.** All 15 CLI programs pass the shared observations
@@ -204,12 +207,12 @@ Source-level nuances the matrix compresses:
    corpus contains a real static conflict (stable Rust rejects; Polonius accepts) and
    no language offers Vero's declared interface guarantee. Prefer qualifying that
    slice, or writing a narrower witness for it, before the broad READY migration.
-2. **Complete generic borrowed `Drop` publication.** The non-generic Vero field
-   transfer has source/native coverage in tests/exclusive_drop.rs; unknown-T consumers
-   now execute real Drop publication with retained backing loans and historical-copy
-   checks in tests/generic_cleanup.rs. The actual Pool/Lease variant carrier remains
-   unqualified. Generic hook instantiation or pure variant disposal is not that
-   broader qualification.
+2. **Extend bounded generic borrowed `Drop` publication.** The current-syntax
+   Result-based Pool/Lease and unknown-T cleanup now have source/native coverage;
+   [conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns the
+   exact routes and limits. Repeated/source-less publication and the wider
+   interface-only DATA boundary remain. Generic hook instantiation or pure variant
+   disposal alone is not qualification of those broader contracts.
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file
    handle whose close effects are visible) would support it; the current corpus cannot.
