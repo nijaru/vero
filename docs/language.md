@@ -178,9 +178,17 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen or implement redesigned matching. Repeated/element output routes
-and outputs without a declaration-compatible supplier still reject T010.
-Generic whole replacement can also use checked replace/swap within these limits.
+Option specimen or implement redesigned matching. Whole-family List[T] forwarding
+also supports opaque, borrow-free, and captured Shared graphs through results and
+writable member slots. Mutable generic helpers may forward, insert, and exchange
+whole lists without Copy/static bounds. Element and alternative exact destinations
+are updated weakly from every compatible supplier, retaining old members and loans;
+this supplies no per-member exclusive permission. Concrete Exclusive multiplicity,
+coarse family destinations, and Element/coarse hidden descriptor writes remain T010.
+Grounded supplier-less finite empty/error outputs carry checked vacancy rather than
+invented DATA; source-less recursive proof cycles remain unsupported. Mutable shape
+invalidation can conservatively forget vacancy. Generic whole replacement can also
+use checked replace/swap within these limits.
 
 Current recursive function cycles must preserve type instantiations. Finite type-
 changing cycles are conservatively rejected too. This is not the intended language
@@ -420,12 +428,16 @@ through Result and `?`, without Copy/static bounds or a ban on Drop. Every eligi
 supplier contributes its full graph, loans, guards, and call obligations.
 Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
 projecting T or rechecking its specialized body. Its outer call still checks the
-actual input envelope and retains any hidden Drop publication. This does not qualify
-exposed concrete Exclusive multiplicity or give individual members new permissions.
+actual input envelope and retains any hidden Drop publication. Mutable generic helpers
+may also forward, insert into, and exchange a whole `List[T]`; each possible physical
+destination receives the same frozen supplier graph through a weak store. Old members,
+family evidence, vacancy, and all compatible loans are retained rather than replaced
+by a private chosen member. This does not qualify exposed concrete Exclusive
+multiplicity or give individual members new permissions.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
 restricted, as do concrete collection exclusive elements, recursive borrowed schemas,
-and writable element-family destinations. Mutable calls and nested collection-summary
-widening may conservatively forget vacancy. Current implementation rationale is in
+and Element/coarse hidden descriptor writes. Mutable calls and nested
+collection-summary widening may conservatively forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include
@@ -728,13 +740,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and writable element-family effects remain unfinished |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Concrete Exclusive multiplicity and writable element-family publication, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication; writable element-family effects and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; concrete Exclusive member multiplicity, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments and explicit argument-slot pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

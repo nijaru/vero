@@ -38,8 +38,9 @@ The dependency order is:
    borrowed resources and getters. Grounded, supplier-less finite empty/error
    factories now preserve proof-bearing vacancy through whole-value wrappers.
    Whole-family collection forwarding now closes the ordinary List[T] helper gap
-   for opaque, borrow-free, and Shared graphs, including generic wrapping/cleanup.
-   Concrete Exclusive multiplicity, writable element-family effects, ungrounded
+   for opaque, borrow-free, and Shared graphs, including generic wrapping/cleanup
+   and weak writable whole-family member transport. Concrete Exclusive multiplicity,
+   Element/coarse hidden descriptor effects, ungrounded
    source-less cycles, and the wider interface-only DATA boundary remain unfinished.
    The design-only Option specimen and redesigned matching are not thereby delivered.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
@@ -256,9 +257,11 @@ DATA or private constructor knowledge. Grounded publication still restricts recu
 source-less cycles; mutable shape invalidation can forget vacancy. Whole-family
 List[T] forwarding, including Result/error wrappers, now preserves opaque and Shared
 member graphs without Copy/static restrictions. This ordinary helper prerequisite
-adds no per-member exclusive authority. Next qualify concrete Exclusive member
-identity/envelopes, writable element-family publication, and broader container error
-recovery. Carry readiness, real dependencies, and correlated affine permutations
+adds no per-member exclusive authority. Mutable forwarding, insertion, and whole-list
+exchange now weakly publish complete graphs to every possible exact destination,
+retaining old members and all compatible suppliers. Next qualify concrete Exclusive
+member identity/envelopes, Element/coarse hidden descriptor effects, and broader
+container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
@@ -348,8 +351,9 @@ a source/native change.
 Parameterized inherent implementations and generic Drop are implemented, including
 mixed type/origin binders, inherited method parameters, closed instantiations of
 generic owners, and per-instantiation cleanup hooks. Generic Drop supports finite
-variant family publication and grounded vacant outputs; writable element-family
-effects and ungrounded source-less cycles remain restricted. Parameterized
+variant family publication and grounded vacant outputs; concrete Exclusive member
+multiplicity, Element/coarse hidden effects, and ungrounded source-less cycles remain
+restricted. Parameterized
 implementation bounds, coherent traits, ordinary associated types, and origin-indexed families
 remain. Implement those with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds

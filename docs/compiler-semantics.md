@@ -216,9 +216,10 @@ captured before invocation. Overlapping family, ordinary, and reachable writes
 are applied weakly, retaining every alternative and old value rather than letting
 the last modeled write erase a supplier. This includes ancestor/descendant overlaps:
 virtual family output positions alone do not identify physical aliases. Overwritten
-current roles lose refinements without retargeting old loaded values. Element/coarse
-family and hidden destinations remain unsupported. This bounded reconstruction does not complete interface-only DATA
-or the readiness argument for future projection/trait/callable effects.
+current roles lose refinements without retargeting old loaded values. Coarse family
+destinations and Element/coarse hidden destinations remain unsupported. This bounded
+reconstruction does not complete interface-only DATA or the readiness argument for
+future projection/trait/callable effects.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;
@@ -265,8 +266,13 @@ Captured concrete Ex positions still reject on repeated routes, including readon
 views of those positions. An opaque family is not evidence that its eventual actual
 contains no Ex: generic wrapping/transport/cleanup stays within the whole-T closure,
 with the known outer input checked and its actual hidden effects retained. No body
-is rechecked under specialization. Concrete Exclusive multiplicity, element-slot
-writes, and broader hidden-write reconstruction remain outside this slice.
+is rechecked under specialization. Writable whole-family member slots and alternative
+exact addresses scatter the same frozen supplier graph to every physical target.
+Those stores are weak: they preserve the entire old/new graph and unselected members,
+including family/vacancy obligations. Shape invalidation follows all stores without
+reinstalling pre-call tags. No repeated port gains finite exclusive Q. Concrete
+Exclusive multiplicity, coarse family destinations, and Element/coarse hidden-write
+reconstruction remain outside this slice.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family

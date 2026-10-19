@@ -130,22 +130,21 @@ impl FunctionChecker<'_> {
                     )
                 })?;
                 let targets = self.physical(&storage.destination);
-                if !self.loans.exact_address(&storage.destination)
-                    || targets.len() != 1
+                if !self.loans.exact_address(&storage.destination) || targets.is_empty() {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "family slot transport requires exact caller storage",
+                    ));
+                }
+                let weak = targets.len() != 1
                     || targets.iter().any(|target| {
                         target
                             .fields
                             .iter()
                             .chain(&storage.component)
                             .any(|part| *part == crate::ir::borrowing::Component::Element)
-                    })
-                {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T010",
-                        "family slot transport needs one exact whole occurrence",
-                    ));
-                }
+                    });
                 let graph = self.family_transport(
                     &inputs,
                     &input.ty,
@@ -154,9 +153,13 @@ impl FunctionChecker<'_> {
                     span,
                     &mut family_outgoing,
                 )?;
-                let mut target = targets.into_iter().next().expect("one family destination");
-                target.fields.extend_from_slice(&storage.component);
-                family_writes.push((target, graph, false));
+                // A repeated member or alternative address cannot replace all
+                // current contents. Scatter the same frozen supplier graph to
+                // every possible target; weak stores retain unselected owners.
+                for mut target in targets {
+                    target.fields.extend_from_slice(&storage.component);
+                    family_writes.push((target, graph.clone(), weak));
+                }
             }
         }
         let mut stored = vec![];

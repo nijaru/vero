@@ -80,6 +80,148 @@ fn main()->I64{{
     );
 }
 
+const MUTABLE: &str = r#"
+fn inspect[T](values:&mut List[T])->Unit{}
+fn inspect_again[T](values:&mut List[T])->Unit{inspect(values)}
+fn inspect_repeatedly[T](values:&mut List[T])->Unit{
+    var round=0
+    while round<3{inspect_again(&mut *values);round=round+1}
+}
+fn inspect_other[T,U](values:&mut List[T],other:List[U])->Unit{inspect(values)}
+fn append[T](values:&mut List[T],item:T)->Unit{values.push(item)}
+fn exchange[T](values:&mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
+fn append_both[T](left:&mut List[T],right:&mut List[T],x:T,y:T)->Unit{
+    left.push(x);right.push(y)
+}
+fn select['a,T](left:&'a mut List[T],right:&'a mut List[T],first:Bool)->&'a mut List[T]{
+    if first{left}else{right}
+}
+"#;
+
+#[test]
+fn native_mutable_collection_helpers_preserve_members_and_displaced_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+{HELD}
+fn main()->I64{{
+    let left=7
+    let right=9
+    {{
+        var values:List[Held]=list()
+        inspect_again(&mut values)
+        append(&mut values,Held{{value:&left}})
+        append(&mut values,Held{{value:&right}})
+        inspect_repeatedly(&mut values)
+        let _=print_i64(I64.from(values.len()))
+    }}
+    {{
+        var values=pack(Held{{value:&left}})
+        let replacement=pack(Held{{value:&right}})
+        let previous=exchange(&mut values,replacement)
+        let _=print_i64(I64.from(values.len()))
+        let _=print_i64(I64.from(previous.len()))
+    }}
+    {{
+        var first:List[I64]=list()
+        var second:List[I64]=list()
+        append(select(&mut first,&mut second,true),3)
+        append(select(&mut first,&mut second,false),4)
+        let _=print_i64(first.at(0)+second.at(0))
+    }}
+    {{
+        let a=7;let b=9;let c=11;let d=13
+        let x=17;let y=19;let z=21;let w=23
+        var first=pack(&a);var second=pack(&b)
+        var third=pack(&c);var fourth=pack(&d)
+        append_both(select(&mut first,&mut second,true),
+            select(&mut third,&mut fourth,false),&x,&y)
+        append_both(select(&mut first,&mut second,false),
+            select(&mut third,&mut fourth,true),&z,&w)
+        let _=print_i64(*first.at(1));let _=print_i64(*second.at(1))
+        let _=print_i64(*third.at(1));let _=print_i64(*fourth.at(1))
+    }}
+    {{
+        var independent=13
+        var values=pack(Held{{value:&left}})
+        inspect_other(&mut values,pack(Held{{value:&independent}}))
+        independent=14
+        let _=print_i64(independent)
+    }}
+    0
+}}
+"#
+        ),
+        "mutable-family-collections",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n7\n9\n1\n1\n7\n9\n7\n17\n21\n23\n19\n13\n14\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn mutable_collection_helpers_retain_old_and_every_compatible_new_supplier() {
+    for operation in [
+        "inspect_repeatedly(&mut values)",
+        "append(&mut values,Held{value:&right})",
+        "let previous=exchange(&mut values,pack(Held{value:&right}))",
+    ] {
+        for changed in ["left", "right"] {
+            if changed == "right" && operation.starts_with("inspect") {
+                continue;
+            }
+            let source = format!(
+                "{HELPERS}\n{MUTABLE}\n{HELD}\nfn main()->I64{{var left=7;var right=9;var values=pack(Held{{value:&left}});{operation};{changed}=13;0}}"
+            );
+            let error = check_source(&source)
+                .err()
+                .expect("mutable publication must retain its compatible backing loans");
+            assert_eq!(error.code, "B002", "{source}\n{error:?}");
+        }
+    }
+    // Two ambiguous reference arguments bypass selected-world execution. End
+    // the unselected owners before the demanded read, so their stale summaries
+    // cannot accidentally mask a missing scatter to the selected destinations.
+    for (changed, demanded) in [("x", "first"), ("y", "third")] {
+        let source = format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+fn main()->I64{{
+    let a=1;let b=2;let c=3;let d=4;var x=5;var y=6
+    var first=pack(&a);var second=pack(&b)
+    var third=pack(&c);var fourth=pack(&d)
+    append_both(select(&mut first,&mut second,true),
+        select(&mut third,&mut fourth,true),&x,&y)
+    let _=second;let _=fourth
+    {changed}=13
+    *{demanded}.at(1)
+}}
+"#
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("every possible destination must retain incoming loans");
+        assert_eq!(error.code, "B002", "{source}\n{error:?}");
+    }
+    for body in [
+        "append(&mut values,&9);*values.at(0)",
+        "{let item=9;append(&mut values,&item)};*values.at(0)",
+    ] {
+        let source = format!("{MUTABLE}\nfn main()->I64{{var values:List[&I64]=list();{body}}}");
+        let error = check_source(&source)
+            .err()
+            .expect("collection publication cannot retain a dying owner");
+        assert_eq!(error.code, "B003", "{source}\n{error:?}");
+    }
+}
+
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
@@ -173,10 +315,6 @@ fn repeated_transport_does_not_grant_exclusive_multiplicity_or_ungrounded_lineag
         (
             "fn pass[T](values:List[T])->List[T]{values}\nfn main()->I64{var n=1;var values:List[&mut I64]=list();values.push(&mut n);let kept=pass(values);0}",
             "exclusive borrowed components through collection elements",
-        ),
-        (
-            "fn inspect[T](values:&mut List[T])->Unit{}\nfn main()->I64{var values:List[I64]=list();values.push(1);inspect(&mut values);0}",
-            "family slot transport needs one exact whole occurrence",
         ),
         (
             "fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->I64{0}",
