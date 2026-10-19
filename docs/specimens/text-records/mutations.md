@@ -91,8 +91,11 @@ outcomes, not results from the current compiler.
 - Make the comparator stateful or nontransitive. The loop still makes bounded
   progress for returning calls and preserves owners, but sorted/search meaning is
   not promised. Do not use purity/transitivity as backend assumptions.
-- Replace data-origin indexing in lookup with receiver-bound get. It would borrow
-  the local slice-descriptor slot, not supply the declared result origin.
+- Replace the final shared Slice.get with explicitly checked indexing. Preserve
+  the same data-origin result and comparison count; neither form borrows the local
+  Copy descriptor slot. Substituting a borrowed SliceMut getter is different: its
+  result retains the continuing exclusive-descriptor lease, not a freely longer
+  data origin.
 - Keep a generic &RowView across index destruction. It still borrows metadata;
   copy *selected first when the public Copy contract permits it. The copied view
   retains Document, so freeing Document instead must still reject.

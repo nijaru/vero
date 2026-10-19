@@ -6,14 +6,22 @@ This roadmap separates completion of the chosen language from replacement of tha
 implementation. It does not preserve superseded semantics, declare draft features
 delivered, or assign release dates.
 
-## Current implementation priority
+## Design gate and implementation order
 
-The design round is closed. The accepted CPU baseline is fixed for implementation;
-do not run another broad design round, add language ports, or keep redesigning settled
-surface merely to collect alternatives. A concrete composition failure, readability
-problem, or unacceptable measured cost can still revise it explicitly.
+Compiler implementation work is paused for source/API composition review of the CPU
+baseline. Stress complete programs through helper extraction, callback substitution,
+borrowing/lending, cleanup, and failure ownership. Resolve concrete semantic conflicts
+and avoidable authoring friction at their contract owners before resuming migration;
+a precise specification alone does not establish a usable design.
 
-The current order is:
+Compare coherent whole-model alternatives and their costs when a witness exposes
+friction. Keep the bounded CPU scope rather than adding features or language ports
+merely to collect alternatives. Design outcomes do not require compiler execution;
+qualification follows implementation and must not silently redefine those outcomes.
+Review the resulting baseline before restarting the delivery order below, without
+claiming universal ideality or a whole-language soundness proof.
+
+Once that design gate is closed, the implementation order is:
 
 1. The test-only ownership model now shares one readiness predicate across its owned
    acquisition entry points and models bounded Pool/Lease borrowed-resource
@@ -167,6 +175,11 @@ generic ownership. Associated types, origin-indexed families,
 ordinary closures, and general return-position opacity have chosen syntax and
 contracts.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
+The [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
+must preserve backing-data origins across Copy descriptor locals, wrappers, and
+function values. Keep Array/List receiver loans and SliceMut's continuing exclusive
+storage leases distinct; changing shared Slice's library signatures grants neither
+temporary-owner extension nor a storage-lease escape.
 
 The test-only [bounded transition model](conformance.md#bounded-ownership-model)
 checks one readiness predicate across modeled owned acquisitions and ready

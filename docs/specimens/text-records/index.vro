@@ -54,9 +54,12 @@ where T: 'data,
             ops.Ordering.Greater => { high = middle }
         }
     }
-    if low == data.len() { return None }
-    match compare(&data[low], key) {
-        ops.Ordering.Equal => { Some(&data[low]) },
+    let candidate = match data.get(low) {
+        Some(candidate) => { candidate },
+        Option.None => { return None }
+    }
+    match compare(candidate, key) {
+        ops.Ordering.Equal => { Some(candidate) },
         ops.Ordering.Less => { None },
         ops.Ordering.Greater => { None }
     }

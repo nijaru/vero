@@ -90,10 +90,13 @@ unordered result must not be collapsed into equality just because `<` is false.
 A fallible float callback reports only incomparable pairs actually observed.
 
 Generic lookup returns a reference into metadata storage, independent of the query
-key/context. Its owned Slice descriptor permits returning the data-origin reference
-from direct indexing; receiver-bound get would instead lend the local descriptor
-slot. Copying a selected RowView inside Index.find removes that metadata-slot loan,
-not the document loan. Retaining the generic `&RowView` itself would require the index
+key/context. Shared Slice.get takes its Copy descriptor by value and returns a
+data-origin reference; it does not borrow the local descriptor slot. The final
+checked lookup therefore returns its actual candidate without manual bounds
+scaffolding. Direct indexing has the same data-origin relationship, while borrowed
+SliceMut getters retain their continuing exclusive-descriptor lease. Copying a
+selected RowView inside Index.find removes the metadata-element loan, not the
+document loan. Retaining the generic `&RowView` itself would require the index
 to remain alive. The temporary owned key lives through its ordinary call only.
 
 ## Whole report alternatives

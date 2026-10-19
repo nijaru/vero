@@ -506,9 +506,11 @@ fn main() -> I64 {
 
     let other = [11]
     var view = items.view()
+    let prepared = view.get({ view = other.view(); 0 }).unwrap()
+    view = items.view()
     let selected = &view[{ view = other.view(); 0 }]
     view = items.view()
-    if *selected != 11 || view[0] != 9 { return 5 }
+    if *prepared != 9 || *selected != 11 || view[0] != 9 { return 5 }
 
     let nested = ((7, 8), 9)
     if nested.0.1 == 8 { 0 } else { 3 }
@@ -527,7 +529,11 @@ moves its backing allocation. Reading a cached length would reject the new final
 index; a stale pointer could access freed storage. The slice access likewise reads
 the descriptor installed by its index expression, not the earlier items view.
 Rebinding view afterward does not retarget selected or retain the descriptor slot;
-selected still borrows other. Moving the base without repair, invalidating its
+selected still borrows other. By contrast, the value-receiver get call copies the
+shared descriptor before its index argument changes that binding, so prepared
+still borrows items and reads 9. Shared get and direct indexing preserve the same
+data-origin relationship but are not interchangeable evaluation orders when the
+index has these effects. Moving the base without repair, invalidating its
 containing storage, or mutating backing storage through a conflicting live loan
 must still reject. No new reservation or implicit reference argument is involved.
 
@@ -831,6 +837,89 @@ different from copying a shared descriptor's data. Apply the same stopping rule 
 let, if-let, while-let and iterator-item patterns; a whole binding never acquires an
 extra automatic dereference merely because another construct admits decomposition.
 
+## Shared-view results and descriptor storage
+
+Shared Slice accessors preserve the described data origin, not the lifetime of a
+local Copy descriptor. Checked lookup must compose without manual bounds scaffolding
+or a Copy/static requirement on T:
+
+```vero
+fn element['data, T](data: Slice['data, T], index: Usize) -> Option[&'data T] {
+    data.get(index)
+}
+
+fn indirect_element['data, T](data: Slice['data, T], index: Usize)
+    -> Option[&'data T] {
+    let get: fn(Slice['data, T], Usize) -> Option[&'data T] = Slice['data, T].get
+    get(data, index)
+}
+
+fn window['data, T](data: Slice['data, T], start: Usize, end: Usize)
+    -> Result[Slice['data, T], SliceError] {
+    data.try_slice(start, end)
+}
+
+fn shared_view_demo() -> (I64, I64) {
+    let owner: Array[I64, 2] = [7, 9]
+    let direct = {
+        let local = owner.view()
+        local.get(0).unwrap()
+    }
+    let wrapped = {
+        let local = owner.view()
+        let tail = match window(local, 1, 2) {
+            Ok(part) => { part },
+            Err(_) => { return (0, 0) }
+        }
+        indirect_element(tail, 0).unwrap()
+    }
+    (*direct, *wrapped)
+}
+```
+
+Expected: (7, 9). The descriptor bindings end before the returned references are
+read; owner remains alive. element and indirect_element have the same relationship,
+including the explicit value receiver in the function-pointer interface. Shared
+Slice.view/slice/try_slice and ByteView's identical alias operations preserve that
+relationship too. TextView.slice/try_slice/as_bytes likewise keep data origin across
+intermediate Copy descriptors. Repeat lookup with affine T such as Bytes: only
+Slice.at, which returns an owned copy of T, needs T:Copy.
+
+The safety controls distinguish descriptor storage from its actual backing:
+
+- Mutating, moving, or destroying owner while a returned reference/subslice is still
+  needed rejects. Copying metadata must not release the data loan or retarget a
+  reference after a descriptor binding is reassigned.
+- Returning a reference/subslice of make_owner().view() past that full expression
+  rejects; the temporary backing owner is not extended. A literal byte/text view
+  instead has its specified actual static backing.
+- A shared Slice copied from a shared descriptor slot may preserve its independent
+  data origin. It must retain every incoming dependency already carried by that
+  descriptor, including any earlier exclusive-storage lease.
+- Starting from a short SliceMut.view() and then applying shared value-receiver
+  accessors preserves the short origin and real parent lease. It cannot restore
+  a longer origin merely because the resulting shared descriptor is Copy.
+- get(index >= len) returns None; try_slice rejects reversed/outside ranges with
+  nonborrowing Bounds. Selecting those failure alternatives leaves no successful
+  reference/subslice to retain the input. An empty successful slice grants no
+  element address or evidence that T is inhabited.
+
+SliceMut.get/get_mut and borrowed slicing intentionally remain receiver-bound.
+For example, the writable parameter slot below removes writability as an unrelated
+failure; the result still cannot escape that local descriptor's receiver loan:
+
+```vero
+fn invalid_long_get['data, T](var data: SliceMut['data, T], index: Usize)
+    -> Option[&'data mut T] {
+    data.get_mut(index)
+}
+```
+
+Expected: reject for the storage lease, not a Copy bound, missing initialization,
+or immutable binding. An explicit owned-descriptor indexing helper can instead
+preserve the data origin under the ordinary rules used by the mutable iterator
+below. This is not permission to lengthen a borrowed exclusive-descriptor lease.
+
 ## Continuing slots and origin adaptation
 
 An inspector taking &T accepts an existing shared descriptor directly; asking the
@@ -930,9 +1019,10 @@ referent element.
 The cursor consumes a ready SliceMut with into_split_at_mut, borrows the head via
 owned-descriptor indexing for its data origin, and reinstalls only the disjoint tail.
 The old head may undergo plain implicit cleanup, but acquiring that suspended
-descriptor must reject. Returning head.get_mut(0) for the long data origin also
-rejects: that method publishes a receiver-bound loan. An owned-descriptor free
-helper with the explicitly long output is an equivalent abstraction, not a private
+descriptor must reject. Even with a writable head binding, returning head.get_mut(0)
+for the long data origin rejects: that method publishes a receiver-bound loan. An
+owned-descriptor free helper with the explicitly long output is an equivalent
+abstraction, not a private
 body privilege. Consuming a shorter reborrow preserves its incoming ancestry.
 Checked separation includes empty endpoints and logical zero-sized elements;
 unequal dynamic indexes or numeric addresses are not the proof.

@@ -672,9 +672,9 @@ current opaque handles already provide that cost model.
 |---|---|
 | `len()` | O(1), Usize |
 | `at(index)` | Copy T under T:Copy; trap on bounds |
-| `get(index)` / `get_mut(index)` | Option[&T] / Option[&mut T], tied to receiver |
-| `view()` / `view_mut()` | Shared/exclusive slice of initialized storage |
-| `slice(start,end)` / `try_slice(start,end)` | End-exclusive borrowed view; trap/typed failure |
+| `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference; owners and SliceMut lend through the receiver, shared Slice preserves its data origin |
+| `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
+| `slice(start,end)` / `try_slice(start,end)` | End-exclusive shared view; trap/typed failure, under the receiver contracts below |
 | `set(index,value)` | Bounds-checked initialized replacement; destroy old value |
 | `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
 | `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
@@ -689,6 +689,50 @@ the operation. remove shifts later owners in order; swap_remove moves the last o
 into the gap unless the selected element was already last. Bounds failure traps
 before changing the container. An initialized replacement such as set destroys the
 displaced T instead; replace through an exclusive element reference returns it.
+
+Shared Slice operations take the Copy descriptor by value, not an unnecessary
+borrow of its metadata slot. Their exact receiver/result relationships are:
+
+```vero
+impl['data, T] Slice['data, T] where T: 'data {
+    pub fn len(self: Self) -> Usize
+    pub fn at(self: Self, index: Usize) -> T where T: Copy
+    pub fn get(self: Self, index: Usize) -> Option[&'data T]
+    pub fn view(self: Self) -> Self
+    pub fn slice(self: Self, start: Usize, end: Usize) -> Self
+    pub fn try_slice(self: Self, start: Usize, end: Usize) -> Result[Self, SliceError]
+}
+```
+
+Only at requires T:Copy; copying the shared descriptor copies no T and allocates
+nothing. get returns None when index >= len. Slicing requires start <= end <= len;
+try_slice returns SliceError.Bounds on failure, with no input borrowing. Empty
+slices are valid but provide no element permission. A shared Slice has no get_mut,
+view_mut, or set operation. ByteView is the same Slice API at U8, not a distinct
+lifetime policy. TextView's value receivers in section 10 follow the same rule.
+
+Value receivers preserve the described data origin and every owner, storage, and
+referent dependency already carried by the descriptor; they add no loan of its local
+metadata slot. In particular, copying a short reborrow does not recover an ancestor's longer
+origin. A returned element reference or subslice may outlive intermediate shared
+descriptor bindings, not its backing owner or any real incoming lease. A helper
+can return data.get(index) or data.try_slice(start,end) with the same data origin
+as direct checked indexing/slicing, without T:Copy/static or manual bounds scaffolding.
+This is an origin equivalence, not a different call-evaluation rule: the receiver
+is copied before ordinary arguments run. If an index argument reassigns the source
+descriptor binding, get uses the prepared earlier descriptor; place indexing below
+instead reads that binding's current metadata after index effects. Neither form
+retargets an already returned reference.
+The [shared-view witnesses](design-witnesses.md#shared-view-results-and-descriptor-storage)
+include direct, wrapped, and function-value calls and the distinct backing-owner
+and exclusive-storage failures.
+
+Array/List getters and borrowed views instead borrow their owning receiver.
+SliceMut likewise lends through its continuing descriptor for get/get_mut, view/
+view_mut, and shared slice/try_slice. Their results use that receiver loan, not
+freely the longer external data origin; exclusive extraction uses the consuming
+split below. These are ordinary declared interfaces, not an implicit reference
+flattening or a private-body exception.
 
 Index syntax `container[index]` denotes a checked element place. Acquiring Copy
 T copies; use `&container[index]` or `&mut container[index]` for borrowing. It
@@ -720,8 +764,10 @@ borrowing the local descriptor slot merely to retain its metadata. An immutable
 SliceMut binding can grant exclusive element access; var is needed to replace the
 descriptor, not mutate its elements. A descriptor obtained through a receiver borrow
 still has that short data origin and ancestry. This does not lengthen a reborrow.
-Receiver-borrowing get/get_mut retain their declared receiver origin; replacing direct
-indexing with such a method is not automatically an equivalent origin contract.
+Shared Slice.get preserves the same data origin as owned-descriptor indexing.
+Receiver-borrowing getters on Array/List and SliceMut retain their declared receiver
+origin; replacing direct SliceMut indexing with get_mut is not automatically an
+equivalent origin contract.
 
 Element loans prevent conflicting replacement, movement, growth, or destruction.
 Different dynamic indexes alone do not prove independence. The standard consuming
@@ -729,13 +775,27 @@ split has this contract, with the ordinary well-formedness of its input:
 
 ```vero
 impl['data, T] SliceMut['data, T] where T: 'data {
+    pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
+    pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T]
+    pub fn view['s](self: &'s Self) -> Slice['s, T]
     pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T]
+    pub fn slice['s](self: &'s Self, start: Usize, end: Usize) -> Slice['s, T]
+    pub fn try_slice['s](self: &'s Self, start: Usize, end: Usize)
+        -> Result[Slice['s, T], SliceError]
     pub fn into_split_at_mut(self: Self, mid: Usize) -> (Self, Self)
 }
 ```
 
-Require mid <= len, otherwise trap before forming child addresses. Consume a ready
-descriptor and return regions [0,mid) and [mid,len), jointly usable with the same
+The borrowed getters and slicing operations use the same bounds/failure rules as
+shared Slice, but retain the actual continuing exclusive-descriptor lease. Obtaining
+a short shared view and then using its value-receiver methods preserves that lease;
+it does not turn stored exclusive access into independently copyable long-lived data.
+view_mut/get_mut require writable descriptor storage for their receiver borrow;
+direct owned-descriptor indexing may modify elements through an immutable binding.
+
+For into_split_at_mut, require mid <= len, otherwise trap before forming child
+addresses. Consume a ready descriptor and return regions [0,mid) and [mid,len),
+jointly usable with the same
 data origin, invariant T, and all incoming storage ancestry. No output borrows the
 consumed descriptor's former slot. The split allocates nothing and neither clones,
 moves nor destroys any T. Empty endpoints are valid; zero-sized elements remain
@@ -1805,7 +1865,9 @@ pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
 
 impl['data] TextView['data] {
     pub fn validate(input: ByteView['data]) -> Result[Self, Utf8Error]
+    pub fn len(self: Self) -> Usize
     pub fn as_bytes(self: Self) -> ByteView['data]
+    pub fn slice(self: Self, start: Usize, end: Usize) -> Self
     pub fn try_slice(self: Self, start: Usize, end: Usize) -> Result[Self, SliceError]
 }
 impl Text {
