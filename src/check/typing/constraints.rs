@@ -1,7 +1,6 @@
 //! Lexical type equations precede operational acquisition and loan checking.
 use super::Elaborator;
 use crate::{
-    ast::MatchMode,
     ir::{Ty, TypeVariable},
     source::{Diagnostic, Result, Span},
 };
@@ -10,7 +9,7 @@ enum Context {
     Value,
     Receiver,
     Join,
-    Match(MatchMode),
+    Match,
 }
 
 pub(super) struct Constraint {
@@ -28,19 +27,6 @@ impl Elaborator<'_> {
     pub(super) fn deferred(&mut self, span: Span) -> Ty {
         self.pending = true;
         self.components.variable(TypeVariable::Expression(span))
-    }
-
-    pub(super) fn copyable(&self, ty: &Ty) -> Option<bool> {
-        match self.resolved(ty) {
-            Ty::TypeVariable(_) => None,
-            Ty::Result(ok, error) => match (self.copyable(&ok), self.copyable(&error)) {
-                (Some(false), _) | (_, Some(false)) => Some(false),
-                (Some(true), Some(true)) => Some(true),
-                _ => None,
-            },
-            ty if ty.has_variables() => None,
-            ty => Some(self.values.program.copyable(&ty)),
-        }
     }
 
     fn mismatch(&self, span: Span, actual: &Ty, expected: &Ty) -> Diagnostic {
@@ -176,8 +162,8 @@ impl Elaborator<'_> {
         });
     }
 
-    pub(super) fn defer_match(&mut self, actual: Ty, expected: Ty, mode: MatchMode, span: Span) {
-        self.defer_constraint(actual, expected, span, Context::Match(mode));
+    pub(super) fn defer_match(&mut self, actual: Ty, expected: Ty, span: Span) {
+        self.defer_constraint(actual, expected, span, Context::Match);
     }
 
     pub(super) fn inhabited(&self, ty: &Ty) -> Option<bool> {
@@ -223,12 +209,10 @@ impl Elaborator<'_> {
                 if actual != expected {
                     self.constrain_shape(&actual, &expected, constraint.span)?;
                 }
-            } else if let Context::Match(mode) = constraint.context {
+            } else if matches!(constraint.context, Context::Match) {
                 let mut value = &actual;
-                if mode == MatchMode::Read {
-                    while let Ty::Reference { referent, .. } = value {
-                        value = referent;
-                    }
+                while let Ty::Reference { referent, .. } = value {
+                    value = referent;
                 }
                 self.constrain_shape(value, &expected, constraint.span)?;
             } else if matches!(constraint.context, Context::Receiver)

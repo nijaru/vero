@@ -236,7 +236,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
             fn drop(self:&mut Resource)->Unit{
                 let _=print_i64(self.n);
                 if self.n==1{
-                    match move argument(1){
+                    match argument(1){
                         Ok(b)=>{let _=print_view(b.view())},Err(e)=>{()}
                     }
                 }
@@ -256,7 +256,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         import "errors/failure-file.vro" as same
         fn main()->Result[Unit,application.Fault]{
             let local=application.Resource.new(0);
-            let count=match move argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
+            let count=match argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
             if count==0{Ok(())}else{Err(same.fail(count==2))}
         }
     "#,

@@ -5,18 +5,18 @@ use support::{Directory, expect};
 
 const TYPES: &str = r#"
 enum Pick['data]{Empty,Full(&'data mut I64)}
-fn read['data](value:Pick['data])->I64{match move value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
-fn inspect['slot,'data](value:&'slot Pick['data])->I64{match *value{Pick.Empty=>{0},Pick.Full(p)=>{**p}}}
-fn child['slot,'data](value:&'slot mut Pick['data])->Pick['slot]{match mut *value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
+fn read['data](value:Pick['data])->I64{match value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
+fn inspect['slot,'data](value:&'slot Pick['data])->I64{match value{Pick.Empty=>{0},Pick.Full(p)=>{**p}}}
+fn child['slot,'data](value:&'slot mut Pick['data])->Pick['slot]{match &mut *value{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
 fn install['slot,'data](value:&'slot mut Pick['data],parent:&'data mut I64)->Pick['slot]{let old=replace(&mut *value,Pick.Full(move parent));let _=move old;child(move value)}
 fn rebind['slot,'data](var original:&'slot mut Pick['data],other:&'slot mut Pick['data])->Pick['slot]{original=move other;child(move original)}
-fn result_child['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Pick['slot]{match mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
+fn result_child['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Pick['slot]{match &mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
 enum Pointer['slot,'data]{Empty,Full(&'slot mut Pick['data])}
-fn deep['slot,'data](value:Pointer['slot,'data])->Pick['slot]{match move value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
+fn deep['slot,'data](value:Pointer['slot,'data])->Pick['slot]{match value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
 fn touch['outer,'slot,'data](value:&'outer mut Pointer['slot,'data])->Unit{}
 struct Picks['data]{original:Pick['data],selected:Pick['data]}
 fn rebind_owned['data](var original:Pick['data],other:Pick['data])->Picks['data]{let previous=replace(&mut original,move other);Picks{original:move previous,selected:move original}}
-fn increment_choice['data](var left:Pick['data],var right:Pick['data],first:Bool)->Picks['data]{let selected=if first{&mut left}else{&mut right};match mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}};Picks{original:move left,selected:move right}}
+fn increment_choice['data](var left:Pick['data],var right:Pick['data],first:Bool)->Picks['data]{let selected=if first{&mut left}else{&mut right};match &mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}};Picks{original:move left,selected:move right}}
 "#;
 
 #[test]
@@ -51,12 +51,12 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
 fn readonly_and_rootless_producers_cannot_supply_exclusive_payload_access() {
     for (declaration, body, code) in [
         (
-            "fn bad['slot,'data](value:&'slot Pick['data])->Unit{match mut *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
+            "fn bad['slot,'data](value:&'slot Pick['data])->Unit{match &mut *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
             "0",
             "B004",
         ),
         (
-            "fn bad['slot,'data](value:&'slot mut Pick['data])->Unit{match *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
+            "fn bad['slot,'data](value:&'slot mut Pick['data])->Unit{match &*value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
             "0",
             "B004",
         ),
@@ -219,8 +219,8 @@ fn chosen_replacement_preserves_original_live_aliases() {
     // A broken helper must not masquerade as the caller's expected B002.
     vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn main()->I64{{0}}")).unwrap();
     for body in [
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;*selected=Work.Empty;match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,&mut left,&mut right);*child",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;*selected=Work.Empty;match alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let child=match &mut left{Work.Empty=>{&mut k},Work.Left(e)=>{&mut *e.value},Work.Right(e)=>{&mut *e.value}};clear(false,&mut left,&mut right);*child",
     ] {
         let error = vero::check_source(&format!("{CHOSEN_REPLACEMENT}\nfn main()->I64{{{body}}}"))
             .err()
@@ -377,13 +377,13 @@ fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
 fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
 fn both['a](left:&mut Work['a],right:&mut Work['a])->Unit{{*left=Work.Empty;*right=Work.Empty}}
 fn later['a](value:&mut Work['a],n:I64)->Unit{{*value=Work.Empty}}
-fn child['slot,'data](value:&'slot mut Work['data])->Work['slot]{{match mut *value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
+fn child['slot,'data](value:&'slot mut Work['data])->Work['slot]{{match &mut *value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
 "#
     );
     // Qualify every helper before checking each caller's rejection.
     vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     for body in [
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_one(&mut *selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_one(&mut *selected);match alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};both(&mut *selected,&mut right);0",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};later(&mut *selected,{clear(false,&mut left,&mut right);0});0",
         "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var saved=Work.Empty;var count=0;while count<2{let selected=if true{&mut left}else{&mut right};let current=child(&mut *selected);if count==0{saved=move current}else{let _=move current};count=count+1};let _=move saved;0",
@@ -486,9 +486,9 @@ fn selected_reference_calls_do_not_unsuspend_original_parents() {
     );
     vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     for body in [
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match *alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
         "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);clear_ref(&mut left);let _=move child;0",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);match mut third{Work.Empty=>{},Work.Left(e)=>{*e.value=*e.value+1},Work.Right(e)=>{*e.value=*e.value+1}};let _=move child;0",
+        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);match &mut third{Work.Empty=>{},Work.Left(e)=>{*e.value=*e.value+1},Work.Right(e)=>{*e.value=*e.value+1}};let _=move child;0",
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .err()
@@ -499,7 +499,7 @@ fn selected_reference_calls_do_not_unsuspend_original_parents() {
 
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->Unit{match mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
+impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->Unit{match &mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
 struct Clear['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
 struct Observe['slot,'data]{value:&'slot Pick['data]}
@@ -582,7 +582,7 @@ fn native_referenced_payloads_install_and_rebind_without_retargeting_children() 
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {TYPES}
-fn increment['data](value:Pick['data])->Unit{{match move value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
+fn increment['data](value:Pick['data])->Unit{{match value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
 fn main()->I64{{
     var empty:Pick['static]=Pick.Empty
     let _=print_i64(read(child(&mut empty)))

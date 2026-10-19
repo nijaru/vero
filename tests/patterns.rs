@@ -42,7 +42,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     for body in [
         "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:bytes(),b:2},n:3};I64.from(a.len())+b",
         "let e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
-        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);*b=7;()}};match move e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
+        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match &mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);*b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
         "let Outer{..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
         "let Outer{inner:Inner{a:_,b:_},n:_,..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
     ] {
@@ -71,7 +71,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
         );
     }
     let drop_types = "struct Inner{n:I64}\nimpl Drop for Inner{fn drop(self:&mut Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
-    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}\nfn main()->I64{{0}}")).unwrap();
+    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{*n}}}}}}\nfn main()->I64{{0}}")).unwrap();
     rejects(
         &format!(
             "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:1}}}};n}}"
@@ -80,7 +80,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     );
     rejects(
         &format!(
-            "{drop_types}fn main()->I64{{match move Event.Full(Outer{{inner:Inner{{n:1}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}"
+            "{drop_types}fn main()->I64{{match Event.Full(Outer{{inner:Inner{{n:1}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}"
         ),
         "B001",
     );
@@ -115,7 +115,7 @@ struct Outer['a]{inner:Inner['a]}
         r#"
 struct Inner{n:I64,data:Bytes}
 enum Event{Full(Inner)}
-fn bad['a](e:&'a Event)->&'a I64{match e{Event.Full(Inner{n,..})=>{&n}}}
+fn bad['a](e:&'a Event)->&'a &'a I64{match e{Event.Full(Inner{n,..})=>{&n}}}
 fn main()->I64{0}
 "#,
         "B003",
@@ -150,7 +150,7 @@ impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=print_i64(*se
     );
     for body in [
         "let Parts{view,..}=move parts;*view",
-        "match move Event.Full(move parts){Event.Full(Parts{view,..})=>{*view}}",
+        "match Event.Full(move parts){Event.Full(Parts{view,..})=>{*view}}",
     ] {
         rejects(
             &format!(
@@ -211,10 +211,10 @@ fn main()->Result[I64,IoError]{
     print_i64(90)?
     let _guard=Log{n:2}
     print_i64(91)?
-    match move Event.Full(Log{n:3}){_=>{print_i64(92)?}}
+    match Event.Full(Log{n:3}){_=>{print_i64(92)?}}
     var event=Event.Full(Log{n:5})
-    match event{Event.Full(_)=>{print_i64(93)?}}
-    match mut event{Event.Full(_)=>{print_i64(94)?}}
+    match &event{Event.Full(_)=>{print_i64(93)?}}
+    match &mut event{Event.Full(_)=>{print_i64(94)?}}
     let Parts{n,..}=Parts{inspect:Inspect{view:data().view()},n:7}
     print_i64(n)?
     Ok(0)
@@ -237,7 +237,7 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
     for body in [
         "let data.Outer{inner:data.Inner{n,..}}=data.make();n",
         "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{n,..}})=>{n}}",
-        "match move data.event(){data.Event.Full(data.Outer{inner:data.Inner{..}})=>{0}}",
+        "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{..}})=>{0}}",
     ] {
         let source = directory.write(
             "main.vro",
@@ -266,10 +266,10 @@ fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})
     print_i64(I64.from(lend(&e).len()))?
-    let n=match e{Event.Full(Outer{inner:Inner{n,data},..})=>{n+I64.from(data.len())}}
-    match mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);*n=7;()}}
+    let n=match &e{Event.Full(Outer{inner:Inner{n,data},..})=>{*n+I64.from(data.len())}}
+    match &mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);*n=7;()}}
     print_i64(n)?
-    match move e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}
+    match e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}
     Ok(0)
 }
 "#;
@@ -296,7 +296,7 @@ struct Inner{first:Log,middle:Log,last:Log}
 struct Outer{before:Log,inner:Inner,after:Log}
 enum Event{Full(Outer)}
 fn make()->Outer{Outer{before:Log{n:4},inner:Inner{first:Log{n:1},middle:Log{n:2},last:Log{n:3}},after:Log{n:5}}}
-fn taken()->Log{match move Event.Full(make()){Event.Full(Outer{after:_,inner:Inner{last:c,..,first:a},..})=>{move a}}}
+fn taken()->Log{match Event.Full(make()){Event.Full(Outer{after:_,inner:Inner{last:c,..,first:a},..})=>{move a}}}
 fn fail()->Result[Unit,I64]{Err(1)}
 fn error()->Result[Unit,I64]{let Outer{after:_,inner:Inner{last:c,..,first:a},..}=make();fail()?;Ok(())}
 fn main()->Result[I64,IoError]{

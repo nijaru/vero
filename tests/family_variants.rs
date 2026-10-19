@@ -10,7 +10,7 @@ pub struct Lease['p, T] { pool: &'p mut Pool[T], item: Result[T, I64] }
 impl[T] Pool[T] {
     pub fn new(item: T) -> Pool[T] { Pool[T] { free: Ok(item) } }
     pub fn checkout['p](self: &'p mut Pool[T]) -> Result[Lease['p, T], I64] {
-        match move replace(&mut self.free, Err(0)) {
+        match replace(&mut self.free, Err(0)) {
             Ok(item) => { Ok(Lease { pool: self, item: Ok(item) }) },
             Err(n) => { Err(n) }
         }
@@ -18,10 +18,10 @@ impl[T] Pool[T] {
 }
 impl['p, T] Lease['p, T] {
     pub fn get['s](self: &'s Lease['p, T]) -> &'s T {
-        match self.item { Ok(item) => { item }, Err(error) => { loop {} } }
+        match &self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
     pub fn get_mut['s](self: &'s mut Lease['p, T]) -> &'s mut T {
-        match mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
+        match &mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
     pub fn detach(var self: Lease['p, T]) -> Result[T, I64] {
         replace(&mut self.item, Err(0))
@@ -48,7 +48,7 @@ fn choose[T](value: T, keep: Bool) -> Result[T, I64] {
 fn relay[T](value: T, keep: Bool) -> Result[T, I64] { choose(value, keep) }
 fn wrap[T](value: T) -> Maybe[T] { Maybe.Full(value) }
 fn unpack[T](value: Maybe[T]) -> Result[T, I64] {
-    match move value { Maybe.Empty => { Err(0) }, Maybe.Full(item) => { Ok(item) } }
+    match value { Maybe.Empty => { Err(0) }, Maybe.Full(item) => { Ok(item) } }
 }
 fn pass[T](value: Result[I64, T]) -> Result[I64, T] { value }
 fn propagate[T](value: Result[I64, T]) -> Result[I64, T] {
@@ -62,7 +62,7 @@ fn main() -> I64 {
     { let _=unpack[Token](Maybe.Empty) }
     { let _=propagate[I64](Ok(7)) }
     var n = 4
-    match move propagate(Err(&mut n)) {
+    match propagate(Err(&mut n)) {
         Ok(value) => {}, Err(value) => { *value = 40 }
     }
     let _=print_i64(n)
@@ -90,7 +90,7 @@ fn main() -> I64 {
     var n = 1
     var slot: Result[&mut I64, I64] = Err(0)
     populate(&mut slot, &mut n)
-    match move slot { Ok(value) => { *value = 7 }, Err(error) => {} }
+    match slot { Ok(value) => { *value = 7 }, Err(error) => {} }
     let _=print_i64(n)
     0
 }
@@ -98,7 +98,7 @@ fn main() -> I64 {
     let directory = Directory::new();
     let binary = directory.build(source, "conditional-addresses");
     expect(&Command::new(binary).output().unwrap(), 0, b"7\n", b"");
-    let bad = source.replace("    match move slot", "    n = 9\n    match move slot");
+    let bad = source.replace("    match slot", "    n = 9\n    match slot");
     let error = check_source(&bad)
         .err()
         .expect("publication must retain the backing loan");
@@ -154,16 +154,16 @@ fn main() -> I64 {
     var m = 2
     let held = first(Ok(&mut n), Ok(&mut m))
     m = 3
-    match move held { Ok(value) => { *value = 4 }, Err(error) => {} }
+    match held { Ok(value) => { *value = 4 }, Err(error) => {} }
     let held = choose(Ok(&mut n), Ok(&mut m), true)
-    match move held { Ok(value) => { *value = 5 }, Err(error) => {} }
+    match held { Ok(value) => { *value = 5 }, Err(error) => {} }
     0
 }
 "#;
     check_source(source).unwrap_or_else(|error| panic!("{error:?}"));
     let bad = source.replace(
-        "    match move held { Ok(value) => { *value = 5 }",
-        "    m = 9\n    match move held { Ok(value) => { *value = 5 }",
+        "    match held { Ok(value) => { *value = 5 }",
+        "    m = 9\n    match held { Ok(value) => { *value = 5 }",
     );
     let error = check_source(&bad)
         .err()
@@ -208,7 +208,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
             r#"
 {declaration}
 {signature} {{
-    match mut target {{
+    match &mut target {{
         Ok(slot) => {{ **slot = left }}, Err(slot) => {{ **slot = right }}
     }}
 }}
@@ -256,7 +256,7 @@ fn transferred_generic_reference_patterns_keep_checked_validity_without_widening
         r#"
 struct Pointer['a,T] { value: &'a mut T }
 fn from_result[T](target: Result[&mut T,I64], value:T)->Unit {
-    match move target { Ok(slot) => { *slot=value }, Err(error) => {} }
+    match target { Ok(slot) => { *slot=value }, Err(error) => {} }
 }
 fn from_record['a,T](holder: Pointer['a,T], value:T)->Unit {
     let Pointer { value:slot } = move holder
@@ -275,7 +275,7 @@ fn main()->I64 {
     expect(&Command::new(binary).output().unwrap(), 0, b"3\n", b"");
     let bad = r#"
 fn leak['a,T](value:Result[&'a mut T,I64])->&'static mut T where T:'static {
-    match move value { Ok(item) => { item }, Err(error) => { loop {} } }
+    match value { Ok(item) => { item }, Err(error) => { loop {} } }
 }
 fn main()->I64{0}
 "#;
@@ -289,19 +289,19 @@ fn main()->I64{0}
 fn pool_getter_borrows_cannot_outlive_or_mutate_through_shared_carrier_storage() {
     for (body, codes) in [
         (
-            "match move pool.checkout() { Ok(lease) => { *lease.get() = 2 }, Err(error) => {} }",
+            "match pool.checkout() { Ok(lease) => { *lease.get() = 2 }, Err(error) => {} }",
             &["B004"][..],
         ),
         (
-            "match move pool.checkout() { Ok(lease) => { let held = lease.get(); let detached = lease.detach(); let _=print_i64(*held) }, Err(error) => {} }",
+            "match pool.checkout() { Ok(lease) => { let held = lease.get(); let detached = lease.detach(); let _=print_i64(*held) }, Err(error) => {} }",
             &["B002"][..],
         ),
         (
-            "let held = { match move pool.checkout() { Ok(lease) => { lease.get() }, Err(error) => { loop {} } } }; let _=print_i64(*held)",
+            "let held = { match pool.checkout() { Ok(lease) => { lease.get() }, Err(error) => { loop {} } } }; let _=print_i64(*held)",
             &["B002", "B003"][..],
         ),
         (
-            "var backing=0; var borrowed=Pool.new(&mut backing); let child={match move borrowed.checkout(){Ok(item)=>{var lease=item; &mut **lease.get_mut()},Err(error)=>{loop{}}}}; *child=2",
+            "var backing=0; var borrowed=Pool.new(&mut backing); let child={match borrowed.checkout(){Ok(item)=>{var lease=item; &mut **lease.get_mut()},Err(error)=>{loop{}}}}; *child=2",
             &["B002", "B003"][..],
         ),
     ] {
@@ -324,7 +324,7 @@ struct Edit['a] { count: &'a mut I64 }
 impl['a] Drop for Edit['a] { fn drop(self: &mut Edit['a]) -> Unit { *self.count = *self.count + 1 } }
 fn main() -> I64 {
     var values = Pool.new(3)
-    match move values.checkout() {
+    match values.checkout() {
         Ok(item) => {
             var lease = item
             let _=print_i64(*lease.get())
@@ -332,10 +332,10 @@ fn main() -> I64 {
         }, Err(error) => {}
     }
     let Pool { free: scalar } = move values
-    match move scalar { Ok(value) => { let _=print_i64(value) }, Err(error) => {} }
+    match scalar { Ok(value) => { let _=print_i64(value) }, Err(error) => {} }
     var n = 7
     var pool = Pool.new(&mut n)
-    match move pool.checkout() {
+    match pool.checkout() {
         Ok(item) => {
             var lease = item
             let _=print_i64(**lease.get())
@@ -343,17 +343,17 @@ fn main() -> I64 {
             let _=print_i64(**lease.get())
         }, Err(error) => {}
     }
-    match move pool.checkout() {
+    match pool.checkout() {
         Ok(lease) => { let _=print_i64(**lease.get()) }, Err(error) => { return 1 }
     }
     let Pool { free: free } = move pool
-    match move free { Ok(value) => { *value = 9 }, Err(error) => {} }
+    match free { Ok(value) => { *value = 9 }, Err(error) => {} }
     let _=print_i64(n)
     var tokens = Pool.new(Token { id: 10 })
-    match move tokens.checkout() {
+    match tokens.checkout() {
         Ok(lease) => { let detached = lease.detach() }, Err(error) => {}
     }
-    match move tokens.checkout() {
+    match tokens.checkout() {
         Ok(lease) => { return 1 }, Err(error) => {}
     }
     var drops = 0
@@ -365,11 +365,11 @@ fn main() -> I64 {
     let _=print_i64(drops)
     let detached = {
         var holder = Pool.new(&mut n)
-        match move holder.checkout() {
+        match holder.checkout() {
             Ok(lease) => { lease.detach() }, Err(error) => { Err(error) }
         }
     }
-    match move detached { Ok(value) => { *value = 12 }, Err(error) => { return 1 } }
+    match detached { Ok(value) => { *value = 12 }, Err(error) => { return 1 } }
     let _=print_i64(n)
     0
 }

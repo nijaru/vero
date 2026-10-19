@@ -10,7 +10,7 @@ impl Text {
         Text {data: bytes()}
     }
     pub fn from_bytes(data: Bytes) -> Result[Text, InvalidText] {
-        match move TextView.validate(data.view()) {
+        match TextView.validate(data.view()) {
             Ok(valid) => {
                 let _ = valid
                 Ok(Text {data: move data})

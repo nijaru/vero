@@ -13,7 +13,7 @@ fn result(value: Result[U8, IoError]) -> I64 {
     match value { Ok(n) => { I64.from(n) }, Err(_) => { 0 } }
 }
 fn consume(value: Result[Bytes, Bool]) -> I64 {
-    match move value { Ok(data) => { I64.from(data.len()) }, Err(_) => { 0 } }
+    match value { Ok(data) => { I64.from(data.len()) }, Err(_) => { 0 } }
 }
 fn number(n: U8) -> Unit {}
 fn empty(value: Result[Never, Unit]) -> I64 { 0 }
@@ -106,7 +106,7 @@ struct Item { id: I64 }
 impl Drop for Item { fn drop(self: &mut Item) -> Unit { let _=print_i64(self.id) } }
 fn first(values: &List[U16]) -> I64 { I64.from(values.at(0)) }
 fn consume(value: Result[Item, Bool]) -> I64 {
-    match move value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }
+    match value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }
 }
 fn main() -> Result[I64, IoError] {
     var values LIST_TYPE = list()

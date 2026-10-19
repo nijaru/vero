@@ -698,7 +698,7 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
         "type Label=ByteView['static]\nfn prefix(v:Label)->ByteView{v}\nfn main()->I64{I64.from(prefix(b\"hi\").len())}",
         "type Failure=IoError\nfn fail()->Failure{Failure.Open}\nfn main()->I64{0}",
         "type Bottom=Never\nfn stop()->Bottom{stop()}\nfn main()->I64{0}",
-        "type Missing=Empty\nenum Empty{}\nfn f(x:Missing)->I64{match move x{}}\nfn main()->I64{0}",
+        "type Missing=Empty\nenum Empty{}\nfn f(x:Missing)->I64{match x{}}\nfn main()->I64{0}",
         "type Fixed=Row['static]\nstruct Row['a]{v:ByteView['a]}\nfn main()->I64{let Fixed{v}=Fixed{v:b\"hi\"};I64.from(v.len())}",
         "type Items=List[Bytes]\ntype Fallible=Result[Items,IoError]\nfn make()->Fallible{Ok(list())}\nfn main()->I64{match make(){Ok(items)=>{I64.from(items.len())},Err(e)=>{1}}}",
     ] {
@@ -765,8 +765,8 @@ fn loop_targets_join_only_actual_exits_and_all_backedges() {
         "fn f(flag:Bool,var b:Bytes)->I64{loop{if flag{let _=move b;b=bytes();continue};break I64.from(b.len())}}",
         "fn f()->I64{loop{if stop(){break true}else{break ()}}}",
         "fn f()->I64{loop{target(stop(),{break true})}}",
-        "fn f(e:Empty)->I64{loop{match move e {} }}",
-        "fn f(e:Result[Empty,I64])->I64{loop{match move e {Ok(x)=>{break true},Err(n)=>{break n}}}}",
+        "fn f(e:Empty)->I64{loop{match e {} }}",
+        "fn f(e:Result[Empty,I64])->I64{loop{match e {Ok(x)=>{break true},Err(n)=>{break n}}}}",
         "fn f()->I64{var x=1;var y=2;var p=&mut x;let old=loop{let saved=move p;p=&mut y;break saved};*old=7;*p=8;x+y}",
         "fn f()->I64{var n=0;'scan:while {n=n+1;if n<3{continue 'scan};if n==5{break 'scan};true}{n=n+1};n}",
     ] {
@@ -1207,7 +1207,7 @@ i=i+1}
 fn matching_reads_takes_or_borrows_payloads_without_erasing_owners() {
     let declarations = r#"enum Packet { Data(Bytes) }
 fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
-fn edit(packet:&mut Packet)->&mut Bytes{match mut *packet{Packet.Data(data)=>{data}}}
+fn edit(packet:&mut Packet)->&mut Bytes{match &mut *packet{Packet.Data(data)=>{data}}}
 fn consume(data:Bytes)->I64{I64.from(data.len())}
 fn inspect(data:&Bytes)->I64{I64.from(data.len())}
 fn factory()->Packet{Packet.Data(bytes())}
@@ -1215,20 +1215,21 @@ enum Number{Value(I64)}
 fn copied(view:ByteView)->Result[ByteView,Unit]{Ok(view)}
 fn read_view(view:ByteView)->I64{I64.from(view.len())}
 enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
-fn reset['a](slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choice.Left(value)=>{*value=b"fixed";*value},Choice.Right(value)=>{*value=b"fixed";*value}}}"#;
+fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut *slot{Choice.Left(value)=>{*value=b"fixed";*value},Choice.Right(value)=>{*value=b"fixed";*value}}}"#;
     for body in [
-        "let packet=factory();let first=match packet{Packet.Data(data)=>{I64.from(data.len())}};first+match packet{Packet.Data(data)=>{I64.from(data.len())}}",
+        "let packet=factory();let first=match &packet{Packet.Data(data)=>{I64.from(data.len())}};first+match &packet{Packet.Data(data)=>{I64.from(data.len())}}",
         "var packet=factory();let data=edit(&mut packet);data.push(65);I64.from(read(&packet).len())",
-        "let packet=factory();match move packet{Packet.Data(data)=>{consume(move data)}}",
-        "match move factory(){Packet.Data(data)=>{consume(move data)}}",
-        "inspect(match factory(){Packet.Data(data)=>{data}})",
-        "read_view(match factory(){Packet.Data(data)=>{data.view()}})",
-        "var n:Result[I64,Unit]=Ok(7);match mut n{Ok(value)=>{*value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
+        "let packet=factory();match packet{Packet.Data(data)=>{consume(move data)}}",
+        "match factory(){Packet.Data(data)=>{consume(move data)}}",
+        "inspect(match &factory(){Packet.Data(data)=>{data}})",
+        "read_view(match &factory(){Packet.Data(data)=>{data.view()}})",
+        "var n:Result[I64,Unit]=Ok(7);match &mut n{Ok(value)=>{*value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
         "let a=bytes();let view=match copied(a.view()){Ok(view)=>{view},Err(unit)=>{b\"\"}};I64.from(view.len())",
-        "var a=bytes();var value=Choice.Left(a.view());match mut value{Choice.Left(view)=>{*view=b\"fixed\"},Choice.Right(view)=>{*view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
+        "var a=bytes();var value=Choice.Left(a.view());match &mut value{Choice.Left(view)=>{*view=b\"fixed\"},Choice.Right(view)=>{*view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
         "var a=bytes();var b=bytes();let value=if true{Choice.Left(a.view())}else{Choice.Right(b.view())};match value{Choice.Left(view)=>{b.push(65);I64.from(view.len())},Choice.Right(view)=>{a.push(65);I64.from(view.len())}}",
         "var a=bytes();var value=Choice.Left(a.view());let fixed=reset(&mut value);I64.from(fixed.len())",
         "let value:Choice['static]=Choice.Left(b\"left\");match value{Choice.Left(view)=>{read_view(view)},Choice.Right(view)=>{read_view(view)}}",
+        "let escaped=match factory(){Packet.Data(data)=>{data}};I64.from(escaped.len())",
     ] {
         let source = format!("{declarations}\nfn main()->I64{{{body}}}");
         check_source(&source)
@@ -1236,40 +1237,28 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choice.Lef
     }
     for (body, code) in [
         (
-            "let packet=factory();match packet{Packet.Data(data)=>{consume(move *data)}}",
+            "let packet=factory();match &packet{Packet.Data(data)=>{consume(move *data)}}",
             "B001",
         ),
         (
-            "let packet=factory();match move packet{Packet.Data(data)=>{data.len()}};I64.from(read(&packet).len())",
+            "let packet=factory();match packet{Packet.Data(data)=>{data.len()}};I64.from(read(&packet).len())",
             "B001",
         ),
         (
-            "let packet=factory();match move &packet{Packet.Data(data)=>{I64.from(data.len())}}",
+            "let packet=factory();match *(&packet){Packet.Data(data)=>{I64.from(data.len())}}",
             "B001",
         ),
         (
-            "let packet=factory();match move *(&packet){Packet.Data(data)=>{I64.from(data.len())}}",
-            "B001",
-        ),
-        (
-            "var packet=factory();match mut (&mut packet){Packet.Data(data)=>{I64.from(data.len())}}",
-            "B001",
-        ),
-        (
-            "match mut factory(){Packet.Data(data)=>{I64.from(data.len())}}",
+            "match &mut factory(){Packet.Data(data)=>{I64.from(data.len())}}",
             "B004",
         ),
         (
-            "let packet=factory();match mut packet{Packet.Data(data)=>{I64.from(data.len())}}",
+            "let packet=factory();match &mut packet{Packet.Data(data)=>{I64.from(data.len())}}",
             "B004",
         ),
         (
             "var packet=factory();let data=edit(&mut packet);packet=factory();I64.from(data.len())",
             "B002",
-        ),
-        (
-            "let escaped=match factory(){Packet.Data(data)=>{data}};I64.from(escaped.len())",
-            "B003",
         ),
         (
             "read_view(match factory(){Packet.Data(data)=>{if true{data.view()}else{bytes().view()}}})",
@@ -1280,7 +1269,7 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choice.Lef
             "B003",
         ),
         (
-            "let escaped=match move factory(){Packet.Data(data)=>{&data}};I64.from(escaped.len())",
+            "let escaped=match factory(){Packet.Data(data)=>{&data}};I64.from(escaped.len())",
             "B003",
         ),
     ] {
@@ -1291,7 +1280,7 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choice.Lef
         "B003",
     );
     rejects(
-        "enum Packet { Data(Bytes) }\nfn bad(packet:& &mut Packet)->Unit{match mut **packet{Packet.Data(data)=>{data.push(65)}}}\nfn main()->I64{0}",
+        "enum Packet { Data(Bytes) }\nfn bad(packet:& &mut Packet)->Unit{match &mut **packet{Packet.Data(data)=>{data.push(65)}}}\nfn main()->I64{0}",
         "B004",
     );
 }
@@ -1300,8 +1289,8 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match mut *slot{Choice.Lef
 fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
     for source in [
         "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match move e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{var e:E['static]=E.Empty;match mut e{E.Empty=>{0},E.Ref(value)=>{**value}}}",
+        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
+        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{var e:E['static]=E.Empty;match &mut e{E.Empty=>{0},E.Ref(value)=>{**value}}}",
         "struct P['a]{owner:Bytes,r:&'a I64}\nenum E['a]{Empty,Data(P['a])}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Data(value)=>{*value.r}}}",
         "enum E['a,'b] where 'b:'a{Empty,Ref(&'a &'b I64)}\nfn main()->I64{let e:E['static,'static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{**value}}}",
         "enum E['a,'b] where 'b:'a{Empty,Ref(&'a &'b I64)}\nfn inner['a,'b](r:&'a &'b I64)->&'b I64{*r}\nfn good['a,'b](x:&'a &'b I64)->I64{let e:E['a,'b]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*inner(value)}}}\nfn main()->I64{0}",
@@ -1322,10 +1311,13 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
             "B003",
         );
     }
-    for selected in ["if flag{&left}else{&right}", "if flag{left}else{right}"] {
+    for (selected, arm) in [
+        ("if flag{&left}else{&right}", "{*value}"),
+        ("if flag{left}else{right}", "{value}"),
+    ] {
         rejects(
             &format!(
-                "enum E['a]{{Empty,Data(ByteView['a])}}\nfn bad['a](input:ByteView['a],flag:Bool)->ByteView['static]{{let left:E['a]=E.Data(b\"known\");let right:E['a]=E.Empty;let selected={selected};match selected{{E.Empty=>{{b\"\"}},E.Data(value)=>{{value}}}}}}\nfn main()->I64{{0}}"
+                "enum E['a]{{Empty,Data(ByteView['a])}}\nfn bad['a](input:ByteView['a],flag:Bool)->ByteView['static]{{let left:E['a]=E.Data(b\"known\");let right:E['a]=E.Empty;let selected={selected};match selected{{E.Empty=>{{b\"\"}},E.Data(value)=>{arm}}}}}\nfn main()->I64{{0}}"
             ),
             "B003",
         );
@@ -2346,7 +2338,7 @@ fn uninhabited_operands_and_matches_preserve_structural_continuation() {
     for source in [
         "fn spin()->Never{spin()}\nfn f()->I64{spin()}\nfn main()->I64{0}",
         "fn spin()->Never{spin()}\nfn f()->I64{if spin(){true}else{()}}\nfn main()->I64{0}",
-        "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(x:Dead)->Never{match move x{}}\nfn g(x:&Empty)->Never{match x{}}\nfn main()->I64{0}",
+        "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(x:Dead)->Never{match x{}}\nfn g(x:&Empty)->Never{match x{}}\nfn main()->I64{0}",
         "fn f(r:Result[Never,I64])->I64{match r{Err(n)=>{n},Ok(x)=>{true}}}\nfn main()->I64{f(Err(3))}",
         "fn f(r:Result[Never,IoError])->Result[I64,IoError]{r?}\nfn main()->I64{0}",
         "fn f(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}\nfn main()->I64{0}",

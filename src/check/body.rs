@@ -1222,8 +1222,8 @@ impl<'a> FunctionChecker<'a> {
                 expression.borrowing = borrowing;
                 expression
             }
-            ast::ExprKind::Match { mode, value, arms } => {
-                self.matching(*mode, value, arms, expected, required, span)?
+            ast::ExprKind::Match { value, arms } => {
+                self.matching(value, arms, expected, required, span)?
             }
             ast::ExprKind::Loop { body, .. } => {
                 self.check_unconditional_loop(span, body, expected, required)?

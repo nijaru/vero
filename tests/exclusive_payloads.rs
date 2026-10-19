@@ -5,9 +5,9 @@ use support::{Directory, expect};
 const TYPES: &str = r#"
 enum Pick['a]{Empty,Full(&'a mut I64)}
 fn identity['a](value:Pick['a])->Pick['a]{move value}
-fn read['a](value:Pick['a])->I64{match move value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
+fn read['a](value:Pick['a])->I64{match value{Pick.Empty=>{0},Pick.Full(p)=>{*p}}}
 fn choose['a](left:&'a mut I64,right:&'a mut I64,first:Bool)->Result[&'a mut I64,&'a mut I64]{if first{Ok(move left)}else{Err(move right)}}
-fn child['slot,'a](slot:&'slot mut Pick['a])->Pick['slot]{match mut *slot{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
+fn child['slot,'a](slot:&'slot mut Pick['a])->Pick['slot]{match &mut *slot{Pick.Empty=>{Pick.Empty},Pick.Full(p)=>{Pick.Full(&mut **p)}}}
 fn install['slot,'a](slot:&'slot mut Pick['a],value:&'a mut I64)->Pick['slot]{*slot=Pick.Full(move value);child(&mut *slot)}
 fn select['a](optional:Pick['a],actual:&'a mut I64)->&'a mut I64{move actual}
 "#;
@@ -18,8 +18,8 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
         "let empty:Pick['static]=Pick.Empty;read(identity(move empty))",
         "var n=7;read(identity(Pick.Full(&mut n)))",
         "var n=7;var slot:Pick=Pick.Empty;let child=install(&mut slot,&mut n);let _=read(move child);read(move slot)",
-        "var n=7;var m=8;let r=choose(&mut n,&mut m,true);match move r{Ok(p)=>{*p},Err(p)=>{*p}}",
-        "let empty:Pick['static]=Pick.Empty;match move empty{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
+        "var n=7;var m=8;let r=choose(&mut n,&mut m,true);match r{Ok(p)=>{*p},Err(p)=>{*p}}",
+        "let empty:Pick['static]=Pick.Empty;match empty{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
         "var n=7;let empty:Pick=Pick.Empty;*select(move empty,&mut n)",
         // Whole exchange gives each child its own continuing descriptor storage.
         "var n=7;var m=8;var slot=Pick.Full(&mut n);var previous=replace(&mut slot,Pick.Full(&mut m));let old=child(&mut previous);let fresh=child(&mut slot);read(move old)+read(move fresh)",
@@ -44,7 +44,7 @@ fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
     let ghost = "fn ghost()->Pick['static]{ghost()}";
     for body in [
         "let v=ghost();read(move v)",
-        "let v=ghost();match move v{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
+        "let v=ghost();match v{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
     ] {
         let error = vero::check_source(&format!("{TYPES}\n{ghost}\nfn main()->I64{{{body}}}"))
             .err()
@@ -74,10 +74,10 @@ fn maybe['slot,'a](slot:&'slot mut Pick['a],p:&'a mut I64,fail:Bool)->Result[Pic
 fn pointer['slot,'data](var target:&'slot mut &'data mut I64,other:&'slot mut &'data mut I64)->Pick['slot]{target=move other;Pick.Full(&mut **target)}
 struct Pointers['a]{original:&'a mut I64,target:&'a mut I64}
 fn pointer_owned['a](var target:&'a mut I64,other:&'a mut I64)->Pointers['a]{let original=replace(&mut target,move other);Pointers{original:move original,target:move target}}
-fn sparse['a](var r:Result[&'a mut I64,IoError])->Result[I64,IoError]{match r{Ok(_)=>{let p=r?;Ok(*p)},Err(_)=>{let p=r?;Ok(*p)}}}
+fn sparse['a](var r:Result[&'a mut I64,IoError])->Result[I64,IoError]{let p=r?;Ok(*p)}
 "#;
     for body in [
-        "var n=7;var slot:Pick=Pick.Empty;match move maybe(&mut slot,&mut n,true){Ok(v)=>{read(move v)},Err(_)=>{read(move slot)}}",
+        "var n=7;var slot:Pick=Pick.Empty;match maybe(&mut slot,&mut n,true){Ok(v)=>{read(move v)},Err(_)=>{read(move slot)}}",
         // A named owning result promises joint usability; borrowed post-slots do not.
         "var a=1;var b=2;let Pointers{original:p,target:q}=pointer_owned(&mut a,&mut b);let v=Pick.Full(&mut *q);let _=read(move v);*p+*q",
         "var n=7;let r:Result[&mut I64,IoError]=Err(IoError.Read);match sparse(move r){Ok(n)=>{n},Err(_)=>{0}}",
@@ -85,7 +85,7 @@ fn sparse['a](var r:Result[&'a mut I64,IoError])->Result[I64,IoError]{match r{Ok
         vero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for body in [
-        "var n=7;var slot:Pick=Pick.Empty;let r=maybe(&mut slot,&mut n,false);let parent=read(move slot);let child=match move r{Ok(v)=>{read(move v)},Err(_)=>{0}};parent+child",
+        "var n=7;var slot:Pick=Pick.Empty;let r=maybe(&mut slot,&mut n,false);let parent=read(move slot);let child=match r{Ok(v)=>{read(move v)},Err(_)=>{0}};parent+child",
         "var a=1;var b=2;var p=&mut a;var q=&mut b;let v=pointer(&mut p,&mut q);let bad=*q;bad+read(move v)",
     ] {
         let error = vero::check_source(&format!("{TYPES}\n{headers}\nfn main()->I64{{{body}}}"))
@@ -102,7 +102,7 @@ enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
 struct Outer['a]{work:Work['a]}
 impl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{let old=replace(&mut self.work,Work.Empty);let _=move old}}
 enum Direct['a]{Empty,Full(&'a mut I64)}
-impl['a] Drop for Direct['a]{fn drop(self:&mut Direct['a])->Unit{match mut *self{Direct.Empty=>{},Direct.Full(p)=>{**p=**p+1}}}}
+impl['a] Drop for Direct['a]{fn drop(self:&mut Direct['a])->Unit{match &mut *self{Direct.Empty=>{},Direct.Full(p)=>{**p=**p+1}}}}
 fn error()->Result[Unit,IoError]{Err(IoError.Read)}
 fn fail['a](work:Work['a])->Result[Unit,IoError]{error()?;Ok(())}
 "#;
@@ -169,7 +169,7 @@ fn main()->I64{{
     let _=print_i64(read(identity(Pick.Full(&mut n))))
     var m=8
     let r=choose(&mut n,&mut m,false)
-    let _=print_i64(match move r{{Ok(p)=>{{*p}},Err(p)=>{{*p}}}})
+    let _=print_i64(match r{{Ok(p)=>{{*p}},Err(p)=>{{*p}}}})
     var slot:Pick=Pick.Empty
     let installed=install(&mut slot,&mut n)
     let _=print_i64(read(move installed))

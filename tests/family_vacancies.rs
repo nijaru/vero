@@ -43,11 +43,11 @@ fn main()->I64{{
     let _=relay[Token,I64](10)
     let _=relay[&I64,I64](11)
     let _=relay[&mut I64,I64](12)
-    match move nested[Token]() {{
-        Ok(value)=>{{match move value{{Maybe.Empty=>{{let _=print_i64(20)}},Maybe.Full(item)=>{{}}}}}},
+    match nested[Token]() {{
+        Ok(value)=>{{match value{{Maybe.Empty=>{{let _=print_i64(20)}},Maybe.Full(item)=>{{}}}}}},
         Err(error)=>{{let _=print_i64(99)}}
     }}
-    match move propagate[Token](30){{Ok(value)=>{{}},Err(error)=>{{let _=print_i64(error)}}}}
+    match propagate[Token](30){{Ok(value)=>{{}},Err(error)=>{{let _=print_i64(error)}}}}
     let _=choose(Token{{id:1}},true)
     let _=choose(Token{{id:2}},false)
     let _=reverse(Token{{id:3}},true)
@@ -61,7 +61,7 @@ fn main()->I64{{
     let _=print_i64(n)
     var slot=empty[&mut I64,I64](0)
     fill(&mut slot,&mut n)
-    match move slot{{Ok(value)=>{{*value=8}},Err(error)=>{{}}}}
+    match slot{{Ok(value)=>{{*value=8}},Err(error)=>{{}}}}
     let _=print_i64(n)
     0
 }}
@@ -110,8 +110,8 @@ fn main()->I64{{
     *pointer=empty[I64,I64](0)
     let pointer=slot(&mut value)
     let previous=replace(pointer,empty[I64,I64](2))
-    match move previous{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
-    match move value{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
+    match previous{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
+    match value{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}
     0
 }}
 "#

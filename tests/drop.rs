@@ -54,7 +54,7 @@ fn main()->Result[I64,IoError]{{
     let returned=block_result()
     let branch=if true{{let guard=Log{{n:3}};Log{{n:4}}}}else{{Log{{n:9}}}}
     let looped=loop{{let guard=Log{{n:5}};break Log{{n:6}}}}
-    let matched=match move Envelope.Full(Log{{n:7}}){{
+    let matched=match Envelope.Full(Log{{n:7}}){{
         Envelope.Full(p)=>{{let guard=Log{{n:8}};move p}},
         Envelope.Empty=>{{Log{{n:9}}}}
     }}
@@ -84,7 +84,7 @@ impl['x,'y] Drop for Token['y,'x] {{
 }}
 enum Envelope['a,'b] where 'a:'b {{Full(Token['a,'b]),Empty}}
 fn inspect['a,'b](envelope:Envelope['a,'b])->I64 where 'a:'b {{
-    match move envelope {{
+    match envelope {{
         Envelope.Full(item)=>{{let guard=Log{{n:2}};42}},
         Envelope.Empty=>{{0}}
     }}
@@ -426,7 +426,7 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             "B001",
         ),
         (
-            "enum R{A(I64),B}\nimpl Drop for R{fn drop(self:&mut R)->Unit{}}\nfn consume(r:R)->I64{match move r{R.A(n)=>{n},R.B=>{0}}}",
+            "enum R{A(I64),B}\nimpl Drop for R{fn drop(self:&mut R)->Unit{}}\nfn consume(r:R)->I64{match r{R.A(n)=>{n},R.B=>{0}}}",
             "B001",
         ),
         (

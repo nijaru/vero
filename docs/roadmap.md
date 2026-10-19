@@ -42,9 +42,10 @@ The dependency order is:
    and weak writable whole-family member transport. Concrete Exclusive multiplicity,
    Element/coarse hidden descriptor effects, ungrounded
    source-less cycles, and the wider interface-only DATA boundary remain unfinished.
-   The design-only Option specimen and redesigned matching are not thereby delivered.
-3. Land redesigned matching in slices: base consuming/reference matching first, then
-   ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
+   The design-only Option specimen is not thereby delivered. Base consuming/reference
+   matching is implemented; its ranges/alternatives and guard slices remain.
+3. Land the remaining matching slices: inclusive integer ranges and alternatives,
+   then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
 ### First-delivery admission
@@ -226,8 +227,8 @@ fields/payloads, with affine default and rejection of inherently affine fields o
 custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
 `#[equal]`, inclusive-range and alternative patterns, and borrowed-binding pattern
 guards; none of those is implemented yet. Shallow must-use and the general
-unused-value warning are implemented. This does not qualify redesigned matching, unknown
-destruction, or the complete new loan model.
+unused-value warning are implemented. Base consuming/reference matching is implemented;
+ranges, alternatives, guards, unknown destruction, and the complete new loan model are not.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
@@ -235,7 +236,8 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-the full hidden-effect boundary, general repeated/exclusive publication, or redesigned matching.
+the full hidden-effect boundary, general repeated/exclusive publication, or the
+remaining matching slices.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -277,9 +279,8 @@ interface review.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
-checks against remaining cleanup. Default consuming match is a breaking change.
-Land base value/reference matching first, then inclusive integer ranges and
-alternatives, then borrowed-binding guards. Qualify whole-reference transfer versus
+checks against remaining cleanup. Base consuming/reference matching is implemented.
+Land inclusive integer ranges and alternatives next, then borrowed-binding guards. Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming
 the corresponding pattern slice. These slices share acquisition, exhaustiveness,

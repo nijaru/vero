@@ -1,14 +1,13 @@
 use super::{FunctionChecker, unify};
 use crate::{
-    ast::{self, MatchMode},
-    ir::{self, Expr, ExprKind, Ty},
+    ast,
+    ir::{self, Expr, ExprKind, Ty, loans::Access},
     source::{Diagnostic, Result, Span},
 };
 
 impl FunctionChecker<'_> {
     pub(super) fn matching(
         &mut self,
-        mode: MatchMode,
         syntax: &ast::Expr,
         arms: &[ast::Arm],
         expected: Option<&Ty>,
@@ -16,25 +15,33 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let mut value = self.expr(syntax, None)?;
-        if mode == MatchMode::Read {
-            while matches!(value.ty, Ty::Reference { .. }) {
-                value = self.dereference(value, span, true)?;
+        let structural = arms
+            .iter()
+            .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
+        let reference = matches!(value.ty, Ty::Reference { .. });
+        let mut borrow = None;
+        if reference && value.place.is_some() {
+            // `match reference` acquires the descriptor itself, whether or not
+            // the pattern later peels it. A wildcard still transfers it.
+            value = self.own(value)?;
+        }
+        if structural && reference {
+            // Peel the shells a structural pattern actually tests. The
+            // descriptor expression remains the match value, so its borrow
+            // lasts through the selected arm; bindings lend from the place.
+            while let Ty::Reference { access, .. } = &value.ty {
+                let access = *access;
+                borrow = Some(match (borrow, access) {
+                    (Some(Access::Shared), _) | (_, Access::Shared) => Access::Shared,
+                    _ => Access::Exclusive,
+                });
+                value = self.dereference(value, span, borrow == Some(Access::Shared))?;
             }
-        } else if matches!(value.ty, Ty::Reference { .. }) {
-            return Err(Diagnostic::new(
-                span,
-                "B001",
-                "match move and match mut require a nominal value; dereference explicitly to access its referent",
-            ));
         }
         let tags = self.typing.match_tags(span).to_vec();
-        let consuming = mode == MatchMode::Move;
+        let consuming = !reference;
         if consuming {
-            if self.program.destructor(&value.ty).is_some()
-                && arms
-                    .iter()
-                    .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }))
-            {
+            if self.program.destructor(&value.ty).is_some() && structural {
                 return Err(Diagnostic::new(
                     span,
                     "B001",
@@ -45,16 +52,16 @@ impl FunctionChecker<'_> {
             self.consume_temporary(&value);
         } else if let Some(place) = &value.place {
             self.available(place, span)?;
-            if mode == MatchMode::Mut {
+            if borrow == Some(Access::Exclusive) {
                 self.writable(place, span)?;
             } else {
                 self.conflict(place, false, span)?;
             }
-        } else if mode == MatchMode::Mut {
+        } else if borrow == Some(Access::Exclusive) {
             return Err(Diagnostic::new(
                 span,
                 "B004",
-                "match mut requires writable nominal storage",
+                "exclusive reference matching requires writable nominal storage",
             ));
         }
         let place =
@@ -90,7 +97,7 @@ impl FunctionChecker<'_> {
             };
             let reachable = self.program.inhabited(&value.ty)
                 && tag.map_or_else(
-                    || tags.iter().any(|tag| !seen.contains(tag)),
+                    || !structural || tags.iter().any(|tag| !seen.contains(tag)),
                     |tag| tags.contains(&tag),
                 );
             let isolated = (!reachable).then(|| self.hypothetical());

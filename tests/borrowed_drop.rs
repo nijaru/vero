@@ -96,7 +96,7 @@ fn borrowed_drop_keeps_element_exclusives_and_readonly_dependencies_guarded() {
             "T010"
         );
     }
-    let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{match self{R.Full(p)=>{*p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
+    let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{match self{R.Full(p)=>{**p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
     assert_eq!(vero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"
 struct Via['a,'b]{view:&'a ByteView['b]}
@@ -164,7 +164,7 @@ impl['a] Drop for Maybe['a]{{fn drop(self:&mut Maybe['a])->Unit{{}}}}
             "B003",
         ),
         (
-            "let choice=Choice.Full(Read{view:b\"S\"});match move choice{Choice.Empty=>{},Choice.Full(read)=>{},Choice.Many(items)=>{}};0",
+            "let choice=Choice.Full(Read{view:b\"S\"});match choice{Choice.Empty=>{},Choice.Full(read)=>{},Choice.Many(items)=>{}};0",
             "B001",
         ),
     ] {
@@ -183,7 +183,7 @@ fn native_shared_conditional_hooks_use_updated_payloads_and_actual_elements() {
 enum Choice['a]{{Empty,Full(Read['a]),Many(List[Read['a]])}}
 impl['a] Drop for Choice['a]{{
     fn drop(self:&mut Choice['a])->Unit{{
-        match mut *self{{
+        match &mut *self{{
             Choice.Empty=>{{let _=print_view(b"0")}},
             Choice.Full(read)=>{{let _=print_view(b"1");let _=print_view(read.view)}},
             Choice.Many(reads)=>{{let _=print_i64(I64.from(reads.len()));reads.push(Read{{view:b"+"}})}}

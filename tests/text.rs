@@ -17,7 +17,7 @@ fn main()->Result[I64,SliceError]{let value=text.Text.from_view("Aé");let row=R
         r#"import std.text
 fn main()->I64{var value=text.Text.from_view("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=(move value).into_bytes();I64.from(raw.len())}"#,
         r#"import std.text
-fn main()->I64{match move text.Text.from_bytes(bytes()){Ok(value)=>{let raw=(move value).into_bytes();I64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;I64.from(bytes.len())}}}"#,
+fn main()->I64{match text.Text.from_bytes(bytes()){Ok(value)=>{let raw=(move value).into_bytes();I64.from(raw.len())},Err(error)=>{let text.InvalidText{bytes,error}=move error;let _=error;I64.from(bytes.len())}}}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -88,7 +88,7 @@ fn main()->Result[I64,text.InvalidText]{
     let _=print_i64(I64.from(empty.view().count_scalars()))
     var invalid=bytes()
     invalid.push(65);invalid.push(255)
-    match move Text.from_bytes(move invalid){
+    match Text.from_bytes(move invalid){
         Ok(value)=>{let _=move value;return Ok(6)},
         Err(error)=>{
             let text.InvalidText{bytes,error}=move error

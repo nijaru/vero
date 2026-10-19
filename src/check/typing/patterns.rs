@@ -1,6 +1,6 @@
 use super::{Destructure, Elaborator, ResolvedPattern, Symbol};
 use crate::{
-    ast::{self, BindingPatternKind, MatchMode, RecordPatternField},
+    ast::{self, BindingPatternKind, RecordPatternField},
     ir::{Passing, PatternBinding, Ty, TypeVariable, loans::Access, origins::Origin},
     source::{Diagnostic, Result, Span},
 };
@@ -38,7 +38,7 @@ impl Elaborator<'_> {
                 }
             };
         let ty = self.expr(value, expected.as_ref(), true, admitted)?;
-        let resolved = self.resolve_pattern(pattern, &ty, MatchMode::Move)?;
+        let resolved = self.resolve_pattern(pattern, &ty, None, false)?;
         self.facts.destructures.insert(
             span,
             Destructure {
@@ -53,10 +53,11 @@ impl Elaborator<'_> {
         &mut self,
         pattern: &ast::BindingPattern,
         ty: &Ty,
-        mode: MatchMode,
+        borrow: Option<Access>,
+        peel: bool,
     ) -> Result<ResolvedPattern> {
         let mut resolved = ResolvedPattern::default();
-        self.pattern_at(pattern, ty, mode, &mut Vec::new(), &mut resolved)?;
+        self.pattern_at(pattern, ty, borrow, peel, &mut Vec::new(), &mut resolved)?;
         Ok(resolved)
     }
 
@@ -64,15 +65,38 @@ impl Elaborator<'_> {
         &mut self,
         pattern: &ast::BindingPattern,
         ty: &Ty,
-        mode: MatchMode,
+        borrow: Option<Access>,
+        peel: bool,
         projection: &mut Vec<usize>,
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let BindingPatternKind::Record { path, fields } = &pattern.kind else {
             let local = self.flow.bindings[&pattern.span];
-            self.pattern_leaf(local, pattern.span, ty, mode, projection, resolved)?;
+            self.pattern_leaf(local, pattern.span, ty, borrow, projection, resolved)?;
             return Ok(());
         };
+        // Decomposition peels reference shells only to reach the tested
+        // record shape; each shell clamps nested access read-only.
+        let mut ty = ty.clone();
+        let mut borrow = borrow;
+        while let Ty::Reference {
+            access, referent, ..
+        } = ty
+        {
+            if !peel {
+                return Err(Diagnostic::new(
+                    pattern.span,
+                    "T010",
+                    "record destructuring through a reference is not yet supported; destructure the reference separately",
+                ));
+            }
+            borrow = Some(match (borrow, access) {
+                (Some(Access::Shared), _) | (_, Access::Shared) => Access::Shared,
+                _ => Access::Exclusive,
+            });
+            ty = *referent;
+        }
+        let ty = &ty;
         let nominal = self.nominal(
             &path.path().expect("parsed record pattern path"),
             (ty != &Ty::Never).then_some(ty),
@@ -133,7 +157,7 @@ impl Elaborator<'_> {
                         self.values.program.field_type(&nominal, index)
                     };
                     projection.push(index);
-                    self.pattern_at(pattern, &field_ty, mode, projection, resolved)?;
+                    self.pattern_at(pattern, &field_ty, borrow, peel, projection, resolved)?;
                     projection.pop();
                 }
                 RecordPatternField::Remainder(span) => {
@@ -145,7 +169,7 @@ impl Elaborator<'_> {
                             self.values.program.field_type(&nominal, index)
                         };
                         projection.push(index);
-                        self.pattern_leaf(local, *span, &field_ty, mode, projection, resolved)?;
+                        self.pattern_leaf(local, *span, &field_ty, borrow, projection, resolved)?;
                         projection.pop();
                     }
                 }
@@ -159,39 +183,26 @@ impl Elaborator<'_> {
         local: usize,
         span: Span,
         ty: &Ty,
-        mode: MatchMode,
+        borrow: Option<Access>,
         projection: &[usize],
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let ty = self.resolved(ty);
         let variable = TypeVariable::Pattern(span, local);
-        let passing = match mode {
-            MatchMode::Move => Passing::Take,
-            MatchMode::Mut => Passing::Exclusive,
-            MatchMode::Read => match self.copyable(&ty) {
-                Some(true) => Passing::ReadCopy,
-                Some(false) => Passing::Shared,
-                None => {
-                    self.pending = true;
-                    let binding = self.components.pattern(variable, ty);
-                    self.facts.locals.insert(local, binding);
-                    return Ok(());
-                }
-            },
+        let passing = match borrow {
+            None => Passing::Take,
+            Some(Access::Shared) => Passing::Shared,
+            Some(Access::Exclusive) => Passing::Exclusive,
         };
         let binding_ty = if passing.borrowed() {
             Ty::Reference {
                 // One remainder may introduce several independent descriptors
                 // at its real source span, so use local identity as the slot.
                 origin: Origin::inferred(self.values.function, span, local),
-                access: if passing == Passing::Exclusive {
-                    Access::Exclusive
-                } else {
-                    Access::Shared
-                },
+                access: borrow.expect("borrowed pattern access"),
                 referent: Box::new(ty.clone()),
             }
-        } else if ty.borrow().is_some() && mode == MatchMode::Move {
+        } else if ty.borrow().is_some() {
             self.open_descriptor(&ty, span, local)
         } else {
             ty.clone()

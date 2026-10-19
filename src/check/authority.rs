@@ -704,7 +704,7 @@ fn main()->I64{0}
         let program = crate::check_source(
             r#"
 enum Hold['a]{Empty,Full(&'a mut I64)}
-fn unwrap['a](v:Hold['a])->&'a mut I64{match move v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
+fn unwrap['a](v:Hold['a])->&'a mut I64{match v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
 fn phantom()->&'static mut I64{let empty:Hold['static]=Hold.Empty;unwrap(move empty)}
 fn main()->I64{0}
 "#,

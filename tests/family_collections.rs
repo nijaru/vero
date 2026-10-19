@@ -37,7 +37,7 @@ fn main()->I64{{
         var values:List[Held]=list()
         values.push(Held{{value:&left}})
         values.push(Held{{value:&right}})
-        match move through(values){{
+        match through(values){{
             Ok(returned)=>{{let _=print_i64(I64.from(returned.len()))}},
             Err(error)=>{{}}
         }}

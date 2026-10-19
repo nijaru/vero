@@ -150,7 +150,7 @@ pub fn choose['r,'a](x:&'r mut Row['a],y:&'r mut Row['a])->&'r mut Row['a]{move 
 pub type Buffer=Bytes
 type Hidden=Bytes
 pub fn new()->Cell{var a=bytes();a.push(65);var b=bytes();b.push(66);Cell{value:Optional.Some(move a),other:move b}}
-pub fn extract(c:&mut Cell)->Bytes{match move replace(&mut c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
+pub fn extract(c:&mut Cell)->Bytes{match replace(&mut c.value,Optional.None){Optional.Some(b)=>{move b},Optional.None=>{bytes()}}}
 pub struct Refs['a]{pub a:&'a mut I64,pub b:&'a mut I64}
 pub fn references['a](var a:&'a mut I64,var b:&'a mut I64)->Refs['a]{swap(&mut a,&mut b);Refs{a:a,b:b}}
 pub fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace[&'a mut I64](&mut a,b);Refs{a:a,b:previous}}
@@ -194,7 +194,7 @@ fn main()->Result[I64,IoError]{
     var d=bytes();d.push(68)
     var spare=c.Optional.Some(move d)
     swap(&mut cell.value,&mut spare)
-    match move spare{c.Optional.None=>{print_view(b"N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
+    match spare{c.Optional.None=>{print_view(b"N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
     var data_a=bytes();data_a.push(81);var data_b=bytes();data_b.push(82)
     var row=c.Row{piece:data_a.view()};var other=c.Row{piece:data_b.view()}
     let destination=c.choose(&mut row,&mut other)

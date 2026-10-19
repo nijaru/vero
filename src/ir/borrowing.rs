@@ -689,7 +689,7 @@ mod tests {
             referent: Box::new(Ty::Parameter(parameter)),
         };
         program.signatures[0].params[0].ty = reference.clone();
-        let schema = program.input_schema(0, Passing::ReadCopy, &reference);
+        let schema = program.input_schema(0, Passing::Shared, &reference);
         assert_eq!(schema.len(), 2);
         assert_eq!(schema[1].source, Incoming::new(0, vec![]).contents(&[]));
         assert_eq!(schema[1].parent, Some(0));

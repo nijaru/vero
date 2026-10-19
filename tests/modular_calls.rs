@@ -87,7 +87,7 @@ fn show(n:I64)->Unit{let _=print_i64(n);}
 fn exercise(first:Bool)->Unit{
  var n=1;var m=2;var parent=&mut n;var child=Child.Empty;
  let result=conditional(&mut parent,&mut child,first);
- match move result{
+ match result{
   Ok(returned)=>{*returned=&mut m;show(2);},
   Err(_)=>{show(-1);}
  }
@@ -273,7 +273,7 @@ enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:Maybe['a],audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a])->Unit{
     let previous=replace(&mut a.statistics,Maybe.Empty);
-    match move previous{
+    match previous{
         Maybe.Empty=>{()},
         Maybe.Full(parent)=>{
             let child:&'a mut I64=&mut parent.count;
@@ -291,12 +291,12 @@ fn update['a](a:&mut Accounting['a])->Unit{
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->Unit{
-    match mut *spare{
+    match &mut *spare{
         Maybe.Empty=>{loop{}},
         Maybe.Full(other)=>{swap(&mut a.statistics,other)}
     }
     let previous=replace(&mut *spare,Maybe.Empty);
-    match move previous{
+    match previous{
         Maybe.Empty=>{loop{}},
         Maybe.Full(parent)=>{
             let child:&'a mut I64=&mut parent.count;

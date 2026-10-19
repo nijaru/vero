@@ -178,7 +178,8 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen or implement redesigned matching. Whole-family List[T] forwarding
+Option specimen or implement the remaining matching slices (ranges, alternatives,
+guards, whole-binding arms). Whole-family List[T] forwarding
 also supports opaque, borrow-free, and captured Shared graphs through results and
 writable member slots. Mutable generic helpers may forward, insert, and exchange
 whole lists without Copy/static bounds. Element and alternative exact destinations
@@ -472,24 +473,33 @@ must appear. Impossible written arms still check but add no continuing edge/resu
 Records need inhabited fields, enums an inhabited alternative, references an inhabited
 referent; empty lists are inhabited. Empty match requires a proved uninhabited value.
 
-Current matching differs materially from the redesigned value/reference model:
+Matching follows ordinary acquisition:
 
-| Form | Current behavior |
+| Form | Behavior |
 |---|---|
-| `match value` | Preserve scrutinee; copy proved-Copy payloads, otherwise lend shared |
-| Reference operand in plain match | Dereference for inspection but still copy Copy leaves |
-| `match move value` | Acquire owned nominal scrutinee and selected payload |
-| `match mut place` | Borrow nominal storage exclusively; all payloads bind references |
+| `match value` | Acquire the scrutinee: Copy or ownership transfer; selected payloads bind by value |
+| `match &value` | Shared inspection; structural patterns peel reference shells and bind leaves by shared reference |
+| `match &mut value` | Exclusive inspection; leaves bind by exclusive reference |
 
-Use `match mut *reference` to select a referent rather than guessing descriptor-slot
-intent. Consuming reference descriptors or affine borrowed storage rejects. Current
-plain reference matching does not yet support scalar payload lending. Generic bodies
-freeze their Copy-or-lend choice before specialization: an unbounded T payload can
-be lent even when a particular instance substitutes a Copy scalar. Newly borrowed
-patterns retain type-validity evidence; transferred reference patterns use the same
-checked validity-region relation as ordinary reference coercion. Nested record
-patterns inherit the chosen mode; custom Drop prevents consuming decomposition.
-Discarded components and consuming catchalls use immediate disposal as described above.
+Structural patterns peel reference shells only to reach the tested shape; a
+whole/wildcard pattern does not implicitly dereference. Through a shared parent a
+field binds `&T` even when T is Copy, and a stored `&'data mut T` binds
+`&'slot &'data mut T`; an exclusive parent yields `&'slot mut &'data mut T`. Shared
+shells clamp nested access read-only. `match reference` acquires the descriptor
+itself before structural matching, so an exclusive descriptor is transferred;
+write `match &mut *reference` to reborrow when the original must remain usable.
+Pattern bindings freeze at declaration checking: specialization does not turn a
+transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
+retain type-validity evidence; transferred reference patterns use the ordinary
+validity-region relation. Nested records inherit the adjusted access. Custom Drop
+prevents consuming decomposition. Discarded components and consuming catchalls use
+immediate disposal as described above.
+
+Current arm syntax is a constructor path or `_`; whole-binding arms, inclusive
+ranges, alternatives, and guards are not implemented. A wildcard-only match discards
+or borrows the scrutinee without dereferencing it. Record patterns still require
+owned record edges; decomposing a record through a reference field is not yet
+supported in `let` or inside a match payload.
 
 Result has explicit Ok/Err construction. `?` acquires a Result, extracts success, or
 returns exactly the enclosing error type. No implicit success lifting, From conversion,

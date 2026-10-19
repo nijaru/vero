@@ -38,10 +38,10 @@ fn io_code(error:IoError)->I64{match error{
     IoError.Argument=>{1},IoError.Open=>{2},IoError.Read=>{3},IoError.TooLarge=>{4},IoError.Write=>{5}
 }}
 fn rejected(n:U64)->Result[Unit,IoError]{
-    match move argument(n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
+    match argument(n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
         if io_code(error)!=1{return Err(error)}
     }}
-    match move read_file(b"missing\0path",n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
+    match read_file(b"missing\0path",n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
         if io_code(error)!=4{return Err(error)}
     }}
     print_u64(n)?

@@ -87,7 +87,7 @@ fn main() -> Result[I64, IoError] {
     input.set(0, 65)
     let data = owned(move input)
     print_i64(taken(data.view()))?
-    match move forward(move data) {
+    match forward(move data) {
         Ok(output) => { print_view(output.view())?
 print_view(b"\n")? },
         Err(error) => { return Err(error) }
@@ -755,7 +755,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
             let lib.Packet['_,'static]{tag:first,data:_}=move family
             print_view(first)?
             let choice=lib.Selected['_].Full(lib.make['_](input.view())?)
-            match move choice {
+            match choice {
                 lib.Selected['_].Full(packet)=>{
                     let lib.Family['_,'static]{tag,data}=move packet
                     print_view(tag)?
@@ -1058,7 +1058,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
             print_i64(n)?
             print_i64(I64.from(library.label(b"hello").len()))?
             let choice=library.Outcome.Data(library.Bag{data:bytes(),n:8})
-            match move choice {
+            match choice {
                 library.Outcome.Data(p)=>{
                     let Payload{data:_,n}=move p
                     print_i64(n)?
@@ -1298,11 +1298,11 @@ fn main() -> Result[I64, IoError] {{
 enum Empty{}
 struct Dead{bytes:Bytes,empty:Empty}
 enum Choice{Missing(Dead),Present(Bytes)}
-fn absurd(n:Empty)->Never{match move n{}}
+fn absurd(n:Empty)->Never{match n{}}
 fn pointer(p:&mut Empty)->I64{match p{}}
 fn from_error(r:Result[Never,I64])->Result[I64,I64]{r?}
 fn no_error(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}
-fn measure(e:Choice)->I64{match move e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{I64.from(b.len())}}}
+fn measure(e:Choice)->I64{match e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{I64.from(b.len())}}}
 fn main()->Result[I64,IoError]{
     match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
     print_i64(no_error(Ok(8))?)?
@@ -1679,7 +1679,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
             Ok(move owner)
         }
         fn caught()->I64 {
-            match move consume(owned()) {
+            match consume(owned()) {
                 Ok(value)=>{let _=move value;9},
                 Err(error)=>{classify(error)}
             }
@@ -2139,9 +2139,9 @@ fn main() -> I64 {
     sum = sum + I64.from(units.len())
     var effects = 0
     let result = partial(&mut effects)
-    sum = sum + match move result {
+    sum = sum + match result {
         Ok(value) => { I64.from(value.data.len()) },
-        Err(error) => { match move error {
+        Err(error) => { match error {
             Failure.Input(data) => { I64.from(data.len()) },
             Failure.Other => { 99 }
         } }
@@ -2460,7 +2460,7 @@ struct Owned['a]{label:ByteView['a],data:Bytes}
 enum Envelope['a]{Data(Owned['a])}
 enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
 fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
-fn edit(packet:&mut Packet)->&mut Bytes{match mut *packet{Packet.Data(data)=>{data}}}
+fn edit(packet:&mut Packet)->&mut Bytes{match &mut *packet{Packet.Data(data)=>{data}}}
 fn inspect(data:&Bytes)->I64{I64.from(data.len())}
 fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
 fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
@@ -2471,17 +2471,17 @@ fn main()->Result[I64,IoError]{
 var b=bytes()
 b.push(65)
 var packet=Packet.Data(move b)
-print_i64(I64.from(match packet{Packet.Data(data)=>{data.len()}}))?
+print_i64(I64.from(match &packet{Packet.Data(data)=>{data.len()}}))?
 print_i64(I64.from(read(&packet).len()))?
 let child=edit(&mut packet)
 child.push(66)
 print_i64(I64.from(child.len()))?
-let owned=match move packet{Packet.Data(data)=>{move data}}
+let owned=match packet{Packet.Data(data)=>{move data}}
 print_view(owned.view())?
 print_view(b"\n")?
-print_i64(inspect(match factory(){Packet.Data(data)=>{data}}))?
+print_i64(inspect(match &factory(){Packet.Data(data)=>{data}}))?
 var n:Result[I64,Unit]=Ok(7)
-match mut n{Ok(value)=>{*value=9},Err(unit)=>{()}}
+match &mut n{Ok(value)=>{*value=9},Err(unit)=>{()}}
 print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?
 let copied=match envelope(owned.view()){Envelope.Data(payload)=>{payload.label}}
 print_view(copied)?
@@ -2489,12 +2489,12 @@ print_view(b"\n")?
 var released=bytes()
 released.push(88)
 var choice=Choice.Left(released.view())
-match mut choice{Choice.Left(view)=>{*view=b"fixed"},Choice.Right(view)=>{*view=b"fixed"}}
+match &mut choice{Choice.Left(view)=>{*view=b"fixed"},Choice.Right(view)=>{*view=b"fixed"}}
 released.push(89)
 print_i64(I64.from(released.len()))?
 var i=0
 while i<3{
-let second=match move factory(){Packet.Data(data)=>{move data}}
+let second=match factory(){Packet.Data(data)=>{move data}}
 print_i64(I64.from(second.len()))?
 match failed(){Ok(value)=>{print_i64(value)?},Err(unit)=>{()}}
 i=i+1
@@ -2785,7 +2785,7 @@ copy(&row)}
     print_view(independent(b"M"))?
     let wrapped:Result[Row['static],Unit]=Ok(Row{piece:b"N",other:b"unused"})
     let reference=&wrapped
-    let selected=match *reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
+    let selected=match reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
     print_view(selected)?
     var owned=Owned{piece:b"old",payload:bytes()}
     save_owned(&mut owned,b"O")

@@ -448,8 +448,9 @@ only through explicit reference values, not an alternate parameter ABI.
 
 Calls and abandoned-expression prefixes store one checked `PreparedOperand` per
 expression: an acquired owned value or a delayed exclusive-reference recipe.
-There is no borrowed-place call operand or alternate parameter ABI. Matching still
-has its own internal access selection pending the pattern migration. There are no
+There is no borrowed-place call operand or alternate parameter ABI. Matching
+acquires the scrutinee ordinarily and adjusts structural patterns through reference
+shells; bindings inherit the adjusted access. There are no
 parallel expression/pass vectors.
 
 Owned arguments carry their checked acquisition. The checker validates original
@@ -463,7 +464,7 @@ address; activation materializes its owned descriptor after every operand comple
 
 The checker emits Copy acquisition only after proving Copy. One acquisition
 rule checks whole affine ownership, availability, and conflicts for bindings,
-owning arguments, constructors, return/block results, `match move`, and `?`.
+owning arguments, constructors, return/block results, consuming `match`, and `?`.
 Explicit `move` uses that same rule. Owning arguments acquire before reservation,
 so subsequent argument evaluation observes the transfer exactly as with an
 explicit source move. Fields and

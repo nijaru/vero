@@ -143,7 +143,7 @@ fn append(buffer: &mut Bytes, part: ByteView) -> Unit {
 
 fn main() -> Result[I64, IoError] {
     let input = read_file(argument(1)?.view(), 1048576)?
-    let index = match move rows.parse(input) {
+    let index = match rows.parse(input) {
         Ok(index) => { index },
         Err(error) => { return Ok(2) }
     }
@@ -177,7 +177,7 @@ fn main() -> Result[I64, IoError] {
     }
     var recovered = index.into_bytes()
     append(&mut recovered, b"extra=yes\n")
-    match move rows.parse(recovered) {
+    match rows.parse(recovered) {
         Ok(updated) => { print_u64(updated.count())? },
         Err(error) => { return Ok(2) }
     }
@@ -218,7 +218,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         let source = format!(
             "import \"rows.vro\"\nfn main()->Result[I64,IoError]{{\n\
              let input=read_file(argument(1)?.view(),1048576)?\n\
-             let index=match move rows.parse(input){{Ok(index)=>{{index}},Err(error)=>{{return Ok(2)}}}}\n\
+             let index=match rows.parse(input){{Ok(index)=>{{index}},Err(error)=>{{return Ok(2)}}}}\n\
              {body}\n}}"
         );
         let file = directory.write(&format!("{name}.vro"), source);
@@ -237,7 +237,7 @@ fn escaped() -> ByteView['static] {
     input.push(61)
     input.push(118)
     input.push(10)
-    match move rows.parse(input) {
+    match rows.parse(input) {
         Ok(index) => { index.entry(0).value },
         Err(error) => { b"" }
     }

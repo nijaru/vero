@@ -64,11 +64,6 @@ impl Components {
         Ok(())
     }
 
-    pub fn pattern(&mut self, variable: TypeVariable, payload: Ty) -> Ty {
-        self.patterns.insert(variable, payload);
-        self.variable(variable)
-    }
-
     pub fn pattern_payload(&self, variable: TypeVariable) -> &Ty {
         &self.patterns[&variable]
     }

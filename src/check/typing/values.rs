@@ -1,7 +1,7 @@
 use super::{Elaborator, Field, Symbol};
 use crate::{
-    ast::{self, MatchMode},
-    ir::{Tag, Ty, TypeVariable, origins::Owner},
+    ast,
+    ir::{Tag, Ty, TypeVariable, loans::Access, origins::Owner},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
@@ -221,13 +221,8 @@ impl Elaborator<'_> {
         })
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "match context and structural continuation are independent"
-    )]
     pub(super) fn matching(
         &mut self,
-        mode: MatchMode,
         value: &ast::Expr,
         arms: &[ast::Arm],
         expected: Option<&Ty>,
@@ -236,16 +231,25 @@ impl Elaborator<'_> {
         admitted: bool,
     ) -> Result<Ty> {
         let mut value_ty = self.expr(value, None, true, admitted)?;
-        if mode == MatchMode::Read {
-            while let Ty::Reference { referent, .. } = value_ty {
+        let scrutinee_ty = value_ty.clone();
+        let reference = matches!(value_ty, Ty::Reference { .. });
+        let structural = arms
+            .iter()
+            .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
+        let mut borrow = None;
+        if structural {
+            // A structural pattern peels reference shells only to reach its
+            // tested shape; whole/wildcard patterns never do.
+            while let Ty::Reference {
+                access, referent, ..
+            } = value_ty
+            {
+                borrow = Some(match (borrow, access) {
+                    (Some(Access::Shared), _) | (_, Access::Shared) => Access::Shared,
+                    _ => Access::Exclusive,
+                });
                 value_ty = *referent;
             }
-        } else if matches!(value_ty, Ty::Reference { .. }) {
-            return Err(Diagnostic::new(
-                span,
-                "B001",
-                "match move and match mut require a nominal value; dereference explicitly to access its referent",
-            ));
         }
         let unresolved = matches!(value_ty, Ty::TypeVariable(_));
         if unresolved {
@@ -279,12 +283,26 @@ impl Elaborator<'_> {
                 self.match_shapes.insert(span, shape.clone());
                 shape
             };
-            self.defer_match(value_ty, shape.clone(), mode, span);
+            self.defer_match(value_ty, shape.clone(), span);
             value_ty = shape;
         } else if let Some(shape) = self.match_shapes.get(&span).cloned() {
             self.constrain(&value_ty, &shape, span)?;
         }
-        let tags = self.tags(&value_ty, span)?;
+        if arms.is_empty() && !structural && self.inhabited(&value_ty) != Some(false) {
+            let nominal = matches!(value_ty, Ty::Result(..) | Ty::Enum(..))
+                || matches!(&value_ty, Ty::Reference { referent, .. }
+                    if matches!(referent.as_ref(), Ty::Result(..) | Ty::Enum(..)));
+            return Err(Diagnostic::new(
+                span,
+                if nominal { "T004" } else { "T001" },
+                "empty match requires a proved-uninhabited scrutinee",
+            ));
+        }
+        let tags = if structural {
+            self.tags(&value_ty, span)?
+        } else {
+            Vec::new()
+        };
         self.facts.match_tags.insert(span, tags.clone());
         let mut uncertain = unresolved
             || match &value_ty {
@@ -345,7 +363,7 @@ impl Elaborator<'_> {
                     && tags.contains(&constructor.tag);
                 let pattern = match (&constructor.payload, payload) {
                     (Some(payload), Some(pattern)) => {
-                        self.resolve_pattern(pattern, payload, mode)?
+                        self.resolve_pattern(pattern, payload, borrow, false)?
                     }
                     (None, None) => super::ResolvedPattern::default(),
                     _ => {
@@ -364,11 +382,15 @@ impl Elaborator<'_> {
                 catchall = true;
                 let reachable = !unresolved
                     && self.inhabited(&value_ty) != Some(false)
-                    && tags.iter().any(|tag| !seen.contains(tag));
+                    && (!structural || tags.iter().any(|tag| !seen.contains(tag)));
                 let mut pattern = super::ResolvedPattern::default();
-                if mode == MatchMode::Move {
-                    let local = self.flow.bindings[&arm.pattern.span];
-                    self.pattern_leaf(local, arm.pattern.span, &value_ty, mode, &[], &mut pattern)?;
+                let local = self.flow.bindings[&arm.pattern.span];
+                if reference {
+                    // The wildcard matches the descriptor without peeling it;
+                    // record the local's type but acquire no referent binding.
+                    self.facts.locals.insert(local, scrutinee_ty.clone());
+                } else {
+                    self.pattern_leaf(local, arm.pattern.span, &value_ty, None, &[], &mut pattern)?;
                 }
                 (reachable, pattern)
             };

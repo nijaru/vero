@@ -353,7 +353,6 @@ pub enum ExprKind {
         else_block: Option<Block>,
     },
     Match {
-        mode: MatchMode,
         value: Box<Expr>,
         arms: Vec<Arm>,
     },
@@ -362,13 +361,6 @@ pub enum ExprKind {
         body: Block,
     },
     Block(Block),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MatchMode {
-    Read,
-    Move,
-    Mut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

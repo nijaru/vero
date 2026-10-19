@@ -452,7 +452,7 @@ impl Resolver {
                     self.block(body)?;
                 }
             }
-            ExprKind::Match { mode, value, arms } => {
+            ExprKind::Match { value, arms } => {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());
@@ -463,7 +463,7 @@ impl Resolver {
                         } => {
                             self.pattern(pattern, false, &mut BTreeSet::new())?;
                         }
-                        ast::PatternKind::Wildcard if *mode == ast::MatchMode::Move => {
+                        ast::PatternKind::Wildcard => {
                             self.bind("_", false, arm.pattern.span);
                         }
                         _ => {}

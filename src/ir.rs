@@ -126,7 +126,6 @@ pub(crate) struct Enum {
 // cleanup, not whether caller storage is borrowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Passing {
-    ReadCopy,
     Shared,
     Exclusive,
     Take,

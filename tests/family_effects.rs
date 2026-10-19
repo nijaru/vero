@@ -22,7 +22,7 @@ fn run(empty: Bool) -> I64 {
     inspect(&mut handle)
     readonly(&handle)
 
-    match move e {
+    match e {
         E.Empty => { 0 },
         E.Full(n) => { n }
     }

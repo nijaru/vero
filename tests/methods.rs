@@ -130,7 +130,7 @@ impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }
 pub enum Code { Ready(I64), Empty }
 impl Code {
     pub fn new(n:I64)->Code { Code.Ready(n) }
-    pub fn value(self:&Code)->I64 { match self { Code.Ready(n)=>{n},Code.Empty=>{0} } }
+    pub fn value(self:&Code)->I64 { match self { Code.Ready(n)=>{*n},Code.Empty=>{0} } }
 }
 "#,
     );

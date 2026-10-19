@@ -673,11 +673,11 @@ impl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}
 enum Inner{Empty,Full(Leaf)}
 enum Outer{A(Inner),B(Inner),C(Inner)}
 fn get(value:&Outer)->&Inner{match value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
-fn get_mut(value:&mut Outer)->&mut Inner{match mut *value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
+fn get_mut(value:&mut Outer)->&mut Inner{match &mut *value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
 fn probe()->I64{
     var outer=Outer.C(Inner.Empty)
     let selected=get(&outer)
-    match *selected{Inner.Empty=>{},Inner.Full(leaf)=>{}};
+    match selected{Inner.Empty=>{},Inner.Full(leaf)=>{}};
     *get_mut(&mut outer)=Inner.Empty
     let moved=move outer
     0
@@ -747,7 +747,7 @@ fn probe()->I64{
     children.push(Node.Full(Leaf{n:1}))
     let node=Node.Many(move children)
     let selected=first(&node)
-    match *selected{Node.Empty=>{},Node.Many(nodes)=>{},Node.Full(leaf)=>{}};
+    match selected{Node.Empty=>{},Node.Many(nodes)=>{},Node.Full(leaf)=>{}};
     0
 }
 fn main()->I64{0}
@@ -779,7 +779,7 @@ fn main()->I64{0}
 {TYPES}
 fn probe(target:&mut &mut Choice,flag:Bool)->Unit{{
     if flag{{**target=Choice.Empty}}
-    match **target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
+    match &mut **target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
 }}
 fn main()->I64{{0}}
 "#
