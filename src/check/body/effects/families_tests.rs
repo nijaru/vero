@@ -33,7 +33,8 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
     };
     let prepared = crate::check::body::Prepared::resolve(&program, &names, 0, 0, main).unwrap();
     let mut warnings = Vec::new();
-    let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
+    let suppliers = crate::check::families::Suppliers::new(&program);
+    let mut checker = FunctionChecker::new(&suppliers, &mut warnings, 0, prepared);
     checker.depth = 1;
     checker.bind(0, Borrowing::default());
     test(&mut checker, main.span);
@@ -418,7 +419,7 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
 
 #[test]
 fn family_ownership_keeps_exposure_parameter_and_call_requirements() {
-    use crate::check::{authority::proof::Proof, families};
+    use crate::check::authority::proof::Proof;
     use crate::ir::{
         borrowing::{Exposure, Family, FamilyContract},
         capabilities::Port,
@@ -434,8 +435,7 @@ fn family_ownership_keeps_exposure_parameter_and_call_requirements() {
             Exposure::Full,
             Position::Local(0, vec![]),
         );
-        let permission =
-            |family: &Family| families::ownership(checker.program, 2, parameter, family);
+        let permission = |family: &Family| checker.suppliers.ownership(2, parameter, family);
         assert_eq!(permission(&family), Proof::yes());
         let mut readonly = family.clone();
         readonly.exposure = Exposure::Readonly;

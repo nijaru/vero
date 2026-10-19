@@ -317,13 +317,9 @@ impl FunctionChecker<'_> {
         if !contents.presence.may_contain(&[]) {
             return Ok(());
         }
-        let permission = crate::check::families::graph_ownership(
-            self.program,
-            self.function,
-            parameter,
-            &contents,
-            &[],
-        );
+        let permission = self
+            .suppliers
+            .graph_ownership(self.function, parameter, &contents, &[]);
         if permission == Proof::no() {
             return Err(crate::source::Diagnostic::new(
                 site.span(),

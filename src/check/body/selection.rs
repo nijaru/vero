@@ -139,7 +139,8 @@ mod tests {
         };
         let prepared = Prepared::resolve(&program, &names, 0, 0, syntax).unwrap();
         let mut warnings = Vec::new();
-        let mut checker = FunctionChecker::new(&program, &mut warnings, 0, prepared);
+        let suppliers = crate::check::families::Suppliers::new(&program);
+        let mut checker = FunctionChecker::new(&suppliers, &mut warnings, 0, prepared);
         let span = Span {
             source: 0,
             start: 0,

@@ -228,6 +228,11 @@ exposure. Each cleaned exit checks every provenance alternative and its callee
 dependencies against those suppliers. The bounded readiness argument relies on
 ready ordinary inputs and whole affine transport/exchange with checked consumption.
 Unknown T projection, traits and callable operations remain outside this closure.
+`check/families.rs` lazily indexes all rigid parameters' eligible suppliers together
+on the first query for a function. Calls, outgoing publication, and cleanup share
+that index during body checking, after headers and nominal Copy properties freeze.
+The index contains declaration routes, not caller state or private-body facts, and
+is released before native-instance discovery.
 
 Callers freeze supplier graphs before stores, conjoin DATA and retain all guards,
 then construct output roles through ordinary invocation. Result peers and

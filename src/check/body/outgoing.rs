@@ -64,13 +64,8 @@ impl FunctionChecker<'_> {
                 if let ir::borrowing::Leaf::Family(parameter) = leaf {
                     families.push((
                         port,
-                        crate::check::families::graph_ownership(
-                            self.program,
-                            self.function,
-                            parameter,
-                            value,
-                            &path,
-                        ),
+                        self.suppliers
+                            .graph_ownership(self.function, parameter, value, &path),
                         !value.presence.may_contain(&path),
                     ));
                     continue;
@@ -123,13 +118,8 @@ impl FunctionChecker<'_> {
             if let ir::Ty::Parameter(parameter) = leaf {
                 families.push((
                     port,
-                    crate::check::families::graph_ownership(
-                        self.program,
-                        self.function,
-                        parameter,
-                        contents,
-                        &path,
-                    ),
+                    self.suppliers
+                        .graph_ownership(self.function, parameter, contents, &path),
                     missing,
                 ));
                 continue;

@@ -486,7 +486,7 @@ impl FunctionChecker<'_> {
         let Ty::Parameter(parameter) = ty else {
             unreachable!("whole-family formal type")
         };
-        let suppliers = crate::check::families::suppliers(self.program, function, ty);
+        let suppliers = self.suppliers.get(function, *parameter);
         let candidates = inputs
             .iter()
             .filter(|input| {

@@ -105,6 +105,7 @@ impl Prepared {
 
 pub(super) struct FunctionChecker<'a> {
     program: &'a CheckedProgram,
+    suppliers: &'a super::families::Suppliers<'a>,
     warnings: &'a mut Vec<Diagnostic>,
     function: usize,
     locals: Vec<ir::Local>,
@@ -129,11 +130,12 @@ pub(super) struct FunctionChecker<'a> {
 
 impl<'a> FunctionChecker<'a> {
     pub(super) fn new(
-        program: &'a CheckedProgram,
+        suppliers: &'a super::families::Suppliers<'a>,
         warnings: &'a mut Vec<Diagnostic>,
         function: usize,
         prepared: Prepared,
     ) -> Self {
+        let program = suppliers.program;
         let Prepared {
             flow,
             typing,
@@ -166,6 +168,7 @@ impl<'a> FunctionChecker<'a> {
             .collect();
         let mut checker = Self {
             program,
+            suppliers,
             warnings,
             function,
             locals,

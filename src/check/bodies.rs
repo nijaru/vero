@@ -14,6 +14,7 @@ pub(super) fn check(
     names: &Names<'_>,
     definitions: &[FunctionDefinition<'_>],
 ) -> Result<(Vec<Function>, Vec<Diagnostic>)> {
+    let suppliers = super::families::Suppliers::new(program);
     let mut warnings = Vec::new();
     let drafts = definitions
         .iter()
@@ -21,7 +22,7 @@ pub(super) fn check(
         .map(|(id, definition)| {
             let syntax = definition.syntax;
             let prepared = Prepared::resolve(program, names, definition.module, id, syntax)?;
-            let mut checker = FunctionChecker::new(program, &mut warnings, id, prepared);
+            let mut checker = FunctionChecker::new(&suppliers, &mut warnings, id, prepared);
             let body = checker.block(&syntax.body, Some(&program.signatures[id].result))?;
             checker.finish(body, syntax.span)
         })
