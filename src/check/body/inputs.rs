@@ -194,7 +194,11 @@ impl FunctionChecker<'_> {
                 .inference
                 .ty(&self.program.component_type(&state.actual, &path));
             if matches!(leaf, Ty::Parameter(_)) {
+                let inactive = state.absent || !borrowing.may_contain(&path);
                 let mut graph = borrowing.subtree(&path);
+                if inactive {
+                    graph.vacate(&[], borrowing.vacancy(&path).cloned().unwrap_or_default());
+                }
                 if passing == Passing::Shared {
                     graph = self.readonly_graph(&graph, value.span, &source);
                 }
@@ -204,7 +208,6 @@ impl FunctionChecker<'_> {
                     destination: destination.clone(),
                     component: path.clone(),
                 });
-                let inactive = state.absent || !borrowing.presence.may_contain(&path);
                 let supply = if inactive {
                     Supply::absent()
                 } else {
@@ -233,8 +236,8 @@ impl FunctionChecker<'_> {
                 .positions_at(&path)
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
-            let absent = state.absent || !borrowing.presence.may_contain(&path);
-            let present = state.present && borrowing.presence.contains_always(&path);
+            let absent = state.absent || !borrowing.may_contain(&path);
+            let present = state.present && borrowing.contains_always(&path);
             let mut supply = if absent {
                 Supply::absent()
             } else {

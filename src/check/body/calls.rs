@@ -389,9 +389,6 @@ impl FunctionChecker<'_> {
                 let value = &args[1].value;
                 let place = self.referent_place(&args[0].value);
                 let place = &place;
-                // Old and new members coexist. Their envelope unions possible
-                // shapes without selecting one tag for all instances.
-                self.insert_member_presence(place, referent, &value.borrowing);
                 if !value.borrowing.is_empty() {
                     if self
                         .loans
@@ -413,6 +410,9 @@ impl FunctionChecker<'_> {
                         value.span,
                     )?;
                 }
+                // Join capabilities against the old population before widening
+                // it: an empty collection contributes no invented member graph.
+                self.insert_member_presence(place, referent, &value.borrowing);
             }
             if matches!(
                 builtin,

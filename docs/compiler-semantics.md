@@ -251,12 +251,31 @@ that occurrence; missing metadata does not. Error propagation embeds the entire
 selected graph, including families and prior call dependencies. Source order and
 recursive cycles cannot bootstrap a promise. Caller inputs distinguish an absent
 enclosing address from an empty payload in reachable storage: the latter may be
-populated. Supplier-backed finite variants are supported; repeated/Element outputs
-and source-less family factories remain outside this representation.
+populated. Supplier-backed finite variants and grounded supplier-less vacant outputs
+are supported; repeated/Element outputs remain outside this representation.
+
+`Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
+families, descriptor graphs, and concrete `Presence` tags. A checked Full-family
+contract with no declaration-compatible formal supplier cannot produce that T on a
+returning execution. Its vacancy records the contract, not a private constructor
+choice, DATA, a loan, or a representative value. Missing captured suppliers still
+reject; an empty borrow-free graph is a real possible value, not vacancy. Whole-graph
+wrapping, projection, and calls carry those obligations. Alternative joins retain
+vacancy only when every alternative excludes the occurrence; strong replacement
+retires it and weak writes join it with all possible real values. Mutable shape
+invalidation conservatively forgets affected vacancy, rather than preserving a
+private unchanged-state promise. Proof-only vacancy is not physical borrowing:
+borrow-free inexact stores and reference-origin compatibility do not require loans
+for an absent occurrence. Collection insertion joins against the old population;
+recursive owned wrapping widens vacancy at the same single all-member summary level
+as presence, forgetting deeper certificates so loop snapshots converge. Grounded
+publication still rejects source-less recursive cycles and ungrounded unconditional
+bottom-result factories.
 Unknown non-Copy destruction is a checked leaf operation within that whole-value
 closure. `check/families.rs` shares the ownership proof with outgoing publication:
 require the expected rigid parameter, nonempty declaration-compatible alternatives,
-Full exposure, and every recorded call contract. Readonly exposure is accepted only
+Full exposure, and every recorded call contract, or separately validate all contracts
+of a vacant occurrence. Readonly exposure is accepted only
 with Copy evidence; it does not waive provenance or call contracts. Copy families
 have no custom destruction.
 

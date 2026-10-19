@@ -168,7 +168,7 @@ impl FunctionChecker<'_> {
                     Self::storage_position(&storage.root, fields)
                 },
             );
-            let inactive = !contents.presence.may_contain(&path);
+            let inactive = !contents.may_contain(&path);
             let value = super::capabilities::Value {
                 loans: [root].into(),
                 guards: BTreeSet::new(),
@@ -253,7 +253,7 @@ impl FunctionChecker<'_> {
             return contents;
         }
         let targets = self.loans.resolve(place);
-        for target in &targets {
+        for (index, target) in targets.iter().enumerate() {
             let stored = match &target.root {
                 PlaceRoot::Local(local) => &self.states[local].borrowing,
                 PlaceRoot::Incoming(incoming) => {
@@ -263,7 +263,12 @@ impl FunctionChecker<'_> {
                 PlaceRoot::Temporary(owner) => &self.temporary_contents[owner].borrowing,
                 PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
             };
-            contents.merge(&stored.subtree(&target.fields));
+            let loaded = stored.subtree(&target.fields);
+            if index == 0 {
+                contents = loaded;
+            } else {
+                contents.merge(&loaded);
+            }
         }
         contents.presence.complete(self.program, ty);
         if targets.is_empty() || ty.borrow().is_some() {
@@ -381,7 +386,7 @@ impl FunctionChecker<'_> {
             // current tag of storage that once supplied them.
             _ => None,
         };
-        owner.is_some_and(|(contents, path)| !contents.presence.may_contain(path))
+        owner.is_some_and(|(contents, path)| !contents.may_contain(path))
     }
 
     pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {
@@ -517,6 +522,7 @@ impl FunctionChecker<'_> {
                 .positions()
                 .cloned()
                 .collect();
+            stored.forget_vacancies(&target.fields);
             stored.presence.replace(&target.fields, &unknown.presence);
             self.capabilities.invalidate_storage_refinements(&roles);
         }
@@ -542,7 +548,7 @@ impl FunctionChecker<'_> {
         self.capabilities.invalidate_referents(&writes);
         if !self.loans.exact_address(destination) {
             assert!(
-                value.is_empty(),
+                !value.has_capabilities(),
                 "borrow-containing stores require exact lending routes"
             );
             // The real write is checked at its typed reference, but its enclosing
@@ -568,19 +574,14 @@ impl FunctionChecker<'_> {
             if strong {
                 stored.replace(&prefix, &value);
             } else {
-                // Weak destinations join shape, just as they join descriptors.
-                stored.presence.embed_at(&prefix, &value.presence);
-                for (suffix, roots) in value.components() {
-                    let mut path = prefix.clone();
-                    path.extend_from_slice(suffix);
-                    stored.insert(path.clone(), roots.iter().copied());
-                    stored.locate(&path, value.positions_at(suffix).cloned());
+                // Join the entire occurrence, including vacancy. An alternative
+                // real write must not leave an earlier absence certificate live.
+                let mut alternatives = stored.subtree(&prefix);
+                if !stored.may_contain(&prefix) {
+                    alternatives.vacate(&[], stored.vacancy(&prefix).cloned().unwrap_or_default());
                 }
-                for (suffix, family) in value.families() {
-                    let mut path = prefix.clone();
-                    path.extend_from_slice(suffix);
-                    stored.insert_family(path, family.clone());
-                }
+                alternatives.merge(&value);
+                stored.replace(&prefix, &alternatives);
             }
         }
         for local in changed {

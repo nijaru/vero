@@ -25,8 +25,10 @@ The current order is:
    real hidden Drop publication. Parameterized inherent impls and generic Drop are
    implemented. Supplier-backed finite variant publication and a current-syntax
    Result-based Pool/Lease round trip now have source/native coverage, including
-   borrowed resources and getters. Repeated/element outputs, source-less family
-   factories, and the wider interface-only DATA boundary remain unfinished; the
+   borrowed resources and getters. Grounded, supplier-less finite empty/error
+   factories now preserve proof-bearing vacancy through whole-value wrappers.
+   Repeated/element outputs, ungrounded source-less cycles, and the wider
+   interface-only DATA boundary remain unfinished; the
    design-only Option specimen and redesigned matching are not thereby delivered.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
    ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
@@ -191,7 +193,7 @@ backing owner while the target survives rejects. `tests/family_variants.rs` now
 qualifies a Result-based `Pool[T]`/`Lease['p,T]` through checkout, shared/exclusive
 getters, detachment, borrowed-resource return, and final destruction. It also checks
 backing-loan and getter-storage negatives. That current-syntax route does not execute
-the Option design specimen or qualify repeated/source-less family effects.
+the Option design specimen or qualify repeated family effects.
 
 Bracket attributes are checked rather than ignored as comments. `#[copy]` and
 `#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
@@ -209,7 +211,7 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-the full hidden-effect boundary, repeated/source-less family publication, or redesigned matching.
+the full hidden-effect boundary, repeated family publication, or redesigned matching.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -226,8 +228,10 @@ proofs; the caller's actual graphs account for hidden destruction writes. Preser
 that boundary while completing interface-only DATA and hidden effects beyond bounded
 finite reconstruction. Finite variant outputs, error propagation, aliased publication,
 and the Result-based Pool/Lease route now work without Copy/static workarounds.
-Extend family/result envelopes to repeated outputs and source-less factories, and
-qualify broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
+Supplier-less finite empty/error outputs now carry checked vacancy without invented
+DATA or private constructor knowledge. Grounded publication still restricts recursive
+source-less cycles; mutable shape invalidation can forget vacancy. Extend family/result
+envelopes to repeated outputs and qualify broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
@@ -314,7 +318,8 @@ a source/native change.
 Parameterized inherent implementations and generic Drop are implemented, including
 mixed type/origin binders, inherited method parameters, closed instantiations of
 generic owners, and per-instantiation cleanup hooks. Generic Drop supports finite
-variant family publication; repeated and source-less family outputs remain restricted. Parameterized implementation
+variant family publication and grounded vacant outputs; repeated outputs and
+ungrounded source-less cycles remain restricted. Parameterized implementation
 bounds, coherent traits, ordinary associated types, and origin-indexed families
 remain. Implement those with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds

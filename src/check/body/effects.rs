@@ -493,13 +493,6 @@ impl FunctionChecker<'_> {
                 input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
             })
             .collect::<Vec<_>>();
-        if candidates.is_empty() {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "whole-family output has no declaration-compatible supplier",
-            ));
-        }
         if !port.finite()
             || candidates.iter().any(|input| {
                 input.source.route.iter().any(|step| {
@@ -530,6 +523,23 @@ impl FunctionChecker<'_> {
             permission: Proof::fact(Fact::Family(contract.clone())),
             span,
         });
+        if suppliers.is_empty() {
+            // The checked whole-family minimum permits only supplied T graphs.
+            // With no eligible formal supplier, this occurrence cannot exist.
+            // Keep the obligation, not a private constructor choice or DATA.
+            // Future callable/trait producers must extend the supplier universe
+            // before relying on this closed whole-value implication.
+            let mut graph = Borrowing::default();
+            graph.vacate(&[], [contract].into());
+            return Ok(graph);
+        }
+        if candidates.is_empty() {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "whole-family output has no captured declaration-compatible supplier",
+            ));
+        }
         let mut captured: Option<Borrowing> = None;
         for input in &candidates {
             let mut graph = input

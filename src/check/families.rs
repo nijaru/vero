@@ -3,7 +3,7 @@
 use super::authority::proof::{Fact, Proof};
 use crate::ir::{
     CheckedProgram, Passing, Ty,
-    borrowing::{Exposure, Family},
+    borrowing::{Borrowing, Component, Exposure, Family},
     incoming::Incoming,
     parameters::TypeParameter,
 };
@@ -23,6 +23,23 @@ pub(super) fn suppliers(program: &CheckedProgram, function: usize, ty: &Ty) -> B
             (input.ty == *ty && (input.passing != Passing::Shared || copy)).then_some(input.source)
         })
         .collect()
+}
+
+pub(super) fn graph_ownership(
+    program: &CheckedProgram,
+    function: usize,
+    expected: TypeParameter,
+    graph: &Borrowing,
+    path: &[Component],
+) -> Proof {
+    if let Some(calls) = graph.vacancy(path) {
+        return calls.iter().fold(Proof::yes(), |proof, call| {
+            proof.and(&Proof::fact(Fact::Family(call.clone())))
+        });
+    }
+    graph.family(path).map_or_else(Proof::no, |family| {
+        ownership(program, function, expected, family)
+    })
 }
 
 // Whole-value transport preserves the opaque graph's capabilities. This proves

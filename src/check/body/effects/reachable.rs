@@ -368,7 +368,7 @@ impl FunctionChecker<'_> {
                 let mut value = if positions.is_empty() {
                     Value {
                         access,
-                        supply: if view.graph.presence.may_contain(&path) {
+                        supply: if view.graph.may_contain(&path) {
                             Supply::lifetime()
                         } else {
                             Supply::absent()
@@ -381,13 +381,13 @@ impl FunctionChecker<'_> {
                 } else {
                     self.capabilities.supplied_value(&positions)
                 };
-                if !view.graph.presence.may_contain(&path) {
+                if !view.graph.may_contain(&path) {
                     value.supply = Supply::absent();
                     value.derived = Proof::yes();
                     value.places.clear();
                 }
                 value.supply = value.supply.within(&view.ancestor);
-                if !view.graph.presence.contains_always(&path) {
+                if !view.graph.contains_always(&path) {
                     value.supply = value.supply.without_universal();
                 }
                 // Typed absence, including an absent ancestor, is not a

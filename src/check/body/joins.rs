@@ -33,6 +33,7 @@ impl FunctionChecker<'_> {
         }
         let paths = normalized.as_slice();
         let mut value = Borrowing::default();
+        let mut first_value = true;
         let mut frames = paths
             .iter()
             .map(|path| path.capabilities.clone())
@@ -46,7 +47,12 @@ impl FunctionChecker<'_> {
                 self.capture_referents(ty, borrowing, span, false);
             }
             frames[index] = self.capabilities.clone();
-            value.merge(borrowing);
+            if first_value {
+                value = (*borrowing).clone();
+                first_value = false;
+            } else {
+                value.merge(borrowing);
+            }
             for (path, _) in borrowing.components() {
                 let position = Position::Expression(span, path.to_vec());
                 let sources = borrowing
@@ -71,7 +77,8 @@ impl FunctionChecker<'_> {
                     .then_some(state.moved_at)
                     .flatten()
             });
-            if !state.may_own() {
+            let mut saw_owner = state.may_own();
+            if !saw_owner {
                 state.borrowing = Borrowing::default();
             }
             for path in rest {
@@ -79,7 +86,12 @@ impl FunctionChecker<'_> {
                 state.alive &= after.alive;
                 state.initialization = state.initialization.join(after.initialization);
                 if after.may_own() {
-                    state.borrowing.merge(&after.borrowing);
+                    if saw_owner {
+                        state.borrowing.merge(&after.borrowing);
+                    } else {
+                        state.borrowing = after.borrowing.clone();
+                        saw_owner = true;
+                    }
                 }
             }
         }
@@ -90,8 +102,8 @@ impl FunctionChecker<'_> {
             for (address, contents) in &path.incoming {
                 self.incoming_contents
                     .entry(address.clone())
-                    .or_default()
-                    .merge(contents);
+                    .and_modify(|stored| stored.merge(contents))
+                    .or_insert_with(|| contents.clone());
             }
             for (owner, contents) in &path.temporaries {
                 self.temporary_contents
@@ -134,7 +146,7 @@ impl FunctionChecker<'_> {
                 // context here. They are unknown, not verified inactive values.
                 _ => None,
             };
-            contents.is_some_and(|(contents, path)| !contents.presence.may_contain(path))
+            contents.is_some_and(|(contents, path)| !contents.may_contain(path))
         });
         value
     }

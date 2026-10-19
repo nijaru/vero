@@ -116,8 +116,9 @@ annotation was compiled.
   Vero's [current conformance](../docs/conformance.md#coverage-and-evidence-navigation)
   owns the bounded source/native qualification, including the current-syntax
   Result-based generic Pool/Lease path. That does not execute the Option design
-  specimen or establish the wider interface-only DATA and repeated/source-less
-  publication boundary. Neither external execution nor generic hook instantiation
+  specimen or establish the wider interface-only DATA and repeated publication
+  boundary. Grounded finite vacant outputs are now qualified separately; source-less
+  recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
 - **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero intends to
   accept. There is no external support for the rule, only the internal witness.
@@ -210,8 +211,8 @@ Source-level nuances the matrix compresses:
 2. **Extend bounded generic borrowed `Drop` publication.** The current-syntax
    Result-based Pool/Lease and unknown-T cleanup now have source/native coverage;
    [conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns the
-   exact routes and limits. Repeated/source-less publication and the wider
-   interface-only DATA boundary remain. Generic hook instantiation or pure variant
+   exact routes and limits. Repeated publication, ungrounded source-less cycles and
+   the wider interface-only DATA boundary remain. Generic hook instantiation or pure variant
    disposal alone is not qualification of those broader contracts.
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file

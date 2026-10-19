@@ -126,6 +126,9 @@ impl Descriptor {
 pub(crate) struct Borrowing {
     components: BTreeMap<Vec<Component>, Descriptor>,
     families: BTreeMap<Vec<Component>, Family>,
+    // A whole occurrence that cannot exist, conditional on checked public
+    // contracts. This is neither an empty supplied graph nor a constructor tag.
+    vacancies: BTreeMap<Vec<Component>, BTreeSet<FamilyContract>>,
     pub presence: super::presence::Presence,
 }
 
@@ -211,6 +214,9 @@ impl Borrowing {
         for family in self.families.values_mut() {
             family.called(transport.clone());
         }
+        for calls in self.vacancies.values_mut() {
+            calls.insert(transport.clone());
+        }
     }
 
     pub fn readonly_families(&mut self) {
@@ -219,8 +225,55 @@ impl Borrowing {
         }
     }
 
+    pub fn vacancy(&self, path: &[Component]) -> Option<&BTreeSet<FamilyContract>> {
+        self.vacancies
+            .iter()
+            .find_map(|(prefix, calls)| path.starts_with(prefix).then_some(calls))
+    }
+
+    pub fn vacate(&mut self, path: &[Component], calls: BTreeSet<FamilyContract>) {
+        if self.vacancy(path).is_some() {
+            return;
+        }
+        self.components
+            .retain(|stored, _| !stored.starts_with(path));
+        self.families.retain(|stored, _| !stored.starts_with(path));
+        self.vacancies.retain(|stored, _| !stored.starts_with(path));
+        self.vacancies.insert(path.to_vec(), calls);
+        self.widen_vacancies();
+    }
+
+    fn widen_vacancies(&mut self) {
+        // Like Presence's all-member envelope, retain one collection-summary
+        // level, not an ever-deeper history through recursive owned values.
+        // Forgetting a nested certificate grants neither presence nor DATA.
+        self.vacancies.retain(|path, _| {
+            path.iter()
+                .filter(|part| **part == Component::Element)
+                .nth(1)
+                .is_none()
+        });
+    }
+
+    pub fn may_contain(&self, path: &[Component]) -> bool {
+        self.vacancy(path).is_none() && self.presence.may_contain(path)
+    }
+
+    pub fn contains_always(&self, path: &[Component]) -> bool {
+        self.may_contain(path) && self.presence.contains_always(path)
+    }
+
+    pub fn forget_vacancies(&mut self, path: &[Component]) {
+        self.vacancies
+            .retain(|stored, _| !stored.starts_with(path) && !path.starts_with(stored));
+    }
+
+    pub fn has_capabilities(&self) -> bool {
+        !self.components.is_empty() || !self.families.is_empty()
+    }
+
     pub fn is_empty(&self) -> bool {
-        self.components.is_empty() && self.families.is_empty()
+        !self.has_capabilities() && self.vacancies.is_empty()
     }
 
     pub fn insert(&mut self, path: Vec<Component>, loans: impl IntoIterator<Item = LoanId>) {
@@ -242,6 +295,24 @@ impl Borrowing {
     }
 
     pub fn merge(&mut self, other: &Self) {
+        // Absence survives an alternative join only if both values exclude the
+        // occurrence. A real borrow-free value is still present, not neutral.
+        let vacancies = self
+            .vacancies
+            .keys()
+            .chain(other.vacancies.keys())
+            .filter(|path| !self.may_contain(path) && !other.may_contain(path))
+            .map(|path| {
+                let calls = self
+                    .vacancy(path)
+                    .into_iter()
+                    .chain(other.vacancy(path))
+                    .flat_map(|calls| calls.iter().cloned())
+                    .collect();
+                (path.clone(), calls)
+            })
+            .collect();
+        self.vacancies = vacancies;
         self.presence.merge(&other.presence);
         for (path, family) in &other.families {
             self.insert_family(path.clone(), family.clone());
@@ -255,6 +326,12 @@ impl Borrowing {
     }
 
     pub fn embed(&mut self, component: Component, value: &Self) {
+        for (path, calls) in &value.vacancies {
+            let mut nested = vec![component.clone()];
+            nested.extend_from_slice(path);
+            self.vacancies.insert(nested, calls.clone());
+        }
+        self.widen_vacancies();
         self.presence.embed(component.clone(), &value.presence);
         for (path, family) in &value.families {
             let mut nested = vec![component.clone()];
@@ -278,6 +355,15 @@ impl Borrowing {
             presence: self.presence.subtree(prefix),
             ..Self::default()
         };
+        for (path, calls) in &self.vacancies {
+            if prefix.starts_with(path) {
+                selected.vacancies.insert(vec![], calls.clone());
+            } else if path.starts_with(prefix) {
+                selected
+                    .vacancies
+                    .insert(path[prefix.len()..].to_vec(), calls.clone());
+            }
+        }
         assert!(
             !self
                 .families
@@ -311,6 +397,13 @@ impl Borrowing {
             "cannot replace inside an opaque family"
         );
         self.presence.replace(path, &value.presence);
+        self.forget_vacancies(path);
+        for (suffix, calls) in &value.vacancies {
+            let mut stored = path.to_vec();
+            stored.extend_from_slice(suffix);
+            self.vacancies.insert(stored, calls.clone());
+        }
+        self.widen_vacancies();
         self.families.retain(|stored, _| !stored.starts_with(path));
         self.components
             .retain(|stored, _| !stored.starts_with(path));
@@ -482,6 +575,46 @@ mod tests {
         assert_eq!(alternative.calls, [gate].into());
         wrapped.replace(&[], &moved);
         assert_eq!(wrapped, moved);
+    }
+
+    #[test]
+    fn vacancy_is_proof_bearing_absence_not_missing_or_borrow_free_metadata() {
+        use super::{Exposure, FamilyContract};
+        use crate::ir::capabilities::Port;
+        let contract = FamilyContract {
+            function: 0,
+            port: Port::Result(vec![Component::Variant(0)]),
+            exposure: Exposure::Full,
+        };
+        let mut vacant = Borrowing::default();
+        vacant.vacate(&[], [contract.clone()].into());
+        assert!(!vacant.may_contain(&[]));
+        assert!(vacant.families().next().is_none());
+        assert!(vacant.loans().next().is_none());
+        let real_scalar = Borrowing::default();
+        for (mut left, right) in [
+            (vacant.clone(), real_scalar.clone()),
+            (real_scalar.clone(), vacant.clone()),
+        ] {
+            left.merge(&right);
+            assert!(left.may_contain(&[]), "a real scalar is not vacant");
+            assert!(left.vacancy(&[]).is_none());
+        }
+        let mut nested = Borrowing::default();
+        nested.embed(Component::Variant(0), &vacant);
+        assert!(nested.may_contain(&[]), "no private constructor choice");
+        assert_eq!(nested.project(Component::Variant(0)), vacant);
+        let mut same = nested.clone();
+        same.merge(&nested);
+        assert_eq!(same, nested);
+        nested.replace(&[Component::Variant(0)], &real_scalar);
+        assert!(nested.may_contain(&[Component::Variant(0)]));
+        let second = FamilyContract {
+            function: 1,
+            ..contract.clone()
+        };
+        vacant.called(second.clone());
+        assert_eq!(vacant.vacancy(&[]), Some(&[contract, second].into()));
     }
 
     #[test]

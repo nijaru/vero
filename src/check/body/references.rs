@@ -189,7 +189,7 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&expression.ty) {
             return true;
         }
-        if expected.borrow().is_some() && expression.borrowing.is_empty() {
+        if expected.borrow().is_some() && !expression.borrowing.has_capabilities() {
             return false;
         }
         self.compatible_contents(&expression.ty, &expression.borrowing, expected, false)
@@ -285,7 +285,7 @@ impl FunctionChecker<'_> {
                         &self.program.signatures[self.function].bounds,
                     ))
                     && (matches!(required, Origin::Inferred { .. })
-                        || borrowing.is_empty()
+                        || !borrowing.has_capabilities()
                         || self.valid_origin(borrowing.roots(), required))
             })
     }

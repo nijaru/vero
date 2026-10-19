@@ -55,7 +55,7 @@ impl FunctionChecker<'_> {
         let mut absent = std::collections::BTreeSet::new();
         if let Some(value) = value {
             // Every declared port is an obligation, including sparse payloads
-            // with no role. Only this current value's shape can discharge one.
+            // with no role. Typed absence or checked vacancy can discharge one.
             for (path, leaf) in self
                 .program
                 .borrow_leaves(&self.program.signatures[self.function].result)
@@ -64,8 +64,13 @@ impl FunctionChecker<'_> {
                 if let ir::borrowing::Leaf::Family(parameter) = leaf {
                     families.push((
                         port,
-                        parameter,
-                        value.family(&path).cloned(),
+                        crate::check::families::graph_ownership(
+                            self.program,
+                            self.function,
+                            parameter,
+                            value,
+                            &path,
+                        ),
                         !value.presence.may_contain(&path),
                     ));
                     continue;
@@ -79,10 +84,10 @@ impl FunctionChecker<'_> {
                 {
                     exclusive.insert(port.clone());
                 }
-                if value.presence.contains_always(&path) {
+                if value.contains_always(&path) {
                     present.insert(port.clone());
                 }
-                if !value.presence.may_contain(&path) {
+                if !value.may_contain(&path) {
                     absent.insert(port.clone());
                 }
                 frame.insert(port, value.positions_at(&path).cloned().collect());
@@ -116,14 +121,24 @@ impl FunctionChecker<'_> {
             let port = Port::Slot(source);
             let missing = !contents.presence.may_contain(&path);
             if let ir::Ty::Parameter(parameter) = leaf {
-                families.push((port, parameter, contents.family(&path).cloned(), missing));
+                families.push((
+                    port,
+                    crate::check::families::graph_ownership(
+                        self.program,
+                        self.function,
+                        parameter,
+                        contents,
+                        &path,
+                    ),
+                    missing,
+                ));
                 continue;
             }
             let positions = contents.positions_at(&path).cloned().collect();
-            if contents.presence.contains_always(&path) {
+            if contents.contains_always(&path) {
                 present.insert(port.clone());
             }
-            if missing {
+            if missing || contents.vacancy(&path).is_some() {
                 absent.insert(port.clone());
             }
             if self.requires_shared_data(&port, &leaf) {
@@ -179,22 +194,12 @@ impl FunctionChecker<'_> {
                 });
             }
         }
-        for (port, parameter, family, missing) in families {
+        for (port, permission, missing) in families {
             use crate::check::authority::{Access, Requirement, proof::Proof};
-            // Lineage is conditional on this occurrence existing. Only current
-            // typed shape, never missing metadata, can discharge an absent port.
-            let valid = if missing {
-                Proof::yes()
-            } else {
-                family.as_ref().map_or_else(Proof::no, |family| {
-                    crate::check::families::ownership(
-                        self.program,
-                        self.function,
-                        parameter,
-                        family,
-                    )
-                })
-            };
+            // Lineage is conditional on this occurrence existing. Current typed
+            // absence is unconditional; vacancy still validates its contracts.
+            // Missing metadata supplies neither proof.
+            let valid = if missing { Proof::yes() } else { permission };
             if valid != Proof::no() {
                 outcome
                     .families

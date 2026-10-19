@@ -56,7 +56,7 @@ impl FunctionChecker<'_> {
                 else {
                     continue;
                 };
-                if !graph.presence.may_contain(&path) {
+                if !graph.may_contain(&path) {
                     continue;
                 }
                 let roots = graph.at(&path).to_vec();
