@@ -253,8 +253,11 @@ migration. Preserve the new disposal timing and explicit Copy promises in caller
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Default consuming match is a breaking change.
 Land base value/reference matching first, then inclusive integer ranges and
-alternatives, then borrowed-binding guards. These slices share acquisition,
-exhaustiveness, and cleanup rules, but need not land in one commit. Shallow must-use
+alternatives, then borrowed-binding guards. Qualify whole-reference transfer versus
+[stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
+and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming
+the corresponding pattern slice. These slices share acquisition, exhaustiveness,
+and cleanup rules, but need not land in one commit. Shallow must-use
 and the general unused-value warning are implemented.
 
 ### Uniform acquisition and ordinary borrowed-part delivery

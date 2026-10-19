@@ -770,11 +770,25 @@ modes:
 | `match &value` | Shared inspection, borrowed payload bindings |
 | `match &mut value` | Exclusive inspection, exclusive payload bindings |
 
-A reference scrutinee selects borrowing before automatic nominal dereference.
-Borrowed payload bindings remain references even for scalar Copy fields. Copying
-out is an ordinary value operation. A stored descriptor payload lends its slot;
-copying that slot's shared contents retains the embedded referent instead. Reference
-matching never upgrades shared exposure to exclusive access or extends a temporary.
+Evaluate the scrutinee once and acquire its value ordinarily, including any
+reference descriptor. Thus `match reference` transfers an exclusive descriptor;
+`match &mut *reference` explicitly reborrows when the original must remain usable.
+A whole-binding or wildcard pattern does not implicitly dereference that value.
+In particular, binding an `&mut &mut T` preserves both reference layers, rather
+than selecting T or silently reborrowing the original descriptor.
+
+Reference adjustment is pattern-directed. A test or decomposition peels safe
+reference shells only as needed to reach its tested shape, selecting borrowed
+inspection before nominal dereference and preserving ordinary projection loans.
+Stop at each binding leaf: through a borrowed parent it lends that current place,
+including scalar Copy fields and stored descriptors. A field of type `&'data mut T`
+therefore binds as `&'slot &'data mut T` through a shared parent, or
+`&'slot mut &'data mut T` through an exclusive parent; it is not flattened to T.
+Copying out shared descriptor contents retains their independent data origin;
+exclusive slot lending still retains its real storage lease. Every shared shell
+clamps nested access read-only. Apply the same recursive adjustment to declaration,
+conditional, and yielded for-item patterns, not a separate match-only mode.
+Reference matching never extends a temporary or changes acquisition by specialization.
 The old `match move` and `match mut` forms are not retained as aliases.
 
 Patterns are `_`, a binding name, a writable binding leaf `var name`, tuples,
@@ -863,9 +877,17 @@ evaluated after the pattern matches but before its bindings are acquired or igno
 components are destroyed. In the guard every pattern binding is a shared place, not
 an owned value: reading a Copy binding, borrowing it, and receiver-borrowing methods
 are allowed; moving, consuming, replacing, or mutating it diagnoses. An exclusive
-payload binding under `match &mut` is read-only in the guard. Freeze the Bool result,
-then finish guard-expression cleanup. A false guard continues to the next candidate
-in the same arm; after all candidates fail, continue to the next arm. The scrutinee
+payload binding under `match &mut` is read-only in the guard. The names keep their
+prospective body-binding types; shared-place access does not change a T binding's
+type to &T. An owning binding's guard view aliases the actual matched storage.
+A borrowed binding instead exposes a provisional reference view: borrowing its
+descriptor slot is limited to that guard attempt, without promotion into the body.
+Dereferencing the view addresses the real matched place; a borrow of that place
+retains its actual head/owner and stored-descriptor leases, not an artificial lease
+on the provisional slot. This does not detach an exclusive descriptor stored in
+the real payload. Ordinary shared-descriptor copies retain their real data origins.
+Freeze the Bool result, then finish guard-expression cleanup. A false guard continues
+to the next candidate in the same arm; after all candidates fail, continue to the next arm. The scrutinee
 remains whole and no pattern bindings are acquired, but side effects, outer-owner
 moves, and surviving loans from the guard or its cleanup remain. They constrain
 later attempts, binding acquisitions, and discards. A true guard completes selection;
@@ -1566,6 +1588,7 @@ referent or a way to retain the referent's temporary owner.
 | Return/break operand | After protecting the outgoing value, as the ordered exit cleanup below runs |
 | Control head | After selecting the branch/pattern and preparing its bindings, before entering body, else, or loop exit |
 | Each evaluated `&&`/`||` operand | After obtaining its Bool, before the short-circuit decision/next operand |
+| Each attempted match guard | After freezing its Bool, before retry or selected-binding acquisition |
 
 Control heads are the Bool conditions of if/while; the scrutinees and pattern setup
 of match/if-let/while-let; and for-loop iterator setup. On a successful pattern,

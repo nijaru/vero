@@ -723,10 +723,52 @@ guarded (non-exhaustive). Passing the Copy Number binding by value is allowed,
 not a consuming rejection. Guards on let, for, if-let, or while-let are not part
 of the surface.
 
+Guard names retain the types planned for the body. In a shared reference match
+of Option[I64], Some(value) supplies value: &I64 in both guard and body; a predicate
+taking &I64 accepts value directly. In an exclusive reference match it supplies &mut I64,
+but guard access remains readonly: inspect with &*value or a shared receiver,
+not by moving that affine descriptor into an ordinary argument.
+
+```vero
+fn remember_read['a](target: &mut Option[&'a I64], value: &'a I64) -> Bool {
+    *target = Some(value)
+    false
+}
+
+fn inspect_after_rejection(value: &mut Option[I64]) -> I64 {
+    var remembered: Option[&I64] = None
+    match value {
+        Some(item) if remember_read(&mut remembered, &*item) => { 0 },
+        _ => {
+            match remembered {
+                Some(view) => { *view },
+                Option.None => { 0 }
+            }
+        }
+    }
+}
+```
+
+Expected: Some(7) returns 7 and None returns 0. The remembered shared child points
+to the caller's actual payload, not the provisional guard descriptor. The false
+attempt acquires no payload binding; plain head-descriptor cleanup does not erase
+that child's real owner/storage dependencies. The helper's private false result
+is not a static permission: both guard outcomes must check. The true body does not
+use remembered; making it do so rejects exclusive item acquisition while that shared
+child is still needed, even when item would otherwise be unused.
+
+Instead remember &item in an appropriately typed Option[&&mut I64] and use it in
+the fallback: reject, because it borrows guard-local provisional descriptor storage.
+Do not promote that slot into the selected arm or reinterpret it as the caller's
+payload. For an Option[&mut I64] input, &**item still retains the actual Option's
+stored-descriptor lease; direct dereference is not permission to export its longer
+inner data origin. Shared descriptor copies keep their ordinary independent data
+validity. An observing holder or guard temporary can add real cleanup uses; it
+cannot be silently ended to make the selected acquisition work.
+
 A failed guard's side effects remain, and its temporaries clean before the next
-candidate or arm;
-the scrutinee and its components are not acquired or destroyed until an arm is
-selected. A guard failure is not a rollback. If a guard or its temporary cleanup
+candidate or arm. The scrutinee was acquired once into the head; its components
+are not transferred into pattern bindings or destroyed until an arm is selected. A guard failure is not a rollback. If a guard or its temporary cleanup
 publishes a borrow of word into continuing storage, keep that loan on either guard
 outcome. A later consuming binding or discard while that loan is still needed must
 reject; the scrutinee being whole is not proof that its capabilities are usable.
@@ -748,6 +790,46 @@ Expected: accept and lend the original scalar payload, not an arm-local snapshot
 `match value` acquires. A reference to a stored ByteView slot retains its container;
 copying the stored descriptor retains its external data instead. Copy does not
 manufacture mutable access or prolong a temporary owner.
+
+```vero
+struct MatchHolder['data] { item: &'data mut I64 }
+
+fn relay_slot['slot, 'data](value: &'slot mut &'data mut I64)
+    -> &'slot mut &'data mut I64 {
+    match value { slot => { slot } }
+}
+
+fn shared_slot['slot, 'data](value: &'slot MatchHolder['data])
+    -> &'slot &'data mut I64 {
+    let MatchHolder { item } = value
+    item
+}
+
+fn exclusive_slot['slot, 'data](value: &'slot mut MatchHolder['data])
+    -> &'slot mut &'data mut I64 {
+    match value { MatchHolder { item } => { item } }
+}
+
+fn copy_shared['slot, 'data](value: &'slot &'data I64) -> &'data I64 {
+    match value { descriptor => { *descriptor } }
+}
+```
+
+Expected: relay_slot preserves both reference layers and transfers the exclusive
+outer descriptor once. shared_slot and exclusive_slot structurally inspect their
+holder, then stop adjustment at item and lend its actual descriptor slot. var item
+would only permit rebinding the new local, not flatten layers or upgrade access.
+copy_shared explicitly copies the independently valid inner shared descriptor.
+A generic identity using a whole-binding pattern likewise keeps T unchanged when
+instantiated with a nested reference; specialization must not select another mode.
+
+Reusing a non-Copy reference after match reference rejects as a move; use
+match &mut *reference for an explicit reborrow when appropriate. Returning the
+exclusive slot or a child of its stored exclusive descriptor for 'data rather than
+'slot rejects without a valid relation. Borrowing the original stored slot remains
+different from copying a shared descriptor's data. Apply the same stopping rule to
+let, if-let, while-let and iterator-item patterns; a whole binding never acquires an
+extra automatic dereference merely because another construct admits decomposition.
 
 ## Continuing slots and origin adaptation
 
