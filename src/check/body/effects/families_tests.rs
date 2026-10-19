@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -414,6 +414,69 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
             &crate::check::authority::proof::Proof::no(),
             "retaining dependencies cannot establish DATA"
         );
+    });
+}
+
+#[test]
+fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
+    with_checker(|checker, span| {
+        let function = checker
+            .program
+            .signatures
+            .iter()
+            .position(|signature| signature.name == "list_identity")
+            .unwrap();
+        let parameter = Ty::Parameter(TypeParameter {
+            owner: Owner::Function(function),
+            index: 0,
+        });
+        let actual = Ty::List(Box::new(Ty::Reference {
+            origin: Origin::inferred(0, span, 0),
+            access: Access::Exclusive,
+            referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
+        }));
+        let descriptor = checker.borrow_site(
+            &Place {
+                root: PlaceRoot::Local(0),
+                fields: vec![],
+            },
+            Access::Exclusive,
+            Site::Borrow(span),
+            Position::Local(10, vec![]),
+        );
+        let readonly = checker.readonly_graph(&descriptor, span, &Incoming::new(0, vec![]));
+        for descriptor in [descriptor, readonly] {
+            let mut graph = Borrowing::default();
+            graph.embed(Component::Element, &descriptor);
+            let inputs = checker.input_descriptors(
+                0,
+                Passing::Take,
+                &Ty::List(Box::new(parameter.clone())),
+                super::super::inputs::Operand {
+                    ty: &actual,
+                    borrowing: &graph,
+                    place: None,
+                    span,
+                },
+            );
+            let error = checker
+                .family_transport(
+                    &inputs,
+                    &parameter,
+                    function,
+                    crate::ir::capabilities::Port::Result(vec![Component::Element]),
+                    span,
+                    &mut vec![],
+                )
+                .expect_err("readonly exposure does not erase concrete Ex multiplicity");
+            assert_eq!(error.code, "T010");
+            assert!(
+                error
+                    .message
+                    .contains("repeated exclusive family call lineage"),
+                "{error:?}"
+            );
+        }
     });
 }
 

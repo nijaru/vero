@@ -286,19 +286,6 @@ fn main()->I64{0}
 }
 
 #[test]
-fn repeated_outputs_do_not_invent_family_evidence() {
-    let source = "fn pass[T](value:List[T])->List[T]{value}\nfn main()->I64{let values:List[I64]=list();let value=pass(values);0}";
-    let error = check_source(source)
-        .err()
-        .expect("unsupported output evidence must stay explicit");
-    assert_eq!(error.code, "T010", "{error:?}");
-    assert!(
-        error.message.contains("repeated family call lineage"),
-        "{error:?}"
-    );
-}
-
-#[test]
 fn pool_getter_borrows_cannot_outlive_or_mutate_through_shared_carrier_storage() {
     for (body, codes) in [
         (

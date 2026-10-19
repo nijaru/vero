@@ -27,9 +27,11 @@ The current order is:
    Result-based Pool/Lease round trip now have source/native coverage, including
    borrowed resources and getters. Grounded, supplier-less finite empty/error
    factories now preserve proof-bearing vacancy through whole-value wrappers.
-   Repeated/element outputs, ungrounded source-less cycles, and the wider
-   interface-only DATA boundary remain unfinished; the
-   design-only Option specimen and redesigned matching are not thereby delivered.
+   Whole-family collection forwarding now closes the ordinary List[T] helper gap
+   for opaque, borrow-free, and Shared graphs, including generic wrapping/cleanup.
+   Concrete Exclusive multiplicity, writable element-family effects, ungrounded
+   source-less cycles, and the wider interface-only DATA boundary remain unfinished.
+   The design-only Option specimen and redesigned matching are not thereby delivered.
 3. Land redesigned matching in slices: base consuming/reference matching first, then
    ranges/alternatives, then guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -211,7 +213,7 @@ The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the
 migration foundation. [Conformance](conformance.md#coverage-and-evidence-navigation)
 owns their qualified source/native cases; that evidence does not complete interface-only DATA,
-the full hidden-effect boundary, repeated family publication, or redesigned matching.
+the full hidden-effect boundary, general repeated/exclusive publication, or redesigned matching.
 
 Preserve owning headers, explicit ordinary references, and checked acquisition plans
 while completing callable and modular invocation. Keep frozen addresses, whole-boundary
@@ -230,8 +232,12 @@ finite reconstruction. Finite variant outputs, error propagation, aliased public
 and the Result-based Pool/Lease route now work without Copy/static workarounds.
 Supplier-less finite empty/error outputs now carry checked vacancy without invented
 DATA or private constructor knowledge. Grounded publication still restricts recursive
-source-less cycles; mutable shape invalidation can forget vacancy. Extend family/result
-envelopes to repeated outputs and qualify broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
+source-less cycles; mutable shape invalidation can forget vacancy. Whole-family
+List[T] forwarding, including Result/error wrappers, now preserves opaque and Shared
+member graphs without Copy/static restrictions. This ordinary helper prerequisite
+adds no per-member exclusive authority. Next qualify concrete Exclusive member
+identity/envelopes, writable element-family publication, and broader container error
+recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
@@ -321,9 +327,9 @@ a source/native change.
 Parameterized inherent implementations and generic Drop are implemented, including
 mixed type/origin binders, inherited method parameters, closed instantiations of
 generic owners, and per-instantiation cleanup hooks. Generic Drop supports finite
-variant family publication and grounded vacant outputs; repeated outputs and
-ungrounded source-less cycles remain restricted. Parameterized implementation
-bounds, coherent traits, ordinary associated types, and origin-indexed families
+variant family publication and grounded vacant outputs; writable element-family
+effects and ungrounded source-less cycles remain restricted. Parameterized
+implementation bounds, coherent traits, ordinary associated types, and origin-indexed families
 remain. Implement those with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds
 must use the declared invocation domain, not force borrowed values to static.

@@ -257,7 +257,16 @@ selected graph, including families and prior call dependencies. Source order and
 recursive cycles cannot bootstrap a promise. Caller inputs distinguish an absent
 enclosing address from an empty payload in reachable storage: the latter may be
 populated. Supplier-backed finite variants and grounded supplier-less vacant outputs
-are supported; repeated/Element outputs remain outside this representation.
+are supported. Repeated whole-family transport also preserves opaque, borrow-free,
+and captured Shared graphs. Element denotes every coexistent member: merging
+conjoins their validity while retaining every loan, guard, exposure, and call
+obligation. It neither selects a representative nor grants per-instance Q.
+Captured concrete Ex positions still reject on repeated routes, including readonly
+views of those positions. An opaque family is not evidence that its eventual actual
+contains no Ex: generic wrapping/transport/cleanup stays within the whole-T closure,
+with the known outer input checked and its actual hidden effects retained. No body
+is rechecked under specialization. Concrete Exclusive multiplicity, element-slot
+writes, and broader hidden-write reconstruction remain outside this slice.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family

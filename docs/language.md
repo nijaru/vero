@@ -409,15 +409,23 @@ slot. Storage guards are checked separately from access permissions. Finite cond
 joins preserve whether a guard-holder and target can coexist, including a returned
 parent versus a child stored only on the opposite branch. A new borrowed-slot load
 adds its guard unconditionally; it cannot reuse that earlier absence guarantee.
-Grounded, supplier-less finite generic outputs such as
-`fn empty[T]() -> Result[T, I64] { Err(0) }` now work through whole-value wrappers,
-cleanup, and error propagation, including borrowed T. This proves only that the T
-occurrence is vacant; it imports no private tag, fabricated DATA, or supplier.
-Real supplied values and later population still retain their backing loans.
+Grounded, supplier-less generic outputs such as
+`fn empty[T]() -> Result[T, I64] { Err(0) }` and flat `List[T]` factories now work
+through whole-value wrappers and cleanup, including borrowed T. This proves only
+that the T occurrence is vacant; it imports no private tag, fabricated DATA, or
+supplier. Real supplied values and later population still retain their backing loans.
+Whole-family collection forwarding such as `fn pass[T](values: List[T]) -> List[T]`
+now works for opaque T, borrow-free graphs, and captured Shared descriptors, including
+through Result and `?`, without Copy/static bounds or a ban on Drop. Every eligible formal
+supplier contributes its full graph, loans, guards, and call obligations.
+Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
+projecting T or rechecking its specialized body. Its outer call still checks the
+actual input envelope and retains any hidden Drop publication. This does not qualify
+exposed concrete Exclusive multiplicity or give individual members new permissions.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
-restricted, as do general collection exclusive elements, recursive borrowed schemas,
-and repeated family routes. Mutable calls and nested collection-summary widening
-may conservatively forget vacancy. Current implementation rationale is in
+restricted, as do concrete collection exclusive elements, recursive borrowed schemas,
+and writable element-family destinations. Mutable calls and nested collection-summary
+widening may conservatively forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include
@@ -687,7 +695,7 @@ one. Generated field cleanup does not dereference plain descriptors. Finite shar
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. General exclusive element/recursive borrowed
-schemas and repeated family transport remain limited as described above. Current detailed
+schemas and repeated family effects remain limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
@@ -720,13 +728,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA and repeated family outputs remain unfinished |
+| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and writable element-family effects remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Value/reference patterns, default consuming matching, pattern-local writability, inclusive integer ranges, alternative patterns, and borrowed-binding pattern guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Repeated/element family output/publication, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | Concrete Exclusive multiplicity and writable element-family publication, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication; repeated family outputs and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication; writable element-family effects and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments and explicit argument-slot pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

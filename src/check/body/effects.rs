@@ -493,7 +493,7 @@ impl FunctionChecker<'_> {
                 input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
             })
             .collect::<Vec<_>>();
-        if !port.finite()
+        let repeated = !port.finite()
             || candidates.iter().any(|input| {
                 input.source.route.iter().any(|step| {
                     matches!(
@@ -503,12 +503,27 @@ impl FunctionChecker<'_> {
                         )
                     )
                 })
+            });
+        // Element graphs summarize every coexistent member. Shared descriptors
+        // need universal validity, not member-specific exclusive permission.
+        // Opaque T retains its whole graph and cannot project a hidden frontier;
+        // it is not a claim that every instantiation contains only Shared data.
+        // Keep concrete Ex multiplicity outside this representation, including
+        // readonly views whose underlying descriptor obligations remain Ex.
+        if repeated
+            && candidates.iter().any(|input| {
+                input
+                    .family_graph
+                    .as_ref()
+                    .expect("family supplier")
+                    .positions()
+                    .any(|position| self.capabilities.value(position).access == Access::Exclusive)
             })
         {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "repeated family call lineage is not yet supported",
+                "repeated exclusive family call lineage is not yet supported",
             ));
         }
         // Capture every declaration-compatible graph before any output or slot
