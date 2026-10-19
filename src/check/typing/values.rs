@@ -236,17 +236,6 @@ impl Elaborator<'_> {
         let structural = arms
             .iter()
             .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
-        if structural
-            && arms
-                .iter()
-                .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Binding(_)))
-        {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "whole-binding arms cannot coexist with structural match arms yet",
-            ));
-        }
         let mut borrow = None;
         if structural {
             // A structural pattern peels reference shells only to reach its
@@ -396,7 +385,14 @@ impl Elaborator<'_> {
                     && (!structural || tags.iter().any(|tag| !seen.contains(tag)));
                 let mut pattern = super::ResolvedPattern::default();
                 let local = self.flow.bindings[&arm.pattern.span];
-                self.pattern_leaf(local, arm.pattern.span, &value_ty, None, &[], &mut pattern)?;
+                self.pattern_leaf(
+                    local,
+                    arm.pattern.span,
+                    &scrutinee_ty,
+                    None,
+                    &[],
+                    &mut pattern,
+                )?;
                 (reachable, pattern)
             } else {
                 catchall = true;

@@ -63,8 +63,8 @@ Owning source headers and explicit ordinary reference arguments are implemented;
 retired default-read/mut/take parameter modes reject. Whole-value generic cleanup,
 finite variant publication, and bounded whole-family collection transport are
 implemented within the limits described in the language reference. Base consuming and
-reference matching is implemented; ranges, alternatives, guards, whole-binding arms,
-captures, traits/callables, pipes, and remaining abstraction gaps are not.
+reference matching and whole-binding catchalls are implemented; ranges, alternatives,
+guards, captures, traits/callables, pipes, and remaining abstraction gaps are not.
 Internal checker authority machinery is not another source-level protocol or a
 compatibility commitment. Core-design examples may use still-unimplemented facilities;
 README/records and walkthrough examples target the current compiler.

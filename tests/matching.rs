@@ -75,6 +75,77 @@ fn main()->Result[I64,IoError]{{
 }
 
 #[test]
+fn native_mixed_arms_bind_the_original_owner_or_reference_once() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{TYPES}
+struct Trace{{n:I64}}
+impl Drop for Trace{{fn drop(self:&mut Trace)->Unit{{let _=print_i64(self.n)}}}}
+enum Traced{{First(Trace),Last(Trace)}}
+fn dispose(value:Traced)->Unit{{
+    match value{{Traced.First(_)=>{{()}},whole=>{{let _=whole}}}}
+}}
+fn fallback(packet:Packet)->Bytes{{
+    match packet{{Packet.Empty=>{{bytes()}},whole=>{{take_packet(whole)}}}}
+}}
+fn remaining['a](value:&'a mut Pair)->&'a mut Pair{{
+    match value{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
+}}
+fn observe['a](value:&'a Pair,count:&mut I64)->&'a Pair{{*count=*count+1;value}}
+fn keep[T](value:Result[T,I64])->Result[T,I64]{{
+    match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
+}}
+fn keep_shared['a,T](value:&'a Result[T,I64])->&'a Result[T,I64]{{
+    match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
+}}
+fn main()->Result[I64,IoError]{{
+    var data=bytes()
+    data.push(65)
+    let data=fallback(Packet.Data(data))
+    print_view(data.view())?
+    print_view(b"\n")?
+    let _=fallback(Packet.Empty)
+    var pair=Pair.Two(7)
+    var count=0
+    let shared=match observe(&pair,&mut count){{Pair.One(n)=>{{loop{{}}}},whole=>{{whole}}}}
+    print_i64(*first(shared))?
+    print_i64(count)?
+    {{
+        let exclusive=remaining(&mut pair)
+        match &mut *exclusive{{Pair.One(n)=>{{*n=8;()}},whole=>{{
+            match whole{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{*n=9;()}}}}
+        }}}}
+    }}
+    print_i64(*first(&pair))?
+    {{
+        var descriptor=&mut pair
+        let layers=match &mut descriptor{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
+        match &mut **layers{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{*n=11;()}}}}
+    }}
+    print_i64(*first(&pair))?
+    dispose(Traced.First(Trace{{n:31}}))
+    dispose(Traced.Last(Trace{{n:32}}))
+    let kept=keep[Trace](Ok(Trace{{n:33}}))
+    let inspected=keep_shared(&kept)
+    match inspected{{Ok(trace)=>{{print_i64(trace.n)?;}},Err(_)=>{{()}}}}
+    let _=kept
+    Ok(0)
+}}
+"#
+        ),
+        "matching-mixed",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A\n7\n1\n9\n11\n31\n32\n33\n33\n",
+        b"",
+    );
+}
+
+#[test]
 fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
     for (source, code) in [
         (
@@ -106,8 +177,24 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B001",
         ),
         (
-            "enum E{A(I64),B}\nfn f(e:E)->I64{match e{E.A(n)=>{n},whole=>{0}}}\nfn main()->I64{0}",
-            "T010",
+            "enum E{A(I64),B}\nfn f(e:&E)->&I64{match e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "T001",
+        ),
+        (
+            "enum E{A(I64),B}\nfn f()->&E{let e=E.A(1);match &e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "B003",
+        ),
+        (
+            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;let q=match p{E.B=>{loop{}},whole=>{whole}};match p{_=>{0}}}",
+            "B001",
+        ),
+        (
+            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;match &p{E.B=>{0},whole=>{**whole=E.B;0}}}",
+            "B004",
+        ),
+        (
+            "fn keep[T](value:Result[T,I64])->Result[T,I64]{match value{Err(_)=>{loop{}},whole=>{whole}}}\nfn bad()->Result[&I64,I64]{let n=1;keep(Ok(&n))}\nfn main()->I64{0}",
+            "B003",
         ),
         (
             "enum E{A(I64),B}\nfn f(e:E)->I64{match e{whole=>{0},other=>{1}}}\nfn main()->I64{0}",

@@ -20,15 +20,22 @@ impl FunctionChecker<'_> {
             .any(|arm| matches!(arm.pattern.kind, ast::PatternKind::Constructor { .. }));
         let reference = matches!(value.ty, Ty::Reference { .. });
         let mut borrow = None;
-        if reference && value.place.is_some() {
-            // `match reference` acquires the descriptor itself, whether or not
-            // the pattern later peels it. A wildcard still transfers it.
-            value = self.own(value)?;
+        if !reference && self.program.destructor(&value.ty).is_some() && structural {
+            return Err(Diagnostic::new(
+                span,
+                "B001",
+                "cannot destructure a type with custom Drop",
+            ));
         }
+        // Acquisition is independent of the selected pattern. In particular,
+        // even a wildcard transfers an exclusive reference descriptor.
+        value = self.own(value)?;
+        let scrutinee_ty = value.ty.clone();
+        let scrutinee_borrowing = value.borrowing.clone();
+        let mut dereferences = 0;
         if structural && reference {
-            // Peel the shells a structural pattern actually tests. The
-            // descriptor expression remains the match value, so its borrow
-            // lasts through the selected arm; bindings lend from the place.
+            // Check the inspection projection without losing the acquired
+            // descriptor: a whole-binding catchall receives that original value.
             while let Ty::Reference { access, .. } = &value.ty {
                 let access = *access;
                 borrow = Some(match (borrow, access) {
@@ -36,19 +43,12 @@ impl FunctionChecker<'_> {
                     _ => Access::Exclusive,
                 });
                 value = self.dereference(value, span, borrow == Some(Access::Shared))?;
+                dereferences += 1;
             }
         }
         let tags = self.typing.match_tags(span).to_vec();
         let consuming = !reference;
         if consuming {
-            if self.program.destructor(&value.ty).is_some() && structural {
-                return Err(Diagnostic::new(
-                    span,
-                    "B001",
-                    "cannot destructure a type with custom Drop",
-                ));
-            }
-            value = self.own(value)?;
             self.consume_temporary(&value);
         } else if let Some(place) = &value.place {
             self.available(place, span)?;
@@ -121,9 +121,9 @@ impl FunctionChecker<'_> {
                     .project(tag.component());
                 self.bind_pattern(pattern, payload, &borrowing, payload_place.as_ref())?
             } else if tag.is_none() {
-                // Only consuming catchalls bind: the whole owner, not an
-                // arbitrarily selected or copied payload.
-                self.bind_pattern(pattern, &value.ty, &value.borrowing, None)?
+                // A catchall binds the acquired value, not the inspection
+                // projection used to test earlier constructors.
+                self.bind_pattern(pattern, &scrutinee_ty, &scrutinee_borrowing, None)?
             } else {
                 Vec::new()
             };
@@ -210,6 +210,7 @@ impl FunctionChecker<'_> {
             ty,
             ExprKind::Match {
                 value: Box::new(value),
+                dereferences,
                 consuming,
                 arms: checked_arms,
             },

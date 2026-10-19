@@ -179,7 +179,7 @@ A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
 Option specimen or implement the remaining matching slices (ranges, alternatives,
-guards, mixed whole-binding/constructor arms). Whole-family List[T] forwarding
+and guards). Whole-family List[T] forwarding
 also supports opaque, borrow-free, and captured Shared graphs through results and
 writable member slots. Mutable generic helpers may forward, insert, and exchange
 whole lists without Copy/static bounds. Element and alternative exact destinations
@@ -498,8 +498,11 @@ immediate disposal as described above.
 
 Current arm syntax is a constructor path, `_`, or a whole binding name; a whole
 binding acquires the scrutinee without dereferencing it and must be the final arm.
-It cannot yet coexist with constructor arms. Inclusive ranges, alternatives, `_`
-guards, and nested literal patterns are not implemented. A wildcard-only match
+It may follow constructor arms: their tests inspect the same acquired value, but
+neither transfer payloads nor destroy components on a failed test. A catchall on a
+reference preserves every descriptor layer, even after a constructor test peeled
+those layers. Inclusive ranges, alternatives, guards, and nested literal patterns
+are not implemented. A wildcard-only match
 discards or borrows the scrutinee without dereferencing it. Record patterns still require
 owned record edges; decomposing a record through a reference field is not yet
 supported in `let` or inside a match payload.

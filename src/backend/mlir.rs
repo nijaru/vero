@@ -940,19 +940,41 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Match {
                 value,
+                dereferences,
                 consuming,
                 arms,
             } => {
-                let value = self.expr(value)?;
+                let mut input = value.as_ref();
+                for _ in 0..*dereferences {
+                    let ExprKind::Deref(inner) = &input.kind else {
+                        unreachable!("checked match inspection projection")
+                    };
+                    input = inner;
+                }
+                let scrutinee = self.expr(input)?;
                 if !arms.iter().any(|arm| arm.reachable) {
                     self.line("llvm.unreachable");
                     return None;
                 }
-                let tag = self.load_raw(&value.ptr, "i64");
                 assert!(
-                    !consuming || value.owned(),
+                    !consuming || scrutinee.owned(),
                     "consuming match requires an acquired value"
                 );
+                let mut inspected = scrutinee.clone();
+                for _ in 0..*dereferences {
+                    let Ty::Reference { referent, .. } = &inspected.ty else {
+                        unreachable!("checked match inspection projection")
+                    };
+                    inspected = Value {
+                        ptr: self.load(&inspected),
+                        ty: *referent.clone(),
+                        storage: Storage::Borrowed,
+                    };
+                }
+                let tag = arms
+                    .iter()
+                    .any(|arm| arm.reachable && arm.tag.is_some())
+                    .then(|| self.load_raw(&inspected.ptr, "i64"));
                 let output = if expr.ty != Ty::Never {
                     Some(self.slot(&expr.ty, true))
                 } else {
@@ -965,7 +987,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     let next = self.label();
                     if let Some(pattern) = arm.tag {
                         let number = self.constant(tag_number(pattern) as i64);
-                        let test = self.cmp("eq", &tag, &number);
+                        let test = self.cmp("eq", tag.as_ref().expect("constructor tag"), &number);
                         self.cond(&test, &selected, &next);
                     } else {
                         self.br(&selected);
@@ -976,17 +998,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.regions.register(self.locals[binding.local].clone());
                     }
                     if let Some(pattern) = arm.tag {
-                        if let Some(ty) = self.module.payload(&value.ty, pattern) {
-                            let payload = self.payload(&value, &ty);
+                        if let Some(ty) = self.module.payload(&inspected.ty, pattern) {
+                            let payload = self.payload(&inspected, &ty);
                             self.install_pattern(&payload, &arm.bindings);
                         }
                     } else {
-                        self.install_pattern(&value, &arm.bindings);
+                        self.install_pattern(&scrutinee, &arm.bindings);
                     }
-                    if *consuming {
+                    if *consuming || arm.tag.is_none() {
                         // Relocate every leaf before releasing the aggregate and
                         // destroying discarded components in declaration order.
-                        self.initialized(&value, false);
+                        self.initialized(&scrutinee, false);
                     }
                     self.discard_pattern(&arm.bindings);
                     let result = self.block(&arm.body);

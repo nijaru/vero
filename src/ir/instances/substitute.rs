@@ -206,10 +206,12 @@ impl Substitute<'_> {
             },
             ExprKind::Match {
                 value,
+                dereferences,
                 consuming,
                 arms,
             } => ExprKind::Match {
                 value: Box::new(self.expr(value)),
+                dereferences: *dereferences,
                 consuming: *consuming,
                 arms: arms
                     .iter()

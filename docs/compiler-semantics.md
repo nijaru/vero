@@ -1210,11 +1210,16 @@ outer preparations or mutates the emitter's region stack for sibling paths.
 Copy acquisition leaves its source and backing aggregate initialized.
 
 Match arms carry frozen payload acquisition kinds: Copy, shared reference,
-exclusive reference, or ownership transfer. Read and mutable matches preserve
-the scrutinee. Borrowed payloads address its variant storage, not an arm-local
-descriptor slot. A fresh scrutinee stays in the surrounding expression region;
-its payload may be borrowed through invocation, but cannot be stored beyond
-that full expression. Pattern-owned or copied slots end at the arm boundary.
+exclusive reference, or ownership transfer. The checked inspection expression
+records the reference dereferences introduced for constructor tests, rooted in
+one acquired scrutinee. Lowering evaluates that root once, then projects its
+inspection address; constructor payloads use that address, while a whole-binding
+catchall acquires the original value with all reference layers intact. Failed
+tests transfer and destroy nothing. Borrowed payloads address variant storage,
+not an arm-local descriptor slot. A fresh scrutinee stays in the surrounding
+expression region; its payload may be borrowed through invocation, but cannot
+be stored beyond that full expression. Pattern-owned or copied slots end at
+the arm boundary.
 
 Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
 Origin coercions preserve representation, and layout erases origins only after

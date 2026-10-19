@@ -836,7 +836,11 @@ pub(crate) enum ExprKind {
         else_block: Option<Block>,
     },
     Match {
+        // Checked inspection expression. Its outer `dereferences` Deref nodes
+        // project from the acquired scrutinee; a catchall binds that original
+        // value, and constructors inspect the projection. Evaluate the root once.
         value: Box<Expr>,
+        dereferences: usize,
         consuming: bool,
         arms: Vec<Arm>,
     },
