@@ -53,7 +53,7 @@ and the design owns intended meaning. None is a second capability inventory.
 | What does the intended language mean? | [Core design](core-design.md) | Chosen scoped CPU language, including breaking contracts |
 | Which interactions must that design support? | [Design witnesses](design-witnesses.md) | Expected behavior, not execution evidence |
 | What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
-| What should be reviewed or implemented next? | [Roadmap](roadmap.md) | Close the CPU source/API design gate before resuming the ownership/call/cleanup migration |
+| What should be reviewed or implemented next? | [Roadmap](roadmap.md) | Design-first refinement alongside dependency-ordered compiler migration |
 | How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
 | How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |

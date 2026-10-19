@@ -6,22 +6,24 @@ This roadmap separates completion of the chosen language from replacement of tha
 implementation. It does not preserve superseded semantics, declare draft features
 delivered, or assign release dates.
 
-## Design gate and implementation order
+## Design priority and implementation order
 
-Compiler implementation work is paused for source/API composition review of the CPU
-baseline. Stress complete programs through helper extraction, callback substitution,
-borrowing/lending, cleanup, and failure ownership. Resolve concrete semantic conflicts
-and avoidable authoring friction at their contract owners before resuming migration;
-a precise specification alone does not establish a usable design.
+Design refinement takes priority without pausing compiler implementation. Continue
+migration against accepted contracts; resolve concrete semantic conflicts and
+avoidable authoring friction at their contract owners before implementing the
+**affected behavior**. Independent implementation and qualification can continue;
+there is no project-wide design sign-off gate.
 
-Compare coherent whole-model alternatives and their costs when a witness exposes
-friction. Keep the bounded CPU scope rather than adding features or language ports
-merely to collect alternatives. Design outcomes do not require compiler execution;
-qualification follows implementation and must not silently redefine those outcomes.
-Review the resulting baseline before restarting the delivery order below, without
-claiming universal ideality or a whole-language soundness proof.
+Stress complete programs through helper extraction, callback substitution,
+borrowing/lending, cleanup, and failure ownership. Compare coherent whole-model
+alternatives and their costs when a witness exposes friction. Keep the bounded CPU
+scope rather than adding features or language ports merely to collect alternatives.
+A precise specification alone does not establish a usable design. Design outcomes
+do not require compiler execution; qualification follows implementation and must
+not silently redefine those outcomes or claim universal ideality or a whole-language
+soundness proof.
 
-Once that design gate is closed, the implementation order is:
+The dependency order is:
 
 1. The test-only ownership model now shares one readiness predicate across its owned
    acquisition entry points and models bounded Pool/Lease borrowed-resource
