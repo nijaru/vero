@@ -18,4 +18,17 @@ impl Bytes {
             }
         }
     }
+
+    pub fn try_extend_from_slice(self: &mut Bytes, source: ByteView) -> Result[Unit, AllocationError] {
+        match self.try_reserve(source.len()) {
+            Ok(unit) => {},
+            Err(error) => { return Err(error) }
+        }
+        var index: U64 = 0
+        while index < source.len() {
+            self.push(source.at(index))
+            index = index + 1
+        }
+        Ok(())
+    }
 }

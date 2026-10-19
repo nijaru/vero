@@ -129,3 +129,64 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
     assert!(error.contains("N002"), "{error}");
     assert!(error.contains("_bytes_try_reserve"), "{error}");
 }
+
+#[test]
+fn bytes_bulk_append_reserves_first_copies_in_order_and_rejects_overlap() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+import std.alloc
+struct Guard{number:I64}
+impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.number)}}
+fn main()->I64{
+    let _guard=Guard{number:7}
+    var target=bytes()
+    target.push(65)
+    match target.try_extend_from_slice(b"BC"){
+        Ok(unit)=>{},
+        Err(error)=>{return 1}
+    }
+    match print_view(target.view()){Ok(unit)=>{},Err(error)=>{return 2}}
+    match print_u64(target.len()){Ok(unit)=>{},Err(error)=>{return 3}}
+    var empty=bytes()
+    match empty.try_extend_from_slice(b""){
+        Ok(unit)=>{},
+        Err(error)=>{return 4}
+    }
+    match print_u64(empty.len()){Ok(unit)=>{},Err(error)=>{return 5}}
+    let source=b"XY"
+    var other=bytes()
+    match other.try_extend_from_slice(source){Ok(unit)=>{},Err(error)=>{return 6}}
+    match print_view(source){Ok(unit)=>{},Err(error)=>{return 7}}
+    match print_u64(other.len()){Ok(unit)=>{},Err(error)=>{return 8}}
+    0
+}
+"#,
+        "bytes-bulk-append",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"ABC3\n0\nXY2\n7\n",
+        b"",
+    );
+    for (source, code) in [
+        (
+            "fn main()->I64{let b=bytes();let _=match b.try_extend_from_slice(b\"x\"){Ok(unit)=>{0},Err(error)=>{0}};0}",
+            "B",
+        ),
+        (
+            "fn main()->I64{var b=bytes();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(view){Ok(unit)=>{0},Err(error)=>{1}};0}",
+            "B002",
+        ),
+        (
+            "fn main()->I64{var b=bytes();b.push(65);let view=b.view();let _=match b.try_extend_from_slice(b\"B\"){Ok(unit)=>{0},Err(error)=>{1}};let _=print_view(view);0}",
+            "B002",
+        ),
+    ] {
+        let error = vero::check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert!(error.code.starts_with(code), "{source}\n{error:?}");
+    }
+}

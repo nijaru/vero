@@ -624,6 +624,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
 | try_reserve(additional) | Mutable Bytes only -> Result[Unit,alloc.AllocationError] |
+| try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[Unit,alloc.AllocationError] |
 
 Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
 Slice/SliceMut and mutable List element access are not delivered. List/Bytes empty
@@ -637,7 +638,16 @@ OutOfMemory/CapacityOverflow refusal preserves owner/content/capacity. Success c
 no length and guarantees room for the requested additional byte insertions without
 another allocation, including metadata. Zero reservation allocates nothing but still
 requires exclusive receiver access. OS process termination is not recoverable refusal.
-Other infallible byte operations, List growth, and Text growth remain fatal on allocation
+
+Bytes.try_extend_from_slice reserves the complete addition, then copies source bytes in
+order; refusal inserts no prefix and preserves the old owner, length, contents, and
+capacity. An empty source allocates nothing, and covered pushes allocate no further.
+The source descriptor by value may be reused afterward; a destination-backed source
+view conflicts with the mutable receiver at activation, so self-copy rejects rather
+than snapshotting. This is the current Bytes specialization of the design's
+`List[T]` bulk-copy contract, written as ordinary std.alloc source over try_reserve and
+push; it grants no private-body or builtin effect privilege. Other infallible byte
+operations, List growth, and Text growth remain fatal on allocation
 failure. Generic try_push/rejected-item recovery and fallible List/Text growth are not
 yet implemented; the intended API cannot require Copy to conceal missing family support.
 
