@@ -94,6 +94,10 @@ Native allocation refusal is not injected: policy refusal is a separate branch.
 | [ATS](ats/README.md) | Linear allocations and generic unknown-owned refusal/completion; explicit frame return, not a borrowed-source family |
 | [Bend 2](probes/bend/README.md) | Probe only: affine `Type` values, reusable `Data`, no reference type, node freed by the match that opens it, and explicit kind-quantity generics. Shared selection outcomes and an actual-owner refusal/retry; no borrowed view, destructor or full CLI. |
 
+[Lean's focused kernel](probes/lean/README.md) adds a reusable-value/RC comparison:
+selection with a typeclass, actual-cell refusal/retry, accepted alias reuse and
+persistent array snapshots. It is native-qualified separately, not a full CLI port.
+
 The Vero counterparts are the current [records project](../examples/README.md) and
 intended [streaming project](../docs/specimens/streaming-pipeline/README.md). The latter
 is not executable on the current compiler. This is not a literal rewrite of one
@@ -103,10 +107,10 @@ needs more application boilerplate. Owned-sink destruction, borrowing a sink con
 and explicit disposal callbacks are distinct APIs; the memory cases do not establish
 an equivalent generic file-adapter or native-release contract.
 
-Jai is not included: its compiler source is proprietary and there is no public
-specification, so neither an executable port nor a citation-backed comparison is
-possible. Third-party Jai-style reimplementations and conference demos are not the
-language and are not treated as evidence.
+[Jai's public Campfire source](jai/README.md) permits a pinned source-level review
+of arenas, transaction cleanup, reflection and foreign boundaries. The closed-beta
+compiler still limits independent rebuilding; a published image is a separate,
+unrun prebuilt-binary route. This is not a CLI port or an independent benchmark.
 
 The complete CLI projects pass the 37 fixed plus eight generated observations on
 macOS arm64. Per-project pages own exact versions, optimization modes, runtime routes,
@@ -154,11 +158,13 @@ pages, not here.
   mechanisms. Noncopyable ownership plus runtime generation does not yield Vero's
   static backing guarantee, and Vero's loans do not supply their runtime reuse or
   reclaim-on-drop policies.
-- **GC/RC is not deterministic disposal.** OCaml, Haskell, Go, Gleam, Elixir, Pony,
-  Roc and Koka localize cleanup through scopes, defer, try/after or effects, but
-  none turns collection into a generic finalizer. Immutable storage (Gleam, Elixir,
-  Roc) returns replacements instead of recovering an owner in place; Swift COW
-  permits escaping slices and can move mutation cost later.
+- **Storage reclamation and resource completion differ.** OCaml, Haskell, Go,
+  Gleam, Elixir, Pony, Roc and Koka localize cleanup through scopes, defer, try/after
+  or effects; those APIs supply contracts beyond storage reclamation. Lean's RC
+  closes file handles when the last reference disappears, including escaped
+  references, rather than promising Vero's lexical Drop order. Immutable storage
+  (Gleam, Elixir, Roc) returns replacements instead of recovering an owner in place;
+  Swift COW permits escaping slices and can move mutation cost later.
 - **Refused-owner return is cheap and model-independent.** Every CLI port and the
   executed Bend/Granule/Linear Haskell kernels return the actual supplied value or
   handle, including GC languages and Bend's kind-generic result. Hylo's generic

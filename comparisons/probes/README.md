@@ -19,6 +19,7 @@ project actually implements them; they are not implied by the numeric outcomes.
 | [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |
 | [Valen](valen/README.md) | Native owned-record/refusal and scalar-writer kernel; no full CLI, reused borrowed scratch or generic held-success cleanup; array/string/owner-reinitialization/borrowed-guard gaps recorded separately. |
 | [Bend 2](bend/README.md) | Interpreter-checked affine `Type`/`Data` kernel with the shared selection outcomes, actual-owner refusal/retry and explicit kind-quantity generics; no reference type, destructor, traits or view/lease drivers, so the full CLI has no Bend form. |
+| [Lean](lean/README.md) | Native selection/refusal kernel through generated C at `-O0`/`-O2`; ordinary reusable values, actual-cell refusal/retry, accepted alias reuse and array snapshots, not affine ownership or borrowed resources. |
 | [Granule](granule/README.md) | Interpreted linear/graded kernel with the shared selection outcomes, linear list elements, graded scalar reuse and actual-owner refusal/retry; no borrow type, destructor hook or trait/family model. |
 | [Linear Haskell](linear-haskell/README.md) | GHC linear-arrow kernel with the shared selection outcomes, a linear `Slot` list, `%'Many` payload reuse and actual-owner refusal/retry; no borrow type, view invalidation or destructor ordering. |
 
