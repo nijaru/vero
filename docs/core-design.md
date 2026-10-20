@@ -442,16 +442,29 @@ views; nominal fields and alias definitions cannot introduce unnamed origins.
 
 Resolve omitted and `'_` result origins from the symbolic interface, before checking
 the body or any call. In a written anonymous-function result type, an expected
-callable contract neither supplies omitted origins nor overrides these defaults:
+callable contract neither supplies omitted origins nor overrides these defaults.
 
-- A reference's own origin uses the sole distinct outer origin of explicit
+First normalize candidate origins proved equivalent to `'static` by declared
+assumptions and input-implied well-formedness facts: proving an origin outlives
+`'static` suffices, since `'static` outlives every origin. Do not use output
+obligations or body/call-specific facts for this proof. Static candidates do not
+compete with nonstatic ones; filter them from both outer-reference candidates and
+the count of input parameters contributing candidates. With nonstatic candidates:
+
+- A reference's own origin uses the sole distinct remaining outer origin of explicit
   parameter-reference types after transparent alias expansion. If there is no sole
-  outer origin, use the sole distinct origin in the expanded explicit input types.
-- A view's or nominal argument's carried origin may use a sole outer borrow when
-  that parameter is the only input contributing origin candidates. Otherwise it
-  requires one distinct origin across the expanded explicit input types. This keeps
-  a receiver-only getter concise, without letting an unrelated reference win over
-  another data-bearing input. Multiple possible relations require a name.
+  outer origin, use the sole distinct remaining expanded input origin.
+- A view's or nominal argument's carried origin may use a sole remaining outer borrow
+  when that parameter is the only input contributing nonstatic candidates. Otherwise
+  it requires one distinct nonstatic origin across the expanded explicit input types.
+  This keeps a receiver-only getter concise, without letting an unrelated reference
+  win over another data-bearing input. Multiple possible relations require a name.
+
+If no nonstatic candidates remain, use an available implicit shared/exclusive
+receiver origin as described below; otherwise use `'static` if a genuine expanded
+input candidate normalized to it. Without either source, require an explicit result
+origin. An erased input alias argument is not a source. No general common-bound
+selection or new meet origin is inferred from other outlives relationships.
 
 Apply these rules to occurrences inside written output wrappers, not private fields.
 An alias argument remains one variable through expansion; if its reference and
@@ -464,12 +477,12 @@ elision, and an incompatible body never triggers selection of a different defaul
 An outer origin is not a reference discovered inside a field, Box, or opaque family.
 Receivers and equivalent free parameters follow the same rules. Hidden captures are
 not candidates. A callable bound, opaque callable bound, or literal with an implicit
-shared/exclusive environment receiver has one additional default: if the expanded
-explicit inputs contribute no origin candidates, use that receiver's existing fresh
-invocation origin for omitted output origins. If any explicit-input candidates
-exist, use the ordinary rules above, even when they diagnose or select a relation
-the body cannot satisfy. Do not retry with the environment. An owned receiver or
-environment-free function pointer supplies no such origin.
+shared/exclusive environment receiver uses that receiver's existing fresh invocation
+origin when explicit inputs contribute no nonstatic candidates. Static-only labels
+therefore do not displace environment lending. If any nonstatic explicit-input
+candidates exist, use the ordinary rules above, even when they diagnose or select a
+relation the body cannot satisfy. Do not retry with the environment. An owned
+receiver or environment-free function pointer supplies no such origin.
 
 This fallback is a receiver-dependent contract, not a claim about the returned
 value's actual provenance. Explicit output origins remain authoritative; captured
@@ -480,13 +493,24 @@ inputs and receiver do not become enclosing candidates, and their output holes d
 not select the enclosing function's inputs.
 
 Thus a Lease getter and an extracted `fn item(lease: &Lease['pool,T]) -> &T` both
-borrow the descriptor's storage. Returning independently valid shared data needs an
-explicit data origin when more than one input origin is present. Both
+borrow the descriptor's storage. A shared result that must outlive that descriptor
+borrow names its independent data origin explicitly. Both
 `prefix(data: ByteView, limits: &Limits) -> ByteView` and
 `find(index: &Index, key: ByteView) -> ByteView` require a named result relation;
 matching the view type to an input would wrongly favor the key in the lookup case.
 A by-value result can borrow an owner, and a reference can depend on a view's data:
 these are declaration defaults, not provenance inferred from result spelling alone.
+
+An independently static candidate cannot limit another source's validity. Thus
+`required(doc: &Document, name: TextView['static]) -> TextView` can return a document
+view without naming that routine relationship. A local reference to a descriptor
+containing static data still contributes its own nonstatic storage origin;
+`T: 'static` does not make the local T slot static. Static filtering can change a
+previously unambiguous default: with a static reference and a nonstatic by-value
+view input, an omitted reference-result origin now follows the latter rather than
+the static reference. Write an explicit `'static` result to preserve independence.
+Declared input-bound changes can likewise change an elided contract. Named results
+remain the stable choice when an API must retain its relationship through refactoring.
 
 Nested reference origins default independently. For
 `slot: &mut &'data mut T`, returning `&mut &mut T` would select the slot origin for
@@ -1695,7 +1719,7 @@ With an explicit receiver, write only `fn`; the distinguished first self paramet
 must have type Env, &Env, or &mut Env, with optional reference origins. Do not combine
 `mut fn` or `consume fn` with explicit self, even when the declarations would agree.
 Without explicit self the prefixes select the same receiver access. Shared/exclusive
-receivers supply only the zero-explicit-candidate output default in section 3;
+receivers supply only the no-nonstatic-explicit-candidate default in section 3;
 explicit self instead participates in ordinary input-origin selection. Adding an
 explicit receiver can therefore require naming a result relationship when other
 borrowed inputs exist. The body and expected contract never strengthen invocation
@@ -1715,8 +1739,8 @@ may be copied for owning invocation; consume-callability is not a linear-use pro
 Receiver access does not override an immutable owned slot or a shared capture.
 
 A lending callable can use its ordinary shared/exclusive form when explicit inputs
-contribute no origins: `impl fn() -> ByteView` lends through the shared receiver,
-and `impl mut fn() -> &I64` lends through the exclusive receiver. For example:
+contribute no nonstatic candidates: `impl fn() -> ByteView` lends through the
+shared receiver, and `impl mut fn() -> &I64` through the exclusive receiver. For example:
 
 ```vero
 fn viewer(data: Bytes) -> impl fn() -> ByteView {
@@ -1736,8 +1760,8 @@ A captured shared view returning `ByteView['data]` instead publishes independenc
 from the environment. Omitting that relationship may conservatively tie the result
 to the receiver even when the body merely copies external metadata. Neither body
 inspection nor Copy eligibility recovers the stronger contract for a caller.
-Adding an origin-bearing argument disables the fallback; keep a fixed relationship
-explicit when an API must survive that refactoring.
+Adding a nonstatic-origin-bearing argument disables the fallback; keep a fixed
+relationship explicit when an API must survive that refactoring.
 
 Higher-ranked contracts use `for['a] fn(...) -> ...`. For an explicit domain,
 parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.

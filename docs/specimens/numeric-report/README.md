@@ -17,6 +17,9 @@ Load an owned UTF-8 document using the previous specimen's exact grammar. Resolv
 both `left` and `right`, in that order, before parsing either number. Then parse and
 aggregate left before right. Missing-right can therefore precede malformed-left;
 this is the caller's chosen sequencing, not a language-wide precedence rule.
+The required-field helper spells each external key once. Its static diagnostic name
+does not compete with the document when inferring the returned value view under
+the [accepted defaults](../../core-design.md#origin-syntax-and-inference).
 
 Decimal input is nonempty ASCII digits only: leading zeros are valid, signs/spaces
 are not. Validate each byte before checked multiply-by-ten and add. Fail at the

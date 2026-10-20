@@ -102,6 +102,18 @@ where F: fn() -> ByteView {
     callback()
 }
 
+fn labeled_viewer(data: Bytes) -> impl fn(label: ByteView['static]) -> ByteView {
+    fn [data](label: ByteView['static]) -> ByteView {
+        let _ = label.len()
+        data.view()
+    }
+}
+
+fn peek_labeled[F](callback: &F, label: ByteView['static]) -> ByteView
+where F: fn(label: ByteView['static]) -> ByteView {
+    callback(label)
+}
+
 struct Limits { end: Usize }
 
 fn bounded_viewer(data: Bytes)
@@ -143,6 +155,14 @@ fn lending_callbacks() -> Bool {
         view.len() == 2 && view[0] == 65 && view[1] == 66
     }
 
+    let labeled_ok = {
+        var data = Bytes.new()
+        data.push(70)
+        let source = labeled_viewer(data)
+        let view = peek_labeled(&source, b"field")
+        view.len() == 1 && view[0] == 70
+    }
+
     let bounded_ok = {
         var data = Bytes.new()
         data.push(68)
@@ -165,7 +185,7 @@ fn lending_callbacks() -> Bool {
         let temporary = external_view(backing.view())
         temporary()
     }
-    owned_view_ok && bounded_ok && first == 1 && second == 2
+    owned_view_ok && labeled_ok && bounded_ok && first == 1 && second == 2
         && independent.len() == 1 && independent[0] == 67
 }
 

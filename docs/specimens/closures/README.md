@@ -16,7 +16,7 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
-| Lending callback | `viewer`, `peek`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
+| Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback even with static labels; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
 
 The completion Boolean selects a modeled completion result, not actual I/O.
 [The streaming pipeline](../streaming-pipeline/README.md) owns the writer/flush,

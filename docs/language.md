@@ -401,6 +401,11 @@ occurrences of one omitted alias argument must agree, including retained validat
 terms. Output bounds remain obligations, not extra input assumptions. Body checking
 never retries a different default. This does not infer inner invariant relationships;
 for example, `&mut &'data mut T` generally needs the named inner data origin.
+The [accepted defaults](core-design.md#origin-syntax-and-inference) exclude
+proved-static origins from competition with another source. That refinement is not
+implemented: a static label can still make a view result ambiguous, and a sole
+outer static reference can still determine a result despite another data input.
+Use an explicit result relationship for those cases on the current compiler.
 Implicit parameter-storage loans are call-local and
 cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Temporary owners cannot be retained implicitly by a view binding.

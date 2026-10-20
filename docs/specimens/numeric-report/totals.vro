@@ -23,17 +23,18 @@ pub enum ReadError {
     Add(AddError),
 }
 
-fn fields['d](doc: &'d document.Document)
-    -> Result[Array[(TextView['static], TextView['d]), 2], ReadError] {
-    let left = match doc.find("left") {
+fn required(doc: &document.Document, name: TextView['static])
+    -> Result[(TextView['static], TextView), ReadError] {
+    let value = match doc.find(name) {
         Some(value) => { value },
-        Option.None => { return Err(ReadError.Missing("left")) }
+        Option.None => { return Err(ReadError.Missing(name)) }
     }
-    let right = match doc.find("right") {
-        Some(value) => { value },
-        Option.None => { return Err(ReadError.Missing("right")) }
-    }
-    Ok([("left", left), ("right", right)])
+    Ok((name, value))
+}
+
+fn fields(doc: &document.Document)
+    -> Result[Array[(TextView['static], TextView), 2], ReadError] {
+    Ok([required(doc, "left")?, required(doc, "right")?])
 }
 
 fn add_field['d](state: &mut Totals, item: (TextView['static], TextView['d]))

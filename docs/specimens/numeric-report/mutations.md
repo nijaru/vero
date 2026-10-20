@@ -102,6 +102,15 @@ These are design expectations, not compiler results.
 - Force Shl's default Rhs=Self onto an already typed U64 count for a U8 operand.
   Defaults select omitted declaration arguments, not operator operand conversions.
 
+## Required-field helper extraction
+
+- Inline required-field lookup into the parsing loop so the left value is parsed
+  before checking that right exists. Malformed left plus missing right must still
+  report Missing("right"); helper extraction does not change error precedence.
+- Treat required's static name as a competing result origin or make a descriptor's
+  local storage static because its data is static. The returned value follows the
+  document, while the error's retained name is explicitly static.
+
 ## Named calls, pipes and interrupted preparation
 
 - Map pick's labels using target-local first/second instead of public left/right.

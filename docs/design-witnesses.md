@@ -872,9 +872,15 @@ and Result-wrapped outputs through real calls. Reference origins choose a sole o
 parameter borrow before the all-input fallback. Carried view/nominal origins can use
 the outer borrow of their sole origin-bearing input, or otherwise need one distinct
 input origin. Preserve receiver-only borrowed-record getters without extra names,
-including when they have scalar configuration arguments. A borrowed shared view can
-explicitly return independent data
-past a metadata local's destruction; a continuing Exclusive descriptor's storage lease
+including when they have scalar configuration arguments or independently static
+labels. Filter proved-static origins from both outer-reference candidates and the
+count of origin-bearing inputs. Treat named origins proved static, including
+transitive proofs, like literal static; use only declared/input-implied facts.
+The numeric report's required-field helper returns its document view and static
+error label without an extra named document origin. Both required lookups still
+finish before parsing: a missing right field must precede a malformed left value.
+A borrowed shared view can explicitly return independent data past a metadata
+local's destruction; a continuing Exclusive descriptor's storage lease
 must not disappear. Keeping an actual reference to a dead local still rejects.
 
 A by-value view plus an unrelated referenced limit makes a view result ambiguous;
@@ -896,10 +902,25 @@ omitting the explicit inner data origin would select the outer slot origin twice
 invariance can then reject returning slot. Keep the named inner relationship instead
 of retrying another default after body checking. Nested callable types establish
 fresh invocation scopes: their inputs/results do not join the enclosing function's
-candidate set. Hidden captures do not become elision candidates. Within its own
-callable scope, an implicit shared/exclusive receiver supplies the output default
-only when expanded explicit inputs contribute no origins; an explicitly written
-receiver participates in ordinary input-origin selection. Function pointers and
+candidate set. Erased static alias arguments do not supply an all-static fallback;
+retained input requirements may prove a surviving candidate static. If every actual
+candidate is static and there is no implicit borrowed receiver, use static. A pointer
+with no candidate still has no source. A noncapturing literal with a written,
+elided view result and a static-only input still chooses its implicit receiver;
+compatibility with a static-result function pointer needs a named static result or
+a wholly context-supplied result type, not favorable body inspection. A local
+descriptor containing static data, or a local T satisfying T:static, does not make
+its outer storage reference static.
+
+Static filtering can weaken an inferred contract: a sole static outer reference
+plus a nonstatic by-value view now selects the view's origin, not static. Write the
+static result explicitly when it must survive that view, including through a function
+value interface. Reject incompatible bodies rather than retrying the old default.
+Do not infer a common origin from general nonstatic outlives relations. Hidden
+captures do not become elision candidates. Within its own callable scope, an implicit
+shared/exclusive receiver supplies the output default only when expanded explicit
+inputs contribute no nonstatic candidates; an explicitly written receiver
+participates in ordinary input-origin selection. Function pointers and
 owned invocation have no receiver-origin fallback.
 
 ## Shared-view results and descriptor storage
@@ -1338,7 +1359,7 @@ origins or an implicit correlation. Keep published labels when abbreviating boun
 
 ### Receiver-result defaults and refactoring
 
-With no expanded explicit-input origins, shared/exclusive callables default omitted
+With no nonstatic expanded input candidates, shared/exclusive callables default omitted
 result origins to their existing fresh receiver origin. Apply this in literals,
 callable bounds and opaque callable bounds before body checking, including through
 written wrappers and transparent aliases. Do not infer private result fields. A
@@ -1365,8 +1386,10 @@ compatibility rather than replacing that default from context. Writing
 aliases. Context can supply missing types, not reinterpret written origin bindings
 or defaults.
 
-A scalar argument such as `end: Usize` does not disable the receiver default.
-Adding `limits: &Limits` does: ordinary selection now chooses that explicit input
+A scalar argument such as `end: Usize` or a static label does not disable the
+receiver default. The standalone labeled_viewer/peek_labeled pair must retain the
+actual owned buffer through the returned view, not infer static backing from the
+label. Adding `limits: &Limits` does disable it: ordinary selection now chooses that explicit input
 origin for an otherwise unannotated view result. An owned-buffer body generally
 rejects that contract. If several explicit inputs are ambiguous, reject rather than
 retrying with the receiver. Preserve the intended relationship with an explicit
