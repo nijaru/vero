@@ -49,19 +49,12 @@ impl<'a> CallHeader<'a> {
                 ),
             ));
         }
-        if explicit.is_some_and(|arguments| arguments.len() != signature.parameters.order.len()) {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "wrong number of function arguments",
-            ));
-        }
         let mut scope = Scope::checked_body(program, caller);
         let resolved = names.type_arguments(
             program,
             module,
             Owner::Function(function),
-            explicit.unwrap_or(&[]),
+            explicit,
             &mut scope,
             Position::Local,
             span,
@@ -82,24 +75,10 @@ impl<'a> CallHeader<'a> {
         let mut types = (0..signature.parameters.types.len())
             .map(|index| Ty::TypeVariable(TypeVariable::Call(span, index)))
             .collect::<Vec<_>>();
-        for (slot, (parameter, argument)) in signature
-            .parameters
-            .order
-            .iter()
-            .zip(resolved.values)
-            .enumerate()
-        {
+        for (parameter, argument) in signature.parameters.order.iter().zip(resolved.values) {
             match (parameter, argument) {
                 (Parameter::Type(index), Argument::Type(ty)) => {
-                    let hole = explicit.is_none_or(|arguments| matches!(&arguments[slot],
-                        ast::TypeArg::Type(syntax) if matches!(&syntax.kind,
-                            ast::TypeExprKind::Named { path, args } if path == &["_"] && args.is_empty())));
-                    types[*index] = match ty {
-                        Ty::TypeVariable(TypeVariable::Alias(..)) if hole => {
-                            Ty::TypeVariable(TypeVariable::Call(span, *index))
-                        }
-                        ty => ty,
-                    };
+                    types[*index] = ty;
                 }
                 (Parameter::Origin(index), Argument::Origin(origin)) => {
                     // A static requirement also fixes omitted/placeholder slots.

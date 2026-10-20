@@ -14,6 +14,9 @@ the parser consumes each byte as a separate `&`, preserving both nested AST span
 infix `&&` retains logical-and precedence. Type applications in constructor patterns
 use the same type parser. The resulting ordinary reference/borrow nodes use unchanged
 checking and lowering rules, including temporary lifetime and shared-access limits.
+Named-type AST applications retain absent versus explicitly empty argument lists;
+the parser does not erase `Holder[]` into `Holder`. Declaration binder lists remain
+nonempty. The formatter consumes the same retained applications.
 
 `fmt` uses the same lexer and parser on one file, without loading or checking its
 imports. Optional lexer trivia capture retains comment spans without changing
@@ -119,8 +122,12 @@ owning module. Resolution memoizes canonical types, rejects expansion cycles
 through any type constructor, and checks unused definitions too. Public alias
 expansions pass the same nominal privacy boundary as other public contracts.
 Declaration-owned alias templates retain rigid type parameters, origin parameters,
-and bound obligations. `src/ir/parameters.rs` keeps written slot order separate
-from the two namespaces and substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)` separate from direct
+and bound obligations. `types.rs` chooses argument mapping before elaboration:
+no top-level origin arguments supply only type slots; any origin argument selects
+the full mixed vector. Omitted origins use the existing input/output/local rules,
+not field definitions or body-derived relationships. `src/ir/parameters.rs` receives
+complete declaration-ordered vectors, keeps the two rigid namespaces separate, and
+substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)` separate from direct
 `TypeOutlives(T, 'a)` terms. Both retain the actual argument under substitution;
 Copy is checked after final nominal/Drop classification, including field,
 implementation-target, and unused alias obligations. Copy bounds do not change
@@ -142,8 +149,7 @@ borrowing descriptors, or destruction. Declaration requirement closure remains
 independent of source order and is validated after final Drop classification.
 Dependency/property and template-admissibility traversal preserve shared instance
 DAGs. Recursion through type arguments is included in the explicit unsupported
-parameterized-data recursion check before schema expansion. Parameterized nominal
-implementations remain unsupported.
+parameterized-data recursion check before schema expansion.
 Alias expansion substitutes its parameters before consuming the underlying type;
 checked operations, loan schemas, and native layouts have no alias identity.
 Nested expansion carries extra origin bounds even when a parameter disappears
@@ -572,7 +578,11 @@ Local inference checks actual suppliers and uses rather than extending every loa
 to its binding's lexical scope. Matching type spellings alone does not prove a
 rigid validity requirement. Each signature records written type/origin slot order
 separately from its type and origin namespaces, inherited implementation origins,
-and elided input origins. Explicit call vectors populate only the written slots.
+and elided input origins. Explicit call vectors populate their mapped slots.
+Function type holes are allocated in the call-variable namespace during argument
+elaboration, using type indices rather than source positions; nested alias/nominal
+holes retain distinct source sites. This avoids remapping written syntax after
+origin positions have been omitted.
 Type-prefix applications constrain the implementation target independently, including
 permuted origin parameters; receiver types supply the same constraints for
 dot calls. Named arguments resolve in the caller's scope; `'_` uses the same

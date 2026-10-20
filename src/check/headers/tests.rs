@@ -216,7 +216,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
         ast::TypeArg::Type(ast::TypeExpr {
             kind: ast::TypeExprKind::Named {
                 path: vec!["U8".into()],
-                args: vec![],
+                args: None,
             },
             span,
         }),

@@ -10,7 +10,7 @@ use crate::{
         origins::{Bounds, Origin, Owner},
         parameters::{Argument, TypeRequirement},
     },
-    source::{Diagnostic, Result, Span},
+    source::{Result, Span},
 };
 use std::collections::BTreeSet;
 
@@ -195,20 +195,11 @@ impl TypeApplication {
         let ty = if let Some(ty) = contextual {
             ty.clone()
         } else {
-            if explicit.is_some_and(|arguments| arguments.is_empty())
-                && !program.parameters(owner).order.is_empty()
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "T001",
-                    "wrong number of declaration arguments",
-                ));
-            }
             let arguments = names.type_arguments(
                 program,
                 module,
                 owner,
-                explicit.unwrap_or(&[]),
+                explicit,
                 &mut scope,
                 Position::Local,
                 span,
@@ -265,20 +256,11 @@ impl TypeApplication {
     ) -> Result<Self> {
         let template = names.alias_template(program, id, span)?;
         let mut scope = Scope::checked_body(program, function);
-        if explicit.is_some_and(|arguments| arguments.is_empty())
-            && !program.alias_parameters[id].order.is_empty()
-        {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "wrong number of alias arguments",
-            ));
-        }
         let arguments = names.type_arguments(
             program,
             module,
             Owner::Alias(id),
-            explicit.unwrap_or(&[]),
+            explicit,
             &mut scope,
             Position::Local,
             span,

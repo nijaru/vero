@@ -63,10 +63,14 @@ not runtime arguments. Routine helpers often need no names:
 fn view(input: &Bytes) -> ByteView { input.view() }
 ```
 
-The result depends on the input borrow. Function inputs/results can also omit an
-origin-only argument list on an ordinary record or alias. Use named origins when
-multiple input relationships are possible; inference does not inspect the body to
-guess which one you intended. See [references and origins](language.md#references-and-function-origins)
+The result depends on the input borrow. Function inputs/results can also omit
+origin arguments on an ordinary record or alias while supplying required types:
+`Borrowed[T]` can replace `Borrowed['_, T]`. Calls such as `as_ref[I64]` likewise
+select a type without repeating inferred origins. The runnable
+[generic borrowed-record example](../examples/basics/generics.vro) shows both.
+If you write any origin argument, use the full declaration-ordered vector. Use named
+origins when multiple input relationships are possible; inference does not inspect
+the body to guess which one you intended. See [references and origins](language.md#references-and-function-origins)
 for those interfaces and the difference between storage and data dependencies.
 
 ## Copying is a type promise

@@ -431,11 +431,12 @@ bounds and declared assumptions; they do not add caller requirements inferred fr
 a body. Nominal definitions and alias definitions explicitly bind field/type origins.
 Locals may use `'_`.
 
-In function inputs and results, omit a declaration's entire argument list when all
-its parameters are origins, or write `'_` to request origin inference. Do not skip
-origin slots in a mixed type/origin list: `Watched[T]` is not shorthand for
-`Watched['_, T]`. Each omitted or `'_` input origin introduces a distinct invocation
-binder, not an extra explicit call argument. Named origins still refer to declared
+In function inputs and results, origin arguments may be omitted independently of
+required type/const arguments under [declaration-scoped applications](#declaration-scoped-applications).
+Thus `Watched[T]` infers its origin, while `Watched['data, T]` uses the named relation.
+An origin-only declaration can omit its entire argument list. Each omitted or `'_`
+input origin introduces a distinct invocation binder, not an extra explicit call
+argument; it does not reuse a nearby named origin. Named origins refer to declared
 binders. These rules apply equally to ordinary records/enums, aliases and standard
 views; nominal fields and alias definitions cannot introduce unnamed origins.
 
@@ -1102,10 +1103,23 @@ member operations without the corresponding requirements.
 
 Bracket arguments belong to their written declaration: `Type['data].method[T](...)`
 keeps type/implementation binders separate from method binders. Elided input origins
-are inferred, not invisible explicit slots. Explicit vectors follow exposed binder
-order; a type argument does not skip a declared origin slot. Thus a named parameter
-using Watched['counter,T] must declare/name counter; Watched[T] is a kind error, not
-origin elision. `_` and `'_` request type/const and origin inference respectively in
+are inferred, not invisible explicit slots. Select argument mapping before inference,
+independently for each declaration segment:
+
+- With no top-level origin arguments, map written arguments to type/const parameters
+  in their relative declaration order. Infer all origins under that occurrence's
+  context rules. `Watched[T]` therefore supplies T without repeating `'_`.
+- With any top-level origin argument, including `'_`, use the complete declaration-
+  ordered vector. Supply every origin position explicitly; use `'_` for the ones
+  to infer. Do not skip individual origin positions or retry another mapping after
+  a kind, arity, bound, or body failure.
+
+An origin inside a type argument does not select the mixed vector: in
+`forward[&'data U8]`, the supplied argument is a type. Required type/const arguments
+and defaults obey the same rules in both mappings. Omission does not infer origins
+in fields, alias definitions, implementation heads, or other origin-binding
+positions; those still name the relationship. It does not add reborrowing or change
+acquisition. `_` and `'_` request type/const and origin inference respectively in
 applications where inference is permitted. Trailing
 declared type/const defaults use `= Type` / `= expression`, refer only to earlier
 binders, and must be trailing among their exposed parameters. There are no origin
@@ -1117,8 +1131,11 @@ Distinguish an absent list from an explicit partial application:
   const default and creates holes for required type/const parameters. This includes
   calls, constructors, local annotations, and obtaining named function values.
 - An explicit list supplies written arguments or inference requests. Every unwritten
-  suffix argument must have a declared default; do not silently infer a missing
-  required argument. Empty `[]` is an explicit list under this same rule.
+  type/const suffix argument must have a declared default; do not silently infer a
+  missing required argument. In mixed-vector mode, no unwritten suffix may contain
+  an origin. Empty `[]` selects the no-origin mapping: infer permitted origins, but
+  still require all nondefaulted type/const arguments. Thus an origin-only `borrow[]`
+  can infer its origins, while `identity[]` cannot infer its required T.
 - Explicit `_` requests type/const inference even when that parameter has a default.
   An unresolved hole diagnoses; it does not fall back to the default. Conflicting
   constraints never retry an application with another policy.

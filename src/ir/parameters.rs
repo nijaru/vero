@@ -46,8 +46,9 @@ impl Parameters {
     }
 }
 
-// Declaration order defines written slots; indices address separate rigid
-// namespaces. An origin is never fabricated to stand in for a type parameter.
+// Elaborated arguments always follow declaration order, even when source
+// applications omit origin slots. Indices address separate rigid namespaces;
+// an origin is never fabricated to stand in for a type parameter.
 pub(crate) struct Substitution<'a> {
     owner: Owner,
     types: Vec<&'a Ty>,

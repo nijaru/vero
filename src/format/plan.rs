@@ -80,7 +80,9 @@ impl Plan {
 
     fn ty(&mut self, ty: &TypeExpr, tokens: &Tokens) {
         match &ty.kind {
-            TypeExprKind::Named { args, .. } => self.arguments(args, tokens),
+            TypeExprKind::Named { args, .. } => {
+                self.arguments(args.as_deref().unwrap_or(&[]), tokens)
+            }
             TypeExprKind::Reference { referent, .. } => {
                 self.prefixes(ty.span.start, referent.span.start, tokens);
                 self.ty(referent, tokens);

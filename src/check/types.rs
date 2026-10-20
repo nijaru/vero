@@ -26,65 +26,92 @@ impl Names<'_> {
         program: &crate::ir::CheckedProgram,
         module: usize,
         owner: Owner,
-        arguments: &[TypeArg],
+        arguments: Option<&[TypeArg]>,
         scope: &mut Scope,
         position: Position,
         span: Span,
     ) -> Result<super::aliases::Arguments> {
         let parameters = program.parameters(owner);
-        let omitted = arguments.is_empty()
-            && (matches!(position, Position::Local)
-                || (matches!(position, Position::Input | Position::Output)
-                    && parameters
-                        .order
-                        .iter()
-                        .all(|parameter| matches!(parameter, Parameter::Origin(_)))));
-        if !omitted && arguments.len() != parameters.order.len() {
+        // Choose a mapping before resolving any argument. A written origin
+        // selects the complete mixed vector; otherwise origins have no written
+        // slots. Nested origins inside a type do not select the mixed vector.
+        let explicit_origins = arguments.is_some_and(|arguments| {
+            arguments
+                .iter()
+                .any(|arg| matches!(arg, TypeArg::Origin(_)))
+        });
+        let type_count = parameters
+            .order
+            .iter()
+            .filter(|parameter| matches!(parameter, Parameter::Type(_)))
+            .count();
+        let expected = if explicit_origins {
+            parameters.order.len()
+        } else {
+            type_count
+        };
+        if arguments.is_some_and(|arguments| arguments.len() != expected)
+            || (arguments.is_none() && !matches!(position, Position::Local) && type_count != 0)
+        {
             return Err(Diagnostic::new(
                 span,
                 "T001",
                 "wrong number of declaration arguments",
             ));
         }
+        // Allocate call variables before elaboration removes omitted origin
+        // slots. Nested alias/nominal holes retain their own inference sites.
+        let type_hole = |scope: &Scope, slot, index, site| match owner {
+            Owner::Function(_) => Ty::TypeVariable(crate::ir::TypeVariable::Call(span, index)),
+            _ => scope.inferred_argument(site, slot),
+        };
         let (values, retained): (Vec<Argument>, Vec<Ty>) = scope.arguments(|scope| {
-            if omitted {
-                return parameters.order.iter().enumerate().map(|(index, parameter)| {
-                    match parameter {
-                        Parameter::Type(_) => Ok(Argument::Type(scope.inferred_argument(span, index))),
-                        Parameter::Origin(_) if matches!(position, Position::Local) => {
-                            Ok(Argument::Origin(scope.inferred_origin(span, index)))
+            let mut written = arguments.unwrap_or(&[]).iter();
+            parameters
+                .order
+                .iter()
+                .enumerate()
+                .map(|(slot, parameter)| {
+                    let argument = if arguments.is_some()
+                        && (explicit_origins || matches!(parameter, Parameter::Type(_)))
+                    {
+                        written.next()
+                    } else {
+                        None
+                    };
+                    match (argument, parameter) {
+                        (None, Parameter::Type(index)) => {
+                            Ok(Argument::Type(type_hole(scope, slot, *index, span)))
                         }
-                        Parameter::Origin(_) => scope.resolve(None, span, position).map(Argument::Origin),
-                    }
-                }).collect();
-            }
-            arguments.iter().zip(&parameters.order).enumerate()
-                .map(|(index, (argument, parameter))| match (argument, parameter) {
-                    (TypeArg::Type(syntax), Parameter::Type(_)) => {
-                        let hole = matches!(&syntax.kind, TypeExprKind::Named { path, args } if path == &["_"] && args.is_empty());
-                        let ty = if hole && matches!(position, Position::Local) {
-                            scope.inferred_argument(syntax.span, index)
-                        } else {
-                            self.type_in(program, module, syntax, scope, position)?
-                        };
-                        super::well_formed::requirements(program, &ty, &mut scope.requirements);
-                        Ok(Argument::Type(ty))
-                    }
-                    (TypeArg::Origin(origin), Parameter::Origin(_)) => {
-                        scope
+                        (None, Parameter::Origin(_)) if matches!(position, Position::Local) => {
+                            Ok(Argument::Origin(scope.inferred_origin(span, slot)))
+                        }
+                        (None, Parameter::Origin(_)) => {
+                            scope.resolve(None, span, position).map(Argument::Origin)
+                        }
+                        (Some(TypeArg::Type(syntax)), Parameter::Type(index)) => {
+                            let hole = matches!(&syntax.kind, TypeExprKind::Named { path, args }
+                                if path == &["_"] && args.is_none());
+                            let ty = if hole && matches!(position, Position::Local) {
+                                type_hole(scope, slot, *index, syntax.span)
+                            } else {
+                                self.type_in(program, module, syntax, scope, position)?
+                            };
+                            super::well_formed::requirements(program, &ty, &mut scope.requirements);
+                            Ok(Argument::Type(ty))
+                        }
+                        (Some(TypeArg::Origin(origin)), Parameter::Origin(_)) => scope
                             .resolve(Some(origin), origin.span, position)
-                            .map(Argument::Origin)
+                            .map(Argument::Origin),
+                        (Some(TypeArg::Type(ty)), Parameter::Origin(_)) => Err(Diagnostic::new(
+                            ty.span,
+                            "T001",
+                            "expected an origin argument",
+                        )),
+                        (Some(TypeArg::Origin(origin)), Parameter::Type(_)) => Err(
+                            Diagnostic::new(origin.span, "T001", "expected a type argument"),
+                        ),
                     }
-                    (TypeArg::Type(ty), Parameter::Origin(_)) => Err(Diagnostic::new(
-                        ty.span,
-                        "T001",
-                        "expected an origin argument",
-                    )),
-                    (TypeArg::Origin(origin), Parameter::Type(_)) => Err(Diagnostic::new(
-                        origin.span,
-                        "T001",
-                        "expected a type argument",
-                    )),
                 })
                 .collect()
         })?;
@@ -150,6 +177,8 @@ impl Names<'_> {
                 }
             }
             TypeExprKind::Named { path, args } => {
+                let explicit = args.as_deref();
+                let args = explicit.unwrap_or(&[]);
                 let type_arg = |index: usize, origins: &mut Scope| -> Result<Ty> {
                     match &args[index] {
                         TypeArg::Type(ty) => self.type_in(program, module, ty, origins, position),
@@ -162,7 +191,7 @@ impl Names<'_> {
                 };
                 if let [name] = path.as_slice() {
                     if let Some(parameter) = origins.type_parameter(name) {
-                        if !args.is_empty() {
+                        if explicit.is_some() {
                             return Err(Diagnostic::new(
                                 syntax.span,
                                 "T001",
@@ -175,9 +204,21 @@ impl Names<'_> {
                         return Err(Diagnostic::new(
                             syntax.span,
                             "T001",
-                            "type argument inference is not supported for aliases yet; write a type",
+                            "type inference is not allowed in this position; write a type",
                         ));
                     }
+                }
+                let required = match path.as_slice() {
+                    [name] if name == "List" => Some(1),
+                    [name] if name == "Result" => Some(2),
+                    _ => None,
+                };
+                if required.is_some_and(|required| args.len() != required) {
+                    return Err(Diagnostic::new(
+                        syntax.span,
+                        "T001",
+                        "wrong number of type arguments",
+                    ));
                 }
                 match path.as_slice() {
                     [name]
@@ -233,7 +274,7 @@ impl Names<'_> {
                                     program,
                                     module,
                                     Owner::Alias(id),
-                                    args,
+                                    explicit,
                                     origins,
                                     position,
                                     syntax.span,
@@ -280,7 +321,7 @@ impl Names<'_> {
                             program,
                             module,
                             owner,
-                            args,
+                            explicit,
                             origins,
                             position,
                             syntax.span,

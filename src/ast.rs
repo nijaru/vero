@@ -28,7 +28,7 @@ pub struct TypeExpr {
 pub enum TypeExprKind {
     Named {
         path: Vec<String>,
-        args: Vec<TypeArg>,
+        args: Option<Vec<TypeArg>>,
     },
     Reference {
         origin: Option<OriginExpr>,

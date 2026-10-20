@@ -337,7 +337,7 @@ impl Scope {
                             "a type parameter needs a simple name",
                         ));
                     };
-                    if !args.is_empty()
+                    if args.is_some()
                         || name == "_"
                         || super::reserved_name(name)
                         || scope.types.contains_key(name)

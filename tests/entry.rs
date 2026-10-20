@@ -6,11 +6,12 @@ use support::{Directory, expect};
 
 #[test]
 fn beginner_examples_build_and_run_from_their_published_paths() {
-    let cases: [(&str, &[u8]); 5] = [
+    let cases: [(&str, &[u8]); 6] = [
         ("hello", b"Hello, Vero!\n"),
         ("functions", b"42\n0\n1\n2\n"),
         ("collections", b"30\n2\n60\n3\n"),
         ("borrowing", b"AB\nAB\n"),
+        ("generics", b"42\n65\n"),
         ("errors", b"11\ndivision by zero\n"),
     ];
     let directory = Directory::new();

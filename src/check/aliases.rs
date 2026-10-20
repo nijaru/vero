@@ -206,7 +206,7 @@ impl Names<'_> {
         for bound in bounds {
             let shorter = match &bound.requirement {
                 ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
-                ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if path == &["Copy"] && args.is_empty()) => {
+                ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if path == &["Copy"] && args.is_none()) => {
                     None
                 }
                 ast::TypeArg::Type(ty) => {

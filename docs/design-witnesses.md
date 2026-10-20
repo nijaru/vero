@@ -839,11 +839,12 @@ extra automatic dereference merely because another construct admits decompositio
 
 ## Origin inference and explicit dependencies
 
-Ordinary origin-only records/enums and transparent aliases must accept omitted
-argument lists in function inputs/results, just like standard views. Each input
-omission or `'_` is a fresh invocation origin, not an explicit call slot; mixed
-type/origin lists cannot skip positions. Definitions of fields and aliases still
-need named origins.
+Ordinary records/enums and transparent aliases must accept omitted origins in
+function inputs/results while requiring their type/const arguments, just like
+standard views. An origin-only declaration can omit the entire list. Each input
+omission or `'_` is a fresh invocation origin, not an explicit call slot. It does
+not reuse a nearby named origin. Definitions of fields and aliases still need
+named origins.
 
 ```vero
 type Borrow['data] = &'data I64
@@ -853,6 +854,18 @@ fn field(row: &Row) -> Borrow { &row.value }
 fn forward(input: View) -> View { input }
 fn nested['data](slot: &mut &'data mut I64) -> &mut &'data mut I64 { slot }
 ```
+
+Qualify complete generic borrowed-record APIs with `Holder[T]`, explicit
+`Holder['data,T]`, aliases, constructors and `Holder[T].method[U]`. A no-origin
+application maps arguments only to type/const binders; any top-level origin selects
+the full mixed vector. Interleave binder kinds and vary implementation order so
+incorrect slot mapping cannot pass accidentally. Nested origins within type arguments
+do not select mixed mode. Partially explicit origin vectors reject, rather than
+skipping slots or pooling owner and method arguments. Preserve one substituted
+variable across repeated alias occurrences and validate erased bounds. Explicit `[]`
+infers permitted origins but not missing required types; an absent local list can
+infer those types. Function values retain one type/const instantiation, not new type
+polymorphism; defaults and const arguments require their own future qualification.
 
 Qualify equivalent getters, extracted helpers, generic forwarding, imported aliases,
 and Result-wrapped outputs through real calls. Reference origins choose a sole outer

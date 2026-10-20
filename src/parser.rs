@@ -108,6 +108,9 @@ impl<'a> Parser<'a> {
     fn application_arguments(&mut self) -> Result<(Vec<TypeArg>, Span)> {
         self.expect(&Kind::LBracket, "'[' before application arguments")?;
         self.newlines();
+        if let Some(end) = self.eat(&Kind::RBracket) {
+            return Ok((Vec::new(), end));
+        }
         let mut arguments = vec![self.type_arg()?];
         self.newlines();
         while self.eat(&Kind::Comma).is_some() {
@@ -643,22 +646,13 @@ impl<'a> Parser<'a> {
         if multiline && self.at_after_newlines(&Kind::LBracket) {
             self.newlines();
         }
-        let mut args = Vec::new();
-        if self.eat(&Kind::LBracket).is_some() {
-            self.newlines();
-            // Empty generic lists are not a type application.
-            args.push(self.type_arg()?);
-            self.newlines();
-            while self.eat(&Kind::Comma).is_some() {
-                self.newlines();
-                if self.at(&Kind::RBracket) {
-                    break;
-                }
-                args.push(self.type_arg()?);
-                self.newlines();
-            }
-            span = span.join(self.expect(&Kind::RBracket, "']' after type arguments")?);
-        }
+        let args = if self.at(&Kind::LBracket) {
+            let (arguments, end) = self.application_arguments()?;
+            span = span.join(end);
+            Some(arguments)
+        } else {
+            None
+        };
         Ok(TypeExpr {
             kind: TypeExprKind::Named { path, args },
             span,
@@ -1412,7 +1406,7 @@ mod tests {
         let TypeExprKind::Named { path, args } = &ty.kind else {
             panic!("expected named type: {ty:?}");
         };
-        (path, args)
+        (path, args.as_deref().unwrap_or(&[]))
     }
 
     fn type_arg(arg: &TypeArg) -> &TypeExpr {
@@ -1445,7 +1439,7 @@ mod tests {
         };
         assert_eq!((span.start, span.end), (0, source.len()));
         assert!(
-            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Counter"] && args.is_empty())
+            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Counter"] && args.is_none())
         );
         assert_eq!(functions.len(), 2);
         assert!(functions[0].public);
@@ -1494,7 +1488,7 @@ mod tests {
             ("data", "short")
         );
         assert!(
-            matches!(&ty.kind, TypeExprKind::Named { args, .. } if matches!(&args[0], TypeArg::Origin(origin) if origin.name == "data"))
+            matches!(&ty.kind, TypeExprKind::Named { args, .. } if matches!(&args.as_ref().unwrap()[0], TypeArg::Origin(origin) if origin.name == "data"))
         );
         assert_eq!(functions[0].parameters[0].origin().unwrap().name, "out");
         assert!(functions[0].public);
@@ -1528,7 +1522,7 @@ mod tests {
             }
         );
         assert!(
-            matches!(&ty.kind,TypeExprKind::Named{path,args} if path==&["List"] && args.len()==1)
+            matches!(&ty.kind,TypeExprKind::Named{path,args} if path==&["List"] && args.as_ref().unwrap().len()==1)
         );
         let Decl::Alias { public, ty, .. } = &module.declarations[1] else {
             panic!()
@@ -1565,13 +1559,7 @@ mod tests {
             &text[span.start..span.end],
             "type Ref['a,'b]=&'a I64 where 'a:'b"
         );
-        for invalid in [
-            "type",
-            "type A",
-            "type A=",
-            "type A=List[]",
-            "type A=I64 type B=Bool",
-        ] {
+        for invalid in ["type", "type A", "type A=", "type A=I64 type B=Bool"] {
             assert!(parse(invalid, 0).is_err(), "{invalid}");
         }
     }
@@ -2573,12 +2561,38 @@ pub fn handle(var
             panic!("type argument")
         };
         assert!(
-            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Result"] && args.len() == 2)
+            matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Result"] && args.as_ref().unwrap().len() == 2)
         );
         assert_eq!(&source[ty.span.start..ty.span.end], "Result[Bytes,IoError]");
         assert!(parse("fn f()->Unit{(replace[I64]\n(x,1))}", 0).is_ok());
-        assert!(parse("fn f()->Unit{replace[] (x,1)}", 0).is_err());
         assert!(parse("fn f()->Unit{replace[I64][I64](x,1)}", 0).is_err());
+    }
+
+    #[test]
+    fn empty_applications_remain_distinct_from_absent_arguments() {
+        let module = parse("fn f(x:Holder,y:Holder[])->Unit{g[]()}", 0).unwrap();
+        let Decl::Function(function) = &module.declarations[0] else {
+            panic!("function")
+        };
+        assert!(matches!(
+            &function.params[0].ty.kind,
+            TypeExprKind::Named { args: None, .. }
+        ));
+        assert!(matches!(&function.params[1].ty.kind,
+            TypeExprKind::Named { args: Some(args), .. } if args.is_empty()));
+        let ExprKind::Call { callee, .. } = &function.body.tail.as_ref().unwrap().kind else {
+            panic!("call")
+        };
+        assert_eq!(
+            callee
+                .path()
+                .unwrap()
+                .arguments(1, callee.span)
+                .unwrap()
+                .unwrap()
+                .len(),
+            0
+        );
     }
 
     #[test]
@@ -2599,9 +2613,7 @@ pub fn handle(var
             "fn f() -> Unit where 'a:'b 'c:'d {}",
             "fn f(x: &&) -> Unit {}",
             "fn f(x: &mut 'a Item) -> Unit {}",
-            "fn f(x: ByteView[]) -> Unit {}",
             "fn f() -> Unit { g['a][ 'b ]() }",
-            "fn f() -> Unit { g[]() }",
             "fn f() -> Unit { &'a x }",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");

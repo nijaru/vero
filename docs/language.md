@@ -107,17 +107,26 @@ Aliases, records, enums, functions, and supported methods can declare mixed type
 binders in written order, with Copy and type/origin-outlives bounds. Nominal field
 well-formedness contributes instantiation requirements independent of active variants.
 A phantom argument adds no storage or cleanup but still obeys bounds and must resolve.
-Current headers require explicit type vectors; local annotations/constructors/patterns
-may infer them. `_` requests type inference; `'_` origin inference. Public/unused
-applications still validate bounds and privacy. Declared generic defaults and the
-complete absent/partial-application rules belong to the [accepted design](core-design.md#declaration-scoped-applications),
-not current support.
+Function headers require explicit type arguments; local annotations/constructors/
+patterns may infer them. `_` requests type inference; `'_` origin inference.
+Public/unused applications still validate bounds and privacy. Declared generic
+defaults and const parameters belong to the
+[accepted design](core-design.md#declaration-scoped-applications), not current support.
 
 Each explicit vector belongs to its written declaration: `Type['owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input
-origins are inferred, not hidden explicit slots. An explicit vector has one argument
-per exposed binder; omitted vectors infer the arguments. A local name may shadow a
-prelude name, but reserved primitive/builtin names cannot be declarations or imports.
+origins are inferred, not hidden explicit slots. With no top-level origin arguments,
+written arguments supply only the type parameters: `Holder[T]` can infer its origin.
+Any top-level origin, including `'_`, selects the full declaration-ordered vector;
+all origin positions must then be written. Nested origins inside a type argument do
+not select that mode. Mapping never retries after rejection.
+
+An absent local/value list infers required types and origins. Explicit `[]` can infer
+origins, but cannot omit a required type argument. Named-type syntax preserves this
+distinction too: local `Holder` can infer T, while `Holder[]` rejects if T is required.
+This does not infer field, alias-definition or implementation-head origins. A local
+name may shadow a prelude name, but reserved primitive/builtin names cannot be
+declarations or imports.
 
 ### Generic functions
 
@@ -341,7 +350,8 @@ functions have no self argument; dot methods declare self first. Implementations
 and members may bind type/origin parameters; their bodies are checked once under
 their declared contracts, including closed generic owner instantiations. Inline
 implementation type-parameter bounds are not yet parsed. Type/implementation and
-member applications retain their separate vectors.
+member applications retain their separate vectors. The lexical `Self` type shorthand
+is not implemented yet; repeat the implementation target type.
 
 Only dot receivers have implicit reference adjustment. Qualified calls such as
 `Counter.peek(&counter)` supply their receiver as an ordinary explicit argument.
@@ -374,11 +384,11 @@ Origins express validity, not addresses or disjointness. `'a:'b` means outlives;
 `T:'a` preserves embedded validity. Input well-formedness supplies implied bounds;
 output requirements must follow from them, not strengthen callers by body inference.
 Nominal definitions and alias definitions declare their origins explicitly. In
-function inputs/results, a record, enum or alias with only origin parameters may
-omit its entire argument list; `'_` also requests inference in those positions.
-Each omitted input origin is distinct and adds no explicit call slot. Mixed
-origin/type vectors still supply every position; fields and alias definitions
-cannot introduce unnamed origins.
+function inputs/results, records, enums and aliases can omit their origin arguments
+while supplying required types, or omit the entire list when they have only origins.
+`'_` also requests inference in those positions. Each omitted input origin is distinct
+and adds no explicit call slot; it does not select a nearby named origin. Fields and
+alias definitions cannot introduce unnamed origins.
 
 A result reference's own origin uses a sole outer parameter-reference origin, or
 otherwise one distinct origin across expanded input types. A result view's or
