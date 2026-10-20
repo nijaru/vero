@@ -197,7 +197,7 @@ in [compiler architecture](compiler-semantics.md).
 
 ### Material gaps
 
-- Generic templates/instances are qualified only within [current limits](language.md#generic-functions). Finite changing-supplier results, whole-value unknown-T cleanup, and supplier-backed finite variant transport/publication have source/native coverage. `tests/family_variants.rs` builds and executes a current-syntax Result-based Pool/Lease, including borrowed resources, shared/exclusive getters and detachment. `tests/family_vacancies.rs` additionally qualifies grounded supplier-less finite empty/error outputs and whole-value wrappers, without fabricating DATA or private tags. `tests/family_collections.rs` qualifies bounded whole-family collection forwarding, flat empty-factory relays, opaque wrapping/cleanup with actual retained publication, and weak writable member transport through mutable generic helpers and multiple exact alternative destinations. This does not execute the Option design specimen, qualify concrete Exclusive multiplicity, Element/coarse hidden writes or source-less recursive proof cycles, or implement the larger redesign.
+- Generic templates/instances are qualified only within [current limits](language.md#generic-functions). The coverage table's finite variant, vacancy, and collection routes do not execute the Option design specimen or qualify concrete Exclusive multiplicity, Element/coarse hidden writes, or source-less recursive proof cycles.
 - Finite descriptor-slot lending now checks outer-region limits and protected storage
   independently of referent access. Finite known result routes below references,
   qualified projections, and conditional guard coexistence have current source/native

@@ -565,7 +565,7 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Ordinary adapters such as map_err are future work.
+Ordinary Result adapters/conveniences such as map_err and unwrap are future work.
 
 ## Numbers and conversions
 
@@ -664,6 +664,11 @@ allocation, or borrow erasure occurs.
 | print_view(view) | Result[Unit,IoError], exact bytes then flush |
 | print_i64(value) | Result[Unit,IoError], signed decimal plus LF then flush |
 | print_u64(value) | Result[Unit,IoError], full unsigned decimal plus LF then flush |
+
+The accepted [container constructors](core-design.md#4-nominal-data-and-ordinary-containers)
+use `List[T].new()` and `Bytes.new()`; the current compiler still uses the free
+`list()`/`bytes()` operations above. The generic container/alias migration must
+replace that surface, not add compatibility spellings.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Argument/path bytes are
 preserved on Unix. Limits detect an excess byte rather than silently truncate. If

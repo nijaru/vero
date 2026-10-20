@@ -25,27 +25,15 @@ soundness proof.
 
 The dependency order is:
 
-1. The test-only ownership model now shares one readiness predicate across its owned
-   acquisition entry points and models bounded Pool/Lease borrowed-resource
-   publication, reservations/activation, and cleanup versus held results. It does not
-   model source-level patterns/captures; the compiler slice must cover those.
-2. Finish acquisition, calls, and cleanup as one compiler slice, including the
-   Pool/Lease borrowing-resource witness. Basic unknown-T discard, chooser, overwrite,
-   and supported record/sum/List disposal now work in the whole-value subset, with
-   real hidden Drop publication. Parameterized inherent impls and generic Drop are
-   implemented. Supplier-backed finite variant publication and a current-syntax
-   Result-based Pool/Lease round trip now have source/native coverage, including
-   borrowed resources and getters. Grounded, supplier-less finite empty/error
-   factories now preserve proof-bearing vacancy through whole-value wrappers.
-   Whole-family collection forwarding now closes the ordinary List[T] helper gap
-   for opaque, borrow-free, and Shared graphs, including generic wrapping/cleanup
-   and weak writable whole-family member transport. Concrete Exclusive multiplicity,
-   Element/coarse hidden descriptor effects, ungrounded
-   source-less cycles, and the wider interface-only DATA boundary remain unfinished.
-   The design-only Option specimen is not thereby delivered. Base consuming/reference
-   matching, root and direct scalar-payload Bool/integer literal/range tests, and
-   irrefutable fixed-integer range declarations/record leaves are implemented.
-   Refutable record tests, recursive constructor patterns, alternatives, and guards remain.
+1. Use the [bounded ownership model](conformance.md#bounded-ownership-model) as an
+   independent transition oracle, not another source checker or production evaluator.
+   The compiler must qualify source acquisition, patterns, and cleanup separately.
+2. Complete uniform ready acquisition, calls, and cleanup beyond the bounded
+   [current borrowing/resource support](language.md#references-and-function-origins).
+   Next qualify concrete Exclusive multiplicity, Element/coarse hidden descriptor
+   effects, source-less recursion boundaries, and interface-only DATA. Preserve
+   qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
+   without treating finite routes as delivery of the larger design-only specimens.
 3. Land refutable record tests and recursive constructor patterns, alternatives,
    then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
@@ -58,7 +46,7 @@ design](core-design.md) remains the eventual-meaning owner.
 
 | Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
-| Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Ranges, alternatives, and guards beyond base matching |
+| Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Refutable recursive patterns, alternatives, and guards beyond admitted matching |
 | `#[copy]`, `#[must_use]`, unused-value warning | Operator traits and `#[equal]` |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator | Quantified associated-family equalities and more general projection |
@@ -80,9 +68,7 @@ is coherent, rather than weakening that lifecycle for pipeline syntax.
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
 
-Diagnostics is **not** the next milestone. The 2026-10-17 diagnostics pass is complete
-at `c5a14b9` (source excerpts, move/borrow origins, named fields, and clearer repairs).
-Structured/JSON output, fix-its, origin-elision and capture hints, and broader authoring
+Diagnostics is **not** the next milestone. Structured/JSON output, fix-its, origin-elision and capture hints, and broader authoring
 qualification are deferred until the affected migration exposes a concrete need or a
 dedicated later pass is justified. They do not block the ownership model.
 
@@ -172,14 +158,9 @@ The [backend reference](backend.md) describes the existing build route.
 
 ## 1. Close the semantic migration boundary
 
-Accepted choices are no longer open votes: owning T parameters, explicit reference
-arguments, bounded receiver borrowing, positive nominal Copy, inclusive-range and
-alternative patterns, borrowed-binding pattern guards, the closed `#[equal]` marker,
-narrowed must-use propagation, a general unused-value warning, value/reference
-matching, modular invocation/destruction, target-sized resident counts, and complete
-generic ownership. Associated types, origin-indexed families,
-ordinary closures, and general return-position opacity have chosen syntax and
-contracts.
+Implement the [accepted contracts](core-design.md) rather than competing source
+spellings or private alternatives. Revisit them for concrete counterexamples or
+material composition costs, not merely because an older compiler behaved differently.
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 The [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
 must preserve backing-data origins across Copy descriptor locals, wrappers, and
@@ -193,19 +174,6 @@ loans, callback ownership/cleanup, and the full fresh invocation domain. Primiti
 member source/count binders need checked declarations and function-value paths,
 not a later specialized-body reinterpretation.
 
-The test-only [bounded transition model](conformance.md#bounded-ownership-model)
-checks one readiness predicate across modeled owned acquisitions and ready
-initialized exchange, plus loan lineage, reservations, conservative cleanup, held
-results, and bounded borrowed-resource publication. Conformance owns its exact scope
-and exclusions; it does not check source patterns/captures or execute arbitrary hooks,
-and passing it is not a source/native qualification or a soundness proof.
-
-Finish the production acquisition/call/cleanup slice beyond its bounded finite
-family and Result-based Pool/Lease coverage. Keep the small model as an independent oracle for concrete transition
-risks rather than expanding it into another source checker or production evaluator.
-Counterexamples can revise the core contract; source acquisition and complete
-hidden-destruction effects still require compiler qualification.
-
 Resolve representation and algorithm details against those contracts, not by
 implementing ambiguous source forms and treating the output as their meaning.
 In particular, direct explicit &mut argument reservation is a Vero extension that
@@ -213,28 +181,10 @@ needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it. Ordinary
 borrowed-resource destruction starts with the Pool/Lease design witness; if
 publishing a ready borrowed resource from Drop does not compose cheaply, revise that
-contract before widening the cleanup slice. The non-generic field-publication form is
-qualified by `tests/exclusive_drop.rs`: a carrier moves its ready descriptor field
-into a target slot, the target retains the backing loan, and moving or mutating the
-backing owner while the target survives rejects. `tests/family_variants.rs` now
-qualifies a Result-based `Pool[T]`/`Lease['p,T]` through checkout, shared/exclusive
-getters, detachment, borrowed-resource return, and final destruction. It also checks
-backing-loan and getter-storage negatives. That current-syntax route does not execute
+contract before widening the cleanup slice. Existing field-publication and
+Result-based Pool/Lease qualification is cataloged in
+[conformance](conformance.md#coverage-and-evidence-navigation); it does not execute
 the Option design specimen or qualify repeated family effects.
-
-Bracket attributes are checked rather than ignored as comments. `#[copy]` and
-`#[must_use]` are supported; unknown, malformed, duplicate, or misplaced attributes
-diagnose. Nominal Copy is now a positive conditional promise over actual stored
-fields/payloads, with affine default and rejection of inherently affine fields or
-custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
-`#[equal]`, recursive literal/range and alternative patterns, and borrowed-binding
-guards. Root and direct scalar-payload Bool/integer literal/range tests and
-irrefutable fixed-integer range declarations/record leaves are implemented;
-refutable record tests, recursive constructor patterns, alternatives, guards,
-and `#[equal]` remain. Shallow must-use and
-the general unused-value warning are implemented. Base consuming/reference matching
-and bounded whole-value generic cleanup are implemented; full hidden effects and
-the complete new loan model are not.
 
 ## 2. Replace acquisition, calls, and cleanup as one slice
 
@@ -254,16 +204,10 @@ Result-to-Slot privilege. Machine by-address passing does not change source
 ownership. Do not restore nonowning parameter modes or recheck generic source during
 specialization.
 
-Unknown non-Copy T can be discarded, chosen, replaced, and disposed through
-supported carriers. Checked family-leaf consumption shares outgoing provenance
-proofs; caller actual graphs account for hidden destruction writes. Finite variant
-outputs, error propagation, aliased publication, the Result-based Pool/Lease route,
-supplier-less empty/error vacancy, and whole-family List[T] forwarding (including
-weak mutable member transport) are implemented without Copy/static workarounds.
-Grounded publication still restricts recursive source-less cycles; mutable shape
-invalidation can forget vacancy, and per-member authorization is not granted.
-Preserve that boundary while completing interface-only DATA and hidden effects beyond
-bounded finite reconstruction. Next qualify concrete Exclusive member
+Preserve grounded publication, real dependencies, and conservative invalidation
+while completing interface-only DATA and hidden effects beyond bounded finite
+reconstruction. Do not bootstrap recursive source-less proofs or turn whole-family
+transport into per-member authorization. Next qualify concrete Exclusive member
 identity/envelopes, Element/coarse hidden descriptor effects, and broader container
 error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
@@ -273,11 +217,10 @@ obsolete proof routes only after their valid responsibilities have migrated.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
-a conflict, with related spans. The bounded 2026-10-17 pass already provides source
-excerpts, move origins, and loan origins; structured output, fix-its, and
-origin-elision/capture hints remain deferred rather than becoming a parallel polish
-track. An invalid program, a checker precision limit, an unsupported facility, and a
-toolchain failure need different diagnoses. Make checked public contracts and derived
+a conflict, with related spans. Structured output, fix-its, and origin-elision/capture
+hints remain deferred rather than becoming a parallel polish track. An invalid
+program, a checker precision limit, an unsupported facility, and a toolchain failure
+need different diagnoses. Make checked public contracts and derived
 type properties inspectable apart from bodies, using the same checked program; do not
 introduce a separate specification input or semantic checker merely to support
 interface review.
@@ -285,19 +228,14 @@ interface review.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
-checks against remaining cleanup. Base consuming/reference matching is implemented.
-Root integer literal/range arms and record decomposition through safe reference
-edges are implemented. Preserve stored-descriptor leases and per-node Drop/access
-checks as recursive patterns expand. Irrefutable fixed-integer range declarations
-and direct scalar-payload Bool/integer tests are implemented. Complete refutable
-record tests and recursive constructor patterns, then alternatives and
-borrowed-binding guards.
+checks against remaining cleanup. Preserve stored-descriptor leases and per-node
+Drop/access checks as recursive patterns expand: refutable record tests and recursive
+constructor patterns, then alternatives and borrowed-binding guards.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming
 the corresponding pattern slice. These slices share acquisition, exhaustiveness,
-and cleanup rules, but need not land in one commit. Shallow must-use
-and the general unused-value warning are implemented.
+and cleanup rules, but need not land in one commit.
 
 ### Uniform acquisition and ordinary borrowed-part delivery
 
@@ -358,14 +296,8 @@ a source/native change.
 
 ## 3. Complete ordinary abstraction and borrowing
 
-Parameterized inherent implementations and generic Drop are implemented, including
-mixed type/origin binders, inherited method parameters, closed instantiations of
-generic owners, and per-instantiation cleanup hooks. Generic Drop supports finite
-variant family publication and grounded vacant outputs; concrete Exclusive member
-multiplicity, Element/coarse hidden effects, and ungrounded source-less cycles remain
-restricted. Parameterized
-implementation bounds, coherent traits, ordinary associated types, and origin-indexed families
-remain. Implement those with recursive finite layouts. Check
+Complete parameterized implementation bounds, coherent traits, ordinary associated
+types, and origin-indexed families with recursive finite layouts. Check
 bodies once with rigid parameters. Family well-formedness and higher-ranked bounds
 must use the declared invocation domain, not force borrowed values to static.
 Separate source validity from the finite native instance closure reachable from

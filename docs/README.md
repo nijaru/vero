@@ -59,18 +59,9 @@ and the design owns intended meaning. None is a second capability inventory.
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |
 | How do I run the CPU workload? | [Records example](../examples/README.md) | Current runnable source, output/error behavior |
 
-Owning source headers and explicit ordinary reference arguments are implemented;
-retired default-read/mut/take parameter modes reject. Whole-value generic cleanup,
-finite variant publication, and bounded whole-family collection transport are
-implemented within the limits described in the language reference. Base consuming and
-reference matching, root and direct variant-payload Bool/integer literal and
-inclusive-range tests, writable binding leaves, whole-binding catchalls, record
-decomposition through safe reference edges, and irrefutable fixed-integer range
-declarations are implemented. Refutable tests within record decompositions,
-alternatives, guards, captures, traits/callables, pipes, and remaining abstraction
-gaps are not.
-Internal checker authority machinery is not another source-level protocol or a
-compatibility commitment. Core-design examples may use still-unimplemented facilities;
+The language reference owns compiler support and remaining gaps. Internal checker
+authority machinery is not another source-level protocol or a compatibility
+commitment. Core-design examples may use still-unimplemented facilities;
 README/records and walkthrough examples target the current compiler.
 
 A migration slice updates source checking, complete native lowering, diagnostics,

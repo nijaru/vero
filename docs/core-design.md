@@ -655,8 +655,9 @@ Their descriptors do not imply per-element boxing. The exact aliases are
 `type Bytes = List[U8]`, `type ByteView['a] = Slice['a, U8]`, and
 `type ByteViewMut['a] = SliceMut['a, U8]`.
 Their actual implementation migration must remove dedicated type-policy exceptions.
-Empty lists allocate nothing. Layout, length, capacity, and allocation arithmetic
-are checked before addresses are formed. Zero-sized elements retain logical count
+`List[T].new()` returns an empty owner without allocating or requiring T:Copy;
+`Bytes.new()` is the same constructor through the alias. Layout, length, capacity,
+and allocation arithmetic are checked before addresses are formed. Zero-sized elements retain logical count
 and destruction obligations, bounded by Usize rather than payload allocation.
 
 Allocator selection is owner policy: matching allocation/deallocation and any
@@ -670,6 +671,7 @@ current opaque handles already provide that cost model.
 
 | Operation | Intended contract |
 |---|---|
+| `List[T].new()` | Empty initialized owner, no allocation or element construction |
 | `len()` | O(1), Usize; Copy views by value, owners and affine views through a shared receiver |
 | `at(index)` | Copy T under T:Copy; trap on bounds |
 | `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference; owners and SliceMut lend through the receiver, shared Slice preserves its data origin |
@@ -1990,13 +1992,20 @@ pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
 impl['data] TextView['data] {
     pub fn validate(input: ByteView['data]) -> Result[Self, Utf8Error]
     pub fn len(self: Self) -> Usize
+    pub fn count_scalars(self: Self) -> Usize
     pub fn as_bytes(self: Self) -> ByteView['data]
     pub fn slice(self: Self, start: Usize, end: Usize) -> Self
     pub fn try_slice(self: Self, start: Usize, end: Usize) -> Result[Self, SliceError]
 }
 impl Text {
+    pub fn new() -> Self
+    pub fn len(self: &Self) -> Usize
+    pub fn count_scalars(self: &Self) -> Usize
     pub fn view['owner](self: &'owner Self) -> TextView['owner]
     pub fn as_bytes['owner](self: &'owner Self) -> ByteView['owner]
+    pub fn slice['owner](self: &'owner Self, start: Usize, end: Usize) -> TextView['owner]
+    pub fn try_slice['owner](self: &'owner Self, start: Usize, end: Usize)
+        -> Result[TextView['owner], SliceError]
     pub fn from_bytes(bytes: Bytes) -> Result[Self, InvalidText]
     pub fn from_view(part: TextView) -> Self
     pub fn append(self: &mut Self, part: TextView) -> Unit
@@ -2004,9 +2013,9 @@ impl Text {
 }
 ```
 
-TextView is Copy, not an owner of its backing bytes. Its value-receiver operations
-preserve the data origin and incoming storage ancestry, not a borrow of a local
-view slot. A Text receiver instead lends its owned storage. Moving/deleting that
+Text.new() returns valid empty text without allocating. TextView is Copy, not an
+owner of its backing bytes. Its value-receiver operations preserve the data origin
+and incoming storage ancestry, not a borrow of a local view slot. A Text receiver instead lends its owned storage. Moving/deleting that
 owner while a returned view or copied descendant remains live rejects.
 InvalidText has public fields and no custom Drop: consuming decomposition returns
 the actual rejected owner and error. Utf8Error and SliceError contain no input
@@ -2057,7 +2066,9 @@ enclosing function/closure, not a loop or arbitrary block. There is no Option `?
 or try-block syntax; use ordinary matching.
 
 Option.as_ref/as_mut return Option[&T]/Option[&mut T] borrowed through their shared/
-exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None.
+exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;
+Result.unwrap likewise returns the actual Ok payload or traps on Err. These fatal
+conveniences use ordinary trap behavior, not recoverable error conversion.
 These are ordinary methods, not descriptor-extraction privileges. A present borrowed
 payload retains its slot lease; copying shared contents follows the usual data-origin
 rule. Result.map_err below is likewise an ordinary consuming operation.

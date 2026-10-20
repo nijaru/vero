@@ -2,8 +2,9 @@
 
 These sources target the **current compiler**, which is partway through the
 [value/reference redesign](../docs/core-design.md). They use owning parameters and
-explicit reference types. U64 resident counts and read/move match modes still need
-migration; do not rewrite runnable examples to unsupported syntax.
+explicit reference types and ordinary Copy-or-transfer matching. The
+[language reference](../docs/language.md) owns the remaining migration gaps;
+these programs target current APIs, not still-unimplemented design facilities.
 
 records/main.vro reads a bounded file, transfers input to the parser, and prints the
 count and borrowed keys. records/query.vro looks up a key and prints its value. Both
