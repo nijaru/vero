@@ -158,7 +158,7 @@ impl Elaborator<'_> {
                         self.prepare_use(&constructor.owner)?;
                         self.resolved(&constructor.owner.application.ty)
                     }
-                } else if matches!(arm.pattern.kind, ast::PatternKind::Integer { .. }) {
+                } else if matches!(arm.pattern.kind, ast::PatternKind::Integer(_)) {
                     self.numbers.integer_variable(span)
                 } else {
                     Ty::Bool
@@ -257,6 +257,7 @@ impl Elaborator<'_> {
                             super::patterns::PatternContext {
                                 borrow,
                                 uncertain: unresolved,
+                                declaration: false,
                             },
                         )?,
                         (None, None) => super::ResolvedPattern::default(),
@@ -273,7 +274,7 @@ impl Elaborator<'_> {
                         .insert(arm.pattern.span, constructor);
                     (test, reachable, pattern)
                 }
-                ast::PatternKind::Integer { low, high } => {
+                ast::PatternKind::Integer(ast::IntegerPattern { low, high }) => {
                     let (literal_ty, low) = self.numbers.integer_pattern(low)?;
                     self.constrain(&literal_ty, &value_ty, arm.pattern.span)?;
                     let high = if let Some(high) = high {

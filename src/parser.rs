@@ -696,16 +696,25 @@ impl<'a> Parser<'a> {
                 annotation,
                 value,
             },
-            BindingPatternKind::Record { .. } => StmtKind::Destructure {
-                pattern,
-                mutable,
-                value,
-            },
+            BindingPatternKind::Record { .. } | BindingPatternKind::Integer(_) => {
+                StmtKind::Destructure {
+                    pattern,
+                    mutable,
+                    value,
+                }
+            }
         };
         Ok(Stmt { span, kind })
     }
 
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
+            let integer = self.integer_pattern()?;
+            return Ok(BindingPattern {
+                span: integer.span(),
+                kind: BindingPatternKind::Integer(integer),
+            });
+        }
         if let Some(start) = self.eat(&Kind::Var) {
             let (name, span) = self.name()?;
             if name == "_" {
@@ -1221,20 +1230,22 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn integer_pattern(&mut self) -> Result<IntegerPattern> {
+        let low = self.integer_bound()?;
+        let high = if self.eat(&Kind::DotDotEq).is_some() {
+            Some(self.integer_bound()?)
+        } else {
+            None
+        };
+        Ok(IntegerPattern { low, high })
+    }
+
     fn match_pattern(&mut self) -> Result<Pattern> {
         if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
-            let low = self.integer_bound()?;
-            let high = if self.eat(&Kind::DotDotEq).is_some() {
-                Some(self.integer_bound()?)
-            } else {
-                None
-            };
-            let span = high
-                .as_ref()
-                .map_or(low.span, |high| low.span.join(high.span));
+            let integer = self.integer_pattern()?;
             return Ok(Pattern {
-                kind: PatternKind::Integer { low, high },
-                span,
+                span: integer.span(),
+                kind: PatternKind::Integer(integer),
             });
         }
         if self.at(&Kind::Var) {

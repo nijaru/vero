@@ -67,7 +67,7 @@ impl Flow {
 
     fn kill_pattern(&self, pattern: &ast::BindingPattern, live: &mut Live) {
         match &pattern.kind {
-            ast::BindingPatternKind::Name { .. } => {
+            ast::BindingPatternKind::Name { .. } | ast::BindingPatternKind::Integer(_) => {
                 live.remove(&self.bindings[&pattern.span]);
             }
             ast::BindingPatternKind::Record { fields, .. } => {
@@ -260,7 +260,7 @@ impl Flow {
                         }
                         ast::PatternKind::Constructor { payload: None, .. }
                         | ast::PatternKind::Bool(_)
-                        | ast::PatternKind::Integer { .. } => {}
+                        | ast::PatternKind::Integer(_) => {}
                     }
                     continuation.extend(before);
                 }
@@ -312,6 +312,7 @@ impl Resolver {
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
         match &pattern.kind {
+            ast::BindingPatternKind::Integer(_) => self.bind("_", false, pattern.span),
             ast::BindingPatternKind::Name {
                 name,
                 mutable: leaf_mutable,

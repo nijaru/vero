@@ -114,6 +114,7 @@ impl Typing {
             pending: false,
             constraints: Vec::new(),
             pattern_shapes: BTreeMap::new(),
+            integer_bindings: BTreeMap::new(),
             numeric_matches: BTreeMap::new(),
             numeric_contexts: Vec::new(),
             numeric_loop_contexts: BTreeMap::new(),
@@ -135,6 +136,7 @@ impl Typing {
             elaborator.pending = false;
             elaborator.constraints.clear();
             elaborator.numeric_matches.clear();
+            elaborator.integer_bindings.clear();
             elaborator.numeric_loop_contexts.clear();
             elaborator.block(
                 &syntax.body,
@@ -165,6 +167,7 @@ impl Typing {
         }
         elaborator.components.finalize()?;
         elaborator.numbers.finalize()?;
+        elaborator.validate_integer_bindings()?;
         elaborator.facts.canonicalize(
             program,
             function,
@@ -330,6 +333,7 @@ struct Elaborator<'a> {
     pending: bool,
     constraints: Vec<constraints::Constraint>,
     pattern_shapes: BTreeMap<Span, Ty>,
+    integer_bindings: BTreeMap<Span, patterns::IntegerBinding>,
     numeric_matches: BTreeMap<Span, Vec<Ty>>,
     numeric_contexts: Vec<Span>,
     numeric_loop_contexts: BTreeMap<Span, std::collections::BTreeSet<Span>>,

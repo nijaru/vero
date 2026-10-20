@@ -212,6 +212,7 @@ pub struct BindingPattern {
 
 #[derive(Clone, Debug)]
 pub enum BindingPatternKind {
+    Integer(IntegerPattern),
     Name {
         name: String,
         mutable: bool,
@@ -428,10 +429,21 @@ pub enum PatternKind {
         mutable: bool,
     },
     Bool(bool),
-    Integer {
-        low: IntegerBound,
-        high: Option<IntegerBound>,
-    },
+    Integer(IntegerPattern),
+}
+
+#[derive(Clone, Debug)]
+pub struct IntegerPattern {
+    pub low: IntegerBound,
+    pub high: Option<IntegerBound>,
+}
+
+impl IntegerPattern {
+    pub fn span(&self) -> Span {
+        self.high
+            .as_ref()
+            .map_or(self.low.span, |high| self.low.span.join(high.span))
+    }
 }
 
 #[derive(Clone, Debug)]

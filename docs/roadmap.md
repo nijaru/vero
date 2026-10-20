@@ -43,9 +43,10 @@ The dependency order is:
    Element/coarse hidden descriptor effects, ungrounded
    source-less cycles, and the wider interface-only DATA boundary remain unfinished.
    The design-only Option specimen is not thereby delivered. Base consuming/reference
-   matching and root Bool/integer literal and inclusive-range arms are implemented;
-   nested literal/range patterns, alternatives, and guards remain.
-3. Land nested literal/range patterns and irrefutable declarations, alternatives,
+   matching, root Bool/integer literal and inclusive-range arms, and irrefutable
+   fixed-integer range declarations/payload leaves are implemented. Refutable nested
+   literal/range patterns, alternatives, and guards remain.
+3. Land refutable nested literal/range patterns, alternatives,
    then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
@@ -227,8 +228,9 @@ diagnose. Nominal Copy is now a positive conditional promise over actual stored
 fields/payloads, with affine default and rejection of inherently affine fields or
 custom Drop. Phantom parameters do not impose Copy. The accepted round also adds
 `#[equal]`, recursive literal/range and alternative patterns, and borrowed-binding
-guards. Root integer literal/range arms are implemented; nested patterns, irrefutable
-range declarations, alternatives, guards, and `#[equal]` remain. Shallow must-use and
+guards. Root integer literal/range arms and irrefutable fixed-integer range declarations
+and payload leaves are implemented; refutable nested patterns, alternatives,
+guards, and `#[equal]` remain. Shallow must-use and
 the general unused-value warning are implemented. Base consuming/reference matching
 and bounded whole-value generic cleanup are implemented; full hidden effects and
 the complete new loan model are not.
@@ -285,8 +287,9 @@ Preserve exact-hole repair, no extraction through a Drop ancestor, and held-resu
 checks against remaining cleanup. Base consuming/reference matching is implemented.
 Root integer literal/range arms and record decomposition through safe reference
 edges are implemented. Preserve stored-descriptor leases and per-node Drop/access
-checks as recursive patterns expand. Complete recursive literal/range
-patterns and irrefutable declarations, then alternatives and borrowed-binding guards.
+checks as recursive patterns expand. Irrefutable fixed-integer range declarations
+and payload leaves are implemented. Complete refutable recursive literal/range
+patterns, then alternatives and borrowed-binding guards.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming

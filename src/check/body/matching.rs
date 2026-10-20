@@ -20,7 +20,7 @@ impl FunctionChecker<'_> {
                 arm.pattern.kind,
                 ast::PatternKind::Constructor { .. }
                     | ast::PatternKind::Bool(_)
-                    | ast::PatternKind::Integer { .. }
+                    | ast::PatternKind::Integer(_)
             )
         });
         let reference = matches!(value.ty, Ty::Reference { .. });

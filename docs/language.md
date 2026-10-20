@@ -180,7 +180,7 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen or implement nested literal/range patterns, alternatives, or
+Option specimen or implement refutable nested literal/range patterns, alternatives, or
 guards. Whole-family List[T] forwarding also supports opaque, borrow-free, and captured Shared graphs through results and
 writable member slots. Mutable generic helpers may forward, insert, and exchange
 whole lists without Copy/static bounds. Element and alternative exact destinations
@@ -308,9 +308,16 @@ A whole `var name` match arm is a writable catchall. The modifier requires a nam
 not `_` or a record subtree. Writability controls the new slot only: it changes
 neither acquisition nor reference access. A writable `&T` slot may be rebound but
 cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
-Literal/range patterns are currently supported only as root match arms, not
-irrefutable declarations or nested payload leaves. Alternative patterns and
-borrowed-binding guards remain unimplemented.
+Root match arms support integer literals/ranges and Bool literals. Declarations
+and record/variant payload leaves also support fixed-integer ranges that cover
+the entire selected type, for example `let 0..=255 = byte` for U8. Their bounds
+must fit that type. Later uses can supply the width; without such context the
+ordinary I64 default applies, not a width selected to make the range irrefutable.
+Integer literal declarations and partial/empty ranges are refutable and reject.
+Range tests peel safe references and discard their inspected scalar projection;
+they never destroy a borrowed referent or retain an unnamed resource. Refutable
+nested literal/range tests, alternatives, and borrowed-binding guards remain
+unimplemented. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -523,8 +530,10 @@ final arm. It may follow constructor arms: their tests inspect the same acquired
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
 those layers. Bool and integer tests likewise inspect through references without
-changing a catchall's descriptor type. Alternatives, guards, nested literal/range
-patterns, and literal/range declarations are not implemented. A wildcard-only match
+changing a catchall's descriptor type. Payload range leaves must cover their
+entire fixed-integer type; partial payload ranges diagnose as an implementation
+limit rather than acting as a constructor-only test. Refutable nested literal/range
+patterns, alternatives, and guards are not implemented. A wildcard-only match
 discards the scrutinee without dereferencing it.
 
 Record decomposition in declarations and variant payloads follows safe reference
@@ -811,7 +820,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Nested literal/range patterns and irrefutable declarations, alternative patterns and borrowed-binding guards |
+| Match | Refutable nested literal/range tests, alternative patterns and borrowed-binding guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |

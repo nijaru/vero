@@ -144,7 +144,18 @@ impl Plan {
         }
     }
 
+    fn integer_pattern(&mut self, integer: &crate::ast::IntegerPattern) {
+        for bound in std::iter::once(&integer.low).chain(&integer.high) {
+            if bound.negative {
+                self.prefix.insert(bound.span.start);
+            }
+        }
+    }
+
     fn pattern(&mut self, pattern: &crate::ast::BindingPattern, tokens: &Tokens) {
+        if let crate::ast::BindingPatternKind::Integer(integer) = &pattern.kind {
+            self.integer_pattern(integer);
+        }
         if let crate::ast::BindingPatternKind::Record { path, fields } = &pattern.kind {
             self.expr(path, tokens);
             for field in fields {
@@ -239,12 +250,8 @@ impl Plan {
                             self.pattern(pattern, tokens);
                         }
                     }
-                    if let PatternKind::Integer { low, high } = &arm.pattern.kind {
-                        for bound in std::iter::once(low).chain(high) {
-                            if bound.negative {
-                                self.prefix.insert(bound.span.start);
-                            }
-                        }
+                    if let PatternKind::Integer(integer) = &arm.pattern.kind {
+                        self.integer_pattern(integer);
                     }
                     self.block(&arm.body, tokens);
                 }

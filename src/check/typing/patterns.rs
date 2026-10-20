@@ -13,9 +13,46 @@ use std::collections::BTreeSet;
 pub(super) struct PatternContext {
     pub borrow: Option<Access>,
     pub uncertain: bool,
+    pub declaration: bool,
+}
+
+pub(super) struct IntegerBinding {
+    ty: Ty,
+    low: i128,
+    high: i128,
+    declaration: bool,
+}
+
+impl IntegerBinding {
+    fn validate(&self, ty: &Ty, span: Span) -> Result<()> {
+        let Ty::Integer(kind) = ty else {
+            unreachable!("integer bounds have a selected integer type")
+        };
+        if self.low == (*kind).min() && self.high == (*kind).max() {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            span,
+            if self.declaration { "T004" } else { "T010" },
+            if self.declaration {
+                "integer declaration pattern must cover the entire scrutinee type"
+            } else {
+                "refutable integer subpatterns are not yet supported"
+            },
+        ))
+    }
 }
 
 impl Elaborator<'_> {
+    // These obligations do not control flow. Select widths through all ordinary
+    // contexts and numeric defaults before proving that a range is irrefutable.
+    pub(super) fn validate_integer_bindings(&self) -> Result<()> {
+        for (&span, integer) in &self.integer_bindings {
+            integer.validate(&self.resolved(&integer.ty), span)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn destructure(
         &mut self,
         pattern: &ast::BindingPattern,
@@ -24,9 +61,16 @@ impl Elaborator<'_> {
         admitted: bool,
     ) -> Result<Ty> {
         // The initializer may be a record or any safe reference shell around
-        // it. Constrain the tested record shape, not the acquired head shape.
+        // it. Constrain the tested shape, not the acquired head shape.
         let ty = self.expr(value, None, true, admitted)?;
-        let resolved = self.resolve_pattern(pattern, &ty, PatternContext::default())?;
+        let resolved = self.resolve_pattern(
+            pattern,
+            &ty,
+            PatternContext {
+                declaration: true,
+                ..PatternContext::default()
+            },
+        )?;
         self.facts.destructures.insert(
             span,
             Destructure {
@@ -56,13 +100,13 @@ impl Elaborator<'_> {
         projection: &mut Vec<PatternProjection>,
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
-        let BindingPatternKind::Record { path, fields } = &pattern.kind else {
+        if matches!(pattern.kind, BindingPatternKind::Name { .. }) {
             let local = self.flow.bindings[&pattern.span];
             self.pattern_leaf(local, pattern.span, ty, context, projection, resolved)?;
             return Ok(());
-        };
-        // Decomposition peels reference shells only to reach the tested
-        // record shape; each shell clamps nested access read-only.
+        }
+        // A test or decomposition peels shells only to reach its shape; each
+        // shell clamps nested access read-only.
         let mut ty = self.resolved(ty);
         let prefix = projection.len();
         while let Ty::Reference {
@@ -76,6 +120,14 @@ impl Elaborator<'_> {
             });
             ty = *referent;
         }
+        if let BindingPatternKind::Integer(integer) = &pattern.kind {
+            self.integer_binding(pattern.span, integer, ty, context, projection, resolved)?;
+            projection.truncate(prefix);
+            return Ok(());
+        }
+        let BindingPatternKind::Record { path, fields } = &pattern.kind else {
+            unreachable!("name and integer patterns handled above")
+        };
         let ty = &ty;
         let previous = self.pattern_shapes.get(&pattern.span).cloned();
         let nominal = self.nominal(
@@ -173,6 +225,56 @@ impl Elaborator<'_> {
         }
         projection.truncate(prefix);
         Ok(())
+    }
+
+    fn integer_binding(
+        &mut self,
+        span: Span,
+        integer: &ast::IntegerPattern,
+        mut ty: Ty,
+        mut context: PatternContext,
+        projection: &[PatternProjection],
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        if matches!(ty, Ty::TypeVariable(_)) {
+            let shape = self
+                .pattern_shapes
+                .get(&span)
+                .cloned()
+                .unwrap_or_else(|| self.numbers.integer_variable(span));
+            self.pattern_shapes.insert(span, shape.clone());
+            self.defer_match(ty, shape.clone(), span);
+            ty = shape;
+            context.uncertain = true;
+        } else if let Some(previous) = self.pattern_shapes.get(&span).cloned() {
+            self.constrain(&ty, &previous, span)?;
+        }
+        let (literal_ty, low) = self.numbers.integer_pattern(&integer.low)?;
+        self.constrain(&literal_ty, &ty, integer.low.span)?;
+        let high = if let Some(high) = &integer.high {
+            let (literal_ty, value) = self.numbers.integer_pattern(high)?;
+            self.constrain(&literal_ty, &ty, high.span)?;
+            value
+        } else {
+            low
+        };
+        self.integer_bindings.insert(
+            span,
+            IntegerBinding {
+                ty: ty.clone(),
+                low,
+                high,
+                declaration: context.declaration,
+            },
+        );
+        self.pattern_leaf(
+            self.flow.bindings[&span],
+            span,
+            &ty,
+            context,
+            projection,
+            resolved,
+        )
     }
 
     pub(super) fn pattern_leaf(
