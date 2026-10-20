@@ -1,0 +1,176 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.text
+import "../numeric-report/decimal.vro"
+
+struct Ticket['drops] { drops: &'drops mut Usize }
+
+impl['drops] Drop for Ticket['drops] {
+    fn drop(self: &mut Self) -> Unit { *self.drops = *self.drops + 1 }
+}
+
+struct Input[T] { bytes: Bytes, state: T }
+struct Document[T] { source: text.Text, state: T, value: U64 }
+struct ReadError[T] { input: Input[T], code: I64 }
+struct LimitError[T] { document: Document[T], limit: U64 }
+
+enum LoadError[T, E] {
+    Read(E),
+    Utf8 { input: Input[T], cause: Utf8Error },
+    Parse { input: Input[T], cause: decimal.ParseError },
+    Limit(LimitError[T]),
+}
+
+fn memory_reader[T](input: Input[T]) -> impl[T] consume fn() -> Result[Input[T], Never] {
+    consume fn [input]() -> Result[Input[T], Never] { Ok(input) }
+}
+
+fn refusing_reader[T](input: Input[T])
+    -> impl[T] consume fn() -> Result[Input[T], ReadError[T]] {
+    consume fn [input]() -> Result[Input[T], ReadError[T]] {
+        Err(ReadError { input, code: 7 })
+    }
+}
+
+fn read_infallible[T, F](read: F) -> Input[T]
+where F: consume fn() -> Result[Input[T], Never] {
+    read()?
+}
+
+fn finish[T, E](input: Input[T], limit: U64) -> Result[Document[T], LoadError[T, E]] {
+    let Input { bytes, state } = input
+    let source = match text.Text.from_bytes(bytes) {
+        Ok(source) => { source },
+        Err(invalid) => {
+            let text.InvalidText { bytes, error } = invalid
+            return Err(LoadError.Utf8 { input: Input { bytes, state }, cause: error })
+        },
+    }
+    let value = match decimal.parse(source.view()) {
+        Ok(value) => { value },
+        Err(cause) => {
+            return Err(LoadError.Parse { input: Input { bytes: source.into_bytes(), state }, cause })
+        },
+    }
+    validate(Document { source, state, value }, limit).map_err(LoadError.Limit)
+}
+
+fn validate[T](document: Document[T], limit: U64) -> Result[Document[T], LimitError[T]] {
+    if document.value > limit { return Err(LimitError { document, limit }) }
+    Ok(document)
+}
+
+fn load[T, E, F](read: F, limit: U64) -> Result[Document[T], LoadError[T, E]]
+where F: consume fn() -> Result[Input[T], E] {
+    let input = read().map_err(LoadError.Read)?
+    finish(input, limit)
+}
+
+fn load_memory[T](input: Input[T], limit: U64) -> Result[Document[T], LoadError[T, Never]] {
+    finish(read_infallible(memory_reader(input)), limit)
+}
+
+fn make_input['drops](data: ByteView, drops: &'drops mut Usize) -> Input[Ticket['drops]] {
+    var bytes = Bytes.new()
+    var index: Usize = 0
+    while index < data.len() {
+        bytes.push(data[index])
+        index = index + 1
+    }
+    Input { bytes, state: Ticket { drops } }
+}
+
+fn success() -> Bool {
+    var drops: Usize = 0
+    let document = match load(memory_reader(make_input(b"42", &mut drops)), 42) {
+        Ok(document) => { document },
+        Err(_) => { return false },
+    }
+    let valid = document.value == 42 && document.source.as_bytes().len() == 2
+    let _ = document
+    valid && drops == 1
+}
+
+fn recover_read() -> Bool {
+    var drops: Usize = 0
+    let input = match load(refusing_reader(make_input(b"8", &mut drops)), 100) {
+        Err(LoadError.Read(ReadError { input, code })) => {
+            if code != 7 { return false }
+            input
+        },
+        _ => { return false },
+    }
+    let document = match load_memory(input, 100) {
+        Ok(document) => { document },
+        Err(_) => { return false },
+    }
+    let value = document.value
+    let _ = document
+    value == 8 && drops == 1
+}
+
+fn recover_utf8() -> Bool {
+    var drops: Usize = 0
+    let invalid: Array[U8, 1] = [255]
+    var input = match load_memory(make_input(invalid.view(), &mut drops), 100) {
+        Err(LoadError.Utf8 { input, cause: _ }) => { input },
+        _ => { return false },
+    }
+    input.bytes[0] = 49
+    let document = match load_memory(input, 100) {
+        Ok(document) => { document },
+        Err(_) => { return false },
+    }
+    let value = document.value
+    let _ = document
+    value == 1 && drops == 1
+}
+
+fn recover_parse() -> Bool {
+    var drops: Usize = 0
+    var input = match load_memory(make_input(b"4x", &mut drops), 100) {
+        Err(LoadError.Parse { input, cause }) => {
+            let index = match cause {
+                decimal.ParseError.BadDigit(index) => { index },
+                _ => { return false },
+            }
+            if index != 1 { return false }
+            input
+        },
+        _ => { return false },
+    }
+    input.bytes[1] = 50
+    let document = match load_memory(input, 100) {
+        Ok(document) => { document },
+        Err(_) => { return false },
+    }
+    let value = document.value
+    let _ = document
+    value == 42 && drops == 1
+}
+
+fn recover_limit() -> Bool {
+    var drops: Usize = 0
+    let document = match load_memory(make_input(b"99", &mut drops), 42) {
+        Err(LoadError.Limit(LimitError { document, limit })) => {
+            if document.value != 99 || limit != 42 { return false }
+            document
+        },
+        _ => { return false },
+    }
+    let document = match validate(document, 100) {
+        Ok(document) => { document },
+        Err(_) => { return false },
+    }
+    let value = document.value
+    let _ = document
+    value == 99 && drops == 1
+}
+
+fn main() -> I64 {
+    if success() && recover_read() && recover_utf8() && recover_parse() && recover_limit() {
+        0
+    } else {
+        1
+    }
+}

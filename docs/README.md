@@ -36,6 +36,9 @@ as currently executable. Research and old commits do not override these owners.
 - **Stress closure APIs:** [local, returned, stateful, consuming and lending callbacks](specimens/closures/README.md)
   combine ordinary callable ownership and result relationships. This is design-only,
   not compiler support.
+- **Stress error composition:** [typed loading and owned recovery](specimens/error-composition/README.md)
+  combines explicit error wrapping, infallible extraction and retry with actual
+  input/state. This is design-only, not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
   [Contract review](../comparisons/contracts.md) reads that corpus against the

@@ -1568,6 +1568,54 @@ Reserve must cover all promised insertions, including metadata and zero-sized
 logical elements. A native injected allocator refusal, not only capacity overflow,
 is necessary before declaring the native OOM path qualified.
 
+## Error composition and infallible extraction
+
+The [read/validate/parse program](specimens/error-composition/README.md) combines
+explicit error wrapping with actual input/state recovery. It is design-only, not
+execution evidence. Its consuming reader can return either Input[T] or E; the
+loader wraps E without inventing retained input. UTF-8 and decimal failures return
+the actual input plus their cause; limit failure retains the already parsed document.
+Repair retries revalidate modified bytes; policy retry neither rereads nor reparses.
+Each path preserves actual affine state, and final disposal runs the ticket hook once.
+
+Constructor function values keep ordinary wrapping short: `map_err(LoadError.Read)`
+selects an operation's error variant without a capturing callback or new conversion
+rule. When an owner is needed on both outcomes, a consuming match keeps the actual
+owner available. Replacing it with an owning map_err capture must reject later use
+on success, not postpone capture acquisition until Err. Library-owned ingress can
+hide this branching behind an ordinary consuming API; callers need not reproduce
+its implementation. Error unions and type-directed conversions do not themselves
+choose operation context or preserve an input absent from their payload.
+
+Qualify the following independent boundaries:
+
+- Extract `Result[T,Never]` and a result with a proved empty nominal error in plain
+  T/Unit-returning code, including the generic `read_infallible` and text-records
+  sort wrapper. Preserve the actual T and its loans; do not add an outer Result or
+  a fictitious error value. Changing the error to an inhabited type must reject
+  this caller, whereas ordinary unwrap still admits its trap path.
+- Unknown generic E, an opaque error, or an associated projection without a public
+  emptiness proof must not gain this permission from one favorable implementation
+  or a later Never instantiation. A public equality to Never can supply that proof.
+- `List[Never]` and a zero-length array of Never can be inhabited. Do not mistake
+  their empty-element type for an impossible error. A possibly inhabited E still
+  needs an error destination even when success is impossible or the operand is
+  locally known Ok.
+- In a plain-returning function, `Ok(7)?` with an otherwise unconstrained error type
+  must diagnose missing inference, not default E to Never. Validate retained alias
+  requirements before using an expanded empty type to eliminate the failure edge.
+- Transfer a covariant error/view from a longer origin to a permitted shorter one
+  without a conversion callback. Reject the reverse without the needed bound,
+  changes inside invariant referents, distinct nominal errors and numeric widening.
+  An exclusive reference's own origin may still shorten without changing its
+  referent type. Error propagation is not a general conversion mechanism.
+- Return the actual owned error before cleanup. Reject an error borrowing a local
+  owner destroyed on return, and keep the backing loan of a retained ticket/error
+  until its actual disposal or transfer. No harmless-Drop assumption for unknown T.
+- Preserve successful `?` in its surrounding expression region, including temporary
+  backing owners needed by an outer call. The existing control-head witnesses still
+  distinguish that behavior from a literal match expansion.
+
 ## Buffered completion and external state
 
 For an outer eight-byte buffer, inner acceptance of six followed by error leaves

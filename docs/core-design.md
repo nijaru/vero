@@ -1100,8 +1100,14 @@ Never is uninhabited. Records need inhabited fields; enums an inhabited variant;
 references/Box need inhabited referents; empty lists/slices/arrays can be inhabited
 without elements. Use least fixed points over recursive nominal declarations.
 Unknown parameters are possibly inhabited unless declared facts prove otherwise.
-No dummy value represents divergence, and substitution cannot rescue an invalid
-match or body.
+Publish checked nominal inhabitation facts, including those derived from private
+stored fields, just as clients receive derived variance. Exhaustiveness and error
+propagation may use those facts without field access. An opaque type or associated
+projection remains possibly inhabited unless its public contract proves otherwise;
+a favorable hidden implementation is not evidence. Changing a published empty type
+to a possibly inhabited one can break clients. Alias requirements still validate
+before using emptiness. No dummy value represents divergence, and substitution
+cannot rescue an invalid match or body.
 
 ## 6. Generics, methods, and requirements
 
@@ -2153,17 +2159,34 @@ nor an unchecked text constructor; it does not erase input loans or allocation c
 ## 11. Errors, hosted entry, and I/O
 
 Result[T,E] and Option[T] are ordinary library enums with resolved identities.
-Explicit Ok/Err construction is required. `?` acquires Result, extracts success,
-or returns exactly the enclosing error type. Success extracts the actual payload
-inside the surrounding expression region; it does not introduce a match-style
-control-head cleanup boundary. Failure prepares the outgoing error before crossing
-cleanup regions and abandoning calls, under section 8. Cleanup must not invalidate
-that error. It cannot extract an affine owner from a shared Result. map_err and
-consuming matches provide explicit conversion;
-no implicit From conversion, success lifting, inferred error union, universal
-boxed error, or unwinding exception policy is introduced. Propagation targets the
-enclosing function/closure, not a loop or arbitrary block. There is no Option `?`
-or try-block syntax; use ordinary matching.
+Explicit Ok/Err construction is required. `?` acquires Result[T,E] once and yields
+the actual success payload inside the surrounding expression region; it does not
+introduce a match-style control-head cleanup boundary.
+
+If E is possibly inhabited under the checked public type facts available at the
+definition, the enclosing function/closure must return Result. The outgoing error
+must have the same physical type identity as its error parameter, allowing only
+ordinary permitted origin adaptation under section 3. Transfer the actual error
+into the outgoing Err before crossing cleanup regions and abandoning calls under
+section 8. Cleanup must remain compatible with that protected error. These are
+ordinary owning error-return rules, not a literal textual match expansion.
+
+If those facts prove E uninhabited under section 5, no failure edge needs a
+destination: `?` can extract success even in a function/closure returning plain T
+or Unit. This explicit extraction is not a conversion from Result[T,E] to T in
+ordinary assignments or returns. Applicability does not depend on a known Ok tag,
+a favorable predicate, a private body, or later specialization. Ordinary inference
+must resolve the operand type; do not invent an uninhabited error type to admit `?`.
+All type/alias well-formedness, acquisition, borrowing and cleanup obligations still
+apply. A newly possible error makes a plain-returning `?` caller reject rather than
+silently acquiring an unwrap-style trap path.
+
+`?` cannot extract an affine owner from shared storage. map_err and consuming
+matches provide explicit conversion; no implicit From conversion, success lifting,
+inferred error union, universal boxed error, or unwinding exception policy is
+introduced. Possible-error propagation targets the enclosing function/closure, not
+a loop or arbitrary block. There is no Option `?` or try-block syntax; use ordinary
+matching.
 
 Option.as_ref/as_mut return Option[&T]/Option[&mut T] borrowed through their shared/
 exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;

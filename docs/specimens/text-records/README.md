@@ -89,9 +89,11 @@ origins while keeping each operand borrow fresh.
 
 A comparator error returns the actual E and leaves the current permutation, possibly
 with earlier swaps, not a restored input. The Ordering-returning wrapper adapts through
-Result[Ordering,Never] and an empty match; it does not manufacture an impossible error
-or add a total-order trait. Both use the same loop. That signature excludes recoverable
-comparison errors, not traps, side effects or inconsistent answers. Sortedness,
+Result[Ordering,Never] and explicit `?` extraction in the Unit-returning wrapper;
+the error type is uninhabited, so no error destination is needed. It does not
+manufacture an impossible error or add a total-order trait. Both use the same loop.
+That signature excludes recoverable comparison errors, not traps, side effects or
+inconsistent answers. Sortedness,
 stability and meaningful binary search require consistent ordering and compatible
 comparison policies. The algorithm retains checked access and a permutation for
 returning inconsistent answers; callback effects are not rolled back. PartialOrder's

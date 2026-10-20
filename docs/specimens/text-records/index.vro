@@ -32,10 +32,7 @@ where C: mut fn(left: &T, right: &T) -> ops.Ordering {
     let adapt = mut fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
         Ok(compare(left, right))
     }
-    match try_sort(data, adapt) {
-        Ok(_) => {},
-        Err(never) => { match never {} }
-    }
+    try_sort(data, adapt)?
 }
 
 pub fn lookup['data, T, K, C](data: Slice['data, T], key: &K, var compare: C)

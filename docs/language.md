@@ -576,11 +576,17 @@ custom Drop at that node; inspecting a referenced Drop-bearing record is allowed
 Explicit nominal arguments and aliases constrain the inspected record, not the
 reference shells around the initializer.
 
-Result has explicit Ok/Err construction. `?` acquires a Result, extracts success, or
-returns exactly the enclosing error type. No implicit success lifting, From conversion,
-error union, or boxed error is implemented. Affine Results cannot be taken from a read
-borrow. Result and other directly marked nominal values, including transparent
-aliases, require handling, binding, return, propagation, or explicit discard; a
+Result has explicit Ok/Err construction. `?` acquires a Result. For a possibly
+inhabited operand it currently requires an enclosing Result return even when the
+operand's error is uninhabited. A possible error must have the enclosing error's
+physical type identity, allowing ordinary safe origin adaptation; a proved
+uninhabited error needs no type conversion.
+The [accepted extraction rule](core-design.md#11-errors-hosted-entry-and-io) also
+admits plain-returning callers in the latter case; that extension is not implemented.
+No implicit success lifting, From conversion, error union, or boxed error is
+implemented. Affine Results cannot be taken from shared storage. Result and other
+directly marked nominal values, including transparent aliases, require handling,
+binding, return, propagation, or explicit discard; a
 semicolon is not acknowledgement. The marker does not propagate through fields,
 payloads, List elements, references, or substitution of an abstract T. Unused unmarked
 non-Unit values receive the separate general warning. Affinity alone does not require
