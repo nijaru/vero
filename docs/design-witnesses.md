@@ -896,8 +896,11 @@ omitting the explicit inner data origin would select the outer slot origin twice
 invariance can then reject returning slot. Keep the named inner relationship instead
 of retrying another default after body checking. Nested callable types establish
 fresh invocation scopes: their inputs/results do not join the enclosing function's
-candidate set. Hidden captures and synthetic environment receivers likewise do not
-become elision candidates; an explicitly written environment receiver does.
+candidate set. Hidden captures do not become elision candidates. Within its own
+callable scope, an implicit shared/exclusive receiver supplies the output default
+only when expanded explicit inputs contribute no origins; an explicitly written
+receiver participates in ordinary input-origin selection. Function pointers and
+owned invocation have no receiver-origin fallback.
 
 ## Shared-view results and descriptor storage
 
@@ -1221,6 +1224,11 @@ Copy-or-Move argument acquisition and readiness.
 
 ## Closures and opaque adapters
 
+The [standalone closure API program](specimens/closures/README.md) combines local,
+returned, stateful, consuming and lending callbacks. It is design-only, not
+frontend/native qualification. The examples below isolate its contracts and
+additional adaptation risks.
+
 ```vero
 fn above(limit: I64) -> impl fn(value: I64) -> Bool {
     fn [limit](value) { value > limit }
@@ -1230,8 +1238,8 @@ fn once[T](value: T) -> impl[T] fn(self: Env) -> T {
     fn [value](self: Env) -> T { value }
 }
 
-fn viewer(data: Bytes) -> impl fn(self: &Env) -> ByteView {
-    fn [data](self: &Env) -> ByteView { data.view() }
+fn viewer(data: Bytes) -> impl fn() -> ByteView {
+    fn [data]() -> ByteView { data.view() }
 }
 
 fn counter(start: Usize) -> impl mut fn() -> Usize {
@@ -1241,15 +1249,15 @@ fn counter(start: Usize) -> impl mut fn() -> Usize {
     }
 }
 
-fn lending_counter(start: I64) -> impl fn(self: &mut Env) -> &I64 {
-    fn [var start](self: &mut Env) -> &I64 {
+fn lending_counter(start: I64) -> impl mut fn() -> &I64 {
+    mut fn [var start]() -> &I64 {
         start = start + 1
         &start
     }
 }
 
 fn tick[F](counter: &mut F) -> &I64
-where F: fn(self: &mut Env) -> &I64 {
+where F: mut fn() -> &I64 {
     counter()
 }
 
@@ -1259,7 +1267,7 @@ where F: fn(self: Env) -> T {
 }
 
 fn forward_counter[T, C, O](counter: &mut C, once: O) -> (I64, T)
-where C: fn(self: &mut Env) -> &I64,
+where C: mut fn() -> &I64,
       O: fn(self: Env) -> T {
     let first = *tick(&mut *counter)
     let second = *tick(&mut *counter)
@@ -1322,11 +1330,56 @@ omitted or with the explicit receiver, not both. Exclusive/owning invocation alo
 cannot reassign immutable [x], and owning invocation cannot move out a borrowed
 capture. An explicit empty list rejects any free runtime capture.
 
-A Copy environment lending through explicit self borrows its actual slot, never a
-temporary snapshot. A named origin-generic function can supply a compatible pointer/
+A Copy environment lending through either receiver spelling borrows its actual
+slot, never a temporary snapshot. A named origin-generic function can supply a compatible pointer/
 callback; an explicitly fixed-origin instance cannot become universal afterward.
 Omitted callable input origins are independent invocation binders, not captured
 origins or an implicit correlation. Keep published labels when abbreviating bounds.
+
+### Receiver-result defaults and refactoring
+
+With no expanded explicit-input origins, shared/exclusive callables default omitted
+result origins to their existing fresh receiver origin. Apply this in literals,
+callable bounds and opaque callable bounds before body checking, including through
+written wrappers and transparent aliases. Do not infer private result fields. A
+standalone function-pointer type has no environment and gets no such default.
+
+Qualify `viewer` and `lending_counter` through `&F`/`&mut F` helpers, not only direct
+calls. The shared viewer's result retains its actual callback borrow; the counter's
+retained reference prevents another exclusive call until its last use. A helper
+owning a callback cannot return a receiver-lent value beyond environment destruction.
+A consuming adaptation must likewise reject exporting that loan, even for a Copy
+environment; an explicit external-data result may permit the adaptation instead.
+
+A captured shared view explicitly returning `ByteView['data]` remains independent
+of callback metadata and can outlive it while its backing survives. An omitted
+result origin instead promises the conservative receiver relationship, not a
+body-derived claim that the data physically belongs to the environment. Captured
+origins never become fresh invocation candidates.
+
+The expected contract can supply a wholly omitted literal result annotation, as in
+the standalone program's `external_view`. Adding a written `-> ByteView` there
+selects the receiver default instead of the factory's fixed data origin; reject
+compatibility rather than replacing that default from context. Writing
+`-> ByteView['data]` also preserves independence. Apply the same precedence through
+aliases. Context can supply missing types, not reinterpret written origin bindings
+or defaults.
+
+A scalar argument such as `end: Usize` does not disable the receiver default.
+Adding `limits: &Limits` does: ordinary selection now chooses that explicit input
+origin for an otherwise unannotated view result. An owned-buffer body generally
+rejects that contract. If several explicit inputs are ambiguous, reject rather than
+retrying with the receiver. Preserve the intended relationship with an explicit
+receiver and named result origin, not a favorable body or same-type heuristic.
+The standalone `bounded_viewer`/`peek_bounded` pair writes that relationship and
+returns a view past its temporary Limits while the owning callback stays alive.
+
+Defaulted output bounds remain obligations. An erased alias or phantom nominal
+requiring its output origin to be static must not turn the receiver's fresh origin
+into a static assumption or narrow the callable's domain. An exclusive callback
+returning `&mut ByteView` defaults both omissions to its receiver; if the stored
+view has a different fixed data origin, invariance still requires writing it:
+`&mut ByteView['data]`. The receiver default does not invent a correlation.
 
 For a known covariant borrowed Record and a Bool result, compare tied and independent
 record-slot/data signatures in both directions. Do the same for &mut Stats and

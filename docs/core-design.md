@@ -441,7 +441,8 @@ binders. These rules apply equally to ordinary records/enums, aliases and standa
 views; nominal fields and alias definitions cannot introduce unnamed origins.
 
 Resolve omitted and `'_` result origins from the symbolic interface, before checking
-the body or any call:
+the body or any call. In a written anonymous-function result type, an expected
+callable contract neither supplies omitted origins nor overrides these defaults:
 
 - A reference's own origin uses the sole distinct outer origin of explicit
   parameter-reference types after transparent alias expansion. If there is no sole
@@ -461,10 +462,22 @@ it does not turn them into input assumptions. Explicit result origins override
 elision, and an incompatible body never triggers selection of a different default.
 
 An outer origin is not a reference discovered inside a field, Box, or opaque family.
-Receivers and equivalent free parameters follow the same rules; hidden captures and
-synthetic environment receivers are not candidates. Nested callable contracts have
-their own invocation/elision scopes: their bound inputs do not become enclosing
-candidates, and their output holes do not select the enclosing function's inputs.
+Receivers and equivalent free parameters follow the same rules. Hidden captures are
+not candidates. A callable bound, opaque callable bound, or literal with an implicit
+shared/exclusive environment receiver has one additional default: if the expanded
+explicit inputs contribute no origin candidates, use that receiver's existing fresh
+invocation origin for omitted output origins. If any explicit-input candidates
+exist, use the ordinary rules above, even when they diagnose or select a relation
+the body cannot satisfy. Do not retry with the environment. An owned receiver or
+environment-free function pointer supplies no such origin.
+
+This fallback is a receiver-dependent contract, not a claim about the returned
+value's actual provenance. Explicit output origins remain authoritative; captured
+origins stay fixed and are never inferred as invocation binders. Output bounds
+remain obligations, not extra assumptions or restrictions on the invocation domain.
+Nested callable contracts have their own invocation/elision scopes: their bound
+inputs and receiver do not become enclosing candidates, and their output holes do
+not select the enclosing function's inputs.
 
 Thus a Lease getter and an extracted `fn item(lease: &Lease['pool,T]) -> &T` both
 borrow the descriptor's storage. Returning independently valid shared data needs an
@@ -1589,13 +1602,22 @@ capture list, parameters, optional result/domain annotations, then its body:
 An explicit origin binder list is nonempty and contains only origins; it precedes
 the optional capture list. An empty `[]` is an exhaustive empty capture list.
 There are no type/const-generic literals or capture expressions/renamings.
-Parameter/result annotations may be omitted when contextual inference resolves them.
-Origin binders scope over the call contract/body; captured origins remain fixed.
+Contextual inference may supply wholly omitted parameter/result type annotations.
+Origin omissions within written types instead follow section 3's input-binding and
+result-elision rules. Context may first supply absent parameter types; result
+elision then uses that symbolic input interface, not the body. Origin binders scope
+over the call contract/body; captured origins remain fixed.
 
 An omitted capture list always shared-borrows the runtime places used from enclosing
 bindings, even for Copy reads. Infer borrow granularity, never ownership, value
 snapshots, exclusivity, slot writability, or invocation access. Resolve captures from
 the checked source, not specialization, optimization, or escape requirements.
+
+Copy decides what ordinary acquisition does, not whether capture should be an
+acquisition. Shared inference avoids turning a read-only array callback into an
+implicit array-sized snapshot, or transferring an affine owner merely to read it.
+Use an explicit owned entry when a snapshot or retained owner is intended; the
+ordinary acquisition rule still copies proved Copy values automatically.
 
 For each use, select its longest structural place path: a resolved binding followed
 by stored record/tuple fields and safe-reference dereferences, including reference
@@ -1648,7 +1670,11 @@ of omitted-list inference. A scalar factory returning a snapshot therefore write
 parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
 
 Invocation and construction are independent. Declare invocation access once, using
-the same rule in literals, bounds, and opaque bounds:
+the same rule in literals, bounds, and opaque bounds. It is more than the minimum
+access required by the body: a consuming invocation destroys its remaining captures
+before returning control, even when the body only reads them. Shared/exclusive
+invocation borrows rather than consumes the environment. The body alone does not
+determine which cleanup contract is intended.
 
 | Form | Invocation access |
 |---|---|
@@ -1662,9 +1688,12 @@ the same rule in literals, bounds, and opaque bounds:
 With an explicit receiver, write only `fn`; the distinguished first self parameter
 must have type Env, &Env, or &mut Env, with optional reference origins. Do not combine
 `mut fn` or `consume fn` with explicit self, even when the declarations would agree.
-Without explicit self the prefixes are shorthand; they do not supply an output
-origin candidate. The body and expected contract never strengthen invocation access
-or change captures.
+Without explicit self the prefixes select the same receiver access. Shared/exclusive
+receivers supply only the zero-explicit-candidate output default in section 3;
+explicit self instead participates in ordinary input-origin selection. Adding an
+explicit receiver can therefore require naming a result relationship when other
+borrowed inputs exist. The body and expected contract never strengthen invocation
+access or change captures.
 
 Moving out an owned capture requires owning invocation. Mutating captured state
 requires exclusive or owning invocation plus the appropriate slot/referent access.
@@ -1679,12 +1708,30 @@ adaptation cannot return a borrow into the environment it destroys. A Copy envir
 may be copied for owning invocation; consume-callability is not a linear-use promise.
 Receiver access does not override an immutable owned slot or a shared capture.
 
-A lending callable writes an explicit reference receiver, for example
-`impl fn(self: &Env) -> &I64` or `impl fn(self: &mut Env) -> &mut I64`.
-Callers still write `callback(args)`. Borrow the actual environment, not a Copy
-snapshot; keep any retained result loan. A consuming receiver may return external
-descriptors/owned captures, not storage it destroys. Explicit receiver origins
-participate in output elision; an implicit synthetic receiver does not.
+A lending callable can use its ordinary shared/exclusive form when explicit inputs
+contribute no origins: `impl fn() -> ByteView` lends through the shared receiver,
+and `impl mut fn() -> &I64` lends through the exclusive receiver. For example:
+
+```vero
+fn viewer(data: Bytes) -> impl fn() -> ByteView {
+    fn [data]() -> ByteView { data.view() }
+}
+```
+
+The bound and literal independently apply the same receiver default. Use an explicit
+reference receiver such as `fn(self: &Env) -> &I64` or
+`fn(self: &mut Env) -> &mut I64` for named or mixed-input relationships; `Env` remains
+available rather than compulsory for simple lenders. Callers still write
+`callback(args)`. Borrow the actual environment, not a Copy snapshot; keep every
+retained result loan and reference-wrapper storage lease. A consuming receiver may
+return external descriptors/owned captures, not storage it destroys.
+
+A captured shared view returning `ByteView['data]` instead publishes independence
+from the environment. Omitting that relationship may conservatively tie the result
+to the receiver even when the body merely copies external metadata. Neither body
+inspection nor Copy eligibility recovers the stronger contract for a caller.
+Adding an origin-bearing argument disables the fallback; keep a fixed relationship
+explicit when an API must survive that refactoring.
 
 Higher-ranked contracts use `for['a] fn(...) -> ...`. For an explicit domain,
 parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.

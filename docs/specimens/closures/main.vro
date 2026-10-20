@@ -1,0 +1,179 @@
+# Design-only source; see README.md. Not currently runnable.
+
+fn local_predicate() -> Bool {
+    let data: Array[U8, 4] = [3, 8, 13, 21]
+    let minimum: U8 = 10
+    let selected = fn(index: Usize) -> Bool { data[index] >= minimum }
+    !selected(1) && selected(2)
+}
+
+fn above(limit: I64) -> impl fn(value: I64) -> Bool {
+    fn [limit](value) { value > limit }
+}
+
+fn returned_predicate() -> Bool {
+    let selected = above(10)
+    !selected(9) && selected(11)
+}
+
+fn counter(start: Usize) -> impl mut fn() -> Usize {
+    mut fn [var start]() -> Usize {
+        start = start + 1
+        start
+    }
+}
+
+fn twice[F](var callback: F) -> (Usize, Usize)
+where F: mut fn() -> Usize {
+    (callback(), callback())
+}
+
+fn stateful_callbacks() -> Bool {
+    var owned = counter(0)
+    let (first, second) = twice(&mut owned)
+    let third = owned()
+
+    var total: Usize = 0
+    let (fourth, fifth) = twice(mut fn [&mut total]() -> Usize {
+        total = total + 1
+        total
+    })
+    first == 1 && second == 2 && third == 3
+        && fourth == 1 && fifth == 2 && total == 2
+}
+
+struct Guard['drops] {
+    value: I64,
+    drops: &'drops mut Usize,
+}
+
+impl['drops] Drop for Guard['drops] {
+    fn drop(self: &mut Self) -> Unit { *self.drops = *self.drops + 1 }
+}
+
+fn consuming_cleanup() -> Bool {
+    var drops: Usize = 0
+    let guard = Guard { value: 7, drops: &mut drops }
+    # The body only reads. Consuming invocation still destroys the environment.
+    let release = consume fn [guard]() -> I64 { guard.value }
+    let value = release()
+    value == 7 && drops == 1
+}
+
+enum CompletionError[E] { Body(E), Completion }
+
+fn with_completion[U, E, F](body: F, completes: Bool) -> Result[U, CompletionError[E]]
+where F: consume fn() -> Result[U, E] {
+    let value = body().map_err(CompletionError.Body)?
+    if !completes { return Err(CompletionError.Completion) }
+    Ok(value)
+}
+
+fn finish['drops](guard: Guard['drops], completes: Bool)
+    -> Result[Guard['drops], CompletionError[Bool]] {
+    with_completion(consume fn [guard]() -> Result[Guard['drops], Bool] {
+        Ok(guard)
+    }, completes)
+}
+
+fn completion_ownership() -> Bool {
+    var failed_drops: Usize = 0
+    let failed = match finish(Guard { value: 7, drops: &mut failed_drops }, false) {
+        Err(CompletionError.Completion) => { true },
+        _ => { return false },
+    }
+
+    var success_drops: Usize = 0
+    let guard = match finish(Guard { value: 9, drops: &mut success_drops }, true) {
+        Ok(guard) => { guard },
+        Err(_) => { return false },
+    }
+    let value = guard.value
+    let _ = guard
+    failed && failed_drops == 1 && value == 9 && success_drops == 1
+}
+
+fn viewer(data: Bytes) -> impl fn() -> ByteView {
+    fn [data]() -> ByteView { data.view() }
+}
+
+fn peek[F](callback: &F) -> ByteView
+where F: fn() -> ByteView {
+    callback()
+}
+
+struct Limits { end: Usize }
+
+fn bounded_viewer(data: Bytes)
+    -> impl for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
+    fn['call] [data](self: &'call Env, limits: &Limits) -> ByteView['call] {
+        data.view().slice(0, limits.end)
+    }
+}
+
+fn peek_bounded['view, F](callback: &'view F, limits: &Limits) -> ByteView['view]
+where F: for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
+    callback(limits)
+}
+
+fn lending_counter(start: I64) -> impl mut fn() -> &I64 {
+    mut fn [var start]() -> &I64 {
+        start = start + 1
+        &start
+    }
+}
+
+fn tick[F](callback: &mut F) -> &I64
+where F: mut fn() -> &I64 {
+    callback()
+}
+
+fn external_view['data](data: ByteView['data])
+    -> impl['data] fn() -> ByteView['data] {
+    fn [data]() { data }
+}
+
+fn lending_callbacks() -> Bool {
+    var owned_data = Bytes.new()
+    owned_data.push(65)
+    owned_data.push(66)
+    let owned_view_ok = {
+        let source = viewer(owned_data)
+        let view = peek(&source)
+        view.len() == 2 && view[0] == 65 && view[1] == 66
+    }
+
+    let bounded_ok = {
+        var data = Bytes.new()
+        data.push(68)
+        data.push(69)
+        let source = bounded_viewer(data)
+        let view = {
+            let limits = Limits { end: 1 }
+            peek_bounded(&source, &limits)
+        }
+        view.len() == 1 && view[0] == 68
+    }
+
+    var next = lending_counter(0)
+    let first = *tick(&mut next)
+    let second = *tick(&mut next)
+
+    var backing = Bytes.new()
+    backing.push(67)
+    let independent = {
+        let temporary = external_view(backing.view())
+        temporary()
+    }
+    owned_view_ok && bounded_ok && first == 1 && second == 2
+        && independent.len() == 1 && independent[0] == 67
+}
+
+fn main() -> I64 {
+    if local_predicate() && returned_predicate() && stateful_callbacks()
+        && consuming_cleanup() && completion_ownership() && lending_callbacks() {
+        0
+    } else {
+        1
+    }
+}

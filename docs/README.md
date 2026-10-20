@@ -33,6 +33,9 @@ as currently executable. Research and old commits do not override these owners.
   combines checked parsing/totals, generic failure ownership, affine operator outputs,
   named/piped call preparation, explicit size conversions and resumable byte output.
   It is design-only, not compiler support.
+- **Stress closure APIs:** [local, returned, stateful, consuming and lending callbacks](specimens/closures/README.md)
+  combine ordinary callable ownership and result relationships. This is design-only,
+  not compiler support.
 - **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
   provide independent records/pipeline workloads and multi-file design alternatives.
   [Contract review](../comparisons/contracts.md) reads that corpus against the
