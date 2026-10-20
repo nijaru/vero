@@ -8,6 +8,7 @@ import "fold.vro"
 import "totals.vro"
 import "output.vro"
 import "operators.vro"
+import "updates.vro"
 import "calls.vro"
 import std.ops
 
@@ -385,7 +386,8 @@ fn main() -> I64 {
         && fold_recovers_borrowing_state() && fold_returns_mutated_state()
         && wire_sizes() && format_limits() && buffered_resume()
         && operator_borrowed_report() && operator_owned_recovery()
-        && partial_operator_results() && named_pipe_report() && pipe_argument_slots()
+        && partial_operator_results() && updates.check()
+        && named_pipe_report() && pipe_argument_slots()
         && owned_named_arguments()
         && pipe_reserved_input() && abandoned_preparation() && consumed_environment()) {
         0

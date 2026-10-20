@@ -17,6 +17,11 @@ impl['counter] Number['counter] {
         Self { value, counter }
     }
     pub fn drop_count(self: &Self) -> Usize { *self.counter }
+    pub fn try_add_assign(self: &mut Self, right: U64) -> Result[Unit, NumericError] {
+        let next = self.value.try_add(right)?
+        self.value = next
+        Ok(())
+    }
 }
 
 impl['counter] Drop for Number['counter] {
@@ -35,6 +40,16 @@ impl['counter] ops.Add[U64] for Number['counter] {
         }
         self.value = sum
         Ok(self)
+    }
+}
+
+impl['counter] ops.AddAssign[U64] for Number['counter] {
+    fn add_assign(self: &mut Self, right: U64) -> Unit { self.value += right }
+}
+
+impl['left, 'right] ops.AddAssign[Number['right]] for Number['left] {
+    fn add_assign(self: &mut Self, right: Number['right]) -> Unit {
+        self.value += right.value
     }
 }
 

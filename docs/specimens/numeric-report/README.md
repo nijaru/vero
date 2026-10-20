@@ -4,8 +4,8 @@
 [main.vro](main.vro) combines the existing
 [document loader](../text-records/document.vro), [decimal library](decimal.vro),
 [aggregation](totals.vro), [generic fold alternative](fold.vro), and
-[owned report](output.vro), with [ordinary operator implementations](operators.vro)
-and [call-sequencing helpers](calls.vro).
+[owned report](output.vro), with [ordinary operator implementations](operators.vro),
+[compound updates](updates.vro) and [call-sequencing helpers](calls.vro).
 Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
 the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
 belong to std.ops. The source adds no new numeric traits, casts, formatting syntax,
@@ -105,6 +105,31 @@ error path, a borrowed temporary Number dies at the expression boundary while th
 pure numeric error survives; owning failure instead retains the original resource
 until explicit recovery/disposal. Neither cleanup is a completion guarantee.
 
+## Compound updates
+
+[updates.vro](updates.vro) uses all ten compound-assignment forms for primitive
+updates and the separate AddAssign capability for affine Numbers. The generic
+accumulate needs no Copy or owning Add bound; Counter implements only AddAssign.
+A Number RHS is acquired once and destroyed after use, while the target retains
+its actual counter and dies only on later disposal. Live observations use the
+held Number; parent counters are read only after possible retainers are disposed.
+A mutating generic interface can retain compatible RHS borrowing even when this
+particular implementation only reads its value. Number's existing owning +
+returns Result[Number,Refused]; += instead invokes an in-place Unit-returning
+operation. The fallible try_add_assign method explicitly reports Overflow and
+preserves its target through preflight checking. Totals.add keeps its original
+count/sum preflight rather than becoming two trapping or partially completed updates.
+
+The computed index runs once before the RHS read, producing trace 1,2 and value 6.
+Rebinding an independent owned descriptor during RHS preparation does not retarget
+an already selected destination. This place-first order matches mutating calls,
+not plain replacement's RHS-first order. Temporary shared reads may finish before
+activation; writes, moves and retained conflicting loans may not. When RHS ? exits,
+the pending operation is canceled before crossed cleanup: an owned token dies once,
+the observing guard increments the still-live target from 42 to 43, and no compound
+implementation is invoked. These remain design-only outcomes, not parser, indexing,
+operator lowering or native qualification.
+
 ## Named arguments and pipes
 
 Function-value labels belong to that interface's ordered parameter positions, not
@@ -199,6 +224,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
 | `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
+| `updates.check` | All primitive forms and typed shift counts; one indexed selection before RHS trace; affine generic target/RHS cleanup; explicit checked refusal; abandoned update permits observing guard cleanup | Independent in-place capability, no implicit Copy/reconstruction, place-first reservation and cancellation, no implicit recoverable overflow |
 | `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
 | `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and value-slot mark with tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |
 | `pipe_argument_slots` | Computed callable receives amount in position one; piped/nonpiped sums 42; temporary receiver returns 42; nested stage returns 40, nested argument 2; eager nested trace 1,2,3,4 returns 7 | Explicit target/parameter, ordinary error mapping, no API reordering or forced stage split |

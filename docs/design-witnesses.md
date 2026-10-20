@@ -1904,6 +1904,26 @@ requirement supplies an operation, not checked laws. Overlapping intervals make
 than equality fallback, reversed dispatch or negation. Typed mixed-width shift
 operands remain distinct despite the ordinary Rhs=Self declaration default.
 
+The [compound-update module](specimens/numeric-report/updates.vro) uses every fixed
+in-place family, including a U64 shift count for U8 and ordinary floating arithmetic.
+Its generic accumulate requires only AddAssign[R], not Copy or Add; Counter has no
+owning Add at all. The affine Number receiver stays initialized and keeps its
+borrowed counter through +=, while an owned Number RHS is disposed once after use.
+A separate checked method refuses MAX+1 without changing the target. No implicit
+fallible operator, copying, sentinel, allocation or rollback is justified.
+
+Distinguish place-first updates from replacement: the computed index precedes RHS
+reads and runs once (trace 1,2). Rebinding an independent owned descriptor does not
+retarget the frozen address; borrowed descriptor storage retains its actual leases.
+Reject RHS writes, moves, growth or retained overlapping references uniformly for
+primitives and user types. On RHS ? failure, cancel before crossed cleanup, preserve
+trace effects and destroy the prepared token once. The guard can then increment the
+still-live target from 42 to 43; the operator implementation never runs. Reject a
+Result-returning assignment-trait method and assignment used as a value expression.
+These outcomes require the ordinary call lifecycle, not a new operator privilege.
+The combined source remains uncompiled/unexecuted; an explicit at/set-method control
+cannot qualify indexed-place or compound-operator lowering.
+
 Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
 Cross-target conversion and capacity failure must not silently truncate. Keep checked
 integer overflow in optimized builds, MIN%-1 zero, negative shifts invalid, exact

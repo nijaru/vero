@@ -1,0 +1,117 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.ops
+import "calls.vro"
+import "../text-records/document.vro"
+import "operators.vro"
+
+pub fn accumulate[T, R](target: &mut T, right: R) -> Unit
+where T: ops.AddAssign[R] { *target += right }
+
+struct Counter { value: U64 }
+impl ops.AddAssign[U64] for Counter {
+    fn add_assign(self: &mut Self, right: U64) -> Unit { self.value += right }
+}
+
+fn primitives() -> Bool {
+    var bits: U8 = 10
+    bits += 2
+    bits -= 3
+    bits *= 4
+    bits /= 6
+    bits %= 4
+    bits |= 8
+    bits &= 11
+    bits ^= 3
+    let count: U64 = 1
+    bits <<= count
+    bits >>= count
+    var fraction: F64 = 1.5
+    fraction += 0.5
+    fraction *= 2.0
+    fraction /= 2.0
+    fraction -= 0.5
+    bits == 9 && fraction == 1.5
+}
+
+fn places() -> Bool {
+    var trace = calls.Trace.new()
+    var values: Array[U64, 2] = [3, 9]
+    values[trace.mark(1, 0)] += trace.mark(2, values[0])
+    let indexed = (values[0] == 6 && values[1] == 9
+        && document.equal(trace.view(), b"\x01\x02"))
+
+    var first: U64 = 7
+    var second: U64 = 9
+    var selected = &mut first
+    *selected += { selected = &mut second; *selected }
+    let rebound = first == 16 && *selected == 9
+    indexed && rebound
+}
+
+fn resources() -> Bool {
+    var left_drops: Usize = 0
+    var right_drops: Usize = 0
+    var number = operators.Number.new(19, &mut left_drops)
+    accumulate(&mut number, operators.Number.new(23, &mut right_drops))
+    let live = number.value == 42 && number.drop_count() == 0
+    let one: U64 = 1
+    number += one
+    let changed = number.value == 43 && number.drop_count() == 0
+    let _ = number
+
+    var maximum_drops: Usize = 0
+    var maximum = operators.Number.new(U64.MAX, &mut maximum_drops)
+    let refused = match maximum.try_add_assign(one) {
+        Err(NumericError.Overflow) => { true },
+        _ => { false },
+    }
+    let preserved = maximum.value == U64.MAX && maximum.drop_count() == 0
+    let _ = maximum
+
+    var counter = Counter { value: 0 }
+    accumulate(&mut counter, one)
+    (live && changed && left_drops == 1 && right_drops == 1 && refused && preserved
+        && maximum_drops == 1 && counter.value == 1)
+}
+
+struct OnDrop['target, 'counter, 'drops] {
+    target: &'target mut operators.Number['counter],
+    drops: &'drops mut Usize,
+}
+
+impl['target, 'counter, 'drops] Drop for OnDrop['target, 'counter, 'drops] {
+    fn drop(self: &mut Self) -> Unit {
+        self.target.value += 1
+        *self.drops += 1
+    }
+}
+
+fn interrupted(target: &mut operators.Number, token_drops: &mut Usize,
+    guard_drops: &mut Usize, trace: &mut calls.Trace) -> Result[Unit, NumericError] {
+    var guard = OnDrop { target, drops: guard_drops }
+    *guard.target += {
+        let token = trace.mark(1, operators.Number.new(7, token_drops))
+        let refused: Result[U64, NumericError] = Err(NumericError.Overflow)
+        trace.mark(2, refused)?
+    }
+    Ok(())
+}
+
+fn abandoned() -> Bool {
+    var number_drops: Usize = 0
+    var token_drops: Usize = 0
+    var guard_drops: Usize = 0
+    var trace = calls.Trace.new()
+    var number = operators.Number.new(42, &mut number_drops)
+    let refused = match interrupted(&mut number, &mut token_drops, &mut guard_drops, &mut trace) {
+        Err(NumericError.Overflow) => { true },
+        _ => { false },
+    }
+    let live = number.value == 43 && number.drop_count() == 0
+    let _ = number
+    (refused && live && number_drops == 1 && token_drops == 1 && guard_drops == 1
+        && document.equal(trace.view(), b"\x01\x02"))
+}
+
+pub fn check() -> Bool { primitives() && places() && resources() && abandoned() }

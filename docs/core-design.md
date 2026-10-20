@@ -323,7 +323,8 @@ any RHS evaluation, under the same direct-borrow eligibility below. The marker
 selects its receiving call; that call need not be the last call in the stage.
 An exclusive receiver adjustment, or an argument whose outer expression is directly
 `&mut place` (ignoring parentheses), may prepare a reservation for this immediate
-call. This applies equally to direct and indirect calls and to replace/swap.
+call. This applies equally to direct and indirect calls, replace/swap, and the implicit
+direct target borrow of compound assignment (section 6).
 
 A reservation is an internal prepared operand, not a first-class `&mut` value.
 It freezes the resolved place/address and protects its initialization and identity.
@@ -826,8 +827,10 @@ an earlier snapshot. A non-place base instead produces an ordinary temporary own
 in the existing full-expression region under section 8; indexing adds no cleanup
 boundary.
 
-For assignment, prepare the RHS first, then evaluate that indexed destination in
-base-before-index order. An exit skips all unstarted later steps without rolling
+For plain assignment, prepare the RHS first, then evaluate that indexed destination
+in base-before-index order. Compound assignment instead resolves and reserves the
+place before its RHS under section 6, using the same base/index rules. An exit skips
+all unstarted later steps without rolling
 back completed effects. Existing loans still constrain mutation and final access.
 Indexing itself creates no reservation; an enclosing direct `&mut place` call
 argument keeps its ordinary eligibility. Initially indexing is for array/list/slice
@@ -1381,7 +1384,7 @@ value operators use their trait's owning operands; reference implementations can
 avoid consuming large owners. Equality/order use shared operand access and do not
 imply deep structural comparison or mathematical laws the compiler may assume.
 Primitive numeric rules in section 9 remain fixed. Logical short-circuit operators,
-assignment, and reference creation are not user-overloadable.
+plain assignment, and reference creation are not user-overloadable.
 
 The binary value traits in std.ops have exactly the following Add declaration
 shape, substituting the trait/method names from the table. This specifies ordinary
@@ -1433,6 +1436,65 @@ owner + other to &owner + &other, or automatic forwarding between those implemen
 types. Output is sized but otherwise unconstrained; it may be a borrowing owner or
 an ordinary Result, with no success lifting or implicit error conversion.
 
+### Compound assignment
+
+The statements `place += right`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`
+and `>>=` invoke fixed in-place traits in std.ops. Each has the following shape,
+substituting the corresponding binary trait/method stem plus Assign / _assign:
+
+```vero
+pub trait AddAssign[Rhs = Self] {
+    fn add_assign(self: &mut Self, right: Rhs) -> Unit
+}
+```
+
+Thus <<= uses ShlAssign.shl_assign, &= uses BitAndAssign.bit_and_assign, and so on.
+These traits have no Output or owning-operator supertrait. They are independent
+capabilities: Add may return a Result or scalar rather than Self, and an in-place
+type need not provide Add at all. There is no automatic derivation, Copy requirement,
+reference-shell forwarding, or fallback to `place = place + right`. Implementations
+use ordinary mutation/replacement; elaboration never extracts an affine value from
+borrowed storage, inserts a clone, or installs a placeholder.
+
+Resolve the target's place/type once under ordinary place rules. `place += right`
+then prepares exactly the call `ops.AddAssign[Rhs].add_assign(&mut place, right)`:
+form the usual immediate-call reservation, evaluate/acquire right, check complete
+access, activate and invoke once. Here Rhs is the right operand's resolved type,
+not an alias named Rhs in user scope. Temporary shared RHS reads can finish before
+activation, including `x += x` for a primitive. Retained overlapping references,
+conflicting writes, moves, growth and cleanup still reject. References created while
+evaluating the place do not become reservations retroactively. For a target binding
+of reference type, the trait's Self is that reference type; write `*target` to update
+its referent rather than inventing a writable descriptor slot or implicit dereference.
+
+Place effects precede RHS effects. Indexing uses its normal base/index/bounds rules;
+no old buffer address survives index effects. Once resolved, the destination does
+not retarget if an independent owned descriptor slot is rebound. With a=7, b=9 and
+p=&mut a, `*p += { p = &mut b; *p }` updates a to 16, not b to 18, where ordinary
+rebinding rules permit it. An overlapping RHS write such as `x += { x = 7; 2 }`
+rejects even for primitives. To deliberately choose RHS-first sequencing, prepare
+it in a preceding binding; that is not an effect/cleanup-neutral refactoring.
+
+This differs deliberately from plain replacement's RHS-first order in section 2:
+a compound statement selects an existing owner to mutate, not a new value to store.
+On RHS error/return, cancel the abandoned operation's reservation before crossed
+cleanup; do not invoke the implementation or undo completed effects. On normal
+completion run ordinary parameter and statement-region cleanup. A trap retains
+section 8's no-unwind policy. Unit completion promises neither rollback, arithmetic
+laws, allocation-freedom nor the end of borrowing published by cleanup. Compound
+assignment is a statement, not a value expression or a new error-propagation form.
+
+Primitive availability and policies match the corresponding binary operation:
+integer overflow/division/shift failures trap, floating arithmetic remains IEEE,
+and shift counts may have another integer type. There is no floating remainder or
+bitwise assignment. Recoverable checked updates use explicit ordinary methods such
+as try_add_assign returning Result; += does not select a checked variant from its
+context. Increment/decrement and logical compound assignments are not included.
+
+### Operator selection and shared comparisons
+
+The same defaults and fixed-identity selection rules apply to value operators and
+compound assignment, with Self selected by the left value/place type.
 Rhs = Self is an ordinary declaration default: T:Add[Output=T] selects homogeneous
 addition, while heterogeneous bounds supply Rhs. An ordinary trait application
 such as ops.Add.add(left, right) selects that default; ops.Add[_].add(left, right)
@@ -1855,7 +1917,8 @@ referent or a way to retain the referent's temporary owner.
 |---|---|
 | Declaration initializer and pattern setup | After acquiring named bindings and disposing ignored components, before the following statement |
 | Expression statement | After evaluating/disposing its result |
-| Assignment | After RHS acquisition, destination evaluation, displaced cleanup, and installation; the RHS is not a separate early-cleanup region |
+| Plain assignment | After RHS acquisition, destination evaluation, displaced cleanup, and installation; the RHS is not a separate early-cleanup region |
+| Compound assignment | After place reservation, RHS acquisition, activation, invocation and parameter cleanup; remaining auxiliaries share the statement region |
 | Block tail | After acquiring the block result, before remaining block-local cleanup and leaving the block |
 | Return/break operand | After protecting the outgoing value, as the ordered exit cleanup below runs |
 | Control head | After selecting the branch/pattern and preparing its bindings, before entering body, else, or loop exit |
@@ -2044,9 +2107,10 @@ Targets unable to preserve these contracts diagnose rather than relax them.
 
 Precedence, high to low: postfix calls/fields/index/?, prefix, */%, +-, shifts,
 bitwise &, ^, |, comparisons, &&, ||, pipe. Comparisons do not chain. Formatting
-parenthesizes bitwise/comparison mixtures. Assignment is a statement with RHS-first
-preparation as in section 2; no result-location optimization may change observable
-reads into incremental writes to the destination.
+parenthesizes bitwise/comparison mixtures. Plain assignment is a statement with
+RHS-first preparation as in section 2; compound assignment uses section 6's
+place-first mutating-call contract. No result-location optimization may change
+observable value reads into incremental writes to the destination.
 
 ### Primitive member interfaces and generic abstraction
 
@@ -2565,8 +2629,8 @@ cleanup or completion.
 No public access-view or narrowed-hook language, general inferred effect-row/authority-
 summary language, transport-only callable protocol, exposure-specific retyping,
 allocation-reusing origin reset, nested higher-rank polymorphism, general associated
-type-level functions, range expressions, user-defined indexing, compound
-assignment, implicit conversions, casts, exceptions/unwinding, macros, or implicit
+type-level functions, range expressions, user-defined indexing,
+implicit conversions, casts, exceptions/unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, !, ~, *, &, and
 &mut; there is no unary plus. Strings have no unescaped newline, character literal,
 interpolation, or raw-string alternative in this baseline. Literal text/bytes and

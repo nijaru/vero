@@ -47,7 +47,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Refutable recursive patterns, alternatives, and guards beyond admitted matching |
-| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits and `#[equal]` |
+| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits, compound assignment and `#[equal]` |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |

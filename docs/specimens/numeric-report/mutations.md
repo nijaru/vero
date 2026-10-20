@@ -102,6 +102,35 @@ These are design expectations, not compiler results.
 - Force Shl's default Rhs=Self onto an already typed U64 count for a U8 operand.
   Defaults select omitted declaration arguments, not operator operand conversions.
 
+## Compound updates
+
+- Expand values[index()] += rhs into repeated destination expressions or a
+  value-producing Add plus replacement. The index runs once before rhs; AddAssign
+  need not provide Add, return Self or support Copy. A custom-Drop owner remains
+  initialized rather than being extracted/reconstructed.
+- Evaluate RHS before selecting the destination, or retarget it after rebinding an
+  independent owned descriptor. The trace is 1,2, not 2,1; selected a becomes 16,
+  not b becoming 18. Borrowed descriptor-slot leases can still forbid rebinding.
+- Write x += { x = 7; 2 }, move the target on RHS, grow its container, or retain an
+  overlapping reference as RHS. Reject at preparation/activation even for primitives
+  or a privately harmless implementation. A temporary scalar read is different.
+- Use += on an immutable binding, borrow out an affine target to call owning Add,
+  invent a writable &mut descriptor slot, or install a default/sentinel. Require
+  the actual target access and fixed in-place implementation. *pointer updates
+  its referent; pointer as a target has the reference type as Self.
+- Return Result from an AddAssign method or use += where a value expression is
+  required. It is a Unit-returning operation in statement syntax. Recoverable
+  failure remains explicit, and RHS ? still targets the enclosing function.
+- Replace try_add_assign or Totals.add preflight with += and expect a recoverable
+  error or count/sum rollback. Primitive overflow traps in both build profiles;
+  user methods have their stated effects, not a synthesized transaction.
+- Keep an abandoned reservation through guard cleanup, invoke the operation after
+  RHS ?, or dispose the target/owned RHS twice. Cancel before crossed cleanup;
+  retain completed trace effects and actual borrowing, including Drop publication.
+- Force ShlAssign's Rhs default onto a typed U64 count for U8, permit floating
+  remainder/bitwise assignment, or infer automatic forwarding through references.
+  Primitive availability matches the binary operators; no extra operation is implied.
+
 ## Required-field helper extraction
 
 - Read ok_or's error argument as conditional on a missing field. It is evaluated

@@ -290,6 +290,8 @@ Assignment evaluates the complete RHS first, then its destination once, destroys
 old initialized value, and installs the new one. An early-exiting RHS skips destination
 evaluation; completed RHS effects are not rolled back. A destination exit cleans the
 prepared RHS normally. Joins require definite initialization on continuing paths.
+The [accepted compound assignments](core-design.md#compound-assignment) are not
+implemented: their place-first in-place call contract is distinct from plain =.
 
 `replace[T](target: &mut T,value: T) -> T` returns the initialized target's old
 owner while installing the new owner without destruction. `swap[T](left: &mut T,
