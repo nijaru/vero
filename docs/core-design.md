@@ -2209,8 +2209,8 @@ silently acquiring an unwrap-style trap path.
 matches provide explicit conversion; no implicit From conversion, success lifting,
 inferred error union, universal boxed error, or unwinding exception policy is
 introduced. Possible-error propagation targets the enclosing function/closure, not
-a loop or arbitrary block. There is no Option `?` or try-block syntax; use ordinary
-matching.
+a loop or arbitrary block. There is no Option `?` or try-block syntax; convert
+absence explicitly with an ordinary adapter or match.
 
 Option.as_ref/as_mut return Option[&T]/Option[&mut T] borrowed through their shared/
 exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;
@@ -2219,6 +2219,32 @@ conveniences use ordinary trap behavior, not recoverable error conversion.
 These are ordinary methods, not descriptor-extraction privileges. A present borrowed
 payload retains its slot lease; copying shared contents follows the usual data-origin
 rule. Result.map_err below is likewise an ordinary consuming operation.
+
+Option.ok_or is an ordinary owning method, not another propagation mode:
+
+```vero
+impl[T] Option[T] {
+    pub fn ok_or[E](self: Self, error: E) -> Result[T,E]
+}
+```
+
+Acquire the receiver and error argument under normal call preparation. Some returns
+its actual T in Ok and destroys the unused E; None returns the actual E in Err.
+Protect the outgoing payload before cleanup. No Copy or static bound, implicit
+cloning or allocation is introduced. Actual loans must permit acquisition and
+cleanup together. Dropping the unused error can publish a borrowed resource into
+continuing storage; it does not necessarily end that loan.
+
+The error expression runs even for Some. Its effects, allocation, refusal or trap
+occur before the adapter is entered. `lookup.ok_or(Error.Missing(name))?` explicitly
+chooses the absence policy and then uses ordinary Result propagation. When error
+construction must be conditional, use a match or an ordinary helper accepting
+`F: consume fn() -> E`. Such a helper invokes F once only on None and destroys it
+unused on Some. Only its body is deferred: callback construction and capture
+acquisition happen on both paths. It cannot return a loan into its destroyed
+callback environment. A non-Copy owner needed on success cannot also be transferred into
+the eager error or an owned callback capture; keep that choice inside a consuming
+match. No separate standard lazy adapter is required by this contract.
 
 Constructor function values use declaration-owned generic binders and ordinary
 owning inputs. A record type path names its constructor, with field parameters in

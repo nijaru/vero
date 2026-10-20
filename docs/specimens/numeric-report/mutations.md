@@ -104,6 +104,10 @@ These are design expectations, not compiler results.
 
 ## Required-field helper extraction
 
+- Read ok_or's error argument as conditional on a missing field. It is evaluated
+  and acquired even for Some. A resource-bearing/fallible constructor can therefore
+  change success-path behavior; use an ordinary consuming match when that is not
+  the intended policy, rather than inventing Option propagation or lazy captures.
 - Inline required-field lookup into the parsing loop so the left value is parsed
   before checking that right exists. Malformed left plus missing right must still
   report Missing("right"); helper extraction does not change error precedence.

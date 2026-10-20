@@ -1610,6 +1610,17 @@ hide this branching behind an ordinary consuming API; callers need not reproduce
 its implementation. Error unions and type-directed conversions do not themselves
 choose operation context or preserve an input absent from their payload.
 
+The numeric report converts a missing field explicitly with
+`doc.find(name).ok_or(ReadError.Missing(name))?`. Keep the error's policy visible,
+without Option propagation or implicit conversion. The error-composition program's
+optional_adapter compares eager conversion with a local deferred-body helper over
+affine input/error tickets. Some retains the input and destroys the unused error or
+callback captures before returning; None returns the actual error for later disposal.
+The eager path builds an error on both branches; the deferred body runs once only
+on None, but acquires its ticket on both. No Copy/static bound or caller-side
+reconstruction is justified. Observe retained counters through their ticket; disposal
+of these tickets has no publication destination, unlike a lease returning to a pool.
+
 Qualify the following independent boundaries:
 
 - Extract `Result[T,Never]` and a result with a proved empty nominal error in plain
@@ -1632,6 +1643,16 @@ Qualify the following independent boundaries:
   changes inside invariant referents, distinct nominal errors and numeric widening.
   An exclusive reference's own origin may still shorten without changing its
   referent type. Error propagation is not a general conversion mechanism.
+- Change an eager error expression to fallible construction with ? or a trapping
+  constructor. Its evaluation can abandon the prepared Some payload before ok_or
+  runs; it is not conditional on None. Preserve ordinary preparation cleanup.
+- Replace a branch-specific consuming match with an eager error or an owned deferred
+  capture of an affine owner needed on success. Reject the later use; neither method
+  defers acquisition. For a deferred callback, reject a result borrowing its destroyed
+  Env; an externally backed result still needs ordinary full-domain/cleanup validity.
+- Keep unused-error cleanup compatible with the protected Some payload and preserve
+  any borrowing published to continuing storage by Drop. Do not use a private harmless
+  destructor body or the adapter's standard-library identity to relax acquisition.
 - Return the actual owned error before cleanup. Reject an error borrowing a local
   owner destroyed on return, and keep the backing loan of a retained ticket/error
   until its actual disposal or transfer. No harmless-Drop assumption for unknown T.

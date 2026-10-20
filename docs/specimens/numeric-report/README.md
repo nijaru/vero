@@ -20,6 +20,9 @@ this is the caller's chosen sequencing, not a language-wide precedence rule.
 The required-field helper spells each external key once. Its static diagnostic name
 does not compete with the document when inferring the returned value view under
 the [accepted defaults](../../core-design.md#origin-syntax-and-inference).
+Ordinary ok_or explicitly converts absence to Missing(name), then ? propagates that
+Result. Constructing this small static-label error eagerly is intentional; no
+fallible formatting, allocation or affine input capture is hidden in it.
 
 Decimal input is nonempty ASCII digits only: leading zeros are valid, signs/spaces
 are not. Validate each byte before checked multiply-by-ten and add. Fail at the

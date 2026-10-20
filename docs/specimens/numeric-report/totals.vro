@@ -25,10 +25,7 @@ pub enum ReadError {
 
 fn required(doc: &document.Document, name: TextView['static])
     -> Result[(TextView['static], TextView), ReadError] {
-    let value = match doc.find(name) {
-        Some(value) => { value },
-        Option.None => { return Err(ReadError.Missing(name)) }
-    }
+    let value = doc.find(name).ok_or(ReadError.Missing(name))?
     Ok((name, value))
 }
 

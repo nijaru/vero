@@ -13,6 +13,21 @@ struct Input[T] { bytes: Bytes, state: T }
 struct Document[T] { source: text.Text, state: T, value: U64 }
 struct ReadError[T] { input: Input[T], code: I64 }
 struct LimitError[T] { document: Document[T], limit: U64 }
+struct Missing[T] { state: T }
+
+fn make_missing[T](state: T, built: &mut Usize) -> Missing[T] {
+    *built = *built + 1
+    Missing { state }
+}
+
+# A local comparison helper, not another standard-library API.
+fn require_with[T, E, F](candidate: Option[T], make: F) -> Result[T, E]
+where F: consume fn() -> E {
+    match candidate {
+        Some(value) => { Ok(value) },
+        Option.None => { Err(make()) },
+    }
+}
 
 enum LoadError[T, E] {
     Read(E),
@@ -167,8 +182,45 @@ fn recover_limit() -> Bool {
     value == 99 && drops == 1
 }
 
+fn optional_adapter(deferred: Bool, present: Bool) -> Bool {
+    var item_drops: Usize = 0
+    var error_drops: Usize = 0
+    var built: Usize = 0
+    let candidate = if present {
+        Some(make_input(b"42", &mut item_drops))
+    } else {
+        Option.None
+    }
+    let ticket = Ticket { drops: &mut error_drops }
+    let selected = if deferred {
+        require_with(candidate, consume fn [ticket, &mut built]() {
+            make_missing(ticket, &mut built)
+        })
+    } else {
+        candidate.ok_or(make_missing(ticket, &mut built))
+    }
+    if built != (if deferred && present { 0 } else { 1 }) { return false }
+    match selected {
+        Ok(input) => {
+            let valid = present && error_drops == 1 && *input.state.drops == 0
+                && input.bytes.len() == 2 && input.bytes[0] == 52 && input.bytes[1] == 50
+            let _ = input
+            valid && item_drops == 1
+        },
+        Err(error) => {
+            let valid = !present && item_drops == 0 && *error.state.drops == 0
+            let _ = error
+            valid && error_drops == 1
+        },
+    }
+}
+
 fn main() -> I64 {
-    if success() && recover_read() && recover_utf8() && recover_parse() && recover_limit() {
+    if success() && recover_read() && recover_utf8() && recover_parse() && recover_limit()
+        && optional_adapter(deferred: false, present: true)
+        && optional_adapter(deferred: false, present: false)
+        && optional_adapter(deferred: true, present: true)
+        && optional_adapter(deferred: true, present: false) {
         0
     } else {
         1

@@ -600,7 +600,8 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Ordinary Result adapters/conveniences such as map_err and unwrap are future work.
+Ordinary Option/Result adapters and conveniences, including ok_or, map_err and
+unwrap, are future work.
 
 ## Numbers and conversions
 
