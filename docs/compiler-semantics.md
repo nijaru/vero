@@ -563,9 +563,13 @@ preserves siblings and revalidates the whole application's requirements.
 ## Origins and inference
 
 Function origins are rigid. Declared bounds justify shortening; omitted input
-origins are distinct, and output elision requires one incoming origin. Local
-inference checks actual suppliers and uses rather than extending every loan to
-its binding's lexical scope. Matching type spellings alone does not prove a
+origins are distinct. Named-header elaboration first expands result types with
+temporary output holes, then freezes reference/carried-origin defaults from the
+expanded input types before proving output obligations. Alias correlations and
+retained argument requirements survive substitution; these holes never reach body
+checking or native emission. The language reference owns the selection rules.
+Local inference checks actual suppliers and uses rather than extending every loan
+to its binding's lexical scope. Matching type spellings alone does not prove a
 rigid validity requirement. Each signature records written type/origin slot order
 separately from its type and origin namespaces, inherited implementation origins,
 and elided input origins. Explicit call vectors populate only the written slots.

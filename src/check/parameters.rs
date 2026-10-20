@@ -253,23 +253,20 @@ pub(super) struct Scope {
     pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
     pub labels: Vec<String>,
-    incoming: BTreeSet<Origin>,
+    pub output_origins: BTreeMap<Origin, Span>,
     pub requirements: Bounds,
     pub alias_arguments: BTreeSet<Origin>,
 }
 
 impl Scope {
-    // Argument syntax can introduce origin terms and obligations, but only the
-    // expanded value type supplies input origins for output elision. Retained
-    // terms belong to this application, not earlier unrelated header uses.
+    // Retained validation terms belong to this application, not earlier
+    // unrelated header uses. Header elision separately reads expanded inputs.
     pub fn arguments<R>(
         &mut self,
         resolve: impl FnOnce(&mut Self) -> Result<R>,
     ) -> Result<(R, Vec<Ty>)> {
-        let incoming = self.incoming.clone();
         let previous = std::mem::take(&mut self.type_arguments);
         let result = resolve(self);
-        self.incoming = incoming;
         let retained = std::mem::replace(&mut self.type_arguments, previous);
         result.map(|arguments| (arguments, retained))
     }
@@ -301,7 +298,7 @@ impl Scope {
             type_requirements: vec![],
             type_arguments: vec![],
             labels: vec![],
-            incoming: BTreeSet::new(),
+            output_origins: BTreeMap::new(),
             requirements: Bounds::default(),
             alias_arguments: BTreeSet::new(),
         };
@@ -518,32 +515,9 @@ impl Scope {
                 })
                 .collect(),
             labels: labels.to_vec(),
-            incoming: BTreeSet::new(),
+            output_origins: BTreeMap::new(),
             requirements: Bounds::default(),
             alias_arguments: BTreeSet::new(),
-        }
-    }
-
-    pub(super) fn include_type(&mut self, ty: &Ty) {
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
-            match ty {
-                Ty::ByteView(origin) | Ty::TextView(origin) => {
-                    self.incoming.insert(*origin);
-                }
-                Ty::Reference {
-                    origin, referent, ..
-                } => {
-                    self.incoming.insert(*origin);
-                    pending.push(referent);
-                }
-                Ty::Record(..) | Ty::Enum(..) => {
-                    self.incoming.extend(embedded_origins(ty));
-                }
-                Ty::List(item) => pending.push(item),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                _ => {}
-            }
         }
     }
 
@@ -576,11 +550,11 @@ impl Scope {
     ) -> Result<Origin> {
         let origin = match syntax {
             Some(name) if name.name != "_" => self.named(name)?,
-            Some(_) if !matches!(position, Position::Local) => {
+            Some(_) if matches!(position, Position::Declaration) => {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
-                    "'_ is only available for local origin inference",
+                    "declaration origins must be explicitly named",
                 ));
             }
             _ => match position {
@@ -593,14 +567,9 @@ impl Scope {
                     }
                 }
                 Position::Output => {
-                    if self.incoming.len() != 1 {
-                        return Err(Diagnostic::new(
-                            span,
-                            "B003",
-                            "borrowed output needs a named origin or exactly one explicit incoming origin",
-                        ));
-                    }
-                    *self.incoming.first().expect("one incoming origin")
+                    let origin = self.inferred_origin(span, self.output_origins.len());
+                    self.output_origins.insert(origin, span);
+                    origin
                 }
                 Position::Local => {
                     let Owner::Function(function) = self.owner else {
@@ -617,9 +586,6 @@ impl Scope {
                 }
             },
         };
-        if matches!(position, Position::Input) {
-            self.incoming.insert(origin);
-        }
         Ok(origin)
     }
 }

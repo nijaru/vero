@@ -32,7 +32,13 @@ impl Names<'_> {
         span: Span,
     ) -> Result<super::aliases::Arguments> {
         let parameters = program.parameters(owner);
-        let omitted = arguments.is_empty() && matches!(position, Position::Local);
+        let omitted = arguments.is_empty()
+            && (matches!(position, Position::Local)
+                || (matches!(position, Position::Input | Position::Output)
+                    && parameters
+                        .order
+                        .iter()
+                        .all(|parameter| matches!(parameter, Parameter::Origin(_)))));
         if !omitted && arguments.len() != parameters.order.len() {
             return Err(Diagnostic::new(
                 span,
@@ -42,12 +48,15 @@ impl Names<'_> {
         }
         let (values, retained): (Vec<Argument>, Vec<Ty>) = scope.arguments(|scope| {
             if omitted {
-                return Ok(parameters.order.iter().enumerate().map(|(index, parameter)| {
+                return parameters.order.iter().enumerate().map(|(index, parameter)| {
                     match parameter {
-                        Parameter::Type(_) => Argument::Type(scope.inferred_argument(span, index)),
-                        Parameter::Origin(_) => Argument::Origin(scope.inferred_origin(span, index)),
+                        Parameter::Type(_) => Ok(Argument::Type(scope.inferred_argument(span, index))),
+                        Parameter::Origin(_) if matches!(position, Position::Local) => {
+                            Ok(Argument::Origin(scope.inferred_origin(span, index)))
+                        }
+                        Parameter::Origin(_) => scope.resolve(None, span, position).map(Argument::Origin),
                     }
-                }).collect());
+                }).collect();
             }
             arguments.iter().zip(&parameters.order).enumerate()
                 .map(|(index, (argument, parameter))| match (argument, parameter) {
@@ -62,11 +71,6 @@ impl Names<'_> {
                         Ok(Argument::Type(ty))
                     }
                     (TypeArg::Origin(origin), Parameter::Origin(_)) => {
-                        let position = if matches!(position, Position::Input) {
-                            Position::Declaration
-                        } else {
-                            position
-                        };
                         scope
                             .resolve(Some(origin), origin.span, position)
                             .map(Argument::Origin)
@@ -262,9 +266,6 @@ impl Names<'_> {
                                 for required in expansion.type_requirements {
                                     origins.require(required);
                                 }
-                                if matches!(position, Position::Input) {
-                                    origins.include_type(&expansion.ty);
-                                }
                                 return Ok(expansion.ty);
                             }
                             super::Symbol::Function(_) => {
@@ -304,9 +305,6 @@ impl Names<'_> {
                         };
                         for required in program.application_type_requirements(&ty) {
                             origins.require(required);
-                        }
-                        if matches!(position, Position::Input) {
-                            origins.include_type(&ty);
                         }
                         ty
                     }

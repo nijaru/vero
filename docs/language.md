@@ -373,10 +373,24 @@ when both are projected through one returned descriptor.
 Origins express validity, not addresses or disjointness. `'a:'b` means outlives;
 `T:'a` preserves embedded validity. Input well-formedness supplies implied bounds;
 output requirements must follow from them, not strengthen callers by body inference.
-Nominal definitions declare field origins; locals can infer using `'_`. Elided inputs
-are distinct; output elision requires exactly one explicit incoming origin (including
-expanded embedded descriptors). The accepted core's sole-outer-reference priority
-is not implemented; current getters may still need explicit receiver origins.
+Nominal definitions and alias definitions declare their origins explicitly. In
+function inputs/results, a record, enum or alias with only origin parameters may
+omit its entire argument list; `'_` also requests inference in those positions.
+Each omitted input origin is distinct and adds no explicit call slot. Mixed
+origin/type vectors still supply every position; fields and alias definitions
+cannot introduce unnamed origins.
+
+A result reference's own origin uses a sole outer parameter-reference origin, or
+otherwise one distinct origin across expanded input types. A result view's or
+nominal argument's carried origin can use the outer borrow of its sole
+origin-bearing input; otherwise it requires one distinct expanded input origin.
+Thus receiver-only getters stay concise, but unrelated references do not take
+priority over another data-bearing input. Multiple candidates require a named
+result relation. Aliases expand before choosing, and repeated
+occurrences of one omitted alias argument must agree, including retained validation
+terms. Output bounds remain obligations, not extra input assumptions. Body checking
+never retries a different default. This does not infer inner invariant relationships;
+for example, `&mut &'data mut T` generally needs the named inner data origin.
 Implicit parameter-storage loans are call-local and
 cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Temporary owners cannot be retained implicitly by a view binding.
@@ -832,7 +846,7 @@ proposal. The following are **not current compiler capabilities**:
 | Match | Refutable tests within record decompositions, recursively nested constructor patterns, alternatives and borrowed-binding guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
-| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |
+| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; concrete Exclusive member multiplicity, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments and explicit argument-slot pipes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |

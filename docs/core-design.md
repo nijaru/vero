@@ -428,21 +428,57 @@ phantom, and alias-carried requirements even if they have no physical representa
 
 Input well-formedness supplies its implied bounds. Outputs must follow from those
 bounds and declared assumptions; they do not add caller requirements inferred from
-a body. Nominal definitions explicitly bind field origins. Locals may use `'_`.
-Each elided input origin is distinct. For elided outputs, first collect distinct
-outer origins of explicit parameters whose types are references after transparent
-alias expansion. If there is exactly one, use it. Otherwise use the sole distinct
-origin in the expanded explicit input types; ambiguity or no candidate needs names.
-An outer origin is not a reference discovered inside a field, Box, or opaque family.
-The rule treats receivers and free parameters alike; hidden captures and synthetic
-environment receivers are not candidates. A written explicit origin overrides elision.
+a body. Nominal definitions and alias definitions explicitly bind field/type origins.
+Locals may use `'_`.
 
-Thus both a Lease getter and an extracted `fn item(lease: &Lease['pool,T]) -> &T`
-borrow the descriptor's storage. Returning its independently valid shared data needs
-an explicit data origin. Likewise `fn prefix(data: ByteView['d], limits: &Limits)`
-needs an explicit `ByteView['d]` result: the shorthand would choose limits' outer
-borrow, not discover provenance from the body. This shape-based default reduces
-routine getter ceremony but can publish a shorter relationship than intended.
+In function inputs and results, omit a declaration's entire argument list when all
+its parameters are origins, or write `'_` to request origin inference. Do not skip
+origin slots in a mixed type/origin list: `Watched[T]` is not shorthand for
+`Watched['_, T]`. Each omitted or `'_` input origin introduces a distinct invocation
+binder, not an extra explicit call argument. Named origins still refer to declared
+binders. These rules apply equally to ordinary records/enums, aliases and standard
+views; nominal fields and alias definitions cannot introduce unnamed origins.
+
+Resolve omitted and `'_` result origins from the symbolic interface, before checking
+the body or any call:
+
+- A reference's own origin uses the sole distinct outer origin of explicit
+  parameter-reference types after transparent alias expansion. If there is no sole
+  outer origin, use the sole distinct origin in the expanded explicit input types.
+- A view's or nominal argument's carried origin may use a sole outer borrow when
+  that parameter is the only input contributing origin candidates. Otherwise it
+  requires one distinct origin across the expanded explicit input types. This keeps
+  a receiver-only getter concise, without letting an unrelated reference win over
+  another data-bearing input. Multiple possible relations require a name.
+
+Apply these rules to occurrences inside written output wrappers, not private fields.
+An alias argument remains one variable through expansion; if its reference and
+carried occurrences cannot use the same default, require an explicit origin. Retained
+alias-argument validation terms obey the same rule, without introducing new input
+candidates from erased arguments. Finalizing defaults preserves output obligations;
+it does not turn them into input assumptions. Explicit result origins override
+elision, and an incompatible body never triggers selection of a different default.
+
+An outer origin is not a reference discovered inside a field, Box, or opaque family.
+Receivers and equivalent free parameters follow the same rules; hidden captures and
+synthetic environment receivers are not candidates. Nested callable contracts have
+their own invocation/elision scopes: their bound inputs do not become enclosing
+candidates, and their output holes do not select the enclosing function's inputs.
+
+Thus a Lease getter and an extracted `fn item(lease: &Lease['pool,T]) -> &T` both
+borrow the descriptor's storage. Returning independently valid shared data needs an
+explicit data origin when more than one input origin is present. Both
+`prefix(data: ByteView, limits: &Limits) -> ByteView` and
+`find(index: &Index, key: ByteView) -> ByteView` require a named result relation;
+matching the view type to an input would wrongly favor the key in the lookup case.
+A by-value result can borrow an owner, and a reference can depend on a view's data:
+these are declaration defaults, not provenance inferred from result spelling alone.
+
+Nested reference origins default independently. For
+`slot: &mut &'data mut T`, returning `&mut &mut T` would select the slot origin for
+both omissions and need not admit adaptation through the invariant outer referent.
+Write `&mut &'data mut T` to preserve the inner relationship. Elision never changes
+variance or invents a correlation to make the body type-check.
 
 ```vero
 fn prefix(data: ByteView, end: Usize) -> ByteView { data.slice(0, end) }

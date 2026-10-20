@@ -611,6 +611,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
 fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
     for source in [
         "type Ref['a]=&'a I64\nfn forward['a](p:Ref['a])->Ref['a]{p}\nfn main()->I64{let n=7;let p:Ref['_]=&n;*forward(p)}",
+        "type Ref['a]=&'a I64\nfn forward(p:Ref)->Ref{p}\nfn main()->I64{let n=7;*forward(&n)}",
         "type Unused['x]=I64\nfn choose['a,'b](p:&'a I64,n:Unused['b])->&I64{p}\nfn main()->I64{0}",
         "type Nested['a,'b]=&'a &'b I64\nfn same['a,'b](p:Nested['a,'b])->Nested['a,'b]{p}\nfn main()->I64{0}",
         "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn ok['a](p:&'a I64,n:Relay['a])->Relay['a]{n}\nfn pass(p:&'static I64)->I64{ok(p,3)}\nfn main()->I64{0}",
@@ -621,10 +622,6 @@ fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
         check_source(source).unwrap();
     }
     for (source, code) in [
-        (
-            "type Ref['a]=&'a I64\nfn f(p:Ref)->I64{0}\nfn main()->I64{0}",
-            "T001",
-        ),
         (
             "type Ref['a]=&'a I64\nfn f(p:Ref[I64])->I64{0}\nfn main()->I64{0}",
             "T001",

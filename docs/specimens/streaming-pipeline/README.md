@@ -156,9 +156,12 @@ origin-shortening adaptation must work through generic wrappers as through direc
 function values. Apparent signature similarity or an explicit adapter's success
 alone is insufficient. Opaque invariant family arguments keep their explicit indices.
 
-Lease.get/get_mut and Frame.decode use sole-outer-reference output elision. Extracted
-free helpers get the same relationship. An independently valid shared-data result
-instead needs its explicit data origin; the default never consults the body.
+Lease.get/get_mut infer their receiver's outer storage borrow. Frame.decode's
+borrowed Record result also defaults to that borrow because the receiver is its
+only origin-bearing input; extracted free helpers get the same relationship. A
+competing borrowed input requires a named carried-result relation. Independently
+valid shared data can instead use an explicit data origin; defaults never consult
+the body.
 
 Additional risks are fixed-origin callback substitution and cleanup that tries to
 reinstall a suspended parent. Returning a ready borrowed descriptor to a pool is

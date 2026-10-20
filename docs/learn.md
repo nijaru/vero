@@ -56,9 +56,18 @@ and an error value. `List[U8]` similarly chooses a list's element type. A generi
 function declares a parameter with `fn id[T](value: T) -> T`; a call can supply it
 as `id[I64](7)`, though routine arguments usually infer.
 
-Names prefixed with `'`, such as `'data`, are reference-validity parameters rather
-than types. Most local origins infer too; see [references and origins](language.md#references-and-function-origins)
-when an interface needs explicit relationships.
+Names prefixed with `'`, such as `'data`, describe reference-validity relationships,
+not runtime arguments. Routine helpers often need no names:
+
+```vero
+fn view(input: &Bytes) -> ByteView { input.view() }
+```
+
+The result depends on the input borrow. Function inputs/results can also omit an
+origin-only argument list on an ordinary record or alias. Use named origins when
+multiple input relationships are possible; inference does not inspect the body to
+guess which one you intended. See [references and origins](language.md#references-and-function-origins)
+for those interfaces and the difference between storage and data dependencies.
 
 ## Copying is a type promise
 

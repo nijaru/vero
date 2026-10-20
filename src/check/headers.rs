@@ -14,6 +14,8 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+mod elision;
+
 pub(super) fn check(
     program: &mut CheckedProgram,
     names: &Names<'_>,
@@ -90,6 +92,7 @@ pub(super) fn check(
             &mut scope,
             Position::Output,
         )?;
+        let result = elision::resolve(result, &params, &mut scope)?;
         if function.public {
             names.public_type(program, &result, function.result.span)?;
             for argument in &scope.type_arguments {

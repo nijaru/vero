@@ -837,6 +837,55 @@ different from copying a shared descriptor's data. Apply the same stopping rule 
 let, if-let, while-let and iterator-item patterns; a whole binding never acquires an
 extra automatic dereference merely because another construct admits decomposition.
 
+## Origin inference and explicit dependencies
+
+Ordinary origin-only records/enums and transparent aliases must accept omitted
+argument lists in function inputs/results, just like standard views. Each input
+omission or `'_` is a fresh invocation origin, not an explicit call slot; mixed
+type/origin lists cannot skip positions. Definitions of fields and aliases still
+need named origins.
+
+```vero
+type Borrow['data] = &'data I64
+type View['data] = ByteView['data]
+struct Row['data] { value: I64, view: View['data] }
+fn field(row: &Row) -> Borrow { &row.value }
+fn forward(input: View) -> View { input }
+fn nested['data](slot: &mut &'data mut I64) -> &mut &'data mut I64 { slot }
+```
+
+Qualify equivalent getters, extracted helpers, generic forwarding, imported aliases,
+and Result-wrapped outputs through real calls. Reference origins choose a sole outer
+parameter borrow before the all-input fallback. Carried view/nominal origins can use
+the outer borrow of their sole origin-bearing input, or otherwise need one distinct
+input origin. Preserve receiver-only borrowed-record getters without extra names,
+including when they have scalar configuration arguments. A borrowed shared view can
+explicitly return independent data
+past a metadata local's destruction; a continuing Exclusive descriptor's storage lease
+must not disappear. Keeping an actual reference to a dead local still rejects.
+
+A by-value view plus an unrelated referenced limit makes a view result ambiguous;
+an index reference plus a view search key is likewise ambiguous. Require the intended
+named relation in both, rather than guessing from matching types or body provenance.
+Two independently elided views stay ambiguous even when a particular caller passes
+the same backing owner twice. Multiple distinct outer references do not privilege self.
+Adding an input can invalidate a default; APIs needing a fixed relation should name it.
+
+Alias expansion must preserve correlations between repeated occurrences of one
+omitted argument. Reference and carried occurrences must agree on a default; an alias
+expanding only to a reference keeps reference behavior. Retained validation terms and
+phantom bounds remain checked, but erased alias arguments cannot create input
+candidates. An inferred output origin required to be static must prove that fact from
+input assumptions, not turn the requirement into an assumption.
+
+Elision does not discover variance or forwarding intent. In nested's signature,
+omitting the explicit inner data origin would select the outer slot origin twice;
+invariance can then reject returning slot. Keep the named inner relationship instead
+of retrying another default after body checking. Nested callable types establish
+fresh invocation scopes: their inputs/results do not join the enclosing function's
+candidate set. Hidden captures and synthetic environment receivers likewise do not
+become elision candidates; an explicitly written environment receiver does.
+
 ## Shared-view results and descriptor storage
 
 Shared Slice accessors preserve the described data origin, not the lifetime of a
@@ -1272,13 +1321,6 @@ record-slot/data signatures in both directions. Do the same for &mut Stats and
 proof must work through generic forwarding as through function values; an explicit
 forwarding lambda's success alone is not that evidence. Do not generalize this result
 to &mut referent types containing invariant origins or an opaque Item family.
-
-Elision must give a Lease getter and its equivalent free helper the same outer
-storage origin. A borrowed shared view may explicitly return its independent data
-origin; omitting it chooses the shorter storage relationship. With two distinct outer
-reference origins, name the chosen result relation rather than privileging self.
-With a by-value data view and an unrelated referenced limit, explicitly preserve the
-data origin instead of relying on the shape-based default.
 
 General opaque return tests also cover a noncallable adapter and an opaque leaf in
 Result. Each position keeps one concrete hidden type; two closure literals do not
