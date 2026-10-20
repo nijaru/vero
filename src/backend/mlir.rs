@@ -510,8 +510,20 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn install_pattern(&mut self, value: &Value, bindings: &[crate::ir::PatternBinding]) {
         for binding in bindings {
             let mut address = value.clone();
-            for field in &binding.fields {
-                address = self.field(&address, *field);
+            for projection in &binding.projection {
+                address = match projection {
+                    crate::ir::PatternProjection::Field(field) => self.field(&address, *field),
+                    crate::ir::PatternProjection::Deref => {
+                        let Ty::Reference { referent, .. } = &address.ty else {
+                            unreachable!("checked pattern dereference")
+                        };
+                        Value {
+                            ptr: self.load(&address),
+                            ty: *referent.clone(),
+                            storage: Storage::Borrowed,
+                        }
+                    }
+                };
             }
             let destination = self.locals[binding.local].clone();
             let loaded = if binding.passing.borrowed() {

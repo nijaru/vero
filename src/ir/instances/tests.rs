@@ -400,7 +400,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                     test: crate::ir::MatchTest::Variant(Tag::Ok),
                     reachable: true,
                     bindings: vec![PatternBinding {
-                        fields: vec![],
+                        projection: vec![],
                         local: 1,
                         passing: Passing::Shared,
                         discard: false,

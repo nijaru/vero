@@ -1,4 +1,4 @@
-use super::{FunctionChecker, unify};
+use super::{FunctionChecker, destructuring::PatternStorage, unify};
 use crate::{
     ast,
     ir::{self, Expr, ExprKind, MatchTest, Ty, loans::Access},
@@ -109,7 +109,7 @@ impl FunctionChecker<'_> {
             self.depth += 1;
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
-            self.check_pattern(&pattern, consuming)?;
+            self.check_pattern(&pattern)?;
             let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
@@ -121,11 +121,27 @@ impl FunctionChecker<'_> {
                 let borrowing = self
                     .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
                     .project(tag.component());
-                self.bind_pattern(pattern, payload, &borrowing, payload_place.as_ref())?
+                self.bind_pattern(
+                    pattern,
+                    payload,
+                    &borrowing,
+                    if consuming {
+                        PatternStorage::Acquired
+                    } else {
+                        PatternStorage::Borrowed(
+                            payload_place.as_ref().expect("borrowed match payload"),
+                        )
+                    },
+                )?
             } else if test == MatchTest::Catchall {
                 // A catchall binds the acquired value, not the inspection
                 // projection used to test earlier constructors.
-                self.bind_pattern(pattern, &scrutinee_ty, &scrutinee_borrowing, None)?
+                self.bind_pattern(
+                    pattern,
+                    &scrutinee_ty,
+                    &scrutinee_borrowing,
+                    PatternStorage::Acquired,
+                )?
             } else {
                 Vec::new()
             };

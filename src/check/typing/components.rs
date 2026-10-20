@@ -9,7 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Default)]
 pub(super) struct Components {
     bindings: BTreeMap<TypeVariable, Option<Ty>>,
-    patterns: BTreeMap<TypeVariable, Ty>,
+    // Potential result types are hints, not evidence that an edge returns.
+    producers: BTreeMap<TypeVariable, BTreeSet<Ty>>,
     applications: BTreeMap<crate::source::Span, Vec<Ty>>,
     pub revision: usize,
 }
@@ -18,6 +19,9 @@ impl Components {
     pub fn variable(&mut self, variable: TypeVariable) -> Ty {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.bindings.entry(variable) {
             entry.insert(None);
+            if matches!(variable, TypeVariable::Expression(_)) {
+                self.producers.entry(variable).or_default();
+            }
             self.revision += 1;
         }
         Ty::TypeVariable(variable)
@@ -64,8 +68,23 @@ impl Components {
         Ok(())
     }
 
-    pub fn pattern_payload(&self, variable: TypeVariable) -> &Ty {
-        &self.patterns[&variable]
+    pub fn provisional_result(&self, variable: TypeVariable) -> bool {
+        matches!(self.ty(&Ty::TypeVariable(variable)), Ty::TypeVariable(root) if self.producers.contains_key(&root))
+    }
+
+    pub fn producer(&mut self, variable: TypeVariable, source: Ty) {
+        if let Ty::TypeVariable(root) = self.ty(&Ty::TypeVariable(variable))
+            && self.producers.entry(root).or_default().insert(source)
+        {
+            self.revision += 1;
+        }
+    }
+
+    pub fn producer_shapes(&self, variable: TypeVariable) -> Vec<Ty> {
+        let Ty::TypeVariable(root) = self.ty(&Ty::TypeVariable(variable)) else {
+            unreachable!("producer shapes belong to an unresolved computed result")
+        };
+        self.producers[&root].iter().cloned().collect()
     }
 
     pub fn has(&self, variable: TypeVariable) -> bool {
@@ -127,6 +146,11 @@ impl Components {
                 (variable, *other)
             };
             self.bindings.insert(from, Some(Ty::TypeVariable(to)));
+            // A generic component representative must not erase the pending
+            // producer of a computed result unified with it.
+            if let Some(producers) = self.producers.remove(&from) {
+                self.producers.entry(to).or_default().extend(producers);
+            }
         } else {
             if Self::contains(ty, variable) {
                 return Err(Diagnostic::new(
@@ -135,6 +159,7 @@ impl Components {
                     "local constraints require an infinite type",
                 ));
             }
+            self.producers.remove(&variable);
             // A missing component has no rigid origin supplied by its syntax.
             // Give its inferred shape fresh origins; operational checking must
             // still validate every supplier, and anchor invariant applications.

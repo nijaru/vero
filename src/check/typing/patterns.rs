@@ -1,10 +1,19 @@
-use super::{Destructure, Elaborator, ResolvedPattern, Symbol};
+use super::{Destructure, Elaborator, PatternRecord, ResolvedPattern};
 use crate::{
     ast::{self, BindingPatternKind, RecordPatternField},
-    ir::{Passing, PatternBinding, Ty, TypeVariable, loans::Access, origins::Origin},
+    ir::{
+        Passing, PatternBinding, PatternProjection, Ty, TypeVariable, loans::Access,
+        origins::Origin,
+    },
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct PatternContext {
+    pub borrow: Option<Access>,
+    pub uncertain: bool,
+}
 
 impl Elaborator<'_> {
     pub(super) fn destructure(
@@ -14,35 +23,14 @@ impl Elaborator<'_> {
         span: Span,
         admitted: bool,
     ) -> Result<Ty> {
-        let BindingPatternKind::Record { path, .. } = &pattern.kind else {
-            unreachable!("record binding syntax");
-        };
-        let path = path.path().expect("parsed record pattern path");
-        let explicit = path.arguments(path.names.len(), pattern.span)?;
-        let expected =
-            match self
-                .values
-                .names
-                .symbol(self.values.module, &path.names, pattern.span)?
-            {
-                Symbol::Record(_) if explicit.is_none() => None,
-                Symbol::Record(_) | Symbol::Alias(_) => {
-                    Some(self.nominal(&path, None, pattern.span)?)
-                }
-                _ => {
-                    return Err(Diagnostic::new(
-                        pattern.span,
-                        "T001",
-                        "destructuring needs a record type",
-                    ));
-                }
-            };
-        let ty = self.expr(value, expected.as_ref(), true, admitted)?;
-        let resolved = self.resolve_pattern(pattern, &ty, None, false)?;
+        // The initializer may be a record or any safe reference shell around
+        // it. Constrain the tested record shape, not the acquired head shape.
+        let ty = self.expr(value, None, true, admitted)?;
+        let resolved = self.resolve_pattern(pattern, &ty, PatternContext::default())?;
         self.facts.destructures.insert(
             span,
             Destructure {
-                expected,
+                head: ty.clone(),
                 pattern: resolved,
             },
         );
@@ -53,11 +41,10 @@ impl Elaborator<'_> {
         &mut self,
         pattern: &ast::BindingPattern,
         ty: &Ty,
-        borrow: Option<Access>,
-        peel: bool,
+        context: PatternContext,
     ) -> Result<ResolvedPattern> {
         let mut resolved = ResolvedPattern::default();
-        self.pattern_at(pattern, ty, borrow, peel, &mut Vec::new(), &mut resolved)?;
+        self.pattern_at(pattern, ty, context, &mut Vec::new(), &mut resolved)?;
         Ok(resolved)
     }
 
@@ -65,41 +52,35 @@ impl Elaborator<'_> {
         &mut self,
         pattern: &ast::BindingPattern,
         ty: &Ty,
-        borrow: Option<Access>,
-        peel: bool,
-        projection: &mut Vec<usize>,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let BindingPatternKind::Record { path, fields } = &pattern.kind else {
             let local = self.flow.bindings[&pattern.span];
-            self.pattern_leaf(local, pattern.span, ty, borrow, projection, resolved)?;
+            self.pattern_leaf(local, pattern.span, ty, context, projection, resolved)?;
             return Ok(());
         };
         // Decomposition peels reference shells only to reach the tested
         // record shape; each shell clamps nested access read-only.
-        let mut ty = ty.clone();
-        let mut borrow = borrow;
+        let mut ty = self.resolved(ty);
+        let prefix = projection.len();
         while let Ty::Reference {
             access, referent, ..
         } = ty
         {
-            if !peel {
-                return Err(Diagnostic::new(
-                    pattern.span,
-                    "T010",
-                    "record destructuring through a reference is not yet supported; destructure the reference separately",
-                ));
-            }
-            borrow = Some(match (borrow, access) {
+            projection.push(PatternProjection::Deref);
+            context.borrow = Some(match (context.borrow, access) {
                 (Some(Access::Shared), _) | (_, Access::Shared) => Access::Shared,
                 _ => Access::Exclusive,
             });
             ty = *referent;
         }
         let ty = &ty;
+        let previous = self.pattern_shapes.get(&pattern.span).cloned();
         let nominal = self.nominal(
             &path.path().expect("parsed record pattern path"),
-            (ty != &Ty::Never).then_some(ty),
+            (ty != &Ty::Never && !matches!(ty, Ty::TypeVariable(_))).then_some(ty),
             pattern.span,
         )?;
         let Ty::Record(record, _) = &nominal else {
@@ -110,8 +91,23 @@ impl Elaborator<'_> {
             ));
         };
         let record = *record;
-        self.constrain(ty, &nominal, pattern.span)?;
-        resolved.records.push((pattern.span, nominal.clone()));
+        if let Some(previous) = previous {
+            self.constrain(&nominal, &previous, pattern.span)?;
+        }
+        let unresolved = matches!(ty, Ty::TypeVariable(_));
+        if unresolved {
+            self.pattern_shapes.insert(pattern.span, nominal.clone());
+            self.defer_match(ty.clone(), nominal.clone(), pattern.span);
+        } else {
+            self.constrain(ty, &nominal, pattern.span)?;
+        }
+        context.uncertain |= unresolved;
+        resolved.records.push(PatternRecord {
+            span: pattern.span,
+            ty: nominal.clone(),
+            projection: projection.clone(),
+            borrow: context.borrow,
+        });
         let count = self.values.program.records[record].fields.len();
         // A remainder still accesses the complete representation; it never
         // bypasses private omitted fields or creates an uninitialized hole.
@@ -156,8 +152,8 @@ impl Elaborator<'_> {
                     } else {
                         self.values.program.field_type(&nominal, index)
                     };
-                    projection.push(index);
-                    self.pattern_at(pattern, &field_ty, borrow, peel, projection, resolved)?;
+                    projection.push(PatternProjection::Field(index));
+                    self.pattern_at(pattern, &field_ty, context, projection, resolved)?;
                     projection.pop();
                 }
                 RecordPatternField::Remainder(span) => {
@@ -168,13 +164,14 @@ impl Elaborator<'_> {
                         } else {
                             self.values.program.field_type(&nominal, index)
                         };
-                        projection.push(index);
-                        self.pattern_leaf(local, *span, &field_ty, borrow, projection, resolved)?;
+                        projection.push(PatternProjection::Field(index));
+                        self.pattern_leaf(local, *span, &field_ty, context, projection, resolved)?;
                         projection.pop();
                     }
                 }
             }
         }
+        projection.truncate(prefix);
         Ok(())
     }
 
@@ -183,23 +180,26 @@ impl Elaborator<'_> {
         local: usize,
         span: Span,
         ty: &Ty,
-        borrow: Option<Access>,
-        projection: &[usize],
+        context: PatternContext,
+        projection: &[PatternProjection],
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let ty = self.resolved(ty);
         let variable = TypeVariable::Pattern(span, local);
-        let passing = match borrow {
+        let passing = match context.borrow {
             None => Passing::Take,
             Some(Access::Shared) => Passing::Shared,
             Some(Access::Exclusive) => Passing::Exclusive,
         };
-        let binding_ty = if passing.borrowed() {
+        let binding_ty = if context.uncertain {
+            self.pending = true;
+            self.components.variable(variable)
+        } else if passing.borrowed() {
             Ty::Reference {
                 // One remainder may introduce several independent descriptors
                 // at its real source span, so use local identity as the slot.
                 origin: Origin::inferred(self.values.function, span, local),
-                access: borrow.expect("borrowed pattern access"),
+                access: context.borrow.expect("borrowed pattern access"),
                 referent: Box::new(ty.clone()),
             }
         } else if ty.borrow().is_some() {
@@ -207,13 +207,13 @@ impl Elaborator<'_> {
         } else {
             ty.clone()
         };
-        if self.components.has(variable) {
+        if !context.uncertain && self.components.has(variable) {
             let previous = self.components.ty(&Ty::TypeVariable(variable));
             self.constrain_shape(&binding_ty, &previous, span)?;
         }
         self.facts.locals.insert(local, binding_ty);
         resolved.bindings.push(PatternBinding {
-            fields: projection.to_vec(),
+            projection: projection.to_vec(),
             local,
             passing,
             discard: self.flow.declarations[&local].name == "_",

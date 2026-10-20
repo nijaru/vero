@@ -254,7 +254,7 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
 }
 
 #[test]
-fn native_nested_patterns_inherit_read_copy_shared_exclusive_and_take_modes() {
+fn native_nested_patterns_preserve_owning_shared_and_exclusive_access() {
     let directory = Directory::new();
     let source = r#"
 struct Inner{data:Bytes,n:I64}

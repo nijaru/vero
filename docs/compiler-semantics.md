@@ -834,7 +834,23 @@ with `llvm.unreachable`, without materializing a result.
 Record binding and variant-payload syntax share recursive irrefutable patterns.
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,
-and logical pass kinds. The lexical resolver records each local's writability:
+and logical pass kinds. Projection paths distinguish record fields from safe
+dereferences; dereferencing changes the storage root, not an aggregate component
+path. Record-node facts preserve owning versus shared/exclusive inspection,
+including empty nodes. Nominal context constrains the inspected record shape,
+not the acquired initializer's reference shells. Pending control-flow results keep
+pattern locals unresolved until their acquisition kind is known. Provisional result
+identity survives unions with generic component holes. Potential break/join source
+types carry structural hints back to their arguments without asserting that those
+edges return or selecting a computed head's reference shells. Ordinary equations
+and width-dependent arms settle before fallback hints. A proved-impossible result
+can still infer missing source arguments from a matching known context, without
+constraining the continuing context or rejecting fixed mismatches. Partial
+inhabitation uses declaration fields and variants: an empty List or variant can exist before item holes resolve,
+while a genuinely unknown payload stays unknown. Completed subtree results are
+memoized; inline layouts were validated before this query. This lets contextual
+generic factories compose through loops and branches without guessing a head's
+reference shells. The lexical resolver records each local's writability:
 a declaration's `var` default or that named leaf's `var` modifier, independently
 of acquisition and reference access. Arm-bound local names are removed from
 backward liveness before the match head. One remainder per record expands only
@@ -842,25 +858,33 @@ these checked facts: omitted fields receive anonymous identities in declaration 
 remainder position. No executable AST is synthesized. Multiple leaves at one
 real remainder span have distinct local, inferred-origin, and pattern-loan IDs.
 
-A checked destructuring statement carries one acquired aggregate and the complete
-leaf projection list. Each leaf receives its projected borrowed components and
-current-value authority without exercising referent DATA; standalone descriptors
-get inferred outer origins like ordinary local bindings. Variant patterns use
+A checked destructuring statement carries one acquired head and the complete leaf
+projection list. Operational record-node checks run even without leaves and use
+the same descriptor DATA, slot retention, and place access logic as ordinary safe
+dereference. Acquisition relocates owning fields; crossing a reference establishes
+borrowed storage for subsequent fields. Each leaf receives its actual projected
+graph and current-value authority. Standalone transferred descriptors get inferred
+outer origins like ordinary local bindings. Variant patterns use
 the same projections relative to the selected payload: owning patterns take the
 acquired fields, while shared/exclusive inspection lends each leaf with that access,
 including Copy fields. A writable leaf changes neither its pass kind nor its type.
-Borrowed leaves address original scrutinee storage, not intermediate descriptor
-slots, and record the same checked referent-type validity witness as explicit
-borrowing. Transferred descriptors relate their original projected source type to
+Borrowed leaves address actual field storage and record the same checked
+referent-type validity witness as explicit borrowing. Loading an exclusive
+descriptor from continuing borrowed storage retains that slot's guards; traversing
+an already-acquired owning field adds no lease on the consumed aggregate's slot.
+Transferred descriptors relate their original projected source type to
 the opened binding using ordinary reference-coercion validity rules; copying or
-moving a descriptor does not manufacture a new borrow witness. Consuming patterns reject custom Drop at every destructured record node;
-an undestructured named leaf may own a type with Drop. Lowering relocates every
+moving a descriptor does not manufacture a new borrow witness. Owning decomposition
+rejects custom Drop at each record node; a borrowed node may inspect a Drop-bearing
+record, and an undestructured leaf may own one. Lowering relocates every
 consuming leaf before disabling aggregate cleanup. Each leaf explicitly records
 whether it is named or discarded. Discarded leaves expire in recursive declaration-
 path order before the statement/arm continues; named owners retain reverse lexical
 cleanup. Arm-entry and post-statement liveness protect named results during discarded
-hooks, including dependencies needed only by later destruction. The acquired aggregate
-is retired before those hooks, so its old contents do not remain a second owner.
+hooks, including dependencies needed only by later destruction. The acquired head
+is retired before those hooks, so its old contents do not remain a second owner. No user operation runs between projection and installation.
+Traversed plain descriptors have no residual Drop; surviving children retain their
+inherited loans and guards, not a secretly retained copy of the head.
 
 Plain `let _` has a checked Discard statement and transient initialized local in the
 full-expression region, not the lexical region. Discarded projections may use temporary

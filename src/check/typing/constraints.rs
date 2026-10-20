@@ -11,6 +11,7 @@ enum Context {
     Receiver,
     Join,
     Match,
+    Hint,
 }
 
 pub(super) struct Constraint {
@@ -120,6 +121,9 @@ impl Elaborator<'_> {
         let actual = self.resolved(actual);
         let expected = self.resolved(expected);
         if self.inhabited(&actual) == Some(false) {
+            if actual.has_variables() {
+                self.defer_constraint(actual, expected, span, Context::Hint);
+            }
             return Ok(());
         }
         if actual == expected {
@@ -130,6 +134,56 @@ impl Elaborator<'_> {
             return Ok(());
         }
         self.constrain_shape(&actual, &expected, span)
+    }
+
+    // A matching context can fill unresolved source arguments without claiming
+    // that its producer returns. Only fill source holes; do not constrain the
+    // continuing context or reject fixed mismatches on an impossible edge.
+    fn infer_context_arguments(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
+        let mut pending = vec![(actual, expected)];
+        while let Some((actual, expected)) = pending.pop() {
+            match (actual, expected) {
+                (Ty::TypeVariable(_), expected) if !expected.has_variables() => {
+                    let actual = self.resolved(actual);
+                    if let Ty::TypeVariable(variable) = actual
+                        && !self.components.provisional_result(variable)
+                    {
+                        self.constrain_shape(&actual, expected, span)?;
+                    }
+                }
+                (Ty::List(actual), Ty::List(expected)) => pending.push((actual, expected)),
+                (
+                    Ty::Reference {
+                        access: a,
+                        referent: actual,
+                        ..
+                    },
+                    Ty::Reference {
+                        access: b,
+                        referent: expected,
+                        ..
+                    },
+                ) if a == b => pending.push((actual, expected)),
+                (Ty::Result(a, b), Ty::Result(c, d)) => {
+                    pending.extend([(a.as_ref(), c.as_ref()), (b.as_ref(), d.as_ref())])
+                }
+                (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y))
+                    if a == b =>
+                {
+                    for (actual, expected) in x.iter().zip(y) {
+                        if let (
+                            crate::ir::parameters::Argument::Type(actual),
+                            crate::ir::parameters::Argument::Type(expected),
+                        ) = (actual, expected)
+                        {
+                            pending.push((actual, expected));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn constrain_shape(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
@@ -205,7 +259,10 @@ impl Elaborator<'_> {
             }
             _ => {
                 self.defer_constraint(right.clone(), left.clone(), span, Context::Join);
-                Ok(self.deferred(span))
+                let result = self.deferred(span);
+                self.result_producer(&result, left.clone(), span);
+                self.result_producer(&result, right.clone(), span);
+                Ok(result)
             }
         }
     }
@@ -240,17 +297,84 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn inhabited(&self, ty: &Ty) -> Option<bool> {
-        match self.resolved(ty) {
-            Ty::TypeVariable(_) => None,
-            Ty::Reference { referent, .. } => self.inhabited(&referent),
-            Ty::Result(ok, error) => match (self.inhabited(&ok), self.inhabited(&error)) {
-                (Some(true), _) | (_, Some(true)) => Some(true),
-                (Some(false), Some(false)) => Some(false),
-                _ => None,
-            },
-            ty if ty.has_variables() => None,
-            ty => Some(self.values.program.inhabited(&ty)),
+        self.values.program.partial_inhabitation(&self.resolved(ty))
+    }
+
+    pub(super) fn result_producer(&mut self, result: &Ty, source: Ty, span: Span) {
+        let source = self.resolved(&source);
+        match self.resolved(result) {
+            Ty::TypeVariable(variable) => self.components.producer(variable, source),
+            expected if source.has_variables() => {
+                // A peer may already have fixed this result. Its pending
+                // producer still needs that argument context on the next walk.
+                self.defer_constraint(source, expected, span, Context::Hint);
+            }
+            _ => {}
         }
+    }
+
+    fn infer_producer_arguments(
+        &mut self,
+        actual: Ty,
+        expected: &Ty,
+        span: Span,
+        inspection: bool,
+    ) -> Result<()> {
+        let mut pending = vec![actual];
+        let mut seen = BTreeSet::new();
+        while let Some(source) = pending.pop() {
+            let mut source = self.resolved(&source);
+            if inspection {
+                while let Ty::Reference { referent, .. } = source {
+                    source = *referent;
+                }
+            }
+            if let Ty::TypeVariable(variable) = source
+                && self.components.provisional_result(variable)
+            {
+                if seen.insert(variable) {
+                    pending.extend(self.components.producer_shapes(variable));
+                }
+            } else {
+                self.infer_context_arguments(&source, expected, span)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn solve_hints(&mut self) -> Result<bool> {
+        let revision = (self.components.revision, self.numbers.revision);
+        let constraints = std::mem::take(&mut self.constraints);
+        for constraint in &constraints {
+            if !matches!(constraint.context, Context::Match) {
+                continue;
+            }
+            let actual = self.resolved(&constraint.actual);
+            let expected = self.resolved(&constraint.expected);
+            if let Ty::TypeVariable(variable) = actual
+                && !self.components.provisional_result(variable)
+            {
+                self.constrain_shape(&actual, &expected, constraint.span)?;
+                continue;
+            }
+            self.infer_producer_arguments(actual, &expected, constraint.span, true)?;
+        }
+        if revision != (self.components.revision, self.numbers.revision) {
+            return Ok(true);
+        }
+        for constraint in constraints {
+            match constraint.context {
+                Context::Hint => self.infer_producer_arguments(
+                    self.resolved(&constraint.actual),
+                    &self.resolved(&constraint.expected),
+                    constraint.span,
+                    false,
+                )?,
+                Context::Match => {}
+                _ => unreachable!("only deferred shape hints remain"),
+            }
+        }
+        Ok(revision != (self.components.revision, self.numbers.revision))
     }
 
     // Concrete aggregate/annotation equations get the complete lexical walk
@@ -259,7 +383,12 @@ impl Elaborator<'_> {
     // shells or fixing an empty collection to its first prepared argument.
     pub(super) fn solve_contexts(&mut self) -> Result<bool> {
         let revision = (self.components.revision, self.numbers.revision);
+        let mut hints = Vec::new();
         for constraint in std::mem::take(&mut self.constraints) {
+            if matches!(constraint.context, Context::Hint) {
+                hints.push(constraint);
+                continue;
+            }
             let actual = self.resolved(&constraint.actual);
             let expected = self.resolved(&constraint.expected);
             if matches!(constraint.context, Context::Join)
@@ -268,11 +397,20 @@ impl Elaborator<'_> {
             {
                 continue;
             }
-            if let Ty::TypeVariable(variable @ TypeVariable::Pattern(..)) = actual {
-                if !matches!(expected, Ty::TypeVariable(_)) {
-                    let payload = self.components.pattern_payload(variable).clone();
-                    self.constrain_shape(&payload, &expected, constraint.span)?;
-                }
+            // An unresolved pattern local has no acquisition kind yet. Wait for
+            // its source shape instead of choosing an owned or borrowed leaf
+            // from a use in the following body.
+            if matches!(actual, Ty::TypeVariable(TypeVariable::Pattern(..)))
+                || matches!(expected, Ty::TypeVariable(TypeVariable::Pattern(..)))
+            {
+                continue;
+            }
+            // Structural context constrains the inspected shape, not reference
+            // shells of a provisional control-flow result. Component holes can
+            // select a nominal type; computed results must await their producer.
+            if matches!(constraint.context, Context::Match) && matches!(actual, Ty::TypeVariable(_))
+            {
+                hints.push(constraint);
                 continue;
             }
             if matches!(
@@ -298,6 +436,7 @@ impl Elaborator<'_> {
                 self.constrain_shape(&actual, &expected, constraint.span)?;
             }
         }
+        self.constraints = hints;
         Ok(revision != (self.components.revision, self.numbers.revision))
     }
 }

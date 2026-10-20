@@ -358,7 +358,9 @@ suspend parent writes; exclusive children suspend conflicting reads/writes. Last
 can end a loan without destroying storage. Relocation preserves children; replacing
 a descriptor does not retarget prior children. A shared path cannot exercise an
 embedded exclusive descriptor. Record fields can be disjoint; unequal collection
-indexes do not by themselves prove disjointness.
+indexes do not by themselves prove disjointness. Coarse call-result footprints can
+also prevent proving that two retained exclusive field loans are disjoint, even
+when both are projected through one returned descriptor.
 
 Origins express validity, not addresses or disjointness. `'a:'b` means outlives;
 `T:'a` preserves embedded validity. Input well-formedness supplies implied bounds;
@@ -523,9 +525,19 @@ reference preserves every descriptor layer, even after a constructor test peeled
 those layers. Bool and integer tests likewise inspect through references without
 changing a catchall's descriptor type. Alternatives, guards, nested literal/range
 patterns, and literal/range declarations are not implemented. A wildcard-only match
-discards or borrows the scrutinee without dereferencing it. Record patterns still require
-owned record edges; decomposing a record through a reference field is not yet
-supported in `let` or inside a match payload.
+discards the scrutinee without dereferencing it.
+
+Record decomposition in declarations and variant payloads follows safe reference
+shells at each record node, including reference-valued fields. A shared shell
+clamps all deeper bindings to shared access. Peeling stops at every binding leaf:
+Copy scalar fields are still borrowed, and a stored reference leaf keeps its
+reference layers. Moving a holder containing an exclusive descriptor can lend its
+referent without a new lease on the consumed holder slot; borrowing that holder
+retains the real descriptor-slot lease. Each decomposed record needs visibility
+and the selected access, even with no leaves. Only owning decomposition rejects
+custom Drop at that node; inspecting a referenced Drop-bearing record is allowed.
+Explicit nominal arguments and aliases constrain the inspected record, not the
+reference shells around the initializer.
 
 Result has explicit Ok/Err construction. `?` acquires a Result, extracts success, or
 returns exactly the enclosing error type. No implicit success lifting, From conversion,
@@ -799,7 +811,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Nested literal/range patterns and irrefutable declarations, alternative patterns, borrowed-binding guards, and recursive reference adjustment through record edges |
+| Match | Nested literal/range patterns and irrefutable declarations, alternative patterns and borrowed-binding guards |
 | Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, outer-reference output elision, usable general exclusive elements and conditional lending |

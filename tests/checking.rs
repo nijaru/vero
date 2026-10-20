@@ -481,7 +481,7 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
         ),
         (
             "struct Token['a]{}\nfn f['a](t:Token['a])->I64{let Token['static]{}=t;0}\nfn main()->I64{0}",
-            "T001",
+            "B003",
         ),
         (
             "struct Token['a]{}\nfn main()->I64{let t=Token['_]{};0}",

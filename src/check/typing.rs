@@ -58,14 +58,22 @@ pub(super) enum Field {
 
 #[derive(Clone)]
 pub(super) struct Destructure {
-    pub expected: Option<Ty>,
+    pub head: Ty,
     pub pattern: ResolvedPattern,
 }
 
 #[derive(Clone, Default)]
 pub(super) struct ResolvedPattern {
-    pub records: Vec<(Span, Ty)>,
+    pub records: Vec<PatternRecord>,
     pub bindings: Vec<crate::ir::PatternBinding>,
+}
+
+#[derive(Clone)]
+pub(super) struct PatternRecord {
+    pub span: Span,
+    pub ty: Ty,
+    pub projection: Vec<crate::ir::PatternProjection>,
+    pub borrow: Option<Access>,
 }
 
 #[derive(Default)]
@@ -105,7 +113,7 @@ impl Typing {
             components: components::Components::default(),
             pending: false,
             constraints: Vec::new(),
-            match_shapes: BTreeMap::new(),
+            pattern_shapes: BTreeMap::new(),
             numeric_matches: BTreeMap::new(),
             numeric_contexts: Vec::new(),
             numeric_loop_contexts: BTreeMap::new(),
@@ -143,6 +151,11 @@ impl Typing {
                         continue;
                     }
                     if elaborator.default_match_numbers() {
+                        continue;
+                    }
+                    // Structural/default hints fill missing arguments only after
+                    // ordinary producers and width-dependent arms settle.
+                    if elaborator.solve_hints()? {
                         continue;
                     }
                     elaborator.components.finalize()?;
@@ -266,17 +279,15 @@ impl Typing {
             }
         }
         for facts in self.destructures.values_mut() {
-            if let Some(ty) = &mut facts.expected {
-                *ty = resolve(ty);
-            }
+            facts.head = resolve(&facts.head);
         }
         for pattern in self.patterns.values_mut().chain(
             self.destructures
                 .values_mut()
                 .map(|facts| &mut facts.pattern),
         ) {
-            for (_, ty) in &mut pattern.records {
-                *ty = resolve(ty);
+            for record in &mut pattern.records {
+                record.ty = resolve(&record.ty);
             }
         }
         for (left, right) in self.operands.values_mut() {
@@ -295,6 +306,7 @@ struct Loop {
     required: bool,
     ty: Option<Ty>,
     pending: bool,
+    producers: Vec<Ty>,
 }
 
 struct BreakConstraint {
@@ -317,7 +329,7 @@ struct Elaborator<'a> {
     components: components::Components,
     pending: bool,
     constraints: Vec<constraints::Constraint>,
-    match_shapes: BTreeMap<Span, Ty>,
+    pattern_shapes: BTreeMap<Span, Ty>,
     numeric_matches: BTreeMap<Span, Vec<Ty>>,
     numeric_contexts: Vec<Span>,
     numeric_loop_contexts: BTreeMap<Span, std::collections::BTreeSet<Span>>,
@@ -572,7 +584,9 @@ impl Elaborator<'_> {
         } = constraint;
         if self.inhabited(&value).is_none() {
             self.pending = true;
-            self.loops.get_mut(&target).expect("lexical loop").pending = true;
+            let control = self.loops.get_mut(&target).expect("lexical loop");
+            control.pending = true;
+            control.producers.push(value);
             return Ok(());
         }
         let control = &self.loops[&target];
@@ -613,6 +627,7 @@ impl Elaborator<'_> {
                 required,
                 ty: None,
                 pending: false,
+                producers: Vec::new(),
             },
         );
         let condition_ty = condition
@@ -644,6 +659,9 @@ impl Elaborator<'_> {
         } else {
             control.ty.take().unwrap_or(Ty::Never)
         };
+        for producer in control.producers {
+            self.result_producer(&result, producer, span);
+        }
         // Later breaks and uses may supply the loop type. Retain its result
         // variable too, rather than snapshotting an early break or Never.
         if let Some(controllers) = self.numeric_loop_contexts.remove(&span) {

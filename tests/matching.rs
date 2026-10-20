@@ -278,10 +278,6 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "T001",
         ),
         (
-            "struct R{n:I64}\nenum E['a]{Full(&'a R)}\nfn f['a](e:&E['a])->I64{match e{E.Full(R{n})=>{*n}}}\nfn main()->I64{0}",
-            "T010",
-        ),
-        (
             "fn main()->I64{var n=7;var p=&mut n;match p{_=>{()}};*p}",
             "B001",
         ),
@@ -312,10 +308,6 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
         (
             "enum E{Empty,Full(I64)}\nfn f(e:E)->I64{match e{Empty()=>{0},E.Full(n)=>{n}}}\nfn main()->I64{0}",
             "N002",
-        ),
-        (
-            "struct Inner{n:I64}\nstruct Holder['a]{v:&'a mut Inner}\nfn main()->I64{var inner=Inner{n:1};var holder=Holder{v:&mut inner};let Holder{v:Inner{n}}=holder;n}",
-            "T010",
         ),
     ] {
         let error = check_source(source)

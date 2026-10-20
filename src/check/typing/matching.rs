@@ -138,7 +138,7 @@ impl Elaborator<'_> {
             }) else {
                 return Ok(self.deferred(span));
             };
-            let shape = if let Some(shape) = self.match_shapes.get(&span) {
+            let shape = if let Some(shape) = self.pattern_shapes.get(&span) {
                 self.resolved(shape)
             } else {
                 let shape = if let ast::PatternKind::Constructor { path, .. } = &arm.pattern.kind {
@@ -163,12 +163,12 @@ impl Elaborator<'_> {
                 } else {
                     Ty::Bool
                 };
-                self.match_shapes.insert(span, shape.clone());
+                self.pattern_shapes.insert(span, shape.clone());
                 shape
             };
             self.defer_match(value_ty, shape.clone(), span);
             value_ty = shape;
-        } else if let Some(shape) = self.match_shapes.get(&span).cloned() {
+        } else if let Some(shape) = self.pattern_shapes.get(&span).cloned() {
             self.constrain(&value_ty, &shape, span)?;
         }
         if arms.is_empty() && !structural && self.inhabited(&value_ty) != Some(false) {
@@ -251,9 +251,14 @@ impl Elaborator<'_> {
                         && self.inhabited(&value_ty) != Some(false)
                         && covered;
                     let pattern = match (&constructor.payload, payload) {
-                        (Some(payload), Some(pattern)) => {
-                            self.resolve_pattern(pattern, payload, borrow, false)?
-                        }
+                        (Some(payload), Some(pattern)) => self.resolve_pattern(
+                            pattern,
+                            payload,
+                            super::patterns::PatternContext {
+                                borrow,
+                                uncertain: unresolved,
+                            },
+                        )?,
                         (None, None) => super::ResolvedPattern::default(),
                         _ => {
                             return Err(Diagnostic::new(
@@ -318,7 +323,7 @@ impl Elaborator<'_> {
                             local,
                             arm.pattern.span,
                             &scrutinee_ty,
-                            None,
+                            super::patterns::PatternContext::default(),
                             &[],
                             &mut pattern,
                         )?;

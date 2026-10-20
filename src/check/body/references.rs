@@ -452,41 +452,64 @@ impl FunctionChecker<'_> {
         if !self.program.inhabited(&value.ty) {
             return Ok(self.expression(*referent.clone(), ExprKind::Deref(Box::new(value)), span));
         }
-        if let Some(storage) = &value.place {
+        let ty = *referent.clone();
+        let place = self.dereference_storage(
+            *access,
+            &mut value.borrowing,
+            value.place.as_ref(),
+            span,
+            reading,
+        )?;
+        let mut reference = self.expression(ty, ExprKind::Deref(Box::new(value)), span);
+        reference.borrowing = self.contents(&place, &reference.ty, span);
+        reference.place = Some(place);
+        Ok(reference)
+    }
+
+    // Expression and pattern projections use the same descriptor access,
+    // slot-retention, and physical-place checks.
+    pub(super) fn dereference_storage(
+        &mut self,
+        descriptor_access: Access,
+        borrowing: &mut crate::ir::borrowing::Borrowing,
+        slot: Option<&Place>,
+        span: Span,
+        reading: bool,
+    ) -> Result<Place> {
+        if let Some(storage) = slot {
             // Loading descriptor bits is a storage read even when subsequent
             // referent access is checked independently or only resolved.
             self.conflict(storage, false, span)?;
         }
-        self.require_descriptor_data(*access, value.borrowing.positions_at(&[]).cloned(), span);
-        let holder = self.descriptor_holder(&value, &[]);
-        let access = if *access == Access::Exclusive
-            && (self.shared_storage(value.place.as_ref())
-                || value
-                    .borrowing
+        self.require_descriptor_data(
+            descriptor_access,
+            borrowing.positions_at(&[]).cloned(),
+            span,
+        );
+        let holder = slot.and_then(|slot| {
+            self.storage_holder(slot, &borrowing.positions_at(&[]).cloned().collect())
+        });
+        let access = if descriptor_access == Access::Exclusive
+            && (self.shared_storage(slot)
+                || borrowing
                     .positions_at(&[])
                     .any(|position| self.capabilities.is_readonly(position)))
         {
             Access::Shared
         } else {
-            *access
+            descriptor_access
         };
-        let mut storage = self
-            .loans
-            .storage_guards(value.borrowing.roots().iter().copied());
+        let mut storage = self.loans.storage_guards(borrowing.roots().iter().copied());
         // An exclusive descriptor cannot be copied out of continuing borrowed
         // storage. Its child retains that slot independently of referent access.
         // A shared descriptor copy adds no dependency on its current slot.
-        if value.ty.borrow().expect("reference").1 == Access::Exclusive
-            && let Some(slot) = &value.place
+        if descriptor_access == Access::Exclusive
+            && let Some(slot) = slot
             && let Some(guard) = self.descriptor_storage(slot, span)
         {
             storage.insert(guard);
             let guards = self.loans.places([guard]).into_iter().collect();
-            let sources = value
-                .borrowing
-                .positions_at(&[])
-                .cloned()
-                .collect::<Vec<_>>();
+            let sources = borrowing.positions_at(&[]).cloned().collect::<Vec<_>>();
             let mut located = Vec::new();
             for source in sources {
                 let current = self.capabilities.storage_role(&source).clone();
@@ -495,13 +518,13 @@ impl FunctionChecker<'_> {
                 self.capabilities.add_guard(&guarded, &guards);
                 located.push(guarded);
             }
-            value.borrowing.locate(&[], located);
+            borrowing.locate(&[], located);
         }
         let place = Place {
             root: PlaceRoot::Through {
                 storage: storage.into_iter().collect(),
-                loans: value.borrowing.roots().to_vec(),
-                positions: value.borrowing.positions_at(&[]).cloned().collect(),
+                loans: borrowing.roots().to_vec(),
+                positions: borrowing.positions_at(&[]).cloned().collect(),
                 access,
                 holder,
             },
@@ -511,11 +534,7 @@ impl FunctionChecker<'_> {
         if reading {
             self.conflict(&place, false, span)?;
         }
-        let ty = *referent.clone();
-        let mut reference = self.expression(ty, ExprKind::Deref(Box::new(value)), span);
-        reference.borrowing = self.contents(&place, &reference.ty, span);
-        reference.place = Some(place);
-        Ok(reference)
+        Ok(place)
     }
 
     pub(super) fn require_input_data(&mut self, input: &super::inputs::Input, span: Span) {

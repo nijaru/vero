@@ -283,7 +283,9 @@ Complete partial initialized records and generic custom Drop with the value/refe
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Base consuming/reference matching is implemented.
-Root integer literal/range arms are implemented. Complete recursive literal/range
+Root integer literal/range arms and record decomposition through safe reference
+edges are implemented. Preserve stored-descriptor leases and per-node Drop/access
+checks as recursive patterns expand. Complete recursive literal/range
 patterns and irrefutable declarations, then alternatives and borrowed-binding guards.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),

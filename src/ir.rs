@@ -991,9 +991,15 @@ impl Tag {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum PatternProjection {
+    Field(usize),
+    Deref,
+}
+
 #[derive(Clone)]
 pub(crate) struct PatternBinding {
-    pub fields: Vec<usize>,
+    pub projection: Vec<PatternProjection>,
     pub local: usize,
     pub passing: Passing,
     pub discard: bool,
@@ -1005,7 +1011,7 @@ impl PatternBinding {
             .iter()
             .filter(|binding| binding.discard)
             .collect::<Vec<_>>();
-        discarded.sort_by(|left, right| left.fields.cmp(&right.fields));
+        discarded.sort_by(|left, right| left.projection.cmp(&right.projection));
         discarded
     }
 }
