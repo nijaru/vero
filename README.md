@@ -30,6 +30,14 @@ Elsewhere set LLVM_BIN_DIR to the LLVM 23 tool directory or place it on PATH. Se
 
 ```sh
 cargo build --locked
+cargo run --locked -- check examples/basics/hello.vro
+cargo run --locked -- run examples/basics/hello.vro
+```
+
+This prints `Hello, Vero!` followed by LF. The [example guide](examples/README.md#start-small)
+adds functions, loops, collections, borrowing and typed errors. For a file parser:
+
+```sh
 cargo run --locked -- check examples/records/main.vro
 cargo run --locked -- build examples/records/main.vro -o target/records
 target/records examples/records/input.txt

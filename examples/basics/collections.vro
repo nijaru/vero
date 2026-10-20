@@ -1,0 +1,27 @@
+fn total(values: &List[I64]) -> I64 {
+    var sum = 0
+    var index: U64 = 0
+    while index < values.len() {
+        sum = sum + values.at(index)
+        index = index + 1
+    }
+    sum
+}
+
+fn append(var values: List[I64]) -> List[I64] {
+    values.push(30)
+    values
+}
+
+fn main() -> Result[I64, IoError] {
+    var values: List[I64] = list()
+    values.push(10)
+    values.push(20)
+    print_i64(total(&values))?
+    print_u64(values.len())?
+
+    let grown = append(values)
+    print_i64(total(&grown))?
+    print_u64(grown.len())?
+    Ok(0)
+}

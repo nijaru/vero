@@ -7,7 +7,8 @@ as currently executable. Research and old commits do not override these owners.
 ## Start with the reader's task
 
 - **Run and learn:** [build and run](../README.md#build-and-run), then the
-  [ownership walkthrough](learn.md) and [records program](../examples/README.md).
+  [standalone basics](../examples/README.md#start-small),
+  [ownership walkthrough](learn.md) and [records program](../examples/README.md#records-parser-and-queries).
 - **Look up a current rule:** [language reference](language.md). Use its topic links
   rather than assuming an accepted-design snippet is supported.
 - **Choose an argument contract:** [types and acquisition](language.md#types-and-access)
@@ -57,7 +58,7 @@ and the design owns intended meaning. None is a second capability inventory.
 | How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
 | How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |
-| How do I run the CPU workload? | [Records example](../examples/README.md) | Current runnable source, output/error behavior |
+| How do I run examples? | [Example guide](../examples/README.md) | Standalone basics and the records CPU workload; current source and output/error behavior |
 
 The language reference owns compiler support and remaining gaps. Internal checker
 authority machinery is not another source-level protocol or a compatibility

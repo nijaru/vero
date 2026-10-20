@@ -1,10 +1,45 @@
-# Owned record parser and queries
+# Runnable examples
 
 These sources target the **current compiler**, which is partway through the
 [value/reference redesign](../docs/core-design.md). They use owning parameters and
 explicit reference types and ordinary Copy-or-transfer matching. The
 [language reference](../docs/language.md) owns the remaining migration gaps;
 these programs target current APIs, not still-unimplemented design facilities.
+
+## Start small
+
+Each program is standalone. From the repository root:
+
+```sh
+cargo run --locked -- check examples/basics/hello.vro
+cargo run --locked -- run examples/basics/hello.vro
+cargo run --locked -- fmt examples/basics/hello.vro --check
+```
+
+Native execution needs the [build toolchain](../README.md#build-and-run).
+Replace `hello.vro` with another file to run it.
+
+| Program | What to follow | Expected output lines |
+|---|---|---|
+| [hello.vro](basics/hello.vro) | Printing, output errors and successful process exit | `Hello, Vero!` |
+| [functions.vro](basics/functions.vro) | Function arguments/results, `var`, arithmetic and `while` | `42`, `0`, `1`, `2` |
+| [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
+| [errors.vro](basics/errors.vro) | A domain error, `Result`, propagation with `?` and explicit handling | `11`, `division by zero` |
+
+Every output line ends with LF. All four programs handle their sample inputs and
+exit zero with no stderr. Output failures propagate `IoError` instead.
+
+In `collections.vro`, `total(&values)` borrows the list, so the caller can still
+use it. `append(values)` transfers ownership and returns the grown list; the old
+`values` binding cannot be used afterward. Lengths/indexes currently use U64.
+In `errors.vro`, the domain failure is handled by `report`; only a printing
+failure propagates from `main`. This is not an implicit error conversion.
+
+The entry tests build these actual files and compare stdout, stderr and exit
+status in both profiles. The [ownership walkthrough](../docs/learn.md) explains
+the acquisition rules in more detail.
+
+## Records parser and queries
 
 records/main.vro reads a bounded file, transfers input to the parser, and prints the
 count and borrowed keys. records/query.vro looks up a key and prints its value. Both
