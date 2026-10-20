@@ -696,18 +696,25 @@ impl<'a> Parser<'a> {
                 annotation,
                 value,
             },
-            BindingPatternKind::Record { .. } | BindingPatternKind::Integer(_) => {
-                StmtKind::Destructure {
-                    pattern,
-                    mutable,
-                    value,
-                }
-            }
+            BindingPatternKind::Record { .. }
+            | BindingPatternKind::Integer(_)
+            | BindingPatternKind::Bool(_) => StmtKind::Destructure {
+                pattern,
+                mutable,
+                value,
+            },
         };
         Ok(Stmt { span, kind })
     }
 
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        if matches!(self.peek().kind, Kind::True | Kind::False) {
+            let token = self.bump();
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Bool(token.kind == Kind::True),
+                span: token.span,
+            });
+        }
         if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
             let integer = self.integer_pattern()?;
             return Ok(BindingPattern {

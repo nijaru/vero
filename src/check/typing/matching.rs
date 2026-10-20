@@ -10,6 +10,12 @@ use crate::{
 // rather than clipping literals or choosing a width that fits them.
 struct Coverage(Vec<MatchTest>);
 
+struct PreparedArm {
+    test: MatchTest,
+    readiness: Option<bool>,
+    pattern: super::ResolvedPattern,
+}
+
 impl Coverage {
     fn take(&mut self, test: MatchTest) -> bool {
         let mut reached = false;
@@ -97,6 +103,20 @@ impl Elaborator<'_> {
         })
     }
 
+    fn case_readiness(&self, ty: &Ty, test: MatchTest) -> Option<bool> {
+        let payload = match (ty, test) {
+            (Ty::Result(ok, _), MatchTest::Variant(Tag::Ok)) => return self.inhabited(ok),
+            (Ty::Result(_, error), MatchTest::Variant(Tag::Err)) => return self.inhabited(error),
+            (Ty::Enum(_, _), MatchTest::Variant(Tag::Variant { variant, .. })) => {
+                self.values.program.variant_type(ty, variant)
+            }
+            (Ty::BuiltinEnum(_), MatchTest::Variant(Tag::Builtin(variant))) => variant.payload(),
+            (_, MatchTest::Variant(_)) => unreachable!("checked variant domain"),
+            _ => return self.inhabited(ty),
+        };
+        payload.as_ref().map_or(Some(true), |ty| self.inhabited(ty))
+    }
+
     pub(super) fn matching(
         &mut self,
         value: &ast::Expr,
@@ -181,28 +201,64 @@ impl Elaborator<'_> {
                 "empty match requires a proved-uninhabited scrutinee",
             ));
         }
+
+        // Resolve every candidate before selection. Its predicates and binding
+        // plans are separate: a failed predicate must acquire no payload leaf.
+        let mut prepared = Vec::new();
+        for arm in arms {
+            prepared.push(self.prepare_match_arm(
+                arm,
+                &value_ty,
+                &scrutinee_ty,
+                borrow,
+                unresolved,
+                reference,
+            )?);
+        }
         let mut coverage = Coverage(if structural {
             self.match_cases(&value_ty, span)?
         } else {
             Vec::new()
         });
-        let mut uncertain = unresolved
-            || (structural && matches!(value_ty, Ty::NumericVariable(_)))
-            || match &value_ty {
-                Ty::Result(ok, error) => {
-                    self.inhabited(ok).is_none() || self.inhabited(error).is_none()
+        let mut payloads = std::collections::BTreeMap::new();
+        let mut payload_numbers = std::collections::BTreeMap::new();
+        let mut numeric_sites = std::collections::BTreeSet::new();
+        if let Ty::NumericVariable(site) = value_ty
+            && structural
+        {
+            numeric_sites.insert(site);
+        }
+        for candidate in &prepared {
+            if let (MatchTest::Variant(tag), Some(filter)) =
+                (candidate.test, &candidate.pattern.scalar_test)
+            {
+                let tested_ty = self.resolved(&filter.ty);
+                payloads
+                    .entry(tag.component())
+                    .or_insert(Coverage(self.match_cases(&tested_ty, filter.span)?));
+                if candidate.readiness == Some(true)
+                    && let Ty::NumericVariable(site) = tested_ty
+                {
+                    payload_numbers.insert(tag.component(), site);
+                    numeric_sites.insert(site);
                 }
-                _ => false,
-            };
-        let numeric_site = match value_ty {
-            Ty::NumericVariable(site) if structural => Some(site),
-            _ => None,
-        };
-        let mut contexts = Vec::new();
+            }
+        }
+        let uncertain = unresolved
+            || !numeric_sites.is_empty()
+            || prepared
+                .iter()
+                .any(|candidate| candidate.readiness.is_none())
+            || coverage
+                .0
+                .iter()
+                .any(|test| self.case_readiness(&value_ty, *test).is_none());
+        let mut filtered = std::collections::BTreeSet::new();
+        let mut contexts = std::collections::BTreeMap::<_, Vec<Ty>>::new();
         let mut seen = Vec::new();
         let mut catchall = false;
         let mut ty = Ty::Never;
-        for arm in arms {
+        for (arm, candidate) in arms.iter().zip(prepared) {
             if catchall {
                 return Err(Diagnostic::new(
                     arm.pattern.span,
@@ -210,139 +266,96 @@ impl Elaborator<'_> {
                     "a catchall must be the final match arm",
                 ));
             }
-            let (test, reachable, pattern) = match &arm.pattern.kind {
-                ast::PatternKind::Constructor { path, payload } => {
-                    let constructor = self
-                        .values
-                        .constructor(
-                            &path.path().expect("parsed pattern path"),
-                            arm.pattern.span,
-                            Some(&value_ty),
-                        )?
-                        .ok_or_else(|| {
-                            Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
-                        })?;
-                    self.prepare_use(&constructor.owner)?;
-                    self.constrain(
-                        &constructor.owner.application.ty,
-                        &value_ty,
+            let PreparedArm {
+                test,
+                readiness,
+                pattern,
+            } = candidate;
+            let filter = pattern.scalar_test.as_ref().map(|filter| filter.kind);
+            // Integer intervals overlap in source order. Bool and unfiltered
+            // constructor duplicates retain their existing diagnostics.
+            if !matches!(test, MatchTest::Integer { .. } | MatchTest::Catchall)
+                && !matches!(filter, Some(MatchTest::Integer { .. }))
+            {
+                if seen.contains(&(test, filter)) {
+                    return Err(Diagnostic::new(
                         arm.pattern.span,
-                    )?;
-                    let test = MatchTest::Variant(constructor.tag);
-                    if seen.contains(&test) {
-                        return Err(Diagnostic::new(
-                            arm.pattern.span,
-                            "T004",
-                            "duplicate match arm",
-                        ));
-                    }
-                    seen.push(test);
-                    let readiness = if unresolved {
-                        None
-                    } else {
-                        constructor
-                            .payload
-                            .as_ref()
-                            .map_or(Some(true), |ty| self.inhabited(ty))
-                    };
-                    uncertain |= readiness.is_none();
-                    let covered = coverage.take(test);
-                    let reachable = readiness == Some(true)
-                        && self.inhabited(&value_ty) != Some(false)
-                        && covered;
-                    let pattern = match (&constructor.payload, payload) {
-                        (Some(payload), Some(pattern)) => self.resolve_pattern(
-                            pattern,
-                            payload,
-                            super::patterns::PatternContext {
-                                borrow,
-                                uncertain: unresolved,
-                                declaration: false,
-                            },
-                        )?,
-                        (None, None) => super::ResolvedPattern::default(),
-                        _ => {
-                            return Err(Diagnostic::new(
-                                arm.pattern.span,
-                                "T001",
-                                "pattern payload does not match the variant",
-                            ));
+                        "T004",
+                        "duplicate match arm",
+                    ));
+                }
+                seen.push((test, filter));
+            }
+            let mut waiting = std::collections::BTreeSet::new();
+            let mut catchall_ready = true;
+            let covered = if let MatchTest::Variant(tag) = test {
+                if let Some(filter) = filter {
+                    if coverage.0.contains(&test) {
+                        let remaining = payloads
+                            .get_mut(&tag.component())
+                            .expect("prepared scalar payload");
+                        let covered = remaining.take(filter);
+                        if covered {
+                            filtered.insert(tag.component());
                         }
-                    };
-                    self.facts
-                        .constructors
-                        .insert(arm.pattern.span, constructor);
-                    (test, reachable, pattern)
-                }
-                ast::PatternKind::Integer(ast::IntegerPattern { low, high }) => {
-                    let (literal_ty, low) = self.numbers.integer_pattern(low)?;
-                    self.constrain(&literal_ty, &value_ty, arm.pattern.span)?;
-                    let high = if let Some(high) = high {
-                        let (literal_ty, high) = self.numbers.integer_pattern(high)?;
-                        self.constrain(&literal_ty, &value_ty, arm.pattern.span)?;
-                        high
+                        if remaining.0.is_empty() {
+                            coverage.take(test);
+                        }
+                        covered
                     } else {
-                        low
-                    };
-                    let test = MatchTest::Integer { low, high };
-                    let covered = coverage.take(test);
-                    (
-                        test,
-                        !unresolved && self.inhabited(&value_ty) != Some(false) && covered,
-                        super::ResolvedPattern::default(),
-                    )
-                }
-                ast::PatternKind::Bool(value) => {
-                    self.constrain(&Ty::Bool, &value_ty, arm.pattern.span)?;
-                    let test = MatchTest::Bool(*value);
-                    if seen.contains(&test) {
-                        return Err(Diagnostic::new(
-                            arm.pattern.span,
-                            "T004",
-                            "duplicate match arm",
-                        ));
+                        false
                     }
-                    seen.push(test);
-                    let covered = coverage.take(test);
-                    (
-                        test,
-                        !unresolved && covered,
-                        super::ResolvedPattern::default(),
-                    )
+                } else {
+                    if filtered.contains(&tag.component())
+                        && let Some(site) = payload_numbers.get(&tag.component())
+                    {
+                        waiting.insert(*site);
+                    }
+                    if let Some(remaining) = payloads.get_mut(&tag.component()) {
+                        remaining.0.clear();
+                    }
+                    coverage.take(test)
                 }
-                ast::PatternKind::Binding { .. } | ast::PatternKind::Wildcard => {
-                    catchall = true;
-                    let reachable = !uncertain
-                        && self.inhabited(&value_ty) != Some(false)
-                        && (!structural || !coverage.0.is_empty());
-                    let mut pattern = super::ResolvedPattern::default();
-                    let local = self.flow.bindings[&arm.pattern.span];
-                    if reference && matches!(arm.pattern.kind, ast::PatternKind::Wildcard) {
-                        self.facts.locals.insert(local, scrutinee_ty.clone());
+            } else if test == MatchTest::Catchall {
+                catchall = true;
+                catchall_ready = !structural;
+                for remaining in &coverage.0 {
+                    if let MatchTest::Variant(tag) = remaining {
+                        if filtered.contains(&tag.component())
+                            && let Some(site) = payload_numbers.get(&tag.component())
+                        {
+                            waiting.insert(*site);
+                        } else if self.case_readiness(&value_ty, *remaining) == Some(true) {
+                            catchall_ready = true;
+                        }
+                    } else if let Ty::NumericVariable(site) = value_ty {
+                        waiting.insert(site);
                     } else {
-                        self.pattern_leaf(
-                            local,
-                            arm.pattern.span,
-                            &scrutinee_ty,
-                            super::patterns::PatternContext::default(),
-                            &[],
-                            &mut pattern,
-                        )?;
+                        catchall_ready = true;
                     }
-                    (MatchTest::Catchall, reachable, pattern)
                 }
+                // One definitely remaining case admits this body's context.
+                // Widths of already sealed variants cannot withhold it.
+                if catchall_ready {
+                    waiting.clear();
+                }
+                !structural || !coverage.0.is_empty()
+            } else {
+                coverage.take(test)
             };
+            let reachable = readiness == Some(true)
+                && self.inhabited(&value_ty) != Some(false)
+                && covered
+                && waiting.is_empty()
+                && (!catchall || catchall_ready);
             self.facts
                 .match_arms
                 .insert(arm.pattern.span, (test, reachable));
             self.facts.patterns.insert(arm.pattern.span, pattern);
             let inferred = (ty != Ty::Never).then_some(&ty);
             let numeric_depth = self.numeric_contexts.len();
-            if !reachable
-                && catchall
-                && let Some(site) = numeric_site
-            {
-                self.numeric_contexts.push(site);
+            if !reachable {
+                self.numeric_contexts.extend(waiting.iter().copied());
             }
             let body = self.block(
                 &arm.body,
@@ -355,9 +368,12 @@ impl Elaborator<'_> {
                 admitted && reachable,
             )?;
             self.numeric_contexts.truncate(numeric_depth);
-            if !reachable && catchall && numeric_site.is_some() {
-                contexts.push(body.clone());
-                contexts.extend(expected.or(inferred).cloned());
+            if !reachable {
+                for site in waiting {
+                    let types = contexts.entry(site).or_default();
+                    types.push(body.clone());
+                    types.extend(expected.or(inferred).cloned());
+                }
             }
             if reachable {
                 ty = self.joined(&ty, &body, span)?;
@@ -372,16 +388,130 @@ impl Elaborator<'_> {
         }
         Ok(if uncertain {
             let deferred = self.deferred(span);
-            if let Some(site) = numeric_site {
-                contexts.push(deferred.clone());
+            self.constrain(&ty, &deferred, span)?;
+            for site in numeric_sites {
+                let types = contexts.entry(site).or_default();
+                types.push(deferred.clone());
                 self.numeric_matches
                     .entry(site)
                     .or_default()
-                    .extend(contexts);
+                    .extend(std::mem::take(types));
             }
             deferred
         } else {
             ty
+        })
+    }
+
+    fn prepare_match_arm(
+        &mut self,
+        arm: &ast::Arm,
+        value_ty: &Ty,
+        scrutinee_ty: &Ty,
+        borrow: Option<Access>,
+        unresolved: bool,
+        reference: bool,
+    ) -> Result<PreparedArm> {
+        let mut pattern = super::ResolvedPattern::default();
+        let (test, readiness) = match &arm.pattern.kind {
+            ast::PatternKind::Constructor { path, payload } => {
+                let constructor = self
+                    .values
+                    .constructor(
+                        &path.path().expect("parsed pattern path"),
+                        arm.pattern.span,
+                        Some(value_ty),
+                    )?
+                    .ok_or_else(|| {
+                        Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
+                    })?;
+                self.prepare_use(&constructor.owner)?;
+                self.constrain(
+                    &constructor.owner.application.ty,
+                    value_ty,
+                    arm.pattern.span,
+                )?;
+                pattern = match (&constructor.payload, payload) {
+                    (Some(ty), Some(payload)) => self.resolve_pattern(
+                        payload,
+                        ty,
+                        super::patterns::PatternContext {
+                            borrow,
+                            uncertain: unresolved,
+                            mode: if matches!(
+                                payload.kind,
+                                ast::BindingPatternKind::Integer(_)
+                                    | ast::BindingPatternKind::Bool(_)
+                            ) {
+                                super::patterns::PatternMode::ScalarTest
+                            } else {
+                                super::patterns::PatternMode::Irrefutable
+                            },
+                        },
+                    )?,
+                    (None, None) => super::ResolvedPattern::default(),
+                    _ => {
+                        return Err(Diagnostic::new(
+                            arm.pattern.span,
+                            "T001",
+                            "pattern payload does not match the variant",
+                        ));
+                    }
+                };
+                let readiness = if unresolved {
+                    None
+                } else {
+                    constructor
+                        .payload
+                        .as_ref()
+                        .map_or(Some(true), |ty| self.inhabited(ty))
+                };
+                let test = MatchTest::Variant(constructor.tag);
+                self.facts
+                    .constructors
+                    .insert(arm.pattern.span, constructor);
+                (test, readiness)
+            }
+            ast::PatternKind::Integer(ast::IntegerPattern { low, high }) => {
+                let (literal_ty, low) = self.numbers.integer_pattern(low)?;
+                self.constrain(&literal_ty, value_ty, arm.pattern.span)?;
+                let high = if let Some(high) = high {
+                    let (literal_ty, high) = self.numbers.integer_pattern(high)?;
+                    self.constrain(&literal_ty, value_ty, arm.pattern.span)?;
+                    high
+                } else {
+                    low
+                };
+                (
+                    MatchTest::Integer { low, high },
+                    (!unresolved).then_some(true),
+                )
+            }
+            ast::PatternKind::Bool(value) => {
+                self.constrain(&Ty::Bool, value_ty, arm.pattern.span)?;
+                (MatchTest::Bool(*value), (!unresolved).then_some(true))
+            }
+            ast::PatternKind::Binding { .. } | ast::PatternKind::Wildcard => {
+                let local = self.flow.bindings[&arm.pattern.span];
+                if reference && matches!(arm.pattern.kind, ast::PatternKind::Wildcard) {
+                    self.facts.locals.insert(local, scrutinee_ty.clone());
+                } else {
+                    self.pattern_leaf(
+                        local,
+                        arm.pattern.span,
+                        scrutinee_ty,
+                        super::patterns::PatternContext::default(),
+                        &[],
+                        &mut pattern,
+                    )?;
+                }
+                (MatchTest::Catchall, Some(true))
+            }
+        };
+        Ok(PreparedArm {
+            test,
+            readiness,
+            pattern,
         })
     }
 }

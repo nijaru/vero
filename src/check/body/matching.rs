@@ -110,6 +110,7 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern)?;
+            let payload_test = pattern.scalar_test.clone();
             let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
@@ -121,18 +122,17 @@ impl FunctionChecker<'_> {
                 let borrowing = self
                     .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
                     .project(tag.component());
-                self.bind_pattern(
-                    pattern,
-                    payload,
-                    &borrowing,
-                    if consuming {
-                        PatternStorage::Acquired
-                    } else {
-                        PatternStorage::Borrowed(
-                            payload_place.as_ref().expect("borrowed match payload"),
-                        )
-                    },
-                )?
+                let storage = if consuming {
+                    PatternStorage::Acquired
+                } else {
+                    PatternStorage::Borrowed(
+                        payload_place.as_ref().expect("borrowed match payload"),
+                    )
+                };
+                if let Some(test) = &payload_test {
+                    self.inspect_pattern_test(test, payload, &borrowing, &storage)?;
+                }
+                self.bind_pattern(pattern, payload, &borrowing, storage)?
             } else if test == MatchTest::Catchall {
                 // A catchall binds the acquired value, not the inspection
                 // projection used to test earlier constructors.
@@ -213,6 +213,7 @@ impl FunctionChecker<'_> {
             self.depth -= 1;
             checked_arms.push(ir::Arm {
                 test,
+                payload_test,
                 reachable,
                 bindings,
                 body,

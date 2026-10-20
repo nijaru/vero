@@ -212,6 +212,7 @@ pub struct BindingPattern {
 
 #[derive(Clone, Debug)]
 pub enum BindingPatternKind {
+    Bool(bool),
     Integer(IntegerPattern),
     Name {
         name: String,

@@ -859,12 +859,22 @@ remainder position. No executable AST is synthesized. Multiple leaves at one
 real remainder span have distinct local, inferred-origin, and pattern-loan IDs.
 
 Integer binding patterns share literal-bound syntax and formatter prefix handling
-with root integer arms. They carry a type-only full-domain obligation until numeric
-finalization: endpoint representability is checked before coverage. Unlike arm
-selection, this proof does not control flow or require early head defaulting.
+with root integer arms. Declarations and record leaves carry a type-only full-domain
+obligation until numeric finalization: endpoint representability is checked before
+coverage. Unlike arm selection, this proof does not control flow or require early head defaulting.
 A proved range becomes an anonymous discarded leaf with ordinary checked
 field/dereference projections and access; no runtime condition is emitted.
-Refutable payload ranges reject before operational checking or emission.
+A direct scalar payload instead carries a checked optional predicate, scalar type,
+dereference projection, and clamped access. Predicate inspection checks DATA and
+storage access without installing a binding loan. Per-variant residual Bool cases
+or integer intervals govern admission; whole-payload catchalls after numeric
+filters defer their body/result contexts to that variant's width controller.
+A root catchall waits only on remaining width-dependent cases; a known inhabited
+remaining variant admits its context even when other widths are pending. An
+unfiltered constructor before any scalar filter stays admitted. Native selection
+tests the tag, then the scalar, then installs bindings and disposes residual components; failed candidates do
+neither. Substitution closes predicate types without rechecking source or coverage.
+Refutable tests within record decompositions still reject.
 
 A checked destructuring statement carries one acquired head and the complete leaf
 projection list. Operational record-node checks run even without leaves and use

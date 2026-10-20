@@ -103,6 +103,26 @@ impl FunctionChecker<'_> {
         Ok(source)
     }
 
+    pub(super) fn inspect_pattern_test(
+        &mut self,
+        test: &ir::PatternTest,
+        source_ty: &Ty,
+        borrowing: &Borrowing,
+        storage: &PatternStorage<'_>,
+    ) -> Result<()> {
+        let source =
+            self.pattern_source(source_ty, borrowing, storage, &test.projection, test.span)?;
+        if let Some(place) = &source.place {
+            self.available(place, test.span)?;
+            match test.borrow.expect("borrowed scalar projection") {
+                Access::Shared => self.conflict(place, false, test.span)?,
+                Access::Exclusive => self.writable(place, test.span)?,
+            }
+            self.complete_storage_projection(place, &source.ty, test.span);
+        }
+        Ok(())
+    }
+
     pub(super) fn bind_pattern(
         &mut self,
         pattern: ResolvedPattern,

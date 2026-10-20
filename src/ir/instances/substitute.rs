@@ -217,6 +217,15 @@ impl Substitute<'_> {
                     .iter()
                     .map(|arm| Arm {
                         test: arm.test,
+                        payload_test: arm.payload_test.as_ref().map(|test| {
+                            crate::ir::PatternTest {
+                                projection: test.projection.clone(),
+                                ty: self.ty(&test.ty),
+                                borrow: test.borrow,
+                                kind: test.kind,
+                                span: test.span,
+                            }
+                        }),
                         reachable: arm.reachable,
                         bindings: arm.bindings.clone(),
                         body: self.block(&arm.body),

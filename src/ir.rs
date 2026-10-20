@@ -1023,8 +1023,18 @@ pub(crate) enum MatchTest {
     Catchall,
 }
 
+#[derive(Clone)]
+pub(crate) struct PatternTest {
+    pub projection: Vec<PatternProjection>,
+    pub ty: Ty,
+    pub borrow: Option<crate::ir::loans::Access>,
+    pub kind: MatchTest,
+    pub span: Span,
+}
+
 pub(crate) struct Arm {
     pub test: MatchTest,
+    pub payload_test: Option<PatternTest>,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
     pub body: Block,

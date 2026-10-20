@@ -63,11 +63,12 @@ Owning source headers and explicit ordinary reference arguments are implemented;
 retired default-read/mut/take parameter modes reject. Whole-value generic cleanup,
 finite variant publication, and bounded whole-family collection transport are
 implemented within the limits described in the language reference. Base consuming and
-reference matching, root Bool/integer literal and inclusive-range arms, writable
-binding leaves, whole-binding catchalls, record decomposition through safe
-reference edges, and irrefutable fixed-integer range declarations and payload
-leaves are implemented. Refutable nested literal/range patterns, alternatives,
-guards, captures, traits/callables, pipes, and remaining abstraction gaps are not.
+reference matching, root and direct variant-payload Bool/integer literal and
+inclusive-range tests, writable binding leaves, whole-binding catchalls, record
+decomposition through safe reference edges, and irrefutable fixed-integer range
+declarations are implemented. Refutable tests within record decompositions,
+alternatives, guards, captures, traits/callables, pipes, and remaining abstraction
+gaps are not.
 Internal checker authority machinery is not another source-level protocol or a
 compatibility commitment. Core-design examples may use still-unimplemented facilities;
 README/records and walkthrough examples target the current compiler.

@@ -189,10 +189,6 @@ fn integer_patterns_validate_domain_coverage_bounds_and_reference_acquisition() 
         ("fn f(n:F64)->I64{match n{0.0..=9.0=>{1},_=>{2}}}", "parse"),
         ("fn f(n:U8)->I64{match n{..=9=>{1},_=>{2}}}", "parse"),
         ("fn f(n:U8)->I64{match n{0..=n=>{1},_=>{2}}}", "parse"),
-        (
-            "fn f(n:Result[U8,I64])->I64{match n{Ok(0..=9)=>{1},_=>{2}}}",
-            "T010",
-        ),
     ] {
         let error = check_source(source)
             .err()

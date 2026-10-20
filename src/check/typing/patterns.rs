@@ -9,18 +9,26 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum PatternMode {
+    Declaration,
+    #[default]
+    Irrefutable,
+    ScalarTest,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct PatternContext {
     pub borrow: Option<Access>,
     pub uncertain: bool,
-    pub declaration: bool,
+    pub mode: PatternMode,
 }
 
 pub(super) struct IntegerBinding {
     ty: Ty,
     low: i128,
     high: i128,
-    declaration: bool,
+    mode: PatternMode,
 }
 
 impl IntegerBinding {
@@ -33,8 +41,12 @@ impl IntegerBinding {
         }
         Err(Diagnostic::new(
             span,
-            if self.declaration { "T004" } else { "T010" },
-            if self.declaration {
+            if self.mode == PatternMode::Declaration {
+                "T004"
+            } else {
+                "T010"
+            },
+            if self.mode == PatternMode::Declaration {
                 "integer declaration pattern must cover the entire scrutinee type"
             } else {
                 "refutable integer subpatterns are not yet supported"
@@ -67,7 +79,7 @@ impl Elaborator<'_> {
             pattern,
             &ty,
             PatternContext {
-                declaration: true,
+                mode: PatternMode::Declaration,
                 ..PatternContext::default()
             },
         )?;
@@ -120,13 +132,54 @@ impl Elaborator<'_> {
             });
             ty = *referent;
         }
+        if let BindingPatternKind::Bool(value) = pattern.kind {
+            if matches!(ty, Ty::TypeVariable(_)) {
+                self.defer_match(ty, Ty::Bool, pattern.span);
+                ty = Ty::Bool;
+                context.uncertain = true;
+            } else {
+                self.constrain(&Ty::Bool, &ty, pattern.span)?;
+            }
+            if context.mode != PatternMode::ScalarTest {
+                return Err(Diagnostic::new(
+                    pattern.span,
+                    if context.mode == PatternMode::Declaration {
+                        "T004"
+                    } else {
+                        "T010"
+                    },
+                    if context.mode == PatternMode::Declaration {
+                        "Bool declaration pattern is refutable"
+                    } else {
+                        "refutable Bool subpatterns are not yet supported"
+                    },
+                ));
+            }
+            resolved.scalar_test = Some(crate::ir::PatternTest {
+                projection: projection.clone(),
+                ty: ty.clone(),
+                borrow: context.borrow,
+                kind: crate::ir::MatchTest::Bool(value),
+                span: pattern.span,
+            });
+            self.pattern_leaf(
+                self.flow.bindings[&pattern.span],
+                pattern.span,
+                &ty,
+                context,
+                projection,
+                resolved,
+            )?;
+            projection.truncate(prefix);
+            return Ok(());
+        }
         if let BindingPatternKind::Integer(integer) = &pattern.kind {
             self.integer_binding(pattern.span, integer, ty, context, projection, resolved)?;
             projection.truncate(prefix);
             return Ok(());
         }
         let BindingPatternKind::Record { path, fields } = &pattern.kind else {
-            unreachable!("name and integer patterns handled above")
+            unreachable!("scalar and name patterns handled above")
         };
         let ty = &ty;
         let previous = self.pattern_shapes.get(&pattern.span).cloned();
@@ -258,15 +311,25 @@ impl Elaborator<'_> {
         } else {
             low
         };
-        self.integer_bindings.insert(
-            span,
-            IntegerBinding {
+        if context.mode == PatternMode::ScalarTest {
+            resolved.scalar_test = Some(crate::ir::PatternTest {
+                projection: projection.to_vec(),
                 ty: ty.clone(),
-                low,
-                high,
-                declaration: context.declaration,
-            },
-        );
+                borrow: context.borrow,
+                kind: crate::ir::MatchTest::Integer { low, high },
+                span,
+            });
+        } else {
+            self.integer_bindings.insert(
+                span,
+                IntegerBinding {
+                    ty: ty.clone(),
+                    low,
+                    high,
+                    mode: context.mode,
+                },
+            );
+        }
         self.pattern_leaf(
             self.flow.bindings[&span],
             span,

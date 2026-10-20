@@ -507,24 +507,85 @@ impl<'m, 'p> Emitter<'m, 'p> {
             storage: Storage::Borrowed,
         }
     }
+    fn pattern_projection(
+        &mut self,
+        value: &Value,
+        projection: &[crate::ir::PatternProjection],
+    ) -> Value {
+        let mut address = value.clone();
+        for step in projection {
+            address = match step {
+                crate::ir::PatternProjection::Field(field) => self.field(&address, *field),
+                crate::ir::PatternProjection::Deref => {
+                    let Ty::Reference { referent, .. } = &address.ty else {
+                        unreachable!("checked pattern dereference")
+                    };
+                    Value {
+                        ptr: self.load(&address),
+                        ty: *referent.clone(),
+                        storage: Storage::Borrowed,
+                    }
+                }
+            };
+        }
+        address
+    }
+
+    fn branch_match(
+        &mut self,
+        test: MatchTest,
+        ty: &Ty,
+        value: Option<&str>,
+        selected: &str,
+        next: &str,
+    ) {
+        match test {
+            MatchTest::Variant(tag) => {
+                let number = self.constant(tag_number(tag) as i64);
+                let test = self.cmp("eq", value.expect("constructor tag"), &number);
+                self.cond(&test, selected, next);
+            }
+            MatchTest::Bool(value_test) => {
+                let value = value.expect("Bool match value");
+                if value_test {
+                    self.cond(value, selected, next);
+                } else {
+                    self.cond(value, next, selected);
+                }
+            }
+            MatchTest::Integer { low, high } => {
+                let Ty::Integer(kind) = *ty else {
+                    unreachable!("checked integer match")
+                };
+                let value = value.expect("integer match value");
+                let lower = self.integer_constant(kind, low);
+                let condition = if low == high {
+                    self.integer_cmp(kind, "eq", value, &lower)
+                } else {
+                    let upper = self.integer_constant(kind, high);
+                    let ge = self.integer_cmp(
+                        kind,
+                        if kind.signed() { "sge" } else { "uge" },
+                        value,
+                        &lower,
+                    );
+                    let le = self.integer_cmp(
+                        kind,
+                        if kind.signed() { "sle" } else { "ule" },
+                        value,
+                        &upper,
+                    );
+                    self.op(format!("arith.andi {ge}, {le} : i1"))
+                };
+                self.cond(&condition, selected, next);
+            }
+            MatchTest::Catchall => self.br(selected),
+        }
+    }
+
     fn install_pattern(&mut self, value: &Value, bindings: &[crate::ir::PatternBinding]) {
         for binding in bindings {
-            let mut address = value.clone();
-            for projection in &binding.projection {
-                address = match projection {
-                    crate::ir::PatternProjection::Field(field) => self.field(&address, *field),
-                    crate::ir::PatternProjection::Deref => {
-                        let Ty::Reference { referent, .. } = &address.ty else {
-                            unreachable!("checked pattern dereference")
-                        };
-                        Value {
-                            ptr: self.load(&address),
-                            ty: *referent.clone(),
-                            storage: Storage::Borrowed,
-                        }
-                    }
-                };
-            }
+            let address = self.pattern_projection(value, &binding.projection);
             let destination = self.locals[binding.local].clone();
             let loaded = if binding.passing.borrowed() {
                 address.ptr
@@ -1003,48 +1064,33 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
-                    match arm.test {
-                        MatchTest::Variant(pattern) => {
-                            let number = self.constant(tag_number(pattern) as i64);
-                            let test =
-                                self.cmp("eq", tested.as_ref().expect("constructor tag"), &number);
-                            self.cond(&test, &selected, &next);
-                        }
-                        MatchTest::Bool(value) => {
-                            let test = tested.as_ref().expect("Bool match value");
-                            if value {
-                                self.cond(test, &selected, &next);
-                            } else {
-                                self.cond(test, &next, &selected);
-                            }
-                        }
-                        MatchTest::Integer { low, high } => {
-                            let Ty::Integer(kind) = inspected.ty else {
-                                unreachable!("checked integer match")
-                            };
-                            let value = tested.as_ref().expect("integer match value");
-                            let lower = self.integer_constant(kind, low);
-                            let test = if low == high {
-                                self.integer_cmp(kind, "eq", value, &lower)
-                            } else {
-                                let upper = self.integer_constant(kind, high);
-                                let ge = self.integer_cmp(
-                                    kind,
-                                    if kind.signed() { "sge" } else { "uge" },
-                                    value,
-                                    &lower,
-                                );
-                                let le = self.integer_cmp(
-                                    kind,
-                                    if kind.signed() { "sle" } else { "ule" },
-                                    value,
-                                    &upper,
-                                );
-                                self.op(format!("arith.andi {ge}, {le} : i1"))
-                            };
-                            self.cond(&test, &selected, &next);
-                        }
-                        MatchTest::Catchall => self.br(&selected),
+                    let tested_payload = if arm.payload_test.is_some() {
+                        self.label()
+                    } else {
+                        selected.clone()
+                    };
+                    self.branch_match(
+                        arm.test,
+                        &inspected.ty,
+                        tested.as_deref(),
+                        &tested_payload,
+                        &next,
+                    );
+                    if let Some(filter) = &arm.payload_test {
+                        // Tag success dominates every payload read. Failure of
+                        // this predicate leaves ownership and cleanup untouched.
+                        self.mark(&tested_payload);
+                        let MatchTest::Variant(tag) = arm.test else {
+                            unreachable!("payload test without constructor")
+                        };
+                        let ty = self
+                            .module
+                            .payload(&inspected.ty, tag)
+                            .expect("checked scalar payload");
+                        let payload = self.payload(&inspected, &ty);
+                        let address = self.pattern_projection(&payload, &filter.projection);
+                        let scalar = self.load(&address);
+                        self.branch_match(filter.kind, &filter.ty, Some(&scalar), &selected, &next);
                     }
                     self.mark(&selected);
                     self.push_region();

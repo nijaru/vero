@@ -129,7 +129,7 @@ fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access
             "entire scrutinee type",
         ),
         (
-            "fn f(n:Result[U8,I64])->Unit{match n{Ok(0..=9)=>{()},_=>{()}}}",
+            "struct R{n:U8};fn f(n:Result[R,I64])->Unit{match n{Ok(R{n:0..=9})=>{()},_=>{()}}}",
             "T010",
             "refutable integer subpatterns",
         ),
