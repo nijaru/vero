@@ -58,6 +58,19 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
 }
 
 #[test]
+fn formatting_keeps_record_shorthand_explicit_fields_and_attached_comments() {
+    let source =
+        "fn main()->I64{let value=7;let row=Row{value,# retained field\nother:value};row.value}";
+    let formatted = vero::format_source(source).unwrap();
+    assert!(
+        formatted.contains("value, # retained field\n"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("other: value"), "{formatted}");
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+}
+
+#[test]
 fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() {
     let source = concat!(
         "\n\n# setup\n\n \t\n",

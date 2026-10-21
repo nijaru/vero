@@ -3,7 +3,7 @@ struct Borrowed['data, T] {
 }
 
 fn wrap[T](value: &T) -> Borrowed[T] {
-    Borrowed {value: value}
+    Borrowed {value}
 }
 
 fn as_ref['data, T](borrowed: &Borrowed['data, T]) -> &'data T {

@@ -81,8 +81,11 @@ the new binding and does not destroy the old owner or release its loans.
 
 Records and enums are nominal. Record fields are private unless individually pub;
 exporting the type does not export its representation. Constructors supply all fields
-once in any written order, which is also evaluation order. Enum variants have zero
-or one payload; use records for multiple payload fields. Public signatures, fields,
+once in any written order, which is also evaluation order. `Record { field }` is
+shorthand for `Record { field: field }`: ordinary local lookup and Copy-or-transfer
+acquisition apply, including in generic constructors. It introduces no implicit
+borrow or ownership repair. Formatting preserves the shorthand. Enum variants have
+zero or one payload; use records for multiple payload fields. Public signatures, fields,
 variant payloads, bounds, and aliases cannot expose inaccessible nominal identities.
 Private fields may contain private types. Declaration order does not affect visibility.
 
@@ -282,9 +285,13 @@ Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
 expression `move` is accepted in these owning positions as a current migration
 convenience; the accepted surface has no general move expression. Later use cannot
-change an invalid transfer into a clone or borrow. A whole writable owner can be reinitialized
-after movement. Partial owned-field extraction/repair is not yet supported: assigning
-a field requires an initialized parent after the RHS has evaluated.
+change an invalid transfer into a clone or borrow. Record literals currently permit
+some suspended exclusive descriptors to be transported; conflicting use through the
+new carrier is still rejected. This does not implement the accepted uniform ready-input
+admission, and shorthand has exactly the same limitation as explicit initializers.
+A whole writable owner can be reinitialized after movement. Partial owned-field
+extraction/repair is not yet supported: assigning a field requires an initialized
+parent after the RHS has evaluated.
 
 Assignment evaluates the complete RHS first, then its destination once, destroys any
 old initialized value, and installs the new one. An early-exiting RHS skips destination

@@ -44,6 +44,106 @@ fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
 }
 
 #[test]
+fn record_shorthand_uses_ordinary_lookup_acquisition_and_loans() {
+    let declarations = "struct Hold[T]{value:T}\nstruct Pair{left:I64,right:I64}\n";
+    for (body, code, message) in [
+        ("let _=Hold{value};0", "N002", "value"),
+        (
+            "let value=7;let _=Hold{value,value};0",
+            "N001",
+            "duplicate field",
+        ),
+        ("let left=7;let _=Pair{left};0", "T001", "missing fields"),
+        ("let other=7;let _=Hold{other};0", "N002", "unknown field"),
+        (
+            "let value=bytes();let held=Hold{value};I64.from(value.len())",
+            "B001",
+            "moved",
+        ),
+        (
+            "var data=bytes();let value=data.view();let held=Hold{value};data.push(1);I64.from(held.value.len())",
+            "B002",
+            "loan",
+        ),
+        (
+            "var n=1;let value=&mut n;let child=&mut *value;let held=Hold{value};*held.value=3;*child=2;0",
+            "B002",
+            "loan",
+        ),
+    ] {
+        let source = format!("{declarations}fn main()->I64{{{body}}}");
+        let error = vero::check_source(&source)
+            .err()
+            .expect("invalid shorthand accepted");
+        assert_eq!(error.code, code, "{body}: {}", error.message);
+        assert!(error.message.contains(message), "{body}: {}", error.message);
+        if message == "value" {
+            assert_eq!(&source[error.span.start..error.span.end], "value");
+        }
+    }
+    let source = format!(
+        "{declarations}fn bad[T](value:T)->Hold[T]{{let held=Hold{{value}};let _=value;held}}\nfn main()->I64{{let held=bad(7);held.value}}"
+    );
+    let error = vero::check_source(&source)
+        .err()
+        .expect("generic T was implicitly copied");
+    assert_eq!(error.code, "B001", "{}", error.message);
+}
+
+#[test]
+fn native_record_shorthand_preserves_copy_transfer_cleanup_and_field_order() {
+    let directory = Directory::new();
+    let source = r#"
+#[copy]
+struct CopyValue { n: I64 }
+struct Item { n: I64 }
+impl Drop for Item {
+    fn drop(self: &mut Item) -> Unit { let _ = print_i64(self.n) }
+}
+struct Hold[T] { value: T }
+fn wrap[T](value: T) -> Hold[T] { Hold { value } }
+struct Pair { first: I64, second: I64 }
+fn main() -> Result[I64, IoError] {
+    let n = 7
+    let value = CopyValue { n }
+    let held = wrap(value)
+    print_i64(value.n + held.value.n)?
+    let value = &n
+    let shared = Hold { value }
+    print_i64(*value + *shared.value)?
+    {
+        let n = 11
+        let value = Item { n }
+        let held = wrap(value)
+        print_i64(held.value.n)?
+    }
+    var first = 1
+    let after = Pair { second: { first = 9; 2 }, first }
+    let before = Pair { first, second: { first = 11; 3 } }
+    print_i64(after.first)?
+    print_i64(before.first)?
+    print_i64(first)?
+    var data = bytes()
+    data.push(65)
+    let value = data.view()
+    let held = Hold { value }
+    print_view(value)?
+    print_view(held.value)?
+    print_view(b"\n")?
+    Ok(0)
+}
+"#;
+    let formatted = vero::format_source(source).unwrap();
+    let executable = directory.build(&formatted, "record-shorthand");
+    expect(
+        &Command::new(executable).output().unwrap(),
+        0,
+        b"14\n14\n11\n11\n9\n9\n11\nAA\n",
+        b"",
+    );
+}
+
+#[test]
 fn ordinary_arguments_do_not_inherit_receiver_adjustment() {
     let declarations = r#"
 fn read(value:&I64)->I64{*value}

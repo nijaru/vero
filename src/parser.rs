@@ -1325,10 +1325,16 @@ impl<'a> Parser<'a> {
         self.newlines();
         let mut fields = Vec::new();
         while !self.at(&Kind::RBrace) {
-            let (name, _) = self.name()?;
-            self.expect(&Kind::Colon, "':' after record field name")?;
-            self.newlines();
-            let value = self.expr(0, true, false)?;
+            let (name, span) = self.name()?;
+            let value = if self.eat(&Kind::Colon).is_some() {
+                self.newlines();
+                self.expr(0, true, false)?
+            } else {
+                Expr {
+                    kind: ExprKind::Name(name.clone()),
+                    span,
+                }
+            };
             fields.push((name, value));
             self.member_end()?;
         }
@@ -1955,6 +1961,41 @@ pub fn handle(var
             text[text.find("pub fn").unwrap()..].trim_end()
         );
         assert_eq!(value.span.source, 4);
+    }
+
+    #[test]
+    fn record_constructor_shorthand_uses_normal_names_and_identifier_spans() {
+        for fields in [
+            "value, other: 2",
+            "value\nother: 2,",
+            "value, # kept\nother: 2",
+        ] {
+            let source = format!("fn f()->Unit{{items.Holder[I64]{{{fields}}}}}");
+            let module = parse(&source, 3).unwrap();
+            let Decl::Function(function) = &module.declarations[0] else {
+                panic!("function");
+            };
+            let ExprKind::Record { path, fields } = &function.body.tail.as_ref().unwrap().kind
+            else {
+                panic!("record constructor");
+            };
+            assert_eq!(path.path().unwrap().names, ["items", "Holder"]);
+            assert_eq!(
+                fields
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>(),
+                ["value", "other"]
+            );
+            let value = &fields[0].1;
+            assert!(matches!(&value.kind, ExprKind::Name(name) if name == "value"));
+            assert_eq!(value.span.source, 3);
+            assert_eq!(&source[value.span.start..value.span.end], "value");
+            assert!(matches!(fields[1].1.kind, ExprKind::Number(_)));
+        }
+        for fields in ["value other", "value.other", "value = 2", "value:"] {
+            assert!(parse(&format!("fn f()->Unit{{Holder{{{fields}}}}}"), 0).is_err());
+        }
     }
 
     #[test]
