@@ -753,7 +753,13 @@ impl<'a> FunctionChecker<'a> {
                         }
                     }
                 }
-                ast::StmtKind::Destructure { value, .. } => {
+                ast::StmtKind::Destructure {
+                    annotation, value, ..
+                } => {
+                    if let Some(syntax) = annotation {
+                        let ty = self.local_type(syntax)?;
+                        self.require_type(&ty, statement.span)?;
+                    }
                     self.destructure(value, statement.span)?
                 }
                 ast::StmtKind::Assign { target, value } => {

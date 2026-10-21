@@ -31,13 +31,16 @@ struct PatternSource {
 
 impl FunctionChecker<'_> {
     pub(super) fn check_pattern(&mut self, pattern: &ResolvedPattern) -> Result<()> {
-        for record in &pattern.records {
-            if let Some(application) = self.typing.optional_use(record.span).cloned() {
+        for node in &pattern.nodes {
+            if matches!(node.ty, Ty::Enum(..) | Ty::Result(..) | Ty::BuiltinEnum(..)) {
+                self.constructor(node.span)?;
+            }
+            if let Some(application) = self.typing.optional_use(node.span).cloned() {
                 self.admit_type_use(&application)?;
             }
-            if record.borrow.is_none() && self.program.destructor(&record.ty).is_some() {
+            if node.borrow.is_none() && self.program.destructor(&node.ty).is_some() {
                 return Err(Diagnostic::new(
-                    record.span,
+                    node.span,
                     "B001",
                     "cannot destructure a type with custom Drop",
                 ));
@@ -72,6 +75,22 @@ impl FunctionChecker<'_> {
                     source.borrowing = source.borrowing.project(Component::Field(*field));
                     if let Some(place) = &mut source.place {
                         place.fields.push(Component::Field(*field));
+                    }
+                }
+                PatternProjection::Variant(tag) => {
+                    if let Some(place) = &source.place {
+                        self.complete_storage_projection(place, &source.ty, span);
+                        self.select_variant(place, tag.component());
+                    }
+                    source.borrowing = self
+                        .complete_projection(&source.ty, source.borrowing, span)
+                        .project(tag.component());
+                    source.ty = self
+                        .program
+                        .payload_type(&source.ty, *tag)
+                        .expect("checked payload projection");
+                    if let Some(place) = &mut source.place {
+                        place.fields.push(tag.component());
                     }
                 }
                 PatternProjection::Deref => {
@@ -119,6 +138,9 @@ impl FunctionChecker<'_> {
                 Access::Exclusive => self.writable(place, test.span)?,
             }
             self.complete_storage_projection(place, &source.ty, test.span);
+            if let ir::MatchTest::Variant(tag) = test.kind {
+                self.select_variant(place, tag.component());
+            }
         }
         Ok(())
     }
@@ -131,21 +153,16 @@ impl FunctionChecker<'_> {
         storage: PatternStorage<'_>,
     ) -> Result<Vec<ir::PatternBinding>> {
         // Visit decomposition nodes even if they have no binding leaves.
-        for record in &pattern.records {
-            let source = self.pattern_source(
-                source_ty,
-                borrowing,
-                &storage,
-                &record.projection,
-                record.span,
-            )?;
+        for node in &pattern.nodes {
+            let source =
+                self.pattern_source(source_ty, borrowing, &storage, &node.projection, node.span)?;
             if let Some(place) = &source.place {
-                self.available(place, record.span)?;
-                match record.borrow.expect("borrowed record projection") {
-                    Access::Shared => self.conflict(place, false, record.span)?,
-                    Access::Exclusive => self.writable(place, record.span)?,
+                self.available(place, node.span)?;
+                match node.borrow.expect("borrowed structural projection") {
+                    Access::Shared => self.conflict(place, false, node.span)?,
+                    Access::Exclusive => self.writable(place, node.span)?,
                 }
-                self.complete_storage_projection(place, &source.ty, record.span);
+                self.complete_storage_projection(place, &source.ty, node.span);
             }
         }
         for binding in &pattern.bindings {
@@ -173,6 +190,7 @@ impl FunctionChecker<'_> {
                     .iter()
                     .filter_map(|step| match step {
                         PatternProjection::Field(field) => Some(Component::Field(*field)),
+                        PatternProjection::Variant(tag) => Some(tag.component()),
                         PatternProjection::Deref => None,
                     })
                     .collect();
@@ -241,6 +259,14 @@ impl FunctionChecker<'_> {
         let value = self.own(value)?;
         if !continuing {
             return Ok(ir::Stmt::Expr(value));
+        }
+        for test in &facts.pattern.tests {
+            self.inspect_pattern_test(
+                test,
+                &value.ty,
+                &value.borrowing,
+                &PatternStorage::Acquired,
+            )?;
         }
         let bindings = self.bind_pattern(
             facts.pattern,

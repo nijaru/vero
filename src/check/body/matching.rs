@@ -111,7 +111,7 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern)?;
-            let pattern_tests = pattern.scalar_tests.clone();
+            let pattern_tests = pattern.tests.clone();
             let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();

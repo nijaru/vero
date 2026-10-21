@@ -316,7 +316,14 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 
 ### Patterns and partial ownership
 
-Complete owned record patterns acquire every field. Nested patterns and one `..`
+Complete owned record patterns acquire every field. Constructor patterns recurse
+through single payloads and record fields, as in `Ok(Err(code))` or
+`Holder { r: Watched.Item(n) }`. A constructor declaration without `else` requires
+all other variants to be publicly uninhabited and its payload pattern to be
+irrefutable. All declaration patterns accept a head annotation, for example
+`let Ok(item): Result[I64, Never] = Ok(7)`. The annotation supplies ordinary
+initializer context, not an emptiness assumption. This proof follows ordinary inference; it never infers Never to make
+a declaration valid. Nested patterns and one `..`
 remainder per record are supported; field names may be rebound or discarded with _.
 Leaves are introduced in written order; remainder leaves follow declaration order
 at the remainder position. A declaration headed by `var` makes all named leaves
@@ -335,8 +342,8 @@ ordinary I64 default applies, not a width selected to make the range irrefutable
 Bool/integer literal declarations and partial/empty declaration ranges are
 refutable and reject.
 Range tests peel safe references and discard their inspected scalar projection;
-they never destroy a borrowed referent or retain an unnamed resource. Recursive
-constructor patterns, alternatives, and borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
+they never destroy a borrowed referent or retain an unnamed resource. Alternatives
+and borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -583,8 +590,9 @@ cases: `Ok(0..=9)` followed by `Ok(item)` covers the rest of Ok, not Err.
 Variant payloads are inspected only after their tag succeeds; root records require
 no tag test. All scalar tests precede binding acquisition and disposal. Failed
 candidates leave the acquired head whole for later arms. Whole-payload bindings
-preserve the original payload's descriptor layers. Recursive constructor patterns,
-alternatives, and guards remain unimplemented. A wildcard-only match
+preserve the original payload's descriptor layers. Nested constructor tags are
+tested before their payloads, and an impossible nested case does not erase an
+inhabited sibling. Alternatives and guards remain unimplemented. A wildcard-only match
 discards the scrutinee without dereferencing it.
 
 Record decomposition in declarations, root arms and variant payloads follows safe
@@ -890,7 +898,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Recursively nested constructor patterns, alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
+| Match | Alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

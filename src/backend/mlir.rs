@@ -97,17 +97,6 @@ impl Module<'_> {
         .unwrap();
         name
     }
-    fn payload(&self, ty: &Ty, tag: Tag) -> Option<Ty> {
-        match (ty, tag) {
-            (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
-            (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
-            (Ty::Enum(..), Tag::Variant { variant, .. }) => self.program.variant_type(ty, variant),
-            (Ty::BuiltinEnum(kind), Tag::Builtin(variant)) if *kind == variant.owner() => {
-                variant.payload()
-            }
-            _ => unreachable!("checked variant belongs to scrutinee"),
-        }
-    }
 }
 
 fn quoted(bytes: &[u8]) -> String {
@@ -121,15 +110,6 @@ fn quoted(bytes: &[u8]) -> String {
     }
     out.push('"');
     out
-}
-
-fn tag_number(tag: Tag) -> usize {
-    match tag {
-        Tag::Ok => 0,
-        Tag::Err => 1,
-        Tag::Variant { variant, .. } => variant,
-        Tag::Builtin(variant) => variant.number(),
-    }
 }
 
 #[derive(Clone)]
@@ -516,6 +496,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         for step in projection {
             address = match step {
                 crate::ir::PatternProjection::Field(field) => self.field(&address, *field),
+                crate::ir::PatternProjection::Variant(tag) => {
+                    let ty = self
+                        .module
+                        .program
+                        .payload_type(&address.ty, *tag)
+                        .expect("checked payload projection");
+                    self.payload(&address, &ty)
+                }
                 crate::ir::PatternProjection::Deref => {
                     let Ty::Reference { referent, .. } = &address.ty else {
                         unreachable!("checked pattern dereference")
@@ -541,7 +529,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
     ) {
         match test {
             MatchTest::Variant(tag) => {
-                let number = self.constant(tag_number(tag) as i64);
+                let number = self.constant(tag.number() as i64);
                 let test = self.cmp("eq", value.expect("constructor tag"), &number);
                 self.cond(&test, selected, next);
             }
@@ -625,14 +613,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
     fn construct(&mut self, ty: &Ty, tag: Tag, payload: Option<&Value>) -> Value {
         if matches!(ty, Ty::BuiltinEnum(kind) if kind.variants().iter().all(|variant| variant.payload().is_none()))
         {
-            let tag = self.constant(tag_number(tag) as i64);
+            let tag = self.constant(tag.number() as i64);
             return self.materialize(ty, &tag);
         }
         let value = self.slot(ty, true);
         let llvm = self.module.llvm(ty);
         let zero = self.op(format!("llvm.mlir.zero : {llvm}"));
         self.store_raw(&value.ptr, &zero, &llvm);
-        let number = self.constant(tag_number(tag) as i64);
+        let number = self.constant(tag.number() as i64);
         self.store_raw(&value.ptr, &number, "i64");
         if let Some(payload) = payload {
             let destination = self.payload(&value, &payload.ty);
@@ -1087,7 +1075,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             MatchTest::Variant(tag) => {
                                 let ty = self
                                     .module
-                                    .payload(&inspected.ty, tag)
+                                    .program
+                                    .payload_type(&inspected.ty, tag)
                                     .expect("checked tested payload");
                                 self.payload(&inspected, &ty)
                             }
@@ -1098,7 +1087,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             let last = index + 1 == arm.pattern_tests.len();
                             let success = if last { selected.clone() } else { self.label() };
                             let address = self.pattern_projection(&root, &filter.projection);
-                            let scalar = self.load(&address);
+                            let scalar = if matches!(filter.kind, MatchTest::Variant(_)) {
+                                self.load_raw(&address.ptr, "i64")
+                            } else {
+                                self.load(&address)
+                            };
                             self.branch_match(
                                 filter.kind,
                                 &filter.ty,
@@ -1117,7 +1110,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.regions.register(self.locals[binding.local].clone());
                     }
                     if let MatchTest::Variant(pattern) = arm.test {
-                        if let Some(ty) = self.module.payload(&inspected.ty, pattern) {
+                        if let Some(ty) = self.module.program.payload_type(&inspected.ty, pattern) {
                             let payload = self.payload(&inspected, &ty);
                             self.install_pattern(&payload, &arm.bindings);
                         }

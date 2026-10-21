@@ -182,6 +182,7 @@ pub enum StmtKind {
     Destructure {
         pattern: BindingPattern,
         mutable: bool,
+        annotation: Option<TypeExpr>,
         value: Expr,
     },
     Assign {
@@ -214,8 +215,15 @@ pub struct BindingPattern {
 pub enum BindingPatternKind {
     Bool(bool),
     Integer(IntegerPattern),
-    Name { name: String, mutable: bool },
+    Name {
+        name: String,
+        mutable: bool,
+    },
     Record(RecordPattern),
+    Constructor {
+        path: Box<Expr>,
+        payload: Option<Box<BindingPattern>>,
+    },
 }
 
 #[derive(Clone, Debug)]

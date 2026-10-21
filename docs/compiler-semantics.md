@@ -879,36 +879,53 @@ coverage. Unlike arm selection, this proof does not control flow or require earl
 A proved range becomes an anonymous discarded leaf with ordinary checked
 field/dereference projections and access; no runtime condition is emitted.
 Root record arms and variant payloads instead carry an ordered list of checked
-scalar predicates, including those reached through nested records. The parser shares
+tag and scalar predicates, including those reached through nested records and
+single-payload constructors. The parser shares
 one record-pattern structure with declaration decompositions. Root records use a
 single structural coverage case, not a synthetic enum variant. Record nodes check
 nominal shape even for empty heads: value-bottom coercion cannot select an unrelated
-representation's fields. Each scalar predicate has its type,
-field/dereference projection and clamped access. Predicate inspection checks DATA
+representation's fields. Constructor nodes likewise constrain nominal shape.
+Each predicate has its type, field/variant/dereference projection and clamped access. Predicate inspection checks DATA
 and storage access without installing a binding loan. Coverage subtracts each
 conjunction from disjoint remaining rectangles over all tested projection domains;
-unmentioned axes span their full domains. Candidate domains refresh after earlier
-arm bodies refine widths, so later filters cannot gain context from stale domains.
-A work budget bounds visited/generated cells and diagnoses separately from nonexhaustiveness.
-Whole-payload and root catchalls wait only when their remaining cases can disappear
-on width selection. Remaining rectangles induce sets of candidate width assignments;
+unmentioned axes span their full domains. Tag axes carry all declared ordinals;
+inactive payload coordinates are proof-only padding. Invalid tag cells are removed
+only under their ancestor-tag conditions, so an empty child cannot erase a sibling.
+Before each candidate, current public inhabitation facts prune the possible
+residual. A fresh known-inhabited view also excludes unresolved payloads; it is
+rebuilt because inference can make a payload inhabited as well as empty. Filtered
+candidates require a known intersection and settled selected-constructor readiness.
+Candidate domains refresh after earlier arm bodies refine widths or payload types,
+so later filters cannot gain context from stale domains.
+A work budget charges schema, refresh visits (including scalar and sealed axes),
+conditional masks, residual copies/splits and width queries. Exhaustion diagnoses
+separately from nonexhaustiveness.
+Whole-payload and root catchalls wait when their known remaining cases can disappear
+on width selection or their payload inhabitation is unresolved. Remaining rectangles induce sets of candidate width assignments;
 their union must cover every still-possible assignment, sharing dimensions for equal
 numeric variables. Different widths may retain different rectangles. This bounded
 query admits ordinary body context without selecting a width to earn coverage. Known inhabited
 remaining variants also admit context independently of pending widths. An
-unfiltered structural arm before any scalar filter stays admitted. Native selection
+unfiltered structural arm with known inhabited remaining values stays admitted. Native selection
 tests a variant tag before projecting its payload, or projects the inspected root
 for a record arm without loading a tag. It then tests every scalar predicate before
 installing bindings and disposing residual components; failed candidates do neither.
-Substitution closes predicate types without rechecking source or coverage. Recursive
-constructors, alternatives and guards remain unimplemented.
+Every nested tag dominates its payload reads. Constructor declarations retain the
+same checked predicates as proof obligations: after inference, every unselected
+variant must be empty. Head annotations use the same initializer context and
+operational type-validity checks as named declarations. These proofs emit no
+runtime test or failure path.
+Substitution closes predicate types without rechecking source or coverage.
+Alternatives and guards remain unimplemented.
 
 A checked destructuring statement carries one acquired head and the complete leaf
-projection list. Operational record-node checks run even without leaves and use
+projection list. Operational record/constructor-node checks run even without leaves and use
 the same descriptor DATA, slot retention, and place access logic as ordinary safe
 dereference. Acquisition relocates owning fields; crossing a reference establishes
 borrowed storage for subsequent fields. Each leaf receives its actual projected
-graph and current-value authority. Standalone transferred descriptors get inferred
+graph and current-value authority. Variant projection completes the sum's borrowing
+before selecting its payload, retaining inactive evidence and actual stored-slot
+leases. Standalone transferred descriptors get inferred
 outer origins like ordinary local bindings. Variant patterns use
 the same projections relative to the selected payload: owning patterns take the
 acquired fields, while shared/exclusive inspection lends each leaf with that access,

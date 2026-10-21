@@ -50,7 +50,11 @@ impl Interval {
                 high: value as i128,
             },
             MatchTest::Integer { low, high } => Self { low, high },
-            _ => unreachable!("scalar payload predicate"),
+            MatchTest::Variant(tag) => Self {
+                low: tag.number() as i128,
+                high: tag.number() as i128,
+            },
+            _ => unreachable!("checked pattern predicate"),
         }
     }
 
@@ -67,7 +71,7 @@ impl Interval {
 }
 
 // Splitting a product can require exponential space. Bound visited/generated
-// scalar cells, not just rectangle count (each rectangle may have many axes).
+// cells, not just rectangle count (each rectangle may have many axes).
 // This is an implementation resource limit, not an exhaustiveness judgment.
 pub(super) struct Budget(usize);
 
@@ -76,8 +80,8 @@ impl Budget {
         Self(262_144)
     }
 
-    fn charge(&mut self, cells: usize, span: Span) -> Result<()> {
-        self.0 = self.0.checked_sub(cells).ok_or_else(|| {
+    pub fn charge(&mut self, cells: usize, span: Span) -> Result<()> {
+        self.0 = self.0.checked_sub(cells.max(1)).ok_or_else(|| {
             Diagnostic::new(
                 span,
                 "T010",
@@ -88,14 +92,24 @@ impl Budget {
     }
 }
 
-// All scalar projections tested by any arm of one variant form independent
-// axes. An arm constrains only its tested axes; unmentioned fields span their
-// entire domains. Remaining rectangles are disjoint, including across arms.
+// Tested scalar/tag projections form a finite product carrier. Ancestor-guarded
+// exclusions remove impossible tag combinations; inactive payload coordinates
+// are padding, not values. Arms constrain their tested axes. Remaining rectangles
+// are disjoint, including across arms.
 #[derive(Default)]
 pub(super) struct ProductCoverage {
     axes: BTreeMap<Vec<PatternProjection>, usize>,
     types: Vec<Ty>,
+    tag_counts: BTreeMap<usize, usize>,
     remaining: Vec<Vec<Interval>>,
+    // Derived from the current residual, not accumulated: an inference hole
+    // can become inhabited as well as empty between arm bodies.
+    known: Option<Vec<Vec<Interval>>>,
+}
+
+pub(super) struct Exclusion {
+    pub tests: Vec<(Vec<PatternProjection>, MatchTest)>,
+    pub unknown: bool,
 }
 
 impl ProductCoverage {
@@ -106,9 +120,72 @@ impl ProductCoverage {
         }
     }
 
+    pub fn tag_axis(&mut self, test: &PatternTest, ty: &Ty, count: usize) {
+        assert!(count > 0, "a checked constructor names a declared variant");
+        self.axis(test, ty);
+        self.tag_counts.insert(self.axes[&test.projection], count);
+    }
+
+    pub fn axes(&self) -> impl Iterator<Item = (&Vec<PatternProjection>, &Ty)> {
+        self.axes
+            .iter()
+            .map(|(projection, &index)| (projection, &self.types[index]))
+    }
+
+    fn domain(&self, axis: usize, numbers: Option<&Numbers>) -> Interval {
+        if let Some(&count) = self.tag_counts.get(&axis) {
+            Interval {
+                low: 0,
+                high: count as i128 - 1,
+            }
+        } else if let Some(numbers) = numbers {
+            Interval::current(&self.types[axis], numbers)
+        } else {
+            Interval::domain(&self.types[axis])
+        }
+    }
+
     pub fn initialize(&mut self) {
-        self.remaining
-            .push(self.types.iter().map(Interval::domain).collect());
+        self.remaining.push(
+            (0..self.types.len())
+                .map(|axis| self.domain(axis, None))
+                .collect(),
+        );
+    }
+
+    pub fn refresh(
+        &mut self,
+        exclusions: &[Exclusion],
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<()> {
+        let mut unknown = Vec::new();
+        for exclusion in exclusions {
+            let mut selected = (0..self.types.len())
+                .map(|axis| self.domain(axis, None))
+                .collect::<Vec<_>>();
+            budget.charge(selected.len(), span)?;
+            for (projection, test) in &exclusion.tests {
+                let axis = self.axes[projection];
+                selected[axis] = selected[axis].intersect(Interval::test(*test));
+            }
+            if exclusion.unknown {
+                unknown.push(selected);
+            } else {
+                Self::subtract(&mut self.remaining, &selected, budget, span)?;
+            }
+        }
+        self.known = if unknown.is_empty() {
+            None
+        } else {
+            budget.charge(self.remaining.iter().map(Vec::len).sum(), span)?;
+            let mut known = self.remaining.clone();
+            for selected in unknown {
+                Self::subtract(&mut known, &selected, budget, span)?;
+            }
+            Some(known)
+        };
+        Ok(())
     }
 
     pub fn empty(&self) -> bool {
@@ -131,7 +208,7 @@ impl ProductCoverage {
         let mut variables = BTreeMap::new();
         let mut kinds = Vec::<Vec<IntegerType>>::new();
         let mut axes = Vec::new();
-        for ty in &self.types {
+        for (axis, ty) in self.types.iter().enumerate() {
             let ty = numbers.ty(ty);
             axes.push(if let Ty::NumericVariable(site) = ty {
                 let index = *variables.entry(site).or_insert_with(|| {
@@ -141,7 +218,7 @@ impl ProductCoverage {
                 });
                 Width::Inferred(index)
             } else {
-                Width::Fixed(Interval::domain(&ty))
+                Width::Fixed(self.domain(axis, Some(numbers)))
             });
         }
         let mut choices = kinds
@@ -149,7 +226,7 @@ impl ProductCoverage {
             .map(|kinds| (1u16 << kinds.len()) - 1)
             .collect::<Vec<_>>();
         let mut rows = Vec::new();
-        for rectangle in &self.remaining {
+        for rectangle in self.known.as_ref().unwrap_or(&self.remaining) {
             budget.charge(axes.len() + choices.len(), span)?;
             let mut row = choices.clone();
             let mut possible = true;
@@ -190,6 +267,7 @@ impl ProductCoverage {
 
     pub fn clear(&mut self) {
         self.remaining.clear();
+        self.known = None;
     }
 
     pub fn take(
@@ -198,29 +276,38 @@ impl ProductCoverage {
         numbers: &Numbers,
         budget: &mut Budget,
         span: Span,
-    ) -> Result<bool> {
+    ) -> Result<(bool, bool)> {
         budget.charge(self.types.len(), span)?;
         // Earlier arm bodies can refine widths during this lexical walk.
         // Never admit a later filtered candidate from stale outer domains.
-        let mut selected = self
-            .types
-            .iter()
-            .map(|ty| Interval::current(ty, numbers))
+        let mut selected = (0..self.types.len())
+            .map(|axis| self.domain(axis, Some(numbers)))
             .collect::<Vec<_>>();
         for test in tests {
             let axis = self.axes[&test.projection];
             selected[axis] = selected[axis].intersect(Interval::test(test.kind));
         }
         if selected.iter().any(|interval| interval.empty()) {
-            return Ok(false);
+            return Ok((false, false));
         }
-        self.subtract(&selected, budget, span)
+        let possible = Self::subtract(&mut self.remaining, &selected, budget, span)?;
+        let known = if let Some(known) = &mut self.known {
+            Self::subtract(known, &selected, budget, span)?
+        } else {
+            possible
+        };
+        Ok((possible, known))
     }
 
-    fn subtract(&mut self, selected: &[Interval], budget: &mut Budget, span: Span) -> Result<bool> {
+    fn subtract(
+        residual: &mut Vec<Vec<Interval>>,
+        selected: &[Interval],
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<bool> {
         let mut reached = false;
         let mut remaining = Vec::new();
-        for mut rectangle in self.remaining.drain(..) {
+        for mut rectangle in residual.drain(..) {
             budget.charge(rectangle.len(), span)?;
             if rectangle
                 .iter()
@@ -251,7 +338,7 @@ impl ProductCoverage {
                 rectangle[axis] = intersection;
             }
         }
-        self.remaining = remaining;
+        *residual = remaining;
         Ok(reached)
     }
 }
@@ -313,6 +400,126 @@ mod tests {
     };
 
     #[test]
+    fn conditional_tags_keep_inactive_padding_and_refresh_known_worlds() {
+        use crate::ir::Tag;
+        let inner = Ty::Enum(0, Vec::new());
+        let root = Ty::Result(Box::new(inner.clone()), Box::new(Ty::Bool));
+        let predicate = |projection, ty, tag| PatternTest {
+            projection,
+            ty,
+            borrow: None,
+            kind: MatchTest::Variant(tag),
+            span: SPAN,
+        };
+        let ok = predicate(Vec::new(), root.clone(), Tag::Ok);
+        let err = predicate(Vec::new(), root, Tag::Err);
+        let nested = predicate(
+            vec![PatternProjection::Variant(Tag::Ok)],
+            inner,
+            Tag::Variant { id: 0, variant: 0 },
+        );
+        let numbers = Numbers::default();
+        let mut coverage = ProductCoverage::default();
+        coverage.tag_axis(&ok, &ok.ty, 2);
+        coverage.tag_axis(&nested, &nested.ty, 1);
+        coverage.initialize();
+        // Only (Ok, Only) is invalid. The inactive Only coordinate must not
+        // erase the real Err world, nor make the empty Ok payload inhabited.
+        let invalid = Exclusion {
+            tests: vec![
+                (ok.projection.clone(), ok.kind),
+                (nested.projection.clone(), nested.kind),
+            ],
+            unknown: false,
+        };
+        coverage
+            .refresh(&[invalid], &mut Budget::new(), SPAN)
+            .unwrap();
+        assert_eq!(
+            coverage
+                .take(
+                    std::slice::from_ref(&ok),
+                    &numbers,
+                    &mut Budget::new(),
+                    SPAN
+                )
+                .unwrap(),
+            (false, false)
+        );
+        assert_eq!(
+            coverage
+                .take(
+                    std::slice::from_ref(&err),
+                    &numbers,
+                    &mut Budget::new(),
+                    SPAN
+                )
+                .unwrap(),
+            (true, true)
+        );
+        assert!(coverage.empty());
+
+        for inhabited in [true, false] {
+            let mut coverage = ProductCoverage::default();
+            coverage.tag_axis(&ok, &ok.ty, 2);
+            coverage.initialize();
+            let unknown = Exclusion {
+                tests: vec![(Vec::new(), err.kind)],
+                unknown: true,
+            };
+            coverage
+                .refresh(&[unknown], &mut Budget::new(), SPAN)
+                .unwrap();
+            assert_eq!(
+                coverage
+                    .take(
+                        std::slice::from_ref(&ok),
+                        &numbers,
+                        &mut Budget::new(),
+                        SPAN
+                    )
+                    .unwrap(),
+                (true, true)
+            );
+            assert!(!coverage.empty());
+            assert!(
+                !coverage
+                    .definitely_remaining(&numbers, &mut Budget::new(), SPAN)
+                    .unwrap()
+            );
+            let exclusions = if inhabited {
+                Vec::new()
+            } else {
+                vec![Exclusion {
+                    tests: vec![(Vec::new(), err.kind)],
+                    unknown: false,
+                }]
+            };
+            coverage
+                .refresh(&exclusions, &mut Budget::new(), SPAN)
+                .unwrap();
+            assert_eq!(
+                coverage
+                    .definitely_remaining(&numbers, &mut Budget::new(), SPAN)
+                    .unwrap(),
+                inhabited
+            );
+            assert_eq!(
+                coverage
+                    .take(
+                        std::slice::from_ref(&err),
+                        &numbers,
+                        &mut Budget::new(),
+                        SPAN
+                    )
+                    .unwrap(),
+                (inhabited, inhabited)
+            );
+            assert!(coverage.empty());
+        }
+    }
+
+    #[test]
     fn product_subtraction_matches_a_point_set_oracle() {
         let intervals = [
             Interval { low: 0, high: 0 },
@@ -341,9 +548,13 @@ mod tests {
                                 .zip(selected)
                                 .all(|(&p, i)| i.low <= p && p <= i.high)
                         });
-                        let reached = coverage
-                            .subtract(selected, &mut Budget::new(), SPAN)
-                            .unwrap();
+                        let reached = ProductCoverage::subtract(
+                            &mut coverage.remaining,
+                            selected,
+                            &mut Budget::new(),
+                            SPAN,
+                        )
+                        .unwrap();
                         assert_eq!(reached, old != points.len());
                         for point in [[0, 0], [0, 1], [1, 0], [1, 1]] {
                             let copies = coverage

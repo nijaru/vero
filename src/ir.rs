@@ -398,6 +398,31 @@ impl CheckedProgram {
             .map(|ty| self.instantiate(ty, Owner::Enum(*id), args))
     }
 
+    pub(crate) fn variant_tags(&self, ty: &Ty) -> Vec<Tag> {
+        match ty {
+            Ty::Result(..) => vec![Tag::Ok, Tag::Err],
+            Ty::Enum(id, _) => (0..self.enums[*id].variants.len())
+                .map(|variant| Tag::Variant { id: *id, variant })
+                .collect(),
+            Ty::BuiltinEnum(kind) => kind.variants().iter().copied().map(Tag::Builtin).collect(),
+            _ => unreachable!("checked sum type"),
+        }
+    }
+
+    pub(crate) fn payload_type(&self, ty: &Ty, tag: Tag) -> Option<Ty> {
+        match (ty, tag) {
+            (Ty::Result(ok, _), Tag::Ok) => Some(*ok.clone()),
+            (Ty::Result(_, error), Tag::Err) => Some(*error.clone()),
+            (Ty::Enum(id, _), Tag::Variant { id: owner, variant }) if *id == owner => {
+                self.variant_type(ty, variant)
+            }
+            (Ty::BuiltinEnum(kind), Tag::Builtin(variant)) if *kind == variant.owner() => {
+                variant.payload()
+            }
+            _ => unreachable!("checked variant belongs to sum"),
+        }
+    }
+
     pub(crate) fn application_bounds(&self, ty: &Ty) -> Vec<(Origin, Origin)> {
         let (owner, args, bounds) = match ty {
             Ty::Record(id, args) => (Owner::Record(*id), args, &self.records[*id].bounds),
@@ -981,19 +1006,24 @@ pub(crate) enum Tag {
 }
 
 impl Tag {
-    pub fn component(self) -> borrowing::Component {
-        borrowing::Component::Variant(match self {
+    pub fn number(self) -> usize {
+        match self {
             Self::Ok => 0,
             Self::Err => 1,
             Self::Variant { variant, .. } => variant,
             Self::Builtin(variant) => variant.number(),
-        })
+        }
+    }
+
+    pub fn component(self) -> borrowing::Component {
+        borrowing::Component::Variant(self.number())
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum PatternProjection {
     Field(usize),
+    Variant(Tag),
     Deref,
 }
 

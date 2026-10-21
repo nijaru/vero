@@ -3,10 +3,10 @@ mod products;
 use super::Elaborator;
 use crate::{
     ast,
-    ir::{IntegerType, MatchTest, Tag, Ty, TypeVariable, loans::Access},
+    ir::{IntegerType, MatchTest, Ty, TypeVariable, loans::Access},
     source::{Diagnostic, Result, Span},
 };
-use products::{Budget, ProductCoverage};
+use products::{Budget, Exclusion, ProductCoverage};
 
 // Disjoint remaining intervals avoid enumerating fixed-width integer values.
 // Endpoints are mathematical values; numeric inference checks representability,
@@ -81,26 +81,13 @@ impl Elaborator<'_> {
                 low: IntegerType::I64.min(),
                 high: IntegerType::U64.max(),
             }],
-            Ty::Result(ok, error) => [(Tag::Ok, ok), (Tag::Err, error)]
+            Ty::Result(..) | Ty::Enum(..) | Ty::BuiltinEnum(..) => self
+                .values
+                .program
+                .variant_tags(ty)
                 .into_iter()
-                .filter(|(_, ty)| self.inhabited(ty) != Some(false))
-                .map(|(tag, _)| MatchTest::Variant(tag))
-                .collect(),
-            Ty::Enum(id, _) => (0..self.values.program.enums[*id].variants.len())
-                .filter(|&variant| {
-                    self.values
-                        .program
-                        .variant_type(ty, variant)
-                        .as_ref()
-                        .is_none_or(|ty| self.inhabited(ty) != Some(false))
-                })
-                .map(|variant| MatchTest::Variant(Tag::Variant { id: *id, variant }))
-                .collect(),
-            Ty::BuiltinEnum(kind) => kind
-                .variants()
-                .iter()
-                .copied()
-                .map(|variant| MatchTest::Variant(Tag::Builtin(variant)))
+                .map(MatchTest::Variant)
+                .filter(|test| self.case_readiness(ty, *test) != Some(false))
                 .collect(),
             _ if self.inhabited(ty) == Some(false) => Vec::new(),
             _ => {
@@ -114,17 +101,15 @@ impl Elaborator<'_> {
     }
 
     fn case_readiness(&self, ty: &Ty, test: MatchTest) -> Option<bool> {
-        let payload = match (ty, test) {
-            (Ty::Result(ok, _), MatchTest::Variant(Tag::Ok)) => return self.inhabited(ok),
-            (Ty::Result(_, error), MatchTest::Variant(Tag::Err)) => return self.inhabited(error),
-            (Ty::Enum(_, _), MatchTest::Variant(Tag::Variant { variant, .. })) => {
-                self.values.program.variant_type(ty, variant)
-            }
-            (Ty::BuiltinEnum(_), MatchTest::Variant(Tag::Builtin(variant))) => variant.payload(),
-            (_, MatchTest::Variant(_)) => unreachable!("checked variant domain"),
-            _ => return self.inhabited(ty),
-        };
-        payload.as_ref().map_or(Some(true), |ty| self.inhabited(ty))
+        if let MatchTest::Variant(tag) = test {
+            self.values
+                .program
+                .payload_type(ty, tag)
+                .as_ref()
+                .map_or(Some(true), |payload| self.inhabited(payload))
+        } else {
+            self.inhabited(ty)
+        }
     }
 
     pub(super) fn matching(
@@ -248,12 +233,19 @@ impl Elaborator<'_> {
         }
         for candidate in &prepared {
             if matches!(candidate.test, MatchTest::Variant(_) | MatchTest::Record) {
-                for filter in &candidate.pattern.scalar_tests {
+                for filter in &candidate.pattern.tests {
+                    budget.charge(filter.projection.len() + 1, filter.span)?;
                     let tested_ty = self.resolved(&filter.ty);
-                    products
-                        .entry(candidate.test)
-                        .or_default()
-                        .axis(filter, &tested_ty);
+                    let product = products.entry(candidate.test).or_default();
+                    if matches!(filter.kind, MatchTest::Variant(_)) {
+                        product.tag_axis(
+                            filter,
+                            &tested_ty,
+                            self.values.program.variant_tags(&tested_ty).len(),
+                        );
+                    } else {
+                        product.axis(filter, &tested_ty);
+                    }
                     if candidate.readiness == Some(true)
                         && let Ty::NumericVariable(site) = tested_ty
                     {
@@ -269,7 +261,7 @@ impl Elaborator<'_> {
         for product in products.values_mut() {
             product.initialize();
         }
-        let uncertain = unresolved
+        let mut uncertain = unresolved
             || !numeric_sites.is_empty()
             || prepared
                 .iter()
@@ -278,7 +270,6 @@ impl Elaborator<'_> {
                 .0
                 .iter()
                 .any(|test| self.case_readiness(&value_ty, *test).is_none());
-        let mut filtered = std::collections::BTreeSet::new();
         let mut contexts = std::collections::BTreeMap::<_, Vec<Ty>>::new();
         let mut seen = std::collections::BTreeSet::new();
         let mut catchall = false;
@@ -291,12 +282,27 @@ impl Elaborator<'_> {
                     "a catchall must be the final match arm",
                 ));
             }
-            let PreparedArm {
-                test,
-                readiness,
-                pattern,
-            } = candidate;
-            let filters = &pattern.scalar_tests;
+            uncertain |=
+                self.refresh_products(&mut products, &mut coverage, &mut budget, arm.pattern.span)?;
+            let PreparedArm { test, pattern, .. } = candidate;
+            let mut readiness = if unresolved {
+                None
+            } else {
+                self.case_readiness(&self.resolved(&value_ty), test)
+            };
+            for filter in &pattern.tests {
+                if matches!(filter.kind, MatchTest::Variant(_)) {
+                    readiness = match (
+                        readiness,
+                        self.case_readiness(&self.resolved(&filter.ty), filter.kind),
+                    ) {
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        (Some(true), Some(true)) => Some(true),
+                        _ => None,
+                    };
+                }
+            }
+            let filters = &pattern.tests;
             // Integer intervals overlap in source order. Bool and unfiltered
             // constructor duplicates retain their existing diagnostics. Field
             // order does not change a conjunction's selection condition.
@@ -319,22 +325,20 @@ impl Elaborator<'_> {
                 }
             }
             let mut waiting = std::collections::BTreeSet::new();
-            let mut catchall_ready = true;
+            let mut selection_ready = true;
             let covered = if matches!(test, MatchTest::Variant(_) | MatchTest::Record) {
                 if !filters.is_empty() {
                     if coverage.0.contains(&test) {
                         let remaining = products
                             .get_mut(&test)
                             .expect("prepared product predicates");
-                        let covered = remaining.take(
+                        let (covered, known) = remaining.take(
                             filters,
                             &self.numbers,
                             &mut budget,
                             arm.pattern.span,
                         )?;
-                        if covered {
-                            filtered.insert(test);
-                        }
+                        selection_ready = known;
                         if remaining.empty() {
                             coverage.take(test);
                         }
@@ -343,15 +347,17 @@ impl Elaborator<'_> {
                         false
                     }
                 } else {
-                    if filtered.contains(&test)
-                        && let Some(sites) = product_numbers.get(&test)
-                        && !products[&test].definitely_remaining(
+                    if let Some(product) = products.get(&test)
+                        && !product.definitely_remaining(
                             &self.numbers,
                             &mut budget,
                             arm.pattern.span,
                         )?
                     {
-                        waiting.extend(sites.iter().copied());
+                        selection_ready = false;
+                        if let Some(sites) = product_numbers.get(&test) {
+                            waiting.extend(sites.iter().copied());
+                        }
                     }
                     if let Some(remaining) = products.get_mut(&test) {
                         remaining.clear();
@@ -360,7 +366,7 @@ impl Elaborator<'_> {
                 }
             } else if test == MatchTest::Catchall {
                 catchall = true;
-                catchall_ready = !structural;
+                selection_ready = !structural;
                 let numeric_ready = matches!(value_ty, Ty::NumericVariable(_))
                     && !coverage.0.is_empty()
                     && self.numbers.integer_kinds(&value_ty).all(|kind| {
@@ -373,34 +379,37 @@ impl Elaborator<'_> {
                     });
                 for remaining in &coverage.0 {
                     if matches!(remaining, MatchTest::Variant(_) | MatchTest::Record) {
-                        if filtered.contains(remaining)
-                            && let Some(sites) = product_numbers.get(remaining)
-                        {
-                            if products[remaining].definitely_remaining(
-                                &self.numbers,
-                                &mut budget,
-                                arm.pattern.span,
-                            )? {
-                                catchall_ready = true;
-                            } else {
+                        if let Some(product) = products.get(remaining) {
+                            if self.case_readiness(&self.resolved(&value_ty), *remaining)
+                                == Some(true)
+                                && product.definitely_remaining(
+                                    &self.numbers,
+                                    &mut budget,
+                                    arm.pattern.span,
+                                )?
+                            {
+                                selection_ready = true;
+                            } else if let Some(sites) = product_numbers.get(remaining) {
                                 waiting.extend(sites.iter().copied());
                             }
-                        } else if self.case_readiness(&value_ty, *remaining) == Some(true) {
-                            catchall_ready = true;
+                        } else if self.case_readiness(&self.resolved(&value_ty), *remaining)
+                            == Some(true)
+                        {
+                            selection_ready = true;
                         }
                     } else if let Ty::NumericVariable(site) = value_ty {
                         if numeric_ready {
-                            catchall_ready = true;
+                            selection_ready = true;
                         } else {
                             waiting.insert(site);
                         }
                     } else {
-                        catchall_ready = true;
+                        selection_ready = true;
                     }
                 }
                 // One definitely remaining case admits this body's context.
                 // Widths of already sealed variants cannot withhold it.
-                if catchall_ready {
+                if selection_ready {
                     waiting.clear();
                 }
                 !structural || !coverage.0.is_empty()
@@ -411,7 +420,7 @@ impl Elaborator<'_> {
                 && self.inhabited(&value_ty) != Some(false)
                 && covered
                 && waiting.is_empty()
-                && (!catchall || catchall_ready);
+                && selection_ready;
             self.facts
                 .match_arms
                 .insert(arm.pattern.span, (test, reachable));
@@ -467,6 +476,58 @@ impl Elaborator<'_> {
         })
     }
 
+    fn refresh_products(
+        &self,
+        products: &mut std::collections::BTreeMap<MatchTest, ProductCoverage>,
+        coverage: &mut Coverage,
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<bool> {
+        let mut uncertain = false;
+        for (&case, product) in products {
+            budget.charge(1, span)?;
+            let mut exclusions = Vec::new();
+            for (projection, ty) in product.axes() {
+                budget.charge(projection.len() + 1, span)?;
+                let ty = self.resolved(ty);
+                if !matches!(ty, Ty::Result(..) | Ty::Enum(..) | Ty::BuiltinEnum(..)) {
+                    continue;
+                }
+                let guards = projection
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, step)| {
+                        if let crate::ir::PatternProjection::Variant(tag) = step {
+                            Some((projection[..index].to_vec(), MatchTest::Variant(*tag)))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                let tags = self.values.program.variant_tags(&ty);
+                budget.charge(tags.len().saturating_mul(guards.len() + 1), span)?;
+                for tag in tags {
+                    let readiness = self.case_readiness(&ty, MatchTest::Variant(tag));
+                    if readiness == Some(true) {
+                        continue;
+                    }
+                    uncertain |= readiness.is_none();
+                    let mut tests = guards.clone();
+                    tests.push((projection.clone(), MatchTest::Variant(tag)));
+                    exclusions.push(Exclusion {
+                        tests,
+                        unknown: readiness.is_none(),
+                    });
+                }
+            }
+            product.refresh(&exclusions, budget, span)?;
+            if product.empty() {
+                coverage.take(case);
+            }
+        }
+        Ok(uncertain)
+    }
+
     fn prepare_match_arm(
         &mut self,
         arm: &ast::Arm,
@@ -486,7 +547,7 @@ impl Elaborator<'_> {
                     super::patterns::PatternContext {
                         borrow,
                         uncertain: unresolved,
-                        mode: super::patterns::PatternMode::ScalarTest,
+                        mode: super::patterns::PatternMode::Selection,
                     },
                 )?;
                 (
@@ -510,9 +571,9 @@ impl Elaborator<'_> {
                         Diagnostic::new(arm.pattern.span, "N002", "unknown match constructor")
                     })?;
                 self.prepare_use(&constructor.owner)?;
-                self.constrain(
-                    &constructor.owner.application.ty,
+                self.constrain_shape(
                     value_ty,
+                    &constructor.owner.application.ty,
                     arm.pattern.span,
                 )?;
                 pattern = match (&constructor.payload, payload) {
@@ -522,7 +583,7 @@ impl Elaborator<'_> {
                         super::patterns::PatternContext {
                             borrow,
                             uncertain: unresolved,
-                            mode: super::patterns::PatternMode::ScalarTest,
+                            mode: super::patterns::PatternMode::Selection,
                         },
                     )?,
                     (None, None) => super::ResolvedPattern::default(),

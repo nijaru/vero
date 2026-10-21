@@ -670,9 +670,7 @@ impl<'a> Parser<'a> {
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
         let pattern = self.binding_pattern()?;
-        let annotation = if matches!(pattern.kind, BindingPatternKind::Name { .. })
-            && self.eat(&Kind::Colon).is_some()
-        {
+        let annotation = if self.eat(&Kind::Colon).is_some() {
             Some(self.ty(false)?)
         } else {
             None
@@ -691,10 +689,12 @@ impl<'a> Parser<'a> {
                 value,
             },
             BindingPatternKind::Record(_)
+            | BindingPatternKind::Constructor { .. }
             | BindingPatternKind::Integer(_)
             | BindingPatternKind::Bool(_) => StmtKind::Destructure {
                 pattern,
                 mutable,
+                annotation,
                 value,
             },
         };
@@ -735,23 +735,48 @@ impl<'a> Parser<'a> {
         }
         let path = self.value_path()?;
         let start = path.span;
-        if self.eat(&Kind::LBrace).is_none() {
-            let ExprKind::Name(name) = path.kind else {
-                return Err(self.error("qualified bindings need a record pattern"));
-            };
+        if self.eat(&Kind::LBrace).is_some() {
+            let (record, span) = self.record_pattern(path)?;
             return Ok(BindingPattern {
-                kind: BindingPatternKind::Name {
-                    name,
-                    mutable: false,
-                },
-                span: start,
+                kind: BindingPatternKind::Record(record),
+                span,
             });
         }
-        let (record, span) = self.record_pattern(path)?;
-        Ok(BindingPattern {
-            kind: BindingPatternKind::Record(record),
-            span,
-        })
+        if self.eat(&Kind::LParen).is_some() {
+            let (payload, end) = self.pattern_payload()?;
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Constructor {
+                    path: Box::new(path),
+                    payload: payload.map(Box::new),
+                },
+                span: start.join(end),
+            });
+        }
+        let kind = if let ExprKind::Name(name) = path.kind {
+            BindingPatternKind::Name {
+                name,
+                mutable: false,
+            }
+        } else {
+            BindingPatternKind::Constructor {
+                path: Box::new(path),
+                payload: None,
+            }
+        };
+        Ok(BindingPattern { kind, span: start })
+    }
+
+    fn pattern_payload(&mut self) -> Result<(Option<BindingPattern>, Span)> {
+        self.newlines();
+        let payload = if self.at(&Kind::RParen) {
+            None
+        } else {
+            let pattern = self.binding_pattern()?;
+            self.newlines();
+            Some(pattern)
+        };
+        let end = self.expect(&Kind::RParen, "')' after the single payload pattern")?;
+        Ok((payload, end))
     }
 
     // The opening brace has already been consumed, for both declaration/payload
@@ -1303,16 +1328,9 @@ impl<'a> Parser<'a> {
         }
         let parenthesized = !wildcard && self.eat(&Kind::LParen).is_some();
         let payload = if parenthesized {
-            self.newlines();
-            let binding = if self.at(&Kind::RParen) {
-                None
-            } else {
-                let pattern = self.binding_pattern()?;
-                self.newlines();
-                Some(pattern)
-            };
-            span = span.join(self.expect(&Kind::RParen, "')' after the single payload pattern")?);
-            binding
+            let (payload, end) = self.pattern_payload()?;
+            span = span.join(end);
+            payload
         } else {
             None
         };
@@ -2029,6 +2047,7 @@ pub fn handle(var
             pattern,
             mutable,
             value,
+            ..
         } = &parsed.statements[0].kind
         else {
             panic!("record binding")

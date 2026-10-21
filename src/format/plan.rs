@@ -117,8 +117,16 @@ impl Plan {
                     }
                     self.expr(value, tokens);
                 }
-                StmtKind::Destructure { pattern, value, .. } => {
+                StmtKind::Destructure {
+                    pattern,
+                    annotation,
+                    value,
+                    ..
+                } => {
                     self.pattern(pattern, tokens);
+                    if let Some(annotation) = annotation {
+                        self.ty(annotation, tokens);
+                    }
                     self.expr(value, tokens);
                 }
                 StmtKind::Assign { target, value } => {
@@ -160,6 +168,12 @@ impl Plan {
         }
         if let crate::ast::BindingPatternKind::Record(record) = &pattern.kind {
             self.record_pattern(record, tokens);
+        }
+        if let crate::ast::BindingPatternKind::Constructor { path, payload } = &pattern.kind {
+            self.expr(path, tokens);
+            if let Some(payload) = payload {
+                self.pattern(payload, tokens);
+            }
         }
     }
 

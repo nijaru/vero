@@ -1,4 +1,4 @@
-use super::{Destructure, Elaborator, PatternRecord, ResolvedPattern};
+use super::{Destructure, Elaborator, PatternNode, ResolvedPattern};
 use crate::{
     ast::{self, BindingPatternKind, RecordPatternField},
     ir::{
@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 pub(super) enum PatternMode {
     #[default]
     Declaration,
-    ScalarTest,
+    Selection,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -48,9 +48,33 @@ impl IntegerBinding {
 impl Elaborator<'_> {
     // These obligations do not control flow. Select widths through all ordinary
     // contexts and numeric defaults before proving that a range is irrefutable.
-    pub(super) fn validate_integer_bindings(&self) -> Result<()> {
+    pub(super) fn validate_declaration_patterns(&self) -> Result<()> {
         for (&span, integer) in &self.integer_bindings {
             integer.validate(&self.resolved(&integer.ty), span)?;
+        }
+        for destructure in self.facts.destructures.values() {
+            for test in &destructure.pattern.tests {
+                let crate::ir::MatchTest::Variant(selected) = test.kind else {
+                    continue;
+                };
+                let ty = self.resolved(&test.ty);
+                for tag in self.values.program.variant_tags(&ty) {
+                    if tag != selected
+                        && self
+                            .values
+                            .program
+                            .payload_type(&ty, tag)
+                            .as_ref()
+                            .is_none_or(|payload| self.inhabited(payload) != Some(false))
+                    {
+                        return Err(Diagnostic::new(
+                            test.span,
+                            "T004",
+                            "constructor declaration pattern is refutable",
+                        ));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -58,16 +82,21 @@ impl Elaborator<'_> {
     pub(super) fn destructure(
         &mut self,
         pattern: &ast::BindingPattern,
+        annotation: Option<&ast::TypeExpr>,
         value: &ast::Expr,
         span: Span,
         admitted: bool,
     ) -> Result<Ty> {
         // The initializer may be a record or any safe reference shell around
         // it. Constrain the tested shape, not the acquired head shape.
-        let ty = self.expr(value, None, true, admitted)?;
+        let annotation = annotation
+            .map(|syntax| self.local_type(syntax))
+            .transpose()?;
+        let ty = self.expr(value, annotation.as_ref(), true, admitted)?;
+        let head = annotation.unwrap_or_else(|| ty.clone());
         let resolved = self.resolve_pattern(
             pattern,
-            &ty,
+            &head,
             PatternContext {
                 mode: PatternMode::Declaration,
                 ..PatternContext::default()
@@ -76,7 +105,7 @@ impl Elaborator<'_> {
         self.facts.destructures.insert(
             span,
             Destructure {
-                head: ty.clone(),
+                head,
                 pattern: resolved,
             },
         );
@@ -130,14 +159,14 @@ impl Elaborator<'_> {
             } else {
                 self.constrain(&Ty::Bool, &ty, pattern.span)?;
             }
-            if context.mode != PatternMode::ScalarTest {
+            if context.mode != PatternMode::Selection {
                 return Err(Diagnostic::new(
                     pattern.span,
                     "T004",
                     "Bool declaration pattern is refutable",
                 ));
             }
-            resolved.scalar_tests.push(crate::ir::PatternTest {
+            resolved.tests.push(crate::ir::PatternTest {
                 projection: projection.clone(),
                 ty: ty.clone(),
                 borrow: context.borrow,
@@ -160,8 +189,13 @@ impl Elaborator<'_> {
             projection.truncate(prefix);
             return Ok(());
         }
+        if matches!(pattern.kind, BindingPatternKind::Constructor { .. }) {
+            self.constructor_pattern_at(pattern, &ty, context, projection, resolved)?;
+            projection.truncate(prefix);
+            return Ok(());
+        }
         let BindingPatternKind::Record(record) = &pattern.kind else {
-            unreachable!("scalar and name patterns handled above")
+            unreachable!("scalar, constructor and name patterns handled above")
         };
         self.record_pattern_at(record, pattern.span, &ty, context, projection, resolved)?;
         projection.truncate(prefix);
@@ -217,7 +251,7 @@ impl Elaborator<'_> {
             self.constrain_shape(ty, &nominal, span)?;
         }
         context.uncertain |= unresolved;
-        resolved.records.push(PatternRecord {
+        resolved.nodes.push(PatternNode {
             span,
             ty: nominal.clone(),
             projection: projection.clone(),
@@ -289,6 +323,79 @@ impl Elaborator<'_> {
         Ok(())
     }
 
+    fn constructor_pattern_at(
+        &mut self,
+        pattern: &ast::BindingPattern,
+        ty: &Ty,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        let BindingPatternKind::Constructor { path, payload } = &pattern.kind else {
+            unreachable!("constructor pattern")
+        };
+        let span = pattern.span;
+        let payload = payload.as_deref();
+        let path = path.path().expect("parsed constructor pattern path");
+        let unresolved = matches!(ty, Ty::TypeVariable(_));
+        let shape = if unresolved {
+            let shape = if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
+                Ty::Result(
+                    Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                    Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                )
+            } else {
+                self.values
+                    .constructor(&path, span, None)?
+                    .ok_or_else(|| Diagnostic::new(span, "N002", "unknown match constructor"))?
+                    .owner
+                    .application
+                    .ty
+            };
+            self.defer_match(ty.clone(), shape.clone(), span);
+            context.uncertain = true;
+            shape
+        } else {
+            ty.clone()
+        };
+        let constructor = self
+            .values
+            .constructor(&path, span, Some(&shape))?
+            .ok_or_else(|| Diagnostic::new(span, "N002", "unknown match constructor"))?;
+        self.prepare_use(&constructor.owner)?;
+        self.constrain_shape(&shape, &constructor.owner.application.ty, span)?;
+        resolved.nodes.push(PatternNode {
+            span,
+            ty: shape.clone(),
+            projection: projection.clone(),
+            borrow: context.borrow,
+        });
+        resolved.tests.push(crate::ir::PatternTest {
+            projection: projection.clone(),
+            ty: shape,
+            borrow: context.borrow,
+            kind: crate::ir::MatchTest::Variant(constructor.tag),
+            span,
+        });
+        match (&constructor.payload, payload) {
+            (Some(ty), Some(payload)) => {
+                projection.push(PatternProjection::Variant(constructor.tag));
+                self.pattern_at(payload, ty, context, projection, resolved)?;
+                projection.pop();
+            }
+            (None, None) => {}
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "pattern payload does not match the variant",
+                ));
+            }
+        }
+        self.facts.constructors.insert(span, constructor);
+        Ok(())
+    }
+
     fn integer_binding(
         &mut self,
         span: Span,
@@ -320,8 +427,8 @@ impl Elaborator<'_> {
         } else {
             low
         };
-        if context.mode == PatternMode::ScalarTest {
-            resolved.scalar_tests.push(crate::ir::PatternTest {
+        if context.mode == PatternMode::Selection {
+            resolved.tests.push(crate::ir::PatternTest {
                 projection: projection.to_vec(),
                 ty: ty.clone(),
                 borrow: context.borrow,

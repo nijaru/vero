@@ -73,6 +73,11 @@ impl Flow {
                 live.remove(&self.bindings[&pattern.span]);
             }
             ast::BindingPatternKind::Record(record) => self.kill_record_pattern(record, live),
+            ast::BindingPatternKind::Constructor { payload, .. } => {
+                if let Some(payload) = payload {
+                    self.kill_pattern(payload, live);
+                }
+            }
         }
     }
 
@@ -338,6 +343,11 @@ impl Resolver {
             ast::BindingPatternKind::Record(record) => {
                 self.record_pattern(record, mutable, names)?
             }
+            ast::BindingPatternKind::Constructor { payload, .. } => {
+                if let Some(payload) = payload {
+                    self.pattern(payload, mutable, names)?;
+                }
+            }
         }
         Ok(())
     }
@@ -380,6 +390,7 @@ impl Resolver {
                     pattern,
                     mutable,
                     value,
+                    ..
                 } => {
                     self.expression(value)?;
                     self.pattern(pattern, *mutable, &mut BTreeSet::new())?;

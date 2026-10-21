@@ -64,13 +64,13 @@ pub(super) struct Destructure {
 
 #[derive(Clone, Default)]
 pub(super) struct ResolvedPattern {
-    pub scalar_tests: Vec<crate::ir::PatternTest>,
-    pub records: Vec<PatternRecord>,
+    pub tests: Vec<crate::ir::PatternTest>,
+    pub nodes: Vec<PatternNode>,
     pub bindings: Vec<crate::ir::PatternBinding>,
 }
 
 #[derive(Clone)]
-pub(super) struct PatternRecord {
+pub(super) struct PatternNode {
     pub span: Span,
     pub ty: Ty,
     pub projection: Vec<crate::ir::PatternProjection>,
@@ -168,7 +168,7 @@ impl Typing {
         }
         elaborator.components.finalize()?;
         elaborator.numbers.finalize()?;
-        elaborator.validate_integer_bindings()?;
+        elaborator.validate_declaration_patterns()?;
         elaborator.facts.canonicalize(
             program,
             function,
@@ -290,10 +290,10 @@ impl Typing {
                 .values_mut()
                 .map(|facts| &mut facts.pattern),
         ) {
-            for test in &mut pattern.scalar_tests {
+            for test in &mut pattern.tests {
                 test.ty = resolve(&test.ty);
             }
-            for record in &mut pattern.records {
+            for record in &mut pattern.nodes {
                 record.ty = resolve(&record.ty);
             }
         }
@@ -445,9 +445,18 @@ impl Elaborator<'_> {
                         .insert(self.flow.bindings[&statement.span], ty.clone());
                     ty
                 }
-                ast::StmtKind::Destructure { pattern, value, .. } => {
-                    self.destructure(pattern, value, statement.span, admitted)?
-                }
+                ast::StmtKind::Destructure {
+                    pattern,
+                    annotation,
+                    value,
+                    ..
+                } => self.destructure(
+                    pattern,
+                    annotation.as_ref(),
+                    value,
+                    statement.span,
+                    admitted,
+                )?,
                 ast::StmtKind::Assign { target, value } => {
                     // Both operands have lexical types regardless of access
                     // order. Target loop-result equations are conditional on a
