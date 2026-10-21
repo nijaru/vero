@@ -204,22 +204,23 @@ impl FunctionChecker<'_> {
                 source.borrowing
             };
             let ty = self.typing.local(binding.local).clone();
-            if binding.passing.borrowed() {
-                let Ty::Reference {
-                    origin, referent, ..
-                } = &ty
-                else {
+            let actual = if binding.passing.borrowed() {
+                let Ty::Reference { origin, access, .. } = &ty else {
                     unreachable!("borrowed pattern binding")
                 };
-                self.inference.witness_type(self.program, referent, *origin);
+                // The real borrow witnesses the actual referent, not the
+                // canonical type selected by a different alternative.
+                self.inference
+                    .witness_type(self.program, &source.ty, *origin);
+                Ty::Reference {
+                    origin: *origin,
+                    access: *access,
+                    referent: Box::new(source.ty),
+                }
             } else {
-                self.relate_reference_validity(&source.ty, &ty);
-            }
-            if ty.borrow().is_some() {
-                self.retain_origin_evidence(&ty, &borrowing, true);
-                self.require_type(&ty, binding.span)?;
-                self.validate_inference(binding.span)?;
-            }
+                source.ty
+            };
+            self.validate_value_contract(&actual, &borrowing, &ty, binding.span)?;
             self.bind(binding.local, borrowing);
         }
         // No user operation runs during projection/installation. Every surviving

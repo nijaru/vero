@@ -10,6 +10,7 @@ pub(super) struct Declaration {
     pub name: String,
     pub mutable: bool,
     pub depth: usize,
+    pub site: Span,
 }
 
 #[derive(Default)]
@@ -34,6 +35,7 @@ impl Flow {
             scopes: vec![BTreeMap::new()],
             loops: Vec::new(),
             next: function.params.len(),
+            pattern_bindings: BTreeMap::new(),
         };
         for (id, parameter) in function.params.iter().enumerate() {
             resolver.scopes[0].insert(parameter.name.clone(), id);
@@ -60,6 +62,7 @@ impl Flow {
                 name: "_".into(),
                 mutable,
                 depth,
+                site: span,
             },
         );
         id
@@ -67,6 +70,11 @@ impl Flow {
 
     fn kill_pattern(&self, pattern: &ast::BindingPattern, live: &mut Live) {
         match &pattern.kind {
+            ast::BindingPatternKind::Alternatives(alternatives) => {
+                for pattern in alternatives {
+                    self.kill_pattern(pattern, live);
+                }
+            }
             ast::BindingPatternKind::Name { .. }
             | ast::BindingPatternKind::Integer(_)
             | ast::BindingPatternKind::Bool(_) => {
@@ -78,6 +86,25 @@ impl Flow {
                     self.kill_pattern(payload, live);
                 }
             }
+        }
+    }
+
+    fn kill_match_pattern(&self, pattern: &ast::Pattern, live: &mut Live) {
+        match &pattern.kind {
+            ast::PatternKind::Alternatives(alternatives) => {
+                for pattern in alternatives {
+                    self.kill_match_pattern(pattern, live);
+                }
+            }
+            ast::PatternKind::Constructor {
+                payload: Some(payload),
+                ..
+            } => self.kill_pattern(payload, live),
+            ast::PatternKind::Record(record) => self.kill_record_pattern(record, live),
+            ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
+                live.remove(&self.bindings[&pattern.span]);
+            }
+            _ => {}
         }
     }
 
@@ -257,23 +284,7 @@ impl Flow {
                 for arm in arms {
                     let mut before = self.block(&arm.body, live.clone());
                     self.after.insert(arm.pattern.span, before.clone());
-                    match &arm.pattern.kind {
-                        ast::PatternKind::Constructor {
-                            payload: Some(pattern),
-                            ..
-                        } => {
-                            self.kill_pattern(pattern, &mut before);
-                        }
-                        ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
-                            before.remove(&self.bindings[&arm.pattern.span]);
-                        }
-                        ast::PatternKind::Record(record) => {
-                            self.kill_record_pattern(record, &mut before)
-                        }
-                        ast::PatternKind::Constructor { payload: None, .. }
-                        | ast::PatternKind::Bool(_)
-                        | ast::PatternKind::Integer(_) => {}
-                    }
+                    self.kill_match_pattern(&arm.pattern, &mut before);
                     continuation.extend(before);
                 }
                 self.expression(value, continuation)
@@ -294,6 +305,7 @@ struct Resolver {
     scopes: Vec<BTreeMap<String, usize>>,
     loops: Vec<(Span, Option<String>)>,
     next: usize,
+    pattern_bindings: BTreeMap<String, usize>,
 }
 
 impl Resolver {
@@ -307,6 +319,7 @@ impl Resolver {
                 name: name.into(),
                 mutable,
                 depth: self.scopes.len() - 1,
+                site: span,
             },
         );
         if name != "_" {
@@ -317,6 +330,84 @@ impl Resolver {
         }
     }
 
+    fn same_names(
+        expected: &mut Option<BTreeSet<String>>,
+        names: &BTreeSet<String>,
+        span: Span,
+    ) -> Result<()> {
+        if expected.as_ref().is_some_and(|expected| expected != names) {
+            return Err(Diagnostic::new(
+                span,
+                "N001",
+                "alternative patterns must bind the same names",
+            ));
+        }
+        *expected = Some(names.clone());
+        Ok(())
+    }
+
+    fn bind_pattern(
+        &mut self,
+        name: &str,
+        mutable: bool,
+        span: Span,
+        names: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        if name != "_" && !names.insert(name.into()) {
+            return Err(Diagnostic::new(
+                span,
+                "N001",
+                "duplicate binding in one pattern",
+            ));
+        }
+        if let Some(&local) = self.pattern_bindings.get(name) {
+            if self.flow.declarations[&local].mutable != mutable {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "alternative patterns must use the same binding permissions",
+                ));
+            }
+            self.flow.bindings.insert(span, local);
+        } else {
+            self.bind(name, mutable, span);
+            if name != "_" {
+                self.pattern_bindings
+                    .insert(name.into(), self.flow.bindings[&span]);
+            }
+        }
+        Ok(())
+    }
+
+    fn match_pattern(
+        &mut self,
+        pattern: &ast::Pattern,
+        names: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        match &pattern.kind {
+            ast::PatternKind::Alternatives(alternatives) => {
+                let before = names.clone();
+                let mut expected = None;
+                for pattern in alternatives {
+                    names.clone_from(&before);
+                    self.match_pattern(pattern, names)?;
+                    Self::same_names(&mut expected, names, pattern.span)?;
+                }
+            }
+            ast::PatternKind::Constructor {
+                payload: Some(payload),
+                ..
+            } => self.pattern(payload, false, names)?,
+            ast::PatternKind::Record(record) => self.record_pattern(record, false, names)?,
+            ast::PatternKind::Wildcard => self.bind("_", false, pattern.span),
+            ast::PatternKind::Binding { name, mutable } => {
+                self.bind_pattern(name, *mutable, pattern.span, names)?
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
     fn pattern(
         &mut self,
         pattern: &ast::BindingPattern,
@@ -324,6 +415,15 @@ impl Resolver {
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
         match &pattern.kind {
+            ast::BindingPatternKind::Alternatives(alternatives) => {
+                let before = names.clone();
+                let mut expected = None;
+                for pattern in alternatives {
+                    names.clone_from(&before);
+                    self.pattern(pattern, mutable, names)?;
+                    Self::same_names(&mut expected, names, pattern.span)?;
+                }
+            }
             ast::BindingPatternKind::Integer(_) | ast::BindingPatternKind::Bool(_) => {
                 self.bind("_", false, pattern.span)
             }
@@ -331,14 +431,7 @@ impl Resolver {
                 name,
                 mutable: leaf_mutable,
             } => {
-                if name != "_" && !names.insert(name.clone()) {
-                    return Err(Diagnostic::new(
-                        pattern.span,
-                        "N001",
-                        "duplicate binding in one pattern",
-                    ));
-                }
-                self.bind(name, mutable || *leaf_mutable, pattern.span);
+                self.bind_pattern(name, mutable || *leaf_mutable, pattern.span, names)?;
             }
             ast::BindingPatternKind::Record(record) => {
                 self.record_pattern(record, mutable, names)?
@@ -393,7 +486,9 @@ impl Resolver {
                     ..
                 } => {
                     self.expression(value)?;
+                    self.pattern_bindings.clear();
                     self.pattern(pattern, *mutable, &mut BTreeSet::new())?;
+                    self.pattern_bindings.clear();
                 }
                 StmtKind::Assign { target, value } => {
                     self.expression(value)?;
@@ -497,24 +592,9 @@ impl Resolver {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());
-                    match &arm.pattern.kind {
-                        ast::PatternKind::Constructor {
-                            payload: Some(pattern),
-                            ..
-                        } => {
-                            self.pattern(pattern, false, &mut BTreeSet::new())?;
-                        }
-                        ast::PatternKind::Record(record) => {
-                            self.record_pattern(record, false, &mut BTreeSet::new())?
-                        }
-                        ast::PatternKind::Wildcard => {
-                            self.bind("_", false, arm.pattern.span);
-                        }
-                        ast::PatternKind::Binding { name, mutable } => {
-                            self.bind(name, *mutable, arm.pattern.span);
-                        }
-                        _ => {}
-                    }
+                    self.pattern_bindings.clear();
+                    self.match_pattern(&arm.pattern, &mut BTreeSet::new())?;
+                    self.pattern_bindings.clear();
                     self.block(&arm.body)?;
                     self.scopes.pop();
                 }

@@ -34,8 +34,8 @@ The dependency order is:
    effects, source-less recursion boundaries, and interface-only DATA. Preserve
    qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
    without treating finite routes as delivery of the larger design-only specimens.
-3. Extend the qualified record/recursive-constructor matching with alternatives,
-   then borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
+3. Extend qualified recursive match alternatives to joint-irrefutable declarations
+   with choice-aware lexical cleanup, then add borrowed-binding guards. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
 ### First-delivery admission
@@ -233,7 +233,7 @@ migration. Preserve the new disposal timing and explicit Copy promises in caller
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Preserve stored-descriptor leases and per-node
 Drop/access checks from recursive constructor patterns as matching expands to
-alternatives and borrowed-binding guards.
+alternative declarations with persistent selected cleanup order, and borrowed-binding guards.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming

@@ -114,6 +114,7 @@ pub(super) struct FunctionChecker<'a> {
     typing: Typing,
     states: BTreeMap<usize, State>,
     cleanup_regions: ir::cleanup::Regions<cleanup::Owner>,
+    alternative_work: super::typing::PatternBudget,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, cleanup::Temporary>,
     live: BTreeSet<usize>,
@@ -177,6 +178,7 @@ impl<'a> FunctionChecker<'a> {
             typing,
             states: BTreeMap::new(),
             cleanup_regions: ir::cleanup::Regions::default(),
+            alternative_work: super::typing::PatternBudget::new(),
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
             live: BTreeSet::new(),
@@ -332,19 +334,36 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn expect(&self, expression: &Expr, expected: &Ty) -> Result<()> {
-        if !self.compatible(expression, expected) {
-            if self.program.contains_borrow(&expression.ty)
+        self.expect_contents(
+            &expression.ty,
+            &expression.borrowing,
+            expected,
+            expression.span,
+        )
+    }
+
+    fn expect_contents(
+        &self,
+        actual: &Ty,
+        borrowing: &Borrowing,
+        expected: &Ty,
+        span: Span,
+    ) -> Result<()> {
+        let compatible = !self.program.inhabited(actual)
+            || (!(expected.borrow().is_some() && !borrowing.has_capabilities())
+                && self.compatible_contents(actual, borrowing, expected, false));
+        if !compatible {
+            if self.program.contains_borrow(actual)
                 && self.program.contains_borrow(expected)
-                && self.inference.ty(&expression.ty).physical()
-                    == self.inference.ty(expected).physical()
+                && self.inference.ty(actual).physical() == self.inference.ty(expected).physical()
             {
                 return Err(Diagnostic::new(
-                    expression.span,
+                    span,
                     "B003",
                     "borrow does not outlive the required origin",
                 ));
             }
-            return Err(self.mismatch(expression.span, &expression.ty, expected));
+            return Err(self.mismatch(span, actual, expected));
         }
         Ok(())
     }

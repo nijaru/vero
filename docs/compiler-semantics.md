@@ -916,7 +916,39 @@ variant must be empty. Head annotations use the same initializer context and
 operational type-validity checks as named declarations. These proofs emit no
 runtime test or failure path.
 Substitution closes predicate types without rechecking source or coverage.
-Alternatives and guards remain unimplemented.
+
+Match alternatives enumerate selections in the original pattern tree, not synthetic
+executable ASTs. Only active nested choices multiply candidates; earlier written
+choices vary more slowly. Flow maps repeated common names to one local and one
+canonical inference site, while checking each candidate's names and writability.
+Preparation constrains common binding types and compares acquisition kinds before
+checking the source arm's body once as a lexical type solution. Every installation
+validates the actual projected value against that common contract using ordinary
+coercion checks, including invariant nominal and nested-reference origins; a real
+borrow witnesses its actual referent, not another candidate's type. Standalone
+reference shortening still uses its actual suppliers. Coverage retains
+source-arm boundaries: alternatives may overlap, but exact duplicate predicates in
+different arms retain their diagnostics.
+
+Operational checking restores the preselection state for each complete candidate,
+installs its own projections, disposes residue, then processes the original body
+against that frozen Typing. It retains candidate-specific checked IR bodies and
+joins continuing state only after named cleanup. This preserves selected written
+binding order through normal and nonlocal exits without retyping generic source
+under substitutions or using private body facts. Source-site loans are keyed by a
+stable nested candidate path as well as their issuance site: siblings cannot widen
+one another's targets, while loop replay within one path still converges. Access
+and outgoing obligations from every actual path remain required; repeated warnings
+at the same source statement are emitted once. Candidate/schema/coverage and static
+body expansion charge the match work budget. A separate cumulative per-function
+budget charges operational alternatives, including nested expansion and loop replay.
+
+The native backend receives ordered candidate arms with their checked binding and
+body plans. Its existing regions therefore use the selected candidate's written
+owner order. No runtime cleanup selector is required for these match-local bindings.
+Plain-declaration alternatives remain unsupported: their selected order would have
+to survive subsequent statements in the enclosing lexical region. Guards remain
+unimplemented.
 
 A checked destructuring statement carries one acquired head and the complete leaf
 projection list. Operational record/constructor-node checks run even without leaves and use
@@ -957,8 +989,8 @@ may rewrite its own dying storage while full-expression suppliers remain alive;
 modular outgoing-store effects into surviving caller slots still reject temporary
 owners. Own-destination and capability checks remain unchanged.
 
-Lexical matching records each arm's checked test and reachability for operational
-checking. Finite tags and Bool values use remaining cases; integers subtract
+Lexical matching records each source arm's ordered checked candidates and their
+reachability for operational checking. Finite tags and Bool values use remaining cases; integers subtract
 inclusive mathematical intervals without enumerating values. Empty/fully covered
 integer arms contribute no continuing result, but still undergo source checking.
 A final wildcard is checked against the remaining cases/intervals. It has no

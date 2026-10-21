@@ -312,40 +312,56 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
-        if !self.program.inhabited(&value.ty) {
-            self.require_type(&value.ty, value.span)?;
-            self.require_type(expected, value.span)?;
-            return Ok(value);
+    // Coercion and pattern installation must validate the same actual stored
+    // contract. Shape-only lexical inference supplies no origin equality.
+    pub(super) fn validate_value_contract(
+        &mut self,
+        actual: &Ty,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        expected: &Ty,
+        span: Span,
+    ) -> Result<()> {
+        if !self.program.inhabited(actual) {
+            self.require_type(actual, span)?;
+            self.require_type(expected, span)?;
+            return Ok(());
         }
-        self.retain_origin_evidence(&value.ty, &value.borrowing, false);
-        self.require_type(&value.ty, value.span)?;
-        self.require_type(expected, value.span)?;
-        if !self.inference.numeric_compatible(&value.ty, expected) {
+        self.retain_origin_evidence(actual, borrowing, false);
+        self.require_type(actual, span)?;
+        self.require_type(expected, span)?;
+        if !self.inference.numeric_compatible(actual, expected) {
             return Err(self.mismatch(
-                value.span,
-                &self.inference.ty(&value.ty),
+                span,
+                &self.inference.ty(actual),
                 &self.inference.ty(expected),
             ));
         }
-        self.expect(&value, expected)?;
-        self.relate_reference_validity(&value.ty, expected);
+        self.expect_contents(actual, borrowing, expected, span)?;
+        self.relate_reference_validity(actual, expected);
         // Retain the destination's raw variables before later constraints can
         // resolve them. This does not equate a standalone source descriptor.
-        self.retain_origin_evidence(expected, &value.borrowing, true);
+        self.retain_origin_evidence(expected, borrowing, true);
         if !self.inference.applications(
-            &value.ty,
+            actual,
             expected,
             false,
             &self.program.signatures[self.function].bounds,
         ) {
             return Err(Diagnostic::new(
-                value.span,
+                span,
                 "B003",
                 "borrow-containing applications require invariant origins",
             ));
         }
-        self.validate_inference(value.span)?;
+        self.validate_inference(span)?;
+        Ok(())
+    }
+
+    pub(super) fn coerce(&mut self, value: Expr, expected: &Ty) -> Result<Expr> {
+        self.validate_value_contract(&value.ty, &value.borrowing, expected, value.span)?;
+        if !self.program.inhabited(&value.ty) {
+            return Ok(value);
+        }
         let resolved = self.inference.ty(expected);
         if value.ty == resolved {
             return Ok(value);

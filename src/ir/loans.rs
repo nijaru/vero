@@ -91,11 +91,20 @@ pub(crate) struct Loan {
 #[derive(Default)]
 pub(crate) struct Loans {
     entries: Vec<Loan>,
-    sites: BTreeMap<Site, LoanId>,
+    sites: BTreeMap<(Vec<(Span, usize)>, Site), LoanId>,
+    choices: Vec<(Span, usize)>,
     revision: usize,
 }
 
 impl Loans {
+    pub fn enter_candidate(&mut self, group: Span, candidate: usize) {
+        self.choices.push((group, candidate));
+    }
+
+    pub fn leave_candidate(&mut self) {
+        self.choices.pop().expect("active pattern candidate");
+    }
+
     pub fn issue(
         &mut self,
         site: Site,
@@ -103,6 +112,9 @@ impl Loans {
         target: Option<Target>,
         parents: impl IntoIterator<Item = LoanId>,
     ) -> LoanId {
+        // Distinct complete candidates must not widen one another's issuance
+        // sites. A stable path still summarizes loop instances to a fixed point.
+        let site = (self.choices.clone(), site);
         let id = match self.sites.get(&site) {
             Some(&id) => {
                 assert_eq!(self.entries[id].access, access, "stable loan access");
@@ -140,7 +152,7 @@ impl Loans {
     pub fn origin(&self, id: LoanId) -> Option<Span> {
         self.sites
             .iter()
-            .find_map(|(site, &loan)| (loan == id).then(|| site.span()).flatten())
+            .find_map(|((_, site), &loan)| (loan == id).then(|| site.span()).flatten())
     }
 
     pub fn retain_storage(&mut self, id: LoanId, storage: impl IntoIterator<Item = LoanId>) {
@@ -404,6 +416,52 @@ impl Loans {
 mod tests {
     use super::*;
     use crate::ir::capabilities::Position;
+
+    #[test]
+    fn candidate_sites_are_separate_but_replay_within_one_path_converges() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let mut loans = Loans::default();
+        let place = |id| Place {
+            root: PlaceRoot::Local(id),
+            fields: vec![],
+        };
+        loans.enter_candidate(span, 0);
+        let a = loans.issue(
+            Site::Pattern(3),
+            Access::Shared,
+            Some(Target::Storage(place(0))),
+            [],
+        );
+        loans.leave_candidate();
+        loans.enter_candidate(span, 1);
+        let b = loans.issue(
+            Site::Pattern(3),
+            Access::Shared,
+            Some(Target::Storage(place(1))),
+            [],
+        );
+        loans.leave_candidate();
+        assert_ne!(a, b);
+        assert_eq!(loans.places([a]), vec![place(0)]);
+        assert_eq!(loans.places([b]), vec![place(1)]);
+        loans.enter_candidate(span, 0);
+        assert_eq!(
+            loans.issue(
+                Site::Pattern(3),
+                Access::Shared,
+                Some(Target::Storage(place(2))),
+                []
+            ),
+            a
+        );
+        loans.leave_candidate();
+        assert_eq!(loans.places([a]), vec![place(0), place(2)]);
+        assert_eq!(loans.places([b]), vec![place(1)]);
+    }
 
     #[test]
     fn storage_guards_retain_validity_without_supplying_data_or_referent_addresses() {

@@ -669,7 +669,7 @@ impl<'a> Parser<'a> {
 
     fn binding(&mut self, start: Span) -> Result<Stmt> {
         let mutable = self.bump().kind == Kind::Var;
-        let pattern = self.binding_pattern()?;
+        let pattern = self.binding_alternatives()?;
         let annotation = if self.eat(&Kind::Colon).is_some() {
             Some(self.ty(false)?)
         } else {
@@ -688,7 +688,8 @@ impl<'a> Parser<'a> {
                 annotation,
                 value,
             },
-            BindingPatternKind::Record(_)
+            BindingPatternKind::Alternatives(_)
+            | BindingPatternKind::Record(_)
             | BindingPatternKind::Constructor { .. }
             | BindingPatternKind::Integer(_)
             | BindingPatternKind::Bool(_) => StmtKind::Destructure {
@@ -701,7 +702,32 @@ impl<'a> Parser<'a> {
         Ok(Stmt { span, kind })
     }
 
+    fn binding_alternatives(&mut self) -> Result<BindingPattern> {
+        let first = self.binding_pattern()?;
+        if !self.at(&Kind::Pipe) {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut alternatives = vec![first];
+        while self.eat(&Kind::Pipe).is_some() {
+            self.newlines();
+            alternatives.push(self.binding_pattern()?);
+        }
+        let span = start.join(alternatives.last().unwrap().span);
+        Ok(BindingPattern {
+            kind: BindingPatternKind::Alternatives(alternatives),
+            span,
+        })
+    }
+
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        if let Some(start) = self.eat(&Kind::LParen) {
+            self.newlines();
+            let mut pattern = self.binding_alternatives()?;
+            self.newlines();
+            pattern.span = start.join(self.expect(&Kind::RParen, "')' after grouped pattern")?);
+            return Ok(pattern);
+        }
         if matches!(self.peek().kind, Kind::True | Kind::False) {
             let token = self.bump();
             return Ok(BindingPattern {
@@ -1278,6 +1304,31 @@ impl<'a> Parser<'a> {
     }
 
     fn match_pattern(&mut self) -> Result<Pattern> {
+        let first = self.match_atom()?;
+        if !self.at(&Kind::Pipe) {
+            return Ok(first);
+        }
+        let start = first.span;
+        let mut alternatives = vec![first];
+        while self.eat(&Kind::Pipe).is_some() {
+            self.newlines();
+            alternatives.push(self.match_atom()?);
+        }
+        let span = start.join(alternatives.last().unwrap().span);
+        Ok(Pattern {
+            kind: PatternKind::Alternatives(alternatives),
+            span,
+        })
+    }
+
+    fn match_atom(&mut self) -> Result<Pattern> {
+        if let Some(start) = self.eat(&Kind::LParen) {
+            self.newlines();
+            let mut pattern = self.match_pattern()?;
+            self.newlines();
+            pattern.span = start.join(self.expect(&Kind::RParen, "')' after grouped pattern")?);
+            return Ok(pattern);
+        }
         if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
             let integer = self.integer_pattern()?;
             return Ok(Pattern {

@@ -15,15 +15,10 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Expr> {
         let mut value = self.expr(syntax, None)?;
-        let structural = arms.iter().any(|arm| {
-            matches!(
-                arm.pattern.kind,
-                ast::PatternKind::Constructor { .. }
-                    | ast::PatternKind::Record(_)
-                    | ast::PatternKind::Bool(_)
-                    | ast::PatternKind::Integer(_)
-            )
-        });
+        let structural = arms
+            .iter()
+            .flat_map(|arm| self.typing.match_candidates(arm.pattern.span))
+            .any(|candidate| candidate.test != MatchTest::Catchall);
         let reference = matches!(value.ty, Ty::Reference { .. });
         let mut borrow = None;
         if !reference && self.program.destructor(&value.ty).is_some() && structural {
@@ -87,148 +82,171 @@ impl FunctionChecker<'_> {
         let mut checked_arms = Vec::new();
         let mut ty = Ty::Never;
         for arm in arms {
-            self.restore(before.clone());
-            let (test, reachable) = self.typing.match_arm(arm.pattern.span);
-            let payload = if let MatchTest::Variant(_) = test {
-                let (_, owner, payload) = self.constructor(arm.pattern.span)?;
-                if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
-                    return Err(self.mismatch(arm.pattern.span, &owner, &value.ty));
+            let warnings = self.warnings.len();
+            let candidates = self.typing.match_candidates(arm.pattern.span).to_vec();
+            let alternatives = candidates.len() > 1;
+            for (index, candidate) in candidates.into_iter().enumerate() {
+                if alternatives {
+                    // Count nested path processing and loop replay too; a
+                    // per-source-match bound alone misses multiplicative work.
+                    self.alternative_work
+                        .charge(self.typing.match_work(arm.pattern.span), arm.pattern.span)?;
                 }
-                payload
-            } else {
-                None
-            };
-            let tag = if let MatchTest::Variant(tag) = test {
-                Some(tag)
-            } else {
-                None
-            };
-            let isolated = (!reachable).then(|| self.hypothetical());
-            if let (Some(place), Some(tag)) = (&place, tag) {
-                self.select_variant(place, tag.component());
-            }
-            self.depth += 1;
-            self.cleanup_regions.push();
-            let pattern = self.typing.pattern(arm.pattern.span).clone();
-            self.check_pattern(&pattern)?;
-            let pattern_tests = pattern.tests.clone();
-            let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
-                let payload_place = place.as_ref().map(|place| {
-                    let mut place = place.clone();
-                    place.fields.push(tag.component());
-                    place
-                });
-                // Complete the sum before projection so inactive payload
-                // evidence survives into nested descriptor leaves.
-                let borrowing = self
-                    .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
-                    .project(tag.component());
-                let storage = if consuming {
-                    PatternStorage::Acquired
-                } else {
-                    PatternStorage::Borrowed(
-                        payload_place.as_ref().expect("borrowed match payload"),
-                    )
-                };
-                for test in &pattern_tests {
-                    self.inspect_pattern_test(test, payload, &borrowing, &storage)?;
-                }
-                self.bind_pattern(pattern, payload, &borrowing, storage)?
-            } else if test == MatchTest::Record {
-                let storage = if consuming {
-                    PatternStorage::Acquired
-                } else {
-                    PatternStorage::Borrowed(place.as_ref().expect("borrowed record match"))
-                };
-                for test in &pattern_tests {
-                    self.inspect_pattern_test(test, &value.ty, &value.borrowing, &storage)?;
-                }
-                self.bind_pattern(pattern, &value.ty, &value.borrowing, storage)?
-            } else if test == MatchTest::Catchall {
-                // A catchall binds the acquired value, not the inspection
-                // projection used to test earlier constructors.
-                self.bind_pattern(
+                self.restore(before.clone());
+                self.loans.enter_candidate(arm.pattern.span, index);
+                let super::super::typing::MatchCandidate {
+                    test,
+                    reachable,
+                    span: candidate_span,
                     pattern,
-                    &scrutinee_ty,
-                    &scrutinee_borrowing,
-                    PatternStorage::Acquired,
-                )?
-            } else {
-                Vec::new()
-            };
-            for binding in bindings.iter().filter(|binding| !binding.discard) {
-                self.cleanup_regions
-                    .register(super::cleanup::Owner::Local(binding.local));
-            }
-            self.live = self.flow.after[&arm.pattern.span].clone();
-            self.discard_pattern(&bindings, arm.pattern.span, reachable)?;
-            let inferred = if ty == Ty::Never { None } else { Some(&ty) };
-            let mut body = self.block_context(
-                &arm.body,
-                if reachable {
-                    expected.or(inferred)
+                } = candidate;
+                let payload = if let MatchTest::Variant(_) = test {
+                    let (_, owner, payload) = self.constructor(candidate_span)?;
+                    if self.inference.ty(&owner) != self.inference.ty(&value.ty) {
+                        return Err(self.mismatch(candidate_span, &owner, &value.ty));
+                    }
+                    payload
                 } else {
                     None
-                },
-                required && reachable,
-            )?;
-            if reachable {
-                ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
-                    .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
-            }
-            for binding in bindings.iter().filter(|_| body.ty != Ty::Never) {
-                let local = binding.local;
-                let escapes = body.tail.as_ref().is_some_and(|tail| {
-                    self.loans
-                        .places(self.retained_loans(tail.borrowing.loans()))
-                        .iter()
-                        .any(|place| place.local() == Some(local))
-                });
-                let stored = self.flow.after[&arm.body.span].iter().any(|holder| {
-                    self.states.get(holder).is_some_and(|state| {
-                        state.may_own()
-                            && self
-                                .loans
-                                .places(self.retained_loans(state.borrowing.loans()))
-                                .iter()
-                                .any(|place| place.local() == Some(local))
-                    })
-                });
-                if escapes || stored {
-                    return Err(Diagnostic::new(
-                        arm.pattern.span,
-                        "B003",
-                        "borrowed value escapes its pattern binding",
-                    ));
+                };
+                let tag = if let MatchTest::Variant(tag) = test {
+                    Some(tag)
+                } else {
+                    None
+                };
+                let isolated = (!reachable).then(|| self.hypothetical());
+                if let (Some(place), Some(tag)) = (&place, tag) {
+                    self.select_variant(place, tag.component());
                 }
+                self.depth += 1;
+                self.cleanup_regions.push();
+                self.check_pattern(&pattern)?;
+                let pattern_tests = pattern.tests.clone();
+                let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
+                    let payload_place = place.as_ref().map(|place| {
+                        let mut place = place.clone();
+                        place.fields.push(tag.component());
+                        place
+                    });
+                    // Complete the sum before projection so inactive payload
+                    // evidence survives into nested descriptor leaves.
+                    let borrowing = self
+                        .complete_projection(&value.ty, value.borrowing.clone(), arm.pattern.span)
+                        .project(tag.component());
+                    let storage = if consuming {
+                        PatternStorage::Acquired
+                    } else {
+                        PatternStorage::Borrowed(
+                            payload_place.as_ref().expect("borrowed match payload"),
+                        )
+                    };
+                    for test in &pattern_tests {
+                        self.inspect_pattern_test(test, payload, &borrowing, &storage)?;
+                    }
+                    self.bind_pattern(pattern, payload, &borrowing, storage)?
+                } else if test == MatchTest::Record {
+                    let storage = if consuming {
+                        PatternStorage::Acquired
+                    } else {
+                        PatternStorage::Borrowed(place.as_ref().expect("borrowed record match"))
+                    };
+                    for test in &pattern_tests {
+                        self.inspect_pattern_test(test, &value.ty, &value.borrowing, &storage)?;
+                    }
+                    self.bind_pattern(pattern, &value.ty, &value.borrowing, storage)?
+                } else if test == MatchTest::Catchall {
+                    // A catchall binds the acquired value, not the inspection
+                    // projection used to test earlier constructors.
+                    self.bind_pattern(
+                        pattern,
+                        &scrutinee_ty,
+                        &scrutinee_borrowing,
+                        PatternStorage::Acquired,
+                    )?
+                } else {
+                    Vec::new()
+                };
+                for binding in bindings.iter().filter(|binding| !binding.discard) {
+                    self.cleanup_regions
+                        .register(super::cleanup::Owner::Local(binding.local));
+                }
+                self.live = self.flow.after[&arm.pattern.span].clone();
+                self.discard_pattern(&bindings, arm.pattern.span, reachable)?;
+                let inferred = if ty == Ty::Never { None } else { Some(&ty) };
+                let mut body = self.block_context(
+                    &arm.body,
+                    if reachable {
+                        expected.or(inferred)
+                    } else {
+                        None
+                    },
+                    required && reachable,
+                )?;
+                if reachable {
+                    ty = unify(&self.inference.ty(&ty), &self.inference.ty(&body.ty))
+                        .ok_or_else(|| self.mismatch(arm.pattern.span, &body.ty, &ty))?;
+                }
+                for binding in bindings.iter().filter(|_| body.ty != Ty::Never) {
+                    let local = binding.local;
+                    let escapes = body.tail.as_ref().is_some_and(|tail| {
+                        self.loans
+                            .places(self.retained_loans(tail.borrowing.loans()))
+                            .iter()
+                            .any(|place| place.local() == Some(local))
+                    });
+                    let stored = self.flow.after[&arm.body.span].iter().any(|holder| {
+                        self.states.get(holder).is_some_and(|state| {
+                            state.may_own()
+                                && self
+                                    .loans
+                                    .places(self.retained_loans(state.borrowing.loans()))
+                                    .iter()
+                                    .any(|place| place.local() == Some(local))
+                        })
+                    });
+                    if escapes || stored {
+                        return Err(Diagnostic::new(
+                            arm.pattern.span,
+                            "B003",
+                            "borrowed value escapes its pattern binding",
+                        ));
+                    }
+                }
+                if reachable && body.ty != Ty::Never {
+                    self.transfer_block_result(&body, span, output_region, output_depth);
+                }
+                let values = self.active_values.len();
+                if reachable
+                    && body.ty != Ty::Never
+                    && let Some(tail) = &body.tail
+                {
+                    self.active_values
+                        .extend(tail.borrowing.positions().cloned());
+                }
+                self.end_cleanup_region(arm.pattern.span, reachable && body.ty != Ty::Never)?;
+                self.active_values.truncate(values);
+                if reachable && body.ty != Ty::Never {
+                    paths.push(self.snapshot());
+                }
+                if let Some(isolated) = isolated {
+                    self.finish_hypothetical(isolated, &mut body, arm.pattern.span)?;
+                }
+                self.depth -= 1;
+                self.loans.leave_candidate();
+                checked_arms.push(ir::Arm {
+                    test,
+                    pattern_tests,
+                    reachable,
+                    bindings,
+                    body,
+                });
             }
-            if reachable && body.ty != Ty::Never {
-                self.transfer_block_result(&body, span, output_region, output_depth);
-            }
-            let values = self.active_values.len();
-            if reachable
-                && body.ty != Ty::Never
-                && let Some(tail) = &body.tail
-            {
-                self.active_values
-                    .extend(tail.borrowing.positions().cloned());
-            }
-            self.end_cleanup_region(arm.pattern.span, reachable && body.ty != Ty::Never)?;
-            self.active_values.truncate(values);
-            if reachable && body.ty != Ty::Never {
-                paths.push(self.snapshot());
-            }
-            if let Some(isolated) = isolated {
-                self.finish_hypothetical(isolated, &mut body, arm.pattern.span)?;
-            }
-            self.depth -= 1;
-            checked_arms.push(ir::Arm {
-                test,
-                pattern_tests,
-                reachable,
-                bindings,
-                body,
-            });
+            // Path processing uses one frozen lexical body. Diagnostics name
+            // source statements, not the number of complete candidates.
+            let mut emitted = std::collections::BTreeSet::new();
+            let mut diagnostics = self.warnings.split_off(warnings);
+            diagnostics.retain(|warning| emitted.insert((warning.span, warning.code)));
+            self.warnings.extend(diagnostics);
         }
         let values = checked_arms
             .iter()

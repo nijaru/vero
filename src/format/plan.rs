@@ -162,7 +162,31 @@ impl Plan {
         }
     }
 
+    fn match_pattern(&mut self, pattern: &crate::ast::Pattern, tokens: &Tokens) {
+        match &pattern.kind {
+            PatternKind::Alternatives(alternatives) => {
+                for pattern in alternatives {
+                    self.match_pattern(pattern, tokens);
+                }
+            }
+            PatternKind::Constructor { path, payload } => {
+                self.expr(path, tokens);
+                if let Some(pattern) = payload {
+                    self.pattern(pattern, tokens);
+                }
+            }
+            PatternKind::Record(record) => self.record_pattern(record, tokens),
+            PatternKind::Integer(integer) => self.integer_pattern(integer),
+            _ => {}
+        }
+    }
+
     fn pattern(&mut self, pattern: &crate::ast::BindingPattern, tokens: &Tokens) {
+        if let crate::ast::BindingPatternKind::Alternatives(alternatives) = &pattern.kind {
+            for pattern in alternatives {
+                self.pattern(pattern, tokens);
+            }
+        }
         if let crate::ast::BindingPatternKind::Integer(integer) = &pattern.kind {
             self.integer_pattern(integer);
         }
@@ -264,18 +288,7 @@ impl Plan {
                 self.before.insert(tokens.closing_brace(open).start);
                 for arm in arms {
                     self.before.insert(arm.pattern.span.start);
-                    if let PatternKind::Constructor { path, payload } = &arm.pattern.kind {
-                        self.expr(path, tokens);
-                        if let Some(pattern) = payload {
-                            self.pattern(pattern, tokens);
-                        }
-                    }
-                    if let PatternKind::Record(record) = &arm.pattern.kind {
-                        self.record_pattern(record, tokens);
-                    }
-                    if let PatternKind::Integer(integer) = &arm.pattern.kind {
-                        self.integer_pattern(integer);
-                    }
+                    self.match_pattern(&arm.pattern, tokens);
                     self.block(&arm.body, tokens);
                 }
             }

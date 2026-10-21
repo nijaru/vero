@@ -192,8 +192,7 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen or implement refutable tests within record patterns, alternatives, or
-guards. Whole-family List[T] forwarding also supports opaque, borrow-free, and captured Shared graphs through results and
+Option specimen; pattern syntax and its current limits are described below. Whole-family List[T] forwarding also supports opaque, borrow-free, and captured Shared graphs through results and
 writable member slots. Mutable generic helpers may forward, insert, and exchange
 whole lists without Copy/static bounds. Element and alternative exact destinations
 are updated weakly from every compatible supplier, retaining old members and loans;
@@ -342,7 +341,8 @@ ordinary I64 default applies, not a width selected to make the range irrefutable
 Bool/integer literal declarations and partial/empty declaration ranges are
 refutable and reject.
 Range tests peel safe references and discard their inspected scalar projection;
-they never destroy a borrowed referent or retain an unnamed resource. Alternatives
+they never destroy a borrowed referent or retain an unnamed resource. Recursive
+match alternatives are supported as described below; alternative declarations
 and borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
@@ -592,8 +592,21 @@ no tag test. All scalar tests precede binding acquisition and disposal. Failed
 candidates leave the acquired head whole for later arms. Whole-payload bindings
 preserve the original payload's descriptor layers. Nested constructor tags are
 tested before their payloads, and an impossible nested case does not erase an
-inhabited sibling. Alternatives and guards remain unimplemented. A wildcard-only match
+inhabited sibling. A wildcard-only match
 discards the scrutinee without dereferencing it.
+
+Match patterns admit recursive alternatives: `Ok(item) | Err(item)` or
+`Record { field: (Case.A(item) | Case.B(item)) }`. A nested field/payload choice
+must be parenthesized. Every alternative binds the same names with one type,
+writability and owned/borrowed acquisition kind per name. Overlap within an arm
+is allowed; existing duplicate-arm diagnostics still apply across source arms.
+Selection considers complete candidates in written order, with earlier nested
+choices varying more slowly. A failed candidate transfers and destroys nothing.
+Only the selected candidate installs bindings in its written order, disposes
+anonymous residue in aggregate order, and runs the body. Named cleanup reverses
+that selected written order, including returns, `?`, break and continue. The
+lexical body has one checked type solution; each candidate's borrowing and cleanup
+must satisfy it. Alternative declarations and guards remain unimplemented.
 
 Record decomposition in declarations, root arms and variant payloads follows safe
 reference shells at each record node, including reference-valued fields. A shared shell
@@ -818,9 +831,12 @@ independent source. Append does not revalidate existing text.
 
 ## Cleanup and execution limits
 
-Record/payload-pattern coverage has a bounded implementation work budget for visited and
-generated scalar cells. Exceeding it reports T010, not a nonexhaustiveness judgment;
-it does not select a narrower type or emit a partial match.
+Pattern planning and coverage have a bounded implementation work budget for
+candidate construction, predicate domains and body expansion. Operational alternative
+paths also share a per-function work budget, including nested choices and loop replay.
+Exhaustion reports T010, not a nonexhaustiveness judgment; it does not select a
+narrower type or emit a partial match. Candidate-specific checked bodies can increase
+native code size; no compiler-cost or code-size improvement is claimed.
 
 Normal exits, including typed errors and loop jumps, destroy initialized owners once.
 Returned/break results transfer before cleanup. Locals use reverse declaration order;

@@ -17,7 +17,8 @@ pub(super) enum PatternMode {
 }
 
 #[derive(Clone, Copy, Default)]
-pub(super) struct PatternContext {
+pub(super) struct PatternContext<'a> {
+    pub choices: Option<&'a std::collections::BTreeMap<Span, usize>>,
     pub borrow: Option<Access>,
     pub uncertain: bool,
     pub mode: PatternMode,
@@ -131,6 +132,22 @@ impl Elaborator<'_> {
         projection: &mut Vec<PatternProjection>,
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
+        if let BindingPatternKind::Alternatives(alternatives) = &pattern.kind {
+            let choices = context.choices.ok_or_else(|| {
+                Diagnostic::new(
+                    pattern.span,
+                    "T010",
+                    "alternative declaration patterns are not yet supported",
+                )
+            })?;
+            return self.pattern_at(
+                &alternatives[choices[&pattern.span]],
+                ty,
+                context,
+                projection,
+                resolved,
+            );
+        }
         if matches!(pattern.kind, BindingPatternKind::Name { .. }) {
             let local = self.flow.bindings[&pattern.span];
             self.pattern_leaf(local, pattern.span, ty, context, projection, resolved)?;
@@ -465,7 +482,8 @@ impl Elaborator<'_> {
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         let ty = self.resolved(ty);
-        let variable = TypeVariable::Pattern(span, local);
+        let site = self.flow.declarations[&local].site;
+        let variable = TypeVariable::Pattern(site, local);
         let passing = match context.borrow {
             None => Passing::Take,
             Some(Access::Shared) => Passing::Shared,
@@ -478,20 +496,20 @@ impl Elaborator<'_> {
             Ty::Reference {
                 // One remainder may introduce several independent descriptors
                 // at its real source span, so use local identity as the slot.
-                origin: Origin::inferred(self.values.function, span, local),
+                origin: Origin::inferred(self.values.function, site, local),
                 access: context.borrow.expect("borrowed pattern access"),
                 referent: Box::new(ty.clone()),
             }
         } else if ty.borrow().is_some() {
-            self.open_descriptor(&ty, span, local)
+            self.open_descriptor(&ty, site, local)
         } else {
             ty.clone()
         };
-        if !context.uncertain && self.components.has(variable) {
-            let previous = self.components.ty(&Ty::TypeVariable(variable));
-            self.constrain_shape(&binding_ty, &previous, span)?;
+        let common = self.components.variable(variable);
+        if !context.uncertain {
+            self.constrain_shape(&binding_ty, &common, span)?;
         }
-        self.facts.locals.insert(local, binding_ty);
+        self.facts.locals.insert(local, common);
         resolved.bindings.push(PatternBinding {
             projection: projection.to_vec(),
             local,

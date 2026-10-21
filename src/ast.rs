@@ -213,6 +213,7 @@ pub struct BindingPattern {
 
 #[derive(Clone, Debug)]
 pub enum BindingPatternKind {
+    Alternatives(Vec<BindingPattern>),
     Bool(bool),
     Integer(IntegerPattern),
     Name {
@@ -428,6 +429,7 @@ pub struct Pattern {
 
 #[derive(Clone, Debug)]
 pub enum PatternKind {
+    Alternatives(Vec<Pattern>),
     Record(RecordPattern),
     Constructor {
         path: Expr,

@@ -12,6 +12,8 @@ mod operators;
 mod patterns;
 mod values;
 
+pub(super) use matching::Budget as PatternBudget;
+
 use super::{
     Names, Symbol,
     builtin_header::BuiltinHeader,
@@ -62,6 +64,14 @@ pub(super) struct Destructure {
     pub pattern: ResolvedPattern,
 }
 
+#[derive(Clone)]
+pub(super) struct MatchCandidate {
+    pub test: MatchTest,
+    pub reachable: bool,
+    pub span: Span,
+    pub pattern: ResolvedPattern,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct ResolvedPattern {
     pub tests: Vec<crate::ir::PatternTest>,
@@ -86,8 +96,8 @@ pub(super) struct Typing {
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
-    match_arms: BTreeMap<Span, (MatchTest, bool)>,
-    patterns: BTreeMap<Span, ResolvedPattern>,
+    match_arms: BTreeMap<Span, Vec<MatchCandidate>>,
+    match_work: BTreeMap<Span, usize>,
     destructures: BTreeMap<Span, Destructure>,
     operands: BTreeMap<Span, (Option<Ty>, Option<Ty>)>,
 }
@@ -209,11 +219,11 @@ impl Typing {
     pub fn constructor(&self, span: Span) -> &Constructor {
         &self.constructors[&span]
     }
-    pub fn match_arm(&self, span: Span) -> (MatchTest, bool) {
-        self.match_arms[&span]
+    pub fn match_work(&self, span: Span) -> usize {
+        self.match_work[&span]
     }
-    pub fn pattern(&self, span: Span) -> &ResolvedPattern {
-        &self.patterns[&span]
+    pub fn match_candidates(&self, span: Span) -> &[MatchCandidate] {
+        &self.match_arms[&span]
     }
     pub fn destructure(&self, span: Span) -> &Destructure {
         &self.destructures[&span]
@@ -285,11 +295,17 @@ impl Typing {
         for facts in self.destructures.values_mut() {
             facts.head = resolve(&facts.head);
         }
-        for pattern in self.patterns.values_mut().chain(
-            self.destructures
-                .values_mut()
-                .map(|facts| &mut facts.pattern),
-        ) {
+        for pattern in self
+            .match_arms
+            .values_mut()
+            .flatten()
+            .map(|candidate| &mut candidate.pattern)
+            .chain(
+                self.destructures
+                    .values_mut()
+                    .map(|facts| &mut facts.pattern),
+            )
+        {
             for test in &mut pattern.tests {
                 test.ty = resolve(&test.ty);
             }

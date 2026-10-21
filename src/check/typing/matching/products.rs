@@ -73,7 +73,7 @@ impl Interval {
 // Splitting a product can require exponential space. Bound visited/generated
 // cells, not just rectangle count (each rectangle may have many axes).
 // This is an implementation resource limit, not an exhaustiveness judgment.
-pub(super) struct Budget(usize);
+pub(in crate::check) struct Budget(usize);
 
 impl Budget {
     pub fn new() -> Self {
