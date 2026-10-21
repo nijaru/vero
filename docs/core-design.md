@@ -43,12 +43,13 @@ underscores, not starting with a digit. Space/tab and LF or CRLF separate tokens
 CRLF is one newline. There are no block comments. Braces delimit blocks; indentation is formatting. Keep
 `#` line comments, but reserve every `#[...]` form for attributes. Unknown,
 malformed, duplicate, or misplaced attributes diagnose. The nominal attributes
-are `#[copy]`, `#[must_use]`, and `#[equal]`, on structs/enums before `pub` when
-present, in any order. Aliases cannot introduce them. There are no attribute
+are `#[copy]`, `#[must_use]`, `#[equal]`, and `#[debug]`, on structs/enums before
+`pub` when present, in any order. Aliases cannot introduce them. There are no attribute
 arguments, general derives, conditional compilation, arbitrary attribute execution,
 or macros. `#[equal]` is a closed structural-equality marker, not a macro;
 [section 6](#specialization-operators-and-interface-identity) owns its generated
-implementation.
+implementation. `#[debug]` is the corresponding closed diagnostic-formatting
+marker; section 11 owns its ordinary library protocol and disclosure policy.
 
 Newlines or semicolons separate statements. A newline ends a completed expression.
 Line breaking is formatting: the formatter prefers operators at the end of the
@@ -975,12 +976,13 @@ Patterns are `_`, a binding name, a writable binding leaf `var name`, tuples,
 `Option.None`, positional variants such as `Enum.Pair(left, right)`, named variants
 such as `Enum.Named { item: pattern }`, Bool literals, fixed integer literals,
 inclusive integer ranges `low..=high`, and alternatives `pattern | pattern`,
-recursively. A bare name binds; an empty variant pattern uses its qualified path.
-Prelude constructor calls such as Some(item) resolve ordinarily. There are no
+recursively. A bare name binds; an empty variant pattern uses its qualified path
+or the contextual `.Case` form below. Prelude constructor calls such as Some(item)
+resolve ordinarily. There are no
 reference, floating/text, open-ended range, array/slice, or `@` patterns. `..` is
 record-pattern remainder, not a range expression; `|` in a pattern is not the
-bitwise operator. Bindings and for loops require irrefutable patterns;
-match/if-let/while-let admit refutable patterns.
+bitwise operator. Declarations without an else and for loops require irrefutable
+patterns; declarations with else, match, if-let and while-let admit refutable patterns.
 
 An alternative pattern matches when any alternative matches. Every alternative
 binds exactly the same names with the same per-name types, binding permissions,
@@ -1009,8 +1011,8 @@ wildcard/binding because its width is target-dependent. Ranges and alternatives
 participate in ordinary first-match selection and reference matching. An
 alternative pattern is irrefutable only when its alternatives jointly cover the
 scrutinee type, and a range is irrefutable only when its interval covers that type;
-a size-typed range is never irrefutable. `let` and `for` accept either only under
-those conditions.
+a size-typed range is never irrefutable. Declarations without else and for accept
+alternatives/ranges only under those irrefutability conditions.
 
 A local declaration starts with `let pattern` or `var pattern`. The former defaults
 its named leaves to immutable; the latter makes all of them writable. Within a
@@ -1083,6 +1085,39 @@ to exhaustiveness, so an unguarded arm or wildcard must cover every remaining ca
 same unguarded pattern, and the unguarded arm remains reachable. Guards belong to
 `match` arms only, not `let`, `for`, `if let`, or `while let`. An or-pattern guard
 uses each attempted candidate's common binding names.
+
+### Early-exit declarations
+
+`let pattern [: Type] = expression else { ... }` and the corresponding `var`
+declaration admit a refutable pattern. The else block must have no continuing edge:
+return, break/continue to an enclosing loop, propagation, or divergence must leave
+before the following statement. Check that property from the ordinary structural
+control flow and public inhabitation facts, not a private body's apparent behavior
+or a favorable instantiation. A possibly successful `?` alone is not divergence;
+its success path must also exit. The else remains source-checked when unreachable.
+There is no pattern guard or failure binder; ordinary alternatives are permitted
+under the same per-name binding and ordered-selection rules as match.
+
+Evaluate and acquire the scrutinee once. Attempts do not move or destroy components.
+On success acquire the selected bindings, dispose residual components, and finish
+head auxiliaries before the following statement. The named bindings then belong
+to the surrounding block and clean up in reverse acquisition order. Writability,
+visibility, reference adjustment and custom-Drop decomposition restrictions are
+unchanged. On failure destroy the whole acquired scrutinee and head auxiliaries
+before entering else. No successful-pattern names exist there; any same-named outer
+binding still has its actual initialization/loan state. Successful shadowing starts
+only after the declaration.
+
+This is an explicit policy for abandoning nonmatching owned values, not implicit
+error propagation, an unwrap/trap, or a new linear-use requirement. For example,
+`let Ok(document) = load(input) else { return false }` deliberately disposes an
+unmatched error before returning false. Use a consuming match when its actual
+payload is needed for recovery. Matching a reference instead leaves the original
+owner in place; failed-head cleanup ends that acquired reference, not the referent,
+and ordinary surviving loans still constrain the else. A successful borrowed
+binding retains its real backing/slot loans. It cannot escape a head-local owner
+that has just been destroyed, and cleanup may still publish borrowing. Naming an
+owner in an outer scope is an explicit lifetime choice, not an automatic repair.
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
 Unit, so a continuing then branch must be Unit. Integer matches require every value
@@ -1229,6 +1264,44 @@ and explicit `where N = M` assumptions, not an arbitrary theorem solver. Evaluat
 known operands with the same overflow/rounding rules as runtime; known failing
 constant operations diagnose. Unsupported symbolic proofs diagnose distinctly.
 Const parameters and physical type arguments are not subtyped by origin variance.
+
+### Contextual enum cases
+
+`.Case`, `.Case(arguments)` and `.Case { fields }` name an enum case from its
+contextual enum application. They work in patterns, constructor expressions and
+constructor function values. They do not abbreviate record constructors, arbitrary
+static members, methods or constants. A bare identifier keeps its existing binding/
+value lookup; leading dot explicitly requests a case and never searches local names.
+
+The enum identity must be determined by ordinary public type constraints independently
+of the case name. An annotation, a scrutinee, a selected parameter/result contract,
+or later local uses may supply it. Constraints may flow through constructors and
+ordinary generic call/callable contracts: `lookup.ok_or(.Missing(name))?` and
+`result.map_err(.Read)?` are admitted when the enclosing Result and selected public
+interfaces determine that enum. Do not require textual adjacency or a particular
+inference traversal order. Do not search visible enums, choose an overload, inspect
+a hidden body, or invent an empty error to discover an identity. If it remains
+undetermined, require qualification even when only one visible enum has that case.
+
+Select a member of the already applied contextual type, with its symbolic arguments
+and any explicitly requested inference holes. This creates no second nominal
+application or fresh default selection. A default already selected in that context
+remains fixed; ordinary constraints can resolve its requested holes, not override
+it. With `State[T = I64]`, an explicit `State[U8]` context therefore selects its U8
+case, while an unqualified `State.Case` application still follows section 6's normal
+declaration-default rules. Qualify the enum/application when choosing those arguments
+rather than receiving them from context. Alias requirements, visibility and case
+shape are checked just as for the corresponding applied qualified constructor.
+
+In a pattern, ordinary reference adjustment first identifies the enum being tested;
+binding leaves keep their usual owned/borrowed types. In an expression, no implicit
+borrow, dereference, success lifting or conversion makes a case fit its context.
+A constructor function value requires a callable context with a determined nominal
+enum result, then fixes one constructor instantiation under the ordinary rules.
+Payload constraints may resolve type holes, but `.None` or `.Ok(value)?` cannot
+invent missing element/error types. An unconstrained `.Case` diagnoses rather than
+falling back to a prelude constructor. This changes only name elaboration, not
+acquisition, execution order, temporary regions, or error/cleanup ownership.
 
 ### Traits and associated families
 
@@ -1845,6 +1918,56 @@ The same interface-adaptation proof applies to generic forwarding and concrete
 function values, not nominal trait-implementation matching or private body inspection.
 Keep explicit correlations where necessary; matching apparent arity is insufficient.
 
+### Flat callback composition
+
+`use` gives an ordinary closure the rest of its containing brace block as its body:
+
+```vero
+use consume fn [var report](writer: &mut BufferedOutput) -> Result[Unit, WriteError]
+    = with_output(output, _)
+report.send(writer)?
+Ok(())
+```
+
+The header is the ordinary fn/mut fn/consume fn literal header without its opening
+body brace: invocation access remains written, captures and origin/type/domain
+annotations have their existing meanings, and omitted captures remain shared borrows.
+After the initializer's statement separator, every remaining statement/tail in this
+brace block belongs to that closure. The initializer expression's result becomes
+this block's tail result. Statements before use stay outside the closure. Nested
+use composes inside the preceding callback; no source indentation changes scope.
+Use an explicit nested block when outer code must continue after the helper returns.
+
+The RHS has exactly one `_` complete positional/named argument of one eagerly reached
+call, with the same structural eligible positions and nested-marker scoping as a
+pipe. The slot explicitly selects the callback parameter; it need not be last.
+It is not a bound value, receiver placeholder, partial application or duplication
+request. Missing/multiple markers and markers under conditionals, blocks, lazy
+operands or function bodies reject; ordinary literals remain available for those
+construction scopes. Selected public parameter contracts provide ordinary contextual
+typing, not overload selection or inferred invocation access.
+
+This elaborates to the exact RHS expression with an ordinary closure literal in
+that slot and the following source as its braced body. Unlike a pipe, do not prepare
+the closure before the RHS: evaluate the callable/receiver and arguments in their
+normal written order, acquiring captures exactly when that argument is prepared.
+Named-argument delivery, reservations, activation, RHS wrapping/map_err/propagation,
+parameter/environment cleanup and unused-callable destruction remain ordinary.
+No allocation, capture upgrade, reference reborrow or completion guarantee is added.
+
+A return or possibly failing `?` below the header targets this callback, not the
+outer function. RHS propagation still belongs to the outer scope. Loop labels and
+break/continue cannot cross this new function boundary. Parameters and callback
+locals have ordinary function scope, and borrowed results must survive the actual
+helper/environment cleanup. A helper may call zero, once or repeatedly as its
+interface/policy permits. Each consuming invocation acquires and consumes one
+environment instance; with Copy evidence, a caller may create copies and invoke
+those repeatedly. Without that evidence an affine environment transfers once.
+Neither case promises successful invocation. Unused acquired captures still clean
+up when the helper destroys the callback.
+The explicit fn header makes that boundary reviewable, but moving code across use
+is not a formatting-only or cleanup-neutral refactoring.
+
 ### Concrete opaque returns
 
 General return-position `impl Trait` hides one concrete type chosen by the callee,
@@ -1926,11 +2049,12 @@ referent or a way to retain the referent's temporary owner.
 | Each attempted match guard | After freezing its Bool, before retry or selected-binding acquisition |
 
 Control heads are the Bool conditions of if/while; the scrutinees and pattern setup
-of match/if-let/while-let; and for-loop iterator setup. On a successful pattern,
+of match/if-let/while-let and declarations with else; and for-loop iterator setup. On a successful pattern,
 acquire bindings and perform specified residual-component disposal before cleaning
 head auxiliaries. Those named bindings remain in their ordinary arm/iteration
-scope. On failed if-let/while-let, destroy the acquired scrutinee and head auxiliaries
-before else/loop exit. Never destroy a scrutinee between failed match candidates.
+scope; a declaration with else instead puts successful bindings in its surrounding
+block. On failed if-let/while-let or declaration with else, destroy the acquired
+scrutinee and head auxiliaries before else/loop exit. Never destroy a scrutinee between failed match candidates.
 For setup acquires the hidden iterator before auxiliary cleanup; it then remains
 owned through the loop. Every iteration has its own item/binding scope.
 Freeze the head's Bool or selected alternative before cleanup. Destruction can
@@ -2435,6 +2559,97 @@ destroys the value, retrying the buffer cannot recover or reconstruct it. These 
 distinct library policies, not rollback or a new error effect. Keep them separate
 from with_output, which returns no writer and does not authorize another release.
 
+### Diagnostic formatting
+
+Adopt a closed `#[debug]` marker generating an ordinary `std.fmt.Debug`
+implementation. Formatting uses the minimal byte-output contract `std.io.Write`,
+separate from flushing, release and durability:
+
+```vero
+pub trait Write {
+    type Error
+    fn write_all(self: &mut Self, input: ByteView) -> Result[Unit, Self.Error]
+}
+pub trait Debug {
+    fn debug[W: io.Write](self: &Self, writer: &mut W) -> Result[Unit, W.Error]
+}
+pub fn bytes['data](view: ByteView['data]) -> impl['data] Debug
+```
+
+Write belongs to std.io; Debug and bytes belong to std.fmt; io denotes std.io.
+Write success means that the complete input was accepted. Error may follow an
+accepted prefix; its actual Error owns whatever cause/progress that writer promises.
+Implementations handle short writes and must not treat nonempty zero progress as
+successful completion; empty input succeeds without writing. Ordinary adapters can forward an existing writer's write_all
+without imposing flush, an error conversion, allocation or a universal error type.
+A sink may be bounded, buffered, resource-owning, or deliberately discard output.
+Formatting itself neither flushes nor finalizes it.
+
+The marker targets the resolved standard Debug identity regardless of imports or
+shadowed names. Generate the same code as a manual shared formatter in the type's
+defining module with fresh generated bindings: fields/payloads in declaration order,
+qualified calls to the resolved
+Debug/Write methods with explicit shared field references or writer reborrows, and
+ordinary error propagation. An inherent method with the same spelling or another
+imported trait must not redirect generated dispatch. It receives
+no narrow-access or harmless-body privilege. In particular, an exclusive reference
+field is only readable under the normal shared clamp; do not copy its descriptor,
+activate exclusive access, or bypass suspension. Conditional requirements follow
+only actual stored field types, not phantom parameters; these condition the generated
+impl, not construction or other uses of the type. Discharge known requirements,
+publish expressible conditional bounds, and diagnose a known unsupported field or an
+unpublishable private requirement. Recursive requirements use ordinary coherent
+instance resolution, not repeated source expansion. An overlapping manual impl
+rejects; a type choosing manual redaction omits the marker. This derives no Copy,
+equality, ordering, hashing, codec or arbitrary user trait.
+
+Opting in authorizes presentation of every field, including private field names and
+values. Other types' private layouts remain inaccessible: use their Debug methods.
+A secret/redacted representation uses a manual impl, not skip/rename attributes or
+an inferred policy. Public conditional Debug availability is part of interface
+identity; a representation change may alter its requirements or output.
+
+The standard presentation is compact UTF-8, with no implicit indentation/newline:
+records print `Type { field: value, ... }` (an empty record prints `Type {}`);
+user enum cases print `Type.Case`, `Type.Case(values)` or
+`Type.Case { field: value }`. Prelude Option/Result use Some/None/Ok/Err.
+The supplied NumericError implementation uses its named cases (for example,
+`NumericError.Overflow`); this is not a blanket capability for arbitrary errors.
+Integers use decimal, Bool true/false, Unit (), floats a shortest round-tripping
+finite decimal with a decimal point or exponent, preserving negative zero; infinities
+use inf/-inf and NaN uses NaN without a payload-preservation promise. Text/TextView
+use quoted UTF-8. Escape quote, backslash, LF/CR/tab/NUL and other ASCII control/DEL
+bytes; other valid UTF-8 is retained. A singleton tuple prints `(value,)`, other
+tuples `(values)`, and Array/List/Slice/SliceMut use `[values]`. References and Box
+format the referent, never an address. No standard function-pointer/callable Debug
+implementation is implied.
+
+Transparent aliases cannot select another presentation: Bytes and ByteView are
+List[U8]/Slice[U8] and therefore print numeric elements. `std.fmt.bytes(view)` is an
+ordinary borrowed-view adapter whose Debug prints `b"..."`, escaping nonprintable
+and non-ASCII bytes with lowercase two-digit hex. It retains that view's real loans.
+It does not validate bytes as text, copy storage, or change the aliased type's Debug.
+The explicit report/wire encoders remain separate application policy.
+
+Generated structure and supplied scalar/container formatters create no heap builder
+or hidden clone; literal fragments and bounded scalar scratch suffice. Nested manual
+formatters and sinks retain their ordinary effects/allocation contracts. No output
+elision or hidden depth limit is inserted: a large/deep value may be expensive.
+Clients requiring bounded output provide a bounded Write sink with explicit refusal.
+Ordinary recursion/stack and native resource limits still apply; Debug does not
+prove arbitrary user code terminates or preserve sharing in the printed structure.
+
+Presentation and field order do not fix the generated literal-emission chunk sizes.
+Forward the actual failing writer/field error unchanged; protect it through ordinary
+cleanup. Counts from a nested write error stay in that write's input coordinate,
+not a synthesized whole-format receipt. A failure may leave an already accepted
+prefix, including part of a UTF-8 scalar. Formatting is not resumable and retrying
+it on the same sink can duplicate that prefix. A resumable application encoder must
+keep its own cursor, as the numeric report does. Neither success nor error erases
+loans retained in a sink, error or destructor publication. The representation is
+intended for inspection, not parsing, wire compatibility, redaction by default or
+stable output across representation/library revisions.
+
 ### Named arguments and pipes
 
 Allow a positional prefix followed by unique named arguments, written `name: expr`.
@@ -2498,8 +2713,8 @@ only in its own RHS; its input is evaluated in the enclosing expression context.
 Thus `x |> f(_, y |> g(_))` has one marker per stage, and
 `x |> wrap(g(_) |> h(_))` delivers x to g before that result becomes h's pipe input.
 A marker cannot capture an enclosing stage's input across a function boundary.
-Existing pattern wildcards and type/const inference holes keep their meanings. An ordinary `f(_, a)` outside a pipe does not
-construct a function.
+Existing pattern wildcards and type/const inference holes keep their meanings.
+Outside a pipe or explicit use header, `f(_, a)` does not construct a function.
 
 Evaluate and prepare the input once, as the selected argument, before any RHS
 callable/receiver or other argument expression. Then evaluate the RHS in ordinary
@@ -2623,6 +2838,53 @@ warns unless must-use already rejects it; `let _ =` or a binding acknowledges it
 A direct unused marked nominal or alias remains an error. This warning is not
 must-use propagation: it does not inspect aggregate contents and does not replace
 cleanup or completion.
+
+### Checked-interface inspection
+
+Adopt `vero inspect SOURCE` as a check-only view of the same checked program used
+for compilation. It checks the source graph just as check does, needs no main or
+native tools, and emits no interface on a failed check. By default show the root
+module's exported declarations. `--decl NAME` selects one declaration in that root
+(`Type.method` for an inherent member), including its private declarations;
+`--at LINE:COLUMN` instead selects the innermost typed node containing that root-file
+position. Positions use the existing one-based UTF-8 byte columns. The selectors
+are mutually exclusive; absent/ambiguous declarations, invalid positions and positions
+without checked semantic information diagnose rather than selecting a nearby guess.
+Checking failures exit 1, invalid CLI usage 2, successful inspection 0.
+
+The declaration projection contains resolved parameter/result types and labels,
+explicit declaration arguments/defaults, implicit invocation binders, origin/domain
+requirements, associated members, conditional Copy/Debug/variance/inhabitation facts,
+must-use, opaque exposed bounds/dependencies and callable contracts. Distinguish
+implicit invocation origins from explicit origin argument slots: printing a fresh
+name must not suggest a replacement declaration that adds a new caller argument.
+Preserve selected defaults and retained requirements, including those whose alias
+arguments were erased. Private field paths and hidden opaque representations are
+not public contracts; show published derived facts without exposing those paths or
+naming inaccessible identities. Layout/ABI details appear only when actually promised.
+
+A local node query additionally shows its inferred type, selected constructor/
+method/trait identity and applied arguments, parameter-slot mapping, and literal
+capture/invocation contracts where applicable. Captures are construction-time modes
+and source places, not a snapshot inferred merely because their type is Copy.
+Mark local implementation information as local rather than an exported guarantee.
+At a generic definition, report its frozen symbolic facts, not a favorable concrete
+caller's instantiation or a rechecked body. An imported opaque result still exposes
+only its published contract. Contextual
+`.Case` and implicit operator calls show their resolved identities, so omitted
+source spelling remains inspectable without private-body call permission.
+
+Use deterministic source-order presentation and alpha-normalized names for inferred
+binders while retaining their kind/scope and declared names. Default output is a
+human-readable signature/fact view, not a proposed source rewrite. `--json` emits
+one object with `kind` (module/declaration/node), source identity and byte span,
+declaration identity/visibility where applicable, canonical type/signature spelling,
+binder/argument mappings and the same supported fact groups. Omit inapplicable groups,
+not facts that weaken the visible contract; label implicit/defaulted/inferred choices.
+Both views use one semantic projection, not different inference or a second checker.
+No runtime addresses, solver node/loan IDs, favorable instantiated-body proofs or
+private-layout readiness recipes become a user protocol. Inspection neither changes
+source acceptance nor claims that an actual runtime value is currently ready.
 
 ### Deliberate boundaries
 

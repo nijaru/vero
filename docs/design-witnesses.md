@@ -174,6 +174,34 @@ Likewise an unconditionally comparable Wrapper[T] field must not introduce T: Eq
 merely because T appears in that field's type. Pair[T], whose fields are actually T,
 still requires T: Equal on its generated implementation, not on the Pair declaration.
 
+## Shared diagnostic derivation
+
+The [numeric diagnostic program](specimens/numeric-report/debug.vro) compares the
+manual and generated Envelope[T] formatters over the same affine Refused/Number,
+then disposes it once. Number's manual implementation deliberately omits the private
+counter; the outer generated implementation cannot inspect Number's layout or acquire
+it. Both share the value under its whole readable envelope. Conditional Debug bounds
+follow actual field implementations, not phantom arguments or Copy, and do not
+restrict constructing a nonformattable Envelope. Known unsupported concrete fields,
+overlapping manual impls, and requirements exposing private identities diagnose.
+
+Write is an ordinary associated-error interface, not a finalization capability.
+Exercise short writes/zero progress through the existing memory adapter. The initial
+allowance leaves En in the manual formatter's explicit first fragment; retrying the
+whole format produces EnEnvelope, not a resumable suffix. Generated literal-emission
+chunk boundaries are not fixed, so their per-write counts must not be asserted as
+a whole-format coordinate. An owned error returned by the one-shot sink keeps its actual Number alive
+after the sink is destroyed, then drops exactly once on explicit disposal. No universal
+error, implicit conversion or carrier-ending loan erasure is allowed. A failing UTF-8
+write may stop inside a scalar; success presentation and error atomicity are distinct.
+
+Aliases must agree: Bytes/List[U8] and ByteView/Slice[U8] print numeric elements.
+The explicit fmt.bytes view adapter escapes 255 without copying or text validation,
+and retains real borrowing. Reject hidden pointer display, inferred redaction, private
+layout traversal, copying affine fields or narrow-body permission. The marker is not a
+codec, no output/depth truncation is inserted, and bounded sinks impose their own
+explicit refusal. Source remains design-only and unexecuted.
+
 ## Must-use boundary
 
 ```vero
@@ -837,6 +865,39 @@ different from copying a shared descriptor's data. Apply the same stopping rule 
 let, if-let, while-let and iterator-item patterns; a whole binding never acquires an
 extra automatic dereference merely because another construct admits decomposition.
 
+## Early-exit declarations and contextual cases
+
+The [owned-recovery program](specimens/error-composition/main.vro) replaces routine
+forward-or-return initializer matches with let/var patterns carrying else. Success
+bindings survive into the following block scope; a failed head disposes the acquired
+whole value before else, whereas a selected ignored payload disposes before the next
+statement. Separate ticket counters distinguish those paths. Borrowed optional
+payloads keep their real slot loan and can mutate the actual value; else sees the
+old outer name rather than a successful binding that was never acquired.
+
+Compare the recovery drivers with finish's consuming matches. A matching Err payload
+can itself be extracted by an early-exit declaration and repaired, but finish needs
+both success and failure payloads and keeps its ordinary match. Deliberate error
+disposal is legal affinity, not a proof of successful finalization or automatic
+propagation. Reject a continuing else (including a possibly successful ? alone),
+using success names there, borrowing a dead head-local owner, a guard outside match,
+or reusing the container while a lent payload/slot remains live. Or-pattern binding
+contracts and selected-order cleanup stay unchanged.
+
+The same programs use `.Case` with a determined applied enum: patterns from their
+scrutinees, named error construction from a Result signature, and constructor values
+through generic map_err/? constraints. There is no adjacency or evaluation-order
+requirement on type information. Reject an undetermined nominal identity, searching
+all visible case names, an inaccessible case/alias bound, or a payload that cannot
+fit the selected case; do not retry another enum or invent Never. Borrowed patterns
+retain ordinary reference adjustment, while expressions gain no reference coercion.
+
+Mark[T=I64] distinguishes receiving an already-applied Mark[U8] context from creating
+a new unqualified Mark.Item application. The former keeps U8 even for its constructor
+function value; the latter still selects I64. Existing selected defaults remain fixed,
+requested type holes may resolve, and a bare `.None` cannot choose a missing element
+type. The whole examples remain uncompiled/unexecuted.
+
 ## Origin inference and explicit dependencies
 
 Ordinary records/enums and transparent aliases must accept omitted origins in
@@ -1357,6 +1418,35 @@ callback; an explicitly fixed-origin instance cannot become universal afterward.
 Omitted callable input origins are independent invocation binders, not captured
 origins or an implicit correlation. Keep published labels when abbreviating bounds.
 
+### Flat callback composition
+
+[scoped.vro](specimens/closures/scoped.vro) spells the same scratch/output protocol
+with explicit nested literals and with use-fn tail headers. Both write AB, flush once
+and return the same actual receipt. Body refusal discards pending A and drops the
+receipt; completion refusal has already written AB, drops the held receipt and
+returns the live failed buffer. Parent storage/counters are observed only after
+all relevant owners/loans end. The scratch callback's fixed U/E cannot retain its
+fresh scratch loan. These are memory-writer/modelled-completion cases, not OS release
+or native qualification.
+
+Use creates the literal at its selected argument position under ordinary callable/
+argument evaluation, not input-first pipe preparation. The explicit fn/mut fn/consume
+fn header keeps capture and invocation choices visible. The skip case never invokes
+the consuming body but destroys its captured receipt once; repeat invokes a mutating
+body twice and returns scalar snapshots 1,2. An empty-capture consuming callback is
+structurally Copy, and twice_owned explicitly uses that evidence for two invocations.
+The affine receipt callback cannot satisfy that Copy bound. A consuming call consumes
+one acquired instance; it promises neither universal single-shot behavior nor invocation.
+
+Negative controls: capture an affine value then use it in a later argument, move a
+stored exclusive descriptor where a reborrow was intended, hide an owned/exclusive
+capture behind default shared inference, retain scratch in U/E, or break to an outer
+loop from the new function. A body return/? targets WorkError, then the ordinary
+helper wraps OutputError; interpreting it as the enclosing function's return is
+wrong. RHS propagation/wrapping stays outside the callback. One eager argument slot
+is mandatory; a missing/two/lazy/deferred slot is not partial application. Use an
+explicit enclosing block to resume caller code after helper completion.
+
 ### Receiver-result defaults and refactoring
 
 With no nonstatic expanded input candidates, shared/exclusive callables default omitted
@@ -1869,6 +1959,27 @@ delivery cannot restore the source or destroy that operand again. Ordinary clean
 still accounts for publication into continuing storage. Binding
 `make_owner().view() |> identity(_)` cannot extend the temporary backing owner's
 lifetime; naming or blocking intermediates requires a separate lifetime/order check.
+
+## Checked-interface inspection
+
+The [required helper's expected view](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference)
+distinguishes its implicit invocation origin from explicit declaration argument slots,
+then shows the output relationship without private field paths. A node query resolves
+.Missing/.Count/.Read to the same applied constructor identity as qualification.
+Inspect named, pipe, use and operator arguments through their actual selected parameter
+mapping; no body-specific permissions may appear. At a generic definition keep rigid
+parameters and domain bounds rather than choosing a favorable caller instance.
+
+Expose conditional Copy/Debug, variance, inhabitation and opaque bounds as published
+facts even when they derive from private fields. Do not expose those fields or a
+hidden opaque environment as caller-accessible representation. A local closure query
+can show source captures/modes but must label them local, and neither view is a claim
+that a runtime object is ready. Text and JSON project the same checked facts, not
+independent inference. Check selector ambiguity, byte-span containment, no-node/error
+paths, selected defaults versus requested holes, erased alias requirements and
+stable binder kinds/scopes; a successful query must not add an explicit origin slot
+or print a solver/loan-ID protocol as a proposed source repair. This specifies the
+unimplemented inspect command, not recorded execution evidence.
 
 ## Numeric, layout, and authoring checks
 

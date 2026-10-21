@@ -5,11 +5,43 @@
 [document loader](../text-records/document.vro), [decimal library](decimal.vro),
 [aggregation](totals.vro), [generic fold alternative](fold.vro), and
 [owned report](output.vro), with [ordinary operator implementations](operators.vro),
-[compound updates](updates.vro) and [call-sequencing helpers](calls.vro).
+[compound updates](updates.vro), [diagnostic formatting](debug.vro) and
+[call-sequencing helpers](calls.vro).
 Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
 the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
-belong to std.ops. The source adds no new numeric traits, casts, formatting syntax,
-transaction effects or standard fold APIs.
+belong to std.ops; [diagnostic formatting](../../core-design.md#diagnostic-formatting)
+belongs to std.fmt. The source adds no application numeric traits, casts, format-string
+language, transaction effects or standard fold APIs.
+
+## Contextual error cases and visible inference
+
+The existing qualified constructors still work. In totals.add, the public return
+Result selects AddError for `.Count`/`.Sum`; required's Result selects ReadError for
+`.Missing(name)` through ok_or and ?. The annotated parsing callback uses
+`.Parse { field, error }`, and the tail map_err can take `.Add` as an ordinary fixed
+constructor function value. No case spelling chooses a nominal type, invents an
+error union or changes which actual error owns state. These examples exercise
+[contextual cases](../../core-design.md#contextual-enum-cases) through real generic
+adapters rather than a separate annotation on every expression.
+
+The [chosen inspector](../../core-design.md#checked-interface-inspection) is not an
+available compiler command yet. Its required declaration view for required is:
+
+```text
+private required
+explicit declaration arguments: none
+implicit invocation origins: 'p0 from doc
+parameters: doc: &'p0 document.Document; name: TextView['static]
+result: Result[(TextView['static], TextView['p0]), ReadError]
+```
+
+This is a contract view, not a replacement header adding an explicit origin argument.
+A node view at `.Missing` must identify ReadError.Missing; `.Count` identifies
+AddError.Count, even without their qualifiers in source. Changing helper bounds or
+elision can change this view; a body-only optimization cannot grant a different
+caller's permission. Generic-definition views retain rigid T/domain variables,
+and opaque interfaces do not reveal hidden environment fields. The same projection
+feeds human text and JSON; no solver/loan-ID recipe is a caller obligation.
 
 ## Input and aggregation
 
@@ -130,6 +162,43 @@ the observing guard increments the still-live target from 42 to 43, and no compo
 implementation is invoked. These remain design-only outcomes, not parser, indexing,
 operator lowering or native qualification.
 
+## Diagnostic formatting is not the report encoder
+
+[debug.vro](debug.vro) compares a handwritten field formatter with the generated
+`#[debug]` implementation for Envelope[T], using the same actual affine Refused
+value and fixed memory sinks. Both must produce the same diagnostic bytes and keep
+its Number live until explicit disposal. Conditional T:Debug belongs to the generated
+impl, not to construction of every Envelope[T]. No Copy bound or error allocation
+is added. Number's manual formatter deliberately omits its private counter; deriving
+Refused then follows the ordinary public Number formatter. This redaction changes
+presentation, not the whole shared-access permission required to call it.
+
+The minimal std.io.Write contract has an associated Error and write_all, not a
+flush/completion obligation or universal error type. Sink is an ordinary local
+adapter from the existing memory-writer protocol. The one-shot Refusing sink returns
+an actual owned Number as its error: destroying the sink does not dispose that returned
+owner. The example observes it through its own accessor and disposes it before reading
+parent counters. Generic formatting forwards that exact Error under normal cleanup.
+
+With a two-byte allowance, the explicit manual baseline leaves En and reports two
+bytes accepted by its first write_all fragment. Generated emission chunk boundaries
+are not fixed by the presentation contract. A whole-value retry appends Envelope
+again, producing EnEnvelope, not a resumed encoding. Diagnostic Debug has no resumable cursor or
+completion/flush guarantee; Report.send keeps its explicit cursor and wire policy.
+Success rendering is UTF-8, while a write failure may leave a partial scalar prefix.
+No implicit truncation or recursion budget hides a cost; explicit bounded sinks can
+refuse output. Arbitrary manual formatters remain ordinary effectful code.
+
+Bytes and ByteView are transparent aliases, so their normal Debug is numeric elements,
+just like List[U8]/Slice[U8]. The explicit fmt.bytes adapter changes `[65, 255]` to
+`b"A\xff"` without copying or treating invalid UTF-8 as text. It preserves actual
+view borrowing. Do not derive wire formats, change alias identity, display addresses
+for otherwise unsupported fields, or silently skip private fields. A marker opts into
+all-field disclosure; manual formatting supplies a different policy.
+
+These are complete design-only paths: no current fmt/trait/derive/native qualification
+is claimed, and the application report still emits count/sum with its original policy.
+
 ## Named arguments and pipes
 
 Function-value labels belong to that interface's ordered parameter positions, not
@@ -224,6 +293,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
 | `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
+| `debug.check` | Manual/generated output agrees; actual resource survives formatting; partial retry duplicates En; byte aliases retain numeric presentation; returned sink error retains its own Number | Closed shared derivation, exact typed errors, no hidden ownership/allocation/alias repair, diagnostic output distinct from resumable wire output |
 | `updates.check` | All primitive forms and typed shift counts; one indexed selection before RHS trace; affine generic target/RHS cleanup; explicit checked refusal; abandoned update permits observing guard cleanup | Independent in-place capability, no implicit Copy/reconstruction, place-first reservation and cancellation, no implicit recoverable overflow |
 | `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
 | `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and value-slot mark with tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |

@@ -1,0 +1,118 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.fmt
+import std.io as stdio
+import "../streaming-pipeline/io.vro"
+import "../text-records/document.vro"
+import "operators.vro"
+
+# This local adapter preserves the memory writer's actual error and progress.
+struct Sink[W: io.Writer] { writer: W }
+impl[W: io.Writer] stdio.Write for Sink[W] {
+    type Error = io.WriteError
+    fn write_all(self: &mut Self, input: ByteView) -> Result[Unit, Self.Error] {
+        io.write_all(&mut self.writer, input)
+    }
+}
+
+#[debug]
+struct Envelope[T] { value: T, stage: U8 }
+
+# The manual baseline for Envelope's generated implementation, not a second impl.
+fn manual[T: fmt.Debug, W: stdio.Write](value: &Envelope[T], writer: &mut W)
+    -> Result[Unit, W.Error] {
+    stdio.Write.write_all(&mut *writer, b"Envelope { value: ")?
+    fmt.Debug.debug(&value.value, &mut *writer)?
+    stdio.Write.write_all(&mut *writer, b", stage: ")?
+    fmt.Debug.debug(&value.stage, &mut *writer)?
+    stdio.Write.write_all(&mut *writer, b" }")
+}
+
+fn derived_matches_manual() -> Bool {
+    var drops: Usize = 0
+    let one: U64 = 1
+    let Err(refused) = operators.Number.new(U64.MAX, &mut drops) + one else { return false }
+    let value = Envelope { value: refused, stage: 3 }
+    var generated_storage: Array[U8, 256] = [0; 256]
+    var manual_storage: Array[U8, 256] = [0; 256]
+    let generated_length = {
+        var sink = Sink { writer: io.Memory.new(generated_storage.view_mut(), None, 0) }
+        let Ok(()) = value.debug(&mut sink) else { return false }
+        sink.writer.written()
+    }
+    let manual_length = {
+        var sink = Sink { writer: io.Memory.new(manual_storage.view_mut(), None, 0) }
+        let Ok(()) = manual(&value, &mut sink) else { return false }
+        sink.writer.written()
+    }
+    let expected = b"Envelope { value: Refused { number: Number { value: 18446744073709551615 }, error: NumericError.Overflow }, stage: 3 }"
+    let observed = (document.equal(generated_storage.view().slice(0, generated_length), expected)
+        && document.equal(manual_storage.view().slice(0, manual_length), expected)
+        && value.value.number.value == U64.MAX && value.value.number.drop_count() == 0)
+    let _ = value
+    observed && drops == 1
+}
+
+fn partial_output_is_not_a_resume_cursor() -> Bool {
+    var drops: Usize = 0
+    let value = Envelope { value: operators.Number.new(7, &mut drops), stage: 1 }
+    var storage: Array[U8, 256] = [0; 256]
+    let length = {
+        var sink = Sink { writer: io.Memory.new(storage.view_mut(), Some(2), 0) }
+        # The manual baseline fixes this first write_all fragment's coordinate.
+        let Err(error) = manual(&value, &mut sink) else { return false }
+        if error.accepted != 2 || sink.writer.written() != 2 { return false }
+        let _ = error
+        # Memory's one-shot refusal has ended. Whole retry duplicates the prefix.
+        let Ok(()) = value.debug(&mut sink) else { return false }
+        sink.writer.written()
+    }
+    let expected = b"EnEnvelope { value: Number { value: 7 }, stage: 1 }"
+    let observed = (document.equal(storage.view().slice(0, length), expected)
+        && value.value.value == 7 && value.value.drop_count() == 0)
+    let _ = value
+    observed && drops == 1
+}
+
+fn byte_aliases_and_explicit_presentation() -> Bool {
+    let data: Array[U8, 2] = [65, 255]
+    let view: ByteView = data.view()
+    var storage: Array[U8, 64] = [0; 64]
+    let length = {
+        var sink = Sink { writer: io.Memory.new(storage.view_mut(), None, 0) }
+        let Ok(()) = view.debug(&mut sink) else { return false }
+        let Ok(()) = sink.write_all(b"|") else { return false }
+        let Ok(()) = fmt.bytes(view).debug(&mut sink) else { return false }
+        sink.writer.written()
+    }
+    document.equal(storage.view().slice(0, length), b"[65, 255]|b\"A\\xff\"") && data[1] == 255
+}
+
+# A one-shot refusing sink; its error is a genuine owned resource, not a code copy.
+struct Refusing[T] { error: Option[T] }
+impl[T] stdio.Write for Refusing[T] {
+    type Error = T
+    fn write_all(self: &mut Self, input: ByteView) -> Result[Unit, T] {
+        if input.len() == 0 { return Ok(()) }
+        Err(replace(&mut self.error, None).unwrap())
+    }
+}
+
+fn actual_error_owner() -> Bool {
+    var value_drops: Usize = 0
+    var error_drops: Usize = 0
+    let value = operators.Number.new(7, &mut value_drops)
+    let fault = operators.Number.new(9, &mut error_drops)
+    var sink = Refusing { error: Some(fault) }
+    let Err(error) = value.debug(&mut sink) else { return false }
+    let _ = sink
+    let live = error.value == 9 && error.drop_count() == 0 && value.drop_count() == 0
+    let _ = error
+    let _ = value
+    live && error_drops == 1 && value_drops == 1
+}
+
+pub fn check() -> Bool {
+    (derived_matches_manual() && partial_output_is_not_a_resume_cursor()
+        && byte_aliases_and_explicit_presentation() && actual_error_owner())
+}

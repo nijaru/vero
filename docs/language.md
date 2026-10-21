@@ -37,7 +37,7 @@ A required block or immediately associated else may start on the next line.
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. `#[equal]` belongs to the accepted design, not current support. Current
+order. `#[equal]` and `#[debug]` belong to the accepted design, not current support. Current
 checking implements the accepted shallow must-use rule and the general unused-value
 warning: an unused inhabited non-Unit, non-Never expression statement reports W001,
 and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
@@ -874,14 +874,14 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Refutable tests within record decompositions, recursively nested constructor patterns, alternatives and borrowed-binding guards |
-| Attributes | `#[equal]` structural equality; current checking implements shallow must-use and the general unused-value warning |
+| Match | Refutable tests within record decompositions, recursively nested constructor patterns, alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
+| Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; concrete Exclusive member multiplicity, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
-| Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments and explicit argument-slot pipes |
+| Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructors/function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
-| Tooling | Source excerpts and related move/borrow locations are implemented; structured/JSON output, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
+| Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
 and U64-for-all-native-sizes are superseded plans. They are not features to implement

@@ -1,6 +1,8 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.ops
+import std.fmt
+import std.io as stdio
 
 pub fn combine[L, R, O](left: L, right: R) -> O
 where L: ops.Add[R, Output = O] { left + right }
@@ -28,6 +30,16 @@ impl['counter] Drop for Number['counter] {
     fn drop(self: &mut Self) -> Unit { *self.counter = *self.counter + 1 }
 }
 
+# Diagnostic policy deliberately omits the private borrowed counter.
+impl['counter] fmt.Debug for Number['counter] {
+    fn debug[W: stdio.Write](self: &Self, writer: &mut W) -> Result[Unit, W.Error] {
+        writer.write_all(b"Number { value: ")?
+        self.value.debug(&mut *writer)?
+        writer.write_all(b" }")
+    }
+}
+
+#[debug]
 pub struct Refused['counter] { pub number: Number['counter], pub error: NumericError }
 
 impl['counter] ops.Add[U64] for Number['counter] {

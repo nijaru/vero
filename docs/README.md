@@ -15,6 +15,10 @@ as currently executable. Research and old commits do not override these owners.
   and [receiver adjustment](language.md#inherent-methods).
 - **Return or retain a view:** [references and origins](language.md#references-and-function-origins).
   Check the difference between descriptor-slot children and whole displacement.
+- **Review what inference means:** the [chosen checked-interface view](core-design.md#checked-interface-inspection)
+  exposes resolved contracts without body privileges. The inspect command is not
+  implemented yet; the [numeric example](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference)
+  specifies its required output.
 - **Extract a helper or debug borrowing:** [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
   describe required behavior; the language reference describes today's limits.
 - **Understand cleanup and failures:** [current cleanup](language.md#cleanup-and-execution-limits)

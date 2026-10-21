@@ -10,8 +10,8 @@ pub struct Totals { pub count: U64, pub sum: U64 }
 
 impl Totals {
     pub fn add(self: &mut Self, value: U64) -> Result[Unit, AddError] {
-        let count = self.count.try_add(1).map_err(AddError.Count)?
-        let sum = self.sum.try_add(value).map_err(AddError.Sum)?
+        let count = self.count.try_add(1).map_err(.Count)?
+        let sum = self.sum.try_add(value).map_err(.Sum)?
         *self = Self { count, sum }
         Ok(())
     }
@@ -25,7 +25,7 @@ pub enum ReadError {
 
 fn required(doc: &document.Document, name: TextView['static])
     -> Result[(TextView['static], TextView), ReadError] {
-    let value = doc.find(name).ok_or(ReadError.Missing(name))?
+    let value = doc.find(name).ok_or(.Missing(name))?
     Ok((name, value))
 }
 
@@ -38,9 +38,9 @@ fn add_field['d](state: &mut Totals, item: (TextView['static], TextView['d]))
     -> Result[Unit, ReadError] {
     let (field, input) = item
     let value = decimal.parse(input).map_err(fn(error: decimal.ParseError) -> ReadError {
-        ReadError.Parse { field, error }
+        .Parse { field, error }
     })?
-    state.add(value).map_err(ReadError.Add)
+    state.add(value).map_err(.Add)
 }
 
 pub fn read(doc: &document.Document) -> Result[Totals, ReadError] {

@@ -70,6 +70,31 @@ These are design expectations, not compiler results.
 - Force a zero-progress writer: existing write_all must return NoProgress, not loop;
   this wrapper retains its unchanged cursor. Preserve the typed error, not a fallback.
 
+## Shared diagnostic derivation
+
+- Infer a Debug requirement from every generic parameter rather than actual stored
+  field types. Phantom arguments add none; Envelope[T]'s T requirement belongs to
+  its formatter impl, not every construction. Known unsupported concrete fields
+  diagnose, as do conditional requirements that cannot be published without private
+  identities. A manual formatter can choose explicit redaction instead.
+- Omit a private field, copy an affine field, walk another type's hidden layout or
+  grant a narrower access envelope because its manual formatter ignores the counter.
+  The marker discloses all its own fields; nested calls retain ordinary shared access.
+  A suspended exclusive child can still prevent formatting the containing value.
+- Give Bytes/ByteView a byte-string presentation while List[U8]/Slice[U8] print
+  numeric elements. They are aliases. fmt.bytes is the explicit borrowed adapter,
+  not a type-policy exception, validation, copy or lifetime extension.
+- Change Write.Error into a universal code, reconstruct an owned error, flush on
+  formatting success, or release an output on failure. Forward the actual error;
+  a returned resource can retain its loan after the sink is destroyed.
+- Treat nested accepted counts as whole-format byte positions or retry after them.
+  The partial-output case deliberately becomes EnEnvelope on whole retry. Only
+  the application encoder keeps a resumable cursor. Success is UTF-8; a failing
+  byte prefix need not end at a scalar boundary.
+- Insert hidden truncation/depth budgets or a heap Text builder into generated code.
+  Use a stated bounded sink when needed; field/manual/sink effects remain ordinary.
+  Debug output is not a stable wire format or a guarantee arbitrary callbacks finish.
+
 ## Fixed operator contracts
 
 - Replace `&left + &right` with `left + right` when only the borrowed implementation

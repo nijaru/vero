@@ -1,13 +1,14 @@
 # Closure API witness
 
 **Design-only; not runnable with the current compiler.** The program uses accepted
-callable contracts, captures, opaque returns, tuples and arrays. Its source has not
+callable contracts, captures, opaque returns, tuples, arrays and explicit use headers. Its source has not
 been frontend-checked or executed; it does not qualify closure lowering or native
 allocation behavior. [Core design](../../core-design.md#7-callables-and-closure-environments)
 owns the meaning; [design witnesses](../../design-witnesses.md#closures-and-opaque-adapters)
 owns the failure controls and required interactions.
 
-[main.vro](main.vro) combines the five authoring cases in one standalone program.
+[main.vro](main.vro) combines the five authoring groups with the nested/flat
+resource-composition comparison in [scoped.vro](scoped.vro).
 Once implemented, the required outcome is exit zero with no stdout or stderr.
 
 | Case | Source | Required observation |
@@ -16,7 +17,37 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
+| Flat callback composition | `scoped.nested`, `scoped.flat`, `scoped.check` | Both spellings return the actual receipt after writing AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the live failed buffer; unused affine consuming captures drop once; a mutating callback runs twice, and Copy evidence permits two consuming copies |
 | Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback even with static labels; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
+
+## Explicit flat callback boundaries
+
+The [flat form](../../core-design.md#flat-callback-composition) replaces the two
+nested closure/call braces in scoped.nested with two `use consume fn` headers.
+Both invocation modes, captured owners/descriptors, result/error types and callback
+parameters remain visible. One `_` argument slot selects the receiving parameter;
+normal named/positional rules still apply, and the slot need not be last. Creation
+occurs at that argument's normal evaluation position, unlike input-first pipes.
+The remaining source is the callback body, not outer-function continuation code.
+Its return and ? target that callback; the different WorkError/OutputError types make
+an accidental outer return observably wrong. To continue in the caller afterward,
+name the result of an explicitly nested block, as skipped/repeated do.
+
+The inner helper owns actual two-byte scratch storage. Its higher-ranked argument
+cannot escape through fixed U/E. The outer memory-buffer helper owns output and
+completion policy. The flat form changes neither: it introduces no allocation,
+implicit owned capture, nonlocal return or successful-completion assumption. A
+zero-invocation helper still destroys an acquired receipt capture. A mut fn can run
+repeatedly; a consuming call takes one acquired instance, but twice_owned explicitly
+requires Copy and therefore invokes two copies of the empty-capture consuming body. The named-callback alternative
+remains useful where a function boundary should be visually separated.
+
+Reject a missing/two/nonargument slot, a marker under lazy/control/deferred positions,
+a consume callback passed to repeat, borrowing scratch in its returned value, or an
+outer-loop break from the tail callback. A capture prepared before a later argument
+can conflict with that argument just as an explicitly placed literal would. Do not
+hoist it before the callable or all arguments, infer owned/exclusive captures from
+body use, or preserve outer return/? by introducing nonlocal control flow.
 
 The completion Boolean selects a modeled completion result, not actual I/O.
 [The streaming pipeline](../streaming-pipeline/README.md) owns the writer/flush,

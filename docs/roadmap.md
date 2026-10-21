@@ -47,13 +47,13 @@ design](core-design.md) remains the eventual-meaning owner.
 | Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Refutable recursive patterns, alternatives, and guards beyond admitted matching |
-| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits, compound assignment and `#[equal]` |
+| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits, compound assignment and closed `#[equal]`/`#[debug]` derivation |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
-| Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator | Quantified associated-family equalities and more general projection |
+| Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
-| Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
+| Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `impl Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
-| Base value/reference matching, Bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, Bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases and early-exit declarations | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
@@ -217,13 +217,16 @@ obsolete proof routes only after their valid responsibilities have migrated.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
-a conflict, with related spans. Structured output, fix-its, and origin-elision/capture
-hints remain deferred rather than becoming a parallel polish track. An invalid
+a conflict, with related spans. Implementation of structured diagnostics, fix-its and origin-elision/capture hints
+remains a separate polish track. Their staging does not postpone the chosen
+[checked-interface inspection](core-design.md#checked-interface-inspection) contract. An invalid
 program, a checker precision limit, an unsupported facility, and a toolchain failure
 need different diagnoses. Make checked public contracts and derived
 type properties inspectable apart from bodies, using the same checked program; do not
 introduce a separate specification input or semantic checker merely to support
-interface review.
+interface review. Its declaration/node selectors, public-versus-local fact boundary,
+text/JSON views and explicit-versus-implicit binder distinctions are chosen in the
+core, not decisions waiting for the future diagnostic framework.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.

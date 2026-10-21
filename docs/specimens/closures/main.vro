@@ -1,5 +1,7 @@
 # Design-only source; see README.md. Not currently runnable.
 
+import "scoped.vro"
+
 fn local_predicate() -> Bool {
     let data: Array[U8, 4] = [3, 8, 13, 21]
     let minimum: U8 = 10
@@ -38,8 +40,8 @@ fn stateful_callbacks() -> Bool {
         total = total + 1
         total
     })
-    first == 1 && second == 2 && third == 3
-        && fourth == 1 && fifth == 2 && total == 2
+    (first == 1 && second == 2 && third == 3
+        && fourth == 1 && fifth == 2 && total == 2)
 }
 
 struct Guard['drops] {
@@ -185,13 +187,14 @@ fn lending_callbacks() -> Bool {
         let temporary = external_view(backing.view())
         temporary()
     }
-    owned_view_ok && labeled_ok && bounded_ok && first == 1 && second == 2
-        && independent.len() == 1 && independent[0] == 67
+    (owned_view_ok && labeled_ok && bounded_ok && first == 1 && second == 2
+        && independent.len() == 1 && independent[0] == 67)
 }
 
 fn main() -> I64 {
-    if local_predicate() && returned_predicate() && stateful_callbacks()
-        && consuming_cleanup() && completion_ownership() && lending_callbacks() {
+    if (local_predicate() && returned_predicate() && stateful_callbacks()
+        && consuming_cleanup() && completion_ownership() && lending_callbacks()
+        && scoped.check()) {
         0
     } else {
         1
