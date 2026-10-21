@@ -92,7 +92,7 @@ pub(super) fn check(
             &mut scope,
             Position::Output,
         )?;
-        let result = elision::resolve(result, &params, &mut scope)?;
+        let result = elision::resolve(result, &params, &bounds, &mut scope)?;
         if function.public {
             names.public_type(program, &result, function.result.span)?;
             for argument in &scope.type_arguments {

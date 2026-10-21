@@ -91,6 +91,11 @@ impl Bounds {
         let mut pending = vec![longer];
         let mut seen = BTreeSet::new();
         while let Some(origin) = pending.pop() {
+            // An origin reaching static is equivalent to it, including when
+            // static is only an intermediate node on this query's path.
+            if origin == Origin::Static {
+                return true;
+            }
             if !seen.insert(origin) {
                 continue;
             }

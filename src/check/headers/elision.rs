@@ -6,7 +6,7 @@ use super::super::{parameters::Scope, types::embedded_origins};
 use crate::{
     ir::{
         Param, Ty,
-        origins::Bounds,
+        origins::{Bounds, Origin},
         parameters::{Argument, TypeRequirement},
     },
     source::{Diagnostic, Result},
@@ -19,18 +19,36 @@ enum Role {
     Carried,
 }
 
-pub(super) fn resolve(result: Ty, params: &[Param], scope: &mut Scope) -> Result<Ty> {
+pub(super) fn resolve(
+    result: Ty,
+    params: &[Param],
+    input_bounds: &Bounds,
+    scope: &mut Scope,
+) -> Result<Ty> {
     if scope.output_origins.is_empty() {
         return Ok(result);
     }
     let mut incoming = BTreeSet::new();
     let mut outer = BTreeSet::new();
-    let mut origin_sources = 0;
+    let mut nonstatic_inputs = 0;
+    let mut static_source = false;
     for param in params {
-        let origins = embedded_origins(&param.ty);
-        origin_sources += usize::from(!origins.is_empty());
-        incoming.extend(origins);
-        if let Ty::Reference { origin, .. } = &param.ty {
+        let mut nonstatic_source = false;
+        for origin in embedded_origins(&param.ty) {
+            // These are frozen declared/input-WF assumptions, not obligations
+            // introduced while expanding the output. Static equivalence affects
+            // selection, not the declared identities of the input binders.
+            if input_bounds.outlives(origin, Origin::Static) {
+                static_source = true;
+            } else {
+                incoming.insert(origin);
+                nonstatic_source = true;
+            }
+        }
+        nonstatic_inputs += usize::from(nonstatic_source);
+        if let Ty::Reference { origin, .. } = &param.ty
+            && !input_bounds.outlives(*origin, Origin::Static)
+        {
             outer.insert(*origin);
         }
     }
@@ -38,7 +56,7 @@ pub(super) fn resolve(result: Ty, params: &[Param], scope: &mut Scope) -> Result
     // Alias expansion preserves shared variables: if one omitted argument is
     // both a reference origin and a carried argument, both defaults must agree.
     // Carried results may select an outer borrow only when it is the sole
-    // origin-bearing input. That rule is stricter than reference elision.
+    // input contributing nonstatic origins. That is stricter than reference elision.
     let mut roles = BTreeMap::new();
     let mut pending = std::iter::once(&result)
         .chain(&scope.type_arguments)
@@ -66,11 +84,15 @@ pub(super) fn resolve(result: Ty, params: &[Param], scope: &mut Scope) -> Result
     let mut choices = BTreeMap::new();
     for (&origin, &span) in &scope.output_origins {
         let reference = matches!(roles.get(&origin), Some(Role::Reference));
-        let candidates = if outer.len() == 1 && (reference || origin_sources == 1) {
+        let candidates = if outer.len() == 1 && (reference || nonstatic_inputs == 1) {
             &outer
         } else {
             &incoming
         };
+        if incoming.is_empty() && static_source {
+            choices.insert(origin, Origin::Static);
+            continue;
+        }
         if candidates.len() != 1 {
             return Err(Diagnostic::new(
                 span,

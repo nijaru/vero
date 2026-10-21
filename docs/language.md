@@ -399,10 +399,15 @@ while supplying required types, or omit the entire list when they have only orig
 and adds no explicit call slot; it does not select a nearby named origin. Fields and
 alias definitions cannot introduce unnamed origins.
 
-A result reference's own origin uses a sole outer parameter-reference origin, or
-otherwise one distinct origin across expanded input types. A result view's or
+Before selecting an omitted result origin, declared bounds and input-implied
+well-formedness facts identify origins equivalent to `'static`. These do not compete
+with nonstatic candidates or count as origin-bearing inputs. A result reference's
+own origin uses a sole remaining outer parameter-reference origin, or otherwise
+one distinct nonstatic origin across expanded input types. A result view's or
 nominal argument's carried origin can use the outer borrow of its sole
-origin-bearing input; otherwise it requires one distinct expanded input origin.
+nonstatic-origin-bearing input; otherwise it requires one distinct nonstatic input
+origin. If none remain, a genuine expanded static input candidate supplies `'static`;
+an unused static bound or an erased alias argument supplies no candidate.
 Thus receiver-only getters stay concise, but unrelated references do not take
 priority over another data-bearing input. Multiple candidates require a named
 result relation. Aliases expand before choosing, and repeated
@@ -410,13 +415,14 @@ occurrences of one omitted alias argument must agree, including retained validat
 terms. Output bounds remain obligations, not extra input assumptions. Body checking
 never retries a different default. This does not infer inner invariant relationships;
 for example, `&mut &'data mut T` generally needs the named inner data origin.
-The [accepted defaults](core-design.md#origin-syntax-and-inference) exclude
-proved-static origins from competition with another source. That refinement is not
-implemented: a static label can still make a view result ambiguous, and a sole
-outer static reference can still determine a result despite another data input.
-Use an explicit result relationship for those cases on the current compiler.
-Implicit parameter-storage loans are call-local and
-cannot escape. Actual static storage, not a type bound alone, is needed for a static
+Static labels therefore do not make a borrowed result ambiguous. Filtering also
+changes the formerly selected default when a static reference competes with a
+nonstatic view: the result now follows the view. Name an explicit `'static` result
+to preserve independence. A local reference to a descriptor containing static data
+still contributes its nonstatic storage origin; `T:'static` does not make its slot
+static. These are the [accepted named-interface defaults](core-design.md#origin-syntax-and-inference);
+closure/environment fallback remains unimplemented with closures themselves.
+Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
 borrowed value. Temporary owners cannot be retained implicitly by a view binding.
 
 Nominal origin applications are currently invariant even where safe covariance is

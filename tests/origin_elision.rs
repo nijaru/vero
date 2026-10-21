@@ -24,7 +24,7 @@ pub fn make(input:View)->Row{Row{bytes:input,stored_count:I64.from(input.len())}
 pub fn marked(input:View)->Mark{Mark.Data(input)}
 pub fn count(row:&Row)->Borrow{&row.stored_count}
 pub fn fallible(row:&Row)->Result[Borrow,Bool]{Ok(&row.stored_count)}
-pub fn scoped(row:&Row,end:U64)->View{row.bytes.slice(0,end)}
+pub fn scoped(row:&Row,label:View['static])->View{row.bytes.slice(0,label.len())}
 pub fn forward[T](input:&T)->&T{input}
 pub fn direct(input:Borrow['_])->&'_ I64{input}
 pub fn ignore(input:&I64,n:Ignored)->&I64{input}
@@ -32,6 +32,9 @@ pub fn prefix(input:View,end:U64)->View{input.slice(0,end)}
 pub fn bounded['data](input:View['data],end:&U64)->View['data]{input.slice(0,*end)}
 pub fn wrap(input:View)->Result[View,Bool]{Ok(input)}
 pub fn reborrow(input:&mut I64)->&mut I64{input}
+pub fn labeled(input:View,label:View['static])->View{input.slice(0,label.len())}
+pub fn bounded_label['label](input:View,label:View['label])->View where 'label:'static{input.slice(0,label.len())}
+pub fn static_input(input:View['static])->View{input}
 "#,
     );
     let binary = directory.build(
@@ -44,7 +47,7 @@ fn main()->Result[I64,IoError]{
     let row=v.make(b"AB")
     print_i64(*row.count())?
     print_i64(*v.count(&row))?
-    print_u64(v.scoped(&row,1).len())?
+    print_u64(v.scoped(&row,b".").len())?
     match v.fallible(&row){Ok(value)=>{print_i64(*value)?},Err(_)=>{return Ok(1)}}
     let escaped={let local=v.Row.new(b"XYZ");local.data()}
     print_u64(escaped.len())?
@@ -62,6 +65,10 @@ fn main()->Result[I64,IoError]{
     let reference=v.reborrow(&mut value)
     *reference=9
     print_i64(value)?
+    print_view(v.labeled(data.view(),b"."))?
+    print_view(v.bounded_label(data.view(),b".."))?
+    let fixed={let literal=b"!\n";v.static_input(literal)}
+    print_view(fixed)?
     Ok(0)
 }
 "#,
@@ -70,7 +77,7 @@ fn main()->Result[I64,IoError]{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"7\n7\n2\n2\n1\n2\n3\n2\nA\n9\n",
+        b"7\n7\n2\n2\n1\n2\n3\n2\nA\n9\nAAB!\n",
         b"",
     );
 }
@@ -82,6 +89,11 @@ fn ambiguous_result_relations_are_not_guessed_from_types_or_bodies() {
         "struct Index{data:Bytes}\nfn find(index:&Index,key:ByteView)->ByteView{index.data.view()}",
         "fn choose(left:ByteView,right:ByteView)->ByteView{left}",
         "fn choose(left:&I64,right:&Bool)->&I64{left}",
+        "fn choose(left:ByteView,right:ByteView,label:ByteView['static])->ByteView{left}",
+        "fn choose['a,'b](left:ByteView['a],right:ByteView['b])->ByteView where 'a:'b{left}",
+        "type Erased['a]=I64 where 'a:'static\nfn absent['a](ignored:Erased['a])->ByteView{b\"x\"}",
+        "fn absent[T](value:T)->ByteView where T:'static{b\"x\"}",
+        "fn absent['a]()->ByteView where 'a:'static{b\"x\"}",
         "type Coupled['a]=&'a ByteView['a]\nfn get['data](slot:&ByteView['data],other:ByteView)->Coupled{slot}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
@@ -100,6 +112,8 @@ fn output_elision_does_not_assume_output_bounds_or_erase_alias_obligations() {
     for source in [
         "type StaticView['a]=ByteView['a] where 'a:'static\nfn bad(data:ByteView)->StaticView{data}",
         "type Erased['a]=I64 where 'a:'static\nfn bad(data:ByteView)->Erased{0}",
+        "type StaticView['a]=ByteView['a] where 'a:'static\nfn bad(data:ByteView,label:ByteView['static])->StaticView{data}",
+        "type Erased['a]=I64 where 'a:'static\nfn bad(data:ByteView,label:ByteView['static])->Erased{0}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .err()
@@ -114,6 +128,9 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
     for source in [
         "fn bad['data](slot:&mut &'data mut I64)->&mut &mut I64{slot}",
         "fn bad(data:ByteView)->&I64{let local=7;&local}",
+        "fn bad[T](value:T,label:ByteView['static])->&T where T:'static{&value}",
+        "fn slot['data](value:&ByteView['data],label:ByteView['static])->&ByteView['data]{value}\nfn escape()->U64{let result={let local=b\"A\";slot(&local,b\"field\")};result.len()}",
+        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->U64{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
         "fn view(data:&Bytes)->ByteView{data.view()}\nfn escape()->U64{let result={let local=bytes();view(&local)};result.len()}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))

@@ -150,6 +150,105 @@ fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
     .unwrap();
 }
 
+#[test]
+fn output_elision_filters_only_publicly_static_input_origins() {
+    // Inspect the frozen interface without consulting any function body.
+    for (source, selected) in [
+        (
+            "fn f(data:ByteView,label:ByteView['static])->ByteView{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f(label:ByteView['static],data:ByteView)->ByteView{loop{}}",
+            Some(1),
+        ),
+        (
+            "fn f(data:&I64,label:ByteView['static])->&I64{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f(data:ByteView,value:&'static I64)->&I64{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f(slot:&ByteView['static],label:ByteView['static])->ByteView{loop{}}",
+            Some(0),
+        ),
+        (
+            "type Slot['a,'b]=&'a ByteView['b]\nfn f(slot:Slot,label:ByteView['static])->ByteView{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f[T](slot:&T,label:ByteView['static])->&T where T:'static{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f['label](data:ByteView,label:ByteView['label])->ByteView where 'label:'static{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f['label,'middle](data:ByteView,label:ByteView['label])->ByteView where 'label:'middle,'middle:'static{loop{}}",
+            Some(0),
+        ),
+        (
+            "type Label['a]=ByteView['a] where 'a:'static\nfn f['a](data:ByteView,label:Label['a])->ByteView{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f['a](data:ByteView,slot:&'static &'a I64)->ByteView{loop{}}",
+            Some(0),
+        ),
+        ("fn f(label:ByteView['static])->ByteView{loop{}}", None),
+        (
+            "fn f['a](label:ByteView['a])->ByteView where 'a:'static{loop{}}",
+            None,
+        ),
+        (
+            "type Erased['a]=I64 where 'a:'static\nfn f['a](data:ByteView,ignored:Erased['a])->ByteView{loop{}}",
+            Some(0),
+        ),
+        (
+            "fn f(data:ByteView,value:&'static I64)->&'static I64{loop{}}",
+            None,
+        ),
+    ] {
+        front_end(source, |program, _, _| {
+            let signature = &program.signatures[0];
+            let expected = selected.map_or(Origin::Static, |index| {
+                types::embedded_origins(&signature.params[index].ty)[0]
+            });
+            assert_eq!(
+                types::embedded_origins(&signature.result),
+                vec![expected],
+                "{source}"
+            );
+            Ok(())
+        })
+        .unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+}
+
+#[test]
+fn static_equivalence_survives_output_well_formedness_proof() {
+    front_end(
+        "fn f['a](label:ByteView['a],data:ByteView)->&ByteView['a] where 'a:'static{loop{}}",
+        |program, _, _| {
+            let signature = &program.signatures[0];
+            let label = types::embedded_origins(&signature.params[0].ty)[0];
+            let data = types::embedded_origins(&signature.params[1].ty)[0];
+            // Selection normalizes static candidates, not named input binders
+            // or explicitly written occurrences of them in the output.
+            assert_eq!(
+                types::embedded_origins(&signature.result),
+                vec![data, label]
+            );
+            assert!(signature.bounds.outlives(label, data));
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
 fn infer(source: &str, expected: &[Ty]) -> Result<()> {
     front_end(source, |program, names, definitions| {
         let caller = definitions.len() - 1;
