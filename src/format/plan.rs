@@ -158,12 +158,16 @@ impl Plan {
         if let crate::ast::BindingPatternKind::Integer(integer) = &pattern.kind {
             self.integer_pattern(integer);
         }
-        if let crate::ast::BindingPatternKind::Record { path, fields } = &pattern.kind {
-            self.expr(path, tokens);
-            for field in fields {
-                if let crate::ast::RecordPatternField::Field { pattern, .. } = field {
-                    self.pattern(pattern, tokens);
-                }
+        if let crate::ast::BindingPatternKind::Record(record) = &pattern.kind {
+            self.record_pattern(record, tokens);
+        }
+    }
+
+    fn record_pattern(&mut self, record: &crate::ast::RecordPattern, tokens: &Tokens) {
+        self.expr(&record.path, tokens);
+        for field in &record.fields {
+            if let crate::ast::RecordPatternField::Field { pattern, .. } = field {
+                self.pattern(pattern, tokens);
             }
         }
     }
@@ -251,6 +255,9 @@ impl Plan {
                         if let Some(pattern) = payload {
                             self.pattern(pattern, tokens);
                         }
+                    }
+                    if let PatternKind::Record(record) = &arm.pattern.kind {
+                        self.record_pattern(record, tokens);
                     }
                     if let PatternKind::Integer(integer) = &arm.pattern.kind {
                         self.integer_pattern(integer);

@@ -326,18 +326,17 @@ A whole `var name` match arm is a writable catchall. The modifier requires a nam
 not `_` or a record subtree. Writability controls the new slot only: it changes
 neither acquisition nor reference access. A writable `&T` slot may be rebound but
 cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
-Root match arms and scalar leaves in variant payloads support integer literals/ranges
-and Bool literals, including nested record decompositions such as
-`Ok(Header { kind: 0..=9, ready: true, .. })`. Integer tests in declarations,
+Root match arms and scalar leaves in record or variant payload patterns support
+integer literals/ranges and Bool literals, including nested decompositions such as
+`Header { kind: 0..=9, ready: true, .. }` and `Ok(Header { kind: 0..=9, .. })`. Integer tests in declarations,
 including nested record leaves, require ranges that cover the entire selected type,
 for example `let 0..=255 = byte` for U8. Their bounds must fit that type. Later uses can supply the width; without such context the
 ordinary I64 default applies, not a width selected to make the range irrefutable.
 Bool/integer literal declarations and partial/empty declaration ranges are
 refutable and reject.
 Range tests peel safe references and discard their inspected scalar projection;
-they never destroy a borrowed referent or retain an unnamed resource. Root
-record match arms, recursive constructor patterns, alternatives, and
-borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
+they never destroy a borrowed referent or retain an unnamed resource. Recursive
+constructor patterns, alternatives, and borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -540,7 +539,7 @@ Matching follows ordinary acquisition:
 
 | Form | Behavior |
 |---|---|
-| `match value` | Acquire the scrutinee: Copy or ownership transfer; selected payloads bind by value |
+| `match value` | Acquire the scrutinee: Copy or ownership transfer; owning leaves bind by value |
 | `match &value` | Shared inspection; structural patterns peel reference shells and bind leaves by shared reference |
 | `match &mut value` | Exclusive inspection; leaves bind by exclusive reference |
 
@@ -558,8 +557,8 @@ validity-region relation. Nested records inherit the adjusted access. Custom Dro
 prevents consuming decomposition. Discarded components and consuming catchalls use
 immediate disposal as described above.
 
-Current arm syntax is a constructor path, a Bool or fixed-width integer literal,
-an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
+Current arm syntax is a record pattern `Record { field: pattern, .. }`, a constructor
+path, a Bool or fixed-width integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
 `var name`). Bool matches require both literals or a final catchall; duplicate Bool
 arms diagnose. Integer matches require every value of the selected type covered
 by literals/ranges or a final catchall. Bounds are integer literals of that same
@@ -576,20 +575,20 @@ final arm. It may follow constructor arms: their tests inspect the same acquired
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
 those layers. Bool and integer tests likewise inspect through references without
-changing a catchall's descriptor type. Scalar payloads and scalar leaves in nested
-record payload patterns can have Bool or integer literal/range tests. A record's
-tests form a conjunction; exhaustiveness covers combinations of field values, not
+changing a catchall's descriptor type. Root record patterns and scalar leaves in
+nested record or variant payload patterns can have Bool or integer literal/range
+tests. A record's tests form a conjunction; exhaustiveness covers combinations of field values, not
 each field independently. Repeated constructors retain separate remaining payload
 cases: `Ok(0..=9)` followed by `Ok(item)` covers the rest of Ok, not Err.
-The payload is inspected only after its tag succeeds, and all tests precede binding
-acquisition and disposal. Failed candidates leave it whole for later arms.
-Whole-payload bindings preserve the original payload's descriptor layers. Root
-record match arms, recursive constructor patterns, alternatives, and guards remain
-unimplemented. A wildcard-only match
+Variant payloads are inspected only after their tag succeeds; root records require
+no tag test. All scalar tests precede binding acquisition and disposal. Failed
+candidates leave the acquired head whole for later arms. Whole-payload bindings
+preserve the original payload's descriptor layers. Recursive constructor patterns,
+alternatives, and guards remain unimplemented. A wildcard-only match
 discards the scrutinee without dereferencing it.
 
-Record decomposition in declarations and variant payloads follows safe reference
-shells at each record node, including reference-valued fields. A shared shell
+Record decomposition in declarations, root arms and variant payloads follows safe
+reference shells at each record node, including reference-valued fields. A shared shell
 clamps all deeper bindings to shared access. Peeling stops at every binding leaf:
 Copy scalar fields are still borrowed, and a stored reference leaf keeps its
 reference layers. Moving a holder containing an exclusive descriptor can lend its
@@ -811,7 +810,7 @@ independent source. Append does not revalidate existing text.
 
 ## Cleanup and execution limits
 
-Payload-pattern coverage has a bounded implementation work budget for visited and
+Record/payload-pattern coverage has a bounded implementation work budget for visited and
 generated scalar cells. Exceeding it reports T010, not a nonexhaustiveness judgment;
 it does not select a narrower type or emit a partial match.
 
@@ -891,7 +890,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Root record match arms, recursively nested constructor patterns, alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
+| Match | Recursively nested constructor patterns, alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

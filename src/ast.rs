@@ -214,14 +214,14 @@ pub struct BindingPattern {
 pub enum BindingPatternKind {
     Bool(bool),
     Integer(IntegerPattern),
-    Name {
-        name: String,
-        mutable: bool,
-    },
-    Record {
-        path: Box<Expr>,
-        fields: Vec<RecordPatternField>,
-    },
+    Name { name: String, mutable: bool },
+    Record(RecordPattern),
+}
+
+#[derive(Clone, Debug)]
+pub struct RecordPattern {
+    pub path: Box<Expr>,
+    pub fields: Vec<RecordPatternField>,
 }
 
 #[derive(Clone, Debug)]
@@ -420,6 +420,7 @@ pub struct Pattern {
 
 #[derive(Clone, Debug)]
 pub enum PatternKind {
+    Record(RecordPattern),
     Constructor {
         path: Expr,
         payload: Option<BindingPattern>,

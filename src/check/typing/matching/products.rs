@@ -92,13 +92,13 @@ impl Budget {
 // axes. An arm constrains only its tested axes; unmentioned fields span their
 // entire domains. Remaining rectangles are disjoint, including across arms.
 #[derive(Default)]
-pub(super) struct Payloads {
+pub(super) struct ProductCoverage {
     axes: BTreeMap<Vec<PatternProjection>, usize>,
     types: Vec<Ty>,
     remaining: Vec<Vec<Interval>>,
 }
 
-impl Payloads {
+impl ProductCoverage {
     pub fn axis(&mut self, test: &PatternTest, ty: &Ty) {
         if !self.axes.contains_key(&test.projection) {
             self.axes.insert(test.projection.clone(), self.types.len());
@@ -328,9 +328,9 @@ mod tests {
         for first in &boxes {
             for second in &boxes {
                 for third in &boxes {
-                    let mut coverage = Payloads {
+                    let mut coverage = ProductCoverage {
                         remaining: vec![vec![intervals[2]; 2]],
-                        ..Payloads::default()
+                        ..ProductCoverage::default()
                     };
                     let mut points = vec![[0, 0], [0, 1], [1, 0], [1, 1]];
                     for selected in [first, second, third] {

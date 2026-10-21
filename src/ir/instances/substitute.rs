@@ -217,8 +217,8 @@ impl Substitute<'_> {
                     .iter()
                     .map(|arm| Arm {
                         test: arm.test,
-                        payload_tests: arm
-                            .payload_tests
+                        pattern_tests: arm
+                            .pattern_tests
                             .iter()
                             .map(|test| crate::ir::PatternTest {
                                 projection: test.projection.clone(),

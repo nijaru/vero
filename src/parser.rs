@@ -690,7 +690,7 @@ impl<'a> Parser<'a> {
                 annotation,
                 value,
             },
-            BindingPatternKind::Record { .. }
+            BindingPatternKind::Record(_)
             | BindingPatternKind::Integer(_)
             | BindingPatternKind::Bool(_) => StmtKind::Destructure {
                 pattern,
@@ -747,6 +747,17 @@ impl<'a> Parser<'a> {
                 span: start,
             });
         }
+        let (record, span) = self.record_pattern(path)?;
+        Ok(BindingPattern {
+            kind: BindingPatternKind::Record(record),
+            span,
+        })
+    }
+
+    // The opening brace has already been consumed, for both declaration/payload
+    // decompositions and root record match arms.
+    fn record_pattern(&mut self, path: Expr) -> Result<(RecordPattern, Span)> {
+        let start = path.span;
         self.newlines();
         let mut fields = Vec::new();
         let mut remainder = false;
@@ -783,13 +794,13 @@ impl<'a> Parser<'a> {
             self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}' after record pattern")?;
-        Ok(BindingPattern {
-            kind: BindingPatternKind::Record {
+        Ok((
+            RecordPattern {
                 path: Box::new(path),
                 fields,
             },
-            span: start.join(end),
-        })
+            start.join(end),
+        ))
     }
 
     fn block(&mut self) -> Result<Block> {
@@ -1282,6 +1293,13 @@ impl<'a> Parser<'a> {
                 "parse",
                 "'_' is a whole catchall, not a constructor path",
             ));
+        }
+        if !wildcard && self.eat(&Kind::LBrace).is_some() {
+            let (record, span) = self.record_pattern(path)?;
+            return Ok(Pattern {
+                kind: PatternKind::Record(record),
+                span,
+            });
         }
         let parenthesized = !wildcard && self.eat(&Kind::LParen).is_some();
         let payload = if parenthesized {
@@ -2015,7 +2033,7 @@ pub fn handle(var
         else {
             panic!("record binding")
         };
-        let BindingPatternKind::Record { path, fields } = &pattern.kind else {
+        let BindingPatternKind::Record(RecordPattern { path, fields }) = &pattern.kind else {
             panic!("record pattern");
         };
         let applied = path.path().unwrap();

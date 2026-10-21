@@ -72,12 +72,14 @@ impl Flow {
             | ast::BindingPatternKind::Bool(_) => {
                 live.remove(&self.bindings[&pattern.span]);
             }
-            ast::BindingPatternKind::Record { fields, .. } => {
-                for field in fields {
-                    if let ast::RecordPatternField::Field { pattern, .. } = field {
-                        self.kill_pattern(pattern, live);
-                    }
-                }
+            ast::BindingPatternKind::Record(record) => self.kill_record_pattern(record, live),
+        }
+    }
+
+    fn kill_record_pattern(&self, record: &ast::RecordPattern, live: &mut Live) {
+        for field in &record.fields {
+            if let ast::RecordPatternField::Field { pattern, .. } = field {
+                self.kill_pattern(pattern, live);
             }
         }
     }
@@ -260,6 +262,9 @@ impl Flow {
                         ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
                             before.remove(&self.bindings[&arm.pattern.span]);
                         }
+                        ast::PatternKind::Record(record) => {
+                            self.kill_record_pattern(record, &mut before)
+                        }
                         ast::PatternKind::Constructor { payload: None, .. }
                         | ast::PatternKind::Bool(_)
                         | ast::PatternKind::Integer(_) => {}
@@ -330,18 +335,28 @@ impl Resolver {
                 }
                 self.bind(name, mutable || *leaf_mutable, pattern.span);
             }
-            ast::BindingPatternKind::Record { fields, .. } => {
-                for field in fields {
-                    match field {
-                        ast::RecordPatternField::Field { pattern, .. } => {
-                            self.pattern(pattern, mutable, names)?
-                        }
-                        ast::RecordPatternField::Remainder(span) => {
-                            self.flow
-                                .remainders
-                                .insert(*span, (mutable, self.scopes.len() - 1));
-                        }
-                    }
+            ast::BindingPatternKind::Record(record) => {
+                self.record_pattern(record, mutable, names)?
+            }
+        }
+        Ok(())
+    }
+
+    fn record_pattern(
+        &mut self,
+        record: &ast::RecordPattern,
+        mutable: bool,
+        names: &mut BTreeSet<String>,
+    ) -> Result<()> {
+        for field in &record.fields {
+            match field {
+                ast::RecordPatternField::Field { pattern, .. } => {
+                    self.pattern(pattern, mutable, names)?
+                }
+                ast::RecordPatternField::Remainder(span) => {
+                    self.flow
+                        .remainders
+                        .insert(*span, (mutable, self.scopes.len() - 1));
                 }
             }
         }
@@ -477,6 +492,9 @@ impl Resolver {
                             ..
                         } => {
                             self.pattern(pattern, false, &mut BTreeSet::new())?;
+                        }
+                        ast::PatternKind::Record(record) => {
+                            self.record_pattern(record, false, &mut BTreeSet::new())?
                         }
                         ast::PatternKind::Wildcard => {
                             self.bind("_", false, arm.pattern.span);

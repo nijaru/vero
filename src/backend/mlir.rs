@@ -579,7 +579,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.cond(&condition, selected, next);
             }
-            MatchTest::Catchall => self.br(selected),
+            MatchTest::Record | MatchTest::Catchall => self.br(selected),
         }
     }
 
@@ -1046,7 +1046,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 let tested = arms
                     .iter()
-                    .any(|arm| arm.reachable && arm.test != MatchTest::Catchall)
+                    .any(|arm| {
+                        arm.reachable
+                            && !matches!(arm.test, MatchTest::Record | MatchTest::Catchall)
+                    })
                     .then(|| {
                         if matches!(inspected.ty, Ty::Bool | Ty::Integer(_)) {
                             self.load(&inspected)
@@ -1064,7 +1067,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
-                    let tested_payload = if !arm.payload_tests.is_empty() {
+                    let tested_pattern = if !arm.pattern_tests.is_empty() {
                         self.label()
                     } else {
                         selected.clone()
@@ -1073,25 +1076,28 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         arm.test,
                         &inspected.ty,
                         tested.as_deref(),
-                        &tested_payload,
+                        &tested_pattern,
                         &next,
                     );
-                    if !arm.payload_tests.is_empty() {
-                        // Tag success dominates every payload read. All scalar
-                        // predicates precede binding installation and disposal.
-                        self.mark(&tested_payload);
-                        let MatchTest::Variant(tag) = arm.test else {
-                            unreachable!("payload test without constructor")
+                    if !arm.pattern_tests.is_empty() {
+                        // A variant's tag dominates its payload reads; records
+                        // inspect the root. Every predicate precedes acquisition.
+                        self.mark(&tested_pattern);
+                        let root = match arm.test {
+                            MatchTest::Variant(tag) => {
+                                let ty = self
+                                    .module
+                                    .payload(&inspected.ty, tag)
+                                    .expect("checked tested payload");
+                                self.payload(&inspected, &ty)
+                            }
+                            MatchTest::Record => inspected.clone(),
+                            _ => unreachable!("checked structural pattern tests"),
                         };
-                        let ty = self
-                            .module
-                            .payload(&inspected.ty, tag)
-                            .expect("checked scalar payload");
-                        let payload = self.payload(&inspected, &ty);
-                        for (index, filter) in arm.payload_tests.iter().enumerate() {
-                            let last = index + 1 == arm.payload_tests.len();
+                        for (index, filter) in arm.pattern_tests.iter().enumerate() {
+                            let last = index + 1 == arm.pattern_tests.len();
                             let success = if last { selected.clone() } else { self.label() };
-                            let address = self.pattern_projection(&payload, &filter.projection);
+                            let address = self.pattern_projection(&root, &filter.projection);
                             let scalar = self.load(&address);
                             self.branch_match(
                                 filter.kind,
@@ -1115,6 +1121,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             let payload = self.payload(&inspected, &ty);
                             self.install_pattern(&payload, &arm.bindings);
                         }
+                    } else if arm.test == MatchTest::Record {
+                        self.install_pattern(&inspected, &arm.bindings);
                     } else if arm.test == MatchTest::Catchall {
                         self.install_pattern(&scrutinee, &arm.bindings);
                     }

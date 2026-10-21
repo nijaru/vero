@@ -232,8 +232,8 @@ Complete partial initialized records and generic custom Drop with the value/refe
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Preserve stored-descriptor leases and per-node
-Drop/access checks as recursive patterns expand: refutable record tests and recursive
-constructor patterns, then alternatives and borrowed-binding guards.
+Drop/access checks as recursive patterns expand: recursive constructor patterns,
+then alternatives and borrowed-binding guards.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming

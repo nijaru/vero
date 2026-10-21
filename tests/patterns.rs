@@ -238,6 +238,8 @@ fn nested_and_remainder_patterns_cannot_bypass_private_representation() {
         "let data.Outer{inner:data.Inner{n,..}}=data.make();n",
         "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{n,..}})=>{n}}",
         "match data.event(){data.Event.Full(data.Outer{inner:data.Inner{..}})=>{0}}",
+        "match data.make(){data.Outer{inner:data.Inner{n,..}}=>{n}}",
+        "match data.make().inner{data.Inner{..}=>{0}}",
     ] {
         let source = directory.write(
             "main.vro",

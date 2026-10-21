@@ -1,4 +1,4 @@
-mod payloads;
+mod products;
 
 use super::Elaborator;
 use crate::{
@@ -6,7 +6,7 @@ use crate::{
     ir::{IntegerType, MatchTest, Tag, Ty, TypeVariable, loans::Access},
     source::{Diagnostic, Result, Span},
 };
-use payloads::{Budget, Payloads};
+use products::{Budget, ProductCoverage};
 
 // Disjoint remaining intervals avoid enumerating fixed-width integer values.
 // Endpoints are mathematical values; numeric inference checks representability,
@@ -62,6 +62,13 @@ impl Coverage {
 impl Elaborator<'_> {
     fn match_cases(&self, ty: &Ty, span: Span) -> Result<Vec<MatchTest>> {
         Ok(match ty {
+            Ty::Record(..) => {
+                if self.inhabited(ty) == Some(false) {
+                    Vec::new()
+                } else {
+                    vec![MatchTest::Record]
+                }
+            }
             Ty::Bool => vec![MatchTest::Bool(false), MatchTest::Bool(true)],
             Ty::Integer(kind) => vec![MatchTest::Integer {
                 low: (*kind).min(),
@@ -100,7 +107,7 @@ impl Elaborator<'_> {
                 return Err(Diagnostic::new(
                     span,
                     "T001",
-                    "literal or constructor patterns require an integer, Bool, Result, or enum",
+                    "structural patterns require an integer, Bool, record, Result, or enum",
                 ));
             }
         })
@@ -181,6 +188,12 @@ impl Elaborator<'_> {
                         self.prepare_use(&constructor.owner)?;
                         self.resolved(&constructor.owner.application.ty)
                     }
+                } else if let ast::PatternKind::Record(record) = &arm.pattern.kind {
+                    self.nominal(
+                        &record.path.path().expect("parsed record pattern path"),
+                        None,
+                        arm.pattern.span,
+                    )?
                 } else if matches!(arm.pattern.kind, ast::PatternKind::Integer(_)) {
                     self.numbers.integer_variable(span)
                 } else {
@@ -223,8 +236,8 @@ impl Elaborator<'_> {
         } else {
             Vec::new()
         });
-        let mut payloads = std::collections::BTreeMap::<_, Payloads>::new();
-        let mut payload_numbers =
+        let mut products = std::collections::BTreeMap::<_, ProductCoverage>::new();
+        let mut product_numbers =
             std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
         let mut budget = Budget::new();
         let mut numeric_sites = std::collections::BTreeSet::new();
@@ -234,18 +247,18 @@ impl Elaborator<'_> {
             numeric_sites.insert(site);
         }
         for candidate in &prepared {
-            if let MatchTest::Variant(tag) = candidate.test {
+            if matches!(candidate.test, MatchTest::Variant(_) | MatchTest::Record) {
                 for filter in &candidate.pattern.scalar_tests {
                     let tested_ty = self.resolved(&filter.ty);
-                    payloads
-                        .entry(tag.component())
+                    products
+                        .entry(candidate.test)
                         .or_default()
                         .axis(filter, &tested_ty);
                     if candidate.readiness == Some(true)
                         && let Ty::NumericVariable(site) = tested_ty
                     {
-                        payload_numbers
-                            .entry(tag.component())
+                        product_numbers
+                            .entry(candidate.test)
                             .or_default()
                             .insert(site);
                         numeric_sites.insert(site);
@@ -253,8 +266,8 @@ impl Elaborator<'_> {
                 }
             }
         }
-        for payload in payloads.values_mut() {
-            payload.initialize();
+        for product in products.values_mut() {
+            product.initialize();
         }
         let uncertain = unresolved
             || !numeric_sites.is_empty()
@@ -307,12 +320,12 @@ impl Elaborator<'_> {
             }
             let mut waiting = std::collections::BTreeSet::new();
             let mut catchall_ready = true;
-            let covered = if let MatchTest::Variant(tag) = test {
+            let covered = if matches!(test, MatchTest::Variant(_) | MatchTest::Record) {
                 if !filters.is_empty() {
                     if coverage.0.contains(&test) {
-                        let remaining = payloads
-                            .get_mut(&tag.component())
-                            .expect("prepared scalar payload");
+                        let remaining = products
+                            .get_mut(&test)
+                            .expect("prepared product predicates");
                         let covered = remaining.take(
                             filters,
                             &self.numbers,
@@ -320,7 +333,7 @@ impl Elaborator<'_> {
                             arm.pattern.span,
                         )?;
                         if covered {
-                            filtered.insert(tag.component());
+                            filtered.insert(test);
                         }
                         if remaining.empty() {
                             coverage.take(test);
@@ -330,9 +343,9 @@ impl Elaborator<'_> {
                         false
                     }
                 } else {
-                    if filtered.contains(&tag.component())
-                        && let Some(sites) = payload_numbers.get(&tag.component())
-                        && !payloads[&tag.component()].definitely_remaining(
+                    if filtered.contains(&test)
+                        && let Some(sites) = product_numbers.get(&test)
+                        && !products[&test].definitely_remaining(
                             &self.numbers,
                             &mut budget,
                             arm.pattern.span,
@@ -340,7 +353,7 @@ impl Elaborator<'_> {
                     {
                         waiting.extend(sites.iter().copied());
                     }
-                    if let Some(remaining) = payloads.get_mut(&tag.component()) {
+                    if let Some(remaining) = products.get_mut(&test) {
                         remaining.clear();
                     }
                     coverage.take(test)
@@ -359,11 +372,11 @@ impl Elaborator<'_> {
                         })
                     });
                 for remaining in &coverage.0 {
-                    if let MatchTest::Variant(tag) = remaining {
-                        if filtered.contains(&tag.component())
-                            && let Some(sites) = payload_numbers.get(&tag.component())
+                    if matches!(remaining, MatchTest::Variant(_) | MatchTest::Record) {
+                        if filtered.contains(remaining)
+                            && let Some(sites) = product_numbers.get(remaining)
                         {
-                            if payloads[&tag.component()].definitely_remaining(
+                            if products[remaining].definitely_remaining(
                                 &self.numbers,
                                 &mut budget,
                                 arm.pattern.span,
@@ -465,6 +478,26 @@ impl Elaborator<'_> {
     ) -> Result<PreparedArm> {
         let mut pattern = super::ResolvedPattern::default();
         let (test, readiness) = match &arm.pattern.kind {
+            ast::PatternKind::Record(record) => {
+                pattern = self.resolve_record_pattern(
+                    record,
+                    arm.pattern.span,
+                    value_ty,
+                    super::patterns::PatternContext {
+                        borrow,
+                        uncertain: unresolved,
+                        mode: super::patterns::PatternMode::ScalarTest,
+                    },
+                )?;
+                (
+                    MatchTest::Record,
+                    if unresolved {
+                        None
+                    } else {
+                        self.inhabited(value_ty)
+                    },
+                )
+            }
             ast::PatternKind::Constructor { path, payload } => {
                 let constructor = self
                     .values

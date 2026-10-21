@@ -398,7 +398,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
             arms: vec![
                 Arm {
                     test: crate::ir::MatchTest::Variant(Tag::Ok),
-                    payload_tests: vec![],
+                    pattern_tests: vec![],
                     reachable: true,
                     bindings: vec![PatternBinding {
                         projection: vec![],
@@ -411,7 +411,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                 },
                 Arm {
                     test: crate::ir::MatchTest::Variant(Tag::Err),
-                    payload_tests: vec![],
+                    pattern_tests: vec![],
                     reachable: false,
                     bindings: vec![],
                     body: body(vec![]),

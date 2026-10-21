@@ -160,37 +160,65 @@ impl Elaborator<'_> {
             projection.truncate(prefix);
             return Ok(());
         }
-        let BindingPatternKind::Record { path, fields } = &pattern.kind else {
+        let BindingPatternKind::Record(record) = &pattern.kind else {
             unreachable!("scalar and name patterns handled above")
         };
-        let ty = &ty;
-        let previous = self.pattern_shapes.get(&pattern.span).cloned();
+        self.record_pattern_at(record, pattern.span, &ty, context, projection, resolved)?;
+        projection.truncate(prefix);
+        Ok(())
+    }
+
+    pub(super) fn resolve_record_pattern(
+        &mut self,
+        record: &ast::RecordPattern,
+        span: Span,
+        ty: &Ty,
+        context: PatternContext,
+    ) -> Result<ResolvedPattern> {
+        let mut resolved = ResolvedPattern::default();
+        self.record_pattern_at(record, span, ty, context, &mut Vec::new(), &mut resolved)?;
+        Ok(resolved)
+    }
+
+    fn record_pattern_at(
+        &mut self,
+        record: &ast::RecordPattern,
+        span: Span,
+        ty: &Ty,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        let ast::RecordPattern { path, fields } = record;
+        let previous = self.pattern_shapes.get(&span).cloned();
         let nominal = self.nominal(
             &path.path().expect("parsed record pattern path"),
             (ty != &Ty::Never && !matches!(ty, Ty::TypeVariable(_))).then_some(ty),
-            pattern.span,
+            span,
         )?;
         let Ty::Record(record, _) = &nominal else {
             return Err(Diagnostic::new(
-                pattern.span,
+                span,
                 "T001",
                 "destructuring needs a record type",
             ));
         };
         let record = *record;
         if let Some(previous) = previous {
-            self.constrain(&nominal, &previous, pattern.span)?;
+            self.constrain(&nominal, &previous, span)?;
         }
         let unresolved = matches!(ty, Ty::TypeVariable(_));
         if unresolved {
-            self.pattern_shapes.insert(pattern.span, nominal.clone());
-            self.defer_match(ty.clone(), nominal.clone(), pattern.span);
-        } else {
-            self.constrain(ty, &nominal, pattern.span)?;
+            self.pattern_shapes.insert(span, nominal.clone());
+            self.defer_match(ty.clone(), nominal.clone(), span);
+        } else if ty != &Ty::Never {
+            // Value-bottom coercion cannot select another representation's
+            // fields. Even an empty nominal head must match this layout.
+            self.constrain_shape(ty, &nominal, span)?;
         }
         context.uncertain |= unresolved;
         resolved.records.push(PatternRecord {
-            span: pattern.span,
+            span,
             ty: nominal.clone(),
             projection: projection.clone(),
             borrow: context.borrow,
@@ -199,7 +227,7 @@ impl Elaborator<'_> {
         // A remainder still accesses the complete representation; it never
         // bypasses private omitted fields or creates an uninitialized hole.
         for index in 0..count {
-            self.values.field_access(record, index, pattern.span)?;
+            self.values.field_access(record, index, span)?;
         }
         let mut seen = BTreeSet::new();
         let mut selected = Vec::new();
@@ -225,7 +253,7 @@ impl Elaborator<'_> {
         }
         if !remainder && seen.len() != count {
             return Err(Diagnostic::new(
-                pattern.span,
+                span,
                 "T001",
                 "record pattern must list every field or use '..'",
             ));
@@ -258,7 +286,6 @@ impl Elaborator<'_> {
                 }
             }
         }
-        projection.truncate(prefix);
         Ok(())
     }
 

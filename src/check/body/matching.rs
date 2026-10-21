@@ -19,6 +19,7 @@ impl FunctionChecker<'_> {
             matches!(
                 arm.pattern.kind,
                 ast::PatternKind::Constructor { .. }
+                    | ast::PatternKind::Record(_)
                     | ast::PatternKind::Bool(_)
                     | ast::PatternKind::Integer(_)
             )
@@ -110,7 +111,7 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern)?;
-            let payload_tests = pattern.scalar_tests.clone();
+            let pattern_tests = pattern.scalar_tests.clone();
             let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
@@ -129,10 +130,20 @@ impl FunctionChecker<'_> {
                         payload_place.as_ref().expect("borrowed match payload"),
                     )
                 };
-                for test in &payload_tests {
+                for test in &pattern_tests {
                     self.inspect_pattern_test(test, payload, &borrowing, &storage)?;
                 }
                 self.bind_pattern(pattern, payload, &borrowing, storage)?
+            } else if test == MatchTest::Record {
+                let storage = if consuming {
+                    PatternStorage::Acquired
+                } else {
+                    PatternStorage::Borrowed(place.as_ref().expect("borrowed record match"))
+                };
+                for test in &pattern_tests {
+                    self.inspect_pattern_test(test, &value.ty, &value.borrowing, &storage)?;
+                }
+                self.bind_pattern(pattern, &value.ty, &value.borrowing, storage)?
             } else if test == MatchTest::Catchall {
                 // A catchall binds the acquired value, not the inspection
                 // projection used to test earlier constructors.
@@ -213,7 +224,7 @@ impl FunctionChecker<'_> {
             self.depth -= 1;
             checked_arms.push(ir::Arm {
                 test,
-                payload_tests,
+                pattern_tests,
                 reachable,
                 bindings,
                 body,

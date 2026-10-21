@@ -1017,6 +1017,7 @@ impl PatternBinding {
 }
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MatchTest {
+    Record,
     Variant(Tag),
     Bool(bool),
     Integer { low: i128, high: i128 },
@@ -1034,7 +1035,7 @@ pub(crate) struct PatternTest {
 
 pub(crate) struct Arm {
     pub test: MatchTest,
-    pub payload_tests: Vec<PatternTest>,
+    pub pattern_tests: Vec<PatternTest>,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
     pub body: Block,

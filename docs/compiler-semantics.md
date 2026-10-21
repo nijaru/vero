@@ -878,8 +878,12 @@ obligation until numeric finalization: endpoint representability is checked befo
 coverage. Unlike arm selection, this proof does not control flow or require early head defaulting.
 A proved range becomes an anonymous discarded leaf with ordinary checked
 field/dereference projections and access; no runtime condition is emitted.
-Variant payloads instead carry an ordered list of checked scalar predicates,
-including those reached through nested records. Each has its scalar type,
+Root record arms and variant payloads instead carry an ordered list of checked
+scalar predicates, including those reached through nested records. The parser shares
+one record-pattern structure with declaration decompositions. Root records use a
+single structural coverage case, not a synthetic enum variant. Record nodes check
+nominal shape even for empty heads: value-bottom coercion cannot select an unrelated
+representation's fields. Each scalar predicate has its type,
 field/dereference projection and clamped access. Predicate inspection checks DATA
 and storage access without installing a binding loan. Coverage subtracts each
 conjunction from disjoint remaining rectangles over all tested projection domains;
@@ -892,10 +896,11 @@ their union must cover every still-possible assignment, sharing dimensions for e
 numeric variables. Different widths may retain different rectangles. This bounded
 query admits ordinary body context without selecting a width to earn coverage. Known inhabited
 remaining variants also admit context independently of pending widths. An
-unfiltered constructor before any scalar filter stays admitted. Native selection
-tests the tag, then every scalar predicate, then installs bindings and disposes
-residual components; failed candidates do neither. Substitution closes predicate
-types without rechecking source or coverage. Root record match arms, recursive
+unfiltered structural arm before any scalar filter stays admitted. Native selection
+tests a variant tag before projecting its payload, or projects the inspected root
+for a record arm without loading a tag. It then tests every scalar predicate before
+installing bindings and disposing residual components; failed candidates do neither.
+Substitution closes predicate types without rechecking source or coverage. Recursive
 constructors, alternatives and guards remain unimplemented.
 
 A checked destructuring statement carries one acquired head and the complete leaf
