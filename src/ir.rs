@@ -972,7 +972,7 @@ impl NumericType {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Tag {
     Ok,
     Err,
@@ -1015,7 +1015,7 @@ impl PatternBinding {
         discarded
     }
 }
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum MatchTest {
     Variant(Tag),
     Bool(bool),
@@ -1034,7 +1034,7 @@ pub(crate) struct PatternTest {
 
 pub(crate) struct Arm {
     pub test: MatchTest,
-    pub payload_test: Option<PatternTest>,
+    pub payload_tests: Vec<PatternTest>,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
     pub body: Block,

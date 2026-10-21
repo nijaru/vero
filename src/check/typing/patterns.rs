@@ -11,9 +11,8 @@ use std::collections::BTreeSet;
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum PatternMode {
-    Declaration,
     #[default]
-    Irrefutable,
+    Declaration,
     ScalarTest,
 }
 
@@ -28,7 +27,6 @@ pub(super) struct IntegerBinding {
     ty: Ty,
     low: i128,
     high: i128,
-    mode: PatternMode,
 }
 
 impl IntegerBinding {
@@ -41,16 +39,8 @@ impl IntegerBinding {
         }
         Err(Diagnostic::new(
             span,
-            if self.mode == PatternMode::Declaration {
-                "T004"
-            } else {
-                "T010"
-            },
-            if self.mode == PatternMode::Declaration {
-                "integer declaration pattern must cover the entire scrutinee type"
-            } else {
-                "refutable integer subpatterns are not yet supported"
-            },
+            "T004",
+            "integer declaration pattern must cover the entire scrutinee type",
         ))
     }
 }
@@ -143,19 +133,11 @@ impl Elaborator<'_> {
             if context.mode != PatternMode::ScalarTest {
                 return Err(Diagnostic::new(
                     pattern.span,
-                    if context.mode == PatternMode::Declaration {
-                        "T004"
-                    } else {
-                        "T010"
-                    },
-                    if context.mode == PatternMode::Declaration {
-                        "Bool declaration pattern is refutable"
-                    } else {
-                        "refutable Bool subpatterns are not yet supported"
-                    },
+                    "T004",
+                    "Bool declaration pattern is refutable",
                 ));
             }
-            resolved.scalar_test = Some(crate::ir::PatternTest {
+            resolved.scalar_tests.push(crate::ir::PatternTest {
                 projection: projection.clone(),
                 ty: ty.clone(),
                 borrow: context.borrow,
@@ -312,7 +294,7 @@ impl Elaborator<'_> {
             low
         };
         if context.mode == PatternMode::ScalarTest {
-            resolved.scalar_test = Some(crate::ir::PatternTest {
+            resolved.scalar_tests.push(crate::ir::PatternTest {
                 projection: projection.to_vec(),
                 ty: ty.clone(),
                 borrow: context.borrow,
@@ -326,7 +308,6 @@ impl Elaborator<'_> {
                     ty: ty.clone(),
                     low,
                     high,
-                    mode: context.mode,
                 },
             );
         }

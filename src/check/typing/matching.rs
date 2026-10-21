@@ -1,9 +1,12 @@
+mod payloads;
+
 use super::Elaborator;
 use crate::{
     ast,
     ir::{IntegerType, MatchTest, Tag, Ty, TypeVariable, loans::Access},
     source::{Diagnostic, Result, Span},
 };
+use payloads::{Budget, Payloads};
 
 // Disjoint remaining intervals avoid enumerating fixed-width integer values.
 // Endpoints are mathematical values; numeric inference checks representability,
@@ -220,8 +223,10 @@ impl Elaborator<'_> {
         } else {
             Vec::new()
         });
-        let mut payloads = std::collections::BTreeMap::new();
-        let mut payload_numbers = std::collections::BTreeMap::new();
+        let mut payloads = std::collections::BTreeMap::<_, Payloads>::new();
+        let mut payload_numbers =
+            std::collections::BTreeMap::<_, std::collections::BTreeSet<_>>::new();
+        let mut budget = Budget::new();
         let mut numeric_sites = std::collections::BTreeSet::new();
         if let Ty::NumericVariable(site) = value_ty
             && structural
@@ -229,20 +234,27 @@ impl Elaborator<'_> {
             numeric_sites.insert(site);
         }
         for candidate in &prepared {
-            if let (MatchTest::Variant(tag), Some(filter)) =
-                (candidate.test, &candidate.pattern.scalar_test)
-            {
-                let tested_ty = self.resolved(&filter.ty);
-                payloads
-                    .entry(tag.component())
-                    .or_insert(Coverage(self.match_cases(&tested_ty, filter.span)?));
-                if candidate.readiness == Some(true)
-                    && let Ty::NumericVariable(site) = tested_ty
-                {
-                    payload_numbers.insert(tag.component(), site);
-                    numeric_sites.insert(site);
+            if let MatchTest::Variant(tag) = candidate.test {
+                for filter in &candidate.pattern.scalar_tests {
+                    let tested_ty = self.resolved(&filter.ty);
+                    payloads
+                        .entry(tag.component())
+                        .or_default()
+                        .axis(filter, &tested_ty);
+                    if candidate.readiness == Some(true)
+                        && let Ty::NumericVariable(site) = tested_ty
+                    {
+                        payload_numbers
+                            .entry(tag.component())
+                            .or_default()
+                            .insert(site);
+                        numeric_sites.insert(site);
+                    }
                 }
             }
+        }
+        for payload in payloads.values_mut() {
+            payload.initialize();
         }
         let uncertain = unresolved
             || !numeric_sites.is_empty()
@@ -255,7 +267,7 @@ impl Elaborator<'_> {
                 .any(|test| self.case_readiness(&value_ty, *test).is_none());
         let mut filtered = std::collections::BTreeSet::new();
         let mut contexts = std::collections::BTreeMap::<_, Vec<Ty>>::new();
-        let mut seen = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         let mut catchall = false;
         let mut ty = Ty::Never;
         for (arm, candidate) in arms.iter().zip(prepared) {
@@ -271,34 +283,46 @@ impl Elaborator<'_> {
                 readiness,
                 pattern,
             } = candidate;
-            let filter = pattern.scalar_test.as_ref().map(|filter| filter.kind);
+            let filters = &pattern.scalar_tests;
             // Integer intervals overlap in source order. Bool and unfiltered
-            // constructor duplicates retain their existing diagnostics.
+            // constructor duplicates retain their existing diagnostics. Field
+            // order does not change a conjunction's selection condition.
             if !matches!(test, MatchTest::Integer { .. } | MatchTest::Catchall)
-                && !matches!(filter, Some(MatchTest::Integer { .. }))
+                && !filters
+                    .iter()
+                    .any(|filter| matches!(filter.kind, MatchTest::Integer { .. }))
             {
-                if seen.contains(&(test, filter)) {
+                let mut key = filters
+                    .iter()
+                    .map(|filter| (filter.projection.clone(), filter.kind))
+                    .collect::<Vec<_>>();
+                key.sort_by(|a, b| a.0.cmp(&b.0));
+                if !seen.insert((test, key)) {
                     return Err(Diagnostic::new(
                         arm.pattern.span,
                         "T004",
                         "duplicate match arm",
                     ));
                 }
-                seen.push((test, filter));
             }
             let mut waiting = std::collections::BTreeSet::new();
             let mut catchall_ready = true;
             let covered = if let MatchTest::Variant(tag) = test {
-                if let Some(filter) = filter {
+                if !filters.is_empty() {
                     if coverage.0.contains(&test) {
                         let remaining = payloads
                             .get_mut(&tag.component())
                             .expect("prepared scalar payload");
-                        let covered = remaining.take(filter);
+                        let covered = remaining.take(
+                            filters,
+                            &self.numbers,
+                            &mut budget,
+                            arm.pattern.span,
+                        )?;
                         if covered {
                             filtered.insert(tag.component());
                         }
-                        if remaining.0.is_empty() {
+                        if remaining.empty() {
                             coverage.take(test);
                         }
                         covered
@@ -307,29 +331,56 @@ impl Elaborator<'_> {
                     }
                 } else {
                     if filtered.contains(&tag.component())
-                        && let Some(site) = payload_numbers.get(&tag.component())
+                        && let Some(sites) = payload_numbers.get(&tag.component())
+                        && !payloads[&tag.component()].definitely_remaining(
+                            &self.numbers,
+                            &mut budget,
+                            arm.pattern.span,
+                        )?
                     {
-                        waiting.insert(*site);
+                        waiting.extend(sites.iter().copied());
                     }
                     if let Some(remaining) = payloads.get_mut(&tag.component()) {
-                        remaining.0.clear();
+                        remaining.clear();
                     }
                     coverage.take(test)
                 }
             } else if test == MatchTest::Catchall {
                 catchall = true;
                 catchall_ready = !structural;
+                let numeric_ready = matches!(value_ty, Ty::NumericVariable(_))
+                    && !coverage.0.is_empty()
+                    && self.numbers.integer_kinds(&value_ty).all(|kind| {
+                        coverage.0.iter().any(|case| {
+                            let MatchTest::Integer { low, high } = case else {
+                                unreachable!("numeric match interval")
+                            };
+                            kind.min().max(*low) <= kind.max().min(*high)
+                        })
+                    });
                 for remaining in &coverage.0 {
                     if let MatchTest::Variant(tag) = remaining {
                         if filtered.contains(&tag.component())
-                            && let Some(site) = payload_numbers.get(&tag.component())
+                            && let Some(sites) = payload_numbers.get(&tag.component())
                         {
-                            waiting.insert(*site);
+                            if payloads[&tag.component()].definitely_remaining(
+                                &self.numbers,
+                                &mut budget,
+                                arm.pattern.span,
+                            )? {
+                                catchall_ready = true;
+                            } else {
+                                waiting.extend(sites.iter().copied());
+                            }
                         } else if self.case_readiness(&value_ty, *remaining) == Some(true) {
                             catchall_ready = true;
                         }
                     } else if let Ty::NumericVariable(site) = value_ty {
-                        waiting.insert(site);
+                        if numeric_ready {
+                            catchall_ready = true;
+                        } else {
+                            waiting.insert(site);
+                        }
                     } else {
                         catchall_ready = true;
                     }
@@ -438,15 +489,7 @@ impl Elaborator<'_> {
                         super::patterns::PatternContext {
                             borrow,
                             uncertain: unresolved,
-                            mode: if matches!(
-                                payload.kind,
-                                ast::BindingPatternKind::Integer(_)
-                                    | ast::BindingPatternKind::Bool(_)
-                            ) {
-                                super::patterns::PatternMode::ScalarTest
-                            } else {
-                                super::patterns::PatternMode::Irrefutable
-                            },
+                            mode: super::patterns::PatternMode::ScalarTest,
                         },
                     )?,
                     (None, None) => super::ResolvedPattern::default(),

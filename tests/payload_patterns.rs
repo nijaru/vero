@@ -164,10 +164,6 @@ fn scalar_payload_patterns_check_domains_coverage_and_remaining_limits() {
         ),
         ("fn f()->Unit{let true=true}", "T004"),
         (
-            "struct R{n:U8};fn f(value:Result[R,I64])->I64{match value{Ok(R{n:0..=9})=>{1},_=>{2}}}",
-            "T010",
-        ),
-        (
             "fn f(value:Result[U8,I64])->I64{match value{Ok(8..=3)=>{missing},_=>{2}}}",
             "N002",
         ),

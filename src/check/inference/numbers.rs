@@ -130,6 +130,17 @@ impl Numbers {
         }
     }
 
+    // Query current candidates without selecting a width or using literal
+    // magnitudes as fitting hints.
+    pub fn integer_kinds(&self, ty: &Ty) -> impl Iterator<Item = IntegerType> {
+        let domain = self.domain(ty);
+        IntegerType::ALL
+            .into_iter()
+            .enumerate()
+            .filter(move |(index, _)| domain & (1 << index) != 0)
+            .map(|(_, kind)| kind)
+    }
+
     pub fn equate(&mut self, left: &Ty, right: &Ty) -> bool {
         assert!(!self.finalized, "numeric equations precede selection");
         let domain = self.domain(left) & self.domain(right);

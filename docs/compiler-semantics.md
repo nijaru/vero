@@ -873,22 +873,30 @@ remainder position. No executable AST is synthesized. Multiple leaves at one
 real remainder span have distinct local, inferred-origin, and pattern-loan IDs.
 
 Integer binding patterns share literal-bound syntax and formatter prefix handling
-with root integer arms. Declarations and record leaves carry a type-only full-domain
+with root integer arms. Declaration leaves carry a type-only full-domain
 obligation until numeric finalization: endpoint representability is checked before
 coverage. Unlike arm selection, this proof does not control flow or require early head defaulting.
 A proved range becomes an anonymous discarded leaf with ordinary checked
 field/dereference projections and access; no runtime condition is emitted.
-A direct scalar payload instead carries a checked optional predicate, scalar type,
-dereference projection, and clamped access. Predicate inspection checks DATA and
-storage access without installing a binding loan. Per-variant residual Bool cases
-or integer intervals govern admission; whole-payload catchalls after numeric
-filters defer their body/result contexts to that variant's width controller.
-A root catchall waits only on remaining width-dependent cases; a known inhabited
-remaining variant admits its context even when other widths are pending. An
+Variant payloads instead carry an ordered list of checked scalar predicates,
+including those reached through nested records. Each has its scalar type,
+field/dereference projection and clamped access. Predicate inspection checks DATA
+and storage access without installing a binding loan. Coverage subtracts each
+conjunction from disjoint remaining rectangles over all tested projection domains;
+unmentioned axes span their full domains. Candidate domains refresh after earlier
+arm bodies refine widths, so later filters cannot gain context from stale domains.
+A work budget bounds visited/generated cells and diagnoses separately from nonexhaustiveness.
+Whole-payload and root catchalls wait only when their remaining cases can disappear
+on width selection. Remaining rectangles induce sets of candidate width assignments;
+their union must cover every still-possible assignment, sharing dimensions for equal
+numeric variables. Different widths may retain different rectangles. This bounded
+query admits ordinary body context without selecting a width to earn coverage. Known inhabited
+remaining variants also admit context independently of pending widths. An
 unfiltered constructor before any scalar filter stays admitted. Native selection
-tests the tag, then the scalar, then installs bindings and disposes residual components; failed candidates do
-neither. Substitution closes predicate types without rechecking source or coverage.
-Refutable tests within record decompositions still reject.
+tests the tag, then every scalar predicate, then installs bindings and disposes
+residual components; failed candidates do neither. Substitution closes predicate
+types without rechecking source or coverage. Root record match arms, recursive
+constructors, alternatives and guards remain unimplemented.
 
 A checked destructuring statement carries one acquired head and the complete leaf
 projection list. Operational record-node checks run even without leaves and use

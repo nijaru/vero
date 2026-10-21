@@ -64,7 +64,7 @@ pub(super) struct Destructure {
 
 #[derive(Clone, Default)]
 pub(super) struct ResolvedPattern {
-    pub scalar_test: Option<crate::ir::PatternTest>,
+    pub scalar_tests: Vec<crate::ir::PatternTest>,
     pub records: Vec<PatternRecord>,
     pub bindings: Vec<crate::ir::PatternBinding>,
 }
@@ -290,7 +290,7 @@ impl Typing {
                 .values_mut()
                 .map(|facts| &mut facts.pattern),
         ) {
-            if let Some(test) = &mut pattern.scalar_test {
+            for test in &mut pattern.scalar_tests {
                 test.ty = resolve(&test.ty);
             }
             for record in &mut pattern.records {

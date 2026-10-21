@@ -1064,7 +1064,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 for arm in arms.iter().filter(|arm| arm.reachable) {
                     let selected = self.label();
                     let next = self.label();
-                    let tested_payload = if arm.payload_test.is_some() {
+                    let tested_payload = if !arm.payload_tests.is_empty() {
                         self.label()
                     } else {
                         selected.clone()
@@ -1076,9 +1076,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         &tested_payload,
                         &next,
                     );
-                    if let Some(filter) = &arm.payload_test {
-                        // Tag success dominates every payload read. Failure of
-                        // this predicate leaves ownership and cleanup untouched.
+                    if !arm.payload_tests.is_empty() {
+                        // Tag success dominates every payload read. All scalar
+                        // predicates precede binding installation and disposal.
                         self.mark(&tested_payload);
                         let MatchTest::Variant(tag) = arm.test else {
                             unreachable!("payload test without constructor")
@@ -1088,9 +1088,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
                             .payload(&inspected.ty, tag)
                             .expect("checked scalar payload");
                         let payload = self.payload(&inspected, &ty);
-                        let address = self.pattern_projection(&payload, &filter.projection);
-                        let scalar = self.load(&address);
-                        self.branch_match(filter.kind, &filter.ty, Some(&scalar), &selected, &next);
+                        for (index, filter) in arm.payload_tests.iter().enumerate() {
+                            let last = index + 1 == arm.payload_tests.len();
+                            let success = if last { selected.clone() } else { self.label() };
+                            let address = self.pattern_projection(&payload, &filter.projection);
+                            let scalar = self.load(&address);
+                            self.branch_match(
+                                filter.kind,
+                                &filter.ty,
+                                Some(&scalar),
+                                &success,
+                                &next,
+                            );
+                            if !last {
+                                self.mark(&success);
+                            }
+                        }
                     }
                     self.mark(&selected);
                     self.push_region();

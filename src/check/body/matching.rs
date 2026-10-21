@@ -110,7 +110,7 @@ impl FunctionChecker<'_> {
             self.cleanup_regions.push();
             let pattern = self.typing.pattern(arm.pattern.span).clone();
             self.check_pattern(&pattern)?;
-            let payload_test = pattern.scalar_test.clone();
+            let payload_tests = pattern.scalar_tests.clone();
             let bindings = if let (Some(tag), Some(payload)) = (tag, &payload) {
                 let payload_place = place.as_ref().map(|place| {
                     let mut place = place.clone();
@@ -129,7 +129,7 @@ impl FunctionChecker<'_> {
                         payload_place.as_ref().expect("borrowed match payload"),
                     )
                 };
-                if let Some(test) = &payload_test {
+                for test in &payload_tests {
                     self.inspect_pattern_test(test, payload, &borrowing, &storage)?;
                 }
                 self.bind_pattern(pattern, payload, &borrowing, storage)?
@@ -213,7 +213,7 @@ impl FunctionChecker<'_> {
             self.depth -= 1;
             checked_arms.push(ir::Arm {
                 test,
-                payload_test,
+                payload_tests,
                 reachable,
                 bindings,
                 body,
