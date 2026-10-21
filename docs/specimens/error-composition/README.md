@@ -3,9 +3,11 @@
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. It uses accepted closures, constructor function values,
-Option.ok_or, contextual enum cases, early-exit declarations and plain-returning
-infallible `?` extraction that the compiler does not yet support. This is not
-frontend/native, OS-I/O, allocation-refusal or performance qualification.
+Option.ok_or, contextual enum cases and early-exit declarations that the compiler
+does not yet support. Named-function infallible `?` extraction is described in the
+[current reference](../../language.md#expressions-control-flow-and-errors); that support does
+not qualify this combined callback program. This is not frontend/native, OS-I/O,
+allocation-refusal or performance qualification.
 
 The [core error contract](../../core-design.md#11-errors-hosted-entry-and-io) owns
 meaning; [design witnesses](../../design-witnesses.md#error-composition-and-infallible-extraction)

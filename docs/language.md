@@ -596,13 +596,16 @@ custom Drop at that node; inspecting a referenced Drop-bearing record is allowed
 Explicit nominal arguments and aliases constrain the inspected record, not the
 reference shells around the initializer.
 
-Result has explicit Ok/Err construction. `?` acquires a Result. For a possibly
-inhabited operand it currently requires an enclosing Result return even when the
-operand's error is uninhabited. A possible error must have the enclosing error's
-physical type identity, allowing ordinary safe origin adaptation; a proved
-uninhabited error needs no type conversion.
-The [accepted extraction rule](core-design.md#11-errors-hosted-entry-and-io) also
-admits plain-returning callers in the latter case; that extension is not implemented.
+Result has explicit Ok/Err construction. `?` acquires a Result once and yields its
+actual success payload in the surrounding expression region. If public type facts
+prove its error uninhabited, extraction also works in functions returning plain T
+or Unit. Generic errors without that proof remain possibly inhabited: they require
+an enclosing Result with the same physical error type, allowing ordinary safe
+origin adaptation. A known Ok tag, private body or favorable specialization does
+not supply an empty-error proof. Ordinary inference must determine the operand's
+error type; `?` never invents Never to make extraction apply. A proved-empty error
+needs no conversion or error-return destination, but acquisition, borrowing and
+cleanup still apply under the [extraction rule](core-design.md#11-errors-hosted-entry-and-io).
 No implicit success lifting, From conversion, error union, or boxed error is
 implemented. Affine Results cannot be taken from shared storage. Result and other
 directly marked nominal values, including transparent aliases, require handling,

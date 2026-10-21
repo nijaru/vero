@@ -785,11 +785,10 @@ impl Elaborator<'_> {
                 let enclosing = self.values.program.signatures[self.values.function]
                     .result
                     .clone();
-                let contextual = expected.map(|ok| match &enclosing {
-                    Ty::Result(_, error) => self.propagation_context(ok, error, span),
-                    _ => Ty::Unit,
-                });
-                let inner = self.expr(inner, contextual.as_ref(), false, admitted)?;
+                // Infer the operand before relating its components: a whole
+                // Result context would require equality even for an empty error.
+                // The outer expression supplies success constraints normally.
+                let inner = self.expr(inner, None, false, admitted)?;
                 let inner = if matches!(inner, Ty::TypeVariable(_)) {
                     let shape = Ty::Result(
                         Box::new(self.components.variable(TypeVariable::Result(span, false))),
@@ -800,20 +799,36 @@ impl Elaborator<'_> {
                 } else {
                     inner
                 };
-                if !(self.inhabited(&inner) != Some(false)) {
+                // Success hints also resolve source holes when the whole
+                // Result is impossible; non-Result divergence has no payload.
+                if let (Ty::Result(ok, _), Some(expected)) = (&inner, expected) {
+                    self.defer_hint(*ok.clone(), expected.clone(), span);
+                }
+                if self.inhabited(&inner) == Some(false) {
                     inner
                 } else {
                     let Ty::Result(ok, error) = inner else {
                         return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                     };
-                    let Ty::Result(_, target) = enclosing else {
+                    let error_inhabited = self.inhabited(&error);
+                    if let Ty::Result(_, target) = enclosing {
+                        match error_inhabited {
+                            Some(true) => self.constrain(&error, &target, span)?,
+                            Some(false) => {}
+                            // Ordinary equations may still prove this error
+                            // empty. Only use the destination as a later hint.
+                            None => self.defer_hint(*error.clone(), *target, span),
+                        }
+                    } else if error_inhabited == Some(true) {
                         return Err(Diagnostic::new(
                             span,
                             "T001",
                             "? requires an enclosing Result with the same error type",
                         ));
-                    };
-                    self.constrain(&error, &target, span)?;
+                    }
+                    // Unresolved error components may acquire ordinary later
+                    // constraints. Operational checking requires a public empty
+                    // proof after lexical inference, never a guessed Never.
                     *ok
                 }
             }
@@ -888,23 +903,5 @@ impl Elaborator<'_> {
         };
         self.facts.types.insert(span, ty.clone());
         Ok(ty)
-    }
-
-    fn propagation_context(&self, ok: &Ty, error: &Ty, span: Span) -> Ty {
-        let mut next = 0;
-        let mut infer = |ty: &Ty| {
-            let substitutions = super::types::embedded_origins(ty)
-                .into_iter()
-                .collect::<std::collections::BTreeSet<_>>()
-                .into_iter()
-                .map(|origin| {
-                    let inferred = Origin::inferred(self.values.function, span, next);
-                    next += 1;
-                    (origin, inferred)
-                })
-                .collect::<BTreeMap<_, _>>();
-            ty.substitute(&|origin| substitutions[&origin])
-        };
-        super::result(infer(ok), infer(error))
     }
 }

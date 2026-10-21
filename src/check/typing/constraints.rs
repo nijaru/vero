@@ -292,6 +292,15 @@ impl Elaborator<'_> {
         });
     }
 
+    pub(super) fn defer_hint(&mut self, actual: Ty, expected: Ty, span: Span) {
+        let actual = self.resolved(&actual);
+        // Hints fill source holes only. A solved source cannot change, and
+        // scheduling it would falsely mark the lexical pass as pending.
+        if actual.has_variables() {
+            self.defer_constraint(actual, expected, span, Context::Hint);
+        }
+    }
+
     pub(super) fn defer_match(&mut self, actual: Ty, expected: Ty, span: Span) {
         self.defer_constraint(actual, expected, span, Context::Match);
     }

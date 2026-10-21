@@ -1108,16 +1108,17 @@ impl<'a> FunctionChecker<'a> {
                 let Ty::Result(ok, error) = &inner.ty else {
                     return Err(Diagnostic::new(span, "T001", "? requires a Result value"));
                 };
-                let Ty::Result(_, target) = &self.program.signatures[self.function].result else {
-                    return Err(Diagnostic::new(
-                        span,
-                        "T001",
-                        "? requires an enclosing Result with the same error type",
-                    ));
-                };
                 let error_borrowing = inner.borrowing.project(Component::Variant(1));
                 let error_returns = self.program.inhabited(error);
                 if error_returns {
+                    let Ty::Result(_, target) = &self.program.signatures[self.function].result
+                    else {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "? requires an enclosing Result with the same error type",
+                        ));
+                    };
                     if !self.compatible_contents(error, &error_borrowing, target, false) {
                         if self.program.contains_borrow(error)
                             && error.physical() == target.physical()
