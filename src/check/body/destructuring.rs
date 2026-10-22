@@ -23,10 +23,11 @@ impl PatternStorage<'_> {
     }
 }
 
-struct PatternSource {
-    ty: Ty,
-    borrowing: Borrowing,
-    place: Option<Place>,
+pub(super) struct PatternSource {
+    pub ty: Ty,
+    pub borrowing: Borrowing,
+    pub place: Option<Place>,
+    pub routes: Vec<ir::capabilities::Position>,
 }
 
 impl FunctionChecker<'_> {
@@ -52,7 +53,7 @@ impl FunctionChecker<'_> {
     // Acquisition relocates the owning head and its owning fields. Crossing a
     // reference changes the storage root: subsequent projections are borrowed
     // and an exclusive descriptor loaded there must retain its real slot.
-    fn pattern_source(
+    pub(super) fn pattern_source(
         &mut self,
         source_ty: &Ty,
         borrowing: &Borrowing,
@@ -64,6 +65,7 @@ impl FunctionChecker<'_> {
             ty: source_ty.clone(),
             borrowing: borrowing.clone(),
             place: storage.place().cloned(),
+            routes: Vec::new(),
         };
         for step in projection {
             if source.ty == Ty::Never {
@@ -109,6 +111,7 @@ impl FunctionChecker<'_> {
                             span,
                             false,
                         )?;
+                        source.routes.extend(source.borrowing.positions().cloned());
                         source.borrowing = self.contents(&place, &ty, span);
                         source.place = Some(place);
                     } else {
@@ -129,20 +132,33 @@ impl FunctionChecker<'_> {
         borrowing: &Borrowing,
         storage: &PatternStorage<'_>,
     ) -> Result<()> {
-        let source =
-            self.pattern_source(source_ty, borrowing, storage, &test.projection, test.span)?;
+        let source = self.inspect_pattern_read(test, source_ty, borrowing, storage)?;
         if let Some(place) = &source.place {
-            self.available(place, test.span)?;
-            match test.borrow.expect("borrowed scalar projection") {
-                Access::Shared => self.conflict(place, false, test.span)?,
-                Access::Exclusive => self.writable(place, test.span)?,
+            if test.borrow == Some(Access::Exclusive) {
+                self.writable(place, test.span)?;
             }
-            self.complete_storage_projection(place, &source.ty, test.span);
             if let ir::MatchTest::Variant(tag) = test.kind {
                 self.select_variant(place, tag.component());
             }
         }
         Ok(())
+    }
+
+    pub(super) fn inspect_pattern_read(
+        &mut self,
+        test: &ir::PatternTest,
+        source_ty: &Ty,
+        borrowing: &Borrowing,
+        storage: &PatternStorage<'_>,
+    ) -> Result<PatternSource> {
+        let source =
+            self.pattern_source(source_ty, borrowing, storage, &test.projection, test.span)?;
+        if let Some(place) = &source.place {
+            self.available(place, test.span)?;
+            self.conflict(place, false, test.span)?;
+            self.complete_storage_projection(place, &source.ty, test.span);
+        }
+        Ok(source)
     }
 
     pub(super) fn bind_pattern(
@@ -283,10 +299,9 @@ impl FunctionChecker<'_> {
         )?;
         self.consume_temporary(&value);
         for binding in bindings.iter().filter(|binding| !binding.discard) {
-            if self
-                .loans
-                .temporary(self.retained_loans(self.states[&binding.local].borrowing.loans()))
-            {
+            if self.ephemeral_borrow(
+                self.retained_loans(self.states[&binding.local].borrowing.loans()),
+            ) {
                 return Err(Diagnostic::new(
                     binding.span,
                     "B003",

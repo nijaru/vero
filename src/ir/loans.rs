@@ -56,6 +56,8 @@ pub(crate) enum Site {
         Vec<Component>,
     ),
     Pattern(usize),
+    GuardReferent(usize),
+    GuardPlace(usize),
 }
 
 impl Site {
@@ -73,7 +75,7 @@ impl Site {
             | Site::Stored(site, ..)
             | Site::ReachableStored(site, ..)
             | Site::ReachableLend(site, ..) => Some(site.span()),
-            Site::Pattern(_) => None,
+            Site::Pattern(_) | Site::GuardReferent(_) | Site::GuardPlace(_) => None,
         }
     }
 }
@@ -333,21 +335,6 @@ impl Loans {
             Target::Static | Target::Incoming(_) => true,
             Target::Storage(place) | Target::Enclosing(place) => !self.resolve(place).is_empty(),
             Target::Lifetime(_) => false,
-        })
-    }
-
-    pub fn temporary(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
-        self.validity_targets(roots).iter().any(|target| {
-            matches!(
-                target,
-                Target::Storage(Place {
-                    root: PlaceRoot::Temporary(_),
-                    ..
-                }) | Target::Enclosing(Place {
-                    root: PlaceRoot::Temporary(_),
-                    ..
-                })
-            )
         })
     }
 

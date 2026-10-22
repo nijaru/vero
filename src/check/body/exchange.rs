@@ -131,10 +131,7 @@ impl FunctionChecker<'_> {
         let left_contents = self.contents(&left_place, &output_for_target(&args[0].value.ty), span);
         let right = &args[1].value;
         if matches!(builtin, Builtin::Replace) {
-            if self
-                .loans
-                .temporary(self.retained_loans(right.borrowing.loans()))
-            {
+            if self.ephemeral_borrow(self.retained_loans(right.borrowing.loans())) {
                 return Err(Diagnostic::new(
                     right.span,
                     "B003",

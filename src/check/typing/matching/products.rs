@@ -75,7 +75,7 @@ impl Interval {
 // exclusions remove impossible tag combinations; inactive payload coordinates
 // are padding, not values. Arms constrain their tested axes. Remaining rectangles
 // are disjoint, including across arms.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct ProductCoverage {
     axes: BTreeMap<Vec<PatternProjection>, usize>,
     types: Vec<Ty>,
@@ -92,6 +92,55 @@ pub(super) struct Exclusion {
 }
 
 impl ProductCoverage {
+    pub fn charge_clone(&self, budget: &mut Budget, span: Span) -> Result<()> {
+        budget.charge(1, span)?;
+        for projection in self.axes.keys() {
+            budget.charge(projection.len() + 1, span)?;
+        }
+        for row in self.remaining.iter().chain(self.known.iter().flatten()) {
+            budget.charge(row.len().max(1), span)?;
+        }
+        Ok(())
+    }
+
+    // Frozen execution domains have no unresolved widths or unknown-world
+    // admission question. Keep both sides for guard-false/pattern-false states.
+    pub fn partition(
+        &self,
+        tests: &[PatternTest],
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<(Self, Self)> {
+        self.charge_clone(budget, span)?;
+        self.charge_clone(budget, span)?;
+        let mut matched = self.clone();
+        let mut unmatched = self.clone();
+        let mut selected = (0..self.types.len())
+            .map(|axis| self.domain(axis, None))
+            .collect::<Vec<_>>();
+        for test in tests {
+            budget.charge(test.projection.len() + 1, span)?;
+            let axis = self.axes[&test.projection];
+            selected[axis] = selected[axis].intersect(Interval::test(test.kind));
+        }
+        matched.remaining.clear();
+        for row in &self.remaining {
+            budget.charge(row.len().max(1), span)?;
+            let intersection = row
+                .iter()
+                .zip(&selected)
+                .map(|(&a, &b)| a.intersect(b))
+                .collect::<Vec<_>>();
+            if !intersection.iter().any(|axis| axis.empty()) {
+                matched.remaining.push(intersection);
+            }
+        }
+        Self::subtract(&mut unmatched.remaining, &selected, budget, span)?;
+        matched.known = None;
+        unmatched.known = None;
+        Ok((matched, unmatched))
+    }
+
     pub fn axis(&mut self, test: &PatternTest, ty: &Ty) {
         if !self.axes.contains_key(&test.projection) {
             self.axes.insert(test.projection.clone(), self.types.len());
@@ -495,6 +544,63 @@ mod tests {
                 (inhabited, inhabited)
             );
             assert!(coverage.empty());
+        }
+    }
+
+    #[test]
+    fn frozen_partition_preserves_both_edges_against_a_point_set_oracle() {
+        for mask in 0u8..16 {
+            for left in [None, Some(false), Some(true)] {
+                for right in [None, Some(false), Some(true)] {
+                    let points = [[0, 0], [0, 1], [1, 0], [1, 1]];
+                    let mut product = ProductCoverage::default();
+                    let tests = [left, right]
+                        .into_iter()
+                        .enumerate()
+                        .filter_map(|(axis, value)| {
+                            let test = PatternTest {
+                                projection: vec![PatternProjection::Field(axis)],
+                                ty: Ty::Bool,
+                                borrow: None,
+                                kind: MatchTest::Bool(value.unwrap_or(false)),
+                                span: SPAN,
+                            };
+                            product.axis(&test, &Ty::Bool);
+                            value.map(|_| test)
+                        })
+                        .collect::<Vec<_>>();
+                    product.remaining = points
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| mask & (1 << i) != 0)
+                        .map(|(_, point)| {
+                            point
+                                .iter()
+                                .map(|&value| Interval {
+                                    low: value,
+                                    high: value,
+                                })
+                                .collect()
+                        })
+                        .collect();
+                    let (yes, no) = product.partition(&tests, &mut Budget::new(), SPAN).unwrap();
+                    for (index, point) in points.iter().enumerate() {
+                        let present = mask & (1 << index) != 0;
+                        let selected = [left, right].iter().zip(point).all(|(filter, &value)| {
+                            filter.is_none_or(|filter| filter as i128 == value)
+                        });
+                        let contains = |edge: &ProductCoverage| {
+                            edge.remaining.iter().any(|row| {
+                                row.iter().zip(point).all(|(range, &value)| {
+                                    range.low <= value && value <= range.high
+                                })
+                            })
+                        };
+                        assert_eq!(contains(&yes), present && selected);
+                        assert_eq!(contains(&no), present && !selected);
+                    }
+                }
+            }
         }
     }
 

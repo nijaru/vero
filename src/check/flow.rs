@@ -281,9 +281,17 @@ impl Flow {
             }
             ExprKind::Match { value, arms, .. } => {
                 let mut continuation = Live::new();
-                for arm in arms {
+                for arm in arms.iter().rev() {
                     let mut before = self.block(&arm.body, live.clone());
                     self.after.insert(arm.pattern.span, before.clone());
+                    if let Some(guard) = &arm.guard {
+                        before.extend(continuation.iter().copied());
+                        // An overlapping alternative can evaluate this guard
+                        // again. Retain its own outer uses on the retry edge.
+                        let again = self.expression(guard, before.clone());
+                        before.extend(again);
+                        before = self.expression(guard, before);
+                    }
                     self.kill_match_pattern(&arm.pattern, &mut before);
                     continuation.extend(before);
                 }
@@ -595,6 +603,9 @@ impl Resolver {
                     self.pattern_bindings.clear();
                     self.match_pattern(&arm.pattern, &mut BTreeSet::new())?;
                     self.pattern_bindings.clear();
+                    if let Some(guard) = &arm.guard {
+                        self.expression(guard)?;
+                    }
                     self.block(&arm.body)?;
                     self.scopes.pop();
                 }

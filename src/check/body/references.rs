@@ -425,14 +425,25 @@ impl FunctionChecker<'_> {
     }
 
     fn shared_storage(&self, storage: Option<&Place>) -> bool {
-        storage.is_some_and(|place| match &place.root {
-            PlaceRoot::Through { access, .. } => *access == Access::Shared,
-            PlaceRoot::Local(_) | PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
+        storage.is_some_and(|place| {
+            self.is_guard_slot(place)
+                || match &place.root {
+                    PlaceRoot::Through { access, .. } => *access == Access::Shared,
+                    PlaceRoot::Local(_) | PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
+                }
         })
     }
 
     pub(super) fn referent_place(&self, value: &Expr) -> Place {
-        let (_, access) = value.ty.borrow().expect("checked reference operand");
+        let (_, mut access) = value.ty.borrow().expect("checked reference operand");
+        if self.shared_storage(value.place.as_ref())
+            || value
+                .borrowing
+                .positions_at(&[])
+                .any(|position| self.capabilities.is_readonly(position))
+        {
+            access = Access::Shared;
+        }
         Place {
             root: PlaceRoot::Through {
                 storage: self
@@ -502,7 +513,8 @@ impl FunctionChecker<'_> {
             borrowing.positions_at(&[]).cloned(),
             span,
         );
-        let holder = slot.and_then(|slot| {
+        let provisional = slot.is_some_and(|slot| self.is_guard_slot(slot));
+        let holder = slot.filter(|_| !provisional).and_then(|slot| {
             self.storage_holder(slot, &borrowing.positions_at(&[]).cloned().collect())
         });
         let access = if descriptor_access == Access::Exclusive
@@ -520,6 +532,7 @@ impl FunctionChecker<'_> {
         // storage. Its child retains that slot independently of referent access.
         // A shared descriptor copy adds no dependency on its current slot.
         if descriptor_access == Access::Exclusive
+            && !provisional
             && let Some(slot) = slot
             && let Some(guard) = self.descriptor_storage(slot, span)
         {

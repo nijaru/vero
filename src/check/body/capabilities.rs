@@ -1037,7 +1037,11 @@ impl super::FunctionChecker<'_> {
             };
             retained.extend(self.retained_positions(contents.positions().cloned()));
         }
-        for temporary in self.temporary_contents.values() {
+        for (span, temporary) in &self.temporary_contents {
+            if self.inspected_heads.contains(span) {
+                retained.extend(self.retained_positions(temporary.borrowing.positions().cloned()));
+                continue;
+            }
             // A completed scalar call may leave its owning receiver pending
             // cleanup, without any further use of its plain borrow descriptors.
             let contents = self.cleanup_borrowing(&temporary.ty, &temporary.borrowing);

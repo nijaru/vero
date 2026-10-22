@@ -258,6 +258,12 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         ExprKind::Match { value, arms, .. } => {
             collect_expr_types(program, value, types);
             for arm in arms {
+                for test in &arm.tests {
+                    collect_ty(program, &test.ty, types);
+                }
+                if let Some(guard) = &arm.guard {
+                    collect_expr_types(program, guard, types);
+                }
                 collect_block_types(program, &arm.body, types);
             }
         }
@@ -429,7 +435,10 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 }
                 ExprKind::Match { value, arms, .. } => {
                     pending.push(Node::Expr(value));
-                    pending.extend(arms.iter().map(|arm| Node::Block(&arm.body)));
+                    for arm in arms {
+                        pending.extend(arm.guard.iter().map(Node::Expr));
+                        pending.push(Node::Block(&arm.body));
+                    }
                 }
                 ExprKind::Declaration { value, candidates } => {
                     pending.push(Node::Expr(value));

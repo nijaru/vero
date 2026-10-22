@@ -97,6 +97,8 @@ pub enum Position {
     Expression(Span, Vec<Component>),
     // A signature-directed borrow, distinct from source operations at this span.
     Adjustment(Span, Vec<Component>),
+    // A provisional reference view, not a selected pattern binding's value.
+    Guard(Span, usize),
     // An evaluated borrowed operand address, separate from its descriptors.
     Address(Span),
     // A current storage view qualified by the lending descriptor's DATA.

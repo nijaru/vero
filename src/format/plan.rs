@@ -289,6 +289,9 @@ impl Plan {
                 for arm in arms {
                     self.before.insert(arm.pattern.span.start);
                     self.match_pattern(&arm.pattern, tokens);
+                    if let Some(guard) = &arm.guard {
+                        self.expr(guard, tokens);
+                    }
                     self.block(&arm.body, tokens);
                 }
             }

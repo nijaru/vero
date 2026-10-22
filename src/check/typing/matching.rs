@@ -1,4 +1,5 @@
 pub(super) mod candidates;
+pub(super) mod domains;
 mod products;
 
 use super::Elaborator;
@@ -13,6 +14,7 @@ use products::{Exclusion, ProductCoverage};
 // Disjoint remaining intervals avoid enumerating fixed-width integer values.
 // Endpoints are mathematical values; numeric inference checks representability,
 // rather than clipping literals or choosing a width that fits them.
+#[derive(Clone)]
 struct Coverage(Vec<MatchTest>);
 
 struct PreparedArm {
@@ -303,6 +305,15 @@ impl Elaborator<'_> {
             let mut group_reachable = false;
             let mut group_waiting = std::collections::BTreeSet::new();
             for candidate in group {
+                let guarded = arm.guard.is_some();
+                let residual = if guarded {
+                    for product in products.values() {
+                        product.charge_clone(&mut budget, arm.pattern.span)?;
+                    }
+                    Some((coverage.clone(), products.clone(), catchall))
+                } else {
+                    None
+                };
                 let was_catchall = catchall;
                 uncertain |= self.refresh_products(
                     &mut products,
@@ -337,7 +348,8 @@ impl Elaborator<'_> {
                 // Integer intervals overlap in source order. Bool and unfiltered
                 // constructor duplicates retain their existing diagnostics. Field
                 // order does not change a conjunction's selection condition.
-                if !matches!(test, MatchTest::Integer { .. } | MatchTest::Catchall)
+                if !guarded
+                    && !matches!(test, MatchTest::Integer { .. } | MatchTest::Catchall)
                     && !filters
                         .iter()
                         .any(|filter| matches!(filter.kind, MatchTest::Integer { .. }))
@@ -460,7 +472,6 @@ impl Elaborator<'_> {
                 group_waiting.extend(waiting);
                 checked.push(super::MatchCandidate {
                     test,
-                    reachable,
                     span: candidate_span,
                     pattern,
                 });
@@ -470,10 +481,20 @@ impl Elaborator<'_> {
                         product.clear();
                     }
                 }
+                if let Some((previous_coverage, previous_products, previous_catchall)) = residual {
+                    coverage = previous_coverage;
+                    products = previous_products;
+                    catchall = previous_catchall;
+                }
             }
             let candidate_count = checked.len();
             self.facts.match_arms.insert(arm.pattern.span, checked);
-            let reachable = group_reachable;
+            let guard_ty = arm
+                .guard
+                .as_ref()
+                .map(|guard| self.expr(guard, Some(&Ty::Bool), true, admitted && group_reachable))
+                .transpose()?;
+            let reachable = group_reachable && guard_ty != Some(Ty::Never);
             let waiting = group_waiting;
             let inferred = (ty != Ty::Never).then_some(&ty);
             let numeric_depth = self.numeric_contexts.len();
@@ -497,7 +518,10 @@ impl Elaborator<'_> {
                 .range(
                     Span {
                         source: arm.body.span.source,
-                        start: arm.body.span.start,
+                        start: arm
+                            .guard
+                            .as_ref()
+                            .map_or(arm.body.span.start, |guard| guard.span.start),
                         end: 0,
                     }..=Span {
                         source: arm.body.span.source,
@@ -523,7 +547,10 @@ impl Elaborator<'_> {
                 ty = self.joined(&ty, &body, span)?;
             }
         }
-        if !uncertain && !catchall && !coverage.0.is_empty() {
+        if !uncertain
+            && !catchall
+            && (!coverage.0.is_empty() || (!structural && self.inhabited(&value_ty) != Some(false)))
+        {
             return Err(Diagnostic::new(
                 span,
                 "T004",

@@ -448,6 +448,12 @@ impl Inference {
             ir::ExprKind::Match { value, arms, .. } => {
                 self.expression(value);
                 for arm in arms {
+                    if let Some(guard) = &mut arm.guard {
+                        self.expression(guard);
+                    }
+                    for test in &mut arm.tests {
+                        test.ty = self.ty(&test.ty);
+                    }
                     self.block(&mut arm.body);
                 }
             }

@@ -390,10 +390,7 @@ impl FunctionChecker<'_> {
                 let place = self.referent_place(&args[0].value);
                 let place = &place;
                 if !value.borrowing.is_empty() {
-                    if self
-                        .loans
-                        .temporary(self.retained_loans(value.borrowing.loans()))
-                    {
+                    if self.ephemeral_borrow(self.retained_loans(value.borrowing.loans())) {
                         return Err(Diagnostic::new(
                             value.span,
                             "B003",

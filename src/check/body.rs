@@ -11,6 +11,7 @@ mod envelopes;
 mod exchange;
 mod fields;
 mod functions;
+mod guards;
 mod inputs;
 mod joins;
 mod matching;
@@ -128,6 +129,9 @@ pub(super) struct FunctionChecker<'a> {
     proofs: Proofs,
     controls: Vec<control::Target>,
     hypothetical_bindings: Vec<BTreeSet<usize>>,
+    guard_views: BTreeMap<usize, guards::View>,
+    guard_slots: BTreeSet<Span>,
+    inspected_heads: BTreeSet<Span>,
 }
 
 impl<'a> FunctionChecker<'a> {
@@ -192,6 +196,9 @@ impl<'a> FunctionChecker<'a> {
             proofs: Proofs::default(),
             controls: vec![],
             hypothetical_bindings: vec![],
+            guard_views: BTreeMap::new(),
+            guard_slots: BTreeSet::new(),
+            inspected_heads: BTreeSet::new(),
         };
         for (id, parameter) in program.signatures[function].params.iter().enumerate() {
             checker.bind(id, Borrowing::default());
@@ -772,9 +779,7 @@ impl<'a> FunctionChecker<'a> {
                     };
                     let value = self.own(value)?;
                     if name != "_"
-                        && self
-                            .loans
-                            .temporary(self.retained_loans(value.borrowing.loans()))
+                        && self.ephemeral_borrow(self.retained_loans(value.borrowing.loans()))
                     {
                         return Err(Diagnostic::new(
                             value.span,
@@ -1032,10 +1037,13 @@ impl<'a> FunctionChecker<'a> {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
                 })?;
-                let place = Place {
-                    root: PlaceRoot::Local(id),
-                    fields: vec![],
-                };
+                let place = self.guard_views.get(&id).map_or_else(
+                    || Place {
+                        root: PlaceRoot::Local(id),
+                        fields: vec![],
+                    },
+                    |view| view.place.clone(),
+                );
                 if reading {
                     self.available(&place, span)?;
                 }
@@ -1044,7 +1052,10 @@ impl<'a> FunctionChecker<'a> {
                 }
                 let mut value =
                     self.expression(self.locals[id].ty.clone(), ExprKind::Local(id), span);
-                value.borrowing = self.states[&id].borrowing.clone();
+                value.borrowing = self.guard_views.get(&id).map_or_else(
+                    || self.states[&id].borrowing.clone(),
+                    |view| view.borrowing.clone(),
+                );
                 value.place = Some(place);
                 value
             }

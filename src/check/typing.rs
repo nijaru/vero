@@ -12,6 +12,7 @@ mod operators;
 mod patterns;
 mod values;
 
+pub(super) use matching::domains::Domain as SelectionDomain;
 pub(super) use patterns::Budget as PatternBudget;
 
 use super::{
@@ -73,7 +74,6 @@ pub(super) struct DeclarationCandidate {
 #[derive(Clone)]
 pub(super) struct MatchCandidate {
     pub test: MatchTest,
-    pub reachable: bool,
     pub span: Span,
     pub pattern: ResolvedPattern,
 }

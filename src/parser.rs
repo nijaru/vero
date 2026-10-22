@@ -1257,10 +1257,19 @@ impl<'a> Parser<'a> {
         let mut arms = Vec::new();
         while !self.at(&Kind::RBrace) {
             let pattern = self.match_pattern()?;
+            let guard = if self.eat(&Kind::If).is_some() {
+                Some(self.expr(0, true, multiline)?)
+            } else {
+                None
+            };
             self.expect(&Kind::FatArrow, "'=>' after pattern")?;
             self.newlines();
             let body = self.block()?;
-            arms.push(Arm { pattern, body });
+            arms.push(Arm {
+                pattern,
+                guard,
+                body,
+            });
             self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}' after match arms")?;

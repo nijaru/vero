@@ -220,9 +220,8 @@ impl FunctionChecker<'_> {
             ));
         }
         if stored.iter().any(|store| {
-            let temporary = self
-                .loans
-                .temporary(self.retained_loans(store.candidates.roots.iter().copied()));
+            let temporary =
+                self.ephemeral_borrow(self.retained_loans(store.candidates.roots.iter().copied()));
             // Cleanup may rewrite its own dying storage while full-expression
             // suppliers still exist. Slots reached outside that owner survive
             // the hook and must keep the ordinary temporary-escape rejection.

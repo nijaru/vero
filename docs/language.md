@@ -347,7 +347,7 @@ alternatives use the same binding contracts and complete-candidate order in
 matches and declarations, as described below. A declaration retains the selected
 written binding order through later statements, shadowing, and nonlocal exits;
 anonymous residue and initializer auxiliaries are cleaned before the next statement.
-Borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
+Match guards use shared provisional binding places, as described below. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -570,7 +570,7 @@ immediate disposal as described above.
 
 Current arm syntax is a record pattern `Record { field: pattern, .. }`, a constructor
 path, a Bool or fixed-width integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
-`var name`). Bool matches require both literals or a final catchall; duplicate Bool
+`var name`), optionally followed by `if condition`. Bool matches require both literals or a final unguarded catchall; duplicate unguarded Bool
 arms diagnose. Integer matches require every value of the selected type covered
 by literals/ranges or a final catchall. Bounds are integer literals of that same
 type, including negated signed literals and decimal/hexadecimal/binary spellings;
@@ -581,7 +581,7 @@ U8 match. Reversed ranges are empty. Fully covered and empty arms still undergo
 source checking but contribute no continuing type or state. Open-ended, floating,
 and computed bounds reject.
 
-A whole binding acquires the scrutinee without dereferencing it and must be the
+An unguarded whole binding acquires the scrutinee without dereferencing it and must be the
 final arm. It may follow constructor arms: their tests inspect the same acquired value, but
 neither transfer payloads nor destroy components on a failed test. A catchall on a
 reference preserves every descriptor layer, even after a constructor test peeled
@@ -603,7 +603,7 @@ Match patterns admit recursive alternatives: `Ok(item) | Err(item)` or
 `Record { field: (Case.A(item) | Case.B(item)) }`. A nested field/payload choice
 must be parenthesized. Every alternative binds the same names with one type,
 writability and owned/borrowed acquisition kind per name. Overlap within an arm
-is allowed; existing duplicate-arm diagnostics still apply across source arms.
+is allowed; duplicate-arm diagnostics apply across unguarded source arms.
 Selection considers complete candidates in written order, with earlier nested
 choices varying more slowly. A failed candidate transfers and destroys nothing.
 Only the selected candidate installs bindings in its written order, disposes
@@ -613,7 +613,32 @@ lexical body has one checked type solution; each candidate's borrowing and clean
 must satisfy it. Declarations retain that same selected order until their original
 lexical scope ends; they do not introduce a new source scope. Their alternatives
 must jointly cover the head after ordinary inference and numeric defaulting.
-Guards remain unimplemented.
+A guard, `pattern if condition => { body }`, runs only after all of that candidate's
+predicates succeed. Its condition must be Bool. Pattern names retain their prospective
+body types but expose shared places: Copy reads, shared borrows and Shared receiver
+methods work; affine moves, consuming calls, mutation, replacement and exclusive
+borrows reject. This includes bindings whose body types are exclusive references.
+The body regains its ordinary binding permissions after selection.
+
+An owning name aliases the actual matched storage. A borrowed name exposes a
+provisional reference descriptor: borrowing its slot cannot escape the attempt.
+Dereferencing it instead addresses the real matched place. Real owner and stored
+exclusive-descriptor leases remain; shared descriptor copies retain their independent
+data origins. No provisional slot is promoted into the body.
+
+The Bool is frozen before guard-expression cleanup. False retries the next complete
+candidate in the same arm, then later arms, without acquiring bindings or discarding
+residue. Real side effects, outer-owner moves and loans surviving cleanup remain and
+constrain those attempts. Overlapping alternatives can therefore run the guard again;
+a repeated move must be valid on each actual path. True acquires bindings and disposes
+residue before the body. Returning, propagating an error, breaking or continuing from
+a guard cleans the still-whole head, not uninstalled binding owners.
+
+Guarded arms contribute no exhaustiveness, even for a literal true condition. An
+unguarded arm must cover each remaining case. Guards belong only to match arms, not
+declarations. Predicate, guard and body replay share the explicit pattern-work budget;
+checked/native code and frame size can grow with distinct retry histories. No cost
+improvement or arbitrary-input stack-safety claim follows.
 
 Record decomposition in declarations, root arms and variant payloads follows safe
 reference shells at each record node, including reference-valued fields. A shared shell
@@ -922,7 +947,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Borrowed-binding guards, tuple and multi/named-payload patterns; contextual `.Case` patterns and early-exit let/var declarations |
+| Match | Tuple and multi/named-payload patterns; contextual `.Case` patterns and early-exit let/var declarations |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

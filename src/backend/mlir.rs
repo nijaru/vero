@@ -9,6 +9,7 @@ mod declarations;
 mod entry;
 mod float_conversions;
 mod layout;
+mod matching;
 mod numerics;
 mod views;
 
@@ -1006,144 +1007,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 consuming,
                 arms,
             } => {
-                let mut input = value.as_ref();
-                for _ in 0..*dereferences {
-                    let ExprKind::Deref(inner) = &input.kind else {
-                        unreachable!("checked match inspection projection")
-                    };
-                    input = inner;
-                }
-                let scrutinee = self.expr(input)?;
-                if !arms.iter().any(|arm| arm.reachable) {
-                    self.line("llvm.unreachable");
-                    return None;
-                }
-                assert!(
-                    !consuming || scrutinee.owned(),
-                    "consuming match requires an acquired value"
-                );
-                let mut inspected = scrutinee.clone();
-                for _ in 0..*dereferences {
-                    let Ty::Reference { referent, .. } = &inspected.ty else {
-                        unreachable!("checked match inspection projection")
-                    };
-                    inspected = Value {
-                        ptr: self.load(&inspected),
-                        ty: *referent.clone(),
-                        storage: Storage::Borrowed,
-                    };
-                }
-                let tested = arms
-                    .iter()
-                    .any(|arm| {
-                        arm.reachable
-                            && !matches!(arm.test, MatchTest::Record | MatchTest::Catchall)
-                    })
-                    .then(|| {
-                        if matches!(inspected.ty, Ty::Bool | Ty::Integer(_)) {
-                            self.load(&inspected)
-                        } else {
-                            self.load_raw(&inspected.ptr, "i64")
-                        }
-                    });
-                let output = if expr.ty != Ty::Never {
-                    Some(self.slot(&expr.ty, true))
-                } else {
-                    None
-                };
-                let join = self.label();
-                let mut any = false;
-                for arm in arms.iter().filter(|arm| arm.reachable) {
-                    let selected = self.label();
-                    let next = self.label();
-                    let tested_pattern = if !arm.pattern_tests.is_empty() {
-                        self.label()
-                    } else {
-                        selected.clone()
-                    };
-                    self.branch_match(
-                        arm.test,
-                        &inspected.ty,
-                        tested.as_deref(),
-                        &tested_pattern,
-                        &next,
-                    );
-                    if !arm.pattern_tests.is_empty() {
-                        // A variant's tag dominates its payload reads; records
-                        // inspect the root. Every predicate precedes acquisition.
-                        self.mark(&tested_pattern);
-                        let root = match arm.test {
-                            MatchTest::Variant(tag) => {
-                                let ty = self
-                                    .module
-                                    .program
-                                    .payload_type(&inspected.ty, tag)
-                                    .expect("checked tested payload");
-                                self.payload(&inspected, &ty)
-                            }
-                            MatchTest::Record => inspected.clone(),
-                            _ => unreachable!("checked structural pattern tests"),
-                        };
-                        for (index, filter) in arm.pattern_tests.iter().enumerate() {
-                            let last = index + 1 == arm.pattern_tests.len();
-                            let success = if last { selected.clone() } else { self.label() };
-                            let address = self.pattern_projection(&root, &filter.projection);
-                            let scalar = if matches!(filter.kind, MatchTest::Variant(_)) {
-                                self.load_raw(&address.ptr, "i64")
-                            } else {
-                                self.load(&address)
-                            };
-                            self.branch_match(
-                                filter.kind,
-                                &filter.ty,
-                                Some(&scalar),
-                                &success,
-                                &next,
-                            );
-                            if !last {
-                                self.mark(&success);
-                            }
-                        }
-                    }
-                    self.mark(&selected);
-                    self.push_region();
-                    for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
-                        self.regions.register(self.locals[binding.local].clone());
-                    }
-                    if let MatchTest::Variant(pattern) = arm.test {
-                        if let Some(ty) = self.module.program.payload_type(&inspected.ty, pattern) {
-                            let payload = self.payload(&inspected, &ty);
-                            self.install_pattern(&payload, &arm.bindings);
-                        }
-                    } else if arm.test == MatchTest::Record {
-                        self.install_pattern(&inspected, &arm.bindings);
-                    } else if arm.test == MatchTest::Catchall {
-                        self.install_pattern(&scrutinee, &arm.bindings);
-                    }
-                    if *consuming || arm.test == MatchTest::Catchall {
-                        // Relocate every leaf before releasing the aggregate and
-                        // destroying discarded components in declaration order.
-                        self.initialized(&scrutinee, false);
-                    }
-                    self.discard_pattern(&arm.bindings);
-                    let result = self.block(&arm.body);
-                    let continues = result.is_some();
-                    any |= continues;
-                    if let Some(result) = result {
-                        self.transfer(output.as_ref().unwrap(), &result);
-                    }
-                    self.pop_region(continues);
-                    if continues {
-                        self.br(&join);
-                    }
-                    self.mark(&next);
-                }
-                self.line("llvm.unreachable");
-                if !any {
-                    return None;
-                }
-                self.mark(&join);
-                output.unwrap()
+                return self.matching(value, *dereferences, *consuming, arms, &expr.ty);
             }
             ExprKind::Declaration { value, candidates } => {
                 return self.declaration(value, candidates, &expr.ty);

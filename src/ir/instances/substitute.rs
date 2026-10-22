@@ -217,8 +217,8 @@ impl Substitute<'_> {
                     .iter()
                     .map(|arm| Arm {
                         test: arm.test,
-                        pattern_tests: arm
-                            .pattern_tests
+                        tests: arm
+                            .tests
                             .iter()
                             .map(|test| crate::ir::PatternTest {
                                 projection: test.projection.clone(),
@@ -230,6 +230,9 @@ impl Substitute<'_> {
                             .collect(),
                         reachable: arm.reachable,
                         bindings: arm.bindings.clone(),
+                        guard: arm.guard.as_ref().map(|guard| self.expr(guard)),
+                        next_pattern: arm.next_pattern.clone(),
+                        next_guard: arm.next_guard,
                         body: self.block(&arm.body),
                     })
                     .collect(),

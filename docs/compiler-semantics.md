@@ -928,24 +928,56 @@ coercion checks, including invariant nominal and nested-reference origins; a rea
 borrow witnesses its actual referent, not another candidate's type. Standalone
 reference shortening still uses its actual suppliers. Coverage retains
 source-arm boundaries: alternatives may overlap, but exact duplicate predicates in
-different arms retain their diagnostics.
+different unguarded arms retain their diagnostics. Guarded candidates inspect the
+residual without subtracting it; their Bool expression is typed once using the same
+common binding contracts. They cannot establish exhaustiveness.
 
-Operational checking restores the preselection state for each complete candidate,
-installs its own projections, disposes residue, then processes the original body
-against that frozen Typing. It retains candidate-specific checked IR bodies and
-joins continuing state only after named cleanup. This preserves selected written
-binding order through normal and nonlocal exits without retyping generic source
-under substitutions or using private body facts. Source-site loans are keyed by a
-stable nested candidate path as well as their issuance site: siblings cannot widen
-one another's targets, while loop replay within one path still converges. Access
-and outgoing obligations from every actual path remain required; repeated warnings
-at the same source statement are emitted once. Candidate/schema/coverage and static
-body expansion charge the match work budget. A separate cumulative per-function
-budget charges operational alternatives, including nested expansion and loop replay.
+Operational selection builds a checked decision graph against frozen Typing. Each
+node carries one actual retry state and a domain of frozen public pattern worlds.
+Each atomic predicate partitions that domain. Its failure edge keeps the state before
+tag refinement and the failed-prefix domain; a false guard keeps its post-cleanup
+state and matched domain. These edges are not merged: doing so could invent a move
+or loan on a disjoint path. Head storage remains initialized through selection,
+including heads without Drop. Its current contents and the pointer/storage routes
+used by predicates remain held across guard cleanup and retries; tag refinement
+removes inactive current descriptors rather than retaining stale coordinates.
 
-The native backend receives ordered candidate arms with their checked binding and
-body plans. Its existing regions therefore use the selected candidate's written
-owner order. No runtime cleanup selector is required for these match-local bindings.
+Provisional guard names use shared place views, not owning pattern locals. Owning
+views alias real head projections. Borrowed views have distinct attempt-local
+descriptor slots. Ordinary dereference recognizes those slots even through indirect
+loads: it omits only their artificial slot lease, preserving real referent and stored
+exclusive-descriptor leases. Separate borrowed-view and body issuance/value positions prevent
+provisional Shared metadata from becoming a selected Exclusive binding. Concrete
+loads keep their actual current-holder roles; shared place access clamps them,
+while opaque family exposure is readonly. The underlying storage is not poisoned.
+Retained heads and provisional slots have explicit storage kinds, distinct from
+full-expression temporaries. Guard-local borrows may use their real scopes; ordinary
+expression-temporary retention still rejects. Expiration checks prevent slot promotion
+or a retained head borrow surviving relocation.
+
+After freezing the Bool and finishing guard cleanup, true selection releases
+inspection-only uses, installs the real bindings, disposes residue and processes the
+original body. Surviving guard loans remain in their actual holders. False removes
+only provisional storage and continues selection; no pattern owner was installed.
+Nonlocal guard exits clean the retained whole head. Real guard exits remain published
+while impossible bodies are source-checked under control-isolated hypothetical state.
+Backward liveness includes later guards/bodies and overlapping retries of the same guard.
+
+Each actual decision node retains its own checked body and selected written owner
+order. Continuing paths join only after named cleanup. Source-site loans are keyed by
+a stable graph-node path as well as issuance site: distinct retry histories cannot
+widen one another's targets, while loop replay converges. All actual access/outgoing
+obligations remain required; repeated source warnings occur once. Schema, coverage,
+guard/body expansion and cumulative operational replay share bounded pattern work.
+No generic source is retyped under substitutions and no private body fact grants
+caller permission.
+
+Native lowering evaluates the head once, follows checked predicate/guard edges and
+uses each selected node's ordinary regions. Every parent tag dominates its payload
+reads. Guard aliases are borrowed addresses or temporary descriptor slots, never
+initialized binding owners. Bool bits freeze before temporary cleanup; only a true
+edge installs bindings and discards residue. Outgoing results move before selected
+binding cleanup. No runtime cleanup selector or semantic source scan is required.
 Declaration alternatives use the same original-tree selections and per-name
 contracts. Their joint product coverage is proved after ordinary type/numeric
 inference; unknown payloads remain possible, rather than becoming invented Never.
@@ -980,7 +1012,8 @@ reverse written order, then earlier locals. Earlier-local cleanup code may be
 shared after the result's bits have moved out; the checker has already validated
 it in each candidate state, not only in a merged state. These continuations can
 expand checked/native code, with explicit work limits but no benchmark claim.
-Guards remain unimplemented.
+Guard and retry histories can also expand checked/native code and frame storage;
+the work limit does not establish arbitrary-input stack safety.
 
 A checked destructuring statement carries one acquired head and the complete leaf
 projection list. Operational record/constructor-node checks run even without leaves and use

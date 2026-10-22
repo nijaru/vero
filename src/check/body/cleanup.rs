@@ -10,14 +10,40 @@ use crate::{
 
 pub(super) use crate::ir::cleanup::Owner;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum TemporaryKind {
+    Expression,
+    MatchHead,
+    GuardSlot,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Temporary {
+    pub kind: TemporaryKind,
     pub ty: Ty,
     pub depth: usize,
     pub borrowing: Borrowing,
 }
 
 impl FunctionChecker<'_> {
+    // Ordinary expression owners end at their full expression. Pattern heads
+    // and provisional slots instead have explicit selection/attempt boundaries;
+    // retention inside those scopes is valid, and expiration checks escape.
+    pub(super) fn ephemeral_borrow(
+        &self,
+        roots: impl IntoIterator<Item = crate::ir::loans::LoanId>,
+    ) -> bool {
+        self.loans.places(roots).iter().any(|place| {
+            if let crate::ir::PlaceRoot::Temporary(span) = place.root {
+                self.temporary_contents
+                    .get(&span)
+                    .is_none_or(|value| value.kind == TemporaryKind::Expression)
+            } else {
+                false
+            }
+        })
+    }
+
     pub(super) fn consume_temporary(&mut self, value: &Expr) {
         // Copy acquisition leaves any lent source slot initialized; affine
         // transfer disables the source owner, independently of Drop needs.
@@ -101,6 +127,7 @@ impl FunctionChecker<'_> {
             false,
         );
         let contents = Temporary {
+            kind: TemporaryKind::Expression,
             ty: ty.clone(),
             depth,
             borrowing,

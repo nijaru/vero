@@ -77,10 +77,9 @@ impl FunctionChecker<'_> {
             )?;
             self.consume_temporary(&value);
             for binding in bindings.iter().filter(|binding| !binding.discard) {
-                if self
-                    .loans
-                    .temporary(self.retained_loans(self.states[&binding.local].borrowing.loans()))
-                {
+                if self.ephemeral_borrow(
+                    self.retained_loans(self.states[&binding.local].borrowing.loans()),
+                ) {
                     return Err(Diagnostic::new(
                         binding.span,
                         "B003",

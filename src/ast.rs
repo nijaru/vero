@@ -418,6 +418,7 @@ impl Binary {
 #[derive(Clone, Debug)]
 pub struct Arm {
     pub pattern: Pattern,
+    pub guard: Option<Expr>,
     pub body: Block,
 }
 

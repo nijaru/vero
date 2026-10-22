@@ -60,10 +60,7 @@ impl FunctionChecker<'_> {
             value.span,
         )?;
         self.conflict(place, true, target.span)?;
-        if self
-            .loans
-            .temporary(self.retained_loans(value.borrowing.loans()))
-        {
+        if self.ephemeral_borrow(self.retained_loans(value.borrowing.loans())) {
             return Err(Diagnostic::new(
                 value.span,
                 "B003",

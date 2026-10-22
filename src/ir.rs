@@ -1079,9 +1079,14 @@ pub(crate) struct DeclarationCandidate {
 
 pub(crate) struct Arm {
     pub test: MatchTest,
-    pub pattern_tests: Vec<PatternTest>,
+    pub tests: Vec<PatternTest>,
     pub reachable: bool,
     pub bindings: Vec<PatternBinding>,
+    pub guard: Option<Expr>,
+    // Distinct checked states: no pattern match versus a false guard after
+    // its real side effects and cleanup. Indices refer to this match's arms.
+    pub next_pattern: Vec<Option<usize>>,
+    pub next_guard: Option<usize>,
     pub body: Block,
 }
 
