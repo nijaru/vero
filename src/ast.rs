@@ -223,9 +223,24 @@ pub enum BindingPatternKind {
     },
     Record(RecordPattern),
     Constructor {
-        path: Box<Expr>,
+        path: ConstructorPath,
         payload: Option<Box<BindingPattern>>,
     },
+}
+
+#[derive(Clone, Debug)]
+pub enum ConstructorPath {
+    Qualified(Box<Expr>),
+    Contextual(String),
+}
+
+impl ConstructorPath {
+    pub fn path(&self) -> Option<ValuePath<'_>> {
+        match self {
+            Self::Qualified(expression) => expression.path(),
+            Self::Contextual(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -434,7 +449,7 @@ pub enum PatternKind {
     Alternatives(Vec<Pattern>),
     Record(RecordPattern),
     Constructor {
-        path: Expr,
+        path: ConstructorPath,
         payload: Option<BindingPattern>,
     },
     Wildcard,

@@ -174,7 +174,9 @@ impl Plan {
                 }
             }
             PatternKind::Constructor { path, payload } => {
-                self.expr(path, tokens);
+                if let crate::ast::ConstructorPath::Qualified(path) = path {
+                    self.expr(path, tokens);
+                }
                 if let Some(pattern) = payload {
                     self.pattern(pattern, tokens);
                 }
@@ -198,7 +200,9 @@ impl Plan {
             self.record_pattern(record, tokens);
         }
         if let crate::ast::BindingPatternKind::Constructor { path, payload } = &pattern.kind {
-            self.expr(path, tokens);
+            if let crate::ast::ConstructorPath::Qualified(path) = path {
+                self.expr(path, tokens);
+            }
             if let Some(payload) = payload {
                 self.pattern(payload, tokens);
             }

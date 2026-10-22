@@ -203,6 +203,7 @@ impl Components {
                     TypeVariable::Result(_, false) => "Result success component",
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",
+                    TypeVariable::Payload(_) => "pattern payload",
                     TypeVariable::Alias(_, _) => "alias argument",
                     TypeVariable::Call(_, _) => "function type argument",
                 };

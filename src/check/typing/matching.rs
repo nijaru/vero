@@ -153,13 +153,14 @@ impl Elaborator<'_> {
             }
         }
         let unresolved = matches!(value_ty, Ty::TypeVariable(_));
-        if unresolved {
-            let Some(pattern) = arms
+        if unresolved && !structural {
+            return Ok(self.deferred(span));
+        }
+        if unresolved
+            && let Some(pattern) = arms
                 .iter()
-                .find_map(|arm| candidates::first_structural(&arm.pattern))
-            else {
-                return Ok(self.deferred(span));
-            };
+                .find_map(|arm| candidates::first_independent_shape(&arm.pattern))
+        {
             let shape = if let Some(shape) = self.pattern_shapes.get(&span) {
                 self.resolved(shape)
             } else {
@@ -230,19 +231,43 @@ impl Elaborator<'_> {
                     },
                 )?;
                 budget.charge(
-                    candidate.pattern.tests.len()
-                        + candidate.pattern.nodes.len()
-                        + candidate.pattern.bindings.len()
-                        + 1,
+                    candidate.as_ref().map_or(1, |candidate| {
+                        candidate.pattern.tests.len()
+                            + candidate.pattern.nodes.len()
+                            + candidate.pattern.bindings.len()
+                            + 1
+                    }),
                     root.span,
                 )?;
                 group.push(candidate);
             }
-            super::patterns::validate_acquisitions(
-                group.iter().map(|candidate| &candidate.pattern),
-            )?;
+            if group.iter().all(Option::is_some) {
+                super::patterns::validate_acquisitions(
+                    group.iter().flatten().map(|candidate| &candidate.pattern),
+                )?;
+            }
             prepared.push(group);
         }
+        if prepared.iter().flatten().any(Option::is_none) {
+            // Incomplete case identities have no predicate/domain yet. Visit
+            // all source bodies for independent equations, but do not publish
+            // selection-dependent results, exits or coverage from placeholders.
+            let result = self.deferred(span);
+            for arm in arms {
+                if let Some(guard) = &arm.guard {
+                    self.expr(guard, Some(&Ty::Bool), true, false)?;
+                }
+                let body = self.block(&arm.body, None, false, false)?;
+                // Public result contexts may fill source argument holes, but
+                // cannot assert that this pending selection actually returns.
+                self.result_producer(&result, body, arm.body.span);
+            }
+            return Ok(result);
+        }
+        let prepared = prepared
+            .into_iter()
+            .map(|group| group.into_iter().flatten().collect::<Vec<_>>())
+            .collect::<Vec<_>>();
         let mut coverage = Coverage(if structural {
             self.match_cases(&value_ty, span)?
         } else {
@@ -698,7 +723,7 @@ impl Elaborator<'_> {
         value_ty: &Ty,
         scrutinee_ty: &Ty,
         context: super::patterns::PatternContext<'_>,
-    ) -> Result<PreparedArm> {
+    ) -> Result<Option<PreparedArm>> {
         let unresolved = context.uncertain;
         let reference = matches!(scrutinee_ty, Ty::Reference { .. });
         let mut pattern = super::ResolvedPattern::default();
@@ -715,16 +740,20 @@ impl Elaborator<'_> {
                 )
             }
             ast::PatternKind::Constructor { path, payload } => {
-                let constructor = self
-                    .values
-                    .constructor(
-                        &path.path().expect("parsed pattern path"),
+                if matches!(path, ast::ConstructorPath::Contextual(_))
+                    && matches!(value_ty, Ty::TypeVariable(_))
+                {
+                    self.pending_constructor_payload(
+                        payload.as_ref(),
                         syntax.span,
-                        Some(value_ty),
-                    )?
-                    .ok_or_else(|| {
-                        Diagnostic::new(syntax.span, "N002", "unknown match constructor")
-                    })?;
+                        context,
+                        &mut Vec::new(),
+                        &mut pattern,
+                    )?;
+                    return Ok(None);
+                }
+                let constructor = self.pattern_constructor(path, value_ty, syntax.span)?;
+                self.resolve_pending_payload(syntax.span, constructor.payload.as_ref())?;
                 self.prepare_use(&constructor.owner)?;
                 self.constrain_shape(value_ty, &constructor.owner.application.ty, syntax.span)?;
                 pattern = match (&constructor.payload, payload) {
@@ -787,11 +816,11 @@ impl Elaborator<'_> {
             }
             ast::PatternKind::Alternatives(_) => unreachable!("selected root alternative"),
         };
-        Ok(PreparedArm {
+        Ok((!pattern.pending).then_some(PreparedArm {
             span: syntax.span,
             test,
             readiness,
             pattern,
-        })
+        }))
     }
 }

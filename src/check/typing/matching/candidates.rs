@@ -18,6 +18,21 @@ pub(super) fn first_structural(pattern: &ast::Pattern) -> Option<&ast::Pattern> 
     }
 }
 
+pub(super) fn first_independent_shape(pattern: &ast::Pattern) -> Option<&ast::Pattern> {
+    match &pattern.kind {
+        ast::PatternKind::Alternatives(alternatives) => {
+            alternatives.iter().find_map(first_independent_shape)
+        }
+        ast::PatternKind::Constructor {
+            path: ast::ConstructorPath::Contextual(_),
+            ..
+        }
+        | ast::PatternKind::Binding { .. }
+        | ast::PatternKind::Wildcard => None,
+        _ => Some(pattern),
+    }
+}
+
 pub(super) fn selected<'a>(mut pattern: &'a ast::Pattern, choices: &Selection) -> &'a ast::Pattern {
     while let ast::PatternKind::Alternatives(alternatives) = &pattern.kind {
         pattern = &alternatives[choices[&pattern.span]];

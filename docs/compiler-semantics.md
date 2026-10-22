@@ -846,6 +846,28 @@ publication. Native uninhabited-result functions return void and calls terminate
 with `llvm.unreachable`, without materializing a result.
 
 Record binding and variant-payload syntax share recursive irrefutable patterns.
+Constructor heads distinguish qualified paths from contextual case names in the
+pattern AST; leading dot is not an expression or a value-namespace lookup. After
+reference adjustment, the contextual selector shares applied enum/Result/builtin
+member selection with qualified constructors, without instantiating a new nominal
+application or reselecting arguments. Its closed type use retains the ordinary
+well-formedness and actual origin obligations.
+
+A flexible source type defers contextual selection in the lexical fixed point.
+Incomplete subtrees register stable payload component and binding variables, not
+invented tag tests or acquired locals. A payload component is distinct from both
+a computed-result producer and an unresolved binding's acquisition kind. Complete
+siblings, guards, bodies and later statements can still provide independent public
+type equations. No partial plan enters coverage: pending declarations withhold
+irrefutability/failure proofs, and pending matches withhold selection-dependent
+result and escaping-control equations. Nonforcing result-producer hints can fill
+independent source argument holes from a public result contract without asserting
+a returning edge or rejecting a fixed mismatch on an impossible path. Each replay
+recomputes reference adjustment
+and member selection from the current type. Stalled contextual identities diagnose
+qualification rather than relying on unresolved-component finalization or searching
+case names. Only complete plans enter the operational checker and native lowering.
+
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,
 and logical pass kinds. Projection paths distinguish record fields from safe

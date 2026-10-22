@@ -29,6 +29,7 @@ pub(crate) enum TypeVariable {
     Result(Span, bool),
     Expression(Span),
     Pattern(Span, usize),
+    Payload(Span),
 }
 
 impl TypeVariable {
@@ -38,6 +39,7 @@ impl TypeVariable {
             | Self::Result(span, _)
             | Self::Expression(span)
             | Self::Pattern(span, _)
+            | Self::Payload(span)
             | Self::Alias(span, _)
             | Self::Call(span, _) => span,
         }
@@ -46,7 +48,7 @@ impl TypeVariable {
     pub fn component(self) -> bool {
         matches!(
             self,
-            Self::List(_) | Self::Result(..) | Self::Alias(..) | Self::Call(..)
+            Self::List(_) | Self::Result(..) | Self::Alias(..) | Self::Call(..) | Self::Payload(_)
         )
     }
 }

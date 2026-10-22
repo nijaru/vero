@@ -365,8 +365,19 @@ actual moved/borrowed state. Matching a reference ends that acquired descriptor 
 failure, not its referent. Successful borrowed leaves keep their real backing/slot
 loans; this syntax neither extends a head-local owner nor grants recovery permissions.
 Use match when the rejected payload itself is needed for recovery. Guards remain
-match-only; contextual `.Case`, `if let`, `while let`, `for` and size-typed integers
-are not implemented.
+match-only; `if let`, `while let`, `for` and size-typed integers are not implemented.
+
+Contextual `.Case` and `.Case(pattern)` work in match and declaration patterns,
+including recursive alternatives and guards. Ordinary reference adjustment first
+finds the tested enum; the existing binding/access rules still apply. The enum
+identity must come independently from the scrutinee, annotation or ordinary public
+type constraints, including later uses and selected guard/body parameter contracts.
+Selection uses that already-applied enum's type/origin arguments and holes, without
+creating a second nominal application. It never searches enums by case name,
+falls back to a prelude constructor, infers Never or changes numeric defaults to
+obtain an identity. If identity remains unknown, qualify the enum or add type context.
+Bare identifiers still bind names. Contextual constructor expressions/function values
+and named/multiple case payloads are not implemented.
 
 Match guards use shared provisional binding places, as described below.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
@@ -969,7 +980,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Tuple and multi/named-payload patterns; contextual `.Case` patterns and if-let/while-let/for forms |
+| Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

@@ -198,6 +198,12 @@ impl Elaborator<'_> {
                 reachable: true,
             });
         }
+        if candidates.iter().any(|candidate| candidate.pattern.pending) {
+            if let Some(otherwise) = otherwise {
+                self.block(otherwise, None, false, false)?;
+            }
+            return Ok(ty);
+        }
         validate_acquisitions(candidates.iter().map(|candidate| &candidate.pattern))?;
         let mut continuing = self.inhabited(&ty) != Some(false);
         if let Some(otherwise) = otherwise {
@@ -485,9 +491,13 @@ impl Elaborator<'_> {
         };
         let span = pattern.span;
         let payload = payload.as_deref();
-        let path = path.path().expect("parsed constructor pattern path");
+        if matches!(path, ast::ConstructorPath::Contextual(_)) && matches!(ty, Ty::TypeVariable(_))
+        {
+            return self.pending_constructor_payload(payload, span, context, projection, resolved);
+        }
         let unresolved = matches!(ty, Ty::TypeVariable(_));
         let shape = if unresolved {
+            let path = path.path().expect("independently qualified constructor");
             let shape = if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
                 Ty::Result(
                     Box::new(self.components.variable(TypeVariable::Result(span, false))),
@@ -507,10 +517,8 @@ impl Elaborator<'_> {
         } else {
             ty.clone()
         };
-        let constructor = self
-            .values
-            .constructor(&path, span, Some(&shape))?
-            .ok_or_else(|| Diagnostic::new(span, "N002", "unknown match constructor"))?;
+        let constructor = self.pattern_constructor(path, &shape, span)?;
+        self.resolve_pending_payload(span, constructor.payload.as_ref())?;
         self.prepare_use(&constructor.owner)?;
         self.constrain_shape(&shape, &constructor.owner.application.ty, span)?;
         resolved.nodes.push(PatternNode {
@@ -542,6 +550,65 @@ impl Elaborator<'_> {
             }
         }
         self.facts.constructors.insert(span, constructor);
+        Ok(())
+    }
+
+    pub(super) fn pattern_constructor(
+        &self,
+        path: &ast::ConstructorPath,
+        ty: &Ty,
+        span: Span,
+    ) -> Result<super::Constructor> {
+        match path {
+            ast::ConstructorPath::Contextual(name) => {
+                self.values.contextual_constructor(name, ty, span)
+            }
+            ast::ConstructorPath::Qualified(path) => self
+                .values
+                .constructor(
+                    &path.path().expect("parsed constructor path"),
+                    span,
+                    Some(ty),
+                )?
+                .ok_or_else(|| Diagnostic::new(span, "N002", "unknown match constructor")),
+        }
+    }
+
+    pub(super) fn resolve_pending_payload(
+        &mut self,
+        span: Span,
+        payload: Option<&Ty>,
+    ) -> Result<()> {
+        if self.components.has(TypeVariable::Payload(span))
+            && let Some(payload) = payload
+        {
+            self.constrain_shape(
+                payload,
+                &Ty::TypeVariable(TypeVariable::Payload(span)),
+                span,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn pending_constructor_payload(
+        &mut self,
+        payload: Option<&ast::BindingPattern>,
+        span: Span,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        self.pending = true;
+        self.contextual_cases.insert(span);
+        resolved.pending = true;
+        context.uncertain = true;
+        if let Some(payload) = payload {
+            // No tag, projection or acquisition is established yet. Stable
+            // local variables let independent sibling/guard/body uses proceed.
+            let ty = self.components.variable(TypeVariable::Payload(span));
+            self.pattern_at(payload, &ty, context, projection, resolved)?;
+        }
         Ok(())
     }
 

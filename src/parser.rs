@@ -737,6 +737,16 @@ impl<'a> Parser<'a> {
     }
 
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        if self.at(&Kind::Dot) {
+            let (path, payload, span) = self.contextual_pattern()?;
+            return Ok(BindingPattern {
+                kind: BindingPatternKind::Constructor {
+                    path,
+                    payload: payload.map(Box::new),
+                },
+                span,
+            });
+        }
         if let Some(start) = self.eat(&Kind::LParen) {
             self.newlines();
             let mut pattern = self.binding_alternatives()?;
@@ -788,7 +798,7 @@ impl<'a> Parser<'a> {
             let (payload, end) = self.pattern_payload()?;
             return Ok(BindingPattern {
                 kind: BindingPatternKind::Constructor {
-                    path: Box::new(path),
+                    path: ConstructorPath::Qualified(Box::new(path)),
                     payload: payload.map(Box::new),
                 },
                 span: start.join(end),
@@ -801,7 +811,7 @@ impl<'a> Parser<'a> {
             }
         } else {
             BindingPatternKind::Constructor {
-                path: Box::new(path),
+                path: ConstructorPath::Qualified(Box::new(path)),
                 payload: None,
             }
         };
@@ -1346,7 +1356,32 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn contextual_pattern(&mut self) -> Result<(ConstructorPath, Option<BindingPattern>, Span)> {
+        let start = self.bump().span; // dot
+        let (name, end) = self.name()?;
+        if name == "_" {
+            return Err(Diagnostic::new(
+                start.join(end),
+                "parse",
+                "a contextual case needs a case name, not '_'",
+            ));
+        }
+        let (payload, end) = if self.eat(&Kind::LParen).is_some() {
+            self.pattern_payload()?
+        } else {
+            (None, end)
+        };
+        Ok((ConstructorPath::Contextual(name), payload, start.join(end)))
+    }
+
     fn match_atom(&mut self) -> Result<Pattern> {
+        if self.at(&Kind::Dot) {
+            let (path, payload, span) = self.contextual_pattern()?;
+            return Ok(Pattern {
+                kind: PatternKind::Constructor { path, payload },
+                span,
+            });
+        }
         if let Some(start) = self.eat(&Kind::LParen) {
             self.newlines();
             let mut pattern = self.match_pattern()?;
@@ -1424,7 +1459,10 @@ impl<'a> Parser<'a> {
                     mutable: false,
                 }
             } else {
-                PatternKind::Constructor { path, payload }
+                PatternKind::Constructor {
+                    path: ConstructorPath::Qualified(Box::new(path)),
+                    payload,
+                }
             },
             span,
         })

@@ -87,6 +87,7 @@ pub(super) struct MatchCandidate {
 
 #[derive(Clone, Default)]
 pub(super) struct ResolvedPattern {
+    pub pending: bool,
     pub tests: Vec<crate::ir::PatternTest>,
     pub nodes: Vec<PatternNode>,
     pub bindings: Vec<crate::ir::PatternBinding>,
@@ -138,6 +139,7 @@ impl Typing {
             pending: false,
             constraints: Vec::new(),
             pattern_shapes: BTreeMap::new(),
+            contextual_cases: std::collections::BTreeSet::new(),
             integer_bindings: BTreeMap::new(),
             numeric_matches: BTreeMap::new(),
             numeric_contexts: Vec::new(),
@@ -158,6 +160,7 @@ impl Typing {
             let revision = elaborator.components.revision;
             let numeric_revision = elaborator.numbers.revision;
             elaborator.pending = false;
+            elaborator.contextual_cases.clear();
             elaborator.constraints.clear();
             elaborator.numeric_matches.clear();
             elaborator.integer_bindings.clear();
@@ -183,6 +186,13 @@ impl Typing {
                     // ordinary producers and width-dependent arms settle.
                     if elaborator.solve_hints()? {
                         continue;
+                    }
+                    if let Some(&span) = elaborator.contextual_cases.first() {
+                        return Err(Diagnostic::new(
+                            span,
+                            "T001",
+                            "cannot infer enum for contextual case; qualify the enum or add a type annotation",
+                        ));
                     }
                     elaborator.components.finalize()?;
                     unreachable!("pending typing has an unresolved component");
@@ -384,6 +394,7 @@ struct Elaborator<'a> {
     pending: bool,
     constraints: Vec<constraints::Constraint>,
     pattern_shapes: BTreeMap<Span, Ty>,
+    contextual_cases: std::collections::BTreeSet<Span>,
     integer_bindings: BTreeMap<Span, patterns::IntegerBinding>,
     numeric_matches: BTreeMap<Span, Vec<Ty>>,
     numeric_contexts: Vec<Span>,

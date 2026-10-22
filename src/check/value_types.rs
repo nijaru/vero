@@ -234,6 +234,20 @@ impl ValueTypes<'_> {
             }
             _ => return Ok(None),
         };
+        self.applied_constructor(application, path.last().expect("nonempty"), span)
+    }
+
+    pub fn contextual_constructor(&self, name: &str, ty: &Ty, span: Span) -> Result<Constructor> {
+        self.applied_constructor(TypeUse::plain(ty.clone(), span), name, span)?
+            .ok_or_else(|| Diagnostic::new(span, "T001", "a contextual case requires an enum type"))
+    }
+
+    fn applied_constructor(
+        &self,
+        application: TypeUse,
+        name: &str,
+        span: Span,
+    ) -> Result<Option<Constructor>> {
         // A constructor's result context can name an identity alias's target.
         // This selects shape only; the lexical solver still equates the hole,
         // and access checking must obtain every actual origin/loan supplier.
@@ -246,13 +260,12 @@ impl ValueTypes<'_> {
             &application.application.ty
         };
         if let Ty::BuiltinEnum(kind) = ty {
-            let mut constructor =
-                self.builtin_constructor(*kind, path.last().expect("nonempty"), span)?;
+            let mut constructor = self.builtin_constructor(*kind, name, span)?;
             constructor.owner = application;
             return Ok(Some(constructor));
         }
         if let Ty::Result(ok, error) = ty {
-            let (tag, payload) = match path.last().expect("nonempty").as_str() {
+            let (tag, payload) = match name {
                 "Ok" => (Tag::Ok, *ok.clone()),
                 "Err" => (Tag::Err, *error.clone()),
                 _ => return Err(Diagnostic::new(span, "N002", "unknown Result variant")),
@@ -270,7 +283,7 @@ impl ValueTypes<'_> {
         let variant = self.program.enums[id]
             .variants
             .iter()
-            .position(|(name, _)| name == path.last().expect("nonempty"))
+            .position(|(variant, _)| variant == name)
             .ok_or_else(|| Diagnostic::new(span, "N002", "unknown enum variant"))?;
         let payload = self.program.variant_type(ty, variant);
         Ok(Some(Constructor {
