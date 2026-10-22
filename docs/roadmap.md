@@ -34,9 +34,9 @@ The dependency order is:
    effects, source-less recursion boundaries, and interface-only DATA. Preserve
    qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
    without treating finite routes as delivery of the larger design-only specimens.
-3. Preserve qualified guarded recursive matching, contextual case patterns, and
-   joint-irrefutable/early-exit declarations when adding contextual constructor
-   expressions and constructor function values. Keep selected cleanup
+3. Preserve qualified guarded recursive matching, contextual case patterns and
+   expressions, and joint-irrefutable/early-exit declarations when adding constructor
+   function values. Keep selected cleanup
    order and actual retry loans intact. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
@@ -235,7 +235,7 @@ migration. Preserve the new disposal timing and explicit Copy promises in caller
 Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
 checks against remaining cleanup. Preserve stored-descriptor leases, per-node
 Drop/access checks, guarded retry state and persistent selected declaration cleanup
-order as contextual constructor expressions and callable values broaden ordinary authoring.
+order as callable values broaden ordinary authoring.
 Qualify whole-reference transfer versus
 [stored-slot lending](design-witnesses.md#reference-matching-and-stored-descriptors),
 and [guard view/storage lifetimes](design-witnesses.md#pattern-guards), before claiming

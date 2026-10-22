@@ -20,6 +20,18 @@ mod tests {
     use crate::ast::{Binary, Decl, ExprKind, StmtKind};
 
     #[test]
+    fn contextual_cases_use_prefix_spacing_without_changing_member_dots() {
+        let source = "fn f()->E{let .Some(.A)=E.Some(.A);return (.Some(.A))}";
+        let expected =
+            "fn f() -> E {\n    let .Some(.A) = E.Some(.A);\n    return (.Some(.A))\n}\n";
+        let formatted = format(source).unwrap();
+        assert_eq!(formatted, expected);
+        assert_eq!(format(&formatted).unwrap(), formatted);
+        let matched = format("fn f()->E{match .A{.A=>{.A}}}").unwrap();
+        assert!(matched.contains("match .A {"));
+    }
+
+    #[test]
     fn parsed_value_boundaries_and_binary_grouping_survive_layout() {
         for (body, statements, tail) in [
             ("1\n(2)", 1, true),

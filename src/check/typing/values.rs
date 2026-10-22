@@ -1,12 +1,93 @@
 use super::{Elaborator, Field, Symbol};
 use crate::{
     ast,
-    ir::{Ty, origins::Owner},
+    ir::{Ty, TypeVariable, origins::Owner},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
 
 impl Elaborator<'_> {
+    pub(super) fn contextual_case(
+        &mut self,
+        name: &str,
+        args: Option<&[ast::Expr]>,
+        span: Span,
+        expected: Option<&Ty>,
+        admitted: bool,
+    ) -> Result<Ty> {
+        // Identity is a stable source hole, distinct from the computed result:
+        // a payload may diverge, and pending calls cannot establish control flow.
+        let identity = self.components.variable(TypeVariable::Case(span));
+        if let Some(expected) = expected {
+            if matches!(self.resolved(&identity), Ty::TypeVariable(_))
+                && !matches!(expected, Ty::TypeVariable(_))
+            {
+                self.constrain_shape(&identity, expected, span)?;
+            } else {
+                self.defer_hint(identity.clone(), expected.clone(), span);
+            }
+        }
+        let ty = self.resolved(&identity);
+        if matches!(ty, Ty::TypeVariable(_)) {
+            self.contextual_cases.insert(span);
+            let mut continuing = true;
+            for argument in args.unwrap_or_default() {
+                let ty = self.expr(argument, None, true, admitted && continuing)?;
+                continuing &= self.inhabited(&ty) != Some(false);
+            }
+            return Ok(self.deferred_result(identity, span));
+        }
+        let constructor = self.values.contextual_constructor(name, &ty, span)?;
+        if args.is_none() && constructor.payload.is_some() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "variant needs a payload; constructor function values are not supported",
+            ));
+        }
+        self.construct(constructor, args.unwrap_or_default(), span, admitted)
+    }
+
+    pub(super) fn construct(
+        &mut self,
+        constructor: super::Constructor,
+        args: &[ast::Expr],
+        span: Span,
+        admitted: bool,
+    ) -> Result<Ty> {
+        self.prepare_use(&constructor.owner)?;
+        let mut ty = self.resolved(&constructor.owner.application.ty);
+        let payload = match (&constructor.payload, args) {
+            (Some(expected), [syntax]) => {
+                Some(self.expr(syntax, Some(expected), true, admitted)?)
+            }
+            (None, []) => None,
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "wrong number of variant arguments",
+                ));
+            }
+        };
+        if let Some(payload) = payload {
+            ty = match self.inhabited(&payload) {
+                Some(false) => Ty::Never,
+                None => self.deferred_result(ty, span),
+                Some(true) => match (constructor.tag, ty) {
+                    (crate::ir::Tag::Ok, Ty::Result(_, error)) => {
+                        Ty::Result(Box::new(payload), error)
+                    }
+                    (crate::ir::Tag::Err, Ty::Result(ok, _)) => Ty::Result(ok, Box::new(payload)),
+                    (_, ty) => ty,
+                },
+            };
+        }
+        self.facts.constructors.insert(span, constructor);
+        self.facts.calls.insert(span, super::Call::Constructor);
+        Ok(ty)
+    }
+
     pub(super) fn nominal(
         &mut self,
         path: &ast::ValuePath<'_>,
@@ -69,6 +150,7 @@ impl Elaborator<'_> {
         let mut seen = BTreeSet::new();
         let mut selected = Vec::new();
         let mut continuing = true;
+        let mut unknown = false;
         for (name, syntax) in fields {
             let index = self.field_index(record, name, syntax.span)?;
             if !seen.insert(index) {
@@ -80,6 +162,7 @@ impl Elaborator<'_> {
             }
             let expected = self.values.program.field_type(&ty, index);
             let value = self.expr(syntax, Some(&expected), true, admitted && continuing)?;
+            unknown |= self.inhabited(&value).is_none();
             continuing &= self.inhabited(&value) != Some(false);
             selected.push(index);
         }
@@ -99,7 +182,13 @@ impl Elaborator<'_> {
             ));
         }
         self.facts.records.insert(span, selected);
-        Ok(if continuing { ty } else { Ty::Never })
+        Ok(if !continuing {
+            Ty::Never
+        } else if unknown {
+            self.deferred_result(ty, span)
+        } else {
+            ty
+        })
     }
 
     pub(super) fn field_index(&self, record: usize, name: &str, span: Span) -> Result<usize> {

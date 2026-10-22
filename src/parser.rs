@@ -1167,6 +1167,21 @@ impl<'a> Parser<'a> {
                     span,
                 });
             }
+            Kind::Dot => {
+                self.bump();
+                let (name, end) = self.name()?;
+                if name == "_" {
+                    return Err(Diagnostic::new(
+                        start.join(end),
+                        "parse",
+                        "a contextual case needs a case name, not '_'",
+                    ));
+                }
+                return Ok(Expr {
+                    kind: ExprKind::ContextualCase(name),
+                    span: start.join(end),
+                });
+            }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
             Kind::Amp | Kind::And => {
                 let start = self.reference_prefix().expect("reference prefix");

@@ -355,6 +355,7 @@ pub enum ExprKind {
     Text(Vec<u8>),
     Unit,
     Name(String),
+    ContextualCase(String),
     Move(Box<Expr>),
     Borrow {
         exclusive: bool,

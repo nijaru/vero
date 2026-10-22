@@ -847,7 +847,7 @@ with `llvm.unreachable`, without materializing a result.
 
 Record binding and variant-payload syntax share recursive irrefutable patterns.
 Constructor heads distinguish qualified paths from contextual case names in the
-pattern AST; leading dot is not an expression or a value-namespace lookup. After
+pattern AST; leading dot never performs value-namespace lookup. After
 reference adjustment, the contextual selector shares applied enum/Result/builtin
 member selection with qualified constructors, without instantiating a new nominal
 application or reselecting arguments. Its closed type use retains the ordinary
@@ -867,6 +867,19 @@ recomputes reference adjustment
 and member selection from the current type. Stalled contextual identities diagnose
 qualification rather than relying on unresolved-component finalization or searching
 case names. Only complete plans enter the operational checker and native lowering.
+
+Expression cases retain a separate stable contextual identity hole and a provisional
+computed result. Nonforcing hints carry public contexts through that result without
+claiming that its payload returns. A determined type head supplies its already-applied
+arguments, including unresolved holes; the case does not instantiate another nominal
+application or freshen its selected origins. Pending cases still visit their arguments,
+but neither case names nor payloads discover the enum. Once selected, contextual and
+qualified calls share payload typing and operational construction. A pending operand
+also withholds its enclosing call, aggregate, operator or reference result until its
+returnability settles. Hints traverse computed producers inside descriptors and type
+arguments without treating a fixed result mismatch as evidence on an impossible edge.
+Nullary contextual values use the same checked construction path, with no receiver
+adjustment or implicit conversion. Constructor function values remain unsupported.
 
 Typing resolves every nested nominal application, checks full field visibility
 and coverage, and publishes written-order leaf projections, local identities,

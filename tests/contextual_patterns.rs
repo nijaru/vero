@@ -110,7 +110,6 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
             "parse",
             "",
         ),
-        ("enum E{A};fn f()->E{.A}", "parse", "expression"),
     ] {
         let error = check_source(source)
             .err()

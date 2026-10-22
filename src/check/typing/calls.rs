@@ -14,6 +14,9 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        if let ast::ExprKind::ContextualCase(name) = &callee.kind {
+            return self.contextual_case(name, Some(args), span, expected, admitted);
+        }
         if let Some(path) = callee.path()
             && self.flow.local(callee).is_none()
         {
@@ -77,12 +80,17 @@ impl Elaborator<'_> {
                 };
                 let right =
                     self.expr(&args[1], Some(&right_context), true, admitted && continuing)?;
-                let output = if !continuing || !(self.inhabited(&right) != Some(false)) {
-                    Ty::Never
-                } else if matches!(builtin, Builtin::Replace) {
+                let output = if matches!(builtin, Builtin::Replace) {
                     self.resolved(&referent)
                 } else {
                     Ty::Unit
+                };
+                let output = if !continuing || self.inhabited(&right) == Some(false) {
+                    Ty::Never
+                } else if self.inhabited(&left).is_none() || self.inhabited(&right).is_none() {
+                    self.deferred_result(output, span)
+                } else {
+                    output
                 };
                 self.facts.calls.insert(
                     span,
@@ -150,39 +158,7 @@ impl Elaborator<'_> {
                 self.values
                     .constructor(&path, span, inferred_result.as_ref().or(expected))?
             {
-                self.prepare_use(&constructor.owner)?;
-                let mut ty = self.resolved(&constructor.owner.application.ty);
-                let payload = match (&constructor.payload, args) {
-                    (Some(expected), [syntax]) => {
-                        Some(self.expr(syntax, Some(expected), true, admitted)?)
-                    }
-                    (None, []) => None,
-                    _ => {
-                        return Err(Diagnostic::new(
-                            span,
-                            "T001",
-                            "wrong number of variant arguments",
-                        ));
-                    }
-                };
-                if let Some(payload) = payload {
-                    if !(self.inhabited(&payload) != Some(false)) {
-                        ty = Ty::Never;
-                    } else {
-                        ty = match (constructor.tag, ty) {
-                            (crate::ir::Tag::Ok, Ty::Result(_, error)) => {
-                                Ty::Result(Box::new(payload), error)
-                            }
-                            (crate::ir::Tag::Err, Ty::Result(ok, _)) => {
-                                Ty::Result(ok, Box::new(payload))
-                            }
-                            (_, ty) => ty,
-                        };
-                    }
-                }
-                self.facts.constructors.insert(span, constructor);
-                self.facts.calls.insert(span, Call::Constructor);
-                return Ok(ty);
+                return self.construct(constructor, args, span, admitted);
             }
             if path.names.len() == 1
                 && path.applications.is_empty()
@@ -354,6 +330,7 @@ impl Elaborator<'_> {
             self.constrain(prefix, &target, span)?;
         }
         let mut continuing = true;
+        let mut unknown = false;
         let mut syntax_args = args.iter();
         for (id, parameter) in header.signature.params.iter().enumerate() {
             let expected = header.ty(&parameter.ty);
@@ -371,19 +348,27 @@ impl Elaborator<'_> {
                 actual
             };
             self.constrain(&actual, &expected, span)?;
+            unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
-        let output = if continuing {
-            header.ty(&header.signature.result)
-        } else {
+        let output = header.ty(&header.signature.result);
+        let output = if !continuing {
             Ty::Never
+        } else if unknown {
+            // A pending argument may diverge. Its call's declared output is a
+            // contextual hint, not yet a continuing result.
+            if let Some(expected) = expected_result {
+                self.defer_hint(output.clone(), expected.clone(), span);
+            }
+            self.deferred_result(output, span)
+        } else {
+            if output.has_variables()
+                && let Some(expected) = expected_result
+            {
+                self.constrain(&output, expected, span)?;
+            }
+            output
         };
-        if continuing
-            && output.has_variables()
-            && let Some(expected) = expected_result
-        {
-            self.constrain(&output, expected, span)?;
-        }
         self.facts.calls.insert(
             span,
             Call::Function {
@@ -445,15 +430,21 @@ impl Elaborator<'_> {
         let mut continuing = receiver
             .as_ref()
             .is_none_or(|ty| self.inhabited(ty) != Some(false));
+        let mut unknown = receiver
+            .as_ref()
+            .is_some_and(|ty| self.inhabited(ty).is_none());
         for (syntax, expected) in args.iter().zip(&header.parameters) {
             let ty = self.expr(syntax, Some(expected), false, admitted && continuing)?;
             self.constrain(&ty, expected, syntax.span)?;
+            unknown |= self.inhabited(&ty).is_none();
             continuing &= self.inhabited(&ty) != Some(false);
         }
-        let output = if continuing {
-            header.output.clone()
-        } else {
+        let output = if !continuing {
             Ty::Never
+        } else if unknown {
+            self.deferred_result(header.output.clone(), span)
+        } else {
+            header.output.clone()
         };
         self.facts.calls.insert(
             span,

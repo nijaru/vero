@@ -1,0 +1,209 @@
+mod support;
+
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+#[test]
+fn cases_receive_public_applied_types_across_the_lexical_region() {
+    for source in [
+        "enum E{A,B};fn f()->E{.A}",
+        "enum E{A};fn f()->E{.A()}",
+        "enum State[T]{Item(T),Empty};fn f()->Unit{let v:State[U8]=.Item(255);()}",
+        "enum State[T]{Item(T),Empty};fn need(v:State[U8])->Unit{};fn f()->Unit{let v=.Item(255);need(v)}",
+        "enum State[T]{Item(T),Empty};fn need(v:State[U8])->Unit{};fn f()->Unit{let v=.Empty;need(v)}",
+        "enum State[T]{Item(T),Empty};fn f[T](v:T)->State[T]{.Item(v)}",
+        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->State[U8]{id(.Item(255))}",
+        "enum State[T]{Item(T),Empty};fn id[T](v:T)->T{v};fn f()->Unit{let v=id(.Item(255));let _:State[U8]=v;()}",
+        "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->Shell[E]{.Some(.A)}",
+        "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->Unit{let v=.Some(.A);let _:Shell[E]=v;()}",
+        "enum E{A};enum Shell[T]{Some(T),Empty};fn f()->Unit{let v:Shell[_]=.Some(.A);let _:Shell[E]=v;()}",
+        "enum E{A};fn f()->Result[E,Never]{.Ok(.A)}",
+        "enum E{A};fn f()->Result[I64,E]{let v=.Err(.A);v}",
+        "enum E{A};fn f()->Result[I64,E]{let v=.Ok(1);let n=v?;.Ok(n)}",
+        "enum E{A};fn f()->Result[I64,E]{let n=.Ok(1)?;.Ok(n)}",
+        "enum E{A};fn f()->E{if true{.A}else{E.A}}",
+        "enum E{A};fn f()->E{match true{true=>{.A},false=>{E.A}}}",
+        "enum E{A};fn f()->E{loop{break .A}}",
+        "enum E{A};fn need(v:&E)->Unit{};fn f()->Unit{let v=.A;let .A=&v;need(&v)}",
+        "enum E{A(Never)};fn f()->E{.A(loop{})}",
+        "enum State[T]{Item(T),Empty};fn f()->State[U8]{.Item(loop{})}",
+        "type Alias[T]=Result[T,Never];fn f[T](v:T)->Alias[T]{.Ok(v)}",
+        "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f()->Unit{let v:Gate[_]=.Item(1);()}",
+        "enum E{A};fn id[T](v:T)->T{v};fn f()->Unit{let owner=id(.A);let v=&owner;let _:&E=v;()}",
+        "enum E['a,T]{Item(&'a T)};fn f['a,T](v:&'a T)->E['a,T]{.Item(v)}",
+        "enum E['a]{Item(&'a mut I64)};fn f['a](v:&'a mut I64)->E['a]{let x=.Item(v);x}",
+        "fn f()->Utf8Error{.InvalidSequence(2)}",
+        "enum E{A};fn f()->E{let A=1;.A}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+}
+
+#[test]
+fn pending_payloads_cannot_establish_enclosing_returnability() {
+    // Each wrapper would have a fixed result incompatible with B if it ran.
+    // The first argument instead diverges; the second supplies enum identity.
+    for expression in [
+        "id[A](.Make(loop{}))",
+        "same(.Make(loop{}),A.Other)",
+        "Choice.Item(same(.Make(loop{}),A.Other))",
+        "Record{value:same(.Make(loop{}),A.Other)}",
+        "-same(.Make(loop{}),A.Other)",
+        "same(.Make(loop{}),A.Other)==1",
+        "print_i64(same(.Make(loop{}),A.Other))",
+        "&same(.Make(loop{}),A.Other)",
+        "replace(&mut n,same(.Make(loop{}),A.Other))",
+    ] {
+        let source = format!(
+            "enum A{{Make(I64),Other}};enum B{{Done}};enum Choice{{Item(I64)}};\
+             struct Record{{value:I64}};fn id[T](v:T)->T{{v}};\
+             fn same[T](a:T,b:T)->I64{{0}};fn f()->B{{var n=0;{expression}}}"
+        );
+        check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+}
+
+#[test]
+fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
+    for (source, code, message) in [
+        (
+            "enum E{A};fn f()->Unit{let v=.A;()}",
+            "T001",
+            "cannot infer enum",
+        ),
+        (
+            "enum E{A(I64)};fn f()->Unit{let v=.A(1);()}",
+            "T001",
+            "cannot infer enum",
+        ),
+        ("fn f()->Unit{let v=.Ok(1);()}", "T001", "cannot infer enum"),
+        (
+            "enum E{A};fn f()->Unit{let v=.Ok(1)?;()}",
+            "T001",
+            "cannot infer",
+        ),
+        (
+            "enum State[T]{Item(T),Empty};fn f()->Unit{let v:State[_]=.Empty;()}",
+            "T001",
+            "cannot infer",
+        ),
+        ("enum E{A};fn f()->I64{.A}", "T001", "enum type"),
+        ("enum E{A};fn f(v:&E)->&E{.A}", "T001", ""),
+        ("struct R{};fn f()->R{.R}", "T001", "enum type"),
+        ("fn f[T]()->T{.A}", "T001", "enum type"),
+        ("enum E{A};fn f()->Never{.A}", "T001", "enum type"),
+        (
+            "enum E{A};fn f()->Result[E,Never]{.A}",
+            "N002",
+            "Result variant",
+        ),
+        ("enum E{A};fn f()->E{.Ok(1)}", "N002", "variant"),
+        ("enum E{A};fn f()->E{.A(1)}", "T001", "arguments"),
+        ("enum E{A(I64)};fn f()->E{.A}", "T001", "payload"),
+        ("enum E{A(I64)};fn f()->E{.A()}", "T001", "arguments"),
+        ("enum E{A(I64)};fn f()->E{.A(1,2)}", "T001", "arguments"),
+        (
+            "enum State[T]{Item(T)};fn f(v:I64)->State[U8]{.Item(v)}",
+            "T001",
+            "",
+        ),
+        ("enum E{A};fn f()->E{._}", "parse", "case name"),
+        ("enum E{A};fn f()->E{.A[U8]()}", "T010", ""),
+        (
+            "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f(v:Bytes)->Unit{let x:Gate[_]=.Item(v);()}",
+            "T001",
+            "Copy",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+        assert!(error.message.contains(message), "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn contextual_elaboration_preserves_actual_ownership_and_origins() {
+    for (source, code) in [
+        (
+            "enum E{A};fn id[T](v:T)->T{v};fn f()->Unit{let v=&id(.A);let _:&E=v;()}",
+            "B003",
+        ),
+        (
+            "struct R{};enum E{A(R)};fn f(v:R)->E{let x:E=.A(v);let y=v;x}",
+            "B001",
+        ),
+        (
+            "enum E['a]{A(&'a mut I64)};fn f['a](v:&'a I64)->E['a]{.A(v)}",
+            "T001",
+        ),
+        (
+            "enum E['a]{A(&'a mut I64)};fn f['a,'b](v:&'a mut I64)->E['b]{.A(v)}",
+            "B003",
+        ),
+        (
+            "enum E[T]{A(T)};fn f(v:&mut E[I64])->Unit{let x=&mut *v;let y:E[I64]=.A(1);*v=y;let _=x;()}",
+            "B002",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+const NATIVE: &str = r#"
+struct Trace{n:I64}
+impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+enum Slot[T]{Some(T),None}
+enum Error{Bad(Trace)}
+enum View['a,T]{Item(&'a T)}
+fn id[T](v:T)->T{v}
+fn later()->Slot[Trace]{
+ let v=.Some(Trace{n:1})
+ v
+}
+fn generic()->Slot[Trace]{id(.Some(Trace{n:2}))}
+fn early()->Slot[Trace]{id[Error](.Bad({return .Some(Trace{n:6})}))}
+fn fail()->Result[I64,Error]{let n=.Err(.Bad(Trace{n:3}))?;.Ok(n)}
+fn view['a,T](v:&'a T)->View['a,T]{.Item(v)}
+fn main()->I64{
+ let .Some(a)=later() else{return 9}
+ let .Some(b)=generic() else{return 9}
+ let _=print_i64(a.n+b.n)
+ let r=fail()
+ match r{.Err(.Bad(t))=>{let _=print_i64(t.n)},.Ok(_)=>{()}}
+ var values=list()
+ values.push(.Some(Trace{n:4}))
+ let .Some(t)=&values.at(0) else{return 9}
+ let _: &List[Slot[Trace]]=&values
+ let _=print_i64(t.n)
+ let .Some(c)=early() else{return 9}
+ let source=5
+ let .Item(n)=view(&source)
+ let _=print_i64(*n)
+ let _:Slot[U8]=if true{.None}else{.Some(255)}
+ 0
+}
+"#;
+
+#[test]
+fn native_cases_share_checked_generic_borrowing_propagation_and_cleanup() {
+    let directory = Directory::new();
+    let source = directory.write("main.vro", NATIVE);
+    for option in ["--write", "--check"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_vero"))
+            .arg("fmt")
+            .arg(option)
+            .arg(&source)
+            .output()
+            .unwrap();
+        expect(&output, 0, b"", b"");
+    }
+    let executable = directory.build(&std::fs::read_to_string(source).unwrap(), "cases");
+    let output = Command::new(executable).output().unwrap();
+    expect(&output, 0, b"3\n3\n3\n4\n5\n6\n4\n2\n1\n", b"");
+}

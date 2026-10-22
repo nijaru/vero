@@ -376,8 +376,17 @@ Selection uses that already-applied enum's type/origin arguments and holes, with
 creating a second nominal application. It never searches enums by case name,
 falls back to a prelude constructor, infers Never or changes numeric defaults to
 obtain an identity. If identity remains unknown, qualify the enum or add type context.
-Bare identifiers still bind names. Contextual constructor expressions/function values
-and named/multiple case payloads are not implemented.
+Bare identifiers still bind names.
+
+Contextual expressions `.Case` and `.Case(value)` construct cases under the same
+independently determined enum identity rule. Local annotations, selected public
+parameter/result contracts and later uses can supply it through nested constructors
+and generic calls. Selection retains the applied arguments and requested holes.
+Expressions do not implicitly borrow, dereference, lift a success or convert errors
+to fit the context. An unconstrained `.Ok(value)` does not fall back to `Ok(value)`;
+even `.Ok(value)?` cannot invent a missing error type. Payload evaluation,
+acquisition and cleanup are the same as for qualified constructors.
+Constructor function values and named/multiple case payloads are not implemented.
 
 Match guards use shared provisional binding places, as described below.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
@@ -985,7 +994,7 @@ proposal. The following are **not current compiler capabilities**:
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; concrete Exclusive member multiplicity, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
-| Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructors/function values; std.io.Write and std.fmt.Debug/bytes |
+| Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

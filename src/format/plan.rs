@@ -174,8 +174,11 @@ impl Plan {
                 }
             }
             PatternKind::Constructor { path, payload } => {
-                if let crate::ast::ConstructorPath::Qualified(path) = path {
-                    self.expr(path, tokens);
+                match path {
+                    ConstructorPath::Qualified(path) => self.expr(path, tokens),
+                    ConstructorPath::Contextual(_) => {
+                        self.prefix.insert(tokens.first_dot(pattern.span));
+                    }
                 }
                 if let Some(pattern) = payload {
                     self.pattern(pattern, tokens);
@@ -200,8 +203,11 @@ impl Plan {
             self.record_pattern(record, tokens);
         }
         if let crate::ast::BindingPatternKind::Constructor { path, payload } = &pattern.kind {
-            if let crate::ast::ConstructorPath::Qualified(path) = path {
-                self.expr(path, tokens);
+            match path {
+                ConstructorPath::Qualified(path) => self.expr(path, tokens),
+                ConstructorPath::Contextual(_) => {
+                    self.prefix.insert(tokens.first_dot(pattern.span));
+                }
             }
             if let Some(payload) = payload {
                 self.pattern(payload, tokens);
@@ -239,6 +245,9 @@ impl Plan {
             | ExprKind::Text(_)
             | ExprKind::Unit
             | ExprKind::Name(_) => {}
+            ExprKind::ContextualCase(_) => {
+                self.prefix.insert(tokens.first_dot(expression.span));
+            }
             ExprKind::Borrow { place, .. } => {
                 self.prefixes(expression.span.start, place.span.start, tokens);
                 self.expr(place, tokens);

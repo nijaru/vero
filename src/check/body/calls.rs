@@ -53,37 +53,39 @@ impl FunctionChecker<'_> {
                 };
                 self.builtin(builtin, header, receiver, args, span)
             }
-            typing::Call::Constructor => {
-                let (tag, ty, payload) = self.constructor(span)?;
-                let payload = match payload {
-                    Some(ty) => {
-                        let value = self.expr(&args[0], Some(&ty))?;
-                        let value = self.own(value)?;
-                        if !self.program.inhabited(&value.ty) {
-                            return Ok(value);
-                        }
-                        Some(Box::new(value))
-                    }
-                    None => None,
-                };
-                let ty = match (tag, ty, &payload) {
-                    (Tag::Ok, Ty::Result(_, error), Some(payload)) => {
-                        Ty::Result(Box::new(payload.ty.clone()), error)
-                    }
-                    (Tag::Err, Ty::Result(ok, _), Some(payload)) => {
-                        Ty::Result(ok, Box::new(payload.ty.clone()))
-                    }
-                    (_, ty, _) => ty,
-                };
-                let mut borrowing = crate::ir::borrowing::Borrowing::default();
-                if let Some(payload) = &payload {
-                    borrowing.embed(tag.component(), &payload.borrowing);
-                }
-                let mut value = self.expression(ty, ExprKind::Construct { tag, payload }, span);
-                value.borrowing = borrowing;
-                Ok(value)
-            }
+            typing::Call::Constructor => self.construct(args, span),
         }
+    }
+
+    pub(super) fn construct(&mut self, args: &[ast::Expr], span: Span) -> Result<Expr> {
+        let (tag, ty, payload) = self.constructor(span)?;
+        let payload = match payload {
+            Some(ty) => {
+                let value = self.expr(&args[0], Some(&ty))?;
+                let value = self.own(value)?;
+                if !self.program.inhabited(&value.ty) {
+                    return Ok(value);
+                }
+                Some(Box::new(value))
+            }
+            None => None,
+        };
+        let ty = match (tag, ty, &payload) {
+            (Tag::Ok, Ty::Result(_, error), Some(payload)) => {
+                Ty::Result(Box::new(payload.ty.clone()), error)
+            }
+            (Tag::Err, Ty::Result(ok, _), Some(payload)) => {
+                Ty::Result(ok, Box::new(payload.ty.clone()))
+            }
+            (_, ty, _) => ty,
+        };
+        let mut borrowing = crate::ir::borrowing::Borrowing::default();
+        if let Some(payload) = &payload {
+            borrowing.embed(tag.component(), &payload.borrowing);
+        }
+        let mut value = self.expression(ty, ExprKind::Construct { tag, payload }, span);
+        value.borrowing = borrowing;
+        Ok(value)
     }
 
     fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {

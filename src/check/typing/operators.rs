@@ -78,10 +78,10 @@ impl Elaborator<'_> {
         self.facts
             .operands
             .insert(span, (Some(wanted.clone()), None));
-        Ok(if self.inhabited(&inner) != Some(false) {
-            wanted
-        } else {
-            inner
+        Ok(match self.inhabited(&inner) {
+            Some(false) => inner,
+            None => self.deferred_result(wanted, span),
+            Some(true) => wanted,
         })
     }
 
@@ -131,13 +131,20 @@ impl Elaborator<'_> {
             self.equality_operand(&right_ty, right.span)?;
         }
         self.facts.operands.insert(span, (wanted, right_wanted));
+        let output = if operator.is_comparison() || short_circuit {
+            Ty::Bool
+        } else {
+            left_ty.clone()
+        };
         Ok(
-            if !continuing || (!short_circuit && !(self.inhabited(&right_ty) != Some(false))) {
+            if !continuing || (!short_circuit && self.inhabited(&right_ty) == Some(false)) {
                 Ty::Never
-            } else if operator.is_comparison() || short_circuit {
-                Ty::Bool
+            } else if self.inhabited(&left_ty).is_none()
+                || (!short_circuit && self.inhabited(&right_ty).is_none())
+            {
+                self.deferred_result(output, span)
             } else {
-                left_ty
+                output
             },
         )
     }

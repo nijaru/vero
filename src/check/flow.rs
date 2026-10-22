@@ -314,7 +314,8 @@ impl Flow {
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
             | ExprKind::Text(_)
-            | ExprKind::Unit => live,
+            | ExprKind::Unit
+            | ExprKind::ContextualCase(_) => live,
         }
     }
 }
@@ -638,7 +639,8 @@ impl Resolver {
             | ExprKind::Bool(_)
             | ExprKind::Bytes(_)
             | ExprKind::Text(_)
-            | ExprKind::Unit => {}
+            | ExprKind::Unit
+            | ExprKind::ContextualCase(_) => {}
         }
         Ok(())
     }

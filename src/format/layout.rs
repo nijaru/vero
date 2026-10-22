@@ -93,6 +93,14 @@ impl Tokens {
         self.braces[&open.start]
     }
 
+    pub fn first_dot(&self, span: Span) -> usize {
+        self.in_span(span.start, span.end)
+            .find(|token| token.class == Class::Dot)
+            .expect("parsed contextual case")
+            .span
+            .start
+    }
+
     pub fn prefixes(&self, start: usize, end: usize) -> impl Iterator<Item = usize> + '_ {
         self.in_span(start, end)
             .filter(|token| token.class == Class::Operator)
@@ -283,12 +291,10 @@ impl Writer {
         self.indent();
         if let Some((previous, previous_prefix)) = self.previous {
             let space = match class {
-                Class::Close(_)
-                | Class::Comma
-                | Class::Colon
-                | Class::Dot
-                | Class::Question
-                | Class::Semi => false,
+                Class::Close(_) | Class::Comma | Class::Colon | Class::Question | Class::Semi => {
+                    false
+                }
+                Class::Dot if !prefix => false,
                 Class::Open('(' | '[') => {
                     matches!(previous, Class::Keyword | Class::Comma | Class::Colon)
                         || (previous == Class::Operator && !previous_prefix)

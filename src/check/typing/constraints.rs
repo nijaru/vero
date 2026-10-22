@@ -103,6 +103,12 @@ impl Elaborator<'_> {
         self.components.variable(TypeVariable::Expression(span))
     }
 
+    pub(super) fn deferred_result(&mut self, producer: Ty, span: Span) -> Ty {
+        let result = self.deferred(span);
+        self.result_producer(&result, producer, span);
+        result
+    }
+
     fn mismatch(&self, span: Span, actual: &Ty, expected: &Ty) -> Diagnostic {
         Diagnostic::new(
             span,
@@ -139,52 +145,6 @@ impl Elaborator<'_> {
     // A matching context can fill unresolved source arguments without claiming
     // that its producer returns. Only fill source holes; do not constrain the
     // continuing context or reject fixed mismatches on an impossible edge.
-    fn infer_context_arguments(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
-        let mut pending = vec![(actual, expected)];
-        while let Some((actual, expected)) = pending.pop() {
-            match (actual, expected) {
-                (Ty::TypeVariable(_), expected) if !expected.has_variables() => {
-                    let actual = self.resolved(actual);
-                    if let Ty::TypeVariable(variable) = actual
-                        && !self.components.provisional_result(variable)
-                    {
-                        self.constrain_shape(&actual, expected, span)?;
-                    }
-                }
-                (Ty::List(actual), Ty::List(expected)) => pending.push((actual, expected)),
-                (
-                    Ty::Reference {
-                        access: a,
-                        referent: actual,
-                        ..
-                    },
-                    Ty::Reference {
-                        access: b,
-                        referent: expected,
-                        ..
-                    },
-                ) if a == b => pending.push((actual, expected)),
-                (Ty::Result(a, b), Ty::Result(c, d)) => {
-                    pending.extend([(a.as_ref(), c.as_ref()), (b.as_ref(), d.as_ref())])
-                }
-                (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y))
-                    if a == b =>
-                {
-                    for (actual, expected) in x.iter().zip(y) {
-                        if let (
-                            crate::ir::parameters::Argument::Type(actual),
-                            crate::ir::parameters::Argument::Type(expected),
-                        ) = (actual, expected)
-                        {
-                            pending.push((actual, expected));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
 
     pub(super) fn constrain_shape(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
         let actual = self.resolved(actual);
@@ -329,23 +289,69 @@ impl Elaborator<'_> {
         span: Span,
         inspection: bool,
     ) -> Result<()> {
-        let mut pending = vec![actual];
+        let mut pending = vec![(actual, expected.clone(), inspection)];
         let mut seen = BTreeSet::new();
-        while let Some(source) = pending.pop() {
-            let mut source = self.resolved(&source);
+        while let Some((actual, expected, inspection)) = pending.pop() {
+            let mut actual = self.resolved(&actual);
+            let expected = self.resolved(&expected);
             if inspection {
-                while let Ty::Reference { referent, .. } = source {
-                    source = *referent;
+                while let Ty::Reference { referent, .. } = actual {
+                    actual = *referent;
                 }
             }
-            if let Ty::TypeVariable(variable) = source
-                && self.components.provisional_result(variable)
-            {
-                if seen.insert(variable) {
-                    pending.extend(self.components.producer_shapes(variable));
+            match (actual, expected) {
+                (Ty::TypeVariable(variable), expected)
+                    if self.components.provisional_result(variable) =>
+                {
+                    // Producers can occur inside descriptors or aggregates too.
+                    // Context may fill their source holes, never force a return.
+                    if seen.insert((variable, inspection)) {
+                        for producer in self.components.producer_shapes(variable) {
+                            pending.push((producer, expected.clone(), inspection));
+                        }
+                    }
                 }
-            } else {
-                self.infer_context_arguments(&source, expected, span)?;
+                (actual @ Ty::TypeVariable(variable), expected)
+                    if !expected.has_variables()
+                        || (matches!(variable, TypeVariable::Case(_))
+                            && !matches!(expected, Ty::TypeVariable(_))) =>
+                {
+                    // Cases receive the applied type with its unresolved arguments;
+                    // they do not choose a new application or fresh origins.
+                    self.constrain_shape(&actual, &expected, span)?;
+                }
+                (Ty::List(actual), Ty::List(expected)) => {
+                    pending.push((*actual, *expected, false));
+                }
+                (
+                    Ty::Reference {
+                        access: a,
+                        referent: actual,
+                        ..
+                    },
+                    Ty::Reference {
+                        access: b,
+                        referent: expected,
+                        ..
+                    },
+                ) if a == b => pending.push((*actual, *expected, false)),
+                (Ty::Result(a, b), Ty::Result(c, d)) => {
+                    pending.extend([(*a, *c, false), (*b, *d, false)]);
+                }
+                (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y))
+                    if a == b =>
+                {
+                    for (actual, expected) in x.into_iter().zip(y) {
+                        if let (
+                            crate::ir::parameters::Argument::Type(actual),
+                            crate::ir::parameters::Argument::Type(expected),
+                        ) = (actual, expected)
+                        {
+                            pending.push((actual, expected, false));
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         Ok(())

@@ -795,13 +795,17 @@ impl Elaborator<'_> {
                 })?;
                 self.facts.locals[&id].clone()
             }
+            ast::ExprKind::ContextualCase(name) => {
+                self.contextual_case(name, None, span, expected, admitted)?
+            }
             ast::ExprKind::Move(inner) => self.expr(inner, expected, required, admitted)?,
             ast::ExprKind::Borrow { exclusive, place } => {
                 let referent = self.expr(place, None, true, admitted)?;
                 if !(self.inhabited(&referent) != Some(false)) {
                     referent
                 } else {
-                    Ty::Reference {
+                    let unknown = self.inhabited(&referent).is_none();
+                    let ty = Ty::Reference {
                         origin: Origin::inferred(self.values.function, span, 0),
                         access: if *exclusive {
                             Access::Exclusive
@@ -809,6 +813,11 @@ impl Elaborator<'_> {
                             Access::Shared
                         },
                         referent: Box::new(referent),
+                    };
+                    if unknown {
+                        self.deferred_result(ty, span)
+                    } else {
+                        ty
                     }
                 }
             }

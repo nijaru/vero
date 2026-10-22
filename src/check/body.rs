@@ -1034,6 +1034,7 @@ impl<'a> FunctionChecker<'a> {
                 value
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
+            ast::ExprKind::ContextualCase(_) => self.construct(&[], span)?,
             ast::ExprKind::Name(name) => {
                 let id = self.flow.local(syntax).ok_or_else(|| {
                     Diagnostic::new(span, "N002", format!("unknown value {name}"))
