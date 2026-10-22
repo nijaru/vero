@@ -23,6 +23,7 @@ pub(super) struct Flow {
     pub bindings: BTreeMap<Span, usize>,
     pub uses: BTreeMap<Span, usize>,
     pub after: BTreeMap<Span, Live>,
+    pub failures: BTreeMap<Span, Live>,
     pub targets: BTreeMap<Span, Span>,
     pub headers: BTreeMap<Span, Live>,
     pub exits: BTreeMap<Span, Live>,
@@ -148,8 +149,18 @@ impl Flow {
                     live.remove(&self.bindings[&statement.span]);
                     self.expression(value, live)
                 }
-                StmtKind::Destructure { pattern, value, .. } => {
+                StmtKind::Destructure {
+                    pattern,
+                    value,
+                    otherwise,
+                    ..
+                } => {
                     self.kill_pattern(pattern, &mut live);
+                    if let Some(otherwise) = otherwise {
+                        let failure = self.block(otherwise, Live::new());
+                        self.failures.insert(statement.span, failure.clone());
+                        live.extend(failure);
+                    }
                     self.expression(value, live)
                 }
                 StmtKind::Assign { target, value } => {
@@ -491,9 +502,13 @@ impl Resolver {
                     pattern,
                     mutable,
                     value,
+                    otherwise,
                     ..
                 } => {
                     self.expression(value)?;
+                    if let Some(otherwise) = otherwise {
+                        self.block(otherwise)?;
+                    }
                     self.pattern_bindings.clear();
                     self.pattern(pattern, *mutable, &mut BTreeSet::new())?;
                     self.pattern_bindings.clear();

@@ -121,6 +121,7 @@ impl Plan {
                     pattern,
                     annotation,
                     value,
+                    otherwise,
                     ..
                 } => {
                     self.pattern(pattern, tokens);
@@ -128,6 +129,9 @@ impl Plan {
                         self.ty(annotation, tokens);
                     }
                     self.expr(value, tokens);
+                    if let Some(otherwise) = otherwise {
+                        self.block(otherwise, tokens);
+                    }
                 }
                 StmtKind::Assign { target, value } => {
                     self.expr(target, tokens);

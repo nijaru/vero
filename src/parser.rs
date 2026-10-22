@@ -677,18 +677,33 @@ impl<'a> Parser<'a> {
         };
         self.expect(&Kind::Assign, "'=' in binding")?;
         let value = self.expr(0, true, false)?;
-        let span = start.join(value.span);
+        let has_else = self
+            .tokens
+            .as_slice()
+            .iter()
+            .find(|token| token.kind != Kind::Newline)
+            .is_some_and(|token| token.kind == Kind::Else);
+        let otherwise = if has_else {
+            self.newlines();
+            self.bump();
+            self.newlines();
+            Some(self.block()?)
+        } else {
+            None
+        };
+        let span = start.join(otherwise.as_ref().map_or(value.span, |block| block.span));
         let kind = match pattern.kind {
             BindingPatternKind::Name {
                 name,
                 mutable: leaf_mutable,
-            } => StmtKind::Let {
+            } if otherwise.is_none() => StmtKind::Let {
                 name,
                 mutable: mutable || leaf_mutable,
                 annotation,
                 value,
             },
-            BindingPatternKind::Alternatives(_)
+            BindingPatternKind::Name { .. }
+            | BindingPatternKind::Alternatives(_)
             | BindingPatternKind::Record(_)
             | BindingPatternKind::Constructor { .. }
             | BindingPatternKind::Integer(_)
@@ -697,6 +712,7 @@ impl<'a> Parser<'a> {
                 mutable,
                 annotation,
                 value,
+                otherwise,
             },
         };
         Ok(Stmt { span, kind })

@@ -237,8 +237,18 @@ impl Substitute<'_> {
                     })
                     .collect(),
             },
-            ExprKind::Declaration { value, candidates } => ExprKind::Declaration {
+            ExprKind::Declaration {
+                value,
+                candidates,
+                failure,
+            } => ExprKind::Declaration {
                 value: Box::new(self.expr(value)),
+                failure: failure
+                    .as_ref()
+                    .map(|failure| crate::ir::DeclarationFailure {
+                        reachable: failure.reachable,
+                        body: self.block(&failure.body),
+                    }),
                 candidates: candidates
                     .iter()
                     .map(|candidate| crate::ir::DeclarationCandidate {

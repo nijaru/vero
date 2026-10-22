@@ -910,9 +910,9 @@ unfiltered structural arm with known inhabited remaining values stays admitted. 
 tests a variant tag before projecting its payload, or projects the inspected root
 for a record arm without loading a tag. It then tests every scalar predicate before
 installing bindings and disposing residual components; failed candidates do neither.
-Every nested tag dominates its payload reads. Constructor declarations retain the
-same checked predicates as proof obligations: after inference, every unselected
-variant must be empty. Head annotations use the same initializer context and
+Every nested tag dominates its payload reads. Single constructor declarations without
+else retain the same checked predicates as proof obligations: after inference,
+every unselected variant must be empty. Head annotations use the same initializer context and
 operational type-validity checks as named declarations. These proofs emit no
 runtime test or failure path.
 Substitution closes predicate types without rechecking source or coverage.
@@ -981,9 +981,16 @@ binding cleanup. No runtime cleanup selector or semantic source scan is required
 Declaration alternatives use the same original-tree selections and per-name
 contracts. Their joint product coverage is proved after ordinary type/numeric
 inference; unknown payloads remain possible, rather than becoming invented Never.
-Single-pattern declaration checks retain their existing irrefutability obligations.
+Single-pattern declarations without else retain their existing irrefutability obligations.
+Early-exit declarations instead retain an explicit failure path. The same public
+product subtraction computes successful-candidate and residual failure reachability;
+unknown rigid payloads remain possible. An empty success domain makes the declaration
+noncontinuing. The else block is typed without an expected Never constraint and must
+be publicly noncontinuing after inference. Impossible else blocks cannot supply actual
+escaping loop-result equations; width-dependent failure uses the existing deferred
+numeric-control contexts rather than choosing widths to make the pattern exhaustive.
 
-The operational checker enters the original block once. At an alternative
+The operational checker enters the original block once. At an alternative or early-exit
 declaration it checks/acquires the initializer once, then replays the remaining
 original statements per candidate against frozen Typing, without a new source
 scope. Static type-use and Drop-ancestor checks run even when the initializer
@@ -1001,13 +1008,22 @@ in the original block's result position. Its candidates contain full-head tests,
 binding plans and checked continuations; its result carries the joined borrowing
 summary consumed by existing block-result machinery. This is not a generated
 source AST, a new lexical scope, or a generic body checked under substitutions.
+An optional checked failure block records its public reachability. Lexical resolution
+visits else before introducing success names; liveness retains its entry demand across
+initializer evaluation and failed-head cleanup. Operational failure starts from the
+actual post-initializer state, destroys the whole head and auxiliaries, then checks
+else. No successful binding is initialized on that path. Its real nonlocal exits
+remain; hypothetical exits from an impossible else are isolated. A nonreturning
+initializer still leaves written else source-checked.
 Inference finalization, instance substitution, layout collection and call discovery
-traverse the initializer and all continuations.
+traverse the initializer, continuations and failure block.
 
 Native lowering evaluates the initializer in its own region, detaches that
 region's owner list, and emits complete-candidate tests before relocation.
 The selected branch disposes residue and initializer auxiliaries before emitting
-the continuation. Internal regions clean suffix locals, selected bindings in
+the continuation. Failed selection destroys the detached whole-head/auxiliary owners
+before emitting the checked noncontinuing else. No binding installation or implicit
+error conversion occurs on failure. Internal regions clean suffix locals, selected bindings in
 reverse written order, then earlier locals. Earlier-local cleanup code may be
 shared after the result's bits have moved out; the checker has already validated
 it in each candidate state, not only in a merged state. These continuations can

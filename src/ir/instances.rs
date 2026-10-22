@@ -267,7 +267,14 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
                 collect_block_types(program, &arm.body, types);
             }
         }
-        ExprKind::Declaration { value, candidates } => {
+        ExprKind::Declaration {
+            value,
+            candidates,
+            failure,
+        } => {
+            if let Some(failure) = failure {
+                collect_block_types(program, &failure.body, types);
+            }
             collect_expr_types(program, value, types);
             for candidate in candidates {
                 for test in &candidate.tests {
@@ -440,7 +447,14 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                         pending.push(Node::Block(&arm.body));
                     }
                 }
-                ExprKind::Declaration { value, candidates } => {
+                ExprKind::Declaration {
+                    value,
+                    candidates,
+                    failure,
+                } => {
+                    if let Some(failure) = failure {
+                        pending.push(Node::Block(&failure.body));
+                    }
                     pending.push(Node::Expr(value));
                     pending.extend(
                         candidates

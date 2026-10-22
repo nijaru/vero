@@ -17,6 +17,14 @@ use products::{Exclusion, ProductCoverage};
 #[derive(Clone)]
 struct Coverage(Vec<MatchTest>);
 
+pub(super) struct DeclarationCoverage {
+    pub successes: Vec<bool>,
+    pub failure: bool,
+    // A residual exists for every unresolved numeric-width assignment using
+    // publicly known inhabitants, independently of ordinary inference hints.
+    pub definite_failure: bool,
+}
+
 struct PreparedArm {
     span: Span,
     test: MatchTest,
@@ -642,7 +650,8 @@ impl Elaborator<'_> {
         head: &Ty,
         candidates: &[super::DeclarationCandidate],
         span: Span,
-    ) -> Result<Vec<bool>> {
+        irrefutable: bool,
+    ) -> Result<DeclarationCoverage> {
         let mut budget = Budget::new();
         let mut product = ProductCoverage::default();
         for candidate in candidates {
@@ -666,14 +675,21 @@ impl Elaborator<'_> {
                 product.take(&candidate.pattern.tests, &self.numbers, &mut budget, span)?;
             reachable.push(selected && self.inhabited(head) != Some(false));
         }
-        if !product.empty() && self.inhabited(head) != Some(false) {
+        let failure = !product.empty() && self.inhabited(head) != Some(false);
+        if irrefutable && failure {
             return Err(Diagnostic::new(
                 span,
                 "T004",
                 "declaration pattern must cover every case",
             ));
         }
-        Ok(reachable)
+        let definite_failure =
+            failure && product.definitely_remaining(&self.numbers, &mut budget, span)?;
+        Ok(DeclarationCoverage {
+            successes: reachable,
+            failure,
+            definite_failure,
+        })
     }
 
     fn prepare_match_arm(

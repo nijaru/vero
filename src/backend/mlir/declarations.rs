@@ -6,6 +6,7 @@ impl Emitter<'_, '_> {
         &mut self,
         initializer: &Expr,
         candidates: &[DeclarationCandidate],
+        failure: Option<&crate::ir::DeclarationFailure>,
         ty: &Ty,
     ) -> Option<Value> {
         self.push_region();
@@ -70,7 +71,15 @@ impl Emitter<'_, '_> {
             }
             self.mark(&next);
         }
-        self.line("llvm.unreachable");
+        if let Some(failure) = failure.filter(|failure| failure.reachable) {
+            for owner in initializer_owners.iter().rev() {
+                self.drop_value(owner);
+            }
+            let result = self.block(&failure.body);
+            assert!(result.is_none(), "declaration else has no continuing edge");
+        } else {
+            self.line("llvm.unreachable");
+        }
         if continuing {
             self.mark(&join);
             output

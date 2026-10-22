@@ -63,6 +63,13 @@ pub(super) enum Field {
 pub(super) struct Destructure {
     pub head: Ty,
     pub candidates: Vec<DeclarationCandidate>,
+    pub failure: Option<DeclarationExit>,
+}
+
+#[derive(Clone)]
+pub(super) struct DeclarationExit {
+    pub span: Span,
+    pub reachable: bool,
 }
 
 #[derive(Clone)]
@@ -489,11 +496,13 @@ impl Elaborator<'_> {
                     pattern,
                     annotation,
                     value,
+                    otherwise,
                     ..
                 } => self.destructure(
                     pattern,
                     annotation.as_ref(),
                     value,
+                    otherwise.as_ref(),
                     statement.span,
                     admitted,
                 )?,

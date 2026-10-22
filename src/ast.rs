@@ -184,6 +184,7 @@ pub enum StmtKind {
         mutable: bool,
         annotation: Option<TypeExpr>,
         value: Expr,
+        otherwise: Option<Block>,
     },
     Assign {
         target: Expr,

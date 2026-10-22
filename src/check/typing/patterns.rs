@@ -97,10 +97,23 @@ impl Elaborator<'_> {
         }
         let mut updates = Vec::new();
         for (&span, destructure) in &self.facts.destructures {
-            if destructure.candidates.len() > 1 {
-                let reachable =
-                    self.declaration_coverage(&destructure.head, &destructure.candidates, span)?;
-                updates.push((span, reachable));
+            if let Some(failure) = &destructure.failure
+                && self.inhabited(&self.resolved(self.facts.ty(failure.span))) != Some(false)
+            {
+                return Err(Diagnostic::new(
+                    failure.span,
+                    "T005",
+                    "declaration else block must not continue",
+                ));
+            }
+            if destructure.candidates.len() > 1 || destructure.failure.is_some() {
+                let coverage = self.declaration_coverage(
+                    &destructure.head,
+                    &destructure.candidates,
+                    span,
+                    destructure.failure.is_none(),
+                )?;
+                updates.push((span, coverage.successes, coverage.failure));
                 continue;
             }
             for test in &destructure.candidates[0].pattern.tests {
@@ -126,12 +139,15 @@ impl Elaborator<'_> {
                 }
             }
         }
-        for (span, reachable) in updates {
+        for (span, reachable, failure) in updates {
             let declaration = self
                 .facts
                 .destructures
                 .get_mut(&span)
                 .expect("resolved declaration");
+            if let Some(exit) = &mut declaration.failure {
+                exit.reachable = failure;
+            }
             for (candidate, reachable) in declaration.candidates.iter_mut().zip(reachable) {
                 candidate.reachable = reachable;
             }
@@ -144,6 +160,7 @@ impl Elaborator<'_> {
         pattern: &ast::BindingPattern,
         annotation: Option<&ast::TypeExpr>,
         value: &ast::Expr,
+        otherwise: Option<&ast::Block>,
         span: Span,
         admitted: bool,
     ) -> Result<Ty> {
@@ -164,7 +181,7 @@ impl Elaborator<'_> {
                 &head,
                 PatternContext {
                     choices: Some(choices),
-                    mode: if alternatives {
+                    mode: if alternatives || otherwise.is_some() {
                         PatternMode::Selection
                     } else {
                         PatternMode::Declaration
@@ -182,10 +199,56 @@ impl Elaborator<'_> {
             });
         }
         validate_acquisitions(candidates.iter().map(|candidate| &candidate.pattern))?;
-        self.facts
-            .destructures
-            .insert(span, Destructure { head, candidates });
-        Ok(ty)
+        let mut continuing = self.inhabited(&ty) != Some(false);
+        if let Some(otherwise) = otherwise {
+            // An impossible else is source-checked but cannot supply escaping
+            // loop-result equations. Width-dependent failures use the same
+            // deferred numeric-control mechanism as match catchalls.
+            let coverage = self.declaration_coverage(&head, &candidates, span, false)?;
+            continuing &= coverage.successes.iter().any(|success| *success);
+            let mut pending = vec![self.resolved(&head)];
+            pending.extend(
+                candidates
+                    .iter()
+                    .flat_map(|candidate| candidate.pattern.tests.iter())
+                    .map(|test| self.resolved(&test.ty)),
+            );
+            let mut uncertain = false;
+            let mut numbers = std::collections::BTreeSet::new();
+            while let Some(ty) = pending.pop() {
+                match ty {
+                    Ty::TypeVariable(_) => uncertain = true,
+                    Ty::NumericVariable(site) => {
+                        uncertain = true;
+                        numbers.insert(site);
+                    }
+                    _ => pending.extend(ty.terms().cloned()),
+                }
+            }
+            let reachable = coverage.failure
+                && (!uncertain || coverage.definite_failure)
+                && self.inhabited(&ty) != Some(false);
+            let numeric_depth = self.numeric_contexts.len();
+            if !reachable {
+                self.numeric_contexts.extend(numbers);
+            }
+            // Do not constrain to Never: divergence must follow ordinary
+            // structural control flow, not inference from this obligation.
+            self.block(otherwise, None, false, admitted && reachable)?;
+            self.numeric_contexts.truncate(numeric_depth);
+        }
+        self.facts.destructures.insert(
+            span,
+            Destructure {
+                head,
+                candidates,
+                failure: otherwise.map(|block| super::DeclarationExit {
+                    span: block.span,
+                    reachable: true,
+                }),
+            },
+        );
+        Ok(if continuing { ty } else { Ty::Never })
     }
 
     pub(super) fn resolve_pattern(

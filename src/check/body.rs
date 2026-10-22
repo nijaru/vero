@@ -741,9 +741,10 @@ impl<'a> FunctionChecker<'a> {
                     "unreachable statement",
                 ));
             }
-            if matches!(statement.kind, ast::StmtKind::Destructure { .. })
-                && self.typing.destructure(statement.span).candidates.len() > 1
-            {
+            if matches!(statement.kind, ast::StmtKind::Destructure { .. }) && {
+                let facts = self.typing.destructure(statement.span);
+                facts.candidates.len() > 1 || facts.failure.is_some()
+            } {
                 let result = self.declaration_continuation(syntax, index, expected, required)?;
                 return Ok(ir::Block {
                     span: syntax.span,

@@ -1009,8 +1009,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
             } => {
                 return self.matching(value, *dereferences, *consuming, arms, &expr.ty);
             }
-            ExprKind::Declaration { value, candidates } => {
-                return self.declaration(value, candidates, &expr.ty);
+            ExprKind::Declaration {
+                value,
+                candidates,
+                failure,
+            } => {
+                return self.declaration(value, candidates, failure.as_ref(), &expr.ty);
             }
             ExprKind::Loop { body } => {
                 let continuing = self.module.program.inhabited(&expr.ty);

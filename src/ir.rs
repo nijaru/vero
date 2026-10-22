@@ -875,6 +875,7 @@ pub(crate) enum ExprKind {
     Declaration {
         value: Box<Expr>,
         candidates: Vec<DeclarationCandidate>,
+        failure: Option<DeclarationFailure>,
     },
     Loop {
         body: Block,
@@ -1068,6 +1069,11 @@ pub(crate) struct PatternTest {
     pub borrow: Option<crate::ir::loans::Access>,
     pub kind: MatchTest,
     pub span: Span,
+}
+
+pub(crate) struct DeclarationFailure {
+    pub reachable: bool,
+    pub body: Block,
 }
 
 pub(crate) struct DeclarationCandidate {

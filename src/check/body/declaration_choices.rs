@@ -7,6 +7,18 @@ use crate::{
 };
 
 impl FunctionChecker<'_> {
+    // A nonreturning initializer still leaves the written else source-checked.
+    fn check_unreachable_else(
+        &mut self,
+        syntax: &ast::Block,
+        span: crate::source::Span,
+    ) -> Result<()> {
+        let isolated = self.hypothetical();
+        let mut body = self.block(syntax, None)?;
+        self.finish_hypothetical(isolated, &mut body, span)?;
+        Ok(())
+    }
+
     pub(super) fn declaration_continuation(
         &mut self,
         syntax: &ast::Block,
@@ -18,6 +30,7 @@ impl FunctionChecker<'_> {
         let ast::StmtKind::Destructure {
             annotation,
             value: initializer,
+            otherwise,
             ..
         } = &statement.kind
         else {
@@ -40,6 +53,9 @@ impl FunctionChecker<'_> {
         let value = self.expr(initializer, Some(&facts.head))?;
         let value = self.own(value)?;
         if !self.program.inhabited(&value.ty) {
+            if let Some(otherwise) = otherwise {
+                self.check_unreachable_else(otherwise, statement.span)?;
+            }
             self.end_cleanup_region(statement.span, false)?;
             self.end_cleanup_region(syntax.span, false)?;
             self.depth -= 1;
@@ -119,6 +135,27 @@ impl FunctionChecker<'_> {
                 continuation,
             });
         }
+        let failure = if let Some(otherwise) = otherwise {
+            self.restore(before);
+            self.depth = depth;
+            self.loans.enter_candidate(statement.span, candidates.len());
+            let reachable = facts.failure.expect("early-exit declaration").reachable;
+            let isolated = (!reachable).then(|| self.hypothetical());
+            self.live = self.flow.failures[&statement.span].clone();
+            // Abandon the whole unselected head and its auxiliaries before else.
+            self.end_cleanup_region(statement.span, reachable)?;
+            let mut body = self.block(otherwise, None)?;
+            if let Some(isolated) = isolated {
+                self.finish_hypothetical(isolated, &mut body, statement.span)?;
+                self.cleanup_regions.truncate(lexical_region);
+            } else {
+                self.end_cleanup_region(syntax.span, false)?;
+            }
+            self.loans.leave_candidate();
+            Some(ir::DeclarationFailure { reachable, body })
+        } else {
+            None
+        };
         self.depth = depth - 1;
         let values = candidates
             .iter()
@@ -141,6 +178,7 @@ impl FunctionChecker<'_> {
             ExprKind::Declaration {
                 value: Box::new(value),
                 candidates,
+                failure,
             },
             syntax.span,
         );

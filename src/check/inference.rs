@@ -457,10 +457,17 @@ impl Inference {
                     self.block(&mut arm.body);
                 }
             }
-            ir::ExprKind::Declaration { value, candidates } => {
+            ir::ExprKind::Declaration {
+                value,
+                candidates,
+                failure,
+            } => {
                 self.expression(value);
                 for candidate in candidates {
                     self.block(&mut candidate.continuation);
+                }
+                if let Some(failure) = failure {
+                    self.block(&mut failure.body);
                 }
             }
             ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
