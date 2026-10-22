@@ -58,6 +58,14 @@ impl FunctionChecker<'_> {
                 "exclusive reference needs writable storage",
             ));
         }
+        self.require_ready(
+            (&value).into(),
+            if exclusive {
+                crate::ir::Passing::Exclusive
+            } else {
+                crate::ir::Passing::Shared
+            },
+        )?;
         let access = if exclusive {
             Access::Exclusive
         } else {
@@ -366,9 +374,13 @@ impl FunctionChecker<'_> {
         if value.ty == resolved {
             return Ok(value);
         }
+        // Type adaptation is not ownership acquisition. A place must keep its
+        // current descriptor identities until Copy/Move validates and freezes it.
         let place = value.place.clone();
-        let mut coerced = self.acquisition(value, ExprKind::Coerce);
-        coerced.ty = resolved;
+        let borrowing = value.borrowing.clone();
+        let span = value.span;
+        let mut coerced = self.expression(resolved, ExprKind::Coerce(Box::new(value)), span);
+        coerced.borrowing = borrowing;
         coerced.place = place;
         Ok(coerced)
     }

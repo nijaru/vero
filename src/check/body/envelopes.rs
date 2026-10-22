@@ -2,7 +2,6 @@ use super::{
     FunctionChecker,
     capabilities::{Referent, Value},
     inputs::{Input, Operand},
-    preparation::CallEntitlement,
 };
 use crate::{
     check::authority::{Access as Obligation, Requirement, proof::Proof},
@@ -18,10 +17,9 @@ use crate::{
 use std::collections::{BTreeMap, BTreeSet};
 
 impl FunctionChecker<'_> {
-    pub(super) fn require_call_envelope(
+    pub(super) fn require_ready_envelope(
         &mut self,
-        leaves: &[(Input, Access)],
-        entitlement: CallEntitlement,
+        leaves: &[(&Input, Access)],
         span: Span,
     ) -> Result<()> {
         // At each pruned Shared frontier, actual memory supplies its concrete
@@ -29,18 +27,16 @@ impl FunctionChecker<'_> {
         // disappear from entitlement checks; retain the frontier's occurrence
         // so alternative variants are not mistaken for coexistent capabilities.
         let mut reads = Vec::new();
-        if matches!(entitlement, CallEntitlement::ReferentContents) {
-            for (owner, (input, _)) in leaves.iter().enumerate() {
-                if let Ty::Reference { referent, .. } = &input.ty
-                    && self.program.contains_borrow(referent)
-                    && !self.program.may_contain_exclusive(referent)
-                {
-                    for position in self.retained_positions(input.positions.iter().cloned()) {
-                        if !input.positions.contains(&position)
-                            && self.capabilities.value(&position).access == Access::Shared
-                        {
-                            reads.push((owner, position));
-                        }
+        for (owner, (input, _)) in leaves.iter().enumerate() {
+            if let Ty::Reference { referent, .. } = &input.ty
+                && self.program.contains_borrow(referent)
+                && !self.program.may_contain_exclusive(referent)
+            {
+                for position in self.retained_positions(input.positions.iter().cloned()) {
+                    if !input.positions.contains(&position)
+                        && self.capabilities.value(&position).access == Access::Shared
+                    {
+                        reads.push((owner, position));
                     }
                 }
             }
@@ -78,7 +74,7 @@ impl FunctionChecker<'_> {
             return Err(Diagnostic::new(
                 span,
                 "B002",
-                "borrowed components lack simultaneous call entitlement",
+                "borrowed components must be jointly usable for the requested access",
             ));
         }
         if permission != Proof::yes() {

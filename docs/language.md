@@ -158,11 +158,12 @@ checking. A generic body's transfer remains a transfer when T later becomes Copy
 an owned opaque T specialized to an exclusive reference does not gain a reborrow.
 Specialization does not recheck source or rescue an invalid body/partial match.
 
-Local whole-value transport and initialized exchange preserve actual embedded loans,
-readonly exposure, suspension, and caller-slot dependencies. Ordinary generic calls
-instead require the full usable envelope of every known actual type, just like
-nongeneric calls: an opaque parameter cannot hide a suspended embedded descriptor.
-Shared inputs require only shared exposure. Mutable calls also invalidate known tags
+Owning acquisition in locals, aggregates, patterns, calls and results requires the
+full usable envelope of every known actual type. Initialized exchange uses the same
+rule for incoming and displaced values. Neither local relocation nor an opaque
+parameter can hide a suspended embedded descriptor. Actual loans, readonly exposure
+and caller-slot dependencies follow the acquired value. Shared inputs require only
+shared exposure. Mutable calls also invalidate known tags
 reachable through exclusive references hidden inside an actual T, including nested
 references. Shared paths do not supply that mutation authority. Finite exact hidden
 descriptor slots are now reconstructed from frozen caller-typed suppliers, including
@@ -284,10 +285,16 @@ Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
 expression `move` is accepted in these owning positions as a current migration
 convenience; the accepted surface has no general move expression. Later use cannot
-change an invalid transfer into a clone or borrow. Record literals currently permit
-some suspended exclusive descriptors to be transported; conflicting use through the
-new carrier is still rejected. This does not implement the accepted uniform ready-input
-admission, and shorthand has exactly the same limitation as explicit initializers.
+change an invalid transfer into a clone or borrow. Every acquisition must provide
+the value's promised access: shared readability for Copy, full embedded exclusive
+access where the owned type promises it. A suspended parent cannot be parked in
+another local, constructor, pattern or explicit discard while its child survives.
+Plain implicit descriptor cleanup need not exercise its referent.
+Completed values must be jointly usable even before immediate field projection;
+later component evaluation or cleanup cannot leave an earlier component suspended.
+Ordinary reference creation checks its promised access immediately; direct call
+reservations check it at activation. These checks retain actual children and storage
+leases, not a permanent call-preparation holder.
 A whole writable owner can be reinitialized after movement. Partial owned-field
 extraction/repair is not yet supported: assigning a field requires an initialized
 parent after the RHS has evaluated.
@@ -295,7 +302,10 @@ parent after the RHS has evaluated.
 Assignment evaluates the complete RHS first, then its destination once, destroys any
 old initialized value, and installs the new one. An early-exiting RHS skips destination
 evaluation; completed RHS effects are not rolled back. A destination exit cleans the
-prepared RHS normally. Joins require definite initialization on continuing paths.
+prepared RHS normally. Installation rechecks RHS readiness after destination
+preparation and displaced cleanup. Direct overwrite destroys the old value under its
+actual cleanup requirements; it does not acquire that old value.
+Joins require definite initialization on continuing paths.
 The [accepted compound assignments](core-design.md#compound-assignment) are not
 implemented: their place-first in-place call contract is distinct from plain =.
 
@@ -307,9 +317,10 @@ references: `replace(&mut value,next)` or a final owned `target` descriptor; use
 uses `swap(&mut first,&mut second)`, not a pointee exchange.
 
 Exchange preserves invariant embedded origins; its outer reference origins are
-independent. It transports embedded descriptors without exercising their suspended
-referents, but never bypasses a live child protecting borrowed descriptor storage.
-It allocates/clones nothing and cannot repair missing storage. Pending inputs allow
+independent. Incoming and displaced values must be ready, including their embedded
+referents; there is no storage-only entitlement for suspended descriptors. A live
+child still protects borrowed descriptor storage independently of referent access.
+Exchange allocates/clones nothing and cannot repair missing storage. Pending inputs allow
 reads such as `replace(&mut n,n+1)`; writes to reserved storage reject. No exchange
 occurs if preparation exits, and canceled reservations end before crossed cleanup.
 
@@ -501,8 +512,11 @@ holding results, and no special post-slot privilege for a Unit-returning helper.
 Calls can preserve existing peer relationships when closed mandatory descriptor
 storage permits only whole transport at the declared origins. Repeated helpers on
 split borrowed parts can therefore retain those peers without returning the context.
-This is not a blanket poststate promise: possible replacements, writable variants,
-collection elements, and opaque families keep conservative lending alternatives.
+This is not a blanket poststate promise: compatible replacements and extractable
+variant/element slots, and opaque families, keep conservative lending alternatives.
+An unrelated shorter optional slot supplies no longer-lived replacement. Finite
+transitions preserve a current parent's permission to its ready child, never the
+inverse permission to reacquire that suspended parent.
 Overlapping pools of same-typed exclusive suppliers still lose permutation precision.
 Owning named records can return jointly usable peers explicitly. Returning a
 reference to a suspended descriptor is not an escape from this obligation. Result
@@ -941,10 +955,10 @@ Repeated/element and grounded-publication limits above also apply to hook interf
 
 Public access views and narrowed Drop hooks are excluded from the
 [chosen baseline](core-design.md#borrowed-parts-instead-of-access-views), not pending
-source features. Uniform ready acquisition and ordinary borrowing-resource transfer
-are the chosen migration contract, not a new compiler capability: current local
-and initialized-exchange transport still differ. Neither restoration clauses nor
-universally releasing destruction are features to implement. Current Drop
+source features. Supported acquisition and initialized exchange now require uniform
+readiness. This does not complete ordinary borrowing-resource delivery through
+abstract families, captures, or the full modular interface boundary. Neither
+restoration clauses nor universally releasing destruction are features to implement. Current Drop
 conservatively uses the entire typed value, including borrowed
 referents, even with an empty body. Those dependencies remain live until actual cleanup. A local
 moved on only some continuing paths cannot be read, but any remaining initialized
@@ -987,7 +1001,7 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |

@@ -1015,7 +1015,7 @@ fn references_preserve_authority_origins_and_retained_candidates() {
         "fn identity(value: &I64) -> &I64 { value }\nfn main() -> I64 { let x = 3\n*identity(&x) }",
         "fn rebind['a](target: &mut &'a mut I64, source: &'a mut I64) -> Unit { *target = move source }\nfn main() -> I64 { 0 }",
         "fn edit(value: &mut I64) -> Unit { *value = 4 }\nfn main() -> I64 { var x = 0\nedit(&mut x)\nx }",
-        "fn main() -> I64 { var x = 0\nlet parent = &mut x\nlet child = &*parent\nlet relocated = move parent\nlet n = *child\n*relocated = 4\nn }",
+        "fn main() -> I64 { var x = 0\nlet parent = &mut x\nlet child = &*parent\nlet n = *child\nlet relocated = move parent\n*relocated = 4\nn }",
         "struct Pair { left: I64, right: I64 }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nlet p = &mut pair\nlet a = &mut p.left\nlet b = &mut p.right\n*a = *b\n*a + *b }",
         "fn main() -> I64 { var value = 0\nvar parent = &mut value\nvar i = 0\nwhile i < 2 { parent = &mut *parent\ni = i + 1 }\n*parent = 3\nvalue }",
         "fn main() -> I64 { var view = b\"\"\n{ let owner = bytes()\nview = owner.view()\nlet n = view.len() }\nview = b\"new\"\nI64.from(view.len()) }",
@@ -1146,18 +1146,6 @@ fn main()->I64{probe(Side.Left)+probe(Side.Right)}"#,
         &format!("{prefix}let child=if first{{&mut *parent}}else{{&mut *replacement}}{suffix}"),
         "B002",
     );
-    // Opposite parent/child directions cannot authorize either access while
-    // both values are retained, even though every individual path is valid.
-    let directions = "let child=if first {let child=&mut *replacement\nparent=move replacement\nmove child}else{let previous=move parent\nparent=&mut *previous\nmove previous}";
-    for accesses in [
-        "*parent=10\n*child=20\n*parent",
-        "*child=20\n*parent=10\n*child",
-    ] {
-        rejects(
-            &format!("{prefix}{directions}\n{accesses}}}\nfn main()->I64{{0}}"),
-            "B002",
-        );
-    }
     // Entry/backedge value relationships preserve this peer proof on both
     // paths. Reused issuance IDs alone did not establish the permission.
     check_source(
@@ -1168,11 +1156,8 @@ var parent=&mut a
 var replacement=&mut b
 var i=0
 while i<2 {
-let child=if first {let previous=move parent
-let child=&mut *previous
-parent=move replacement
-replacement=move previous
-move child}else{&mut *replacement}
+let child=if first {swap(&mut parent,&mut replacement)
+&mut *replacement}else{&mut *replacement}
 *parent=10
 *child=20
 i=i+1}
@@ -2269,7 +2254,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
     for source in [
         "#[copy] struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
         "struct Owned{a:Bytes,b:Bytes}\nfn main()->I64{var p=Owned{a:bytes(),b:bytes()};let Owned{b:_,a}=move p;p=Owned{a:bytes(),b:bytes()};I64.from(a.len()+p.b.len())}",
-        "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;*child=3;*parent}",
+        "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;*child=3;*parent}",
         "struct Handle['a]{p:&'a mut I64}\nfn f['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}\nfn main()->I64{0}",
         "#[copy] struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
         "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
@@ -2411,8 +2396,8 @@ fn aggregate_calls_distinguish_shared_children_from_exclusive_suspension() {
         "child:&'a I64,parent:&'a mut I64",
     ] {
         let types = format!("struct Pair['a]{{{fields}}}\n");
-        let body = "var n=7;let parent=&mut n;let child=&*parent;var pair=Pair{parent:move parent,child:child};";
-        check_source(&format!("{types}fn read['a](pair:&Pair['a])->I64{{*pair.parent+*pair.child}}\nfn main()->I64{{{body}read(&pair)}}")).unwrap();
+        let body = "var n=7;let m=2;var pair=Pair{parent:&mut n,child:&m};let child=&*pair.parent;";
+        check_source(&format!("{types}fn read['a](pair:&Pair['a])->I64{{*pair.parent+*pair.child}}\nfn main()->I64{{{body}read(&pair)+*child}}")).unwrap();
         for (operation, argument) in [
             ("fn call['a](pair:&mut Pair['a])->Unit{}\n", "&mut pair"),
             ("fn call['a](pair:Pair['a])->Unit{}\n", "pair"),
@@ -2426,7 +2411,7 @@ fn aggregate_calls_distinguish_shared_children_from_exclusive_suspension() {
     // An exclusive child continues to suspend parent reads, even when the
     // aggregate call itself requests only shared access to its descriptors.
     rejects(
-        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn read['a](pair:&Pair['a])->I64{*pair.parent+*pair.child}\nfn main()->I64{var n=7;let parent=&mut n;let child=&mut *parent;let pair=Pair{parent:move parent,child:move child};read(&pair)}",
+        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn read['a](pair:&Pair['a])->I64{*pair.parent+*pair.child}\nfn main()->I64{var n=7;var m=2;let pair=Pair{parent:&mut n,child:&mut m};let child=&mut *pair.parent;read(&pair)+*child}",
         "B002",
     );
 }
@@ -2526,7 +2511,7 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     );
     let pair = "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\n";
     let relocate = "var x=1;let parent=&mut x;let child=&mut *parent;let pair=Pair{parent:move parent,child:move child};";
-    check_source(&format!("{pair}fn main()->I64{{{relocate}0}}")).unwrap();
+    rejects(&format!("{pair}fn main()->I64{{{relocate}0}}"), "B002");
     rejects(
         &format!(
             "{pair}fn take['a](p:Pair['a])->Unit{{}}\nfn main()->I64{{{relocate}take(move pair);0}}"

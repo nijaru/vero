@@ -123,11 +123,11 @@ fn main()->I64{0}
     let relocated = r#"
 struct Inner['a]{parent:&'a mut I64,child:&'a mut I64}
 struct Outer['a]{inner:Inner['a]}
-fn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
+fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
 "#;
     check_source(&format!("{relocated}*child=3;*parent}}")).unwrap();
     rejects(
-        &format!("{relocated}let read=*parent;*child+read}}"),
+        &format!("{relocated}let child=&mut *parent;let read=*parent;*child+read}}"),
         "B002",
     );
     // A named affine field still cannot be partially extracted without a pattern.
@@ -140,32 +140,27 @@ fn main()->I64{var n=1;let p=&mut n;let c=&mut *p;let o=Outer{inner:Inner{parent
 #[test]
 fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
     let types = r#"
-struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
-struct Read['a]{value:&'a I64}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=print_i64(*self.value)}}
+struct Read['a]{owner:&'a Bytes}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=self.owner.len()}}
+struct Parts['a]{read:Read['a],view:ByteView['a]}
 "#;
-    let view_types = format!(
-        "{types}\nstruct Parts['a]{{edit:Edit['a],view:&'a I64}}\nenum Event['a]{{Full(Parts['a])}}"
-    );
-    for body in [
-        "let Parts{view,..}=move parts;*view",
-        "match Event.Full(move parts){Event.Full(Parts{view,..})=>{*view}}",
-    ] {
-        rejects(
-            &format!(
-                "{view_types}\nfn main()->I64{{var n=0;let parent=&mut n;let view=&*parent;let parts=Parts{{edit:Edit{{value:move parent}},view:view}};{body}}}"
-            ),
-            "B002",
-        );
-    }
-    for (fields, pattern, valid) in [
-        ("edit:Edit['a],read:Read['a]", "read,..", false),
-        ("edit:Edit['a],read:Read['a]", "..", false),
-        ("read:Read['a],edit:Edit['a]", "edit:_,..", true),
+    for (body, valid) in [
+        ("let Parts{..}=parts;let owned=owner;owned.len()", true),
+        (
+            "let Parts{view,..}=parts;let n=view.len();let owned=owner;n+owned.len()",
+            true,
+        ),
+        (
+            "let Parts{view,..}=parts;let owned=owner;view.len()+owned.len()",
+            false,
+        ),
+        (
+            "let Parts{read:_guard,..}=parts;let owned=owner;owned.len()",
+            false,
+        ),
     ] {
         let source = format!(
-            "{types}\nstruct Parts['a]{{{fields}}}\nfn main()->I64{{var n=0;let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}};let parts=Parts{{edit:move edit,read:move read}};let Parts{{{pattern}}}=move parts;n}}"
+            "{types}\nfn example()->U64{{let owner=bytes();let parts=Parts{{read:Read{{owner:&owner}},view:owner.view()}};{body}}}"
         );
         if valid {
             check_source(&source).unwrap();

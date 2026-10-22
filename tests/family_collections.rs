@@ -328,14 +328,11 @@ fn repeated_transport_does_not_grant_exclusive_multiplicity_or_ungrounded_lineag
         assert!(error.message.contains(diagnostic), "{source}\n{error:?}");
     }
     let source = format!(
-        "{HELPERS}\nstruct Graph['a]{{parent:&'a mut I64,child:&'a I64}}\nfn main()->I64{{var n=7;let parent=&mut n;let child=&*parent;let graph=Graph{{parent:parent,child:child}};discard_packed(graph);0}}"
+        "{HELPERS}\nstruct Graph['a]{{parent:&'a mut I64,child:&'a I64}}\nfn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&*graph.parent;discard_packed(graph);*child}}"
     );
     let error = check_source(&source)
         .err()
         .expect("wrapping cannot acquire a suspended actual input");
     assert_eq!(error.code, "B002", "{error:?}");
-    assert!(
-        error.message.contains("simultaneous call entitlement"),
-        "{error:?}"
-    );
+    assert!(error.message.contains("live loan"), "{error:?}");
 }

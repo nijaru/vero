@@ -202,38 +202,36 @@ impl FunctionChecker<'_> {
     }
 
     fn may_displace(&mut self, input: &Input, inputs: &[Input], bounds: &Bounds) -> bool {
-        // Only close a mandatory, explicit descriptor inventory. An optional
-        // aggregate can be replaced with an empty alternative and consumed;
-        // swaps can carry another descriptor into that extraction site.
-        // Keep all uncertain family/element/variant routes conservative.
-        if inputs.iter().any(|candidate| {
-            matches!(candidate.ty, Ty::Parameter(_))
-                || (candidate.writable
-                    && candidate.source.route.iter().any(|step| {
-                        matches!(
-                            step,
-                            crate::ir::incoming::Step::Component(
-                                Component::Variant(_) | Component::Element
-                            )
-                        )
-                    }))
-        }) {
+        // Unknown families may hide replacement suppliers. An explicit optional
+        // slot, however, only opens the inventory if THAT candidate can supply
+        // the required type/origin; an unrelated shorter slot is not a spare.
+        if inputs
+            .iter()
+            .any(|candidate| matches!(candidate.ty, Ty::Parameter(_)))
+        {
             return true;
         }
         let (origin, _) = input.ty.borrow().expect("displaced descriptor");
-        // A replacement can itself be freshly lent, not only copied from an
-        // identically typed argument. Loaded replacement sources must cover
-        // the destination origin through their continuing storage.
         inputs.iter().any(|candidate| {
-            if candidate.source.storage().is_some()
-                && Self::slot_origin(candidate, inputs)
-                    .is_some_and(|slot| !bounds.outlives(slot, origin))
+            if self
+                .parent_routes(&candidate.ty, candidate.passing, &input.ty, bounds)
+                .is_empty()
             {
                 return false;
             }
-            !self
-                .parent_routes(&candidate.ty, candidate.passing, &input.ty, bounds)
-                .is_empty()
+            let extractable = candidate.writable
+                && candidate.source.route.iter().any(|step| {
+                    matches!(
+                        step,
+                        crate::ir::incoming::Step::Component(
+                            Component::Variant(_) | Component::Element
+                        )
+                    )
+                });
+            candidate.source.storage().is_none()
+                || extractable
+                || Self::slot_origin(candidate, inputs)
+                    .is_some_and(|slot| bounds.outlives(slot, origin))
         })
     }
 

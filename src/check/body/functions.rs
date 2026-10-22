@@ -111,7 +111,7 @@ impl FunctionChecker<'_> {
             self.validate_inference(value_span)?;
             let value = match value {
                 CallOperand::Value(value) => {
-                    CallOperand::Value(Box::new(self.own_argument(*value, &parameter.ty)?))
+                    CallOperand::Value(Box::new(self.own_argument(*value)?))
                 }
                 reserved => reserved,
             };
@@ -130,16 +130,7 @@ impl FunctionChecker<'_> {
             self.active_arguments.truncate(base);
             return Ok(self.invocation(Call::Function(id), values, Ty::Never, span));
         }
-        let formal = signature
-            .params
-            .iter()
-            .map(|parameter| parameter.ty.clone())
-            .collect::<Vec<_>>();
-        self.activate_call_operands(
-            &mut values,
-            &formal,
-            super::preparation::CallEntitlement::ReferentContents,
-        )?;
+        self.activate_call_operands(&mut values)?;
         for (id, (parameter, operand)) in signature.params.iter().zip(&values).enumerate() {
             for input in
                 self.input_descriptors(id, Passing::Take, &parameter.ty, (&operand.value).into())

@@ -181,18 +181,18 @@ once, including unused source; declaration IDs are restored before global
 publication. Specialization does not revisit syntax, infer stronger bounds, or
 reclassify patterns, adjustments, acquisition, or structural reachability.
 
-Ordinary preparation decodes the inference-resolved actual type, even when the
-formal declaration has an opaque T leaf. Known embedded descriptors must provide
-their full coexistent envelope; a generic identity has no transport-only exemption.
-Shared exposure remains shared. Preparation skips purely Shared referent type
+Readiness decodes the inference-resolved actual type in every supported acquisition,
+even when a call's formal declaration has an opaque T leaf. Known embedded
+descriptors must provide their full coexistent envelope; local relocation and
+initialized exchange have no transport-only exemption. Shared exposure remains shared.
+Preparation skips purely Shared referent type
 paths, checks their concrete Shared descendants within the current operand, and
 retains them through prepared roots during later operands. Frontier occurrence
 identity and verified absence across fields preserve coexistence. The frame keeps
 those exclusions independently of Q and carries them through descriptor transport;
 replacement retires the destination's old exclusions. Nested storage guards remain
 independent of Q. A shared type DAG need not become an expanded authority tree. This does not
-prune declaration DATA suppliers or mutable effect schemas. Initialized exchange
-retains its root-storage entitlement rather than exercising embedded descriptors.
+prune declaration DATA suppliers or mutable effect schemas.
 
 Declaration supplier schemas still stop at opaque T leaves rather than inventing
 representative references, presence, or invocation DATA. Shape invalidation separately
@@ -478,9 +478,17 @@ not choose Copy from concrete copyability. A recipe remains canonical `Borrow(ad
 through origin coercion and specialization. Native preparation evaluates only that
 address; activation materializes its owned descriptor after every operand completes. Caller-backed ByteView loans remain distinct from copied descriptor slots.
 
-The checker emits Copy acquisition only after proving Copy. One acquisition
-rule checks whole affine ownership, availability, and conflicts for bindings,
-owning arguments, constructors, return/block results, consuming `match`, and `?`.
+The checker emits Copy acquisition only after proving Copy. `body/acquisition.rs`
+checks whole affine ownership, availability, and the actual readiness envelope for
+bindings, owning arguments, constructors, return/block results, consuming `match`,
+and `?`. This predicate gathers obligations without retaining call-preparation
+holders; call preparation separately freezes and holds its operands. Completed
+values are checked after component ownership transfers, including before immediate
+projection. Assignment holds its RHS through destination preparation and displaced
+cleanup, then checks current readiness before installation in each selected-address
+world. That validation does not treat the RHS's own preparation guard as a second
+owner. Type coercion preserves a place's current capability identities until genuine
+Copy/Move acquisition; adapting an origin is not an earlier snapshot.
 Explicit `move` uses that same rule. Owning arguments acquire before reservation,
 so subsequent argument evaluation observes the transfer exactly as with an
 explicit source move. Fields and
@@ -516,9 +524,10 @@ actual caller slot. Whole displaced descriptor ownership remains eligible. The
 supplier query in `src/check/body/inputs/lending.rs` distinguishes that transport
 from fresh referent lending. Long fresh exclusive routes are pruned only for a
 closed mandatory inventory without a compatible owning or slot-covered replacement
-supplier. Writable variant/element paths and opaque families conservatively reopen
-displacement: enclosing replacement can extract an owner, and swaps can move another
-descriptor to that extraction site. These rules do not qualify general opaque or
+supplier. A writable variant/element candidate can reopen displacement through
+extraction only when that same candidate supplies the required type/origin.
+An unrelated shorter optional descriptor is not a spare. Opaque families remain
+conservative about hidden replacements. These rules do not qualify general opaque or
 recursive storage schemas.
 
 Access checks recognize the exact current descriptor slot in local, incoming, or
@@ -641,9 +650,8 @@ actual descriptor loans, acquired owners, and held results retain their obligati
 Intrinsic inputs own their complete types. Mutable receivers use the same pending
 address lifecycle; shared inspectors receive owned shared descriptors or Copy values.
 Trusted collection effects query the declared referent without inventing a caller
-descriptor-slot dependency. Initialized exchange uses this lifecycle with an
-explicit storage-only entitlement: target references grant initialized slot access,
-not permission to exercise the embedded descriptors being transported.
+descriptor-slot dependency. Initialized exchange uses this same lifecycle and
+readiness predicate for incoming values and the current typed target contents.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
@@ -692,8 +700,12 @@ values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Weak target reconstruction
 keeps unselected old owners as unchanged holders, not fresh derivation suppliers.
-Their original directed permissions survive without a peer-access requirement;
-freshly derived children still require supplier peers. For two wholly transported
+Their original directed permissions survive without a peer-access requirement.
+An unchanged labelled supplier permits its freshly lent child, but not the reverse.
+Finite declared Slot pairs retain that direction when the held value is wholly
+transported; all distinct supplier pairs and both transport proofs still check.
+This grants neither sibling readiness nor storage-guard or DATA authority.
+For two wholly transported
 outgoing values, the invocation preserves every directed before-call supplier-pair
 permission, conjoined with both transport proofs. This retains known peers even when
 physical address summaries enclose the same owner; it supplies no fresh Slot→Slot
@@ -701,22 +713,20 @@ minimum. An overlapping supplier pool encounters the denied exclusive diagonal, 
 affine permutation correlations remain conservative. Fresh derivation dominates whole
 transport if either route contributes, including merged destinations. Formal transport
 guarantees remain separate from exact physical port identity and conjoin across merged
-targets.
-Prepared data and descriptor
-storage retain separate reservations through later operands. Ordinary invocation
-checks DATA and requested access for every declared borrowed occurrence, including
-recursively referenced contents. Readonly routes clamp nested grants to Shared.
-Initialized exchange checks only its outer reference entitlement and transports
-embedded DATA without exercising it. Function/intrinsic reservations freeze
-addresses, not old payload shapes; ordinary activation checks the current typed
-referent contents, while exchange requires initialized writable target storage. Actual acquired values
-remain frozen rather than reloading their source slots. Aggregate acquisition cannot
-hide internal suspension by moving the source. Simultaneous entitlement respects
-requested access: a shared child permits compatible parent reads, not mutation.
-A retained exclusive child still suspends conflicting parent reads even under a
-shared aggregate call. Constructor prefixes
-instead retain ordinary value holders: pure relocation preserves parent-child
-suspension without demanding call entitlement.
+targets. One opaque whole-family occurrence also preserves each eligible supplier's
+internal variant exclusions: hidden components select the same whole supplier, not
+independent Cartesian alternatives. Distinct ports do not receive those exclusions.
+Prepared data and descriptor storage retain separate reservations through later
+operands. The readiness predicate checks DATA and requested access for every actual
+borrowed occurrence, including recursively referenced contents. Readonly routes
+clamp nested grants to Shared. Function, intrinsic and initialized-exchange
+reservations freeze addresses, not old payload shapes; activation checks current
+typed referent contents and initialized writable target storage. Actual acquired
+values remain frozen rather than reloading their source slots. Simultaneous
+entitlement respects requested access: a shared child permits compatible parent
+reads, not mutation. A retained exclusive child still suspends conflicting parent
+reads even under shared exposure. Constructor prefixes retain ordinary value holders;
+completion checks their joint usability rather than granting a relocation exception.
 
 Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
 and family facts at evaluation points, independently of later retention updates.

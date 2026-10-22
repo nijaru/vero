@@ -41,7 +41,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
 }
 
 #[test]
-fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls() {
+fn frozen_graphs_preserve_lineage_without_granting_acquisition_readiness() {
     with_checker(|checker, span| {
         let owner = Place {
             root: PlaceRoot::Local(0),
@@ -86,7 +86,7 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
         let site = crate::ir::capabilities::CallSite::Source(span);
         assert_eq!(
             checker
-                .prepare_owned_operand(operand, &formal, &site)
+                .prepare_operand(operand, Passing::Take, &site)
                 .unwrap_err()
                 .code,
             "B002",
@@ -112,7 +112,7 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
         );
         assert!(
             checker
-                .prepare_owned_operand(operand, &actual, &site)
+                .prepare_operand(operand, Passing::Take, &site)
                 .is_err(),
             "explicit descriptor schemas still require exercise of the known roots"
         );
@@ -145,7 +145,7 @@ fn local_family_transport_preserves_lineage_but_does_not_entitle_ordinary_calls(
         };
         assert_eq!(
             checker
-                .prepare_owned_operand(readonly_operand, &parent_ty, &site)
+                .prepare_operand(readonly_operand, Passing::Take, &site)
                 .unwrap_err()
                 .code,
             "B004",

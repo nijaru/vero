@@ -625,9 +625,10 @@ fn main()->Result[I64,IoError]{
     let bytes=split(packet())
     print_view(bytes.view())?
     match early(packet()){Ok(n)=>{print_i64(n)?},Err(e)=>{print_i64(5)?}}
-    var n=1
+    var n=3
+    var m=2
     let p=&mut n
-    let c=&mut *p
+    let c=&mut m
     let both=Both{p:move p,c:move c}
     let Both{c:child,p:parent}=move both
     *child=3
@@ -2558,11 +2559,8 @@ var replacement=&mut b
 var i=0
 while i<2{
 let child=if first{
-let previous=move parent
-let child=&mut *previous
-parent=move replacement
-replacement=move previous
-move child
+swap(&mut parent,&mut replacement)
+&mut *replacement
 }else{&mut *replacement}
 *parent=10
 *child=20

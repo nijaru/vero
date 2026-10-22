@@ -19,8 +19,6 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
         "var x=1;var y=2;var p=&mut x;swap(&mut *p,&mut *{p=&mut y;move p});x+y",
         "var p=Pair{a:bytes(),b:bytes()};let old=replace(&mut p.a,bytes());swap(&mut p.a,&mut p.b);I64.from(old.len()+p.a.len())",
         "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,&mut y);*old=3;*r=4;x+y",
-        "var x=1;var y=2;var z=3;var r=&mut x;let child=&mut *r;let old=replace(&mut r,&mut y);*child=4;*old=5;*r=6;x+y+z",
-        "var x=1;var r=&mut x;let child=&mut *r;let old=replace(&mut r,move child);*r=2;*old=3;x",
         "var x=1;var y=2;var a=&mut x;var b=&mut y;let Refs{a:a,b:b}=refs(a,b);*a=3;*b=4;x+y",
         "var x=1;var y=2;var a=&mut x;let Refs{a:a,b:old}=take_old(a,&mut y);*old=3;*a=4;x+y",
         "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(&mut h.p,&mut y);*old=3;*h.p=4;x+y",

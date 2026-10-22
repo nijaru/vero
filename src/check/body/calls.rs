@@ -99,7 +99,7 @@ impl FunctionChecker<'_> {
         self.expr_access(receiver, None, false)
     }
 
-    pub(super) fn own_argument(&mut self, value: Expr, formal: &Ty) -> Result<Expr> {
+    pub(super) fn own_argument(&mut self, value: Expr) -> Result<Expr> {
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }
@@ -112,107 +112,34 @@ impl FunctionChecker<'_> {
                 fields: vec![],
             });
         }
-        self.prepare_owned_operand(
+        self.prepare_operand(
             (&value).into(),
-            formal,
+            Passing::Take,
             &crate::ir::capabilities::CallSite::Source(value.span),
         )?;
         Ok(value)
     }
 
-    pub(super) fn prepare_descriptors_for(
+    pub(super) fn prepare_operand(
         &mut self,
         value: super::inputs::Operand<'_>,
         passing: Passing,
-        formal: &Ty,
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<()> {
-        self.prepare_call_inputs(
-            value,
-            passing,
-            formal,
-            site,
-            super::preparation::CallEntitlement::ReferentContents,
-        )
-    }
-
-    pub(super) fn prepare_call_reference(
-        &mut self,
-        value: super::inputs::Operand<'_>,
-        formal: &Ty,
-        site: &crate::ir::capabilities::CallSite,
-        entitlement: super::preparation::CallEntitlement,
-    ) -> Result<()> {
-        self.prepare_call_inputs(value, Passing::Take, formal, site, entitlement)
-    }
-
-    fn prepare_call_inputs(
-        &mut self,
-        value: super::inputs::Operand<'_>,
-        passing: Passing,
-        formal: &Ty,
-        site: &crate::ir::capabilities::CallSite,
-        entitlement: super::preparation::CallEntitlement,
-    ) -> Result<()> {
-        if let Some(place) = value.place {
-            self.available(place, value.span)?;
-        }
-        // Check every declared occurrence before removing inactive or
-        // physically empty roles from storage access and reservations.
-        // Type abstraction cannot hide the capabilities of a known actual.
-        // Keep declared coordinates for storage-only exchange; ordinary calls
-        // must supply the full envelope, including behind a generic parameter.
-        let actual = self.inference.ty(value.ty);
-        let exposed = match entitlement {
-            super::preparation::CallEntitlement::ReferentContents => &actual,
-            super::preparation::CallEntitlement::InitializedStorage => formal,
-        };
-        let mut inputs = self.preparation_descriptors(passing, exposed, value);
-        if matches!(
-            entitlement,
-            super::preparation::CallEntitlement::InitializedStorage
-        ) {
-            assert!(formal.borrow().is_some(), "exchange reference contract");
-            inputs.retain(|input| input.source.route.is_empty());
-        }
-        for input in &inputs {
+        let inputs = self.require_ready(value, passing)?;
+        let mut positions = std::collections::BTreeSet::new();
+        for input in inputs {
             if let Some(graph) = &input.family_graph {
-                self.require_input_data(input, value.span);
-                // Whole graph relocation is NOT exercise of every hidden root.
-                // Preserve its original graph and suspension while later operands
-                // run. Known descriptor leaves below explicit shells still exercise.
+                // Opaque whole-family preparation preserves its graph rather
+                // than manufacturing individually exercisable hidden roots.
                 let frozen = self.freeze_family_output(
                     graph,
                     value.span,
                     &crate::ir::capabilities::Port::Slot(input.source.clone()),
                 );
-                self.active_arguments.extend(
-                    frozen
-                        .positions()
-                        .cloned()
-                        .map(super::preparation::Preparation::Actual),
-                );
-            } else {
-                self.require_input_data(input, value.span);
-            }
-        }
-        for place in self.loans.places(
-            self.retained_loans(
-                inputs
-                    .iter()
-                    .filter(|input| !input.inactive)
-                    .flat_map(|input| input.roots.iter().copied()),
-            ),
-        ) {
-            self.available(&place, value.span)?;
-        }
-        let leaves = inputs
-            .into_iter()
-            .filter(|input| {
-                input.family_graph.is_none() && !input.inactive && !input.roots.is_empty()
-            })
-            .map(|input| {
-                let (_, capability) = input.ty.borrow().expect("argument descriptor");
+                positions.extend(frozen.positions().cloned());
+            } else if !input.inactive && !input.roots.is_empty() {
+                let (_, capability) = input.ty.borrow().expect("prepared descriptor");
                 let access = if capability == Access::Exclusive
                     && matches!(input.passing, Passing::Take | Passing::Exclusive)
                 {
@@ -220,40 +147,22 @@ impl FunctionChecker<'_> {
                 } else {
                     Access::Shared
                 };
-                (input, access)
-            })
-            .collect::<Vec<_>>();
-        self.require_call_envelope(&leaves, entitlement, value.span)?;
-        let mut positions = std::collections::BTreeSet::new();
-        for (input, access) in &leaves {
-            let position = crate::ir::capabilities::Position::Prepared(
-                site.clone(),
-                input.source.route.clone(),
-            );
-            self.capabilities.copy(position.clone(), &input.positions);
-            self.capabilities
-                .values
-                .get_mut(&position)
-                .expect("prepared descriptor")
-                .access = *access;
-            positions.insert(position);
+                let position =
+                    crate::ir::capabilities::Position::Prepared(site.clone(), input.source.route);
+                self.capabilities.copy(position.clone(), &input.positions);
+                self.capabilities
+                    .values
+                    .get_mut(&position)
+                    .expect("prepared descriptor")
+                    .access = access;
+                positions.insert(position);
+            }
         }
         self.active_arguments.extend(
             positions
                 .into_iter()
                 .map(super::preparation::Preparation::Actual),
         );
-
-        Ok(())
-    }
-
-    pub(super) fn prepare_owned_operand(
-        &mut self,
-        value: super::inputs::Operand<'_>,
-        formal: &Ty,
-        site: &crate::ir::capabilities::CallSite,
-    ) -> Result<()> {
-        self.prepare_descriptors_for(value, Passing::Take, formal, site)?;
         Ok(())
     }
 
@@ -309,7 +218,7 @@ impl FunctionChecker<'_> {
             let receiver = match receiver {
                 super::preparation::CallOperand::Value(value) => {
                     let value = self.coerce(*value, ty)?;
-                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value, ty)?))
+                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value)?))
                 }
                 pending => pending,
             };
@@ -343,7 +252,7 @@ impl FunctionChecker<'_> {
             let value = match value {
                 super::preparation::CallOperand::Value(value) => {
                     let value = self.coerce(*value, ty)?;
-                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value, ty)?))
+                    super::preparation::CallOperand::Value(Box::new(self.own_argument(value)?))
                 }
                 pending => pending,
             };
@@ -360,11 +269,7 @@ impl FunctionChecker<'_> {
             )?;
         }
         if !stopped {
-            self.activate_call_operands(
-                &mut args,
-                &formal,
-                super::preparation::CallEntitlement::ReferentContents,
-            )?;
+            self.activate_call_operands(&mut args)?;
             for (index, (argument, ty)) in args.iter().zip(&formal).enumerate() {
                 for input in
                     self.input_descriptors(index, Passing::Take, ty, (&argument.value).into())
@@ -520,7 +425,7 @@ impl FunctionChecker<'_> {
             && self.program.inhabited(&expression.ty)
             && self.program.copyable(&expression.ty)
         {
-            expression = self.acquisition(expression, ExprKind::Copy);
+            expression = self.own(expression)?;
         }
         Ok(expression)
     }

@@ -30,11 +30,14 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     let handles =
         "struct Handles['slot,'data]{parent:&'slot mut &'data mut I64,child:&'slot mut I64}\n";
     let local = "var n=1;var parent=&mut n;let outer=&mut parent;let child=&mut **outer;let value=Handles{parent:outer,child:child};";
-    // Relocation and plain descriptor release do not exercise either referent.
-    check_source(&format!(
-        "{handles}fn main()->I64{{{local}let _=move value;0}}"
-    ))
-    .unwrap();
+    // Explicit discard is acquisition too; only implicit plain descriptor
+    // cleanup can release a suspended owner without exercising its referent.
+    let source = format!("{handles}fn main()->I64{{{local}let _=move value;0}}");
+    let error = check_source(&source)
+        .err()
+        .expect("carrier construction must be ready");
+    assert_eq!(error.code, "B002");
+    assert_eq!(&source[error.span.start..error.span.end], "outer");
     let source = format!(
         "{handles}fn consume['slot,'data](value:Handles['slot,'data])->Unit{{}}\nfn main()->I64{{{local}consume(value);0}}"
     );
@@ -50,7 +53,7 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
         .err()
         .expect("result peers cannot waive their own guards");
     assert_eq!(error.code, "B002", "{}", error.message);
-    assert!(error.message.contains("returned capabilities"));
+    assert!(error.message.contains("borrowed descriptor storage"));
 }
 
 #[test]
@@ -237,11 +240,9 @@ fn main()->I64{
 }
 
 #[test]
-fn displacement_keeps_long_lending_and_weak_poststates_possible() {
-    let declarations = "struct Statistics{count:I64}\n";
-    let sources = [
-        (
-            r#"
+fn suspended_detached_parents_cannot_be_reinstalled() {
+    for helper in [
+        r#"
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->Unit{
     let parent=replace(&mut a.statistics,replacement);
@@ -249,12 +250,7 @@ fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->Unit{
     let _=replace(&mut a.statistics,parent);a.audit=child
 }
 "#,
-            "&mut statistics",
-            "var replacement=Statistics{count:2};",
-            ",&mut replacement",
-        ),
-        (
-            r#"
+        r#"
 struct Spare{statistics:Statistics}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->Unit{
@@ -263,12 +259,7 @@ fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->Unit{
     let _=replace(&mut a.statistics,parent);a.audit=child
 }
 "#,
-            "&mut statistics",
-            "var spare=Spare{statistics:Statistics{count:2}};",
-            ",&mut spare",
-        ),
-        (
-            r#"
+        r#"
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:Maybe['a],audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a])->Unit{
@@ -282,12 +273,7 @@ fn update['a](a:&mut Accounting['a])->Unit{
     }
 }
 "#,
-            "Maybe.Full(&mut statistics)",
-            "",
-            "",
-        ),
-        (
-            r#"
+        r#"
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->Unit{
@@ -305,21 +291,17 @@ fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->Unit{
     }
 }
 "#,
-            "&mut statistics",
-            "var other=Statistics{count:2};var spare=Maybe.Full(&mut other);",
-            ",&mut spare",
-        ),
-    ];
-    for (helper, initial, setup, argument) in sources {
-        check_source(&format!("{declarations}{helper}\nfn main()->I64{{0}}")).unwrap();
-        let source = format!(
-            "{declarations}{helper}\nfn main()->I64{{var statistics=Statistics{{count:1}};var audit=0;{setup}var accounting=Accounting{{statistics:{initial},audit:&mut audit}};update(&mut accounting{argument});update(&mut accounting{argument});0}}"
-        );
+    ] {
+        let source = format!("struct Statistics{{count:I64}}\n{helper}\nfn main()->I64{{0}}");
         let error = check_source(&source)
             .err()
-            .expect("displacement can retain a suspended parent beside its child");
-        assert_eq!(error.code, "B002", "{}", error.message);
-        assert!(error.span.start >= source.rfind("update(&mut accounting").unwrap());
+            .expect("even an unused helper cannot reacquire a suspended parent");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "parent");
+        assert!(
+            !error.related.is_empty(),
+            "must identify the retained child: {error:?}"
+        );
     }
 }
 
@@ -342,11 +324,7 @@ fn ordinary_results_are_ready_through_the_declared_interface() {
             .err()
             .expect("even an uncalled definition must fulfill its result contract");
         assert_eq!(error.code, "B002", "{}", error.message);
-        assert!(
-            error.message.contains("returned capabilities"),
-            "{}",
-            error.message
-        );
+        assert!(error.message.contains("live loan"), "{}", error.message);
         assert!(error.span.start < source.find("fn main").unwrap());
     }
 }

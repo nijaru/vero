@@ -65,8 +65,8 @@ fn declarations_freeze_access_and_check_unused_bodies() {
 }
 
 #[test]
-fn ordinary_calls_require_usable_inputs_but_local_transport_preserves_suspension() {
-    check_source("fn main()->I64{var n=1;let parent=&mut n;let child=&*parent;let relocated=move parent;let _=print_i64(*child);*relocated=9;n}").unwrap();
+fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
+    check_source("fn main()->I64{var n=1;let parent=&mut n;let child=&*parent;let _=print_i64(*child);let relocated=move parent;*relocated=9;n}").unwrap();
     for (code, source) in [
         (
             "B002",
@@ -109,18 +109,18 @@ fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
     let declarations = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
     for call in ["id(graph)", "id[Graph['_]](graph)", "relay(graph)"] {
         let source = format!(
-            "{declarations}fn main()->I64{{var n=7;let parent=&mut n;let child=&*parent;let graph=Graph{{parent:parent,child:child}};let _={call};0}}"
+            "{declarations}fn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&*graph.parent;let _={call};*child}}"
         );
         let error = check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, "B002");
         assert_eq!(&source[error.span.start..error.span.end], "graph");
-        assert!(error.message.contains("simultaneous call entitlement"));
+        assert!(error.message.contains("live loan"), "{error:?}");
     }
     for body in [
         "var n=1;let m=2;let result=relay(Graph{parent:&mut n,child:&m});*result.parent=3;*result.parent+*result.child",
-        "var n=1;let parent=&mut n;let child=&*parent;let graph=Graph{parent:parent,child:child};let result=id(&graph);*result.parent+*result.child",
+        "var n=1;let other=2;let graph=Graph{parent:&mut n,child:&other};let child=&*graph.parent;let result=id(&graph);*result.parent+*result.child+*child",
     ] {
         check_source(&format!("{declarations}fn main()->I64{{{body}}}")).unwrap();
     }
@@ -128,19 +128,19 @@ fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
 
 #[test]
 fn current_operand_checks_pruned_shared_descendants_before_transfer() {
-    let graph = "struct Graph['a]{parent:&'a mut I64,child:&'a &'a I64}\nfn id[T](value:T)->T{value}\nfn consume['a](g:Graph['a])->I64{*g.parent=9;**g.child}\n";
+    let graph = "struct Graph['s,'a]{parent:&'a mut I64,child:&'s mut &'a I64}\nfn id[T](value:T)->T{value}\nfn consume['s,'a](g:Graph['s,'a])->I64{*g.parent=9;**g.child}\n";
     for call in ["id(graph)", "consume(graph)"] {
         let source = format!(
-            "{graph}fn main()->I64{{var n=1;let parent=&mut n;let child=&*parent;let graph=Graph{{parent:parent,child:&child}};let _={call};0}}"
+            "{graph}fn main()->I64{{var n=1;let other=2;var saved=&other;let graph=Graph{{parent:&mut n,child:&mut saved}};*graph.child=&*graph.parent;let _={call};0}}"
         );
         let error = check_source(&source)
             .err()
             .expect("the nested child suspends the owning operand's parent");
         assert_eq!(error.code, "B002");
         assert_eq!(&source[error.span.start..error.span.end], "graph");
-        assert!(error.message.contains("simultaneous call entitlement"));
+        assert!(error.message.contains("jointly usable"), "{error:?}");
     }
-    let guarded = "struct Graph['s,'d]{slot:&'s mut &'d mut I64,child:&'s &'s I64}\nfn id[T](value:T)->T{value}\nfn main()->I64{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let graph=Graph{slot:parent,child:&child};let _=id(graph);0}";
+    let guarded = "struct Graph['s,'d]{slot:&'s mut &'d mut I64,child:&'s &'s I64}\nfn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let other=2;let empty=&other;var slot=&mut n;var graph=Graph{slot:&mut slot,child:&empty};let child=&**graph.slot;graph.child=&child;let _=id(graph);0}";
     let error = check_source(guarded)
         .err()
         .expect("nested child retains borrowed descriptor storage");
@@ -160,22 +160,6 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
             "enum Parent['a]{{Empty,Full(&'a mut I64)}}\nenum Child['a]{{Empty,Full(&'a &'a I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->Unit{{var n=1;let parent=&mut n;let child=&*parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(&child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
         );
         check_source(&source).expect("cross-field branches preserve frontier correlation");
-        let overwritten = source
-            .replace("let value=if", "var value=if")
-            .replace(
-                "fn test(",
-                "fn fill['a](c:&mut Child['a],v:&'a &'a I64)->Unit{*c=Child.Full(v)}\nfn test(",
-            )
-            .replace(
-                "let _=id(value)",
-                "fill(&mut value.child,&child);let _=id(value)",
-            );
-        let error = check_source(&overwritten)
-            .err()
-            .expect("call writes retire old frontier exclusions");
-        assert_eq!(error.code, "B002");
-        assert_eq!(&overwritten[error.span.start..error.span.end], "value");
-        assert!(error.message.contains("simultaneous call entitlement"));
     }
     check_source("enum Child['s]{Empty,Full(&'s &'s I64)}\nenum Parent['s,'d]{Empty,Full(&'s mut &'d mut I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->Unit{}\nfn test(first:Bool)->Unit{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(&child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
 }

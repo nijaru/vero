@@ -28,7 +28,8 @@ The dependency order is:
 1. Use the [bounded ownership model](conformance.md#bounded-ownership-model) as an
    independent transition oracle, not another source checker or production evaluator.
    The compiler must qualify source acquisition, patterns, and cleanup separately.
-2. Complete uniform ready acquisition, calls, and cleanup beyond the bounded
+2. Preserve uniform readiness across supported acquisition and exchange while
+   completing calls and cleanup beyond the bounded
    [current borrowing/resource support](language.md#references-and-function-origins).
    Next qualify concrete Exclusive multiplicity, Element/coarse hidden descriptor
    effects, source-less recursion boundaries, and interface-only DATA. Preserve
@@ -250,10 +251,11 @@ ordinary split-part factories and composed guards, not a speculative field-set s
 The [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
 and [pipeline specimen](specimens/streaming-pipeline/README.md) exercise these APIs.
 
-1. Apply one readiness predicate to owning Copy/Move acquisition in locals,
-   aggregates, patterns, captures, calls, and returns. Check ordinary reference
-   creation for its promised access; check deferred references at activation.
-   Remove suspended local transport and storage-only swap/replace entitlements.
+1. Preserve the shared readiness predicate across supported owning Copy/Move
+   acquisition, completed values, installation and initialized exchange; carry it
+   into captures and other future owning forms. Keep ordinary reference creation
+   checks at formation and deferred-reference checks at activation. Do not restore
+   suspended local transport or storage-only swap/replace entitlements.
 2. Preserve whole-descriptor identities and same-typed affine permutations.
    Distinguish borrowed-slot lending from detached ready owners. An independent
    long child can survive, but its suspended parent cannot be reacquired.

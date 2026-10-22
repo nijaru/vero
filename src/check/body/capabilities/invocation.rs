@@ -52,6 +52,34 @@ impl Frame {
         proof
     }
 
+    fn family_exclusion(&self, left: &Outgoing, right: &Outgoing) -> bool {
+        let (
+            Some(BoundaryRole::WholeFamily {
+                port: a,
+                parameter: x,
+                suppliers: first,
+            }),
+            Some(BoundaryRole::WholeFamily {
+                port: b,
+                parameter: y,
+                suppliers: second,
+            }),
+        ) = (&left.role, &right.role)
+        else {
+            return false;
+        };
+        // One opaque occurrence is selected whole, not independently by hidden
+        // component. Preserve each supplier's internal variant correlation.
+        a == b
+            && a.finite()
+            && x == y
+            && first.keys().eq(second.keys())
+            && first.iter().all(|(source, held)| {
+                let exercised = &second[source];
+                held.is_empty() || exercised.is_empty() || !self.coexist(held, exercised)
+            })
+    }
+
     pub fn invoke(&mut self, outgoing: Vec<Outgoing>) {
         // Uncertain formal destinations can share a candidate address. One
         // current position retains all their effects, never the last formal's
@@ -101,6 +129,15 @@ impl Frame {
             .iter()
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
+        let mut exclusions = BTreeSet::new();
+        for (index, left) in outgoing.iter().enumerate() {
+            for right in &outgoing[..index] {
+                if self.family_exclusion(left, right) {
+                    exclusions.insert((left.position.clone(), right.position.clone()));
+                    exclusions.insert((right.position.clone(), left.position.clone()));
+                }
+            }
+        }
         self.invalidate_storage_refinements(&fresh);
         let mut pairs = BTreeMap::new();
         for output in &outgoing {
@@ -116,7 +153,9 @@ impl Frame {
                 };
                 let mut reverse = forward.clone();
                 for source in supplied_sources {
-                    forward = forward.and(&self.permission(old, source));
+                    if old != source || output.preserved.contains(source) {
+                        forward = forward.and(&self.permission(old, source));
+                    }
                     reverse = reverse.and(&self.permission(source, old));
                     if !output.preserved.contains(source) {
                         // A fresh child needs peers; an unchanged old owner
@@ -155,6 +194,26 @@ impl Frame {
                     && right.sources.is_subset(&right.preserved)
                 {
                     self.transported_permission(left, right)
+                } else if matches!((&left.role, &right.role),
+                    (Some(a @ BoundaryRole::Declared(crate::ir::capabilities::Port::Slot(_))),
+                     Some(b @ BoundaryRole::Declared(crate::ir::capabilities::Port::Slot(_))))
+                    if a.finite() && b.finite())
+                    && !left.sources.is_empty()
+                    && !right.sources.is_empty()
+                    && left.sources.is_subset(&left.preserved)
+                {
+                    // A transported current parent permits a freshly lent child
+                    // of that same labelled supplier. Never grant the inverse,
+                    // sibling permission, DATA, or a descriptor-storage waiver.
+                    let mut proof = left.transport.and(&right.transport);
+                    for held in &left.sources {
+                        for target in &right.sources {
+                            if held != target || right.preserved.contains(target) {
+                                proof = proof.and(&self.permission(held, target));
+                            }
+                        }
+                    }
+                    proof
                 } else {
                     Proof::no()
                 };
@@ -187,6 +246,7 @@ impl Frame {
         self.permissions
             .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
         self.permissions.extend(pairs);
+        self.exclusions.extend(exclusions);
         for output in outgoing {
             self.readonly.remove(&output.position);
             self.values.insert(output.position, output.value);

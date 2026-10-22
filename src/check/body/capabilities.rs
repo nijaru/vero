@@ -1460,10 +1460,11 @@ mod tests {
     }
 
     #[test]
-    fn whole_transport_keeps_peers_without_duplicating_or_refreshing_authority() {
+    fn transport_and_lending_keep_direction_without_fabricating_peers() {
         for (fresh, duplicate, transport, merged_fresh) in [
             (false, false, true, false),
             (true, false, true, false),
+            (true, true, true, false),
             (false, true, true, false),
             (false, false, false, false),
             (false, false, true, true),
@@ -1526,9 +1527,22 @@ mod tests {
                 frame.permission(&destinations[0], &destinations[1]),
                 expected
             );
+            let toward_child = if transport && (!duplicate || fresh || merged_fresh) {
+                Proof::yes()
+            } else {
+                Proof::no()
+            };
             assert_eq!(
                 frame.permission(&destinations[1], &destinations[0]),
-                expected
+                toward_child
+            );
+            assert_eq!(
+                frame.simultaneous(&[
+                    (Access::Exclusive, [destinations[0].clone()].into()),
+                    (Access::Exclusive, [destinations[1].clone()].into()),
+                ]),
+                expected,
+                "a current parent permitting a child is not a peer guarantee",
             );
         }
     }

@@ -1,3 +1,4 @@
+mod acquisition;
 mod applications;
 mod assignment;
 mod calls;
@@ -374,64 +375,6 @@ impl<'a> FunctionChecker<'a> {
             return Err(self.mismatch(span, actual, expected));
         }
         Ok(())
-    }
-
-    fn acquisition(&mut self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
-        let ty = value.ty.clone();
-        let span = value.span;
-        let borrowing = self.freeze_value(&value.borrowing, span);
-        let mut acquired = self.expression(ty, kind(Box::new(value)), span);
-        acquired.borrowing = borrowing;
-        acquired
-    }
-
-    // Every ownership-receiving context uses the same acquisition rule.
-    // Borrowed affine storage and partial places are never transferable values.
-    fn own(&mut self, value: Expr) -> Result<Expr> {
-        if !self.program.inhabited(&value.ty) || value.is_value() {
-            return Ok(value);
-        }
-        if let Some(place) = &value.place {
-            // Receiver and argument adjustment can expose storage without
-            // reading it. Acquisition must validate that original place before
-            // freezing its address/roles into an owned value.
-            self.available(place, value.span)?;
-            if self.program.copyable(&value.ty) {
-                self.conflict(place, false, value.span)?;
-            }
-        }
-        if self.program.copyable(&value.ty) {
-            return Ok(self.acquisition(value, ExprKind::Copy));
-        }
-        let place = value.place.as_ref().ok_or_else(|| {
-            Diagnostic::new(
-                value.span,
-                "B001",
-                "cannot extract ownership from a borrowed temporary",
-            )
-        })?;
-        if place.local().is_none() {
-            return Err(Diagnostic::new(
-                value.span,
-                "B001",
-                "cannot extract ownership from borrowed storage",
-            ));
-        }
-        if !place.fields.is_empty() {
-            return Err(Diagnostic::new(
-                value.span,
-                "B001",
-                "owned field extraction is not yet supported; move the whole record instead",
-            ));
-        }
-        self.conflict(place, true, value.span)?;
-        let local = place.local().expect("whole owned place");
-        let state = self.states.get_mut(&local).expect("binding");
-        state.initialization = Initialization::Uninitialized;
-        state.moved_at = Some(value.span);
-        let mut value = self.acquisition(value, ExprKind::Move);
-        self.retain_temporary(&mut value);
-        Ok(value)
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
@@ -1075,17 +1018,9 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Move(inner) => {
                 let inner = self.expr_context(inner, expected, true, required)?;
-                if !self.program.inhabited(&inner.ty) {
-                    inner
-                } else if self.program.copyable(&inner.ty) {
-                    let mut value = self.acquisition(inner, ExprKind::Copy);
-                    value.span = span;
-                    value
-                } else {
-                    let mut inner = inner;
-                    inner.span = span;
-                    self.own(inner)?
-                }
+                let mut inner = inner;
+                inner.span = span;
+                self.own(inner)?
             }
             ast::ExprKind::Unary(operator, inner) => self.unary(*operator, inner, span)?,
             ast::ExprKind::Binary(operator, left, right) => {
@@ -1370,6 +1305,11 @@ impl<'a> FunctionChecker<'a> {
             checked
         };
         self.complete_value(&mut checked);
+        if checked.is_value() {
+            // Component ownership has moved into the completed value. Later
+            // preparation or cleanup must not leave it unusable, even before projection.
+            self.require_ready((&checked).into(), ir::Passing::Take)?;
+        }
         Ok(checked)
     }
 }

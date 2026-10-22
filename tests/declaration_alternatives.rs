@@ -124,32 +124,6 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
 }
 
 #[test]
-fn cleanup_keeps_selected_order_correlated_until_later_scope_exit() {
-    let prefix = r#"
-struct Guard['a]{value:&'a mut I64}
-impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{*self.value=*self.value+1}}
-struct Parts['a]{parent:Guard['a],child:Guard['a],tag:Bool}
-fn f(tag:Bool)->I64{
-    var n=0
-    {
-        let parent=Guard{value:&mut n}
-        let child=Guard{value:&mut *parent.value}
-        let parts=Parts{parent:move parent,child:move child,tag}
-        let "#;
-    let suffix = "=parts;let later=3;let _=later;()};n}";
-    check_source(&format!(
-        "{prefix}Parts{{tag:true,parent:a,child:b}}|Parts{{tag:false,parent:b,child:a}}{suffix}"
-    ))
-    .unwrap();
-    let error = check_source(&format!(
-        "{prefix}Parts{{tag:true,parent:a,child:b}}|Parts{{tag:false,child:b,parent:a}}{suffix}"
-    ))
-    .err()
-    .expect("unsafe cleanup accepted");
-    assert_eq!(error.code, "B002", "{error:?}");
-}
-
-#[test]
 fn sequential_continuation_expansion_is_bounded_and_warnings_are_lexical() {
     let program = check_source("fn f(v:Bool)->I64{let true|false=v;1;0}").unwrap();
     assert_eq!(program.warnings().len(), 1);

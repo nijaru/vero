@@ -1,7 +1,4 @@
-use super::{
-    FunctionChecker,
-    preparation::{CallEntitlement, CallOperand},
-};
+use super::{FunctionChecker, preparation::CallOperand};
 use crate::ast;
 use crate::ir::{Builtin, Call, Expr, ExprKind, Ty, loans::Access};
 use crate::source::{Diagnostic, Result, Span};
@@ -27,9 +24,8 @@ impl FunctionChecker<'_> {
         let expected = annotation.as_ref().or(referent.as_ref());
         let left = self.prepare_exchange_target(left, expected)?;
         if continuing {
-            // Replacement returns the old owner and swap transports it. Keep
-            // its validity live through later evaluation without exercising its
-            // embedded referents or freezing an obsolete payload snapshot.
+            // Keep displaced DATA live during preparation. Full readiness is
+            // checked at activation against the then-current contents.
             let place = match &left {
                 CallOperand::Value(value) => self.referent_place(value),
                 CallOperand::Reserved(index) => {
@@ -50,8 +46,6 @@ impl FunctionChecker<'_> {
             let right = self.exchange_call_operand(&syntax[1])?;
             self.prepare_exchange_target(right, expected)?
         } else {
-            // Incoming T is transported whole. Its embedded references are not
-            // a callee's permission to exercise their referents.
             let right = self.exchange_call_operand(&syntax[1])?;
             match right {
                 CallOperand::Value(mut value) => {
@@ -59,15 +53,7 @@ impl FunctionChecker<'_> {
                         *value = self.exchange_operand(*value, expected)?;
                     }
                     if self.program.inhabited(&value.ty) {
-                        *value = self.own(*value)?;
-                        for place in self
-                            .loans
-                            .places(self.retained_loans(value.borrowing.loans()))
-                        {
-                            self.available(&place, value.span)?;
-                        }
-                        self.active_values
-                            .extend(value.borrowing.positions().cloned());
+                        *value = self.own_argument(*value)?;
                     }
                     CallOperand::Value(value)
                 }
@@ -93,11 +79,7 @@ impl FunctionChecker<'_> {
             Ty::Unit
         };
         if !stopped {
-            let formal = args
-                .iter()
-                .map(|arg| arg.value.ty.clone())
-                .collect::<Vec<_>>();
-            self.activate_call_operands(&mut args, &formal, CallEntitlement::InitializedStorage)?;
+            self.activate_call_operands(&mut args)?;
             // Embedded origins are invariant; outer descriptor regions remain
             // independent. Coercion preserves the canonical captured recipe.
             if let Some(expected) = expected {
@@ -221,13 +203,7 @@ impl FunctionChecker<'_> {
         }
         match operand {
             CallOperand::Value(value) => {
-                let value = self.own(*value)?;
-                self.prepare_call_reference(
-                    (&value).into(),
-                    &value.ty,
-                    &crate::ir::capabilities::CallSite::Source(span),
-                    CallEntitlement::InitializedStorage,
-                )?;
+                let value = self.own_argument(*value)?;
                 Ok(CallOperand::Value(Box::new(value)))
             }
             reserved => Ok(reserved),

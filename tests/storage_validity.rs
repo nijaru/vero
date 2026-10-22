@@ -76,7 +76,7 @@ fn slot_guards_block_replacement_and_expiration_but_not_child_data_access() {
     for body in [
         "var slot=&mut n;let child=exclusive(&mut slot);*child=3;n",
         "var slot=&mut n;let child=exclusive(&mut slot);*child=3;slot=&mut m;*slot",
-        "let parent=&mut n;let child=&mut *parent;let moved=parent;*child=3;n",
+        "let parent=&mut n;let child=&mut *parent;*child=3;let moved=parent;*moved",
         "let copy={var slot=&n;copied(&slot)};*copy",
         "var Descriptors{previous:old,current:slot}=displaced(&mut n,&mut m);*old=3;slot=&mut m;n",
     ] {

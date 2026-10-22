@@ -442,7 +442,7 @@ fn main()->I64{{exercise(true);exercise(false);0}}
 }
 
 #[test]
-fn descriptor_rebinding_cannot_narrow_returned_cleanup_dependencies_from_a_body() {
+fn descriptor_rebinding_cannot_narrow_returned_acquisition_dependencies_from_a_body() {
     let declarations = format!("{CHOSEN_REPLACEMENT}\n{SELECTED_REFERENCES}");
     // Valid helper checking cannot satisfy a caller-specific negative by accident.
     vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
@@ -466,12 +466,12 @@ fn main()->I64{{
         );
         let error = vero::check_source(&source)
             .err()
-            .expect("compatible retained owners must remain held during returned cleanup");
+            .expect("compatible retained owners must remain held during result acquisition");
         assert_eq!(error.code, "B002", "{helper}: {error:?}");
-        let disposal = source.find("let _=move output").unwrap();
-        assert!(
-            error.span.start >= disposal && error.span.end <= disposal + "let _=move output".len(),
-            "must reject this caller's disposal, not helper checking: {error:?}"
+        let acquisition = source.find(&format!("{helper}(&mut selected")).unwrap();
+        assert_eq!(
+            error.span.start, acquisition,
+            "must reject this caller's result acquisition, not helper checking: {error:?}"
         );
     }
 }
@@ -504,7 +504,6 @@ struct Clear['slot,'data]{target:&'slot mut Pick['data]}
 impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
 struct Observe['slot,'data]{value:&'slot Pick['data]}
 impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->Unit{}}
-fn ghost_read()->&'static Pick['static]{ghost_read()}
 "#;
 
 #[test]
@@ -515,7 +514,10 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
             "",
             "var n=7;var value=Pick.Full(&mut n);let selected=child(&mut value);{let watch=Watch{target:&mut value}};read(move selected)",
         ),
-        ("", "let observer=Observe{value:ghost_read()};0"),
+        (
+            "fn ghost_read()->&'static Pick['static]{ghost_read()}",
+            "let observer=Observe{value:ghost_read()};0",
+        ),
     ] {
         let error = vero::check_source(&format!(
             "{TYPES}\n{CLEANUP}\n{declaration}\nfn main()->I64{{{body}}}"
@@ -524,7 +526,12 @@ fn referenced_payload_cleanup_checks_nested_dependencies_even_for_empty_hooks() 
         .expect("implicit cleanup retains ancestor validity and parent suspension");
         assert_eq!(error.code, "B002", "{}", error.message);
         let source = format!("{TYPES}\n{CLEANUP}\n{declaration}\nfn main()->I64{{{body}}}");
-        assert!(error.span.start >= source.find("fn main").unwrap());
+        let owner = if declaration.is_empty() {
+            "fn main"
+        } else {
+            "fn ghost_read"
+        };
+        assert!(error.span.start >= source.find(owner).unwrap());
     }
     let directory = Directory::new();
     let binary = directory.build(

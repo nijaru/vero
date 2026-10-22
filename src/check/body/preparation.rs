@@ -26,13 +26,6 @@ pub(super) struct Reservation {
     pub adjusted: bool,
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum CallEntitlement {
-    ReferentContents,
-    // Initialized exchange transports T without exercising its embedded referents.
-    InitializedStorage,
-}
-
 pub(super) enum CallOperand {
     Value(Box<Expr>),
     Reserved(usize),
@@ -296,8 +289,6 @@ impl FunctionChecker<'_> {
     pub(super) fn activate_call_operands(
         &mut self,
         values: &mut [crate::ir::PreparedOperand],
-        formal: &[Ty],
-        entitlement: CallEntitlement,
     ) -> Result<()> {
         let base = self.active_arguments.len();
         let addresses = values
@@ -325,17 +316,10 @@ impl FunctionChecker<'_> {
         }
         // Validate the complete prospective boundary before creating any new
         // exclusive descriptor. Existing nested descriptors remain actual loans.
-        for (value, ty) in values.iter().zip(formal) {
+        for value in values.iter() {
             if let crate::ir::OperandStorage::ReservedReference { .. } = value.storage {
                 let ExprKind::Borrow(address) = &value.value.kind else {
                     unreachable!("reserved address plan")
-                };
-                let referent = if let Ty::Reference { referent, .. } = ty {
-                    referent.as_ref()
-                } else if let Ty::Reference { referent, .. } = &value.value.ty {
-                    referent.as_ref()
-                } else {
-                    unreachable!("checked reference input")
                 };
                 let mut current = super::inputs::Operand::from(address.as_ref());
                 let contents = self.contents(
@@ -345,14 +329,11 @@ impl FunctionChecker<'_> {
                 );
                 current.borrowing = &contents;
                 self.writable(current.place.expect("reserved address"), value.value.span)?;
-                if matches!(entitlement, CallEntitlement::ReferentContents) {
-                    self.prepare_descriptors_for(
-                        current,
-                        crate::ir::Passing::Exclusive,
-                        referent,
-                        &crate::ir::capabilities::CallSite::Source(value.value.span),
-                    )?;
-                }
+                self.prepare_operand(
+                    current,
+                    crate::ir::Passing::Exclusive,
+                    &crate::ir::capabilities::CallSite::Source(value.value.span),
+                )?;
             }
         }
         for value in values.iter() {
@@ -396,16 +377,15 @@ impl FunctionChecker<'_> {
                 value.value.borrowing = borrowing;
             }
         }
-        for (value, ty) in values.iter_mut().zip(formal) {
+        for value in values.iter_mut() {
             if matches!(
                 value.storage,
                 crate::ir::OperandStorage::ReservedReference { .. }
             ) {
-                self.prepare_call_reference(
+                self.prepare_operand(
                     (&value.value).into(),
-                    ty,
+                    crate::ir::Passing::Take,
                     &crate::ir::capabilities::CallSite::Source(value.value.span),
-                    entitlement,
                 )?;
             }
         }

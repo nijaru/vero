@@ -67,7 +67,7 @@ impl FunctionChecker<'_> {
                 "view would outlive its owner",
             ));
         }
-        self.replace_contents(place, &target.ty, &value.borrowing, value.span, span)?;
+        self.replace_contents(place, &target.ty, &value.borrowing, value.span, span, held)?;
         if let Some(local) = place.local()
             && place.fields.is_empty()
         {
@@ -89,16 +89,46 @@ impl FunctionChecker<'_> {
         value: &ir::borrowing::Borrowing,
         value_span: Span,
         assignment: Span,
+        held: usize,
     ) -> Result<()> {
-        let Some(choices) = self.address_choices(place) else {
-            self.replacement_uses(place, ty, assignment)?;
-            return self.store_contents(place, &[], value, false, value_span);
-        };
-        self.selected_address_effects(choices, assignment, |checker, selected| {
-            checker.replacement_uses(selected, ty, assignment)?;
-            checker.store_contents(selected, &[], value, false, value_span)?;
-            Ok(ir::borrowing::Borrowing::default())
-        })?;
-        Ok(())
+        if let Some(choices) = self.address_choices(place) {
+            self.selected_address_effects(choices, assignment, |checker, selected| {
+                checker.install_contents(selected, ty, value, value_span, assignment, held)?;
+                Ok(ir::borrowing::Borrowing::default())
+            })?;
+            Ok(())
+        } else {
+            self.install_contents(place, ty, value, value_span, assignment, held)
+        }
+    }
+
+    fn install_contents(
+        &mut self,
+        place: &ir::Place,
+        ty: &Ty,
+        value: &ir::borrowing::Borrowing,
+        value_span: Span,
+        assignment: Span,
+        held: usize,
+    ) -> Result<()> {
+        self.replacement_uses(place, ty, assignment)?;
+        // Destination preparation and displaced cleanup can suspend a prepared
+        // RHS. Check its current exposure at installation, not just evaluation.
+        // Its preparation guard is the value being validated, not an extra
+        // competing owner. Keep it during cleanup and restore it for each
+        // selected-address world; the readiness check itself has no effects.
+        let prepared = self.active_values.split_off(held);
+        let ready = self.require_ready(
+            super::inputs::Operand {
+                ty,
+                borrowing: value,
+                place: None,
+                span: value_span,
+            },
+            ir::Passing::Take,
+        );
+        self.active_values.extend(prepared);
+        ready?;
+        self.store_contents(place, &[], value, false, value_span)
     }
 }

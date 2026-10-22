@@ -195,11 +195,11 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
 struct Graph['a]{{parent:&'a mut I64,child:&'a I64}}
 fn main()->I64{{
     var n=7
-    let parent=&mut n
-    let child=&*parent
-    let graph=Graph{{parent:parent,child:child}}
+    let other=2
+    let graph=Graph{{parent:&mut n,child:&other}}
+    let child=&*graph.parent
     discard(graph)
-    0
+    *child
 }}
 "#
     );
@@ -207,8 +207,5 @@ fn main()->I64{{
         .err()
         .expect("discard cannot hide a suspended actual input");
     assert_eq!(error.code, "B002", "{error:?}");
-    assert!(
-        error.message.contains("simultaneous call entitlement"),
-        "{error:?}"
-    );
+    assert!(error.message.contains("live loan"), "{error:?}");
 }

@@ -147,35 +147,6 @@ fn alternative_bindings_do_not_relabel_invariant_or_nested_origins() {
 }
 
 #[test]
-fn each_selected_cleanup_is_checked_against_its_actual_retained_loans() {
-    let guards = r#"
-struct Guard['a]{value:&'a mut I64}
-impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{*self.value=*self.value+1}}
-struct Parts['a]{parent:Guard['a],child:Guard['a],tag:Bool}
-fn f(tag:Bool)->I64{
-    var n=0
-    let parent=Guard{value:&mut n}
-    let child=Guard{value:&mut *parent.value}
-    let parts=Parts{parent:move parent,child:move child,tag}
-    match parts{
-"#;
-    let suffix = "=>{()}};n}\nfn main()->I64{0}";
-    // Both choices destroy the child before its parent, despite exchanging
-    // the names and their written initialization order.
-    check_source(&format!(
-        "{guards}Parts{{tag:true,parent:a,child:b}}|Parts{{tag:false,parent:b,child:a}}{suffix}"
-    ))
-    .unwrap();
-    // The second choice alone has parent-first cleanup.
-    let error = check_source(&format!(
-        "{guards}Parts{{tag:true,parent:a,child:b}}|Parts{{tag:false,child:b,parent:a}}{suffix}"
-    ))
-    .err()
-    .expect("unsafe selected cleanup accepted");
-    assert_eq!(error.code, "B002", "{error:?}");
-}
-
-#[test]
 fn candidate_and_body_expansion_share_the_explicit_work_budget() {
     let choices = std::iter::repeat_n("true", 100)
         .chain(["false"])

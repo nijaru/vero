@@ -190,13 +190,13 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
                 fields: vec![],
             });
             argument.borrowing = checker.states[&0].borrowing.clone();
-            let argument = if passing == Passing::Shared {
-                checker.borrow_argument(argument, false, span(110)).unwrap()
+            let granted = if passing == Passing::Shared {
+                checker
+                    .borrow_argument(argument, false, span(110))
+                    .and_then(|argument| checker.own_argument(argument))
             } else {
-                argument
+                checker.own_argument(argument)
             };
-            let formal = argument.ty.clone();
-            let granted = checker.own_argument(argument, &formal);
             if passing == Passing::Take || access == Access::Exclusive {
                 assert_eq!(
                     granted
@@ -217,9 +217,8 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
                 });
                 again.borrowing = checker.states[&0].borrowing.clone();
                 let again = checker.borrow_argument(again, false, span(111)).unwrap();
-                let formal = again.ty.clone();
                 checker
-                    .own_argument(again, &formal)
+                    .own_argument(again)
                     .unwrap_or_else(|error| panic!("repeated readonly grant: {error:?}"));
             }
             checker.active_arguments.clear();
