@@ -317,9 +317,10 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 
 Complete owned record patterns acquire every field. Constructor patterns recurse
 through single payloads and record fields, as in `Ok(Err(code))` or
-`Holder { r: Watched.Item(n) }`. A constructor declaration without `else` requires
-all other variants to be publicly uninhabited and its payload pattern to be
-irrefutable. All declaration patterns accept a head annotation, for example
+`Holder { r: Watched.Item(n) }`. Declaration alternatives such as
+`let Ok(item) | Err(item) = value` must jointly cover the head's public type.
+A single constructor declaration requires all other variants to be publicly
+uninhabited and its payload pattern to be irrefutable. All declaration patterns accept a head annotation, for example
 `let Ok(item): Result[I64, Never] = Ok(7)`. The annotation supplies ordinary
 initializer context, not an emptiness assumption. This proof follows ordinary inference; it never infers Never to make
 a declaration valid. Nested patterns and one `..`
@@ -335,15 +336,18 @@ cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
 Root match arms and scalar leaves in record or variant payload patterns support
 integer literals/ranges and Bool literals, including nested decompositions such as
 `Header { kind: 0..=9, ready: true, .. }` and `Ok(Header { kind: 0..=9, .. })`. Integer tests in declarations,
-including nested record leaves, require ranges that cover the entire selected type,
+including nested record leaves, require joint coverage of the entire selected type; without alternatives, each range must cover that type,
 for example `let 0..=255 = byte` for U8. Their bounds must fit that type. Later uses can supply the width; without such context the
 ordinary I64 default applies, not a width selected to make the range irrefutable.
-Bool/integer literal declarations and partial/empty declaration ranges are
-refutable and reject.
+A single Bool/integer literal declaration or partial/empty range is refutable
+and rejects; alternatives can cover the domain jointly, including `true | false`.
 Range tests peel safe references and discard their inspected scalar projection;
 they never destroy a borrowed referent or retain an unnamed resource. Recursive
-match alternatives are supported as described below; alternative declarations
-and borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
+alternatives use the same binding contracts and complete-candidate order in
+matches and declarations, as described below. A declaration retains the selected
+written binding order through later statements, shadowing, and nonlocal exits;
+anonymous residue and initializer auxiliaries are cleaned before the next statement.
+Borrowed-binding guards remain unimplemented. `for` syntax and size-typed integers are not implemented.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
 field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
 
@@ -606,7 +610,10 @@ Only the selected candidate installs bindings in its written order, disposes
 anonymous residue in aggregate order, and runs the body. Named cleanup reverses
 that selected written order, including returns, `?`, break and continue. The
 lexical body has one checked type solution; each candidate's borrowing and cleanup
-must satisfy it. Alternative declarations and guards remain unimplemented.
+must satisfy it. Declarations retain that same selected order until their original
+lexical scope ends; they do not introduce a new source scope. Their alternatives
+must jointly cover the head after ordinary inference and numeric defaulting.
+Guards remain unimplemented.
 
 Record decomposition in declarations, root arms and variant payloads follows safe
 reference shells at each record node, including reference-valued fields. A shared shell
@@ -833,10 +840,11 @@ independent source. Append does not revalidate existing text.
 
 Pattern planning and coverage have a bounded implementation work budget for
 candidate construction, predicate domains and body expansion. Operational alternative
-paths also share a per-function work budget, including nested choices and loop replay.
+paths also share a per-function work budget, including nested choices, declaration
+continuations and loop replay.
 Exhaustion reports T010, not a nonexhaustiveness judgment; it does not select a
 narrower type or emit a partial match. Candidate-specific checked bodies can increase
-native code size; no compiler-cost or code-size improvement is claimed.
+native code and stack-frame size; no compiler-cost or code-size improvement is claimed.
 
 Normal exits, including typed errors and loop jumps, destroy initialized owners once.
 Returned/break results transfer before cleanup. Locals use reverse declaration order;
@@ -914,7 +922,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Uniform ready acquisition and modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
-| Match | Alternatives and borrowed-binding guards; contextual `.Case` patterns and early-exit let/var declarations |
+| Match | Borrowed-binding guards, tuple and multi/named-payload patterns; contextual `.Case` patterns and early-exit let/var declarations |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

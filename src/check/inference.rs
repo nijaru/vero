@@ -451,6 +451,12 @@ impl Inference {
                     self.block(&mut arm.body);
                 }
             }
+            ir::ExprKind::Declaration { value, candidates } => {
+                self.expression(value);
+                for candidate in candidates {
+                    self.block(&mut candidate.continuation);
+                }
+            }
             ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
             ir::ExprKind::NumericLiteral
             | ir::ExprKind::Float(_)

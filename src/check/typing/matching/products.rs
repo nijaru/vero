@@ -1,7 +1,8 @@
+use super::super::patterns::Budget;
 use crate::{
     check::inference::Numbers,
     ir::{IntegerType, MatchTest, PatternProjection, PatternTest, Ty},
-    source::{Diagnostic, Result, Span},
+    source::{Result, Span},
 };
 use std::collections::BTreeMap;
 
@@ -67,28 +68,6 @@ impl Interval {
 
     fn empty(self) -> bool {
         self.low > self.high
-    }
-}
-
-// Splitting a product can require exponential space. Bound visited/generated
-// cells, not just rectangle count (each rectangle may have many axes).
-// This is an implementation resource limit, not an exhaustiveness judgment.
-pub(in crate::check) struct Budget(usize);
-
-impl Budget {
-    pub fn new() -> Self {
-        Self(262_144)
-    }
-
-    pub fn charge(&mut self, cells: usize, span: Span) -> Result<()> {
-        self.0 = self.0.checked_sub(cells.max(1)).ok_or_else(|| {
-            Diagnostic::new(
-                span,
-                "T010",
-                "match coverage exceeds the implementation budget",
-            )
-        })?;
-        Ok(())
     }
 }
 

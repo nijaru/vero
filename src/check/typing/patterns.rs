@@ -9,6 +9,27 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+// Bound charged pattern/coverage work and operational continuation replay.
+// Exhaustion is an implementation limit, not a refutability judgment.
+pub(in crate::check) struct Budget(usize);
+
+impl Budget {
+    pub fn new() -> Self {
+        Self(262_144)
+    }
+
+    pub fn charge(&mut self, cells: usize, span: Span) -> Result<()> {
+        self.0 = self.0.checked_sub(cells.max(1)).ok_or_else(|| {
+            Diagnostic::new(
+                span,
+                "T010",
+                "pattern checking exceeds the implementation budget",
+            )
+        })?;
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(super) enum PatternMode {
     #[default]
@@ -22,6 +43,27 @@ pub(super) struct PatternContext<'a> {
     pub borrow: Option<Access>,
     pub uncertain: bool,
     pub mode: PatternMode,
+}
+
+pub(super) fn validate_acquisitions<'a>(
+    patterns: impl IntoIterator<Item = &'a ResolvedPattern>,
+) -> Result<()> {
+    let mut contracts = std::collections::BTreeMap::new();
+    for pattern in patterns {
+        for binding in pattern.bindings.iter().filter(|binding| !binding.discard) {
+            if contracts
+                .insert(binding.local, binding.passing)
+                .is_some_and(|previous| previous != binding.passing)
+            {
+                return Err(Diagnostic::new(
+                    binding.span,
+                    "T001",
+                    "alternative patterns must use the same acquisition kind",
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct IntegerBinding {
@@ -49,12 +91,19 @@ impl IntegerBinding {
 impl Elaborator<'_> {
     // These obligations do not control flow. Select widths through all ordinary
     // contexts and numeric defaults before proving that a range is irrefutable.
-    pub(super) fn validate_declaration_patterns(&self) -> Result<()> {
+    pub(super) fn validate_declaration_patterns(&mut self) -> Result<()> {
         for (&span, integer) in &self.integer_bindings {
             integer.validate(&self.resolved(&integer.ty), span)?;
         }
-        for destructure in self.facts.destructures.values() {
-            for test in &destructure.pattern.tests {
+        let mut updates = Vec::new();
+        for (&span, destructure) in &self.facts.destructures {
+            if destructure.candidates.len() > 1 {
+                let reachable =
+                    self.declaration_coverage(&destructure.head, &destructure.candidates, span)?;
+                updates.push((span, reachable));
+                continue;
+            }
+            for test in &destructure.candidates[0].pattern.tests {
                 let crate::ir::MatchTest::Variant(selected) = test.kind else {
                     continue;
                 };
@@ -77,6 +126,16 @@ impl Elaborator<'_> {
                 }
             }
         }
+        for (span, reachable) in updates {
+            let declaration = self
+                .facts
+                .destructures
+                .get_mut(&span)
+                .expect("resolved declaration");
+            for (candidate, reachable) in declaration.candidates.iter_mut().zip(reachable) {
+                candidate.reachable = reachable;
+            }
+        }
         Ok(())
     }
 
@@ -95,21 +154,37 @@ impl Elaborator<'_> {
             .transpose()?;
         let ty = self.expr(value, annotation.as_ref(), true, admitted)?;
         let head = annotation.unwrap_or_else(|| ty.clone());
-        let resolved = self.resolve_pattern(
-            pattern,
-            &head,
-            PatternContext {
-                mode: PatternMode::Declaration,
-                ..PatternContext::default()
-            },
-        )?;
-        self.facts.destructures.insert(
-            span,
-            Destructure {
-                head,
+        let mut budget = super::PatternBudget::new();
+        let selections = super::matching::candidates::declaration_selections(pattern, &mut budget)?;
+        let alternatives = selections.len() > 1;
+        let mut candidates = Vec::new();
+        for choices in &selections {
+            let resolved = self.resolve_pattern(
+                pattern,
+                &head,
+                PatternContext {
+                    choices: Some(choices),
+                    mode: if alternatives {
+                        PatternMode::Selection
+                    } else {
+                        PatternMode::Declaration
+                    },
+                    ..PatternContext::default()
+                },
+            )?;
+            budget.charge(
+                resolved.tests.len() + resolved.nodes.len() + resolved.bindings.len() + 1,
+                span,
+            )?;
+            candidates.push(super::DeclarationCandidate {
                 pattern: resolved,
-            },
-        );
+                reachable: true,
+            });
+        }
+        validate_acquisitions(candidates.iter().map(|candidate| &candidate.pattern))?;
+        self.facts
+            .destructures
+            .insert(span, Destructure { head, candidates });
         Ok(ty)
     }
 
@@ -133,13 +208,7 @@ impl Elaborator<'_> {
         resolved: &mut ResolvedPattern,
     ) -> Result<()> {
         if let BindingPatternKind::Alternatives(alternatives) = &pattern.kind {
-            let choices = context.choices.ok_or_else(|| {
-                Diagnostic::new(
-                    pattern.span,
-                    "T010",
-                    "alternative declaration patterns are not yet supported",
-                )
-            })?;
+            let choices = context.choices.expect("enumerated pattern alternatives");
             return self.pattern_at(
                 &alternatives[choices[&pattern.span]],
                 ty,

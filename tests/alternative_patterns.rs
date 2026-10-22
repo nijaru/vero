@@ -109,11 +109,6 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "fn f(v:Result[I64,I64])->I64{let Ok(n)|Err(n)=v;n}",
-            "T010",
-            "alternative declaration",
-        ),
-        (
             "fn f(v:Result[Bool,Never])->I64{match v{Ok(true|false)=>{1}}}",
             "parse",
             "",

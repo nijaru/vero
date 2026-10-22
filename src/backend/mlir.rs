@@ -5,6 +5,7 @@
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
 mod conversions;
+mod declarations;
 mod entry;
 mod float_conversions;
 mod layout;
@@ -1143,6 +1144,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 self.mark(&join);
                 output.unwrap()
+            }
+            ExprKind::Declaration { value, candidates } => {
+                return self.declaration(value, candidates, &expr.ty);
             }
             ExprKind::Loop { body } => {
                 let continuing = self.module.program.inhabited(&expr.ty);

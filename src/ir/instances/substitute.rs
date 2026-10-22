@@ -234,6 +234,28 @@ impl Substitute<'_> {
                     })
                     .collect(),
             },
+            ExprKind::Declaration { value, candidates } => ExprKind::Declaration {
+                value: Box::new(self.expr(value)),
+                candidates: candidates
+                    .iter()
+                    .map(|candidate| crate::ir::DeclarationCandidate {
+                        tests: candidate
+                            .tests
+                            .iter()
+                            .map(|test| crate::ir::PatternTest {
+                                projection: test.projection.clone(),
+                                ty: self.ty(&test.ty),
+                                borrow: test.borrow,
+                                kind: test.kind,
+                                span: test.span,
+                            })
+                            .collect(),
+                        reachable: candidate.reachable,
+                        bindings: candidate.bindings.clone(),
+                        continuation: self.block(&candidate.continuation),
+                    })
+                    .collect(),
+            },
             ExprKind::Loop { body } => ExprKind::Loop {
                 body: self.block(body),
             },

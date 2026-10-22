@@ -254,14 +254,20 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<ir::Stmt> {
         let facts = self.typing.destructure(span).clone();
-        self.check_pattern(&facts.pattern)?;
+        let pattern = facts
+            .candidates
+            .into_iter()
+            .next()
+            .expect("declaration candidate")
+            .pattern;
+        self.check_pattern(&pattern)?;
         let value = self.expr(syntax, Some(&facts.head))?;
         let continuing = self.program.inhabited(&value.ty);
         let value = self.own(value)?;
         if !continuing {
             return Ok(ir::Stmt::Expr(value));
         }
-        for test in &facts.pattern.tests {
+        for test in &pattern.tests {
             self.inspect_pattern_test(
                 test,
                 &value.ty,
@@ -270,7 +276,7 @@ impl FunctionChecker<'_> {
             )?;
         }
         let bindings = self.bind_pattern(
-            facts.pattern,
+            pattern,
             &value.ty,
             &value.borrowing,
             PatternStorage::Acquired,

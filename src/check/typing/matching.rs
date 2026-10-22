@@ -1,13 +1,13 @@
-mod candidates;
+pub(super) mod candidates;
 mod products;
 
 use super::Elaborator;
+use super::patterns::Budget;
 use crate::{
     ast,
     ir::{IntegerType, MatchTest, Ty, TypeVariable, loans::Access},
     source::{Diagnostic, Result, Span},
 };
-pub(in crate::check) use products::Budget;
 use products::{Exclusion, ProductCoverage};
 
 // Disjoint remaining intervals avoid enumerating fixed-width integer values.
@@ -228,26 +228,9 @@ impl Elaborator<'_> {
                 )?;
                 group.push(candidate);
             }
-            let mut contracts = std::collections::BTreeMap::new();
-            for candidate in &group {
-                for binding in candidate
-                    .pattern
-                    .bindings
-                    .iter()
-                    .filter(|binding| !binding.discard)
-                {
-                    if contracts
-                        .insert(binding.local, binding.passing)
-                        .is_some_and(|previous| previous != binding.passing)
-                    {
-                        return Err(Diagnostic::new(
-                            binding.span,
-                            "T001",
-                            "alternative patterns must use the same acquisition kind",
-                        ));
-                    }
-                }
-            }
+            super::patterns::validate_acquisitions(
+                group.iter().map(|candidate| &candidate.pattern),
+            )?;
             prepared.push(group);
         }
         let mut coverage = Coverage(if structural {
@@ -573,47 +556,97 @@ impl Elaborator<'_> {
     ) -> Result<bool> {
         let mut uncertain = false;
         for (&case, product) in products {
-            budget.charge(1, span)?;
-            let mut exclusions = Vec::new();
-            for (projection, ty) in product.axes() {
-                budget.charge(projection.len() + 1, span)?;
-                let ty = self.resolved(ty);
-                if !matches!(ty, Ty::Result(..) | Ty::Enum(..) | Ty::BuiltinEnum(..)) {
-                    continue;
-                }
-                let guards = projection
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(index, step)| {
-                        if let crate::ir::PatternProjection::Variant(tag) = step {
-                            Some((projection[..index].to_vec(), MatchTest::Variant(*tag)))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>();
-                let tags = self.values.program.variant_tags(&ty);
-                budget.charge(tags.len().saturating_mul(guards.len() + 1), span)?;
-                for tag in tags {
-                    let readiness = self.case_readiness(&ty, MatchTest::Variant(tag));
-                    if readiness == Some(true) {
-                        continue;
-                    }
-                    uncertain |= readiness.is_none();
-                    let mut tests = guards.clone();
-                    tests.push((projection.clone(), MatchTest::Variant(tag)));
-                    exclusions.push(Exclusion {
-                        tests,
-                        unknown: readiness.is_none(),
-                    });
-                }
-            }
-            product.refresh(&exclusions, budget, span)?;
+            uncertain |= self.refresh_product(product, budget, span)?;
             if product.empty() {
                 coverage.take(case);
             }
         }
         Ok(uncertain)
+    }
+
+    fn refresh_product(
+        &self,
+        product: &mut ProductCoverage,
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<bool> {
+        let mut uncertain = false;
+        budget.charge(1, span)?;
+        let mut exclusions = Vec::new();
+        for (projection, ty) in product.axes() {
+            budget.charge(projection.len() + 1, span)?;
+            let ty = self.resolved(ty);
+            if !matches!(ty, Ty::Result(..) | Ty::Enum(..) | Ty::BuiltinEnum(..)) {
+                continue;
+            }
+            let guards = projection
+                .iter()
+                .enumerate()
+                .filter_map(|(index, step)| {
+                    if let crate::ir::PatternProjection::Variant(tag) = step {
+                        Some((projection[..index].to_vec(), MatchTest::Variant(*tag)))
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>();
+            let tags = self.values.program.variant_tags(&ty);
+            budget.charge(tags.len().saturating_mul(guards.len() + 1), span)?;
+            for tag in tags {
+                let readiness = self.case_readiness(&ty, MatchTest::Variant(tag));
+                if readiness == Some(true) {
+                    continue;
+                }
+                uncertain |= readiness.is_none();
+                let mut tests = guards.clone();
+                tests.push((projection.clone(), MatchTest::Variant(tag)));
+                exclusions.push(Exclusion {
+                    tests,
+                    unknown: readiness.is_none(),
+                });
+            }
+        }
+        product.refresh(&exclusions, budget, span)?;
+        Ok(uncertain)
+    }
+
+    pub(super) fn declaration_coverage(
+        &self,
+        head: &Ty,
+        candidates: &[super::DeclarationCandidate],
+        span: Span,
+    ) -> Result<Vec<bool>> {
+        let mut budget = Budget::new();
+        let mut product = ProductCoverage::default();
+        for candidate in candidates {
+            for test in &candidate.pattern.tests {
+                budget.charge(test.projection.len() + 1, test.span)?;
+                let ty = self.resolved(&test.ty);
+                if matches!(test.kind, MatchTest::Variant(_)) {
+                    let tags = self.values.program.variant_tags(&ty);
+                    budget.charge(tags.len(), test.span)?;
+                    product.tag_axis(test, &ty, tags.len());
+                } else {
+                    product.axis(test, &ty);
+                }
+            }
+        }
+        product.initialize();
+        self.refresh_product(&mut product, &mut budget, span)?;
+        let mut reachable = Vec::new();
+        for candidate in candidates {
+            let (selected, _) =
+                product.take(&candidate.pattern.tests, &self.numbers, &mut budget, span)?;
+            reachable.push(selected && self.inhabited(head) != Some(false));
+        }
+        if !product.empty() && self.inhabited(head) != Some(false) {
+            return Err(Diagnostic::new(
+                span,
+                "T004",
+                "declaration pattern must cover every case",
+            ));
+        }
+        Ok(reachable)
     }
 
     fn prepare_match_arm(

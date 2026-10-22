@@ -12,7 +12,7 @@ mod operators;
 mod patterns;
 mod values;
 
-pub(super) use matching::Budget as PatternBudget;
+pub(super) use patterns::Budget as PatternBudget;
 
 use super::{
     Names, Symbol,
@@ -61,7 +61,13 @@ pub(super) enum Field {
 #[derive(Clone)]
 pub(super) struct Destructure {
     pub head: Ty,
+    pub candidates: Vec<DeclarationCandidate>,
+}
+
+#[derive(Clone)]
+pub(super) struct DeclarationCandidate {
     pub pattern: ResolvedPattern,
+    pub reachable: bool,
 }
 
 #[derive(Clone)]
@@ -225,6 +231,23 @@ impl Typing {
     pub fn match_candidates(&self, span: Span) -> &[MatchCandidate] {
         &self.match_arms[&span]
     }
+    pub fn continuation_work(&self, start: Span, end: Span) -> usize {
+        self.types
+            .range(
+                Span {
+                    source: start.source,
+                    start: start.start,
+                    end: 0,
+                }..=Span {
+                    source: end.source,
+                    start: end.end,
+                    end: usize::MAX,
+                },
+            )
+            .count()
+            + 1
+    }
+
     pub fn destructure(&self, span: Span) -> &Destructure {
         &self.destructures[&span]
     }
@@ -303,7 +326,8 @@ impl Typing {
             .chain(
                 self.destructures
                     .values_mut()
-                    .map(|facts| &mut facts.pattern),
+                    .flat_map(|facts| &mut facts.candidates)
+                    .map(|candidate| &mut candidate.pattern),
             )
         {
             for test in &mut pattern.tests {

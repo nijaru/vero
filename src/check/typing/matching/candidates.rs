@@ -1,5 +1,5 @@
 //! Enumerate choices in the original pattern tree, never synthetic executable ASTs.
-use super::products::Budget;
+use super::Budget;
 use crate::{
     ast,
     source::{Result, Span},
@@ -26,12 +26,31 @@ pub(super) fn selected<'a>(mut pattern: &'a ast::Pattern, choices: &Selection) -
 }
 
 pub(super) fn selections(pattern: &ast::Pattern, budget: &mut Budget) -> Result<Vec<Selection>> {
+    enumerate(pattern.span, budget, |choices, encountered, budget| {
+        visit_root(pattern, choices, encountered, budget)
+    })
+}
+
+pub(in crate::check::typing) fn declaration_selections(
+    pattern: &ast::BindingPattern,
+    budget: &mut Budget,
+) -> Result<Vec<Selection>> {
+    enumerate(pattern.span, budget, |choices, encountered, budget| {
+        visit(pattern, choices, encountered, budget)
+    })
+}
+
+fn enumerate(
+    span: Span,
+    budget: &mut Budget,
+    mut visit: impl FnMut(&Selection, &mut Encountered, &mut Budget) -> Result<()>,
+) -> Result<Vec<Selection>> {
     let mut choices = Selection::new();
     let mut result = Vec::new();
     loop {
         let mut encountered = Vec::new();
-        visit_root(pattern, &choices, &mut encountered, budget)?;
-        budget.charge(encountered.len() + 1, pattern.span)?;
+        visit(&choices, &mut encountered, budget)?;
+        budget.charge(encountered.len() + 1, span)?;
         result.push(
             encountered
                 .iter()

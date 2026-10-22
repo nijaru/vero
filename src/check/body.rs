@@ -4,6 +4,7 @@ mod calls;
 mod capabilities;
 mod cleanup;
 mod control;
+mod declaration_choices;
 mod destructuring;
 mod effects;
 mod envelopes;
@@ -710,16 +711,39 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<ir::Block> {
         self.depth += 1;
         self.cleanup_regions.push();
+        self.block_contents(syntax, 0, expected, required)
+    }
+
+    // Replay a continuation in the original scope: no scope entry, no new
+    // lexical identities. Every path owns completion of this scope exactly once.
+    fn block_contents(
+        &mut self,
+        syntax: &ast::Block,
+        start: usize,
+        expected: Option<&Ty>,
+        required: bool,
+    ) -> Result<ir::Block> {
         let lexical_region = self.cleanup_regions.len() - 1;
         let mut statements = Vec::new();
         let mut terminated = false;
-        for statement in &syntax.statements {
+        for (index, statement) in syntax.statements.iter().enumerate().skip(start) {
             if terminated {
                 return Err(Diagnostic::new(
                     statement.span,
                     "T002",
                     "unreachable statement",
                 ));
+            }
+            if matches!(statement.kind, ast::StmtKind::Destructure { .. })
+                && self.typing.destructure(statement.span).candidates.len() > 1
+            {
+                let result = self.declaration_continuation(syntax, index, expected, required)?;
+                return Ok(ir::Block {
+                    span: syntax.span,
+                    ty: result.ty.clone(),
+                    statements,
+                    tail: Some(Box::new(result)),
+                });
             }
             self.cleanup_regions.push();
             let checked = match &statement.kind {

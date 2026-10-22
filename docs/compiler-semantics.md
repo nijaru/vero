@@ -946,9 +946,41 @@ budget charges operational alternatives, including nested expansion and loop rep
 The native backend receives ordered candidate arms with their checked binding and
 body plans. Its existing regions therefore use the selected candidate's written
 owner order. No runtime cleanup selector is required for these match-local bindings.
-Plain-declaration alternatives remain unsupported: their selected order would have
-to survive subsequent statements in the enclosing lexical region. Guards remain
-unimplemented.
+Declaration alternatives use the same original-tree selections and per-name
+contracts. Their joint product coverage is proved after ordinary type/numeric
+inference; unknown payloads remain possible, rather than becoming invented Never.
+Single-pattern declaration checks retain their existing irrefutability obligations.
+
+The operational checker enters the original block once. At an alternative
+declaration it checks/acquires the initializer once, then replays the remaining
+original statements per candidate against frozen Typing, without a new source
+scope. Static type-use and Drop-ancestor checks run even when the initializer
+diverges before selection. Each path installs its own bindings, destroys residue, and finishes the
+initializer region before the continuation. It keeps the selected order and
+actual loans correlated through subsequent statements, shadowing, loop exits,
+and cleanup of all locals in that original block, including earlier locals.
+Continuing paths join only after scope completion, against a baseline with the
+same outside cleanup boundary. Outgoing values are frozen, transferred and
+protected before cleanup, as for ordinary blocks. Candidate namespaces and the
+per-function operational budget cover the whole continuation, not only selection.
+
+Checked IR represents that completion as a distinct Declaration control value
+in the original block's result position. Its candidates contain full-head tests,
+binding plans and checked continuations; its result carries the joined borrowing
+summary consumed by existing block-result machinery. This is not a generated
+source AST, a new lexical scope, or a generic body checked under substitutions.
+Inference finalization, instance substitution, layout collection and call discovery
+traverse the initializer and all continuations.
+
+Native lowering evaluates the initializer in its own region, detaches that
+region's owner list, and emits complete-candidate tests before relocation.
+The selected branch disposes residue and initializer auxiliaries before emitting
+the continuation. Internal regions clean suffix locals, selected bindings in
+reverse written order, then earlier locals. Earlier-local cleanup code may be
+shared after the result's bits have moved out; the checker has already validated
+it in each candidate state, not only in a merged state. These continuations can
+expand checked/native code, with explicit work limits but no benchmark claim.
+Guards remain unimplemented.
 
 A checked destructuring statement carries one acquired head and the complete leaf
 projection list. Operational record/constructor-node checks run even without leaves and use

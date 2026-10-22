@@ -813,6 +813,7 @@ impl Expr {
             | ExprKind::Try(_)
             | ExprKind::If { .. }
             | ExprKind::Match { .. }
+            | ExprKind::Declaration { .. }
             | ExprKind::Loop { .. }
             | ExprKind::Block(_) => true,
         }
@@ -868,6 +869,12 @@ pub(crate) enum ExprKind {
         dereferences: usize,
         consuming: bool,
         arms: Vec<Arm>,
+    },
+    // Scope-completing declaration choice. This checked control expression is
+    // the enclosing block's result, not a new source expression or lexical scope.
+    Declaration {
+        value: Box<Expr>,
+        candidates: Vec<DeclarationCandidate>,
     },
     Loop {
         body: Block,
@@ -1061,6 +1068,13 @@ pub(crate) struct PatternTest {
     pub borrow: Option<crate::ir::loans::Access>,
     pub kind: MatchTest,
     pub span: Span,
+}
+
+pub(crate) struct DeclarationCandidate {
+    pub tests: Vec<PatternTest>,
+    pub reachable: bool,
+    pub bindings: Vec<PatternBinding>,
+    pub continuation: Block,
 }
 
 pub(crate) struct Arm {
