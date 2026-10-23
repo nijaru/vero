@@ -54,35 +54,34 @@ impl Frame {
         position: Position,
         sources: &BTreeSet<Position>,
     ) {
-        // Observing a value is not acquiring another owner. Waive only each
-        // identical source; all other possible suppliers retain their direction.
-        let permissions = self
-            .values
-            .keys()
-            .map(|holder| {
-                let mut forward = Proof::yes();
-                let mut reverse = Proof::yes();
-                for source in sources {
-                    if source != holder {
-                        forward = forward.and(&self.permission(holder, source));
-                        reverse = reverse.and(&self.permission(source, holder));
-                    }
-                }
-                (holder.clone(), forward, reverse)
-            })
-            .collect::<Vec<_>>();
+        // An observation is the same current descriptor, not an independent
+        // exclusive peer. Keep that identity separate from Q, or a later child
+        // of the source would incorrectly become a peer of its observation.
+        let roles: BTreeSet<_> = sources
+            .iter()
+            .filter(|source| !self.value(source).supply.is_absent())
+            .flat_map(|source| self.storage_roles(source))
+            .cloned()
+            .collect();
+        // An observed descendant cannot coexist with a role excluded by its
+        // enclosing pointer, even if its current source slot exists on both
+        // branches. Preserve that presence context separately from supplier Q.
+        let excluded = if let Position::Referent(owner, _) = &position {
+            self.copied_exclusions(&position, &[owner.as_ref().clone()].into())
+        } else {
+            BTreeSet::new()
+        };
         self.copy(position.clone(), sources);
-        for (holder, forward, reverse) in permissions {
-            self.permissions
-                .insert((holder.clone(), position.clone()), forward);
-            self.permissions.insert((position.clone(), holder), reverse);
+        self.exclude(&position, &excluded);
+        if !roles.is_empty() {
+            self.current_roles.insert(position, roles);
         }
     }
 
     pub(super) fn relocate_referent(&mut self, owner: &Position, mut view: Referent) {
         for (path, sources) in &mut view.descriptors {
             let position = Position::Referent(Box::new(owner.clone()), path.clone());
-            self.copy(position.clone(), sources);
+            self.project(position.clone(), sources);
             *sources = [position].into();
         }
         self.referents.insert(owner.clone(), view);

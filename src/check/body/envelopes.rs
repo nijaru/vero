@@ -221,6 +221,10 @@ impl FunctionChecker<'_> {
                     "returned capabilities must be jointly usable alongside continuing caller storage",
                 ));
             }
+            let current_holder = input
+                .storage
+                .as_ref()
+                .and_then(|storage| self.storage_holder(&storage.descriptor(), &input.positions));
             let mut permission = Proof::yes();
             for target in &input.positions {
                 let target_value = self.capabilities.value(target);
@@ -237,7 +241,14 @@ impl FunctionChecker<'_> {
                     {
                         continue;
                     }
-                    permission = permission.and(&self.capabilities.permission(holder, target));
+                    let current = if let Some(current) = &current_holder {
+                        self.capabilities.holder_permission(holder, target, current)
+                    } else if access == Access::Shared {
+                        self.capabilities.shared_permission(holder, target)
+                    } else {
+                        self.capabilities.observation_permission(holder, target)
+                    };
+                    permission = permission.and(&current);
                 }
             }
             self.proofs.accesses.push(Obligation {

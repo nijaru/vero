@@ -1,3 +1,4 @@
+mod identity;
 mod invocation;
 mod referents;
 mod supply;
@@ -41,9 +42,10 @@ pub(super) struct Frame {
     exclusions: BTreeSet<(Position, Position)>,
     // Conditional absence of a guard conflict, independent of access Q.
     storage: BTreeSet<(Position, Position)>,
-    // Current-address views retain only reflexive holder identity. Replacing a
-    // source revokes it; historical views never become current holders again.
-    selected_roles: BTreeMap<Position, Position>,
+    // Current addresses and typed observations identify finite descriptor slots,
+    // not independent exclusive peers. Replacement revokes that identity;
+    // frozen values never become current holders again.
+    current_roles: BTreeMap<Position, BTreeSet<Position>>,
     pub(super) referents: BTreeMap<Position, Referent>,
 }
 
@@ -118,18 +120,8 @@ impl Frame {
             .retain(|(left, right)| !removed.contains(left) && !removed.contains(right));
         self.permissions
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
-        self.selected_roles.retain(|view, source| {
-            !removed.contains(view)
-                && !removed.contains(source)
-                && !removed.contains(source.storage_role())
-        });
-    }
-
-    pub fn storage_role<'a>(&'a self, position: &'a Position) -> &'a Position {
-        let role = position.storage_role();
-        self.selected_roles
-            .get(role)
-            .map_or(role, |source| self.storage_role(source))
+        self.current_roles
+            .retain(|view, sources| !removed.contains(view) && sources.is_disjoint(removed));
     }
 
     pub fn capture_address_role(&mut self, address: Position, source: Position) {
@@ -145,11 +137,12 @@ impl Frame {
             self.permissions
                 .insert((role, address.clone()), Proof::yes());
         }
-        self.selected_roles.insert(address, source);
+        let roles = self.storage_roles(&source).cloned().collect();
+        self.current_roles.insert(address, roles);
     }
 
     pub fn finish_selection(&mut self, view: &Position) {
-        self.selected_roles.remove(view);
+        self.current_roles.remove(view);
     }
 
     pub fn value(&self, position: &Position) -> &Value {
@@ -169,6 +162,8 @@ impl Frame {
             Proof::yes()
         } else if held == exercised {
             Proof::no()
+        } else if self.exclusions.contains(&(held.clone(), exercised.clone())) {
+            Proof::yes()
         } else {
             self.permissions
                 .get(&(held.clone(), exercised.clone()))
@@ -179,6 +174,7 @@ impl Frame {
 
     pub fn storage_permitted(&self, held: &Position, target: &Position) -> bool {
         held.incompatible(target)
+            || (held != target && self.exclusions.contains(&(held.clone(), target.clone())))
             || self.storage.contains(&(held.clone(), target.clone()))
             || !self.value(held).guards.iter().any(|guard| {
                 self.value(target)
@@ -191,11 +187,8 @@ impl Frame {
     pub(super) fn invalidate_storage_refinements(&mut self, changed: &BTreeSet<Position>) {
         self.exclusions
             .retain(|(left, right)| !changed.contains(left) && !changed.contains(right));
-        self.selected_roles.retain(|view, source| {
-            !changed.contains(view)
-                && !changed.contains(source)
-                && !changed.contains(source.storage_role())
-        });
+        self.current_roles
+            .retain(|view, sources| !changed.contains(view) && sources.is_disjoint(changed));
     }
 
     pub fn coexist(&self, left: &BTreeSet<Position>, right: &BTreeSet<Position>) -> bool {
@@ -280,9 +273,8 @@ impl Frame {
         mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
     ) {
-        self.selected_roles.retain(|view, source| {
-            *view != position && *source != position && *source.storage_role() != position
-        });
+        self.current_roles
+            .retain(|view, sources| *view != position && !sources.contains(&position));
         // Qualified transport requires a valid descriptor if it exists;
         // known absence remains vacuous without creating possible DATA.
         value.derived = value.derived.and(value.supply.when_present());
@@ -379,18 +371,26 @@ impl Frame {
                         // shared child does not block a parent's shared read,
                         // even when that parent descriptor is exclusive. Held
                         // exclusive children still require directed permission.
-                        let forward =
-                            if *right_access == Access::Shared && a.access == Access::Shared {
-                                Proof::yes()
-                            } else {
-                                self.permission(held, accessed)
-                            };
-                        let reverse =
-                            if *left_access == Access::Shared && b.access == Access::Shared {
-                                Proof::yes()
-                            } else {
-                                self.permission(accessed, held)
-                            };
+                        let forward = if *right_access == Access::Shared
+                            && a.access == Access::Shared
+                        {
+                            Proof::yes()
+                        } else if *left_access == Access::Shared && *right_access == Access::Shared
+                        {
+                            self.shared_permission(held, accessed)
+                        } else {
+                            self.permission(held, accessed)
+                        };
+                        let reverse = if *left_access == Access::Shared
+                            && b.access == Access::Shared
+                        {
+                            Proof::yes()
+                        } else if *left_access == Access::Shared && *right_access == Access::Shared
+                        {
+                            self.shared_permission(accessed, held)
+                        } else {
+                            self.permission(accessed, held)
+                        };
                         proof = proof.and(&forward).and(&reverse);
                     }
                 }
@@ -515,7 +515,25 @@ impl Frame {
         if value.supply.possible {
             value.places = BTreeSet::from([target.clone()]);
         }
-        self.selected_roles.insert(position.clone(), source.clone());
+        let roles = self.storage_roles(source).cloned().collect();
+        self.current_roles.insert(position.clone(), roles);
+        // The address world selects one owner without retargeting the frozen
+        // DATA/loan footprint. Narrow only an already-proved observation's
+        // current role to the corresponding field of that selected owner.
+        if let Some(view) = self.referents.get(&position) {
+            for (path, observations) in &view.descriptors {
+                let mut fields = target.fields.clone();
+                fields.extend_from_slice(path);
+                let selected = super::FunctionChecker::storage_position(&target.root, fields);
+                for observation in observations {
+                    if let Some(roles) = self.current_roles.get_mut(observation)
+                        && roles.contains(&selected)
+                    {
+                        *roles = [selected.clone()].into();
+                    }
+                }
+            }
+        }
         position
     }
 
@@ -567,9 +585,7 @@ impl Frame {
                     // A selected-address or DATA-qualified view still denotes
                     // its current source holder. Retaining that parent permits
                     // its new child, without granting reverse/peer authority.
-                    if self.storage_role(parent) != self.storage_role(other) {
-                        forward = forward.and(&self.permission(other, parent));
-                    }
+                    forward = forward.and(&self.role_permission(other, parent, |_| true));
                     // Only peers transport to a retained descendant. One-way
                     // ancestry cannot invent access to another parent's child.
                     reverse = reverse
@@ -645,12 +661,27 @@ impl Frame {
     pub fn join(paths: &[Self], absent: impl Fn(usize, &Position) -> bool) -> Self {
         assert!(!paths.is_empty(), "continuing authority frames");
         let mut result = Self::default();
-        for (view, source) in &paths[0].selected_roles {
-            if paths
+        let views = paths
+            .iter()
+            .flat_map(|path| path.current_roles.keys().cloned())
+            .collect::<BTreeSet<_>>();
+        for view in views {
+            let sources = paths
                 .iter()
-                .all(|path| path.selected_roles.get(view) == Some(source))
-            {
-                result.selected_roles.insert(view.clone(), source.clone());
+                .enumerate()
+                .filter(|(index, path)| {
+                    !absent(*index, &view)
+                        && !path
+                            .values
+                            .get(&view)
+                            .is_some_and(|value| value.supply.is_absent())
+                })
+                .map(|(_, path)| path.current_roles.get(&view))
+                .collect::<Option<Vec<_>>>();
+            if let Some(sources) = sources.filter(|sources| !sources.is_empty()) {
+                result
+                    .current_roles
+                    .insert(view, sources.into_iter().flatten().cloned().collect());
             }
         }
         for (index, path) in paths.iter().enumerate() {
@@ -820,7 +851,7 @@ impl super::FunctionChecker<'_> {
         // not permission between different possible holders.
         if loaded
             .iter()
-            .map(Position::storage_role)
+            .flat_map(|position| self.capabilities.storage_roles(position))
             .cloned()
             .collect::<BTreeSet<_>>()
             != positions

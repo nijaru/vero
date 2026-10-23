@@ -66,6 +66,101 @@ fn shared_acquisition_checks_only_its_promised_readable_exposure() {
     check_source("fn main()->I64{var n=1;let parent=&mut n;let view=&parent;let child=&*parent;let copied=view;**copied+*child}").unwrap();
 }
 
+const ALIASES: &str = r#"
+struct Aliases['s,'a]{left:&'s Holder['a],right:&'s Holder['a]}
+struct MixedAliases['s,'a,'b]{left:&'s Holder['a],right:&'s Holder['a],child:&'b mut I64}
+fn aliases['s,'a](holder:&'s Holder['a])->Aliases['s,'a]{Aliases{left:holder,right:holder}}
+fn read['s,'a](a:&'s Holder['a],b:&'s Holder['a])->I64{*a.parent+*b.parent}
+fn choose['s,'a](a:&'s Holder['a],b:&'s Holder['a],first:Bool)->&'s Holder['a]{if first{a}else{b}}
+"#;
+
+#[test]
+fn native_shared_aliases_observe_current_exclusive_descriptors_without_duplicating_them() {
+    let source = format!(
+        r#"
+{HEADERS}
+{ALIASES}
+impl['a] Drop for Holder['a]{{fn drop(self:&mut Holder['a])->Unit{{*self.parent=*self.parent+1}}}}
+fn main()->Result[I64,IoError]{{
+    var n=7;var m=11
+    {{
+        let holder=Holder{{parent:&mut n}}
+        let other=Holder{{parent:&mut m}}
+        {{
+            let direct=Aliases{{left:&holder,right:&holder}}
+            print_i64(*direct.left.parent+*direct.right.parent)?
+            let passed=identity(aliases(&holder))
+            print_i64(read(passed.left,passed.right))?
+            let selected=Aliases{{left:choose(&holder,&other,true),right:choose(&holder,&other,false)}}
+            print_i64(read(selected.left,selected.right))?
+        }}
+        *holder.parent=8
+        print_i64(*holder.parent)?
+    }}
+    print_i64(n)?;print_i64(m)?
+    Ok(0)
+}}
+"#
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&source, "shared-observations");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"14\n14\n18\n8\n9\n12\n",
+        b"",
+    );
+}
+
+#[test]
+fn shared_observation_aliasing_does_not_waive_exclusive_children_or_grant_writes() {
+    for (code, body) in [
+        (
+            "B002",
+            "let a=aliases(&holder);let child=&mut *holder.parent;let observed=*a.left.parent;*child=9;observed",
+        ),
+        ("B004", "let a=aliases(&holder);*a.left.parent=9;0"),
+        (
+            "B002",
+            "let a=MixedAliases{left:&holder,right:&holder,child:&mut *holder.parent};*a.left.parent+*a.child",
+        ),
+    ] {
+        let source = format!(
+            "{HEADERS}\n{ALIASES}\nfn main()->I64{{var n=7;let holder=Holder{{parent:&mut n}};{body}}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted suspended or exclusive use: {body}"));
+        assert_eq!(error.code, code, "{body}: {error:?}");
+    }
+}
+
+#[test]
+fn returned_shared_observations_cannot_read_a_later_suspended_parent() {
+    for call in ["relay(&holder)", "identity(&holder)"] {
+        let source = format!(
+            r#"
+{HEADERS}
+fn relay['s,'a](holder:&'s Holder['a])->&'s Holder['a]{{holder}}
+fn main()->I64{{
+    var n=7
+    let holder=Holder{{parent:&mut n}}
+    let view={call}
+    let child=&mut *holder.parent
+    let observed=*view.parent
+    *child=9
+    observed
+}}
+"#
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("a returned observation must not become an independent exclusive peer");
+        assert_eq!(error.code, "B002", "{call}: {error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "*view.parent");
+    }
+}
+
 #[test]
 fn completed_aggregates_are_jointly_ready_even_before_immediate_projection() {
     for suffix in [";**value.view+*value.child", ".view;**value"] {

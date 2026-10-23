@@ -759,8 +759,12 @@ Typed referent observations have owner-relative identities, distinct from owned
 copies and actual borrows. Capture branch-local observations before joining so a
 selected child does not become an uncorrelated union of stored parents and children.
 Copies freeze their observation graph under the new pointer identity; reusing a call
-site cannot retarget an older result. Observation supplier conjunctions waive only
-the identical current supplier, not cross-candidate authority.
+site cannot retarget an older result. `body/capabilities/identity.rs` keeps finite
+current-value role sets separate from Q. Shared observations of one descriptor are
+compatible reads, not two exclusive peers; a later child still suspends an older
+observation. Every distinct candidate pair retains its original directed checks.
+Observed descendants inherit the enclosing pointer's verified absence, not invented
+presence or DATA.
 
 Result qualification supplies finite projection permissions, not stronger permissions
 on the underlying caller-slot tokens. Later loans derive their ordinary suspension
@@ -1194,8 +1198,12 @@ DATA-qualified view, never cross-candidate permission, children, or independent
 argument reservations. Frozen bits cannot claim the waiver. An address view used
 inside one replacement or invocation transaction retains its source's current-holder identity
 only while that source is unchanged. Writes, forgetting, or transaction completion
-revoke that identity; joins retain it only when every path agrees. This transports
-reflexive holder evidence, not a peer permission.
+revoke that identity. Joins union possible finite roles only when every continuing
+present alternative supplies identity; verified absence is vacuous. Selecting an
+address narrows an already-established observation identity without retargeting its
+frozen DATA or loan footprint. Call transport freezes nonreflexive relationships
+before invalidating current identities. This transports reflexive evidence, not a
+peer permission; Element coordinates remain outside exact-holder evidence.
 
 ## Recursive owned data
 

@@ -546,10 +546,10 @@ impl<'a> FunctionChecker<'a> {
         }
         let retained = self.held_positions();
         for position in retained {
-            // Holder evidence waives only one identical current storage role,
-            // including its DATA-qualified unfrozen load. With a finite address
-            // choice, cross-candidate relationships, children and reservations
-            // still check; acquired/prepared snapshots have separate identities.
+            // Exact holders and typed current-value observations permit only
+            // reflexive exercise, not independent peer authority. Every distinct
+            // candidate, real child and reservation still checks; historical
+            // acquired/prepared values cannot regain current identity.
             let value = self.capabilities.value(&position);
             if !((exclusive && !reserving) || value.access == Access::Exclusive) || !overlaps(value)
             {
@@ -569,16 +569,16 @@ impl<'a> FunctionChecker<'a> {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
-                    if self.capabilities.storage_role(&position)
-                        == self.capabilities.storage_role(accessed)
-                        && holder.is_some_and(|holder| {
-                            holder.0.contains(self.capabilities.storage_role(&position))
-                        })
-                    {
-                        proof
-                    } else {
-                        proof.and(&self.capabilities.permission(&position, accessed))
-                    }
+                    proof.and(&holder.map_or_else(
+                        || {
+                            self.capabilities
+                                .observation_permission(&position, accessed)
+                        },
+                        |holder| {
+                            self.capabilities
+                                .holder_permission(&position, accessed, holder)
+                        },
+                    ))
                 })
             };
             if permission == Proof::yes() {

@@ -545,6 +545,12 @@ recursive borrowed schemas remain staged. The complete modular interface policy 
 not implemented. Origins alone supply neither actual data nor usable authority.
 Unknown mutable calls invalidate affected refinements, not actual loans.
 
+Shared paths may alias a finite resource containing exclusive descriptors, including
+through aggregate construction, helper results, generic transport, and finite address
+choices. Their observations identify current descriptor values, not independent
+exclusive peers. A later exclusive child still suspends reads through those views;
+readonly exposure grants no write authority. This does not identify collection members.
+
 Finite owned exclusive fields/variant payloads, including through references, are
 supported within current checks. Inactive payloads and empty collections create no
 physical descriptor or permission; conditional proof is not manufactured presence.

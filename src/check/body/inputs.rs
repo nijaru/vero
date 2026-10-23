@@ -231,12 +231,23 @@ impl FunctionChecker<'_> {
                 });
                 continue;
             }
-            let roots = borrowing.at(&path).to_vec();
-            let positions = borrowing
-                .positions_at(&path)
-                .cloned()
-                .collect::<std::collections::BTreeSet<_>>();
             let absent = state.absent || !borrowing.may_contain(&path);
+            // Presence belongs to this captured address world. A cached view
+            // can retain other candidates' DATA, but an absent occurrence is
+            // not a supplier here and must not import their positions or loans.
+            let roots = if absent {
+                vec![]
+            } else {
+                borrowing.at(&path).to_vec()
+            };
+            let positions = if absent {
+                Default::default()
+            } else {
+                borrowing
+                    .positions_at(&path)
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>()
+            };
             let present = state.present && borrowing.contains_always(&path);
             let mut supply = if absent {
                 Supply::absent()

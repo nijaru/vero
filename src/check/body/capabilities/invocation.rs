@@ -138,7 +138,6 @@ impl Frame {
                 }
             }
         }
-        self.invalidate_storage_refinements(&fresh);
         let mut pairs = BTreeMap::new();
         for output in &outgoing {
             for (old, value) in &self.values {
@@ -154,13 +153,15 @@ impl Frame {
                 let mut reverse = forward.clone();
                 for source in supplied_sources {
                     if old != source || output.preserved.contains(source) {
-                        forward = forward.and(&self.permission(old, source));
+                        forward =
+                            forward.and(&self.transported_observation_permission(old, source));
                     }
-                    reverse = reverse.and(&self.permission(source, old));
+                    reverse = reverse.and(&self.transported_observation_permission(source, old));
                     if !output.preserved.contains(source) {
                         // A fresh child needs peers; an unchanged old owner
                         // keeps its original one-way permission while retained.
-                        reverse = reverse.and(&self.permission(old, source));
+                        reverse =
+                            reverse.and(&self.transported_observation_permission(old, source));
                     }
                 }
                 forward = forward.and(&output.transport);
@@ -234,6 +235,9 @@ impl Frame {
             })
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
+        // Source identities above belong to the before-call world, just like
+        // their DATA and Q. Revoke them only after freezing transport evidence.
+        self.invalidate_storage_refinements(&fresh);
         self.storage
             .retain(|(held, target)| !fresh.contains(held) && !fresh.contains(target));
         // The producer checked storage availability too, independently of Q.

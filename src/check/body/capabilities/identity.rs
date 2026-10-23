@@ -1,0 +1,114 @@
+//! Current descriptor identity is distinct from directed access permission.
+use super::Frame;
+use crate::{
+    check::authority::proof::Proof,
+    ir::{
+        borrowing::{Component, Holder},
+        capabilities::Position,
+    },
+};
+impl Frame {
+    pub fn storage_role<'a>(&'a self, position: &'a Position) -> &'a Position {
+        let role = position.storage_role();
+        match self.current_roles.get(role) {
+            Some(sources) if sources.len() == 1 => sources.first().expect("one current role"),
+            _ => role,
+        }
+    }
+
+    pub(super) fn storage_roles<'a>(
+        &'a self,
+        position: &'a Position,
+    ) -> impl Iterator<Item = &'a Position> {
+        let role = position.storage_role();
+        let roles = self.current_roles.get(role);
+        roles
+            .into_iter()
+            .flatten()
+            .chain(roles.is_none().then_some(role))
+    }
+
+    pub fn holder_permission(
+        &self,
+        held: &Position,
+        accessed: &Position,
+        holder: &Holder,
+    ) -> Proof {
+        self.role_permission(held, accessed, |role| holder.0.contains(role))
+    }
+
+    pub(super) fn role_permission(
+        &self,
+        held: &Position,
+        accessed: &Position,
+        identical: impl Fn(&Position) -> bool,
+    ) -> Proof {
+        // Current-slot identity is additional evidence, not a replacement for
+        // existing direction or branch-relative noncoexistence guarantees.
+        let inherited = self.permission(held, accessed);
+        if inherited != Proof::no() {
+            return inherited;
+        }
+        let mut proof = Proof::yes();
+        for a in self.storage_roles(held) {
+            for b in self.storage_roles(accessed) {
+                if a != b || !identical(a) {
+                    proof = proof.and(&self.permission(a, b));
+                }
+            }
+        }
+        proof
+    }
+
+    fn finite_roles(&self, held: &Position, accessed: &Position) -> bool {
+        // A coarse member coordinate is not one descriptor, even when two
+        // observations have identical role sets. Keep population proof separate.
+        !self
+            .storage_roles(accessed)
+            .chain(self.storage_roles(held))
+            .any(|role| {
+                !matches!(role,
+                Position::Local(_, path) | Position::Temporary(_, path)
+                    if !path.contains(&Component::Element))
+                    && !matches!(role, Position::Incoming(source, path)
+                    if !source.is_repeated()
+                        && !path.contains(&Component::Element))
+            })
+    }
+
+    pub(in crate::check::body) fn shared_permission(
+        &self,
+        held: &Position,
+        accessed: &Position,
+    ) -> Proof {
+        if self.finite_roles(held, accessed) {
+            self.role_permission(held, accessed, |_| true)
+        } else {
+            self.permission(held, accessed)
+        }
+    }
+
+    pub(super) fn transported_observation_permission(
+        &self,
+        held: &Position,
+        accessed: &Position,
+    ) -> Proof {
+        // Preserve nonreflexive Q through a typed current-value observation.
+        // Equal descriptors remain aliases, not independent exclusive peers.
+        self.role_permission(held, accessed, |_| false)
+    }
+
+    pub(in crate::check::body) fn observation_permission(
+        &self,
+        held: &Position,
+        accessed: &Position,
+    ) -> Proof {
+        if self.current_roles.contains_key(accessed.storage_role())
+            && self.finite_roles(held, accessed)
+        {
+            self.role_permission(held, accessed, |_| true)
+        } else {
+            self.permission(held, accessed)
+        }
+    }
+}
