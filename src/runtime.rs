@@ -360,14 +360,14 @@ pub unsafe extern "C" fn k_rt_bytes_try_reserve(handle: *mut *mut c_void, additi
     if !slot.is_null() {
         // SAFETY: the caller's exclusive loan covers the existing owner.
         let bytes = unsafe { &mut *slot.cast::<Vec<u8>>() };
-        return if bytes.try_reserve_exact(additional).is_ok() {
+        return if bytes.try_reserve(additional).is_ok() {
             0
         } else {
             1
         };
     }
     let mut bytes = Vec::<u8>::new();
-    if bytes.try_reserve_exact(additional).is_err() {
+    if bytes.try_reserve(additional).is_err() {
         return 1;
     }
     // A reservation on an empty buffer must retain capacity, unlike an empty
@@ -905,6 +905,31 @@ mod tests {
             k_rt_bytes_drop(bytes);
             k_rt_bytes_drop(empty);
         }
+    }
+
+    #[test]
+    fn incremental_fallible_byte_growth_is_amortized() {
+        let mut bytes = k_rt_bytes_new();
+        let before = ALLOCATIONS.with(Cell::get);
+        // Match std.alloc's try_push route. A loose logarithmic bound protects
+        // amortization without specifying an exact capacity or growth factor.
+        let count = 8192_usize;
+        // SAFETY: bytes is the unique initialized owner slot. No views remain
+        // live across reservation/push, and destruction consumes the owner once.
+        unsafe {
+            for _ in 0..count {
+                assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 1), 0);
+                k_rt_bytes_push(&mut bytes, 65, ptr::null(), 0);
+            }
+            assert_eq!(k_rt_bytes_len(bytes), count as u64);
+            assert!(
+                view(k_rt_bytes_data(bytes), count as u64)
+                    .iter()
+                    .all(|byte| *byte == 65)
+            );
+            k_rt_bytes_drop(bytes);
+        }
+        assert!(ALLOCATIONS.with(Cell::get) - before <= 4 * count.ilog2() as usize);
     }
 
     #[test]

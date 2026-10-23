@@ -17,11 +17,14 @@ const INTEGERS: [(&str, u32, bool); 8] = [
 ];
 const PRELUDE: &str = "fn code(e:NumericError)->I64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[I64,IoError]{let zero=I64.from(argument(1)?.len())-1\n";
 
-fn result_check(source: &mut String, operation: &str, success: Option<&str>, error: i64) {
-    let ok = success
-        .map(|predicate| format!("if {predicate}{{1}}else{{0}}"))
-        .unwrap_or_else(|| "0".into());
-    source.push_str(&format!("print_i64(match {operation}{{Ok(n)=>{{{ok}}},Err(e)=>{{if code(e)=={error}{{1}}else{{0}}}}}})?\n"));
+fn result_check(source: &mut String, operation: &str, expected: Result<&str, i64>) {
+    let (ok, err) = match expected {
+        Ok(predicate) => (format!("if {predicate}{{1}}else{{0}}"), "0".into()),
+        Err(error) => ("0".into(), format!("if code(e)=={error}{{1}}else{{0}}")),
+    };
+    source.push_str(&format!(
+        "print_i64(match {operation}{{Ok(n)=>{{{ok}}},Err(e)=>{{{err}}}}})?\n"
+    ));
 }
 
 #[test]
@@ -89,8 +92,11 @@ fn integers_round_directly_to_both_formats_and_report_only_real_precision_loss()
                 result_check(
                     &mut source,
                     &format!("{target}.try_from(x)"),
-                    (rounded as i128 == value).then_some(predicate.as_str()),
-                    3,
+                    if rounded as i128 == value {
+                        Ok(predicate.as_str())
+                    } else {
+                        Err(3)
+                    },
                 );
                 lines += 2;
             }
@@ -165,14 +171,16 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
                 result_check(
                     &mut source,
                     &format!("{kind}.try_from_trunc(x)"),
-                    fits.then_some(predicate.as_str()),
-                    2,
+                    if fits { Ok(predicate.as_str()) } else { Err(2) },
                 );
                 result_check(
                     &mut source,
                     &format!("{kind}.try_from(x)"),
-                    (raw_fits && value == truncated).then_some(predicate.as_str()),
-                    if raw_fits { 3 } else { 2 },
+                    if raw_fits && value == truncated {
+                        Ok(predicate.as_str())
+                    } else {
+                        Err(if raw_fits { 3 } else { 2 })
+                    },
                 );
                 lines += 2;
                 if fits {
@@ -255,11 +263,14 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
                 result_check(
                     &mut source,
                     &format!("{to}.try_from(x)"),
-                    (value == rounded).then_some(predicate.as_str()),
-                    if value.is_finite() && rounded.is_infinite() {
-                        2
+                    if value == rounded {
+                        Ok(predicate.as_str())
                     } else {
-                        3
+                        Err(if value.is_finite() && rounded.is_infinite() {
+                            2
+                        } else {
+                            3
+                        })
                     },
                 );
                 lines += 2;

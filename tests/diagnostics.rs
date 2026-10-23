@@ -135,6 +135,83 @@ fn native_trap_locations_preserve_byte_columns() {
 }
 
 #[test]
+fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
+    let mut matches = "0".to_owned();
+    let mut alternatives = "0".to_owned();
+    for _ in 0..20 {
+        matches = format!("match true{{true=>{{{matches}}},false=>{{0}}}}");
+        alternatives = format!("match true{{true|false=>{{{alternatives}}}}}");
+    }
+    // Exercise recursive grammar, iterative Pratt/path construction, and
+    // malformed input cleanup. These cases test syntax limits, not typing.
+    let sources = [
+        format!(
+            "fn main()->I64{{{}0{}}}",
+            "(".repeat(1000),
+            ")".repeat(1000)
+        ),
+        format!("fn main()->I64{{{}", "(".repeat(1000)),
+        format!("fn f(x:{}I64)->Unit{{}}", "&".repeat(1000)),
+        format!(
+            "fn f(x:{}I64{})->Unit{{}}",
+            "List[".repeat(1000),
+            "]".repeat(1000)
+        ),
+        format!("fn main()->Bool{{{}true}}", "!".repeat(1000)),
+        format!("fn main()->I64{{{}0}}", "0+".repeat(1000)),
+        format!("fn f()->I64{{x{}}}", ".field".repeat(1000)),
+        format!("fn f()->I64{{match 0{{E{}=>{{0}}}}}}", ".Case".repeat(1000)),
+        format!(
+            "fn main()->I64{{let {}n{}=0;n}}",
+            "(".repeat(1000),
+            ")".repeat(1000)
+        ),
+        format!(
+            "fn main()->I64{{match true{{{}true{}=>{{0}},false=>{{0}}}}}}",
+            "(".repeat(1000),
+            ")".repeat(1000)
+        ),
+        format!("fn main()->I64{{{}{{0}}}}", "if false{0}else ".repeat(1000)),
+        format!("fn main()->I64{{{matches}}}"),
+        format!("fn main()->I64{{{alternatives}}}"),
+    ];
+    let directory = Directory::new();
+    for (index, source) in sources.iter().enumerate() {
+        // Also exercise the public APIs on the ordinary Rust test-thread stack.
+        for error in [
+            check_source(source).err().expect("deep syntax accepted"),
+            vero::format_source(source).expect_err("deep format accepted"),
+        ] {
+            assert_eq!(error.code, "T010", "case {index}: {error:?}");
+            assert!(error.message.contains("source syntax nesting"), "{error:?}");
+        }
+        let path = directory.write(&format!("deep-{index}.vro"), source);
+        for command in ["check", "fmt"] {
+            let mut invocation = Command::new(env!("CARGO_BIN_EXE_vero"));
+            invocation.arg(command).arg(&path);
+            if command == "fmt" {
+                invocation.arg("--write");
+            }
+            let output = invocation.output().unwrap();
+            assert_eq!(output.status.code(), Some(1), "case {index}: {output:?}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert!(stderr.contains(": T010: source syntax nesting"), "{stderr}");
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), *source);
+    }
+    // A bounded nested match still checks, and width does not spend depth.
+    let mut body = "0".to_owned();
+    for _ in 0..8 {
+        body = format!("match true{{true=>{{{body}}},false=>{{0}}}}");
+    }
+    let source = format!("fn main()->I64{{{}{body}}}", "let _=0;".repeat(1000));
+    check_source(&source).unwrap();
+    let formatted = vero::format_source(&source).unwrap();
+    check_source(&formatted).unwrap();
+}
+
+#[test]
 fn stderr_helpers_never_swallow_unknown_output_after_a_warning() {
     let directory = Directory::new();
     let binary = directory.build("fn main()->I64{1;0}", "warning");

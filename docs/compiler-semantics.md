@@ -9,6 +9,14 @@ execution. This document describes the current implementation;
 `check`, `build`, and `run` share loading, parsing, resolution, and checking.
 Only `build` and `run` invoke the native toolchain.
 
+`src/parser/nesting.rs` owns the source-depth budget. Recursive grammar entries
+check it before descending; an iterative syntax-tree walk checks constructed
+subtrees before returning them or appending another Pratt/path node. Both are
+needed: a long left-associative or suffix chain need not recurse during parsing,
+but later traversal and error-path destruction do. Checking and formatting use
+the same guards. This bounds source-shaped recursion, not every compiler graph
+or arbitrary embedding stack.
+
 The lexer keeps maximal-munch `&&` tokens. In type and prefix-expression positions,
 the parser consumes each byte as a separate `&`, preserving both nested AST spans;
 infix `&&` retains logical-and precedence. Type applications in constructor patterns
@@ -32,7 +40,7 @@ inputs when parsing or staging fails.
 | Stage | Implementation | Responsibility |
 |---|---|---|
 | Loading | `src/load.rs`, `src/stdlib.rs` | Complete file/embedded source graph, byte spans, canonical path and standard-module identity deduplication, header-first import cycles |
-| Parsing | `src/lexer.rs`, `src/parser.rs` | Tokens and braced AST |
+| Parsing | `src/lexer.rs`, `src/parser.rs`, `src/parser/nesting.rs` | Tokens, bounded source nesting, and braced AST |
 | Declarations | `src/check/mod.rs`, `headers.rs`, `aliases.rs`, `methods.rs`, `types.rs`, `well_formed.rs` | Identity, visibility, mixed binders, frozen signatures, nominal templates and requirements |
 | Lexical resolution | `src/check/flow.rs` | Binding IDs, declaration metadata, and jump targets |
 | Function typing | `src/check/typing.rs`, `typing/`, `value_types.rs` | Expression contexts, resolved headers/members, raw origin terms, and numeric selection |

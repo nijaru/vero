@@ -164,6 +164,32 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 }
 
 #[test]
+fn collection_declarations_reject_exclusive_dependencies_below_elements() {
+    // Nominal admission owns this restriction, before Drop registration. Cover
+    // direct, read-only-shell, and Drop-bearing element routes in that owner.
+    for declarations in [
+        "struct R['a]{items:List[&'a mut I64]}",
+        "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}",
+        "struct Edit['a]{value:&'a mut I64}\nimpl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{}}\nstruct R['a]{items:List[Edit['a]]}",
+    ] {
+        let source = format!("{declarations}\nfn main()->I64{{0}}");
+        let error = check_source(&source)
+            .err()
+            .expect("exclusive Element dependency admitted");
+        assert_eq!(error.code, "T010", "{error:?}");
+        assert!(
+            error.message.contains("through collection elements"),
+            "{error:?}"
+        );
+        assert_eq!(
+            error.span.start,
+            source.rfind("struct R").unwrap(),
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn native_instances_use_actual_layout_and_ordered_owned_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(

@@ -82,21 +82,11 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 }
 
 #[test]
-fn borrowed_drop_keeps_element_exclusives_and_readonly_dependencies_guarded() {
+fn borrowed_drop_keeps_readonly_dependencies_guarded() {
     vero::check_source(
         "struct R['a]{p:&'a mut I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{}}\nfn main()->I64{0}",
     )
     .unwrap();
-    for declarations in [
-        "struct R['a]{items:List[&'a mut I64]}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{}}",
-        "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->Unit{}}",
-    ] {
-        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
-            .err()
-            .expect("an exclusive dependency below Element remains unsupported");
-        assert_eq!(error.code, "T010");
-        assert!(error.message.contains("through collection elements"));
-    }
     let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{match self{R.Full(p)=>{**p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
     assert_eq!(vero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"

@@ -1,3 +1,5 @@
+mod nesting;
+
 use crate::ast::*;
 use crate::lexer::{Kind, Token, lex};
 use crate::source::{Diagnostic, Result, Span};
@@ -9,15 +11,27 @@ pub fn parse(text: &str, source: usize) -> Result<Module> {
 pub(crate) fn parse_tokens(tokens: Vec<Token<'_>>) -> Result<Module> {
     Parser {
         tokens: tokens.into_iter(),
+        nesting: 0,
     }
     .module()
 }
 
 struct Parser<'a> {
     tokens: std::vec::IntoIter<Token<'a>>,
+    nesting: usize,
 }
 
 impl<'a> Parser<'a> {
+    fn nested<T>(&mut self, parse: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.nesting == nesting::LIMIT {
+            return Err(nesting::exceeded(self.peek().span));
+        }
+        self.nesting += 1;
+        let result = parse(self);
+        self.nesting -= 1;
+        result
+    }
+
     fn peek(&self) -> &Token<'a> {
         // The lexer appends EOF; no successful parsing path consumes it.
         self.tokens.as_slice().first().expect("EOF sentinel")
@@ -590,6 +604,7 @@ impl<'a> Parser<'a> {
             span,
         };
         loop {
+            nesting::check(nesting::Node::Expr(&path))?;
             if self.eat(&Kind::Dot).is_some() {
                 let (name, end) = self.name()?;
                 path = Expr {
@@ -616,6 +631,12 @@ impl<'a> Parser<'a> {
     }
 
     fn ty(&mut self, multiline: bool) -> Result<TypeExpr> {
+        let ty = self.nested(|parser| parser.type_inner(multiline))?;
+        nesting::check(nesting::Node::Type(&ty))?;
+        Ok(ty)
+    }
+
+    fn type_inner(&mut self, multiline: bool) -> Result<TypeExpr> {
         if multiline {
             self.newlines();
         }
@@ -737,6 +758,12 @@ impl<'a> Parser<'a> {
     }
 
     fn binding_pattern(&mut self) -> Result<BindingPattern> {
+        let pattern = self.nested(Self::binding_pattern_inner)?;
+        nesting::check(nesting::Node::Binding(&pattern))?;
+        Ok(pattern)
+    }
+
+    fn binding_pattern_inner(&mut self) -> Result<BindingPattern> {
         if self.at(&Kind::Dot) {
             let (path, payload, span) = self.contextual_pattern()?;
             return Ok(BindingPattern {
@@ -881,6 +908,12 @@ impl<'a> Parser<'a> {
     }
 
     fn block(&mut self) -> Result<Block> {
+        let block = self.nested(Self::block_inner)?;
+        nesting::check(nesting::Node::Block(&block))?;
+        Ok(block)
+    }
+
+    fn block_inner(&mut self) -> Result<Block> {
         let start = self.expect(&Kind::LBrace, "'{' before block")?;
         let mut statements = Vec::new();
         let mut tail = None;
@@ -1041,12 +1074,17 @@ impl<'a> Parser<'a> {
     }
 
     fn expr(&mut self, min_bp: u8, records: bool, multiline: bool) -> Result<Expr> {
+        self.nested(|parser| parser.expression_inner(min_bp, records, multiline))
+    }
+
+    fn expression_inner(&mut self, min_bp: u8, records: bool, multiline: bool) -> Result<Expr> {
         if multiline {
             self.newlines();
         }
         let mut left = self.prefix(records, multiline)?;
         let mut compared = false;
         loop {
+            nesting::check(nesting::Node::Expr(&left))?;
             if multiline {
                 self.newlines();
             }
@@ -1245,6 +1283,12 @@ impl<'a> Parser<'a> {
     }
 
     fn if_expr(&mut self, multiline: bool) -> Result<Expr> {
+        let expr = self.nested(|parser| parser.if_expression_inner(multiline))?;
+        nesting::check(nesting::Node::Expr(&expr))?;
+        Ok(expr)
+    }
+
+    fn if_expression_inner(&mut self, multiline: bool) -> Result<Expr> {
         let start = self.bump().span;
         let condition = self.expr(0, false, multiline)?;
         self.newlines();
@@ -1354,6 +1398,12 @@ impl<'a> Parser<'a> {
     }
 
     fn match_pattern(&mut self) -> Result<Pattern> {
+        let pattern = self.nested(Self::match_pattern_inner)?;
+        nesting::check(nesting::Node::Pattern(&pattern))?;
+        Ok(pattern)
+    }
+
+    fn match_pattern_inner(&mut self) -> Result<Pattern> {
         let first = self.match_atom()?;
         if !self.at(&Kind::Pipe) {
             return Ok(first);

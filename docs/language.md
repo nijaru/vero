@@ -25,6 +25,14 @@ specifies current behavior; it is not the future design or a compiler-internals 
 
 ## Source and declarations
 
+Parsing and formatting enforce a source-nesting implementation budget: at most 32
+active recursive grammar entries and 32 nodes along a constructed syntax-tree
+branch. The two counts differ from delimiter depth. This also bounds flat operator
+and suffix chains before recursive checking or tree destruction. Excess reports
+T010 rather than changing language meaning; shallow wide programs do not spend
+depth per sibling. These guards do not establish arbitrary-stack safety for every
+compiler phase.
+
 Source is UTF-8; identifiers use ASCII letters/digits/underscores with no leading
 digit. Braces delimit blocks; indentation is formatting. Newlines or semicolons
 separate statements. A final expression remains the block result with a trailing
@@ -867,6 +875,7 @@ logical U64 counts and cleanup independently of payload bytes. Nonzero storage m
 fit the target's addressable allocation limits.
 
 Bytes.try_reserve is ordinary checked std.alloc source over a private runtime primitive.
+Fallible incremental growth is amortized; no exact capacity or growth factor is promised.
 OutOfMemory/CapacityOverflow refusal preserves owner/content/capacity. Success changes
 no length and guarantees room for the requested additional byte insertions without
 another allocation, including metadata. Zero reservation allocates nothing but still

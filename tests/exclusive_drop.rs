@@ -195,7 +195,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
 }
 
 #[test]
-fn field_cleanup_distinguishes_shared_collections_from_exclusive_elements() {
+fn field_cleanup_accepts_independent_exclusive_and_shared_collection_routes() {
     let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
     let read = format!(
         "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
@@ -212,13 +212,6 @@ fn field_cleanup_distinguishes_shared_collections_from_exclusive_elements() {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
             .unwrap_or_else(|error| panic!("{declarations}\n{error:?}"));
     }
-    let error = vero::check_source(&format!(
-        "{EDIT}\nstruct E['a]{{items:List[Edit['a]]}}\nfn main()->I64{{0}}"
-    ))
-    .err()
-    .expect("an actual exclusive dependency below Element remains unsupported");
-    assert_eq!(error.code, "T010");
-    assert!(error.message.contains("through collection elements"));
 }
 
 const COLLECTION_FIELDS: &str = r#"

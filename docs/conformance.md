@@ -201,7 +201,9 @@ Historical platform checkpoints below are unchanged.
 | I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, library-root checking without main, native entry requirements, source traps without source files, failed tools, atomic output/source protection |
 
 Numeric expectations use fixed-width reference arithmetic or independent mathematical
-bounds. Runtime operands prevent reliance solely on constant folding. Floating checks
+bounds. Floating conversion tables require the expected Result variant as well as
+its value/error; an error cannot satisfy an expected-success case. Runtime operands
+prevent reliance solely on constant folding. Floating checks
 distinguish selected-format rounding from an unintended wider intermediate; NaN payload
 portability is not promised.
 
@@ -227,8 +229,24 @@ in [compiler architecture](compiler-semantics.md).
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
   conservative compatible dependencies; a particular body's final owner/slot identity
   cannot qualify conflicting acquisition or cleanup.
-- Exclusive collection-element multiplicity, recursive borrowed schemas, cross-statement owner correlation, and repeated-site precision remain restricted. Physically enormous collections and deep-stack safety are not qualified. Checking twenty nested matches on a 2 MiB Rust embedding thread aborts for both ordinary and alternative forms; the normal-stack debug CLI reaches the alternative-work T010 diagnostic. The work budget does not establish stack safety for arbitrary inputs.
-- Refusal injection exists in standalone Rust allocator tests; native capacity conversion/cleanup is exercised, but native fault-injected OutOfMemory conversion is not. Bytes.try_extend_from_slice is delivered as ordinary source over reservation and push. Fallible List/Text growth, generic List/Slice bulk append, and explicit resource completion are not delivered. OS termination is not recoverable refusal.
+- Exclusive collection-element multiplicity, recursive borrowed schemas,
+  cross-statement owner correlation, and repeated-site precision remain restricted.
+  Physically enormous collections and arbitrary-stack safety remain unqualified.
+  Source-depth guards now reject twenty nested ordinary or alternative matches with
+  T010 on ordinary Rust test-thread stacks, replacing the earlier 2 MiB
+  embedding-thread abort. Deep parentheses, types, patterns, prefix operators, flat
+  operator/suffix chains, and malformed inputs exercise memory/file checking and
+  formatting; failed fmt --write preserves its input. Separate coverage still
+  exercises the alternative-work budget. Neither budget establishes stack safety
+  for every compiler graph or arbitrary input.
+- Standalone allocator-count tests protect amortized incremental fallible byte
+  growth without fixing an exact growth factor. Reservation tests retain
+  payload/metadata refusal and covered-insertion protection. Refusal injection
+  exists in standalone Rust allocator tests; native capacity conversion/cleanup
+  is exercised, but native fault-injected OutOfMemory conversion is not.
+  Bytes.try_extend_from_slice is delivered as ordinary source over reservation and
+  push. Fallible List/Text growth, generic List/Slice bulk append, and explicit
+  resource completion are not delivered. OS termination is not recoverable refusal.
 - Printing errors may follow partial output or failed flush after complete output, with no retry offset. Progress-bearing writer contracts are not delivered.
 - Earlier Miri runs exercised aligned growth, nested owner transfer, Copy slots, zero-sized callbacks, views, and argument copies. They were not rerun for current checkpoints and do not execute generated MLIR/reference code. Sanitizers and sustained fuzzing remain unqualified.
 
