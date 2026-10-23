@@ -1341,9 +1341,12 @@ contents and still checks embedded referent authority. The native hook receives 
 dying storage address as the reference value, then stores it in an ordinary owned
 parameter slot. Its body uses the ordinary checker and authority publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
-Borrow-containing records and enums admit finite shared dependency schemas,
-including owned Variant/Element paths. Exclusive dependencies admit finite Variant
-paths, including referenced storage, but still reject Element dependencies.
+Nominal type admission checks borrowing schemas before Drop registration; Drop
+checks coverage and bounds, not a second schema policy. Dependency classification
+keeps Element context on each route. Shared-element collections may coexist with
+exclusive sibling fields or sit below an earlier exclusive reference. An exclusive
+descriptor reached after Element still rejects, including through readonly shells.
+Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
 custom-hook dependencies independently of explicit-use liveness, intersecting

@@ -195,7 +195,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
 }
 
 #[test]
-fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
+fn field_cleanup_distinguishes_shared_collections_from_exclusive_elements() {
     let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
     let read = format!(
         "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
@@ -208,15 +208,99 @@ fn field_cleanup_does_not_admit_element_routes_or_shared_mutation() {
     for declarations in [
         "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->Unit{}}",
         "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->Unit{}}",
-        "struct E['a]{items:List[Edit['a]]}",
     ] {
-        assert_eq!(
-            vero::check_source(&format!("{EDIT}\n{declarations}\nfn main()->I64{{0}}"))
-                .err()
-                .unwrap()
-                .code,
-            "T010"
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
+            .unwrap_or_else(|error| panic!("{declarations}\n{error:?}"));
+    }
+    let error = vero::check_source(&format!(
+        "{EDIT}\nstruct E['a]{{items:List[Edit['a]]}}\nfn main()->I64{{0}}"
+    ))
+    .err()
+    .expect("an actual exclusive dependency below Element remains unsupported");
+    assert_eq!(error.code, "T010");
+    assert!(error.message.contains("through collection elements"));
+}
+
+const COLLECTION_FIELDS: &str = r#"
+struct Mixed['a]{counter:&'a mut I64,views:List[&'a I64]}
+impl['a] Drop for Mixed['a]{
+    fn drop(self:&mut Mixed['a])->Unit{
+        *self.counter=*self.counter+I64.from(self.views.len())
+        let _=print_i64(*self.views.at(0))
+    }
+}
+struct Rows['slot,'data]{views:&'slot mut List[&'data I64]}
+impl['slot,'data] Drop for Rows['slot,'data]{
+    fn drop(self:&mut Rows['slot,'data])->Unit{
+        self.views.push(self.views.at(0))
+    }
+}
+"#;
+
+const COLLECTION_NATIVE: &str = r#"
+fn discard[T](value:T)->Unit{}
+fn main()->I64{
+    let first=7
+    let second=9
+    var counter=0
+    {
+        var views:List[&I64]=list()
+        views.push(&first)
+        views.push(&second)
+        let mixed=Mixed{counter:&mut counter,views:views}
+    }
+    let _=print_i64(counter)
+    {
+        var views:List[&I64]=list()
+        views.push(&second)
+        discard(Mixed{counter:&mut counter,views:views})
+    }
+    let _=print_i64(counter)
+    var views:List[&I64]=list()
+    views.push(&first)
+    {let rows=Rows{views:&mut views}}
+    let _=print_i64(I64.from(views.len()))
+    let _=print_i64(*views.at(1))
+    0
+}
+"#;
+
+#[test]
+fn native_drop_separates_shared_collection_and_exclusive_reference_routes() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!("{COLLECTION_FIELDS}{COLLECTION_NATIVE}"),
+        "mixed-collection-drop",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n2\n9\n3\n2\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn mixed_cleanup_retains_exclusive_and_shared_member_dependencies() {
+    for changed in ["counter", "item"] {
+        let source = format!(
+            r#"
+{COLLECTION_FIELDS}
+fn main()->I64{{
+    var counter=0
+    var item=7
+    var views:List[&I64]=list()
+    views.push(&item)
+    let mixed=Mixed{{counter:&mut counter,views:views}}
+    {changed}=9
+    0
+}}
+"#
         );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("Drop still uses both independent dependency routes");
+        assert_eq!(error.code, "B002", "{changed}: {error:?}");
     }
 }
 

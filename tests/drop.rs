@@ -441,10 +441,6 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             "struct R['a]{n:I64}\nimpl['a] Drop for R['a] where 'a:'static {fn drop(self:&mut R['a])->Unit{}}",
             "T001",
         ),
-        (
-            "struct R['a]{p:&'a mut I64,v:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{}}",
-            "T010",
-        ),
     ] {
         let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
             .err()

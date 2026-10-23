@@ -967,8 +967,11 @@ Whole-local replacement destroys any remaining old value before installing the n
 one. Generated field cleanup does not dereference plain descriptors. Finite shared/exclusive fields
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
-uses the variant/tag after the hook. General exclusive element/recursive borrowed
-schemas and repeated family effects remain limited as described above. Current detailed
+uses the variant/tag after the hook. Shared-element collections may coexist with
+separate exclusive fields, or be reached through an exclusive reference. The
+unsupported case is an exclusive descriptor below an element in its dependency
+route, including through readonly shells. General recursive borrowed schemas and
+repeated family effects remain limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator

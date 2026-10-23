@@ -1,4 +1,4 @@
-//! Compiler-known Drop headers own an exclusive descriptor to dying storage.
+//! Compiler-known Drop headers over already-admitted nominal borrowing schemas.
 use crate::{
     ast,
     ir::{
@@ -46,7 +46,7 @@ pub(super) fn bounds(
     for (longer, shorter) in scope.requirements.iter() {
         declared.require(longer, shorter);
     }
-    let required = requirements(
+    requirements(
         program,
         ty,
         &declared,
@@ -54,15 +54,7 @@ pub(super) fn bounds(
         &scope.type_arguments,
         None,
         span,
-    )?;
-    if program.contains_borrow(ty) && !supported_dependencies(program, ty) {
-        return Err(Diagnostic::new(
-            span,
-            "T010",
-            "exclusive borrowed Drop through collection element paths is not supported yet",
-        ));
-    }
-    Ok(required)
+    )
 }
 
 // Prove against the nominal declaration's namespace, never the Drop signature's
@@ -197,38 +189,6 @@ fn requirements(
         required.require(substitution.origin(longer), substitution.origin(shorter));
     }
     Ok(required)
-}
-
-// Shared dependency summaries may conservatively cover possible payloads and
-// all collection elements. They grant no independent exclusive authority.
-// Finite owned variants use the ordinary presence-qualified call protocol.
-// Element multiplicity is still unsupported for exclusive cleanup. Header
-// checking proves DATA and unsuspended authority for every active descriptor.
-fn supported_dependencies(program: &CheckedProgram, ty: &Ty) -> bool {
-    let mut pending = vec![];
-    let mut element = false;
-    for (path, leaf) in program.borrow_components(ty) {
-        element |= path.contains(&crate::ir::borrowing::Component::Element);
-        pending.push(leaf);
-    }
-    let mut visited = std::collections::BTreeSet::new();
-    let mut exclusive = false;
-    while let Some(leaf) = pending.pop() {
-        exclusive |=
-            leaf.borrow().expect("borrowed dependency").1 == crate::ir::loans::Access::Exclusive;
-        if let Ty::Reference { referent, .. } = leaf {
-            if let Some(owner) = super::methods::owner(&referent)
-                && !visited.insert(owner)
-            {
-                continue;
-            }
-            for (path, leaf) in program.borrow_components(&referent) {
-                element |= path.contains(&crate::ir::borrowing::Component::Element);
-                pending.push(leaf);
-            }
-        }
-    }
-    !(exclusive && element)
 }
 
 pub(super) fn signature(
