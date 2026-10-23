@@ -1660,10 +1660,6 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "fn main()->I64{var saved:List[ByteView['static]]=list()\nlet data=bytes()\nsaved.push(data.view())\n0}",
             "B003",
         ),
-        (
-            "fn f(saved:List[&mut I64])->Unit{()}\nfn main()->I64{0}",
-            "T010",
-        ),
     ] {
         rejects(source, code);
     }

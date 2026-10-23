@@ -360,23 +360,93 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
     if ty.is_open() {
         return super::aliases::template_supported(program, ty, span, false);
     }
+    supported_context(program, ty, span, false, false)
+}
+
+pub(super) fn member_cleanup_supported(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    span: Span,
+) -> Result<()> {
+    let shape = member_shape(program, ty);
+    if shape.exclusive && shape.cleanup {
+        return Err(Diagnostic::new(
+            span,
+            "T010",
+            "exclusive borrowed components through collection elements with custom cleanup are not supported yet",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn member_reference_supported(
+    program: &crate::ir::CheckedProgram,
+    access: Access,
+    referent: &Ty,
+    borrowed: bool,
+    span: Span,
+) -> Result<()> {
+    if access == Access::Exclusive && (borrowed || member_shape(program, referent).borrows) {
+        return Err(Diagnostic::new(
+            span,
+            "T010",
+            "exclusive borrowed components through collection elements with borrowed referents or shared shells are not supported yet",
+        ));
+    }
+    Ok(())
+}
+
+// Header templates precede installation of their function's Copy/Drop facts.
+// Inspect immediate owned structure instead. An unknown owned payload still
+// needs general member cleanup when mixed with a concrete Ex frontier.
+#[derive(Default)]
+struct MemberShape {
+    borrows: bool,
+    exclusive: bool,
+    cleanup: bool,
+}
+
+fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
+    let mut shape = MemberShape::default();
+    let mut pending = vec![root.clone()];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty.clone()) {
+            continue;
+        }
+        if let Some((_, access)) = ty.borrow() {
+            shape.borrows = true;
+            shape.exclusive |= access == Access::Exclusive;
+        } else if matches!(ty, Ty::Parameter(_)) {
+            shape.borrows = true;
+            shape.cleanup = true;
+        } else {
+            let destruction = program.destruction(&ty);
+            shape.cleanup |= destruction.hook.is_some();
+            pending.extend(destruction.contents.components().map(|(_, child)| child));
+        }
+    }
+    shape
+}
+
+pub(super) fn supported_context(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    span: Span,
+    element: bool,
+    borrowed: bool,
+) -> Result<()> {
     fn visit(
         program: &crate::ir::CheckedProgram,
         ty: &Ty,
         span: Span,
         element: bool,
+        borrowed: bool,
         active: &mut Vec<Ty>,
-        checked: &mut std::collections::BTreeSet<(Ty, bool)>,
+        checked: &mut std::collections::BTreeSet<(Ty, bool, bool)>,
     ) -> Result<()> {
         if !program.contains_borrow(ty) {
             return Ok(());
-        }
-        if element && matches!(ty.borrow(), Some((_, Access::Exclusive))) {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "exclusive borrowed components through collection elements are not supported yet",
-            ));
         }
         if active.contains(ty) {
             return Err(Diagnostic::new(
@@ -385,34 +455,51 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
                 "recursive referenced data needs finite alias summaries; not supported yet",
             ));
         }
-        if checked.contains(&(ty.clone(), element)) {
+        if checked.contains(&(ty.clone(), element, borrowed)) {
             return Ok(());
+        }
+        if let Ty::List(item) = ty
+            && !borrowed
+        {
+            member_cleanup_supported(program, item, span)?;
         }
         active.push(ty.clone());
         match ty {
-            Ty::Reference { referent, .. } => {
-                visit(program, referent, span, element, active, checked)?
+            Ty::Reference {
+                access, referent, ..
+            } => {
+                if element {
+                    member_reference_supported(program, *access, referent, borrowed, span)?;
+                }
+                visit(
+                    program,
+                    referent,
+                    span,
+                    element,
+                    borrowed || element,
+                    active,
+                    checked,
+                )?;
             }
-            Ty::List(_) | Ty::Result(_, _) | Ty::Record(_, _) | Ty::Enum(_, _) => {
-                for (path, leaf) in program.borrow_components(ty) {
-                    use crate::ir::borrowing::Component;
-                    let element = element || path.contains(&Component::Element);
-                    visit(program, &leaf, span, element, active, checked)?;
+            _ => {
+                for (component, child) in program.destruction(ty).contents.components() {
+                    let element = element || component == crate::ir::borrowing::Component::Element;
+                    visit(program, &child, span, element, borrowed, active, checked)?;
                 }
             }
-            _ => {}
         }
         active.pop();
         // Cache successful checks with the collection context; shared type DAGs
         // need no repeated walks, but cycles and element restrictions still reject.
-        checked.insert((ty.clone(), element));
+        checked.insert((ty.clone(), element, borrowed));
         Ok(())
     }
     visit(
         program,
         ty,
         span,
-        false,
+        element,
+        borrowed,
         &mut Vec::new(),
         &mut Default::default(),
     )

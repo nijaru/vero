@@ -117,6 +117,12 @@ impl FunctionChecker<'_> {
             origin: Origin,
             candidates: super::inputs::Candidates,
         }
+        struct Write {
+            destination: Place,
+            graph: Borrowing,
+            weak: bool,
+            population: Option<Place>,
+        }
         let mut family_outgoing = vec![];
         let mut family_writes = vec![];
         let mut family_result = Borrowing::default();
@@ -141,9 +147,7 @@ impl FunctionChecker<'_> {
                     || targets.iter().any(|target| {
                         target
                             .fields
-                            .iter()
-                            .chain(&storage.component)
-                            .any(|part| *part == crate::ir::borrowing::Component::Element)
+                            .contains(&crate::ir::borrowing::Component::Element)
                     });
                 let graph = self.family_transport(
                     &inputs,
@@ -153,12 +157,24 @@ impl FunctionChecker<'_> {
                     span,
                     &mut family_outgoing,
                 )?;
-                // A repeated member or alternative address cannot replace all
-                // current contents. Scatter the same frozen supplier graph to
-                // every possible target; weak stores retain unselected owners.
-                for mut target in targets {
-                    target.fields.extend_from_slice(&storage.component);
-                    family_writes.push((target, graph.clone(), weak));
+                // This envelope describes ALL current members below a whole
+                // exact base, not a write to one selected runtime member. Its
+                // supplier universe already includes retained old members.
+                // Ambiguous/member bases still scatter weakly; never grant an
+                // exact Element address or discard an unselected owner.
+                for base in targets {
+                    let mut destination = base.clone();
+                    destination.fields.extend_from_slice(&storage.component);
+                    family_writes.push(Write {
+                        destination,
+                        graph: graph.clone(),
+                        weak,
+                        population: (!weak
+                            && storage
+                                .component
+                                .contains(&crate::ir::borrowing::Component::Element))
+                        .then_some(base),
+                    });
                 }
             }
         }
@@ -307,19 +323,20 @@ impl FunctionChecker<'_> {
                         .fields
                         .contains(&crate::ir::borrowing::Component::Element)
                 });
-            let exact = targets.len() == 1
-                && targets.iter().all(|target| {
-                    target
-                        .fields
-                        .iter()
-                        .chain(&store.path)
-                        .all(|part| !matches!(part, crate::ir::borrowing::Component::Element))
-                });
+            // Keep ordinary finite port qualification independent of physical
+            // holder evidence. A population port additionally needs one whole
+            // base; ambiguous scatters cannot certify an unselected old group.
+            let members = store
+                .path
+                .contains(&crate::ir::borrowing::Component::Element);
+            let population =
+                !weak && members && self.whole_storage_targets(&store.destination).is_some();
+            let declared = !weak && (!members || population);
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
                 let position = Self::storage_position(&target.root, prefix);
-                let port = exact.then_some(port.clone());
+                let port = declared.then_some(port.clone());
                 let inactive = self.position_inactive(&position);
                 let mut sources = store.candidates.positions.clone();
                 let mut preserved = preserved_sources.clone();
@@ -356,7 +373,10 @@ impl FunctionChecker<'_> {
                     position: position.clone(),
                     transport: transport.clone(),
                     preserved,
-                    role: port.map(Into::into),
+                    role: port.map(|port| super::capabilities::BoundaryRole::Declared {
+                        population: self.program.population_minimum(id, &store.source),
+                        port,
+                    }),
                     value: Value {
                         loans: [root].into(),
                         guards: self
@@ -374,9 +394,14 @@ impl FunctionChecker<'_> {
                 let mut borrowing = crate::ir::borrowing::Borrowing::default();
                 borrowing.insert(vec![], [root]);
                 borrowing.locate(&[], [position]);
-                let mut destination = target;
+                let mut destination = target.clone();
                 destination.fields.extend_from_slice(&store.path);
-                writes.push((destination, borrowing, store.access == Access::Shared));
+                writes.push(Write {
+                    destination,
+                    graph: borrowing,
+                    weak: weak || store.access == Access::Shared,
+                    population: population.then_some(target),
+                });
             }
         }
         let mut result = family_result;
@@ -443,22 +468,40 @@ impl FunctionChecker<'_> {
         outgoing.extend(reachable.outgoing);
         let mut stores = family_writes;
         stores.extend(writes);
-        stores.extend(reachable.writes);
+        stores.extend(
+            reachable
+                .writes
+                .into_iter()
+                .map(|(destination, graph, weak)| Write {
+                    destination,
+                    graph,
+                    weak,
+                    population: None,
+                }),
+        );
         // These are alternatives of one invocation, not ordered assignments.
         // Family outputs have distinct virtual positions even when their
         // captured physical destinations alias. Include ordinary/hidden writes
         // and ancestor/descendant overlaps, not just identical family ports.
         for index in 0..stores.len() {
             for previous in 0..index {
-                if stores[index].0.overlaps(&stores[previous].0) {
-                    stores[index].2 = true;
-                    stores[previous].2 = true;
+                if stores[index]
+                    .destination
+                    .overlaps(&stores[previous].destination)
+                {
+                    stores[index].weak = true;
+                    stores[previous].weak = true;
                 }
             }
         }
         self.capabilities.invoke(outgoing);
-        for (target, graph, weak) in stores {
-            self.store_contents(&target, &[], &graph, weak, span)?;
+        for write in stores {
+            if let Some(base) = write.population {
+                let path = &write.destination.fields[base.fields.len()..];
+                self.store_population(&base, path, &write.graph, write.weak, span)?;
+            } else {
+                self.store_contents(&write.destination, &[], &write.graph, write.weak, span)?;
+            }
         }
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
@@ -495,28 +538,24 @@ impl FunctionChecker<'_> {
                 input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
             })
             .collect::<Vec<_>>();
-        let repeated = !port.finite() || candidates.iter().any(|input| input.source.is_repeated());
-        // Element graphs summarize every coexistent member. Shared descriptors
-        // need universal validity, not member-specific exclusive permission.
-        // Opaque T retains its whole graph and cannot project a hidden frontier;
-        // it is not a claim that every instantiation contains only Shared data.
-        // Keep concrete Ex multiplicity outside this representation, including
-        // readonly views whose underlying descriptor obligations remain Ex.
-        if repeated
-            && candidates.iter().any(|input| {
-                input
-                    .family_graph
-                    .as_ref()
-                    .expect("family supplier")
-                    .positions()
+        // Full actual acquisition validates the whole graph, including every
+        // coexistent member. Preserve that population obligation through opaque
+        // transport; readonly capture does not erase the actual Ex frontier.
+        for input in &candidates {
+            let graph = input.family_graph.as_ref().expect("family supplier");
+            for (path, _) in graph.components() {
+                let positions = graph.positions_at(path).cloned().collect::<BTreeSet<_>>();
+                if positions
+                    .iter()
                     .any(|position| self.capabilities.value(position).access == Access::Exclusive)
-            })
-        {
-            return Err(Diagnostic::new(
-                span,
-                "T010",
-                "repeated exclusive family call lineage is not yet supported",
-            ));
+                {
+                    self.proofs.accesses.push(Obligation {
+                        kind: Requirement::Authority,
+                        permission: self.capabilities.combined_population(&positions),
+                        span,
+                    });
+                }
+            }
         }
         // Capture every declaration-compatible graph before any output or slot
         // changes. Provenance validates the producer, never selects a supplier.

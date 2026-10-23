@@ -226,7 +226,7 @@ invented DATA.
 
 One Frame invocation applies ordinary, family and reachable roles together, followed
 by stores and final shape invalidation. A reachable boundary role identifies continuing
-holder eligibility for the finite result minimum, not a fabricated DATA Port or
+holder eligibility for the result minimum, not a fabricated DATA Port or
 callee output annotation. All physical write destinations and component paths are
 captured before invocation. Overlapping family, ordinary, and reachable writes
 are applied weakly, retaining every alternative and old value rather than letting
@@ -256,11 +256,12 @@ then construct output roles through ordinary invocation. Result peers and
 Slot-to-Result minima come from the checked public promise; raw supplier Q copying
 cannot establish them. Ordinary continuing slots gain no blanket inverse permission
 or readiness promise. Whole-family roles retain supplier groups keyed by formal
-Incoming identity. For distinct finite whole-T ports of the same rigid callee
-parameter, checked affine acquisition forbids reusing one incoming whole occurrence
-in coexisting destinations; Copy duplication exposes no exercisable exclusive
-owned frontier. `body/capabilities/invocation.rs` therefore preserves Q over distinct
-supplier groups, excluding same-group pairs only across those whole ports. It keeps
+Incoming identity. For distinct whole-T ports of the same rigid callee parameter, checked affine
+acquisition forbids reusing one incoming whole occurrence in coexisting destinations;
+Copy duplication exposes no exercisable exclusive owned frontier.
+`body/capabilities/invocation.rs` preserves Q over distinct supplier groups. A finite
+same-group source has at most one whole occurrence; a repeated same-group source
+additionally requires its universal distinct-occurrence compatibility proof. It keeps
 physical diagonals contributed by distinct groups, internal same-port ancestry,
 other type-parameter colors, guards, and ordinary borrowed-result rules unchanged.
 This is the bounded whole-operation correlation, not independent slot havoc or a
@@ -278,17 +279,22 @@ are supported. Repeated whole-family transport also preserves opaque, borrow-fre
 and captured Shared graphs. Element denotes every coexistent member: merging
 conjoins their validity while retaining every loan, guard, exposure, and call
 obligation. It neither selects a representative nor grants per-instance Q.
-Captured concrete Ex positions still reject on repeated routes, including readonly
-views of those positions. An opaque family is not evidence that its eventual actual
-contains no Ex: generic wrapping/transport/cleanup stays within the whole-T closure,
-with the known outer input checked and its actual hidden effects retained. No body
-is rechecked under specialization. Writable whole-family member slots and alternative
-exact addresses scatter the same frozen supplier graph to every physical target.
-Those stores are weak: they preserve the entire old/new graph and unselected members,
-including family/vacancy obligations. Shape invalidation follows all stores without
-reinstalling pre-call tags. No repeated port gains finite exclusive Q. Concrete
-Exclusive multiplicity, coarse family destinations, and Element/coarse hidden-write
-reconstruction remain outside this slice.
+Captured concrete Ex graphs retain their population obligations and actual descriptor
+class even through readonly views. An opaque family is not evidence that its eventual
+actual contains no Ex: generic wrapping/transport/cleanup stays within the whole-T
+closure, with the known outer input checked and its hidden effects retained. No body
+is rechecked under specialization.
+
+A writable member port describes ALL current members below its captured whole base,
+not one selected Element. `memory::store_population` replaces that complete metadata
+envelope at a validated exact whole base; its frozen supplier universe already covers
+retained old members. Retaining a second pre-call snapshot as a coexisting owner would
+incorrectly keep members moved into an exchange result. Ambiguous, overlapping or
+selected-member stores remain weak and retain unselected alternatives. Shape
+invalidation follows stores without reinstalling old tags, but does not erase new
+value-population proofs. Actual replacement/forgetting and fresh invocation outputs
+revoke affected proofs. Coarse family destinations and Element/coarse hidden-write
+reconstruction remain staged.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family
@@ -673,7 +679,7 @@ Implicit argument-slot loans are call-local and cannot escape. Prepared argument
 retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Finite exclusive descriptor ports have an interface minimum for conditional DATA
+Exclusive descriptor ports have an all-instance interface minimum for conditional DATA
 and qualified transport. DERIVED means lineage from entitled explicit suppliers
 whenever a role physically exists, not identity with a selected owner. Calls conjoin
 before-call supplier evidence; no eligible supplier means no DATA, not a vacuous
@@ -687,16 +693,17 @@ origin/type/lending query at producer and caller; the producer's existential que
 memoizes equivalent type subgraphs instead of enumerating a Shared DAG. Source-less
 Shared factories still use grounded facts, preserving literal/static provenance
 without treating an empty source pool as a real supplier.
-Directed Q remains local checker state, not an exported body permission matrix. Producers must prove finite known
-result capability routes usable together and against continuing caller slots on every
+Directed Q remains local checker state, not an exported body permission matrix.
+Producers must prove supported result capability routes usable together and against
+continuing caller slots on every
 cleaned exit, including routes below reference shells. Invocation grants the declared
 Slot→Result and Result→Result minimum to result-qualified views, never the inverse
-Result→Slot promise or a private Slot→Slot privilege. Source-less Shared/repeated
+Result→Slot promise or a private Slot→Slot privilege. Source-less/repeated Shared
 DATA, opaque family promises beyond whole-value transport/cleanup, and recursive
 borrowed schemas remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
-Body checking freezes the complete finite result/caller-slot schema at explicit
+Body checking freezes the complete declared result/caller-slot schema at explicit
 returns, `?` exits, and normal fallthrough, before filtering any sparse evidence.
 Verified inactive roles discharge conditional obligations; active lifetime-only
 or unknown missing roles do not. Publication requires every real outcome, including
@@ -736,6 +743,32 @@ reads, not mutation. A retained exclusive child still suspends conflicting paren
 reads even under shared exposure. Constructor prefixes retain ordinary value holders;
 completion checks their joint usability rather than granting a relocation exception.
 
+`body/capabilities/populations.rs` separately proves compatibility of distinct logical
+descriptor occurrences across candidate populations. Ordinary exclusive Q(p,p)
+remains false. Overlapping snapshots may describe the SAME transported occurrence;
+unioning that knowledge is not inserting a second owner. Fresh borrows are distinct
+occurrences and cannot inherit that snapshot permission. Typed input acquisition
+supplies an entry premise; unknown memory does not. Copies freeze before replacement,
+joins conjoin every continuing present world, and only verified absence is vacuous.
+
+Whole-population entitlement is separate from an exact holder. It requires a current
+loaded role set matching the complete owned component below a validated finite base,
+and its internal population proof. Frozen observations and selected Element addresses
+cannot acquire it. External Q, real guards and active arguments still check normally;
+Shared current-role observation gives no exclusive peer permission.
+
+Results must establish internal population compatibility. A continuing concrete Ex
+frontier with a borrow-free referent has a narrower declaration-derived minimum when
+its LAST storage receiver's origin cannot outlive its embedded data origin. Current
+in-place children retain that storage lease; detached owners can lend longer, but a
+suspended parent cannot be installed alongside its child. The query uses rigid
+input-implied/declared bounds, including transitive/static equivalence, not caller
+substitutions. Producers check eligible frontiers at every cleaned exit. Explicitly
+related origins do not get this minimum. It grants no cross-frontier Q, DATA, address,
+external-loan recovery or result-style storage waiver. Nested whole-T transport keeps
+its enclosing occurrence scope rather than treating independently apart leaves as
+independent whole suppliers.
+
 Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
 and family facts at evaluation points, independently of later retention updates.
 Grounded publication validates those obligations and result-usability requirements,
@@ -759,14 +792,14 @@ Typed referent observations have owner-relative identities, distinct from owned
 copies and actual borrows. Capture branch-local observations before joining so a
 selected child does not become an uncorrelated union of stored parents and children.
 Copies freeze their observation graph under the new pointer identity; reusing a call
-site cannot retarget an older result. `body/capabilities/identity.rs` keeps finite
+site cannot retarget an older result. `body/capabilities/identity.rs` keeps
 current-value role sets separate from Q. Shared observations of one descriptor are
 compatible reads, not two exclusive peers; a later child still suspends an older
 observation. Every distinct candidate pair retains its original directed checks.
 Observed descendants inherit the enclosing pointer's verified absence, not invented
 presence or DATA.
 
-Result qualification supplies finite projection permissions, not stronger permissions
+Result qualification supplies projection permissions, not stronger permissions
 on the underlying caller-slot tokens. Later loans derive their ordinary suspension
 against those snapshots. Fresh descriptor loads still add their unconditional guards.
 Each observed descriptor field retains its own slot dependencies. Deeper fields
@@ -811,13 +844,12 @@ facts are true only for verified inactive current shape or supplied roles whenev
 present. Shared Element facts require DATA for every coexistent member instance;
 alternative and member obligations both conjoin, never choose one valid supplier. Universal DATA additionally requires physical presence:
 singleton matching tags at each payload step, or an initialized root. A selected
-root can therefore discharge its earlier payload guard. Element facts prove neither
-physical presence nor distinct-instance authority: exclusive derivation and the
-declared result permission minimum remain finite-port-only. Original caller slots
-remain distinct from rebound pointers. The finite exclusive conditional DATA and
-DERIVED minima are required interface contracts, checked on every producer exit
-against actual supplier evidence. Rooted finite Shared ports require conditional
-DATA without the Ex lineage minimum. Source-less Shared, repeated DATA, and
+root can therefore discharge its earlier payload guard. DATA facts prove neither
+physical presence nor distinct-instance authority. Original caller slots remain
+distinct from rebound pointers. Exclusive conditional DATA and DERIVED minima,
+including repeated ports, are required interface contracts checked on every producer
+exit against actual supplier evidence. Rooted finite Shared ports require conditional
+DATA without the Ex lineage minimum. Source-less Shared, repeated Shared DATA, and
 whole-family facts still use grounded positive publication; their cycles cannot
 bootstrap a promise. Directed permissions are not published facts. No DATA fact creates provenance, derivation,
 or permission.
@@ -826,10 +858,10 @@ Call substitution includes every eligible supplier occurrence, even absent paylo
 and nested routes behind absent references. Eligibility follows the signature's
 origin, access, passing, and lending rules before filtering actual roots. Universal
 supply still requires every supplier. Conditional DATA combines every eligible
-input's when-present guarantee with the checked boundary contract. For finite
+input's when-present guarantee with the checked boundary contract. For
 exclusive ports that contract is the required minimum; an empty eligible pool cannot
 supply it. Finite Shared ports use a required minimum only with declaration-compatible
-inputs. Source-less Shared and repeated ports retain the callee's grounded guarantee.
+inputs. Source-less Shared and repeated Shared ports retain the callee's grounded guarantee.
 Well-formed actual inputs justify an output only within those contracts. Verified absence
 discharges only that conditional obligation; unknown/lifetime-only evidence remains
 unproved. Descendants require the conditional validity of every reference ancestor.
@@ -1170,7 +1202,10 @@ origins and retention obligations independently of descriptor replacement.
 Finite Variant routes admit exclusive descriptors both in owned values and inside
 referenced storage. Exact lending preserves every Variant and dereference step;
 ancestor DATA validity is checked independently at each reference boundary.
-Collection Element routes and recursive reference schemas remain guarded. Missing Ex components with
+Plain owned Exclusive Element frontiers with borrow-free referents are supported;
+owned custom cleanup, unknown owned payloads mixed with known Ex, borrowed Ex
+referents and Ex beneath member Shared shells remain guarded. Recursive reference
+schemas remain restricted. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
 inactivity instead discharges conditional obligations without physical supply.
@@ -1335,8 +1370,10 @@ a real supplier, and `contains_always` still excludes Element. Unproved ancestor
 loads discard member envelopes alongside ordinary tags; retained canonical storage
 cannot supply their missing pointer evidence. Source reachability remains structural.
 Collection element schemas do not represent one selected tag or independent
-instances; matching one indexed member never refines the whole collection. Exclusive Element dependencies and recursive borrowed schemas remain
-rejected pending their validity, entitlement, effect, and cleanup contracts.
+instances; matching one indexed member never refines the whole collection. Plain
+Exclusive populations use a separate compatibility relation, not shape evidence.
+Resource-bearing Exclusive member envelopes and recursive borrowed schemas remain
+staged pending their validity, effect and cleanup contracts.
 
 ## Custom Drop
 
@@ -1361,11 +1398,12 @@ contents and still checks embedded referent authority. The native hook receives 
 dying storage address as the reference value, then stores it in an ordinary owned
 parameter slot. Its body uses the ordinary checker and authority publication pipeline. Lookup rejects explicit calls before argument preparation;
 consuming record and enum destructuring reject a type with its own hook.
-Nominal type admission checks borrowing schemas before Drop registration; Drop
-checks coverage and bounds, not a second schema policy. Dependency classification
-keeps Element context on each route. Shared-element collections may coexist with
-exclusive sibling fields or sit below an earlier exclusive reference. An exclusive
-descriptor reached after Element still rejects, including through readonly shells.
+Canonical nominal admission runs after Drop registration and final classification;
+Drop checks coverage and bounds, not a second schema policy. Admission preserves
+Element and borrowed-shell context along immediate owned components. Shared-element
+collections may coexist with exclusive siblings or sit below an earlier exclusive
+reference. Plain Ex member graphs are admitted; Ex with owned custom cleanup,
+borrowed referents or member Shared shells still rejects.
 Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains

@@ -237,7 +237,7 @@ impl<'a> FunctionChecker<'a> {
                     checker.seed_incoming(&Incoming::new(id, component.clone()));
                 }
                 let position = ir::capabilities::Position::Local(id, component.clone());
-                checker.capabilities.seed(
+                checker.capabilities.seed_input(
                     position.clone(),
                     capabilities::Value {
                         loans: [loan].into(),
@@ -571,8 +571,12 @@ impl<'a> FunctionChecker<'a> {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
                     proof.and(&holder.map_or_else(
                         || {
-                            self.capabilities
-                                .observation_permission(&position, accessed)
+                            if !exclusive && !reserving {
+                                self.capabilities.shared_permission(&position, accessed)
+                            } else {
+                                self.capabilities
+                                    .observation_permission(&position, accessed)
+                            }
                         },
                         |holder| {
                             self.capabilities

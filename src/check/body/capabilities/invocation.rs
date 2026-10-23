@@ -23,8 +23,6 @@ impl Frame {
         ) = (&left.role, &right.role)
             && a != b
             && x == y
-            && a.finite()
-            && b.finite()
         {
             // Checked affine acquisition cannot put one opaque incoming whole
             // value in two coexisting destinations. Copy permits duplication
@@ -33,10 +31,16 @@ impl Frame {
             // physical diagonals reached through DISTINCT incoming occurrences.
             for (a, held) in first {
                 for (b, exercised) in second {
-                    if a != b {
-                        for p in held {
-                            for q in exercised {
+                    for p in held {
+                        for q in exercised {
+                            if a != b {
                                 proof = proof.and(&self.permission(p, q));
+                            } else if a.is_repeated() {
+                                // Affine whole-T transport separates destination
+                                // occurrences, not arbitrary selected leaves.
+                                // Distinct members of one supplier still need
+                                // the supplier's universal population proof.
+                                proof = proof.and(&self.distinct_member_permission(p, q));
                             }
                         }
                     }
@@ -122,6 +126,9 @@ impl Frame {
             }
         }
         let outgoing = positions.into_values().collect::<Vec<_>>();
+        let preserves = |output: &Outgoing| {
+            !output.sources.is_empty() && output.sources.is_subset(&output.preserved)
+        };
         // Compute relationships from before-call values. Whole transport keeps
         // existing peer facts; only the owning result's declared usability gives
         // fresh sibling permission. Private bodies supply no caller authority.
@@ -139,10 +146,37 @@ impl Frame {
             }
         }
         let mut pairs = BTreeMap::new();
+        let mut populations = BTreeMap::new();
         for output in &outgoing {
+            if output.value.access == Access::Exclusive
+                && output.role.as_ref().is_some_and(BoundaryRole::population)
+            {
+                // Producers check result groups and declaration-qualified
+                // current frontiers after cleanup. A frontier minimum supplies
+                // neither cross-frontier Q nor access past external children.
+                populations.insert(
+                    (output.position.clone(), output.position.clone()),
+                    Proof::yes(),
+                );
+            } else if preserves(output) {
+                populations.insert(
+                    (output.position.clone(), output.position.clone()),
+                    self.combined_population(&output.sources)
+                        .and(&output.transport),
+                );
+            }
             for (old, value) in &self.values {
                 if fresh.contains(old) {
                     continue;
+                }
+                if preserves(output) {
+                    let proof = output
+                        .sources
+                        .iter()
+                        .fold(output.transport.clone(), |proof, source| {
+                            proof.and(&self.distinct_member_permission(old, source))
+                        });
+                    populations.insert(Self::population_pair(old, &output.position), proof);
                 }
                 let supplied_sources = output.sources.iter().collect::<Vec<_>>();
                 let mut forward = if supplied_sources.is_empty() {
@@ -185,19 +219,27 @@ impl Frame {
                 if left.position == right.position {
                     continue;
                 }
+                if preserves(left) && preserves(right) {
+                    let mut proof = left.transport.and(&right.transport);
+                    for held in &left.sources {
+                        for accessed in &right.sources {
+                            proof = proof.and(&self.distinct_member_permission(held, accessed));
+                        }
+                    }
+                    populations.insert(
+                        Self::population_pair(&left.position, &right.position),
+                        proof,
+                    );
+                }
                 let mut permission = if Self::disjoint(&left.value, &right.value)
                     || right.value.access == Access::Shared
                 {
                     Proof::yes()
-                } else if !left.sources.is_empty()
-                    && !right.sources.is_empty()
-                    && left.sources.is_subset(&left.preserved)
-                    && right.sources.is_subset(&right.preserved)
-                {
+                } else if preserves(left) && preserves(right) {
                     self.transported_permission(left, right)
                 } else if matches!((&left.role, &right.role),
-                    (Some(a @ BoundaryRole::Declared(crate::ir::capabilities::Port::Slot(_))),
-                     Some(b @ BoundaryRole::Declared(crate::ir::capabilities::Port::Slot(_))))
+                    (Some(a @ BoundaryRole::Declared { port: crate::ir::capabilities::Port::Slot(_), .. }),
+                     Some(b @ BoundaryRole::Declared { port: crate::ir::capabilities::Port::Slot(_), .. }))
                     if a.finite() && b.finite())
                     && !left.sources.is_empty()
                     && !right.sources.is_empty()
@@ -219,8 +261,8 @@ impl Frame {
                     Proof::no()
                 };
                 if matches!((&left.role, &right.role),
-                    (Some(held), Some(exercised))
-                    if held.finite() && exercised.finite() && exercised.result())
+                    (Some(_), Some(exercised))
+                    if exercised.result())
                 {
                     permission = Proof::yes();
                 }
@@ -231,13 +273,15 @@ impl Frame {
             .iter()
             .filter(|output| {
                 output.value.access == Access::Exclusive
-                    && matches!(&output.role, Some(role) if role.finite() && role.result())
+                    && matches!(&output.role, Some(role) if role.result())
             })
             .map(|output| output.position.clone())
             .collect::<BTreeSet<_>>();
         // Source identities above belong to the before-call world, just like
         // their DATA and Q. Revoke them only after freezing transport evidence.
         self.invalidate_storage_refinements(&fresh);
+        self.populations
+            .retain(|(a, b), _| !fresh.contains(a) && !fresh.contains(b));
         self.storage
             .retain(|(held, target)| !fresh.contains(held) && !fresh.contains(target));
         // The producer checked storage availability too, independently of Q.
@@ -254,6 +298,9 @@ impl Frame {
         for output in outgoing {
             self.readonly.remove(&output.position);
             self.values.insert(output.position, output.value);
+        }
+        for ((a, b), proof) in populations {
+            self.set_population(&a, &b, proof);
         }
     }
 }

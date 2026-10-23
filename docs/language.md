@@ -201,12 +201,16 @@ including conditional absence, error propagation, and aliased alternative destin
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. This does not execute the design-only
-Option specimen; pattern syntax and its current limits are described below. Whole-family List[T] forwarding also supports opaque, borrow-free, and captured Shared graphs through results and
-writable member slots. Mutable generic helpers may forward, insert, and exchange
-whole lists without Copy/static bounds. Element and alternative exact destinations
-are updated weakly from every compatible supplier, retaining old members and loans;
-this supplies no per-member exclusive permission. Concrete Exclusive multiplicity,
-coarse family destinations, and Element/coarse hidden descriptor writes remain T010.
+Option specimen; pattern syntax and its current limits are described below.
+Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
+through results and writable member slots. Mutable generic helpers may forward,
+insert, and exchange whole lists without Copy/static bounds. A whole-base call
+updates the complete population envelope from every compatible supplier; uncertain
+or selected-member destinations retain old alternatives weakly. Neither grants
+indexed-member authority. Concrete members currently require borrow-free Exclusive
+referents, no Exclusive descriptor beneath a member's Shared shell, and no owned
+custom cleanup or unknown owned payload mixed with a known Exclusive frontier.
+Coarse family destinations and Element/coarse hidden descriptor writes remain T010.
 Grounded supplier-less finite empty/error outputs carry checked vacancy rather than
 invented DATA; source-less recursive proof cycles remain unsupported. Mutable shape
 invalidation can conservatively forget vacancy. Generic whole replacement can also
@@ -532,7 +536,7 @@ projection guarantees belong to that returned view, not to every underlying slot
 Writes invalidate affected projections; unchanged sibling fields keep theirs. A
 later reborrow still creates its real storage guard and suspension.
 
-Finite exclusive results and writable descriptor slots now have a checked interface
+Exclusive results and writable descriptor slots have a checked interface
 minimum for validity and entitled lineage whenever present. Recursive reference
 relays can preserve their ready incoming data; an input-free recursive declaration
 cannot invent exclusive DATA. Producers must establish the minimum on every cleaned
@@ -540,7 +544,7 @@ exit. Finite shared results and writable shared-descriptor slots also promise
 conditional validity when the declaration has compatible incoming suppliers. This
 allows recursive shared relays without inventing exclusive lineage or permissions.
 Calls still retain and validate every compatible actual supplier. Source-less shared
-factories, repeated DATA, and whole-family promises retain grounded publication;
+factories, repeated Shared DATA, and whole-family promises retain grounded publication;
 recursive borrowed schemas remain staged. The complete modular interface policy is
 not implemented. Origins alone supply neither actual data nor usable authority.
 Unknown mutable calls invalidate affected refinements, not actual loans.
@@ -572,14 +576,22 @@ supplier contributes its full graph, loans, guards, and call obligations.
 Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
 projecting T or rechecking its specialized body. Its outer call still checks the
 actual input envelope and retains any hidden Drop publication. Mutable generic helpers
-may also forward, insert into, and exchange a whole `List[T]`; each possible physical
-destination receives the same frozen supplier graph through a weak store. Old members,
-family evidence, vacancy, and all compatible loans are retained rather than replaced
-by a private chosen member. This does not qualify exposed concrete Exclusive
-multiplicity or give individual members new permissions.
+may also forward, insert into, and exchange a whole `List[T]`, including plain known
+Exclusive member graphs and nested whole-T collections within the limits above.
+Complete population updates keep every eligible supplier, rather than a private
+chosen member. Ambiguous destinations retain unselected old alternatives weakly.
+
+For a concrete repeated Exclusive frontier with a borrow-free referent, an independent
+storage-receiver origin prevents installing an in-place child for the frontier's
+longer embedded origin. This supplies checked compatibility among distinct current
+occurrences of that frontier, not readiness against other frontiers or external
+children. Producers check it at every cleaned exit. Explicitly related receiver/data
+origins remain conservative; caller-side equality cannot strengthen the declaration.
+`List.at` remains readonly and nontaking. No population envelope proves that two
+indexes identify independent referents or supplies an exact member holder.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
-restricted, as do concrete collection exclusive elements, recursive borrowed schemas,
-and Element/coarse hidden descriptor writes. Mutable calls and nested
+restricted, as do resource-bearing Exclusive collection members, recursive borrowed
+schemas, and Element/coarse hidden descriptor writes. Mutable calls and nested
 collection-summary widening may conservatively forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
@@ -984,9 +996,11 @@ and payloads preserve actual presence, readonly exposure, suspension, caller-slo
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. Shared-element collections may coexist with
 separate exclusive fields, or be reached through an exclusive reference. The
-unsupported case is an exclusive descriptor below an element in its dependency
-route, including through readonly shells. General recursive borrowed schemas and
-repeated family effects remain limited as described above. Current detailed
+remaining unsupported cases include Exclusive member graphs with owned custom
+cleanup, borrowed Exclusive referents, or Shared member shells exposing Exclusive
+descriptors. Plain Exclusive descriptor collections use ordinary non-dereferencing
+cleanup. General recursive borrowed schemas and repeated hidden effects remain
+limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
@@ -1019,13 +1033,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, concrete Exclusive multiplicity, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Concrete Exclusive multiplicity, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | Resource-bearing Exclusive member envelopes, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; concrete Exclusive member multiplicity, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; resource-bearing Exclusive member envelopes, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

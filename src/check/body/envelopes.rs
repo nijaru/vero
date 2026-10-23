@@ -63,7 +63,21 @@ impl FunctionChecker<'_> {
                 ));
             }
         }
-        let permission = self.capabilities.simultaneous_when(&group, coexist);
+        // A repeated coordinate denotes all current members, not an arbitrary
+        // one. Ordinary Q's irreflexive Ex diagonal cannot express their joint
+        // usability; this distinct-member obligation grants no second owner.
+        let mut permission = self.capabilities.simultaneous_when(&group, coexist);
+        for (input, _) in leaves {
+            if input.source.is_repeated()
+                && input
+                    .ty
+                    .borrow()
+                    .is_some_and(|(_, access)| access == Access::Exclusive)
+            {
+                permission =
+                    permission.and(&self.capabilities.combined_population(&input.positions));
+            }
+        }
         if permission == Proof::no() {
             return Err(Diagnostic::new(
                 span,
@@ -204,7 +218,7 @@ impl FunctionChecker<'_> {
             })?;
         let held = self.held_positions();
         for input in inputs {
-            if input.inactive || input.family_graph.is_some() || input.source.is_repeated() {
+            if input.inactive || input.family_graph.is_some() {
                 continue;
             }
             let access = if input.passing == Passing::Shared {
@@ -224,8 +238,23 @@ impl FunctionChecker<'_> {
             let current_holder = input
                 .storage
                 .as_ref()
-                .and_then(|storage| self.storage_holder(&storage.descriptor(), &input.positions));
-            let mut permission = Proof::yes();
+                .and_then(|storage| self.storage_holder(&storage.descriptor(), &input.positions))
+                .or_else(|| {
+                    input
+                        .storage
+                        .as_ref()
+                        .and_then(|storage| self.population_holder(storage, &input.positions))
+                });
+            let mut permission = if input.source.is_repeated()
+                && input
+                    .ty
+                    .borrow()
+                    .is_some_and(|(_, access)| access == Access::Exclusive)
+            {
+                self.capabilities.combined_population(&input.positions)
+            } else {
+                Proof::yes()
+            };
             for target in &input.positions {
                 let target_value = self.capabilities.value(target);
                 for holder in &held {

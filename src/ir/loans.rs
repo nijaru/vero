@@ -366,9 +366,13 @@ impl Loans {
                                     .chain(storage)
                                     .all(|id| *id < self.entries.len())
                             );
-                            if let Some(holder) = holder {
-                                assert!(!holder.0.is_empty(), "current descriptor holders");
-                                for position in &holder.0 {
+                            if let Some(
+                                super::borrowing::Holder::Exact(roles)
+                                | super::borrowing::Holder::Population(roles),
+                            ) = holder
+                            {
+                                assert!(!roles.is_empty(), "current descriptor holders");
+                                for position in roles {
                                     match position {
                                         super::capabilities::Position::Local(id, _) => {
                                             assert!(*id < locals)

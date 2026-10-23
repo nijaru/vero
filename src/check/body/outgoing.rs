@@ -124,7 +124,29 @@ impl FunctionChecker<'_> {
                 ));
                 continue;
             }
-            let positions = contents.positions_at(&path).cloned().collect();
+            let positions = contents
+                .positions_at(&path)
+                .cloned()
+                .collect::<std::collections::BTreeSet<_>>();
+            if let Port::Slot(source) = &port
+                && self.program.population_minimum(self.function, source)
+            {
+                // Only declaration-qualified SAME-frontier member compatibility.
+                // Continuing slots may still be suspended by external holders
+                // or incompatible descriptors in another frontier.
+                let permission = if missing || contents.vacancy(&path).is_some() {
+                    crate::check::authority::proof::Proof::yes()
+                } else if positions.is_empty() {
+                    crate::check::authority::proof::Proof::no()
+                } else {
+                    self.capabilities.combined_population(&positions)
+                };
+                self.proofs.accesses.push(crate::check::authority::Access {
+                    kind: crate::check::authority::Requirement::Authority,
+                    permission,
+                    span,
+                });
+            }
             if contents.contains_always(&path) {
                 present.insert(port.clone());
             }
@@ -141,7 +163,7 @@ impl FunctionChecker<'_> {
             frame.insert(port, positions);
         }
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
-        // Finite exclusive ports promise conditional DATA and qualified
+        // Exclusive ports promise all-instance conditional DATA and qualified
         // lineage through the interface, even across recursive calls. Check
         // every cleaned exit; the call's frozen suppliers still have to
         // establish actual DATA, rather than a signature inventing a source.
@@ -172,11 +194,11 @@ impl FunctionChecker<'_> {
                 span,
             });
         }
-        // A returned owner promises usable finite descriptors, including against
+        // A returned owner promises usable descriptors, including against
         // caller slots left live by this exit. Check that promise rather than
         // publishing a private, possibly weaker permission matrix to callers.
-        for ((held, exercised), permission) in &outcome.permissions {
-            if held.finite() && matches!(exercised, Port::Result(_)) {
+        for ((_, exercised), permission) in &outcome.permissions {
+            if matches!(exercised, Port::Result(_)) {
                 self.proofs.accesses.push(crate::check::authority::Access {
                     kind: crate::check::authority::Requirement::Result,
                     permission: permission.clone(),
@@ -247,20 +269,17 @@ fn freeze(
             Proof::no()
         };
         outcome.data.insert(port.clone(), data);
-        // Shared repeated roles need validity for ALL coexistent instances.
-        // Conjunction serves both alternative suppliers and repeated members;
-        // unlike D/Q, this grants no per-instance exclusive relationship.
-        if port.finite() || !exclusive.contains(port) {
-            let conditional = if absent.contains(port) {
-                Proof::yes()
-            } else {
-                supply.when_present().clone()
-            };
-            outcome.data_when_present.insert(port.clone(), conditional);
-        }
+        // Conjunction covers both alternative suppliers and every coexistent
+        // member. Conditional validity invents neither presence nor peer Q.
+        let conditional = if absent.contains(port) {
+            Proof::yes()
+        } else {
+            supply.when_present().clone()
+        };
+        outcome.data_when_present.insert(port.clone(), conditional);
     }
     for (port, positions) in &ports {
-        if port.finite() && exclusive.contains(port) {
+        if exclusive.contains(port) {
             let derived = if absent.contains(port) {
                 Proof::yes()
             } else if positions.is_empty() {
@@ -274,9 +293,6 @@ fn freeze(
         }
         for (other, exercised) in &ports {
             if port == other {
-                continue;
-            }
-            if !port.finite() || !other.finite() {
                 continue;
             }
             let mut permission =

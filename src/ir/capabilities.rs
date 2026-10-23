@@ -40,7 +40,7 @@ impl Port {
     }
 
     pub(crate) fn exclusive_minimum(&self, access: Access) -> bool {
-        access == Access::Exclusive && self.finite()
+        access == Access::Exclusive
     }
 
     pub fn finite(&self) -> bool {
@@ -131,7 +131,7 @@ impl Position {
     // Inner paths may omit an enclosing Element, notably after substituting
     // an opaque graph or opening a pointee. Retain that population context;
     // equal coordinates do not identify one member or one current tag.
-    fn is_repeated(&self) -> bool {
+    pub(crate) fn is_repeated(&self) -> bool {
         let path = match self {
             Self::Local(_, path)
             | Self::Temporary(_, path)
@@ -387,7 +387,7 @@ pub struct Capabilities {
     pub families: BTreeSet<(Port, super::borrowing::Exposure)>,
     // Descriptor DATA is supplied at this port on every continuing exit.
     pub data: BTreeSet<Port>,
-    // DATA whenever each port instance exists; Shared Element roles quantify
+    // DATA whenever each port instance exists; Element roles quantify
     // over every coexistent member, including vacuity for verified empty owners.
     pub data_when_present: BTreeSet<Port>,
     // Whenever present: qualified exclusive transport from entitled inputs.
@@ -437,9 +437,8 @@ impl Capabilities {
         assert!(
             self.data_when_present
                 .iter()
-                .all(|port| ports.contains_key(port)
-                    && (port.finite() || ports.get(port) == Some(&Access::Shared))),
-            "finite or shared all-instance conditional DATA ports"
+                .all(|port| ports.contains_key(port)),
+            "all-instance conditional DATA ports"
         );
         assert!(
             self.data.iter().all(|port| ports.contains_key(port)),
@@ -448,7 +447,7 @@ impl Capabilities {
         assert!(
             self.derived
                 .iter()
-                .all(|port| port.finite() && ports.get(port) == Some(&Access::Exclusive)),
+                .all(|port| ports.get(port) == Some(&Access::Exclusive)),
             "qualified exclusive interface ports"
         );
     }

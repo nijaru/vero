@@ -281,6 +281,10 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         Owner::Enum(id) => &enum_defs[id].3.type_arguments,
         _ => unreachable!("nominal requirements"),
     });
+    let implementation_requirements = names.register_methods(&mut program, &mut functions)?;
+    // Drop hooks change affinity, including every enclosing aggregate. Freeze
+    // final properties before any parameter Passing or body is checked.
+    classify::nominals(&mut program, &record_spans, &enum_spans)?;
     for (span, scope) in record_defs
         .iter()
         .map(|(_, _, span, scope, _)| (span, scope))
@@ -302,10 +306,6 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             .rigid_arguments(Owner::Enum(id));
         aliases::template_supported(&program, &Ty::Enum(id, arguments), *span, false)?;
     }
-    let implementation_requirements = names.register_methods(&mut program, &mut functions)?;
-    // Drop hooks change affinity, including every enclosing aggregate. Freeze
-    // final properties before any parameter Passing or body is checked.
-    classify::nominals(&mut program, &record_spans, &enum_spans)?;
     // Copy requirements observe final affinity, including late Drop hooks.
     names.check_aliases(&program)?;
     for (id, declaration) in program.records.iter().enumerate() {

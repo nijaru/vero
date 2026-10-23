@@ -49,6 +49,34 @@ The entry tests build these actual files and compare stdout, stderr and exit
 status in both profiles. The [ownership walkthrough](../docs/learn.md) explains
 the acquisition rules in more detail.
 
+## Borrowed resources and owned recovery
+
+[resources/main.vro](resources/main.vro) combines a public generic
+[single-slot pool and lease](resources/pool.vro) with a
+[bounded append request](resources/buffer.vro):
+
+```sh
+cargo run --locked -- check examples/resources/main.vro
+cargo run --locked -- run examples/resources/main.vro
+```
+
+It prints `refused`, `AB`, `ABC`, `ABCD`, `ABCD` on separate lines and exits zero.
+A refused request returns the actual lease; retry appends AB without checking out a
+replacement. Scope cleanup returns it to the pool, so the next checkout appends C
+to the same buffer. Consuming detach returns its borrowed descriptor beyond the
+pool's metadata scope. Appending D uses that descriptor; the final line comes from
+the original backing owner after all retainers end.
+
+The request limit is application policy, not allocator-failure injection. Bytes
+allocation remains fatal on refusal; printing failures propagate IoError and may
+follow partial output. Pool reuse does not release its borrow of the backing buffer.
+The resource tests build these actual sources, exercise imported helper forwarding
+and repeated invocation, and reject moved leases, readonly mutation, detachment
+with a live getter, and reuse while a refused owner or pool still retains borrowing.
+
+This is a finite resource protocol. It does not claim concrete List-of-Lease support,
+mutable iteration, general lending, fallible List growth, or the design-only pipeline.
+
 ## Records parser and queries
 
 records/main.vro reads a bounded file, transfers input to the parser, and prints the

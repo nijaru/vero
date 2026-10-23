@@ -495,7 +495,11 @@ impl CheckedProgram {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct Holder(pub BTreeSet<Position>);
+pub(crate) enum Holder {
+    Exact(BTreeSet<Position>),
+    // The current whole value, never a selected runtime member or an index.
+    Population(BTreeSet<Position>),
+}
 
 #[cfg(test)]
 mod tests {

@@ -190,9 +190,6 @@ impl CheckedProgram {
                 }
             }
             for (component, leaf) in self.borrow_leaves(&ty) {
-                if query == Schema::Result && component.contains(&Component::Element) {
-                    continue;
-                }
                 let leaf = leaf.ty();
                 let mut source = base.clone();
                 source
@@ -254,6 +251,41 @@ impl CheckedProgram {
             .collect()
     }
 
+    // A current member cannot lend into this fixed frontier for longer than
+    // its immediate storage receiver. Detached ready owners may lend longer,
+    // but their suspended parents cannot be installed alongside those children.
+    // This is a declaration-only, same-frontier guarantee, not receiver readiness.
+    pub(crate) fn population_minimum(&self, function: usize, source: &Incoming) -> bool {
+        let Some((receiver, path)) = source.storage() else {
+            return false;
+        };
+        if receiver.is_repeated() || !path.contains(&Component::Element) {
+            return false;
+        }
+        let Ty::Reference {
+            origin,
+            access: Access::Exclusive,
+            referent,
+        } = self.incoming_type(function, source)
+        else {
+            return false;
+        };
+        if self.contains_borrow(&referent) {
+            return false;
+        }
+        let Some((storage_origin, Access::Exclusive)) =
+            self.incoming_type(function, &receiver).borrow()
+        else {
+            return false;
+        };
+        // Use the LAST receiver, not an enclosing reference that can be shed
+        // by extracting an intervening descriptor. Include transitive/equal/
+        // static relations; caller substitutions cannot strengthen this query.
+        !self.signatures[function]
+            .bounds
+            .outlives(storage_origin, origin)
+    }
+
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
         let mut ty = self.signatures[function].params[incoming.parameter]
             .ty
@@ -284,6 +316,61 @@ mod tests {
         loans::Access,
         origins::{Bounds, Origin, Owner},
     };
+
+    #[test]
+    fn population_minimum_uses_rigid_last_receiver_bounds() {
+        for (source, expected) in [
+            (
+                "fn touch['s,'a](xs:&'s mut List[&'a mut I64])->Unit{}",
+                true,
+            ),
+            (
+                "fn touch['s,'a](xs:&'s mut List[&'a mut I64])->Unit where 's:'a{}",
+                false,
+            ),
+            ("fn touch['a](xs:&'a mut List[&'a mut I64])->Unit{}", false),
+            (
+                "fn touch['s,'b,'a](xs:&'s mut List[&'a mut I64])->Unit where 's:'b,'b:'a{}",
+                false,
+            ),
+            (
+                "fn touch['s](xs:&'s mut List[&'static mut I64])->Unit{}",
+                true,
+            ),
+            (
+                "fn touch['a](xs:&'static mut List[&'a mut I64])->Unit{}",
+                false,
+            ),
+            (
+                "struct Link['t,'a]{items:&'t mut List[&'a mut I64]}\nfn touch['s,'t,'a](xs:&'s mut Link['t,'a])->Unit{}",
+                true,
+            ),
+            (
+                "struct Link['t,'a]{items:&'t mut List[&'a mut I64]}\nfn touch['s,'t,'a](xs:&'s mut Link['t,'a])->Unit where 't:'a{}",
+                false,
+            ),
+        ] {
+            let program =
+                crate::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+            let (function, _) = program
+                .signatures
+                .iter()
+                .enumerate()
+                .find(|(_, signature)| signature.name == "touch")
+                .unwrap();
+            let frontiers = program
+                .writable_slots(function)
+                .into_keys()
+                .filter(Incoming::is_repeated)
+                .collect::<Vec<_>>();
+            assert_eq!(frontiers.len(), 1, "{source}");
+            assert_eq!(
+                program.population_minimum(function, &frontiers[0]),
+                expected,
+                "{source}"
+            );
+        }
+    }
 
     #[test]
     fn incoming_routes_preserve_each_descriptor_origin() {

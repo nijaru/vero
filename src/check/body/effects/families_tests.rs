@@ -444,8 +444,19 @@ fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
             Site::Borrow(span),
             Position::Local(10, vec![]),
         );
+        // Isolate transport from this synthetic local's lack of incoming
+        // lineage. Readonly capture must retire an otherwise qualified grant.
+        checker
+            .capabilities
+            .values
+            .get_mut(&Position::Local(10, vec![]))
+            .unwrap()
+            .derived = crate::check::authority::proof::Proof::yes();
         let readonly = checker.readonly_graph(&descriptor, span, &Incoming::new(0, vec![]));
-        for descriptor in [descriptor, readonly] {
+        for (descriptor, expected) in [
+            (descriptor, crate::check::authority::proof::Proof::yes()),
+            (readonly, crate::check::authority::proof::Proof::no()),
+        ] {
             let mut graph = Borrowing::default();
             graph.embed(Component::Element, &descriptor);
             let inputs = checker.input_descriptors(
@@ -459,23 +470,29 @@ fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
                     span,
                 },
             );
-            let error = checker
+            let mut outgoing = vec![];
+            checker
                 .family_transport(
                     &inputs,
                     &parameter,
                     function,
                     crate::ir::capabilities::Port::Result(vec![Component::Element]),
                     span,
-                    &mut vec![],
+                    &mut outgoing,
                 )
-                .expect_err("readonly exposure does not erase concrete Ex multiplicity");
-            assert_eq!(error.code, "T010");
-            assert!(
-                error
-                    .message
-                    .contains("repeated exclusive family call lineage"),
-                "{error:?}"
-            );
+                .expect("a coherent population can be transported whole");
+            assert!(!outgoing.is_empty());
+            for output in outgoing {
+                assert_eq!(
+                    output.value.access,
+                    Access::Exclusive,
+                    "readonly exposure must not erase actual Ex obligations"
+                );
+                assert_eq!(
+                    output.value.derived, expected,
+                    "whole transport must not turn readonly DATA into writable lineage"
+                );
+            }
         }
     });
 }

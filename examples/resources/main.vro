@@ -1,0 +1,93 @@
+import "pool.vro"
+import "buffer.vro"
+
+pub fn run() -> Result[I64, IoError] {
+    var backing = bytes()
+    {
+        let detached = {
+            var available = pool.Pool.new(&mut backing)
+            {
+                let lease = match available.checkout() {
+                    Ok(lease) => {
+                        lease
+                    },
+                    Err(_) => {
+                        return Ok(1)
+                    }
+                }
+                let refused = match buffer.try_append(lease, b"TOOLONG", 4) {
+                    Ok(_) => {
+                        return Ok(2)
+                    },
+                    Err(refused) => {
+                        refused
+                    }
+                }
+                let buffer.Refused {item: lease, requested, limit} = refused
+                if requested != 7 || limit != 4 {
+                    return Ok(8)
+                }
+                print_view(b"refused\n")?
+                let lease = match buffer.try_append(lease, b"AB", 4) {
+                    Ok(lease) => {
+                        lease
+                    },
+                    Err(_) => {
+                        return Ok(3)
+                    }
+                }
+                print_view(lease.get().view())?
+                print_view(b"\n")?
+            }
+            # The previous lease's Drop returned the same borrowed buffer.
+            {
+                let lease = match available.checkout() {
+                    Ok(lease) => {
+                        lease
+                    },
+                    Err(_) => {
+                        return Ok(4)
+                    }
+                }
+                let lease = match buffer.try_append(lease, b"C", 4) {
+                    Ok(lease) => {
+                        lease
+                    },
+                    Err(_) => {
+                        return Ok(5)
+                    }
+                }
+                print_view(lease.get().view())?
+                print_view(b"\n")?
+            }
+            let lease = match available.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(6)
+                }
+            }
+            match lease.detach() {
+                Ok(bytes) => {
+                    bytes
+                },
+                Err(_) => {
+                    return Ok(7)
+                }
+            }
+        }
+        # Detachment outlives pool metadata, but still borrows backing.
+        detached.push(68)
+        print_view(detached.view())?
+        print_view(b"\n")?
+    }
+    # Only after every actual retainer ends may the original owner mutate.
+    backing.push(10)
+    print_view(backing.view())?
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    run()
+}

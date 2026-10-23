@@ -1,0 +1,67 @@
+pub enum Unavailable {
+    Empty
+}
+
+pub struct Pool[T] {
+    free: Result[T, Unavailable],
+}
+
+pub struct Lease['pool, T] {
+    pool: &'pool mut Pool[T],
+    item: Result[T, Unavailable],
+}
+
+impl [T] Pool[T] {
+    pub fn new(item: T) -> Pool[T] {
+        Pool {free: Ok(item)}
+    }
+
+    pub fn checkout['pool](self: &'pool mut Pool[T]) -> Result[Lease['pool, T], Unavailable] {
+        match replace(&mut self.free, Err(Unavailable.Empty)) {
+            Ok(item) => {
+                Ok(Lease {pool: self, item: Ok(item)})
+            },
+            Err(error) => {
+                Err(error)
+            }
+        }
+    }
+}
+
+# Checkout constructs a present item. Only consuming detach and Drop empty it,
+# so the getters' Err branches are unreachable through this public API.
+impl ['pool, T] Lease['pool, T] {
+    pub fn get['call](self: &'call Lease['pool, T]) -> &'call T {
+        match &self.item {
+            Ok(item) => {
+                item
+            },
+            Err(_) => {
+                loop {
+                }
+            }
+        }
+    }
+
+    pub fn get_mut['call](self: &'call mut Lease['pool, T]) -> &'call mut T {
+        match &mut self.item {
+            Ok(item) => {
+                item
+            },
+            Err(_) => {
+                loop {
+                }
+            }
+        }
+    }
+
+    pub fn detach(var self: Lease['pool, T]) -> Result[T, Unavailable] {
+        replace(&mut self.item, Err(Unavailable.Empty))
+    }
+}
+
+impl ['pool, T] Drop for Lease['pool, T] {
+    fn drop(self: &mut Lease['pool, T]) -> Unit {
+        self.pool.free = replace(&mut self.item, Err(Unavailable.Empty))
+    }
+}

@@ -310,22 +310,113 @@ fn main()->I64{{
 }
 
 #[test]
-fn repeated_transport_does_not_grant_exclusive_multiplicity_or_ungrounded_lineage() {
-    for (source, diagnostic) in [
+fn native_exclusive_populations_preserve_whole_values_and_readonly_members() {
+    // Formerly rejected at type admission. Exercise the real native route:
+    // repeated calls retain member proofs, exchange moves whole populations,
+    // and nested T does not lose its enclosing source occurrence.
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+struct Item[T]{{target:T}}
+fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right);values}}
+fn concrete['a](left:&'a mut I64,right:&'a mut I64)->List[Item[&'a mut I64]]{{
+    collect(Item{{target:left}},Item{{target:right}})
+}}
+fn sum['a](values:&List[Item[&'a mut I64]])->I64{{*values.at(0).target+*values.at(1).target}}
+fn concrete_touch['a](values:&mut List[Item[&'a mut I64]])->Unit{{}}
+fn concrete_relay['a](values:&mut List[Item[&'a mut I64]])->Unit{{concrete_touch(values)}}
+fn concrete_append['a](values:&mut List[Item[&'a mut I64]],item:Item[&'a mut I64])->Unit{{values.push(item)}}
+fn main()->I64{{
+    var left=3
+    var right=4
+    var third=5
+    var fourth=6
+    {{
+        var values=pass(concrete(&mut left,&mut right))
+        inspect_repeatedly(&mut values)
+        var iteration=0
+        while iteration<3{{concrete_relay(&mut values);iteration=iteration+1}}
+        concrete_append(&mut values,Item{{target:&mut third}})
+        let _=print_i64(sum(&values))
+        let _=print_i64(*values.at(2).target)
+        let displaced=exchange(&mut values,pack(Item{{target:&mut fourth}}))
+        let _=print_i64(*values.at(0).target)
+        let _=print_i64(I64.from(displaced.len()))
+    }}
+    {{
+        let nested=pass(collect(pack(Item{{target:&mut left}}),pack(Item{{target:&mut right}})))
+        let _=print_i64(*nested.at(0).at(0).target+*nested.at(1).at(0).target)
+    }}
+    left=8
+    right=9
+    let _=print_i64(left+right+third+fourth)
+    {{
+        let raw=pass(pack(&mut left))
+        let _=print_i64(*raw.at(0))
+    }}
+    let empty=empty_relay[&mut I64]()
+    let _=print_i64(I64.from(empty.len()))
+    0
+}}
+"#
+        ),
+        "exclusive-populations",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n5\n6\n3\n7\n28\n8\n0\n",
+        b"",
+    );
+}
+
+#[test]
+fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
+    let error =
+        check_source("fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->I64{0}")
+            .err()
+            .expect("a recursive promise cannot bootstrap its own lineage");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("whole-family transport or outgoing lineage is not established"),
+        "{error:?}"
+    );
+
+    for (code, body) in [
         (
-            "fn pass[T](values:List[T])->List[T]{values}\nfn main()->I64{var n=1;var values:List[&mut I64]=list();values.push(&mut n);let kept=pass(values);0}",
-            "exclusive borrowed components through collection elements",
+            "B002",
+            "var n=1;let parent=&mut n;let child=&mut *parent;let values=collect(parent,child);0",
         ),
         (
-            "fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->I64{0}",
-            "whole-family transport or outgoing lineage is not established",
+            "B002",
+            "var n=1;let values=collect(pack(&mut n),pack(&mut n));0",
+        ),
+        ("B004", "var n=1;let values=pack(&mut n);*values.at(0)=9;0"),
+        (
+            "B002",
+            "var n=1;let values=pack(&mut n);let child=&*values.at(0);let moved=pass(values);let _=print_i64(*child);0",
+        ),
+        (
+            "B002",
+            "var left=1;var right=2;let a=pack(&mut left);let b=pack(&mut right);let kept=choose(a,b);right=9;let _=print_i64(I64.from(kept.len()));0",
+        ),
+        (
+            "B002",
+            "var n=1;var xs=pack(&mut n);var out:List[&I64]=list();publish(&mut xs,&mut out);let moved=pass(xs);*out.at(0)",
         ),
     ] {
-        let error = check_source(source)
+        let source = format!(
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:&'s mut List[&'a mut I64],out:&mut List[&'s I64])->Unit{{out.push(&*xs.at(0))}}\nfn main()->I64{{{body}}}"
+        );
+        let error = check_source(&source)
             .err()
-            .expect("unsupported evidence must remain explicit");
-        assert_eq!(error.code, "T010", "{source}\n{error:?}");
-        assert!(error.message.contains(diagnostic), "{source}\n{error:?}");
+            .expect("population proof cannot waive a real conflicting owner or readonly route");
+        assert_eq!(error.code, code, "{source}\n{error:?}");
     }
     let source = format!(
         "{HELPERS}\nstruct Graph['a]{{parent:&'a mut I64,child:&'a I64}}\nfn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&*graph.parent;discard_packed(graph);*child}}"

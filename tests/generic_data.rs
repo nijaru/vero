@@ -65,7 +65,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "T010",
-            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut I64]]{};0}",
+            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static I64]]{};0}",
         ),
         (
             "T001",
@@ -151,10 +151,6 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
             "B002",
             "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_u64(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
-        (
-            "T010",
-            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let _:List[Hold[&mut I64]]=list();0}",
-        ),
     ] {
         let error = check_source(source)
             .err()
@@ -164,11 +160,11 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 }
 
 #[test]
-fn collection_declarations_reject_exclusive_dependencies_below_elements() {
-    // Nominal admission owns this restriction, before Drop registration. Cover
-    // direct, read-only-shell, and Drop-bearing element routes in that owner.
+fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
+    // Canonical admission sees final Drop properties. Plain owned Ex members
+    // are supported; borrowed referents, shared shells and hooks need more.
     for declarations in [
-        "struct R['a]{items:List[&'a mut I64]}",
+        "struct R['a]{items:List[&'a mut &'a I64]}",
         "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}",
         "struct Edit['a]{value:&'a mut I64}\nimpl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{}}\nstruct R['a]{items:List[Edit['a]]}",
     ] {

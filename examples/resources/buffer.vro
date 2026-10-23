@@ -1,0 +1,30 @@
+import "pool.vro"
+
+pub struct Refused[T] {
+    pub item: T,
+    pub requested: U64,
+    pub limit: U64,
+}
+
+fn append(target: &mut Bytes, part: ByteView) -> Unit {
+    var index: U64 = 0
+    while index < part.len() {
+        target.push(part.at(index))
+        index = index + 1
+    }
+}
+
+# Refusal returns the actual lease without changing its buffer. This is a
+# request-size policy, not recoverable allocator failure or output rollback.
+pub fn try_append['pool, 'data](
+    var lease: pool.Lease['pool, &'data mut Bytes],
+    part: ByteView,
+    limit: U64,
+) -> Result[pool.Lease['pool, &'data mut Bytes], Refused[pool.Lease['pool, &'data mut Bytes]]] {
+    if part.len() > limit {
+        Err(Refused {item: lease, requested: part.len(), limit})
+    } else {
+        append(&mut * *lease.get_mut(), part)
+        Ok(lease)
+    }
+}

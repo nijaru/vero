@@ -31,8 +31,9 @@ The dependency order is:
 2. Preserve uniform readiness across supported acquisition and exchange while
    completing calls and cleanup beyond the bounded
    [current borrowing/resource support](language.md#references-and-function-origins).
-   Next qualify concrete Exclusive multiplicity, Element/coarse hidden descriptor
-   effects, source-less recursion boundaries, and interface-only DATA. Preserve
+   Preserve plain concrete Exclusive population transport while completing resource-
+   bearing member envelopes, Element/coarse hidden descriptor effects, source-less
+   recursion boundaries, and interface-only DATA. Preserve
    qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
    without treating finite routes as delivery of the larger design-only specimens.
 3. Preserve qualified guarded recursive matching, contextual case patterns and
@@ -119,6 +120,16 @@ application change is required.
 The first milestone remains synchronous CPU data processing, not self-hosting,
 networking, packages, hardware, or all sibling projects. Small generic and lending
 witnesses extend its semantic pressure without becoming additional products.
+
+Use runnable programs to qualify the ownership work, not just isolated compiler
+fixtures. The [borrowed-buffer resource example](../examples/README.md#borrowed-resources-and-owned-recovery)
+adds a public generic pool/lease, actual refused-owner retry, repeated checkout,
+detachment and backing reuse. It is a finite resource protocol, not delivery of
+concrete resource-bearing collection members. Extend executable pressure toward
+that collection workload and then the returning filtering lender. Preserve the
+same outcomes through helper extraction, generic forwarding and repeated calls,
+with invalid variants rejecting for their intended reason. Keep the small teaching
+examples small; broader design specimens remain obligations until actually run.
 
 ## Development feedback throughout migration
 
@@ -210,9 +221,10 @@ specialization.
 Preserve grounded publication, real dependencies, and conservative invalidation
 while completing interface-only DATA and hidden effects beyond bounded finite
 reconstruction. Do not bootstrap recursive source-less proofs or turn whole-family
-transport into per-member authorization. Next qualify concrete Exclusive member
-identity/envelopes, Element/coarse hidden descriptor effects, and broader container
-error recovery. Carry readiness, real dependencies, and correlated affine permutations
+transport into per-member authorization. Plain concrete Exclusive populations now
+have a bounded path; next qualify resource-bearing member scopes and post-hook
+current-value cleanup, Element/coarse hidden descriptor effects, and broader
+container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove

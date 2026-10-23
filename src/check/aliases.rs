@@ -290,6 +290,7 @@ pub(super) fn template_supported(
         ty,
         span,
         element,
+        false,
         &mut std::collections::BTreeSet::new(),
     )
 }
@@ -299,50 +300,55 @@ fn template_visit(
     ty: &Ty,
     span: Span,
     element: bool,
-    seen: &mut std::collections::BTreeSet<(Ty, bool)>,
+    borrowed: bool,
+    seen: &mut std::collections::BTreeSet<(Ty, bool, bool)>,
 ) -> Result<()> {
-    if !seen.insert((ty.clone(), element)) {
+    if !seen.insert((ty.clone(), element, borrowed)) {
         return Ok(());
+    }
+    if let Ty::List(item) = ty
+        && !borrowed
+    {
+        super::types::member_cleanup_supported(program, item, span)?;
     }
     match ty {
         Ty::Parameter(_) | Ty::TypeVariable(_) | Ty::NumericVariable(_) => Ok(()),
         Ty::Reference {
             access, referent, ..
         } => {
-            if element && *access == crate::ir::loans::Access::Exclusive {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "exclusive borrowed components through collection elements are not supported yet",
-                ));
+            if element {
+                super::types::member_reference_supported(
+                    program, *access, referent, borrowed, span,
+                )?;
             }
-            template_visit(program, referent, span, element, seen)
+            template_visit(program, referent, span, element, borrowed || element, seen)
         }
-        Ty::List(item) => template_visit(program, item, span, true, seen),
+        Ty::List(item) => template_visit(program, item, span, true, borrowed, seen),
         Ty::Result(ok, error) => {
-            template_visit(program, ok, span, element, seen)?;
-            template_visit(program, error, span, element, seen)
+            template_visit(program, ok, span, element, borrowed, seen)?;
+            template_visit(program, error, span, element, borrowed, seen)
         }
         Ty::Record(id, _) if ty.is_open() => {
             for field in 0..program.records[*id].fields.len() {
-                template_visit(program, &program.field_type(ty, field), span, element, seen)?;
+                template_visit(
+                    program,
+                    &program.field_type(ty, field),
+                    span,
+                    element,
+                    borrowed,
+                    seen,
+                )?;
             }
             Ok(())
         }
         Ty::Enum(id, _) if ty.is_open() => {
             for variant in 0..program.enums[*id].variants.len() {
                 if let Some(payload) = program.variant_type(ty, variant) {
-                    template_visit(program, &payload, span, element, seen)?;
+                    template_visit(program, &payload, span, element, borrowed, seen)?;
                 }
             }
             Ok(())
         }
-        _ => {
-            if element {
-                super::types::supported(program, &Ty::List(Box::new(ty.clone())), span)
-            } else {
-                super::types::supported(program, ty, span)
-            }
-        }
+        _ => super::types::supported_context(program, ty, span, element, borrowed),
     }
 }

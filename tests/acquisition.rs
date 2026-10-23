@@ -240,8 +240,8 @@ fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> Unit { *slot = ot
         ("let p={let n=7;let r=&n;inside(&r)};*p", "B003"),
         ("let p=inside(&(&7));*p", "B003"),
         (
-            "var n=7;let p=&mut n;var refs:List[&mut I64]=list();refs.push(p);0",
-            "T010",
+            "var n=7;let p=&mut n;var refs:List[&mut I64]=list();refs.push(p);*p",
+            "B001",
         ),
         (
             "var n=1;var m=2;let p=&mut n;redirect(&mut p,&mut m);0",

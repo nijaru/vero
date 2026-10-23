@@ -34,14 +34,20 @@ impl Frame {
         accessed: &Position,
         holder: &Holder,
     ) -> Proof {
-        self.role_permission(held, accessed, |role| holder.0.contains(role))
+        self.role_permission(held, accessed, |role| match holder {
+            Holder::Exact(roles) if roles.contains(role) => Proof::yes(),
+            Holder::Population(roles) if roles.contains(role) => {
+                self.distinct_member_permission(role, role)
+            }
+            _ => Proof::no(),
+        })
     }
 
     pub(super) fn role_permission(
         &self,
         held: &Position,
         accessed: &Position,
-        identical: impl Fn(&Position) -> bool,
+        identical: impl Fn(&Position) -> Proof,
     ) -> Proof {
         // Current-slot identity is additional evidence, not a replacement for
         // existing direction or branch-relative noncoexistence guarantees.
@@ -52,9 +58,11 @@ impl Frame {
         let mut proof = Proof::yes();
         for a in self.storage_roles(held) {
             for b in self.storage_roles(accessed) {
-                if a != b || !identical(a) {
-                    proof = proof.and(&self.permission(a, b));
-                }
+                proof = proof.and(&if a == b {
+                    identical(a)
+                } else {
+                    self.permission(a, b)
+                });
             }
         }
         proof
@@ -81,11 +89,9 @@ impl Frame {
         held: &Position,
         accessed: &Position,
     ) -> Proof {
-        if self.finite_roles(held, accessed) {
-            self.role_permission(held, accessed, |_| true)
-        } else {
-            self.permission(held, accessed)
-        }
+        // Compatible reads may observe one current member of a population.
+        // This never supplies Ex permission or a selected-member holder.
+        self.role_permission(held, accessed, |_| Proof::yes())
     }
 
     pub(super) fn transported_observation_permission(
@@ -95,7 +101,7 @@ impl Frame {
     ) -> Proof {
         // Preserve nonreflexive Q through a typed current-value observation.
         // Equal descriptors remain aliases, not independent exclusive peers.
-        self.role_permission(held, accessed, |_| false)
+        self.role_permission(held, accessed, |_| Proof::no())
     }
 
     pub(in crate::check::body) fn observation_permission(
@@ -106,7 +112,7 @@ impl Frame {
         if self.current_roles.contains_key(accessed.storage_role())
             && self.finite_roles(held, accessed)
         {
-            self.role_permission(held, accessed, |_| true)
+            self.role_permission(held, accessed, |_| Proof::yes())
         } else {
             self.permission(held, accessed)
         }

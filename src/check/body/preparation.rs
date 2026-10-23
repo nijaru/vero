@@ -198,11 +198,8 @@ impl FunctionChecker<'_> {
         let holder = holder.clone();
         self.freeze_address(value);
         if sources.len() == 1
-            && holder.as_ref().is_some_and(|holder| {
-                holder
-                    .0
-                    .contains(self.capabilities.storage_role(&sources[0]))
-            })
+            && matches!(&holder, Some(crate::ir::borrowing::Holder::Exact(roles))
+                if roles.contains(self.capabilities.storage_role(&sources[0])))
         {
             self.capabilities
                 .capture_address_role(Position::Address(value.span), sources[0].clone());

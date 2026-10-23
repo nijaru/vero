@@ -1,5 +1,6 @@
 mod identity;
 mod invocation;
+mod populations;
 mod referents;
 mod supply;
 pub(super) use referents::Referent;
@@ -38,6 +39,9 @@ pub(super) struct Frame {
     readonly: BTreeSet<Position>,
     // Each implication is conditioned on BOTH current roles existing.
     permissions: BTreeMap<(Position, Position), Proof>,
+    // Universal compatibility of distinct occurrences across populations. This
+    // never grants ordinary Q(p,p), an exact member slot, or another owner.
+    populations: BTreeMap<(Position, Position), Proof>,
     // Verified alternatives, not permission or an inference from missing DATA.
     exclusions: BTreeSet<(Position, Position)>,
     // Conditional absence of a guard conflict, independent of access Q.
@@ -51,7 +55,10 @@ pub(super) struct Frame {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum BoundaryRole {
-    Declared(Port),
+    Declared {
+        port: Port,
+        population: bool,
+    },
     WholeFamily {
         port: Port,
         parameter: crate::ir::parameters::TypeParameter,
@@ -64,25 +71,40 @@ pub(super) enum BoundaryRole {
 
 impl From<Port> for BoundaryRole {
     fn from(port: Port) -> Self {
-        Self::Declared(port)
+        Self::Declared {
+            port,
+            population: false,
+        }
     }
 }
 
 impl BoundaryRole {
     fn finite(&self) -> bool {
         match self {
-            Self::Declared(port) | Self::WholeFamily { port, .. } => port.finite(),
+            Self::Declared { port, .. } | Self::WholeFamily { port, .. } => port.finite(),
             Self::Reachable(source) => Port::Slot(source.clone()).finite(),
         }
+    }
+    fn population(&self) -> bool {
+        self.result()
+            || matches!(
+                self,
+                Self::Declared {
+                    population: true,
+                    ..
+                }
+            )
     }
     fn result(&self) -> bool {
         matches!(
             self,
-            Self::Declared(Port::Result(_))
-                | Self::WholeFamily {
-                    port: Port::Result(_),
-                    ..
-                }
+            Self::Declared {
+                port: Port::Result(_),
+                ..
+            } | Self::WholeFamily {
+                port: Port::Result(_),
+                ..
+            }
         )
     }
 }
@@ -112,6 +134,8 @@ impl Frame {
         self.values
             .retain(|position, _| !removed.contains(position));
         self.readonly.retain(|position| !removed.contains(position));
+        self.populations
+            .retain(|(a, b), _| !removed.contains(a) && !removed.contains(b));
         self.referents
             .retain(|position, _| !removed.contains(position));
         self.storage
@@ -189,6 +213,9 @@ impl Frame {
             .retain(|(left, right)| !changed.contains(left) && !changed.contains(right));
         self.current_roles
             .retain(|view, sources| !changed.contains(view) && sources.is_disjoint(changed));
+        // These refinements describe current addresses. Population compatibility
+        // belongs to retained values; replacing a value revokes it separately.
+        // Forgetting a tag must not erase a newly transported member envelope.
     }
 
     pub fn coexist(&self, left: &BTreeSet<Position>, right: &BTreeSet<Position>) -> bool {
@@ -290,6 +317,8 @@ impl Frame {
             }
         }
         self.readonly.remove(&position);
+        self.populations
+            .retain(|(a, b), _| *a != position && *b != position);
         self.referents.remove(&position);
         self.storage
             .retain(|(held, target)| *held != position && *target != position);
@@ -429,6 +458,18 @@ impl Frame {
 
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         assert!(!sources.is_empty(), "relocated descriptor sources");
+        let population = self.combined_population(sources);
+        let population_pairs = self
+            .values
+            .keys()
+            .filter(|other| **other != position)
+            .map(|other| {
+                let proof = sources.iter().fold(Proof::yes(), |proof, source| {
+                    proof.and(&self.distinct_member_permission(other, source))
+                });
+                (Self::population_pair(other, &position), proof)
+            })
+            .collect::<BTreeMap<_, _>>();
         let referent = self.copy_referent(sources);
         let excluded = self.copied_exclusions(&position, sources);
         let value = self.supplied_value(sources);
@@ -470,6 +511,10 @@ impl Frame {
         });
         let readonly = sources.iter().any(|source| self.is_readonly(source));
         self.replace(position.clone(), value, permissions);
+        for ((a, b), proof) in population_pairs {
+            self.set_population(&a, &b, proof);
+        }
+        self.set_population(&position, &position, population);
         self.exclude(&position, &excluded);
         self.storage.extend(storage);
         if self_storage {
@@ -585,7 +630,7 @@ impl Frame {
                     // A selected-address or DATA-qualified view still denotes
                     // its current source holder. Retaining that parent permits
                     // its new child, without granting reverse/peer authority.
-                    forward = forward.and(&self.role_permission(other, parent, |_| true));
+                    forward = forward.and(&self.role_permission(other, parent, |_| Proof::yes()));
                     // Only peers transport to a retained descendant. One-way
                     // ancestry cannot invent access to another parent's child.
                     reverse = reverse
@@ -739,6 +784,30 @@ impl Frame {
                 }
             }));
         }
+        let population_pairs = paths
+            .iter()
+            .flat_map(|path| path.populations.keys().cloned())
+            .collect::<BTreeSet<_>>();
+        for (a, b) in population_pairs {
+            if !result.values.contains_key(&a) || !result.values.contains_key(&b) {
+                continue;
+            }
+            let proof = paths
+                .iter()
+                .enumerate()
+                .fold(Proof::yes(), |proof, (index, path)| {
+                    proof.and(&if absent(index, &a) || absent(index, &b) {
+                        Proof::yes()
+                    } else if path.values.contains_key(&a) && path.values.contains_key(&b) {
+                        path.distinct_member_permission(&a, &b)
+                    } else {
+                        Proof::no()
+                    })
+                });
+            if proof != Proof::no() {
+                result.populations.insert((a, b), proof);
+            }
+        }
         for held in result.values.keys() {
             for exercised in result.values.keys() {
                 if paths.iter().enumerate().all(|(index, path)| {
@@ -821,11 +890,10 @@ impl super::FunctionChecker<'_> {
         )
     }
 
-    pub(super) fn storage_holder(
+    pub(super) fn whole_storage_targets(
         &self,
         storage: &crate::ir::Place,
-        loaded: &BTreeSet<Position>,
-    ) -> Option<crate::ir::borrowing::Holder> {
+    ) -> Option<Vec<crate::ir::Place>> {
         if !self.loans.exact_address(storage) {
             return None;
         }
@@ -842,9 +910,18 @@ impl super::FunctionChecker<'_> {
         {
             return None;
         }
-        let positions = targets
-            .iter()
-            .map(|target| Self::storage_position(&target.root, target.fields.clone()))
+        Some(targets)
+    }
+
+    pub(super) fn storage_holder(
+        &self,
+        storage: &crate::ir::Place,
+        loaded: &BTreeSet<Position>,
+    ) -> Option<crate::ir::borrowing::Holder> {
+        let positions = self
+            .whole_storage_targets(storage)?
+            .into_iter()
+            .map(|target| Self::storage_position(&target.root, target.fields))
             .collect::<BTreeSet<_>>();
         // Frozen bits cannot waive current storage. A finite choice may load
         // any one of these exact roles; this certifies only reflexive exercise,
@@ -858,7 +935,37 @@ impl super::FunctionChecker<'_> {
         {
             return None;
         }
-        Some(crate::ir::borrowing::Holder(positions))
+        Some(crate::ir::borrowing::Holder::Exact(positions))
+    }
+
+    pub(super) fn population_holder(
+        &self,
+        storage: &super::inputs::InputStorage,
+        loaded: &BTreeSet<Position>,
+    ) -> Option<crate::ir::borrowing::Holder> {
+        if !storage
+            .component
+            .contains(&crate::ir::borrowing::Component::Element)
+        {
+            return None;
+        }
+        // Validate the WHOLE current value before entering its member schema.
+        // An at() address, repeated incoming address, or frozen old descriptor
+        // cannot turn this into authority for a selected member.
+        let positions = self
+            .whole_storage_targets(&storage.destination)?
+            .into_iter()
+            .map(|mut target| {
+                target.fields.extend_from_slice(&storage.component);
+                Self::storage_position(&target.root, target.fields)
+            })
+            .collect::<BTreeSet<_>>();
+        let roles = loaded
+            .iter()
+            .flat_map(|position| self.capabilities.storage_roles(position))
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        (roles == positions).then_some(crate::ir::borrowing::Holder::Population(positions))
     }
 
     pub(super) fn storage_position(

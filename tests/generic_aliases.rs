@@ -70,6 +70,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         "type Ref['a,T]=&'a T\nfn main()->I64{let n=7;let p:Ref=&n;*p}",
         "type Ref[T,'a]=&'a mut T\nfn main()->I64{var n=7;let p:Ref[_,'_]=&mut n;*p=9;n}",
         "type Id[T]=T\nfn main()->I64{var b:Id=list();b.push(7);let x=b.at(0);x}",
+        "type Id[T]=T\nfn main()->I64{var n=7;let p=&mut n;var xs:Id[_]=list();xs.push(move p);*xs.at(0)}",
         "type Id[T]=T\nstruct S{n:I64}\nfn main()->I64{let s:S=Id{n:7};s.n}",
         "type Id[T]=T\nenum E{A(I64),B}\nfn main()->I64{let x:E=Id.A(7);match x{Id.A(n)=>{n},Id.B=>{0}}}",
         "type Id[T]=T\nfn main()->I64{let x:Result[I64,Unit]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
@@ -100,7 +101,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         ),
         (
             "type Id[T]=T\nfn main()->I64{var n=7;let p= &mut n;let xs:Id[_]=list();xs.push(move p);0}",
-            "T010",
+            "B004",
         ),
     ] {
         rejects(source, code);
@@ -118,12 +119,12 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
         "B003",
     );
     for source in [
-        "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static mut I64]]\nfn main()->I64{0}",
-        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
-        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
-        "type Elements[T]=List[T]\nfn f(x:Elements[&'static mut I64])->Unit{}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static mut &'static I64]]\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut &'a I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut &'a I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
+        "type Elements[T]=List[T]\nfn f(x:Elements[&'static mut &'static I64])->Unit{}\nfn main()->I64{0}",
         "type Bad[T,'a]=List[&'a mut T]\nfn main()->I64{0}",
-        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
+        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a mut &'a I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
     ] {
         rejects(source, "T010");
     }

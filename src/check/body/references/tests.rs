@@ -107,7 +107,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     value.borrowing = checker.states[&0].borrowing.clone();
     assert_eq!(
         checker.descriptor_holder(&value, &[]),
-        Some(Holder([Position::Local(0, vec![])].into()))
+        Some(Holder::Exact([Position::Local(0, vec![])].into()))
     );
     // Freezing retains an address for other purposes, not an exemption for
     // whatever descriptor currently occupies that address.
@@ -122,13 +122,13 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     temporary.place = Some(place);
     assert_eq!(
         checker.descriptor_holder(&temporary, &[]),
-        Some(Holder([Position::Temporary(span(3), vec![])].into()))
+        Some(Holder::Exact([Position::Temporary(span(3), vec![])].into()))
     );
 
     let loaded = checker.dereference(value, span(4), false).unwrap();
     assert_eq!(
         checker.descriptor_holder(&loaded, &[]),
-        Some(Holder(
+        Some(Holder::Exact(
             [Position::Incoming(Incoming::new(0, vec![]), vec![])].into()
         ))
     );
@@ -287,7 +287,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     selected.place = Some(slots);
     assert_eq!(
         checker.descriptor_holder(&selected, &[]),
-        Some(Holder(
+        Some(Holder::Exact(
             [Position::Local(1, vec![]), Position::Local(2, vec![])].into()
         ))
     );
@@ -332,6 +332,39 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     element.borrowing = checker.contents(&element_slot, &inner, span(30));
     element.place = Some(element_slot);
     assert_eq!(checker.descriptor_holder(&element, &[]), None);
+    let population = Position::Local(3, vec![crate::ir::borrowing::Component::Element]);
+    let storage = super::super::inputs::InputStorage {
+        destination: Place {
+            root: PlaceRoot::Local(3),
+            fields: vec![],
+        },
+        component: vec![crate::ir::borrowing::Component::Element],
+    };
+    let positions = element.borrowing.positions().cloned().collect();
+    let holder = checker
+        .population_holder(&storage, &positions)
+        .expect("whole current collection");
+    assert_eq!(holder, Holder::Population([population.clone()].into()));
+    assert_eq!(
+        checker.capabilities.permission(&population, &population),
+        crate::check::authority::proof::Proof::no()
+    );
+    assert_eq!(
+        checker
+            .capabilities
+            .holder_permission(&population, &population, &holder),
+        crate::check::authority::proof::Proof::yes()
+    );
+    let selected = super::super::inputs::InputStorage {
+        destination: element.place.clone().unwrap(),
+        component: vec![],
+    };
+    assert_eq!(checker.population_holder(&selected, &positions), None);
+    let frozen = checker.freeze_value(&element.borrowing, span(31));
+    assert_eq!(
+        checker.population_holder(&storage, &frozen.positions().cloned().collect()),
+        None
+    );
 
     // Element summaries can also be hidden in an incoming dereference route,
     // with no Element remaining in the final storage-field suffix.

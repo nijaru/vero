@@ -113,7 +113,7 @@ impl FunctionChecker<'_> {
             );
             let position =
                 crate::ir::capabilities::Position::Incoming(incoming.clone(), path.clone());
-            self.capabilities.seed(
+            self.capabilities.seed_input(
                 position.clone(),
                 super::capabilities::Value {
                     loans: [root].into(),
@@ -536,6 +536,38 @@ impl FunctionChecker<'_> {
         weak: bool,
         span: Span,
     ) -> Result<()> {
+        self.store_contents_in(destination, path, value, weak, false, span)
+    }
+
+    pub(super) fn store_population(
+        &mut self,
+        base: &Place,
+        path: &[Component],
+        value: &Borrowing,
+        weak: bool,
+        span: Span,
+    ) -> Result<()> {
+        if self.whole_storage_targets(base).is_none() {
+            return Err(crate::source::Diagnostic::new(
+                span,
+                "T010",
+                "population effects require an exact whole-value base",
+            ));
+        }
+        // Replace a universally described population below this whole base,
+        // not the value of a selected runtime Element address.
+        self.store_contents_in(base, path, value, weak, true, span)
+    }
+
+    fn store_contents_in(
+        &mut self,
+        destination: &Place,
+        path: &[Component],
+        value: &Borrowing,
+        weak: bool,
+        population: bool,
+        span: Span,
+    ) -> Result<()> {
         self.check_storage_retention(destination, self.retained_loans(value.loans()), span)?;
         let writes = self
             .physical(destination)
@@ -562,14 +594,13 @@ impl FunctionChecker<'_> {
         for target in targets {
             let mut prefix = target.fields;
             prefix.extend_from_slice(path);
-            let strong =
-                !uncertain && !prefix.iter().any(|part| matches!(part, Component::Element));
+            let strong = !uncertain && (population || !prefix.contains(&Component::Element));
             let value = self.locate_storage(&target.root, &prefix, value, !strong);
             if let PlaceRoot::Local(local) = &target.root {
                 changed.insert(*local);
             }
-            // Exact caller referents obey the same replacement rule as locals;
-            // uncertainty and Element keep every unselected old value.
+            // A population envelope already includes every retained member.
+            // A single Element write or uncertain base still keeps old values.
             let stored = self.storage_mut(&target.root);
             if strong {
                 stored.replace(&prefix, &value);
