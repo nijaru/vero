@@ -802,8 +802,10 @@ impl super::FunctionChecker<'_> {
         if targets.is_empty()
             || targets.iter().any(|target| {
                 matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
-                    if incoming.route.iter().any(|step| matches!(step, crate::ir::incoming::Step::Component(crate::ir::borrowing::Component::Element))))
-                    || target.fields.contains(&crate::ir::borrowing::Component::Element)
+                    if incoming.is_repeated())
+                    || target
+                        .fields
+                        .contains(&crate::ir::borrowing::Component::Element)
             })
             || self.physical(storage) != targets.iter().cloned().collect()
         {

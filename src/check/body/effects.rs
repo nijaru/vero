@@ -495,17 +495,7 @@ impl FunctionChecker<'_> {
                 input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
             })
             .collect::<Vec<_>>();
-        let repeated = !port.finite()
-            || candidates.iter().any(|input| {
-                input.source.route.iter().any(|step| {
-                    matches!(
-                        step,
-                        crate::ir::incoming::Step::Component(
-                            crate::ir::borrowing::Component::Element
-                        )
-                    )
-                })
-            });
+        let repeated = !port.finite() || candidates.iter().any(|input| input.source.is_repeated());
         // Element graphs summarize every coexistent member. Shared descriptors
         // need universal validity, not member-specific exclusive permission.
         // Opaque T retains its whole graph and cannot project a hidden frontier;

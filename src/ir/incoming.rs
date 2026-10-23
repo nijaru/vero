@@ -22,6 +22,10 @@ impl Incoming {
         }
     }
 
+    pub fn is_repeated(&self) -> bool {
+        self.route.contains(&Step::Component(Component::Element))
+    }
+
     // One schema occurrence has one current tag, including tags enclosing a
     // reference whose referent is opened later. Element routes summarize many
     // instances and cannot provide that exclusion after the element boundary.

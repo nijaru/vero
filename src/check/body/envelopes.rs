@@ -5,13 +5,7 @@ use super::{
 };
 use crate::{
     check::authority::{Access as Obligation, Requirement, proof::Proof},
-    ir::{
-        Passing, Ty,
-        borrowing::{Borrowing, Component},
-        capabilities::Position,
-        incoming::Step,
-        loans::Access,
-    },
+    ir::{Passing, Ty, borrowing::Borrowing, capabilities::Position, loans::Access},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -116,12 +110,7 @@ impl FunctionChecker<'_> {
         let mut projected = BTreeSet::new();
         let mut roots = BTreeSet::new();
         for input in inputs {
-            if input.family_graph.is_some()
-                || input
-                    .source
-                    .route
-                    .contains(&Step::Component(Component::Element))
-            {
+            if input.family_graph.is_some() || input.source.is_repeated() {
                 continue;
             }
             let Some((parent, path)) = input.source.storage() else {
@@ -215,13 +204,7 @@ impl FunctionChecker<'_> {
             })?;
         let held = self.held_positions();
         for input in inputs {
-            if input.inactive
-                || input.family_graph.is_some()
-                || input
-                    .source
-                    .route
-                    .contains(&Step::Component(Component::Element))
-            {
+            if input.inactive || input.family_graph.is_some() || input.source.is_repeated() {
                 continue;
             }
             let access = if input.passing == Passing::Shared {

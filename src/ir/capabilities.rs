@@ -15,12 +15,7 @@ impl Port {
             (Self::Result(a), Self::Result(b)) => super::presence::incompatible(a, b),
             (Self::Slot(a), Self::Slot(b)) if a.parameter == b.parameter => {
                 match (a.storage(), b.storage()) {
-                    (Some((x, a)), Some((y, b)))
-                        if x == y
-                            && !x.route.iter().any(|s| {
-                                matches!(s, super::incoming::Step::Component(Component::Element))
-                            }) =>
-                    {
+                    (Some((x, a)), Some((y, b))) if x == y && !x.is_repeated() => {
                         super::presence::incompatible(&a, &b)
                     }
                     (None, None) => {
@@ -51,10 +46,7 @@ impl Port {
     pub fn finite(&self) -> bool {
         match self {
             Self::Result(path) => !path.contains(&Component::Element),
-            Self::Slot(source) => !source
-                .route
-                .iter()
-                .any(|step| matches!(step, super::incoming::Step::Component(Component::Element))),
+            Self::Slot(source) => !source.is_repeated(),
         }
     }
 }
@@ -76,6 +68,15 @@ pub enum CallSite {
 }
 
 impl CallSite {
+    fn is_repeated(&self) -> bool {
+        match self {
+            Self::Source(_) => false,
+            Self::Cleanup { path, .. } | Self::Replacement { path, .. } => {
+                path.contains(&Component::Element)
+            }
+        }
+    }
+
     pub fn span(&self) -> Span {
         match self {
             Self::Source(span)
@@ -127,10 +128,66 @@ impl Position {
         }
     }
 
+    // Inner paths may omit an enclosing Element, notably after substituting
+    // an opaque graph or opening a pointee. Retain that population context;
+    // equal coordinates do not identify one member or one current tag.
+    fn is_repeated(&self) -> bool {
+        let path = match self {
+            Self::Local(_, path)
+            | Self::Temporary(_, path)
+            | Self::Expression(_, path)
+            | Self::Adjustment(_, path)
+            | Self::Exit(_, path)
+            | Self::Lifetime(_, path, _) => path,
+            Self::Incoming(source, path) | Self::FamilyInput(_, source, path) => {
+                if source.is_repeated() {
+                    return true;
+                }
+                path
+            }
+            Self::FamilyOutput(_, port, path) => {
+                if !port.finite() {
+                    return true;
+                }
+                path
+            }
+            Self::Referent(owner, path) => {
+                if owner.is_repeated() {
+                    return true;
+                }
+                path
+            }
+            Self::Loaded(_, source) => return source.is_repeated(),
+            Self::Selected(_, _, target) => return Self::repeated_storage(target),
+            Self::Prepared(site, route) => {
+                return site.is_repeated()
+                    || route.contains(&super::incoming::Step::Component(Component::Element));
+            }
+            Self::Destruction(site, target) => {
+                return site.is_repeated() || Self::repeated_storage(target);
+            }
+            Self::Guard(..) | Self::Address(_) => return false,
+        };
+        path.contains(&Component::Element)
+    }
+
+    fn repeated_storage(place: &super::Place) -> bool {
+        place.fields.contains(&Component::Element)
+            || match &place.root {
+                super::PlaceRoot::Incoming(source) => source.is_repeated(),
+                super::PlaceRoot::Through { positions, .. } => {
+                    positions.iter().any(Self::is_repeated)
+                }
+                super::PlaceRoot::Local(_) | super::PlaceRoot::Temporary(_) => false,
+            }
+    }
+
     pub(crate) fn incompatible(&self, other: &Self) -> bool {
         let paths = match (self, other) {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
-            (Self::Referent(x, a), Self::Referent(y, b)) if x == y => Some((a, b)),
+            (Self::Referent(x, a), Self::Referent(y, b)) if x == y && !x.is_repeated() => {
+                Some((a, b))
+            }
             (Self::Temporary(x, a), Self::Temporary(y, b))
             | (Self::Expression(x, a), Self::Expression(y, b))
             | (Self::Adjustment(x, a), Self::Adjustment(y, b))
@@ -139,19 +196,16 @@ impl Position {
             {
                 Some((a, b))
             }
-            (Self::Incoming(x, a), Self::Incoming(y, b))
-                if x == y
-                    && !x.route.iter().any(|s| {
-                        matches!(s, super::incoming::Step::Component(Component::Element))
-                    }) =>
-            {
+            (Self::Incoming(x, a), Self::Incoming(y, b)) if x == y && !x.is_repeated() => {
                 Some((a, b))
             }
-            (Self::FamilyInput(x, a, left), Self::FamilyInput(y, b, right)) if x == y && a == b => {
+            (Self::FamilyInput(x, a, left), Self::FamilyInput(y, b, right))
+                if x == y && a == b && !a.is_repeated() =>
+            {
                 Some((left, right))
             }
             (Self::FamilyOutput(x, a, left), Self::FamilyOutput(y, b, right))
-                if x == y && a == b =>
+                if x == y && a == b && a.finite() =>
             {
                 Some((left, right))
             }
@@ -167,6 +221,116 @@ impl Position {
 mod tests {
     use super::super::incoming::Step;
     use super::*;
+    #[test]
+    fn opaque_tag_exclusion_preserves_enclosing_member_multiplicity() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let single = Incoming::new(0, vec![]);
+        let member = Incoming::new(0, vec![Component::Element]);
+        for (port, one) in [
+            (Port::Result(vec![]), true),
+            (Port::Result(vec![Component::Element]), false),
+            (Port::Slot(single.clone()), true),
+            (Port::Slot(member), false),
+            (Port::Slot(single.contents(&[Component::Element])), false),
+        ] {
+            for input in [false, true] {
+                if input && matches!(&port, Port::Result(_)) {
+                    continue;
+                }
+                let position = |path| match (&port, input) {
+                    (Port::Slot(source), true) => Position::FamilyInput(span, source.clone(), path),
+                    _ => Position::FamilyOutput(span, port.clone(), path),
+                };
+                // Opening referents must not reset the enclosing population to
+                // one pointer value. Finite opaque values keep their exclusions.
+                for depth in 0..=2 {
+                    let variant = |tag| {
+                        if depth == 0 {
+                            return position(vec![Component::Variant(tag)]);
+                        }
+                        let mut owner = position(vec![]);
+                        for _ in 1..depth {
+                            owner = Position::Referent(Box::new(owner), vec![]);
+                        }
+                        Position::Referent(Box::new(owner), vec![Component::Variant(tag)])
+                    };
+                    let left = variant(0);
+                    let right = variant(1);
+                    assert_eq!(left.incompatible(&right), one, "{left:?} / {right:?}");
+                    assert_eq!(right.incompatible(&left), one, "{right:?} / {left:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn referent_tag_exclusion_requires_a_single_pointer_value() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let member = vec![Component::Element];
+        let slot = |fields| super::super::Place {
+            root: super::super::PlaceRoot::Local(0),
+            fields,
+        };
+        for (owner, one) in [
+            (Position::Local(0, vec![]), true),
+            (Position::Local(0, member.clone()), false),
+            (
+                Position::Incoming(Incoming::new(0, vec![]).contents(&member), vec![]),
+                false,
+            ),
+            (
+                Position::Loaded(span, Box::new(Position::Local(0, member.clone()))),
+                false,
+            ),
+            (Position::Prepared(CallSite::Source(span), vec![]), true),
+            (
+                Position::Prepared(
+                    CallSite::Source(span),
+                    vec![Step::Component(Component::Element)],
+                ),
+                false,
+            ),
+            (
+                Position::Prepared(
+                    CallSite::Replacement {
+                        assignment: span,
+                        path: member.clone(),
+                    },
+                    vec![],
+                ),
+                false,
+            ),
+            (
+                Position::Destruction(CallSite::Source(span), slot(vec![])),
+                true,
+            ),
+            (
+                Position::Destruction(CallSite::Source(span), slot(member.clone())),
+                false,
+            ),
+            (
+                Position::Selected(span, Box::new(Position::Local(0, vec![])), slot(vec![])),
+                true,
+            ),
+            (
+                Position::Selected(span, Box::new(Position::Local(0, vec![])), slot(member)),
+                false,
+            ),
+        ] {
+            let left = Position::Referent(Box::new(owner.clone()), vec![Component::Variant(0)]);
+            let right = Position::Referent(Box::new(owner), vec![Component::Variant(1)]);
+            assert_eq!(left.incompatible(&right), one, "{left:?} / {right:?}");
+        }
+    }
+
     #[test]
     fn tag_conflicts_require_one_current_occurrence_before_any_element() {
         let v0 = vec![Component::Variant(0)];

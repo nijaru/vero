@@ -1233,7 +1233,11 @@ roles remain obligations. A directed relation retains branch correlation even
 when merged tag maps no longer do: two roles absent on opposite branches receive
 permission whenever both exist, without predicting either tag. Contradictory tags
 justify this only within the same current owned sum occurrence, before any Element
-summary—not across distinct fields, owners, or origins. Relocation freezes these
+summary—not across distinct fields, owners, or origins. Opaque substitutions and
+referent observations retain their enclosing multiplicity, including through loads
+and generated preparation/cleanup. Their inner paths do not restart a single-member
+scope. A canonical non-Element address selection still identifies one current
+pointee, not an indexed-member identity or holder waiver. Relocation freezes these
 implications before source storage changes. A one-way child permission does not
 establish peers.
 Loops intersect entry and backedge relationships; same-call sibling facts do
