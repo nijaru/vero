@@ -232,9 +232,12 @@ reconstruction. Do not bootstrap recursive source-less proofs or turn whole-fami
 transport into public per-member authorization. Concrete Exclusive populations and
 cleanup-only concrete member scopes support composed borrowing hooks. Concrete multi-field
 helper groups and grounded empty/error factory composition now have source/native
-coverage without private-body permissions or guessed absence. Preserve their
-separation of alias provenance, physical storage, and outside loans. Repeated
-initialized replacement through concrete borrowed variants also has source/native
+coverage without private-body permissions or guessed absence. Independent finite
+receivers also compose under a shared rigid storage-origin lending limit, including
+declaration-proved equivalent origins. Keep their addresses and retained children
+separate from that internal compatibility minimum. Preserve the separation of alias
+provenance, physical storage, and outside loans. Repeated initialized replacement
+through concrete borrowed variants also has source/native
 coverage after helper and hook effects: rigid fixed-data origins preserve separation
 from exact finite receiver metadata without restoring general readiness.
 Borrow-free actual payloads can now pass through physically resolved inexact family

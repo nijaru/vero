@@ -462,7 +462,10 @@ mod tests {
                     port: Port::Slot(
                         receiver.contents(&[Component::Element, Component::Field(field)]),
                     ),
-                    joint: Some(receiver.clone()),
+                    joint: Some(crate::ir::origins::Origin::Parameter {
+                        owner: Owner::Function(0),
+                        index: 0,
+                    }),
                 }),
                 value: frame.supplied_value(&sources),
                 sources,

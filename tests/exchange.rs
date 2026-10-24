@@ -107,6 +107,138 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
     }
 }
 
+#[test]
+fn native_independent_fixed_data_receivers_compose_through_ordinary_helpers() {
+    let directory = Directory::new();
+    directory.write("slots.vro", r#"
+pub fn exchange['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{
+ swap(&mut *left,&mut *right)
+}
+pub fn keep['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{}
+pub fn equivalent['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->Unit where 's:'t,'t:'s{
+ swap(&mut *left,&mut *right)
+}
+pub fn exchange_populations['s,'a](left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64])->Unit{
+ swap(&mut *left,&mut *right)
+}
+"#);
+    let binary = directory.build(
+        r#"
+import "slots.vro"
+fn apply['s,'a](left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64])->Unit{
+ slots.exchange_populations(left,right)
+}
+fn main()->Result[I64,IoError]{
+ var x=1;var y=2
+ {
+  var a=&mut x;var b=&mut y
+  slots.exchange(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
+  slots.keep(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
+  slots.equivalent(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
+ }
+ print_i64(x+y)?
+ var z=3;var w=4
+ {
+  var left:List[&mut I64]=list();left.push(&mut x);left.push(&mut y)
+  var right:List[&mut I64]=list();right.push(&mut z);right.push(&mut w)
+  apply(&mut left,&mut right)
+  print_i64(*left.at(0))?;print_i64(*left.at(1))?
+  print_i64(*right.at(0))?;print_i64(*right.at(1))?
+  apply(&mut left,&mut right)
+  print_i64(*left.at(0))?;print_i64(*left.at(1))?
+  print_i64(*right.at(0))?;print_i64(*right.at(1))?
+ }
+ x=5;y=6;z=7;w=8;print_i64(x+y+z+w)?;Ok(0)
+}
+"#,
+        "independent-receivers",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n1\n2\n1\n1\n2\n3\n3\n4\n1\n2\n1\n2\n3\n4\n26\n",
+        b"",
+    );
+}
+
+#[test]
+fn joint_storage_origins_preserve_outside_loans_and_rigid_limits() {
+    for (source, code, conflicting_use) in [
+        (
+            r#"
+fn launder['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{
+ *left=&mut **right
+}
+fn main()->I64{0}
+"#,
+            "B003",
+            "&mut **right",
+        ),
+        (
+            r#"
+fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{}
+fn main()->I64{
+ var x=1;var y=2;var a=&mut x;var b=&mut y
+ let held=&*a
+ touch(&mut a,&mut b)
+ *held
+}
+"#,
+            "B002",
+            "a",
+        ),
+        (
+            r#"
+fn lend['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->&'s mut I64{
+ swap(&mut *left,&mut *right)
+ &mut **left
+}
+fn main()->I64{
+ var x=1;var y=2;var a=&mut x;var b=&mut y
+ let child=lend(&mut a,&mut b)
+ *a+*child
+}
+"#,
+            "B002",
+            "*a",
+        ),
+        (
+            r#"
+fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit where 's:'a{}
+fn main()->I64{
+ var x=1;var y=2;var a=&mut x;var b=&mut y
+ touch(&mut a,&mut b)
+ *a+*b
+}
+"#,
+            "B003",
+            "touch(&mut a,&mut b)",
+        ),
+        (
+            r#"
+fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->Unit{}
+fn main()->I64{
+ var x=1;var y=2;var a=&mut x;var b=&mut y
+ touch(&mut a,&mut b)
+ *a+*b
+}
+"#,
+            "B002",
+            "*a",
+        ),
+    ] {
+        let error = vero::check_source(source)
+            .err()
+            .expect("loan or rigid-bound restriction");
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            conflicting_use,
+            "{error:?}"
+        );
+    }
+}
+
 // A call may populate an empty borrowed slot. Its conditional data must stay
 // separate from metadata without guessing the helper's tag or dropping its loans.
 #[test]

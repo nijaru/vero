@@ -366,7 +366,12 @@ impl FunctionChecker<'_> {
                 let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
                 let mut opaque = opaque.clone();
-                if declared && !members && self.program.joint_receiver(id, &store.source).is_some()
+                if declared
+                    && !members
+                    && self
+                        .program
+                        .fixed_data_receiver(id, &store.source)
+                        .is_some()
                 {
                     // The rigid last receiver cannot lend into this fixed-data
                     // slot, and every checked store rejects self-retention.
@@ -423,7 +428,7 @@ impl FunctionChecker<'_> {
                     transport: transport.clone(),
                     preserved,
                     role: port.map(|port| super::capabilities::BoundaryRole::Declared {
-                        joint: self.program.joint_receiver(id, &store.source),
+                        joint: self.program.joint_storage_origin(id, &store.source),
                         port,
                     }),
                     value: Value {

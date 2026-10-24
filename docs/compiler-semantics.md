@@ -301,10 +301,12 @@ widening suffice without transporting an embedded loan graph. A single finite ta
 may receive a strong metadata store; multiple or Element targets remain weak.
 The type proof is not inferred from empty current contents. Family contracts,
 suppliers, acquisition and storage-retention checks still apply; borrow-free values
-may own allocations and have effectful Drop hooks. This admits forwarded collections
-of leases of owned Bytes without admitting leases whose pool referents contain
-borrowed data. Coarse family destinations with borrow-containing actuals and
-Element/coarse hidden descriptor-write reconstruction remain staged.
+may own allocations and have effectful Drop hooks. This exception admits forwarded
+collections of leases of owned Bytes. Shared-view leases use the separate Shared-only
+member admission and still require exact borrowed-graph transport; Exclusive
+borrowed-buffer leases remain restricted. Coarse family destinations with
+borrow-containing actuals and Element/coarse hidden descriptor-write reconstruction
+remain staged.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family
@@ -771,16 +773,21 @@ cannot acquire it. External Q, real guards and active arguments still check norm
 Shared current-role observation gives no exclusive peer permission.
 
 Results must establish internal population compatibility. Continuing concrete Ex
-frontiers with borrow-free referents have a declaration-derived joint minimum under
-the SAME last storage receiver, when that receiver's origin cannot outlive any
-embedded data origin. Current in-place children retain that storage lease; detached
+frontiers with borrow-free referents have a declaration-derived joint minimum when
+their finite last storage receivers share a rigid storage-origin class and that
+origin cannot outlive any frontier's data origin. `fixed_data_receiver` still
+identifies each actual last receiver independently; `joint_storage_origin` groups
+only its lending limit, including equivalence proved by the declaration's bounds.
+Caller substitutions cannot strengthen that grouping or equate receiver addresses.
+
+Current in-place children retain the storage lease, so a child through any grouped
+receiver cannot populate another frontier's fixed longer data origin. Detached
 owners can lend longer, but a suspended parent cannot be installed alongside its
-child. The query uses rigid input-implied/declared bounds, including transitive/static
-equivalence, not caller substitutions or equal origin spellings as receiver identity.
-Producers check each eligible population AND ordinary Q between different frontiers
-after complete cleanup on every normal exit. Calls may then preserve cross-field
-compatibility despite overlapping candidate pools. Explicitly related receiver/data
-origins do not get this minimum. It grants no DATA, exact address, external-loan
+child. Producers check each eligible population AND ordinary Q between all frontiers
+in the origin group after complete cleanup on every normal exit. Calls can preserve
+compatibility across independent receivers despite overlapping candidate pools.
+Receiver/data outlives bounds, unrelated storage-origin classes, and repeated last
+receivers remain conservative. This grants no DATA, exact address, external-loan
 recovery or result-style storage waiver. Nested whole-T transport keeps its enclosing
 occurrence scope rather than treating independently apart leaves as independent
 whole suppliers.

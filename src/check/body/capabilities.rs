@@ -60,7 +60,7 @@ pub(super) struct Frame {
 pub(super) enum BoundaryRole {
     Declared {
         port: Port,
-        joint: Option<crate::ir::incoming::Incoming>,
+        joint: Option<crate::ir::origins::Origin>,
     },
     WholeFamily {
         port: Port,

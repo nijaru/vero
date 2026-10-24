@@ -590,12 +590,25 @@ Complete population updates keep every eligible supplier, rather than a private
 chosen member. Ambiguous destinations retain unselected old alternatives weakly.
 
 Concrete Exclusive frontiers with borrow-free referents remain jointly usable through
-mutable helpers when they share one last storage receiver whose origin cannot outlive
-their embedded data origins. This includes multiple fields and repeated collection
-members, not just each field separately. Producers check the complete group after
-cleanup on every normal exit. Explicitly related receiver/data origins remain
-conservative; caller-side equality cannot strengthen the declaration. This minimum
-neither releases outside children nor supplies missing DATA or exact member addresses.
+mutable helpers when their finite last storage receivers have the same declared
+origin and the callee's rigid bounds cannot prove that it outlives their embedded
+data origins. Declaration-proved equivalent storage origins also share this limit;
+equal caller substitutions do not.
+This includes independent receivers, multiple fields, and repeated members below
+whole collection receivers. For example, an ordinary helper can repeatedly exchange
+two borrowed descriptor slots without making their referents appear to alias:
+
+```vero
+fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I64) -> Unit {
+    swap(&mut *left, &mut *right)
+}
+```
+
+Producers check the complete eligible group after cleanup on every normal exit.
+Receiver identities and addresses remain separate. Bounds permitting a receiver
+origin to outlive a data origin remain conservative, as do unrelated storage origins.
+This minimum neither releases outside children nor supplies missing DATA, exact member
+addresses, or readiness against a returned child.
 
 Grounded concrete empty-list and error factories also compose through helpers,
 insertion, and cleanup within the borrow-free-referent boundary, including composed

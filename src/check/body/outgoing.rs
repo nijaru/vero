@@ -53,7 +53,7 @@ impl FunctionChecker<'_> {
         let mut shared_minima = std::collections::BTreeSet::new();
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
-        let mut joint = BTreeMap::<ir::incoming::Incoming, Vec<_>>::new();
+        let mut joint = BTreeMap::<ir::origins::Origin, Vec<_>>::new();
         if let Some(value) = value {
             // Every declared port is an obligation, including sparse payloads
             // with no role. Typed absence or checked vacancy can discharge one.
@@ -130,9 +130,9 @@ impl FunctionChecker<'_> {
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
             if let Port::Slot(source) = &port
-                && let Some(receiver) = self.program.joint_receiver(self.function, source)
+                && let Some(origin) = self.program.joint_storage_origin(self.function, source)
             {
-                joint.entry(receiver).or_default().push((
+                joint.entry(origin).or_default().push((
                     positions.clone(),
                     missing || contents.vacancy(&path).is_some(),
                 ));
@@ -152,7 +152,7 @@ impl FunctionChecker<'_> {
             }
             frame.insert(port, positions);
         }
-        // Check each receiver's UNION, not just each frontier in isolation.
+        // Check each rigid storage-origin group's UNION, not each receiver alone.
         // Distinct frontiers must be compatible even when their supplier sets
         // overlap. Outside holders are deliberately not part of this minimum.
         for frontiers in joint.values() {

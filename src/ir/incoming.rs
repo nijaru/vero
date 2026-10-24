@@ -256,12 +256,41 @@ impl CheckedProgram {
     // detached suspended parent cannot be installed beside its child. This is
     // conditional internal Q, not readiness against outside holders or a claim
     // that former backing storage has been released.
-    pub(crate) fn joint_receiver(&self, function: usize, source: &Incoming) -> Option<Incoming> {
+    pub(crate) fn fixed_data_receiver(
+        &self,
+        function: usize,
+        source: &Incoming,
+    ) -> Option<Incoming> {
         let (receiver, path) = source.storage()?;
-        // A group uses its LAST receiver, not an enclosing reference that can
+        // Qualify the LAST receiver, not an enclosing reference that can
         // be shed by extracting an intervening descriptor.
         self.fixed_data_frontier(function, &receiver, &path)
             .then_some(receiver)
+    }
+
+    // Different receivers with the same rigid storage origin obey the same
+    // lending limit. Their installed fixed-data frontiers remain compatible:
+    // a child of current storage cannot reach any frontier's data origin, and
+    // a detached suspended parent cannot be installed beside its child.
+    // This groups access obligations, not addresses or receiver identities.
+    pub(crate) fn joint_storage_origin(
+        &self,
+        function: usize,
+        source: &Incoming,
+    ) -> Option<super::origins::Origin> {
+        let receiver = self.fixed_data_receiver(function, source)?;
+        let Ty::Reference { origin, .. } = self.incoming_type(function, &receiver) else {
+            unreachable!("fixed-data receiver is exclusive")
+        };
+        let bounds = &self.signatures[function].bounds;
+        // Normalize only declaration-proved equivalence. Equal caller
+        // substitutions cannot strengthen the checked interface.
+        bounds
+            .iter()
+            .flat_map(|(a, b)| [a, b])
+            .chain([origin])
+            .filter(|other| bounds.outlives(origin, *other) && bounds.outlives(*other, origin))
+            .min()
     }
 
     // A fresh invocation cannot lend receiver metadata into this fixed-data
@@ -377,7 +406,9 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(frontiers.len(), 1, "{source}");
             assert_eq!(
-                program.joint_receiver(function, &frontiers[0]).is_some(),
+                program
+                    .fixed_data_receiver(function, &frontiers[0])
+                    .is_some(),
                 expected,
                 "{source}"
             );
@@ -385,15 +416,32 @@ mod tests {
     }
 
     #[test]
-    fn joint_frontiers_use_the_actual_last_receiver_not_origin_equality() {
-        for (source, same) in [
+    fn fixed_data_receivers_keep_addresses_separate_from_origin_groups() {
+        for (source, same_receiver, same_group) in [
             (
                 "struct Pair['a,'b]{left:&'a mut I64,right:List[&'b mut I64]}\nfn touch['a,'b](x:&mut Pair['a,'b])->Unit where 'a:'b{}",
+                true,
                 true,
             ),
             (
                 "struct Link['s,'a]{left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64]}\nfn touch['s,'a](x:&mut Link['s,'a])->Unit{}",
                 false,
+                true,
+            ),
+            (
+                "fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->Unit{}",
+                false,
+                false,
+            ),
+            (
+                "fn touch['s,'a,'b](left:&'s mut &'a mut I64,right:&'s mut &'b mut U8)->Unit{}",
+                false,
+                true,
+            ),
+            (
+                "fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->Unit where 's:'t,'t:'s{}",
+                false,
+                true,
             ),
         ] {
             let program = crate::check_source(source).unwrap();
@@ -402,13 +450,19 @@ mod tests {
                 .iter()
                 .position(|signature| signature.name == "touch")
                 .unwrap();
-            let groups = program
-                .writable_slots(function)
+            let frontiers = program.writable_slots(function);
+            let receivers = frontiers
                 .keys()
-                .filter_map(|source| program.joint_receiver(function, source))
+                .filter_map(|source| program.fixed_data_receiver(function, source))
                 .collect::<Vec<_>>();
+            let groups = frontiers
+                .keys()
+                .filter_map(|source| program.joint_storage_origin(function, source))
+                .collect::<Vec<_>>();
+            assert_eq!(receivers.len(), 2, "{source}");
             assert_eq!(groups.len(), 2, "{source}");
-            assert_eq!(groups[0] == groups[1], same, "{source}");
+            assert_eq!(receivers[0] == receivers[1], same_receiver, "{source}");
+            assert_eq!(groups[0] == groups[1], same_group, "{source}");
         }
     }
 
