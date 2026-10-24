@@ -142,7 +142,14 @@ impl FunctionChecker<'_> {
                     )
                 })?;
                 let targets = self.physical(&storage.destination);
-                if !self.loans.exact_address(&storage.destination) || targets.is_empty() {
+                // Exact transport is needed for a possible borrowed graph,
+                // not for a concrete borrow-free payload. The latter still
+                // checks its family contract, uses alias-aware stores and
+                // widens shape; empty current contents are not enough.
+                if targets.is_empty()
+                    || (self.program.contains_borrow(&input.actual)
+                        && !self.loans.exact_address(&storage.destination))
+                {
                     return Err(Diagnostic::new(
                         span,
                         "T010",

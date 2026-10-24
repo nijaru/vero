@@ -293,8 +293,18 @@ incorrectly keep members moved into an exchange result. Ambiguous, overlapping o
 selected-member stores remain weak and retain unselected alternatives. Shape
 invalidation follows stores without reinstalling old tags, but does not erase new
 value-population proofs. Actual replacement/forgetting and fresh invocation outputs
-revoke affected proofs. Coarse family destinations and Element/coarse hidden-write
-reconstruction remain staged.
+revoke affected proofs. Whole-family slot transport requires captured physical
+destinations and exact addresses when the actual type may contain borrowing.
+A concrete borrow-free actual can use an inexact address: lending stops at its
+borrow-free enclosing region, and ordinary alias-aware metadata stores and shape
+widening suffice without transporting an embedded loan graph. A single finite target
+may receive a strong metadata store; multiple or Element targets remain weak.
+The type proof is not inferred from empty current contents. Family contracts,
+suppliers, acquisition and storage-retention checks still apply; borrow-free values
+may own allocations and have effectful Drop hooks. This admits forwarded collections
+of leases of owned Bytes without admitting leases whose pool referents contain
+borrowed data. Coarse family destinations with borrow-containing actuals and
+Element/coarse hidden descriptor-write reconstruction remain staged.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family

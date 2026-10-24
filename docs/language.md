@@ -200,7 +200,9 @@ Supplier-backed finite variant family output and publication are supported,
 including conditional absence, error propagation, and aliased alternative destinations.
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
-resource without releasing its backing loan. This does not execute the design-only
+resource without releasing its backing loan. Collections of leases whose pools own
+borrow-free payloads also forward through helpers and return those owners to their
+original pools on cleanup. This does not execute the design-only
 Option specimen; pattern syntax and its current limits are described below.
 Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
 through results and writable member slots. Mutable generic helpers may forward,
@@ -1021,7 +1023,9 @@ member mutation, index identity, or unconditional loan release.
 
 Unknown owned payloads mixed with known Exclusive members, borrowed Exclusive
 referents, and Shared member shells exposing Exclusive descriptors remain restricted.
-This excludes concrete List-of-Lease publication through borrowed pool metadata.
+The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
+works because its `Pool[Bytes]` referents are borrow-free. A `Lease[&mut Bytes]`
+collection still reaches the borrowed-referent restriction.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
 Repeated initialized replacement through concrete borrowed variants also works after
 helper and Drop calls invalidate a known empty tag. For exact finite receivers and

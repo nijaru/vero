@@ -74,8 +74,30 @@ The resource tests build these actual sources, exercise imported helper forwardi
 and repeated invocation, and reject moved leases, readonly mutation, detachment
 with a live getter, and reuse while a refused owner or pool still retains borrowing.
 
-This is a finite resource protocol. It does not claim concrete List-of-Lease support,
-mutable iteration, general lending, fallible List growth, or the design-only pipeline.
+This is a finite resource protocol. It does not qualify mutable iteration, general
+lending, fallible List growth, or the design-only pipeline.
+
+### Checked-out buffers in a collection
+
+[resources/leases.vro](resources/leases.vro) moves two Bytes owners into separate
+pools, collects their leases in a `List[pool.Lease[Bytes]]`, and forwards the list
+through a helper:
+
+```sh
+cargo run --locked -- check examples/resources/leases.vro
+cargo run --locked -- run examples/resources/leases.vro
+```
+
+It prints `A`, `A`, `B` on separate lines and exits zero. The first line reads
+through a short getter. Collection cleanup returns each buffer to its original
+pool; the last two lines check those buffers out again. A live getter still
+prevents consuming the collection, and a pool remains borrowed while its lease
+is in the collection. Tests also use owned payloads with Drop hooks: returning
+them to their pools does not destroy them early or run their hooks twice.
+
+These pools own their buffers. Unlike the first example, they do not store
+references to buffers outside the pool. Collections of those borrowed-buffer
+leases (`Lease[&mut Bytes]`) remain unsupported.
 
 ### Borrowed writers in a collection
 
@@ -95,8 +117,8 @@ the second. Both original buffers are available after the collection ends.
 `at(0).get()` reads through a short getter; `at(0).finish()` remains forbidden.
 
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
-not every resource type. In particular, Lease returns a payload through borrowed
-pool metadata and still cannot be a concrete List member. Mutable iteration,
+not every resource type. As with the owned-buffer leases above, the borrowed
+referents must themselves be borrow-free. Mutable iteration,
 allocator recovery, and fallible completion remain outside this example. The tests
 also compose this Line with an outer counting guard: both hooks run, each newline
 is written once, and both original buffers become reusable. Other cases exercise

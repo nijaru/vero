@@ -1,0 +1,69 @@
+import "pool.vro"
+
+fn forward['a](items: List[pool.Lease['a, Bytes]]) -> List[pool.Lease['a, Bytes]] {
+    items
+}
+
+pub fn run() -> Result[I64, IoError] {
+    var a = bytes()
+    a.push(65)
+    var b = bytes()
+    b.push(66)
+    var first = pool.Pool.new(a)
+    var second = pool.Pool.new(b)
+    {
+        var leases: List[pool.Lease[Bytes]] = list()
+        let left = match first.checkout() {
+            Ok(lease) => {
+                lease
+            },
+            Err(_) => {
+                return Ok(1)
+            }
+        }
+        let right = match second.checkout() {
+            Ok(lease) => {
+                lease
+            },
+            Err(_) => {
+                return Ok(2)
+            }
+        }
+        leases.push(left)
+        leases.push(right)
+        # The helper owns and returns the collection, not copies of its leases.
+        let forwarded = forward(leases)
+        print_view(forwarded.at(0).get().view())?
+        print_view(b"\n")?
+    }
+    # Collection cleanup returned each owned buffer to its original pool.
+    {
+        let left = match first.checkout() {
+            Ok(lease) => {
+                lease
+            },
+            Err(_) => {
+                return Ok(3)
+            }
+        }
+        print_view(left.get().view())?
+        print_view(b"\n")?
+    }
+    {
+        let right = match second.checkout() {
+            Ok(lease) => {
+                lease
+            },
+            Err(_) => {
+                return Ok(4)
+            }
+        }
+        print_view(right.get().view())?
+        print_view(b"\n")?
+    }
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    run()
+}

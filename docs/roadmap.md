@@ -126,9 +126,12 @@ fixtures. The [borrowed-buffer resource example](../examples/README.md#borrowed-
 adds a public generic pool/lease, actual refused-owner retry, repeated checkout,
 detachment and backing reuse. The [writer batch](../examples/README.md#borrowed-writers-in-a-collection)
 extends that pressure to concrete resource-bearing collection members with terminal
-borrowing hooks. Neither qualifies List-of-Lease publication or general member
-recovery. Extend executable pressure toward those effects and the returning
-filtering lender. Preserve the same outcomes through helper extraction, generic forwarding and repeated calls,
+borrowing hooks. The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
+returns both owned buffers to their original pools after helper forwarding; payload
+Drop hooks remain delayed until their pools end. This does not qualify collections
+of borrowed-buffer leases or general member recovery. Extend executable pressure
+toward those effects and the returning filtering lender. Preserve the same outcomes
+through helper extraction, generic forwarding and repeated calls,
 with invalid variants rejecting for their intended reason. Keep the small teaching
 examples small; broader design specimens remain obligations until actually run.
 
@@ -229,9 +232,13 @@ coverage without private-body permissions or guessed absence. Preserve their
 separation of alias provenance, physical storage, and outside loans. Repeated
 initialized replacement through concrete borrowed variants also has source/native
 coverage after helper and hook effects: rigid fixed-data origins preserve separation
-from exact finite receiver metadata without restoring general readiness. Next qualify
-post-hook recovery beyond that case, Element/coarse hidden descriptor effects,
-and broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
+from exact finite receiver metadata without restoring general readiness.
+Borrow-free actual payloads can now pass through physically resolved inexact family
+slots, preserving ordinary ownership, alias-aware stores and shape invalidation;
+this lets collections of owned-buffer leases return their items through Drop.
+Next qualify borrowed-buffer lease collections, post-hook recovery beyond the finite
+case, Element/coarse hidden descriptor effects, and broader container error recovery.
+Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove
