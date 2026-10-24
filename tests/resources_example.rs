@@ -26,6 +26,11 @@ fn published_resource_program_and_modular_forwarding_preserve_actual_owners() {
             include_str!("../examples/resources/leases.vro"),
             &b"A\nA\nB\n"[..],
         ),
+        (
+            "views.vro",
+            include_str!("../examples/resources/views.vro"),
+            &b"A\nA\nB\nA\nAC\nBD\n"[..],
+        ),
     ] {
         let directory = Directory::new();
         let published = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -91,10 +96,156 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn returned_shared_borrowing_payloads_keep_their_observing_drop_hooks() {
+    let directory = Directory::new();
+    libraries(&directory);
+    let binary = directory.build(
+        r#"
+import "pool.vro"
+struct Watch['a]{view:ByteView['a]}
+impl['a] Drop for Watch['a]{
+    fn drop(self:&mut Watch['a])->Unit{
+        let _=print_view(self.view);let _=print_view(b"\n")
+    }
+}
+fn relay[T](items:List[T])->List[T]{items}
+fn main()->Result[I64,IoError]{
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    {
+        var first=pool.Pool.new(Watch{view:a.view()})
+        var second=pool.Pool.new(Watch{view:b.view()})
+        {
+            var leases:List[pool.Lease[Watch]]=list()
+            let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            leases.push(left);leases.push(right)
+            let forwarded=relay(leases)
+        }
+        print_i64(3)?
+    }
+    print_i64(4)?;Ok(0)
+}
+"#,
+        "shared-payload-hooks",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"3\nB\nA\n4\n",
+        b"",
+    );
+}
+
+#[test]
+fn shared_member_referents_preserve_cleanup_and_transitive_loans() {
+    let directory = Directory::new();
+    libraries(&directory);
+    for (name, source, conflicting_use) in [
+        (
+            "cleanup-retention",
+            r#"
+import "pool.vro"
+struct Watch['a]{view:ByteView['a]}
+impl['a] Drop for Watch['a]{
+ fn drop(self:&mut Watch['a])->Unit{let _=print_view(self.view)}
+}
+fn relay[T](items:List[T])->List[T]{items}
+fn main()->I64{
+ var backing=bytes()
+ var available=pool.Pool.new(Watch{view:backing.view()})
+ {
+  var leases:List[pool.Lease[Watch]]=list()
+  let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}
+  leases.push(lease)
+  let forwarded=relay(leases)
+ }
+ backing.push(65)
+ 0
+}
+"#,
+            "backing.push(65)",
+        ),
+        (
+            "metadata-alias",
+            r#"
+struct Cell['a]{value:I64,link:&'a I64}
+struct Touch['slot,'data]{cell:&'slot mut Cell['data]}
+impl['slot,'data] Drop for Touch['slot,'data]{
+ fn drop(self:&mut Touch['slot,'data])->Unit{
+  self.cell.value=self.cell.value+1
+  let _=print_i64(*self.cell.link)
+ }
+}
+fn main()->I64{
+ let outside=0
+ var first=Cell{value:1,link:&outside}
+ var second=Cell{value:2,link:&first.value}
+ var items:List[Touch]=list()
+ items.push(Touch{cell:&mut second})
+ items.push(Touch{cell:&mut first})
+ 0
+}
+"#,
+            "&mut first",
+        ),
+        (
+            "publication-retention",
+            r#"
+struct Publish['slot,'data]{source:Result[&'data mut I64,Unit],destination:&'slot mut &'data I64}
+impl['slot,'data] Drop for Publish['slot,'data]{
+ fn drop(self:&mut Publish['slot,'data])->Unit{
+  let source=replace(&mut self.source,Err(()))
+  match source{
+   Ok(source)=>{*self.destination=&*source},
+   Err(_)=>{}
+  }
+ }
+}
+fn relay[T](items:List[T])->List[T]{items}
+fn main()->I64{
+ var a=1
+ let b=2
+ var output=&b
+ {
+  var items:List[Publish]=list()
+  items.push(Publish{source:Ok(&mut a),destination:&mut output})
+  let forwarded=relay(items)
+ }
+ a=9
+ *output
+}
+"#,
+            "a=9",
+        ),
+    ] {
+        let file = directory.write(&format!("{name}.vro"), source);
+        let error = vero::compile(&file).err().expect("retained shared loan");
+        assert!(error.contains(": B002:"), "{name}: {error}");
+        assert!(error.contains(conflicting_use), "{name}: {error}");
+    }
+}
+
+#[test]
 fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
     let directory = Directory::new();
     libraries(&directory);
     for (name, body, code) in [
+        (
+            "shared-pool-retention",
+            "var backing=bytes();var available=pool.Pool.new(backing.view());{var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases)};backing.push(65);let again=available.checkout();0",
+            "B002",
+        ),
+        (
+            "shared-copy-retention",
+            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded.at(0).get()};backing.push(65);I64.from(saved.len())",
+            "B002",
+        ),
+        (
+            "shared-readonly",
+            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded.at(0).get()=b\"x\";0",
+            "B004",
+        ),
         (
             "collection-held",
             "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded.at(0).get().view();let moved=forwarded;I64.from(held.len())",

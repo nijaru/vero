@@ -390,12 +390,17 @@ pub(super) fn member_reference_supported(
     borrowed: bool,
     span: Span,
 ) -> Result<()> {
-    if access == Access::Exclusive && (borrowed || member_shape(program, referent).borrows) {
-        return Err(Diagnostic::new(
-            span,
-            "T010",
-            "exclusive borrowed components through collection elements with borrowed referents or shared shells are not supported yet",
-        ));
+    if access == Access::Exclusive {
+        let shape = member_shape(program, referent);
+        // Shared data may be shared across destinations. Exclusive or opaque
+        // contents still need correlated nested storage, not just inline members.
+        if borrowed || shape.exclusive || shape.open_owned {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "exclusive borrowed components through collection elements with exclusive or unknown referent borrowing or shared shells are not supported yet",
+            ));
+        }
     }
     Ok(())
 }
@@ -405,7 +410,6 @@ pub(super) fn member_reference_supported(
 // needs general member cleanup when mixed with a concrete Ex frontier.
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct MemberShape {
-    borrows: bool,
     exclusive: bool,
     open_owned: bool,
 }
@@ -421,11 +425,9 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
         }
         let mut shape = MemberShape::default();
         let children = if let Some((_, access)) = ty.borrow() {
-            shape.borrows = true;
             shape.exclusive = access == Access::Exclusive;
             vec![]
         } else if matches!(ty, Ty::Parameter(_)) {
-            shape.borrows = true;
             shape.open_owned = true;
             vec![]
         } else {
@@ -454,7 +456,6 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
             let (mut shape, ref children) = nodes[ty];
             for child in children {
                 let child = shapes[child];
-                shape.borrows |= child.borrows;
                 shape.exclusive |= child.exclusive;
                 shape.open_owned |= child.open_owned;
             }

@@ -99,6 +99,30 @@ These pools own their buffers. Unlike the first example, they do not store
 references to buffers outside the pool. Collections of those borrowed-buffer
 leases (`Lease[&mut Bytes]`) remain unsupported.
 
+### Leases of shared buffer views
+
+[resources/views.vro](resources/views.vro) keeps two buffers outside their pools.
+Each pool holds a shared ByteView; a `List[pool.Lease[ByteView]]` forwards their
+leases through an ordinary helper:
+
+```sh
+cargo run --locked -- check examples/resources/views.vro
+cargo run --locked -- run examples/resources/views.vro
+```
+
+It prints `A`, `A`, `B`, `A`, `AC`, `BD` on separate lines and exits zero.
+Collection cleanup returns the actual views to their pools for another checkout.
+Copying a ByteView through `*forwarded.at(0).get()` copies only the shared descriptor,
+not a lease or buffer. That copy remains valid after both the collection and pools
+end. Only after its last use can the original buffers grow.
+
+Shared borrowing is not a promise of independent storage: a retained pool, copied
+view, or observing payload destructor still protects its backing data. Tests also
+forward leases of non-Copy payloads containing shared views; their observing Drop
+hooks run once, when the pools end, not when the lease collection ends.
+Exclusive borrowed-buffer leases (`Lease[&mut Bytes]`) still need unsupported
+nested storage and publication correlations.
+
 ### Borrowed writers in a collection
 
 [resources/batch.vro](resources/batch.vro) stores two
@@ -117,10 +141,11 @@ the second. Both original buffers are available after the collection ends.
 `at(0).get()` reads through a short getter; `at(0).finish()` remains forbidden.
 
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
-not every resource type. As with the owned-buffer leases above, the borrowed
-referents must themselves be borrow-free. Mutable iteration,
-allocator recovery, and fallible completion remain outside this example. The tests
-also compose this Line with an outer counting guard: both hooks run, each newline
+not every resource type. The shared-view example also permits Shared-only borrowing
+inside those referents; nested Exclusive or unknown owned referent contents remain
+unsupported. Mutable iteration, allocator recovery, and fallible completion remain
+outside this example. The tests also compose this Line with an outer counting
+guard: both hooks run, each newline
 is written once, and both original buffers become reusable. Other cases exercise
 post-hook variant swaps, nested lists, whole opaque owners, retained independent
 views, and temporary-backed cleanup.

@@ -1255,9 +1255,10 @@ origins and retention obligations independently of descriptor replacement.
 Finite Variant routes admit exclusive descriptors both in owned values and inside
 referenced storage. Exact lending preserves every Variant and dereference step;
 ancestor DATA validity is checked independently at each reference boundary.
-Owned Exclusive Element frontiers with borrow-free referents support plain cleanup
-and composed concrete borrowing hooks. Unknown owned payloads mixed with known Ex,
-borrowed Ex referents and Ex beneath member Shared shells remain guarded.
+Owned Exclusive Element frontiers with borrow-free or Shared-only borrowing referents
+support plain cleanup and composed concrete borrowing hooks. Unknown owned payloads
+mixed with known Ex, nested Ex or unknown owned contents in Ex referents, and Ex
+beneath member Shared shells remain guarded.
 Recursive reference schemas remain restricted. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
@@ -1459,8 +1460,12 @@ collections may coexist with exclusive siblings or sit below an earlier exclusiv
 reference. Plain Ex member graphs and composed concrete borrowing hooks are admitted.
 Admission follows owned structure, not the number or sequence of hooks: each hook
 uses ordinary current-value acquisition before traversal resumes on its actual fields.
-Unknown owned payloads mixed with known Ex, borrowed Ex referents and Ex beneath
-member Shared shells remain restricted.
+Exclusive member referents may contain Shared-only borrowing: multiple destinations
+may conservatively retain the same Shared candidates without duplicating Exclusive
+authority. This supplies no DATA, address, or separation proof. Transitive loans,
+metadata conflicts, copied holders, and delayed observing cleanup remain checked.
+Unknown owned payloads mixed with known Ex, nested Ex or unknown owned contents in
+Ex referents, and Ex beneath member Shared shells remain restricted.
 Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
@@ -1556,11 +1561,18 @@ through the destruction site. Ordinary hook preparation and interface effects
 acquire the real typed receiver; a hook-free enclosing wrapper does not acquire
 all its plain fields. Post-hook cleanup reads the current shape and fields.
 
-Admission bounds this fold to receiver-closed effects: Exclusive referents are
-borrow-free, Shared shells expose no Ex capability, and no unknown owned payload
-is mixed with the known Ex frontier. A borrowing hook cannot precede a borrowing
-child hook that would need current-Self recovery. Borrow-free child hooks may run
-under ordinary post-parent storage/shape checks. These are implementation limits,
+Admission permits borrow-free or Shared-only borrowing Exclusive referents, while
+Shared shells expose no Ex capability and no unknown owned payload is mixed with
+the known Ex frontier. Borrowing parent and child hooks compose through ordinary
+typed acquisition of the actual post-parent fields and tags; hook order alone is
+not an admission restriction.
+
+Nested Exclusive or opaque referent contents need correlated canonical holders and
+publication into surviving external storage. Partitioning inline member coordinates
+does not supply those correlations. Shared candidates may conservatively alias
+across destinations, but their loans and guards survive publication and cleanup.
+Borrow-containing actual families still require exact destination addresses;
+the borrow-free transport exception does not apply. These are implementation limits,
 not new core type restrictions or a Unit-return readiness promise.
 
 Leaving the binder retires semantically private positions, including descendant

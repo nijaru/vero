@@ -32,6 +32,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         "#[copy] struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
         "#[copy] struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
         "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
+        "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static I64]]{};0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -65,7 +66,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "T010",
-            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static I64]]{};0}",
+            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static mut I64]]{};0}",
         ),
         (
             "T001",
@@ -161,12 +162,16 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 
 #[test]
 fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
-    // Canonical admission sees final Drop properties. Plain owned Ex members
-    // and composed hooks are supported; borrowed referents, shared shells and
-    // unknown owned payloads alongside known Ex still need more.
+    // Shared-only referents may be shared across destinations. Nested Ex,
+    // shared shells exposing Ex, and opaque referents still need more.
+    check_source("struct R['a]{items:List[&'a mut &'a I64]}\nfn main()->I64{0}").unwrap();
     for (declarations, message) in [
         (
-            "struct R['a]{items:List[&'a mut &'a I64]}",
+            "struct R['a]{items:List[&'a mut &'a mut I64]}",
+            "through collection elements",
+        ),
+        (
+            "struct R['a,T]{items:List[&'a mut T]}",
             "through collection elements",
         ),
         (

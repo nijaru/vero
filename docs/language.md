@@ -202,15 +202,19 @@ A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
 resource without releasing its backing loan. Collections of leases whose pools own
 borrow-free payloads also forward through helpers and return those owners to their
-original pools on cleanup. This does not execute the design-only
-Option specimen; pattern syntax and its current limits are described below.
+original pools on cleanup. Leases of Shared-only borrowing payloads, including
+ByteView and records with observing Drop hooks, also compose in collections.
+Copied shared views retain their backing loans independently of the leases and pools.
+This does not execute the design-only Option specimen; pattern syntax and its
+current limits are described below.
 Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
 through results and writable member slots. Mutable generic helpers may forward,
 insert, and exchange whole lists without Copy/static bounds. A whole-base call
 updates the complete population envelope from every compatible supplier; uncertain
 or selected-member destinations retain old alternatives weakly. Neither grants
-indexed-member authority. Concrete members require borrow-free Exclusive referents
-and no Exclusive descriptor beneath a member's Shared shell. Concrete borrowing
+indexed-member authority. Concrete Exclusive member referents may contain Shared-only
+borrowing, but not nested Exclusive descriptors or unknown owned payloads. No Exclusive
+descriptor may appear beneath a member's Shared shell. Concrete borrowing
 hooks compose with borrowing child hooks, including nested collections and variants.
 Unknown owned payloads mixed with a known Exclusive frontier still need general
 recovery. See [cleanup](#cleanup-and-execution-limits).
@@ -606,7 +610,7 @@ indexes identify independent referents or supplies an exact member holder.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
 restricted. Results without raw suppliers remain conservative when an unresolved
 opaque incoming family could supply data. General resource-bearing Exclusive collection
-members beyond the concrete borrow-free-referent subset, recursive borrowed schemas,
+members beyond the admitted concrete referent shapes, recursive borrowed schemas,
 and Element/coarse hidden descriptor writes remain restricted. Mutable calls and
 nested collection-summary widening may conservatively forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
@@ -1021,11 +1025,16 @@ an enclosing hook changes or swaps their values. The
 the underlying concrete-helper path. Cleanup supplies no public
 member mutation, index identity, or unconditional loan release.
 
-Unknown owned payloads mixed with known Exclusive members, borrowed Exclusive
-referents, and Shared member shells exposing Exclusive descriptors remain restricted.
+Unknown owned payloads mixed with known Exclusive members, Exclusive referents with
+nested Exclusive or unknown owned contents, and Shared member shells exposing Exclusive
+descriptors remain restricted.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
-works because its `Pool[Bytes]` referents are borrow-free. A `Lease[&mut Bytes]`
-collection still reaches the borrowed-referent restriction.
+uses borrow-free `Pool[Bytes]` referents.
+The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
+instead uses `Pool[ByteView]`: its Shared data may alias, and retained views or
+observing cleanup still prevent conflicting backing mutation. A `Lease[&mut Bytes]`
+collection remains unsupported; it needs correlated nested Exclusive storage and
+publication, not just partitioning of inline members.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
 Repeated initialized replacement through concrete borrowed variants also works after
 helper and Drop calls invalidate a known empty tag. For exact finite receivers and

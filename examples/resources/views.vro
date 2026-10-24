@@ -1,0 +1,82 @@
+import "pool.vro"
+
+fn forward['pool, 'data](items: List[pool.Lease['pool, ByteView['data]]]) -> List[pool.Lease['pool, ByteView['data]]] {
+    items
+}
+
+fn print_line(view: ByteView) -> Result[Unit, IoError] {
+    print_view(view)?
+    print_view(b"\n")
+}
+
+pub fn run() -> Result[I64, IoError] {
+    var a = bytes()
+    a.push(65)
+    var b = bytes()
+    b.push(66)
+    let saved = {
+        var first = pool.Pool.new(a.view())
+        var second = pool.Pool.new(b.view())
+        let saved = {
+            var leases: List[pool.Lease[ByteView]] = list()
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(1)
+                }
+            }
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(2)
+                }
+            }
+            leases.push(left)
+            leases.push(right)
+            let forwarded = forward(leases)
+            # Copy the shared descriptor, not the buffer or the lease.
+            let saved = *forwarded.at(0).get()
+            print_line(saved)?
+            saved
+        }
+        # Both pools retain their borrowed views after collection cleanup.
+        {
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(3)
+                }
+            }
+            print_line(*left.get())?
+        }
+        {
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(4)
+                }
+            }
+            print_line(*right.get())?
+        }
+        saved
+    }
+    # This copy remains valid after the leases and pools end.
+    print_line(saved)?
+    a.push(67)
+    b.push(68)
+    print_line(a.view())?
+    print_line(b.view())?
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    run()
+}

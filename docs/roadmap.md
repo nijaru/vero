@@ -128,10 +128,14 @@ detachment and backing reuse. The [writer batch](../examples/README.md#borrowed-
 extends that pressure to concrete resource-bearing collection members with terminal
 borrowing hooks. The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
 returns both owned buffers to their original pools after helper forwarding; payload
-Drop hooks remain delayed until their pools end. This does not qualify collections
-of borrowed-buffer leases or general member recovery. Extend executable pressure
-toward those effects and the returning filtering lender. Preserve the same outcomes
-through helper extraction, generic forwarding and repeated calls,
+Drop hooks remain delayed until their pools end. The
+[shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
+also returns actual views to both pools and keeps copied Shared descriptors valid
+after their carriers end. Observing payload hooks retain their data through pool
+cleanup. Exclusive borrowed-buffer lease collections and general member recovery
+remain unfinished. Extend executable pressure toward those effects and the returning
+filtering lender. Preserve the same outcomes through helper extraction, generic
+forwarding and repeated calls,
 with invalid variants rejecting for their intended reason. Keep the small teaching
 examples small; broader design specimens remain obligations until actually run.
 
@@ -236,8 +240,12 @@ from exact finite receiver metadata without restoring general readiness.
 Borrow-free actual payloads can now pass through physically resolved inexact family
 slots, preserving ordinary ownership, alias-aware stores and shape invalidation;
 this lets collections of owned-buffer leases return their items through Drop.
-Next qualify borrowed-buffer lease collections, post-hook recovery beyond the finite
-case, Element/coarse hidden descriptor effects, and broader container error recovery.
+Exclusive member referents with Shared-only contents also admit Shared-view lease
+collections, retaining loans through copied descriptors and observing payload hooks.
+Borrow-containing actual families still need exact destination addresses.
+Next qualify Exclusive borrowed-buffer lease collections and their correlated nested
+canonical storage/publication, post-hook recovery beyond the finite case,
+Element/coarse hidden descriptor effects, and broader container error recovery.
 Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
