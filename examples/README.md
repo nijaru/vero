@@ -96,10 +96,12 @@ the second. Both original buffers are available after the collection ends.
 
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
 not every resource type. In particular, Lease returns a payload through borrowed
-pool metadata and still cannot be a concrete List member. Borrowing parent/child
-hook recovery, mutable iteration, allocator recovery, and fallible completion
-remain outside this example. The tests also exercise nested lists, variants,
-whole opaque owners, retained independent views, and temporary-backed cleanup.
+pool metadata and still cannot be a concrete List member. Mutable iteration,
+allocator recovery, and fallible completion remain outside this example. The tests
+also compose this Line with an outer counting guard: both hooks run, each newline
+is written once, and both original buffers become reusable. Other cases exercise
+post-hook variant swaps, nested lists, whole opaque owners, retained independent
+views, and temporary-backed cleanup.
 
 ## Records parser and queries
 

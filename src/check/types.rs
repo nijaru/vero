@@ -373,11 +373,11 @@ pub(super) fn member_cleanup_supported(
     span: Span,
 ) -> Result<()> {
     let shape = member_shape(program, ty);
-    if shape.exclusive && (shape.open_owned || shape.needs_recovery) {
+    if shape.exclusive && shape.open_owned {
         return Err(Diagnostic::new(
             span,
             "T010",
-            "exclusive collection member cleanup with unknown owned payloads or borrowing child hooks needs general recovery; not supported yet",
+            "exclusive collection member cleanup with unknown owned payloads needs general recovery; not supported yet",
         ));
     }
     Ok(())
@@ -408,8 +408,6 @@ struct MemberShape {
     borrows: bool,
     exclusive: bool,
     open_owned: bool,
-    borrowed_hook: bool,
-    needs_recovery: bool,
 }
 
 fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
@@ -422,33 +420,29 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
             continue;
         }
         let mut shape = MemberShape::default();
-        let (hook, children) = if let Some((_, access)) = ty.borrow() {
+        let children = if let Some((_, access)) = ty.borrow() {
             shape.borrows = true;
             shape.exclusive = access == Access::Exclusive;
-            (false, vec![])
+            vec![]
         } else if matches!(ty, Ty::Parameter(_)) {
             shape.borrows = true;
             shape.open_owned = true;
-            shape.borrowed_hook = true;
-            (false, vec![])
+            vec![]
         } else {
-            let destruction = program.destruction(&ty);
-            (
-                destruction.hook.is_some(),
-                destruction
-                    .contents
-                    .components()
-                    .map(|(_, child)| child)
-                    .collect::<Vec<_>>(),
-            )
+            program
+                .destruction(&ty)
+                .contents
+                .components()
+                .map(|(_, child)| child)
+                .collect::<Vec<_>>()
         };
         pending.extend(children.iter().cloned());
-        nodes.insert(ty.clone(), (shape, hook, children));
+        nodes.insert(ty.clone(), (shape, children));
         order.push(ty);
     }
     let mut shapes = nodes
         .iter()
-        .map(|(ty, (shape, _, _))| (ty.clone(), *shape))
+        .map(|(ty, (shape, _))| (ty.clone(), *shape))
         .collect::<BTreeMap<_, _>>();
     // Monotone structural facts also cover borrow-free owned cycles. References
     // stop the walk; changing recursive parameterized schemas are rejected by
@@ -457,19 +451,13 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
     loop {
         let mut changed = false;
         for ty in order.iter().rev() {
-            let (mut shape, hook, ref children) = nodes[ty];
-            let mut child_hook = false;
+            let (mut shape, ref children) = nodes[ty];
             for child in children {
                 let child = shapes[child];
                 shape.borrows |= child.borrows;
                 shape.exclusive |= child.exclusive;
                 shape.open_owned |= child.open_owned;
-                shape.borrowed_hook |= child.borrowed_hook;
-                shape.needs_recovery |= child.needs_recovery;
-                child_hook |= child.borrowed_hook;
             }
-            shape.needs_recovery |= hook && child_hook;
-            shape.borrowed_hook |= hook && shape.borrows;
             if shapes[ty] != shape {
                 shapes.insert(ty.clone(), shape);
                 changed = true;

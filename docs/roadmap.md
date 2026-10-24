@@ -31,7 +31,7 @@ The dependency order is:
 2. Preserve uniform readiness across supported acquisition and exchange while
    completing calls and cleanup beyond the bounded
    [current borrowing/resource support](language.md#references-and-function-origins).
-   Preserve concrete Exclusive population transport and terminal-hook member
+   Preserve concrete Exclusive population transport and composed-hook member
    cleanup while completing general resource-bearing envelopes, Element/coarse
    hidden descriptor effects, source-less recursion boundaries, and interface-only DATA. Preserve
    qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
@@ -223,11 +223,12 @@ Preserve grounded publication, real dependencies, and conservative invalidation
 while completing interface-only DATA and hidden effects beyond bounded finite
 reconstruction. Do not bootstrap recursive source-less proofs or turn whole-family
 transport into public per-member authorization. Concrete Exclusive populations and
-cleanup-only terminal-hook member scopes have bounded paths. Concrete multi-field
+cleanup-only concrete member scopes support composed borrowing hooks. Concrete multi-field
 helper groups and grounded empty/error factory composition now have source/native
 coverage without private-body permissions or guessed absence. Preserve their
 separation of alias provenance, physical storage, and outside loans. Next qualify
-general post-hook current-value recovery, Element/coarse hidden descriptor effects,
+general post-hook current-value recovery, including repeated replacement through
+borrowed variant storage, Element/coarse hidden descriptor effects,
 and broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body

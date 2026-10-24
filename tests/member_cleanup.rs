@@ -140,6 +140,16 @@ fn main()->Result[I64,IoError]{
             "B002",
         ),
         (
+            "composed-held",
+            "struct Outer['a]{writer:line.Line['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{self.writer.finish()}}\nfn consume['a](xs:List[Outer['a]])->Unit{}\nfn main()->Result[I64,IoError]{var b=bytes();var xs:List[Outer]=list();xs.push(Outer{writer:line.Line.new(&mut b)});let saved=xs.at(0).writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "B002",
+        ),
+        (
+            "composed-backing",
+            "struct Child['a]{n:&'a mut I64}\nimpl['a] Drop for Child['a]{fn drop(self:&mut Child['a])->Unit{*self.n=*self.n+1}}\nstruct Outer['a]{child:Child['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{}}\nfn main()->I64{var n=0;var xs:List[Outer]=list();xs.push(Outer{child:Child{n:&mut n}});n=9;0}",
+            "B002",
+        ),
+        (
             "retained",
             "struct Item['a,'b]{writer:line.Line['a],view:ByteView['b]}\nfn identity[T](x:T)->T{x}\nfn main()->Result[I64,IoError]{var a=bytes();var b=bytes();let saved={var xs:List[Item]=list();xs.push(Item{writer:line.Line.new(&mut a),view:b.view()});identity(xs.at(0).view)};b.push(67);print_view(saved)?;Ok(0)}",
             "B002",
@@ -154,6 +164,77 @@ fn main()->Result[I64,IoError]{
             .unwrap_or_else(|| panic!("accepted {name}"));
         assert!(error.contains(&format!(": {code}:")), "{name}: {error}");
     }
+}
+
+#[test]
+fn composed_hooks_destroy_current_children_and_reuse_actual_backings() {
+    let directory = Directory::new();
+    library(&directory);
+    let binary = directory.build(
+        r#"
+import "line.vro"
+struct Counted['a,'b]{writer:line.Line['a],count:&'b mut I64}
+impl['a,'b] Drop for Counted['a,'b]{
+    fn drop(self:&mut Counted['a,'b])->Unit{
+        self.writer.finish()
+        *self.count=*self.count+1
+    }
+}
+fn forward['a,'b](xs:List[Counted['a,'b]])->List[Counted['a,'b]]{xs}
+struct Child['a]{value:&'a mut I64}
+impl['a] Drop for Child['a]{
+    fn drop(self:&mut Child['a])->Unit{
+        *self.value=*self.value+10
+        let _=print_i64(*self.value)
+    }
+}
+enum Choice['a]{First(Child['a]),Last(Child['a]),Empty}
+impl['a] Drop for Choice['a]{
+    fn drop(self:&mut Choice['a])->Unit{
+        match self{
+            Choice.First(child)=>{*child.value=*child.value+1},
+            Choice.Last(child)=>{*child.value=*child.value+1},
+            Choice.Empty=>{}
+        }
+    }
+}
+struct Pair['a]{first:Choice['a],second:Choice['a]}
+impl['a] Drop for Pair['a]{
+    fn drop(self:&mut Pair['a])->Unit{
+        swap(&mut self.first,&mut self.second)
+    }
+}
+fn main()->Result[I64,IoError]{
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    var first=0;var second=0
+    {
+        var xs:List[Counted]=list()
+        xs.push(Counted{writer:line.Line.new(&mut a),count:&mut first})
+        xs.push(Counted{writer:line.Line.new(&mut b),count:&mut second})
+        let values=forward(xs)
+        print_view(values.at(0).writer.get().view())?;print_view(b"\n")?
+    }
+    print_view(a.view())?;print_view(b.view())?
+    print_i64(first)?;print_i64(second)?
+    a.push(67);a.push(10);print_view(a.view())?
+    var n=0;var m=2
+    {
+        var xs:List[Pair]=list()
+        xs.push(Pair{first:Choice.First(Child{value:&mut n}),second:Choice.Last(Child{value:&mut m})})
+    }
+    print_i64(n)?;print_i64(m)?
+    Ok(0)
+}
+"#,
+        "composed",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A\nA\nB\n1\n1\nA\nC\n13\n11\n11\n13\n",
+        b"",
+    );
 }
 
 #[test]
@@ -223,29 +304,17 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
-fn unknown_owned_payloads_and_borrowing_child_hook_recovery_remain_staged() {
+fn unknown_owned_payloads_with_known_exclusive_frontiers_remain_staged() {
     let directory = Directory::new();
-    library(&directory);
-    for (name, source) in [
-        (
-            "unknown",
-            "struct Mixed['a,T]{output:&'a mut I64,item:T}\nfn consume['a,T](xs:List[Mixed['a,T]])->Unit{}",
-        ),
-        (
-            "recovery",
-            "struct Outer['a]{inner:line.Line['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{}}\nfn consume['a](xs:List[Outer['a]])->Unit{}",
-        ),
-    ] {
-        let file = directory.write(
-            &format!("{name}.vro"),
-            format!("import \"line.vro\"\n{source}\nfn main()->I64{{0}}"),
-        );
-        let error = vero::compile(&file)
-            .err()
-            .unwrap_or_else(|| panic!("accepted {name}"));
-        assert!(
-            error.contains(": T010: exclusive collection member cleanup with"),
-            "{name}: {error}"
-        );
-    }
+    let file = directory.write(
+        "unknown.vro",
+        "struct Mixed['a,T]{output:&'a mut I64,item:T}\nfn consume['a,T](xs:List[Mixed['a,T]])->Unit{}\nfn main()->I64{0}",
+    );
+    let error = vero::compile(&file)
+        .err()
+        .expect("accepted unknown owned member");
+    assert!(
+        error.contains(": T010: exclusive collection member cleanup with unknown owned payloads"),
+        "{error}"
+    );
 }

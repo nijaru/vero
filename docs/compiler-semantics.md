@@ -1228,9 +1228,9 @@ Finite Variant routes admit exclusive descriptors both in owned values and insid
 referenced storage. Exact lending preserves every Variant and dereference step;
 ancestor DATA validity is checked independently at each reference boundary.
 Owned Exclusive Element frontiers with borrow-free referents support plain cleanup
-and terminal borrowing hooks. Unknown owned payloads mixed with known Ex,
-borrowing parent/child hook recovery, borrowed Ex referents and Ex beneath member
-Shared shells remain guarded. Recursive reference schemas remain restricted. Missing Ex components with
+and composed concrete borrowing hooks. Unknown owned payloads mixed with known Ex,
+borrowed Ex referents and Ex beneath member Shared shells remain guarded.
+Recursive reference schemas remain restricted. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
 inactivity instead discharges conditional obligations without physical supply.
@@ -1397,8 +1397,9 @@ cannot supply their missing pointer evidence. Source reachability remains struct
 Collection element schemas do not represent one selected tag or independent
 instances; matching one indexed member never refines the whole collection. Plain
 Exclusive populations use a separate compatibility relation, not shape evidence.
-Terminal borrowing hooks use the cleanup-only member binder below. Broader
-resource-bearing envelopes and recursive borrowed schemas remain staged.
+Concrete borrowing hooks, including hooks on their owned children, use the
+cleanup-only member binder below. Broader resource-bearing envelopes and recursive
+borrowed schemas remain staged.
 
 ## Custom Drop
 
@@ -1427,9 +1428,11 @@ Canonical nominal admission runs after Drop registration and final classificatio
 Drop checks coverage and bounds, not a second schema policy. Admission preserves
 Element and borrowed-shell context along immediate owned components. Shared-element
 collections may coexist with exclusive siblings or sit below an earlier exclusive
-reference. Plain Ex member graphs and terminal borrowing hooks are admitted;
-unknown owned payloads mixed with known Ex, borrowing parent/child hook recovery,
-borrowed Ex referents and Ex beneath member Shared shells remain restricted.
+reference. Plain Ex member graphs and composed concrete borrowing hooks are admitted.
+Admission follows owned structure, not the number or sequence of hooks: each hook
+uses ordinary current-value acquisition before traversal resumes on its actual fields.
+Unknown owned payloads mixed with known Ex, borrowed Ex referents and Ex beneath
+member Shared shells remain restricted.
 Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains

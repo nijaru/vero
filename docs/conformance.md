@@ -199,7 +199,7 @@ Historical platform checkpoints below are unchanged.
 | Numerics | tests/integers.rs, tests/floats.rs, tests/float_conversions.rs, tests/checking.rs | Widths, literal selection, unsigned negation, arithmetic policies, shifts, exact/truncating conversion, rounding/NaN/subnormals/fusion |
 | Runnable basics | tests/entry.rs; examples/basics | Builds the published hello, function/loop, list borrowing/transfer, borrowed-record, generic borrowed-record and handled-error files; compares stdout, stderr and exit status |
 | Runnable resource protocol | tests/resources_example.rs; examples/resources | Actual published generic pool/lease, request-policy refusal owning the same lease, retry without checkout, Drop returning the borrowed buffer, repeated checkout, detached descriptor beyond pool metadata and original backing reuse; imported forwarding/repeated execution; moved/readonly/live-getter, refused-carrier and retained-pool negatives. Finite resource protocol, not concrete List-of-Lease or native OOM qualification. |
-| Collection resource cleanup | tests/member_cleanup.rs; examples/resources/{line,batch}.vro; member partition/identity unit tests | Published concrete writer batch and imported repeated execution; actual idempotent delimiter Drop and backing reuse; nested lists, finite nominal instances, variant members, closed generic payloads and opaque whole owners; independent copied views and intended readonly/live-getter/retainer negatives; post-hook borrow-free child cleanup and repeated temporary-backed disposal; unknown payload/borrowing-child recovery gates. No List-of-Lease, general lending or OOM qualification. |
+| Collection resource cleanup | tests/member_cleanup.rs; examples/resources/{line,batch}.vro; member partition/identity unit tests | Published concrete writer batch and imported repeated execution; actual idempotent delimiter Drop and backing reuse; nested lists, finite nominal instances, variant members, closed generic payloads and opaque whole owners; independent copied views and intended readonly/live-getter/retainer negatives; post-hook child cleanup and repeated temporary-backed disposal; outer counting guards compose with actual Line hooks without duplicate delimiters, and three hook layers destroy swapped variant children in their current field order; held views/backing still reject and unknown owned payloads remain gated. No List-of-Lease, general lending or OOM qualification. |
 | Records composition | tests/records.rs; examples/records | Independent grammar/query reference, offsets, empty/duplicate/missing values, generics/views, temporary key, recovery/reparse, staging friction, errors |
 | I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, library-root checking without main, native entry requirements, source traps without source files, failed tools, atomic output/source protection |
 
@@ -233,11 +233,12 @@ in [compiler architecture](compiler-semantics.md).
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
   conservative compatible dependencies; a particular body's final owner/slot identity
   cannot qualify conflicting acquisition or cleanup.
-- Exclusive collection populations and terminal borrowing hooks have bounded
-  source/native coverage. Borrowing parent/child hook recovery, unknown owned
-  payloads mixed with known Ex, borrowed Ex referents, Shared member shells exposing
-  Ex, and general loan-relative recovery remain staged. Concrete joint-frontier
-  helpers and grounded empty/error factories have separate source/native evidence
+- Exclusive collection populations and composed concrete borrowing hooks have bounded
+  source/native coverage. Unknown owned payloads mixed with known Ex, borrowed Ex
+  referents, Shared member shells exposing Ex, and general loan-relative recovery
+  remain staged. Repeated replacement of
+  custom-Drop variants through borrowed storage can still lose precision after hooks.
+  Concrete joint-frontier helpers and grounded empty/error factories have separate source/native evidence
   above; this is not general external-state or factory qualification. Recursive borrowed
   schemas, source-less recursive proof cycles, cross-statement owner correlation,
   and repeated-site precision remain

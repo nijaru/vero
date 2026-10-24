@@ -208,11 +208,10 @@ insert, and exchange whole lists without Copy/static bounds. A whole-base call
 updates the complete population envelope from every compatible supplier; uncertain
 or selected-member destinations retain old alternatives weakly. Neither grants
 indexed-member authority. Concrete members require borrow-free Exclusive referents
-and no Exclusive descriptor beneath a member's Shared shell. Terminal borrowing
-hooks are supported, including nested collections and variants. Unknown owned
-payloads mixed with a known Exclusive frontier, and a borrowing hook followed by
-borrowing child hooks, still need general recovery. See
-[cleanup](#cleanup-and-execution-limits).
+and no Exclusive descriptor beneath a member's Shared shell. Concrete borrowing
+hooks compose with borrowing child hooks, including nested collections and variants.
+Unknown owned payloads mixed with a known Exclusive frontier still need general
+recovery. See [cleanup](#cleanup-and-execution-limits).
 Coarse family destinations and Element/coarse hidden descriptor writes remain T010.
 Grounded supplier-less finite empty/error outputs carry checked vacancy rather than
 invented DATA; source-less recursive proof cycles remain unsupported. Mutable shape
@@ -593,7 +592,7 @@ conservative; caller-side equality cannot strengthen the declaration. This minim
 neither releases outside children nor supplies missing DATA or exact member addresses.
 
 Grounded concrete empty-list and error factories also compose through helpers,
-insertion, and cleanup within the borrow-free-referent boundary, including terminal
+insertion, and cleanup within the borrow-free-referent boundary, including composed
 Drop-bearing members. Calls retain checked conditional validity and lineage without
 predicting a private tag or length.
 Independently rooted output data has an opaque alias footprint, not an invented physical
@@ -605,9 +604,9 @@ indexes identify independent referents or supplies an exact member holder.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
 restricted. Results without raw suppliers remain conservative when an unresolved
 opaque incoming family could supply data. General resource-bearing Exclusive collection
-members beyond the terminal-hook subset, recursive borrowed schemas, and Element/coarse
-hidden descriptor writes remain restricted. Mutable calls and nested collection-summary widening may conservatively
-forget vacancy. Current implementation rationale is in
+members beyond the concrete borrow-free-referent subset, recursive borrowed schemas,
+and Element/coarse hidden descriptor writes remain restricted. Mutable calls and
+nested collection-summary widening may conservatively forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include
@@ -1011,19 +1010,22 @@ and payloads preserve actual presence, readonly exposure, suspension, caller-slo
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. Shared-element collections may coexist with
 separate exclusive fields, or be reached through an exclusive reference.
-Exclusive members with terminal borrowing hooks also have cleanup coverage. Each
-hook acquires its actual typed receiver while other members and outside retainers
+Exclusive members with concrete composed borrowing hooks also have cleanup coverage.
+Each hook acquires its actual typed receiver while other members and outside retainers
 remain held. Hook-free wrappers do not acquire unrelated plain fields. Automatic
-cleanup uses actual post-hook fields and tags; borrow-free child hooks are allowed,
-but a borrowing hook followed by borrowing child hooks still needs general
-current-value recovery. The [writer batch](../examples/README.md#borrowed-writers-in-a-collection)
-executes this subset through ordinary concrete helpers. Cleanup supplies no public
+cleanup uses actual post-hook fields and tags, including borrowing child hooks after
+an enclosing hook changes or swaps their values. The
+[writer batch](../examples/README.md#borrowed-writers-in-a-collection) demonstrates
+the underlying concrete-helper path. Cleanup supplies no public
 member mutation, index identity, or unconditional loan release.
 
 Unknown owned payloads mixed with known Exclusive members, borrowed Exclusive
 referents, and Shared member shells exposing Exclusive descriptors remain restricted.
 This excludes concrete List-of-Lease publication through borrowed pool metadata.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
+Repeated replacement of custom-Drop variants through borrowed storage can still lose
+precision after hook effects; direct `swap` avoids that case. This remains a compiler
+recovery limitation, not a restriction on the intended ownership model.
 General recursive borrowed schemas and repeated hidden effects remain
 limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
@@ -1062,7 +1064,7 @@ proposal. The following are **not current compiler capabilities**:
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | General resource-bearing Exclusive member recovery beyond terminal hooks, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |

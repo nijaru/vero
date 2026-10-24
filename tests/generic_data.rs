@@ -162,8 +162,8 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 #[test]
 fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
     // Canonical admission sees final Drop properties. Plain owned Ex members
-    // and terminal hooks are supported; borrowed referents, shared shells and
-    // parent/borrowing-child hook recovery still need more.
+    // and composed hooks are supported; borrowed referents, shared shells and
+    // unknown owned payloads alongside known Ex still need more.
     for (declarations, message) in [
         (
             "struct R['a]{items:List[&'a mut &'a I64]}",
@@ -174,8 +174,8 @@ fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
             "through collection elements",
         ),
         (
-            "struct Edit['a]{value:&'a mut I64}\nimpl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{}}\nstruct Parent['a]{edit:Edit['a]}\nimpl['a] Drop for Parent['a]{fn drop(self:&mut Parent['a])->Unit{}}\nstruct R['a]{items:List[Parent['a]]}",
-            "borrowing child hooks needs general recovery",
+            "struct Mixed['a,T]{value:&'a mut I64,item:T}\nstruct R['a,T]{items:List[Mixed['a,T]]}",
+            "unknown owned payloads needs general recovery",
         ),
     ] {
         let source = format!("{declarations}\nfn main()->I64{{0}}");
