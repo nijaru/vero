@@ -201,7 +201,9 @@ impl['a] Drop for Choice['a]{
 struct Pair['a]{first:Choice['a],second:Choice['a]}
 impl['a] Drop for Pair['a]{
     fn drop(self:&mut Pair['a])->Unit{
-        swap(&mut self.first,&mut self.second)
+        let first=replace(&mut self.first,Choice.Empty)
+        self.first=replace(&mut self.second,Choice.Empty)
+        self.second=first
     }
 }
 fn main()->Result[I64,IoError]{

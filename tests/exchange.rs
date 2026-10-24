@@ -107,6 +107,47 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
     }
 }
 
+// A call may populate an empty borrowed slot. Its conditional data must stay
+// separate from metadata without guessing the helper's tag or dropping its loans.
+#[test]
+fn native_borrowed_empty_slots_remain_writable_after_ordinary_helpers() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+enum Slot['a]{Present(&'a mut I64),Empty}
+struct State['a]{slot:Slot['a],counter:I64}
+fn opaque['a](slot:&mut Slot['a])->Unit{}
+fn clear['a](state:&mut State['a])->Unit{
+    state.slot=Slot.Empty
+    opaque(&mut state.slot)
+    state.slot=Slot.Empty
+    state.counter=state.counter+1
+}
+fn relay['a](state:&mut State['a])->Unit{clear(&mut *state)}
+fn main()->Result[I64,IoError]{
+    var n=7;var m=9
+    {
+        var state=State{slot:Slot.Present(&mut n),counter:0}
+        var i=0
+        while i<2{relay(&mut state);i=i+1}
+        state.slot=Slot.Present(&mut m)
+        opaque(&mut state.slot)
+        match &state.slot{Slot.Present(p)=>{print_i64(**p)?},Slot.Empty=>{print_i64(0)?}}
+        print_i64(state.counter)?
+    }
+    n=11;m=13;print_i64(n)?;print_i64(m)?;Ok(0)
+}
+"#,
+        "borrowed-empty",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"9\n2\n11\n13\n",
+        b"",
+    );
+}
+
 // Exercise the explicit reference entry point: scalar reads are allowed before
 // activation, descriptor-slot protection does not freeze a separate pointee,
 // and canceled addresses must not obstruct the dying owner's Drop.

@@ -202,7 +202,7 @@ impl Frame {
                 forward = forward.and(&output.transport);
                 reverse = reverse.and(&output.transport);
                 let mut apart = Self::separation(value, &output.value);
-                if let super::Opaque::External(qualification) = &output.value.opaque {
+                if let super::Opaque::External { qualification, .. } = &output.value.opaque {
                     // An independent checked result has no route to an old
                     // capability jointly usable with every exposed argument.
                     // This is contextual Q, not generic external disjointness.

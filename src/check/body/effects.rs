@@ -354,13 +354,34 @@ impl FunctionChecker<'_> {
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
-                let position = Self::storage_position(&target.root, prefix);
                 let port = declared.then_some(port.clone());
-                let inactive = self.position_inactive(&position);
                 let mut sources = store.candidates.positions.clone();
                 let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
                 let mut opaque = opaque.clone();
+                if declared && !members && self.program.joint_receiver(id, &store.source).is_some()
+                {
+                    // The rigid last receiver cannot lend into this fixed-data
+                    // slot, and every checked store rejects self-retention.
+                    // Preserve that metadata separation, not general readiness.
+                    opaque.separate_storage(target.clone());
+                    if let PlaceRoot::Incoming(source) = &target.root
+                        && self
+                            .program
+                            .fixed_data_frontier(self.function, source, &prefix)
+                    {
+                        // Separately qualify the enclosing captured metadata
+                        // with THIS function's rigid origins. A short receiver
+                        // cannot lend into its fixed longer data fields. This
+                        // never crosses a dereference or assumes caller equality.
+                        opaque.separate_storage(Place {
+                            root: target.root.clone(),
+                            fields: vec![],
+                        });
+                    }
+                }
+                let position = Self::storage_position(&target.root, prefix);
+                let inactive = self.position_inactive(&position);
                 let mut supply = written_data.clone();
                 if weak {
                     let previous = if inactive {

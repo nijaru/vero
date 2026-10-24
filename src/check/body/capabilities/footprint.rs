@@ -14,7 +14,12 @@ pub(in crate::check::body) enum Opaque {
     // Data beyond captured sources, qualified by a checked boundary and complete
     // source accounting. It cannot refer into this frame's directly owned storage,
     // but may alias incoming/external data. This is neither presence nor an address.
-    External(Proof),
+    External {
+        qualification: Proof,
+        // A checked fixed-data slot cannot retain its receiver's metadata.
+        // This qualifies only the opaque part, never an exact address or DATA.
+        apart_storage: std::collections::BTreeSet<Place>,
+    },
 }
 
 impl super::Value {
@@ -35,29 +40,58 @@ impl super::Value {
 }
 
 impl Opaque {
+    pub fn external(qualification: Proof) -> Self {
+        Self::External {
+            qualification,
+            apart_storage: Default::default(),
+        }
+    }
+
+    pub fn separate_storage(&mut self, storage: Place) {
+        if let Self::External { apart_storage, .. } = self {
+            apart_storage.insert(storage);
+        }
+    }
+
     pub fn merge(&mut self, other: &Self) {
         *self = match (&*self, other) {
             (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
             (Self::None, other) => other.clone(),
             (this, Self::None) => this.clone(),
-            (Self::External(a), Self::External(b)) => Self::External(a.and(b)),
+            (
+                Self::External {
+                    qualification: a,
+                    apart_storage: left,
+                },
+                Self::External {
+                    qualification: b,
+                    apart_storage: right,
+                },
+            ) => Self::External {
+                qualification: a.and(b),
+                apart_storage: left.intersection(right).cloned().collect(),
+            },
         };
     }
 
     pub fn apart_from(&self, other: &Self, places: &std::collections::BTreeSet<Place>) -> Proof {
         match self {
             Self::None => Proof::yes(),
-            Self::External(proof)
-                if matches!(other, Self::None)
-                    && !places.is_empty()
-                    && places.iter().all(|place| {
-                        matches!(
-                            place.root,
-                            PlaceRoot::Local(_) | PlaceRoot::Temporary(_) | PlaceRoot::Member(_)
-                        )
-                    }) =>
+            Self::External {
+                qualification,
+                apart_storage,
+            } if matches!(other, Self::None)
+                && !places.is_empty()
+                && places.iter().all(|place| {
+                    matches!(
+                        place.root,
+                        PlaceRoot::Local(_) | PlaceRoot::Temporary(_) | PlaceRoot::Member(_)
+                    ) || apart_storage.iter().any(|storage| {
+                        storage.root == place.root && place.fields.starts_with(&storage.fields)
+                    })
+                }) =>
             {
-                proof.clone()
+                qualification.clone()
             }
             _ => Proof::no(),
         }
@@ -94,6 +128,68 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
+    fn metadata_separation_is_qualified_local_to_storage_and_conjoined() {
+        use crate::ir::{borrowing::Component, incoming::Incoming};
+        let incoming = |parameter, fields| Place {
+            root: PlaceRoot::Incoming(Incoming::new(parameter, vec![])),
+            fields,
+        };
+        let receiver = incoming(0, vec![Component::Field(0)]);
+        let nested = incoming(0, vec![Component::Field(0), Component::Variant(1)]);
+        let parent = incoming(0, vec![]);
+        let sibling = incoming(0, vec![Component::Field(1)]);
+        let unrelated = incoming(1, vec![]);
+        let qualification = Proof::fact(Fact::DataWhenPresent(0, Port::Result(vec![])));
+        let mut certified = Opaque::external(qualification.clone());
+        certified.separate_storage(receiver.clone());
+        for place in [&receiver, &nested] {
+            assert_eq!(
+                certified.apart_from(&Opaque::None, &[place.clone()].into()),
+                qualification
+            );
+        }
+        for place in [&parent, &sibling, &unrelated] {
+            assert_eq!(
+                certified.apart_from(&Opaque::None, &[place.clone()].into()),
+                Proof::no()
+            );
+        }
+        assert_eq!(
+            certified.apart_from(&Opaque::None, &[receiver.clone(), sibling].into()),
+            Proof::no()
+        );
+        assert_eq!(
+            certified.apart_from(&certified, &[receiver.clone()].into()),
+            Proof::no()
+        );
+        // Known addresses still overlap: a certificate never hides a source.
+        assert_eq!(
+            separation(
+                &[receiver.clone()].into(),
+                &certified,
+                &[receiver.clone()].into(),
+                &Opaque::None
+            ),
+            Proof::no()
+        );
+        let mut copied = certified.clone();
+        copied.merge(&certified);
+        assert_eq!(copied, certified);
+        copied.merge(&Opaque::external(Proof::yes()));
+        assert_eq!(
+            copied.apart_from(&Opaque::None, &[receiver.clone()].into()),
+            Proof::no()
+        );
+        copied = certified;
+        copied.merge(&Opaque::Unknown);
+        assert_eq!(copied, Opaque::Unknown);
+        assert_eq!(
+            copied.apart_from(&Opaque::None, &[receiver].into()),
+            Proof::no()
+        );
+    }
+
+    #[test]
     fn opaque_provenance_survives_union_without_creating_addresses_or_peers() {
         let position = |id| Position::Local(id, vec![]);
         let place = |id| Place {
@@ -114,7 +210,7 @@ mod tests {
                 supply: Supply::lifetime().called(&Proof::no(), &qualification, &Proof::yes()),
                 access: Access::Exclusive,
                 places: BTreeSet::new(),
-                opaque: Opaque::External(qualification.clone()),
+                opaque: Opaque::external(qualification.clone()),
                 loans: BTreeSet::new(),
                 guards: BTreeSet::new(),
                 derived: qualification.clone(),
@@ -165,7 +261,7 @@ mod tests {
         assert_eq!(frame.value(&mixed).places, [place(10)].into());
         assert_eq!(
             frame.value(&mixed).opaque,
-            Opaque::External(qualification.clone())
+            Opaque::external(qualification.clone())
         );
         assert_eq!(frame.permission(&mixed, &owned), Proof::no());
         let mut incoming = frame.value(&owned).clone();
@@ -187,7 +283,7 @@ mod tests {
         let joined = Frame::join(&[left.clone(), right.clone()], |_, _| false);
         assert_eq!(
             joined.value(&destination).opaque,
-            Opaque::External(qualification)
+            Opaque::external(qualification)
         );
         assert_eq!(joined.value(&destination).places, [place(10)].into());
         let missing = right.values.get_mut(&destination).unwrap();

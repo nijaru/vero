@@ -1023,9 +1023,14 @@ Unknown owned payloads mixed with known Exclusive members, borrowed Exclusive
 referents, and Shared member shells exposing Exclusive descriptors remain restricted.
 This excludes concrete List-of-Lease publication through borrowed pool metadata.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
-Repeated replacement of custom-Drop variants through borrowed storage can still lose
-precision after hook effects; direct `swap` avoids that case. This remains a compiler
-recovery limitation, not a restriction on the intended ownership model.
+Repeated initialized replacement through concrete borrowed variants also works after
+helper and Drop calls invalidate a known empty tag. For exact finite receivers and
+Exclusive descriptors with borrow-free referents, calls preserve separation between
+borrowed data and receiver storage when the callee's rigid bounds prevent its receiver
+origin from outliving the data origin. Extending this separation to enclosing incoming
+storage requires the same check against that storage root's own declared origin.
+This does not predict a tag, restore general readiness, or release retained backing
+loans. Ambiguous and repeated receiver addresses do not gain this qualification.
 General recursive borrowed schemas and repeated hidden effects remain
 limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.

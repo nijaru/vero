@@ -226,9 +226,11 @@ transport into public per-member authorization. Concrete Exclusive populations a
 cleanup-only concrete member scopes support composed borrowing hooks. Concrete multi-field
 helper groups and grounded empty/error factory composition now have source/native
 coverage without private-body permissions or guessed absence. Preserve their
-separation of alias provenance, physical storage, and outside loans. Next qualify
-general post-hook current-value recovery, including repeated replacement through
-borrowed variant storage, Element/coarse hidden descriptor effects,
+separation of alias provenance, physical storage, and outside loans. Repeated
+initialized replacement through concrete borrowed variants also has source/native
+coverage after helper and hook effects: rigid fixed-data origins preserve separation
+from exact finite receiver metadata without restoring general readiness. Next qualify
+post-hook recovery beyond that case, Element/coarse hidden descriptor effects,
 and broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body

@@ -89,7 +89,7 @@ impl Candidates {
         } else if family_sources_absent {
             // No captured DATA source is not an absence promise after a call.
             // Any newly present data must still satisfy the checked boundary.
-            Opaque::External(qualification)
+            Opaque::external(qualification)
         } else {
             Opaque::Unknown
         }

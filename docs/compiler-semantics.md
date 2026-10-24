@@ -786,6 +786,24 @@ remains unknown. Pairwise Q uses this footprint even when physical sources are e
 address resolution and storage holders do not. This grants neither physical presence,
 Ex diagonal permission, nor parent/child peer permission.
 
+Exact finite call effects can additionally preserve separation between an opaque
+Exclusive referent and captured receiver metadata. The callee's rigid last receiver
+must be unable to lend into that fixed-data field; the referent must be borrow-free.
+Extending separation from a projected receiver to its enclosing canonical Incoming
+root requires an independent query of the CURRENT function's rigid root reference
+and actual leaf type. Whole typed
+acquisition establishes initial metadata/data compatibility, and the root's origin
+limits fresh borrowing of its owned metadata. Equal, transitive, or static bounds
+that let the root outlive the data suppress this enclosing-root qualification.
+A dereference starts a different canonical root; the shorter enclosing reference
+cannot qualify it. Certificates name captured storage, not a rebindable pointer.
+They cover only that storage subtree and only the opaque component: exact overlapping
+sources still conflict, and opaque/opaque aliasing stays uncertain. Alternatives
+retain only common certificates; unknown metadata erases them. This preserves
+ordinary replacement after an empty variant is widened by a helper or Drop call,
+without waiving storage guards, current-data readiness, child-hook acquisition,
+self-retention checks, or outside backing loans.
+
 Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
 and family facts at evaluation points, independently of later retention updates.
 Grounded publication validates those obligations and result-usability requirements,

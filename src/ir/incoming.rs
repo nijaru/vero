@@ -257,33 +257,45 @@ impl CheckedProgram {
     // conditional internal Q, not readiness against outside holders or a claim
     // that former backing storage has been released.
     pub(crate) fn joint_receiver(&self, function: usize, source: &Incoming) -> Option<Incoming> {
-        let (receiver, _) = source.storage()?;
+        let (receiver, path) = source.storage()?;
+        // A group uses its LAST receiver, not an enclosing reference that can
+        // be shed by extracting an intervening descriptor.
+        self.fixed_data_frontier(function, &receiver, &path)
+            .then_some(receiver)
+    }
+
+    // A fresh invocation cannot lend receiver metadata into this fixed-data
+    // frontier. Query rigid declaration bounds, never caller substitutions.
+    // Stores still require ready values and reject actual self-retention.
+    pub(crate) fn fixed_data_frontier(
+        &self,
+        function: usize,
+        receiver: &Incoming,
+        path: &[Component],
+    ) -> bool {
         if receiver.is_repeated() {
-            return None;
+            return false;
         }
+        let Ty::Reference {
+            origin: storage_origin,
+            access: Access::Exclusive,
+            referent: storage,
+        } = self.incoming_type(function, receiver)
+        else {
+            return false;
+        };
         let Ty::Reference {
             origin,
             access: Access::Exclusive,
             referent,
-        } = self.incoming_type(function, source)
+        } = self.component_type(&storage, path)
         else {
-            return None;
+            return false;
         };
-        if self.contains_borrow(&referent) {
-            return None;
-        }
-        let Some((storage_origin, Access::Exclusive)) =
-            self.incoming_type(function, &receiver).borrow()
-        else {
-            return None;
-        };
-        // Use the LAST receiver, not an enclosing reference that can be shed
-        // by extracting an intervening descriptor. Include transitive/equal/
-        // static relations; caller substitutions cannot strengthen this query.
-        (!self.signatures[function]
-            .bounds
-            .outlives(storage_origin, origin))
-        .then_some(receiver)
+        !self.contains_borrow(&referent)
+            && !self.signatures[function]
+                .bounds
+                .outlives(storage_origin, origin)
     }
 
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
