@@ -261,6 +261,24 @@ impl FunctionChecker<'_> {
             }
             let mut place = destination.clone();
             place.fields.extend_from_slice(&path);
+            let contents = self.contents(&place, &ty, destruction.site(path.clone()).span());
+            if let Some(contracts) = contents.vacancy(&[]) {
+                use crate::check::authority::{
+                    Access, Requirement,
+                    proof::{Fact, Proof},
+                };
+                let permission = contracts.iter().fold(Proof::yes(), |proof, contract| {
+                    proof.and(&Proof::fact(Fact::Family(contract.clone())))
+                });
+                self.proofs.accesses.push(Access {
+                    kind: Requirement::Family,
+                    permission,
+                    span: destruction.site(path).span(),
+                });
+                // No owned occurrence means no hook effects. Keep the checked
+                // family obligation without inferring a public variant tag.
+                continue;
+            }
             if let Ty::Parameter(parameter) = ty {
                 self.destruction_family(&place, parameter, &destruction.site(path))?;
                 continue;
@@ -385,6 +403,9 @@ impl FunctionChecker<'_> {
             origins::{Origin, Site as OriginSite},
         };
         self.destruction_storage(place, site)?;
+        // Sparse canonical storage must still give every conditional descriptor
+        // a position. Completion preserves missing DATA instead of seeding it.
+        self.complete_storage_projection(place, ty, site.span());
         // One hook site can run in several selected-address worlds. Its
         // descriptor must identify that captured storage, not accumulate both
         // addresses while its current DATA still identifies only one world.

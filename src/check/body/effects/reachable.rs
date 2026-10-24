@@ -230,6 +230,7 @@ impl FunctionChecker<'_> {
                 value.supply = Supply::alternatives([&value.supply, &source.value.supply]);
                 value.derived = value.derived.and(&source.value.derived);
                 value.places.extend(candidate_places);
+                value.opaque.merge(&source.value.opaque);
                 value.guards.extend(source.value.guards.iter().cloned());
                 roots.extend(candidate_roots);
                 suppliers.extend(source.positions.iter().cloned());
@@ -238,6 +239,7 @@ impl FunctionChecker<'_> {
             // Lack of a captured supplier is not a proof of continued absence.
             if !value.supply.possible {
                 value.supply = Supply::lifetime();
+                value.opaque = super::super::capabilities::Opaque::Unknown;
             }
             self.check_storage_retention(
                 storage,
@@ -322,6 +324,7 @@ impl FunctionChecker<'_> {
                 let (_, access) = input.actual.borrow().expect("ordinary descriptor input");
                 let mut value = if input.positions.is_empty() {
                     Value {
+                        opaque: super::super::capabilities::Opaque::Unknown,
                         access,
                         supply: input.supply.clone(),
                         derived: input.derived.clone(),
@@ -367,6 +370,11 @@ impl FunctionChecker<'_> {
                     .collect::<BTreeSet<_>>();
                 let mut value = if positions.is_empty() {
                     Value {
+                        opaque: if view.graph.may_contain(&path) {
+                            super::super::capabilities::Opaque::Unknown
+                        } else {
+                            super::super::capabilities::Opaque::None
+                        },
                         access,
                         supply: if view.graph.may_contain(&path) {
                             Supply::lifetime()
@@ -385,6 +393,7 @@ impl FunctionChecker<'_> {
                     value.supply = Supply::absent();
                     value.derived = Proof::yes();
                     value.places.clear();
+                    value.opaque = super::super::capabilities::Opaque::None;
                 }
                 value.supply = value.supply.within(&view.ancestor);
                 if !view.graph.contains_always(&path) {
@@ -399,6 +408,7 @@ impl FunctionChecker<'_> {
                     value.loans.clear();
                     value.guards.clear();
                     value.places.clear();
+                    value.opaque = super::super::capabilities::Opaque::None;
                     value.derived = Proof::yes();
                 }
                 let readonly =

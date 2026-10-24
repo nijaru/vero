@@ -682,8 +682,9 @@ operands, including after their source wrapper has moved.
 Exclusive descriptor ports have an all-instance interface minimum for conditional DATA
 and qualified transport. DERIVED means lineage from entitled explicit suppliers
 whenever a role physically exists, not identity with a selected owner. Calls conjoin
-before-call supplier evidence; no eligible supplier means no DATA, not a vacuous
-contract success. Producers validate both minima on every cleaned exit. Rooted
+before-call supplier evidence. With no eligible supplier, calls instead require the
+producer's grounded conditional DATA/lineage facts; the empty input pool proves
+neither unconditional DATA nor absence. Producers validate both minima on every cleaned exit. Rooted
 recursive relays can therefore preserve their incoming entitlement without waiting
 for a private-body least fixed point. Neither minimum establishes physical presence.
 Finite Shared ports with declaration-compatible inputs also require conditional
@@ -697,9 +698,11 @@ Directed Q remains local checker state, not an exported body permission matrix.
 Producers must prove supported result capability routes usable together and against
 continuing caller slots on every
 cleaned exit, including routes below reference shells. Invocation grants the declared
-Slot→Result and Result→Result minimum to result-qualified views, never the inverse
-Result→Slot promise or a private Slot→Slot privilege. Source-less/repeated Shared
-DATA, opaque family promises beyond whole-value transport/cleanup, and recursive
+Slot→Result and Result→Result minimum to result-qualified views, not a general inverse
+Result→Slot promise or a private Slot→Slot privilege. An independently rooted result
+also preserves a caller capability jointly usable with every exposed argument; this
+contextual nonexposure proof is not blanket external-data disjointness. General
+source-less/repeated Shared DATA guarantees, opaque family promises beyond whole-value transport/cleanup, and recursive
 borrowed schemas remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
@@ -709,8 +712,8 @@ Verified inactive roles discharge conditional obligations; active lifetime-only
 or unknown missing roles do not. Publication requires every real outcome, including
 an earlier error exit. Functions with no continuing outcome publish nothing.
 
-Calls introduce result and current-slot values simultaneously. Peer guarantees
-apply only among that invocation's new values. Relationships to retained older
+Calls introduce result and current-slot values simultaneously. Declared peer guarantees
+apply among that invocation's new values. Relationships to retained older
 values come from the before-call frame and every compatible input, not a reused
 issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Weak target reconstruction
@@ -757,22 +760,41 @@ and its internal population proof. Frozen observations and selected Element addr
 cannot acquire it. External Q, real guards and active arguments still check normally;
 Shared current-role observation gives no exclusive peer permission.
 
-Results must establish internal population compatibility. A continuing concrete Ex
-frontier with a borrow-free referent has a narrower declaration-derived minimum when
-its LAST storage receiver's origin cannot outlive its embedded data origin. Current
-in-place children retain that storage lease; detached owners can lend longer, but a
-suspended parent cannot be installed alongside its child. The query uses rigid
-input-implied/declared bounds, including transitive/static equivalence, not caller
-substitutions. Producers check eligible frontiers at every cleaned exit. Explicitly
-related origins do not get this minimum. It grants no cross-frontier Q, DATA, address,
-external-loan recovery or result-style storage waiver. Nested whole-T transport keeps
-its enclosing occurrence scope rather than treating independently apart leaves as
-independent whole suppliers.
+Results must establish internal population compatibility. Continuing concrete Ex
+frontiers with borrow-free referents have a declaration-derived joint minimum under
+the SAME last storage receiver, when that receiver's origin cannot outlive any
+embedded data origin. Current in-place children retain that storage lease; detached
+owners can lend longer, but a suspended parent cannot be installed alongside its
+child. The query uses rigid input-implied/declared bounds, including transitive/static
+equivalence, not caller substitutions or equal origin spellings as receiver identity.
+Producers check each eligible population AND ordinary Q between different frontiers
+after complete cleanup on every normal exit. Calls may then preserve cross-field
+compatibility despite overlapping candidate pools. Explicitly related receiver/data
+origins do not get this minimum. It grants no DATA, exact address, external-loan
+recovery or result-style storage waiver. Nested whole-T transport keeps its enclosing
+occurrence scope rather than treating independently apart leaves as independent
+whole suppliers.
+
+`body/capabilities/footprint.rs` separates nonphysical provenance from `Value.places`,
+which continues to hold known storage sources. A grounded result without an eligible
+incoming source or unresolved opaque family route may carry qualified external data.
+It can coexist with this frame's directly owned local, temporary, or member storage,
+but is not generally disjoint from incoming or other external data. Its certificate
+requires conditional DATA and, for Ex, lineage. Reborrows inherit it; unions and joins
+retain both opaque and known components, including after insertion. Unknown metadata
+remains unknown. Pairwise Q uses this footprint even when physical sources are empty;
+address resolution and storage holders do not. This grants neither physical presence,
+Ex diagonal permission, nor parent/child peer permission.
 
 Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
 and family facts at evaluation points, independently of later retention updates.
 Grounded publication validates those obligations and result-usability requirements,
 independently of declaration order; recursive promises cannot establish themselves.
+Call effects revoke old vacancy before installing checked writes, then widen only
+physical shape. This keeps a new whole-family vacancy without importing the callee's
+chosen tag. Cleanup checks that vacancy's contracts before skipping an absent owned
+occurrence; it must not execute phantom hook effects. Nonvacant hook receivers complete
+sparse canonical descriptor positions without supplying missing DATA.
 Native lowering receives only completed checked functions, not temporary frames,
 guard-availability relations, or publication obligations.
 
@@ -850,18 +872,21 @@ distinct from rebound pointers. Exclusive conditional DATA and DERIVED minima,
 including repeated ports, are required interface contracts checked on every producer
 exit against actual supplier evidence. Rooted finite Shared ports require conditional
 DATA without the Ex lineage minimum. Source-less Shared, repeated Shared DATA, and
-whole-family facts still use grounded positive publication; their cycles cannot
-bootstrap a promise. Directed permissions are not published facts. No DATA fact creates provenance, derivation,
-or permission.
+whole-family facts still use grounded positive publication, as do supplier-less Ex
+result contracts; their cycles cannot bootstrap a promise. Directed permissions are
+not published facts. A DATA fact alone creates neither provenance, derivation, nor
+permission.
 
 Call substitution includes every eligible supplier occurrence, even absent payloads
 and nested routes behind absent references. Eligibility follows the signature's
 origin, access, passing, and lending rules before filtering actual roots. Universal
 supply still requires every supplier. Conditional DATA combines every eligible
 input's when-present guarantee with the checked boundary contract. For
-exclusive ports that contract is the required minimum; an empty eligible pool cannot
-supply it. Finite Shared ports use a required minimum only with declaration-compatible
-inputs. Source-less Shared and repeated Shared ports retain the callee's grounded guarantee.
+Exclusive ports with suppliers use the required minimum. Without suppliers, the
+callee's grounded conditional DATA and lineage remain obligations instead of a
+fabricated source. Finite Shared ports use a required minimum only with
+declaration-compatible inputs. Source-less Shared and repeated Shared ports also
+retain the callee's grounded guarantee.
 Well-formed actual inputs justify an output only within those contracts. Verified absence
 discharges only that conditional obligation; unknown/lifetime-only evidence remains
 unproved. Descendants require the conditional validity of every reference ancestor.

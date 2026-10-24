@@ -142,6 +142,7 @@ impl FunctionChecker<'_> {
                     self.capabilities.seed_inactive(
                         position.clone(),
                         Value {
+                            opaque: Default::default(),
                             supply: input.supply.clone(),
                             access: input.ty.borrow().expect("result descriptor").1,
                             places: BTreeSet::new(),
@@ -152,6 +153,7 @@ impl FunctionChecker<'_> {
                     );
                 } else if input.positions.is_empty() {
                     let value = Value {
+                        opaque: super::capabilities::Opaque::Unknown,
                         supply: input.supply.clone(),
                         access: input.ty.borrow().expect("result descriptor").1,
                         places: BTreeSet::new(),

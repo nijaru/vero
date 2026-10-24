@@ -242,6 +242,7 @@ impl<'a> FunctionChecker<'a> {
                 checker.capabilities.seed_input(
                     position.clone(),
                     capabilities::Value {
+                        opaque: capabilities::Opaque::None,
                         loans: [loan].into(),
                         guards: BTreeSet::new(),
                         supply: capabilities::Supply::real(),
@@ -447,19 +448,16 @@ impl<'a> FunctionChecker<'a> {
     ) -> Result<()> {
         use authority::proof::Proof;
         let places = self.physical(place);
-        let overlaps = |value: &capabilities::Value| {
-            value
-                .places
-                .iter()
-                .any(|target| places.iter().any(|place| target.overlaps(place)))
+        let (authorized, holder) = match &place.root {
+            PlaceRoot::Through {
+                positions, holder, ..
+            } => (positions.as_slice(), holder.as_ref()),
+            _ => (&[][..], None),
         };
+        let opaque = self.access_provenance(place);
         if exclusive && !reserving {
             let held = self.held_positions();
             let holders = self.actual_arguments().chain(held.iter());
-            let authorized = match &place.root {
-                PlaceRoot::Through { positions, .. } => positions.as_slice(),
-                _ => &[],
-            };
             for holder in holders {
                 let guards = &self.capabilities.value(holder).guards;
                 if !guards
@@ -473,9 +471,8 @@ impl<'a> FunctionChecker<'a> {
                     .filter(|accessed| {
                         self.capabilities
                             .value(accessed)
-                            .places
-                            .iter()
-                            .any(|target| places.iter().any(|place| target.overlaps(place)))
+                            .separation_from(&places, &opaque)
+                            != Proof::yes()
                     })
                     .collect::<Vec<_>>();
                 if relevant.is_empty()
@@ -495,34 +492,31 @@ impl<'a> FunctionChecker<'a> {
             self.check_pending_access(place, span)?;
         }
         let active = self.actual_arguments().cloned().collect::<Vec<_>>();
-        let (authorized, holder) = match &place.root {
-            PlaceRoot::Through {
-                positions, holder, ..
-            } => (positions.as_slice(), holder.as_ref()),
-            _ => (&[][..], None),
-        };
+
         // DATA, including referenced components, was frozen recursively when
         // each argument was prepared. Following mutable current contents here
         // would retarget reservations and discard readonly-route downgrades.
         for position in active {
             let value = self.capabilities.value(&position);
-            if !((exclusive && !reserving) || value.access == Access::Exclusive) || !overlaps(value)
-            {
+            if !((exclusive && !reserving) || value.access == Access::Exclusive) {
+                continue;
+            }
+            let apart = value.separation_from(&places, &opaque);
+            if apart == Proof::yes() {
                 continue;
             }
             let relevant = authorized
                 .iter()
                 .filter(|accessed| {
-                    self.capabilities
-                        .value(accessed)
-                        .places
-                        .iter()
-                        .any(|place| value.places.iter().any(|other| place.overlaps(other)))
+                    capabilities::Frame::separation(value, self.capabilities.value(accessed))
+                        != Proof::yes()
                 })
                 .collect::<Vec<_>>();
             // Reservations cannot use ancestry: both directions must prove
             // peers, even when signature candidate footprints overlap.
-            let permission = if relevant.is_empty() {
+            let permission = if apart != Proof::no() {
+                apart
+            } else if relevant.is_empty() {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {
@@ -562,21 +556,23 @@ impl<'a> FunctionChecker<'a> {
             // candidate, real child and reservation still checks; historical
             // acquired/prepared values cannot regain current identity.
             let value = self.capabilities.value(&position);
-            if !((exclusive && !reserving) || value.access == Access::Exclusive) || !overlaps(value)
-            {
+            if !((exclusive && !reserving) || value.access == Access::Exclusive) {
+                continue;
+            }
+            let apart = value.separation_from(&places, &opaque);
+            if apart == Proof::yes() {
                 continue;
             }
             let relevant = authorized
                 .iter()
                 .filter(|accessed| {
-                    self.capabilities
-                        .value(accessed)
-                        .places
-                        .iter()
-                        .any(|place| value.places.iter().any(|other| place.overlaps(other)))
+                    capabilities::Frame::separation(value, self.capabilities.value(accessed))
+                        != Proof::yes()
                 })
                 .collect::<Vec<_>>();
-            let permission = if relevant.is_empty() {
+            let permission = if apart != Proof::no() {
+                apart
+            } else if relevant.is_empty() {
                 Proof::no()
             } else {
                 relevant.into_iter().fold(Proof::yes(), |proof, accessed| {

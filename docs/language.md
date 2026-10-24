@@ -584,24 +584,29 @@ known Exclusive member graphs and nested whole-T collections within the limits a
 Complete population updates keep every eligible supplier, rather than a private
 chosen member. Ambiguous destinations retain unselected old alternatives weakly.
 
-For a concrete repeated Exclusive frontier with a borrow-free referent, an independent
-storage-receiver origin prevents installing an in-place child for the frontier's
-longer embedded origin. This supplies checked compatibility among distinct current
-occurrences of that frontier, not readiness against other frontiers or external
-children. Producers check it at every cleaned exit. Explicitly related receiver/data
-origins remain conservative; caller-side equality cannot strengthen the declaration.
-Repeated mutable calls can therefore lose joint usability between two Exclusive
-fields even when each field's population remains compatible. Source-less Exclusive
-collection factory relays also lack result provenance, including always-empty
-implementations;
-concrete forwarding of an empty input is supported. These are implementation gaps,
-not extra language contracts.
+Concrete Exclusive frontiers with borrow-free referents remain jointly usable through
+mutable helpers when they share one last storage receiver whose origin cannot outlive
+their embedded data origins. This includes multiple fields and repeated collection
+members, not just each field separately. Producers check the complete group after
+cleanup on every normal exit. Explicitly related receiver/data origins remain
+conservative; caller-side equality cannot strengthen the declaration. This minimum
+neither releases outside children nor supplies missing DATA or exact member addresses.
+
+Grounded concrete empty-list and error factories also compose through helpers,
+insertion, and cleanup within the borrow-free-referent boundary, including terminal
+Drop-bearing members. Calls retain checked conditional validity and lineage without
+predicting a private tag or length.
+Independently rooted output data has an opaque alias footprint, not an invented physical
+address: new owned backing remains independent, while incoming sources, outside loans,
+and unknown provenance remain conservative. Actual inserted or supplied references
+retain their own backing dependencies.
 `List.at` remains readonly and nontaking. No population envelope proves that two
 indexes identify independent referents or supplies an exact member holder.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
-restricted, as do general resource-bearing Exclusive collection members beyond the
-terminal-hook subset, recursive borrowed schemas, and Element/coarse hidden descriptor
-writes. Mutable calls and nested collection-summary widening may conservatively
+restricted. Results without raw suppliers remain conservative when an unresolved
+opaque incoming family could supply data. General resource-bearing Exclusive collection
+members beyond the terminal-hook subset, recursive borrowed schemas, and Element/coarse
+hidden descriptor writes remain restricted. Mutable calls and nested collection-summary widening may conservatively
 forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 

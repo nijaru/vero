@@ -53,6 +53,7 @@ impl FunctionChecker<'_> {
         let mut shared_minima = std::collections::BTreeSet::new();
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
+        let mut joint = BTreeMap::<ir::incoming::Incoming, Vec<_>>::new();
         if let Some(value) = value {
             // Every declared port is an obligation, including sparse payloads
             // with no role. Typed absence or checked vacancy can discharge one.
@@ -129,23 +130,12 @@ impl FunctionChecker<'_> {
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
             if let Port::Slot(source) = &port
-                && self.program.population_minimum(self.function, source)
+                && let Some(receiver) = self.program.joint_receiver(self.function, source)
             {
-                // Only declaration-qualified SAME-frontier member compatibility.
-                // Continuing slots may still be suspended by external holders
-                // or incompatible descriptors in another frontier.
-                let permission = if missing || contents.vacancy(&path).is_some() {
-                    crate::check::authority::proof::Proof::yes()
-                } else if positions.is_empty() {
-                    crate::check::authority::proof::Proof::no()
-                } else {
-                    self.capabilities.combined_population(&positions)
-                };
-                self.proofs.accesses.push(crate::check::authority::Access {
-                    kind: crate::check::authority::Requirement::Authority,
-                    permission,
-                    span,
-                });
+                joint.entry(receiver).or_default().push((
+                    positions.clone(),
+                    missing || contents.vacancy(&path).is_some(),
+                ));
             }
             if contents.contains_always(&path) {
                 present.insert(port.clone());
@@ -161,6 +151,40 @@ impl FunctionChecker<'_> {
                 exclusive.insert(port.clone());
             }
             frame.insert(port, positions);
+        }
+        // Check each receiver's UNION, not just each frontier in isolation.
+        // Distinct frontiers must be compatible even when their supplier sets
+        // overlap. Outside holders are deliberately not part of this minimum.
+        for frontiers in joint.values() {
+            use crate::check::authority::{Access, Requirement, proof::Proof};
+            let mut permission = Proof::yes();
+            for (index, (positions, missing)) in frontiers.iter().enumerate() {
+                if *missing {
+                    continue;
+                }
+                permission = permission.and(&if positions.is_empty() {
+                    Proof::no()
+                } else {
+                    self.capabilities.combined_population(positions)
+                });
+                for (others, absent) in &frontiers[..index] {
+                    if *absent {
+                        continue;
+                    }
+                    for a in positions {
+                        for b in others {
+                            permission = permission
+                                .and(&self.capabilities.permission(a, b))
+                                .and(&self.capabilities.permission(b, a));
+                        }
+                    }
+                }
+            }
+            self.proofs.accesses.push(Access {
+                kind: Requirement::Authority,
+                permission,
+                span,
+            });
         }
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
         // Exclusive ports promise all-instance conditional DATA and qualified
@@ -328,7 +352,7 @@ mod tests {
     use crate::{
         check::{
             authority::proof::Proof,
-            body::capabilities::{Frame, Outgoing, Supply, Value},
+            body::capabilities::{Frame, Opaque, Outgoing, Supply, Value},
         },
         ir::{
             Place, PlaceRoot,
@@ -480,6 +504,7 @@ mod tests {
         frame.seed(
             parent.clone(),
             Value {
+                opaque: Default::default(),
                 loans: Default::default(),
                 guards: Default::default(),
                 supply: Supply::real(),
@@ -540,6 +565,7 @@ mod tests {
         absent.seed(
             parent.clone(),
             Value {
+                opaque: Default::default(),
                 loans: Default::default(),
                 guards: Default::default(),
                 supply: Supply::real(),
@@ -554,6 +580,7 @@ mod tests {
         absent.seed(
             result.clone(),
             Value {
+                opaque: Opaque::Unknown,
                 loans: Default::default(),
                 guards: Default::default(),
                 supply: Supply::lifetime(),
@@ -581,6 +608,7 @@ mod tests {
         supplied.seed(
             result.clone(),
             Value {
+                opaque: Default::default(),
                 loans: Default::default(),
                 guards: Default::default(),
                 supply: Supply::real(),
@@ -606,24 +634,28 @@ mod tests {
             Proof::no()
         );
         let mut ghost = Frame::default();
-        ghost.invoke(vec![Outgoing {
-            position: result.clone(),
-            transport: Proof::fact(crate::check::authority::proof::Fact::Derived(
-                0,
-                returned.clone(),
-            )),
-            preserved: BTreeSet::new(),
-            role: Some(returned.clone().into()),
-            sources: BTreeSet::new(),
-            value: Value {
-                loans: Default::default(),
-                guards: Default::default(),
-                supply: Supply::lifetime(),
-                access: Access::Exclusive,
-                places: BTreeSet::new(),
-                derived: Proof::yes(),
-            },
-        }]);
+        ghost.invoke(
+            &BTreeSet::new(),
+            vec![Outgoing {
+                position: result.clone(),
+                transport: Proof::fact(crate::check::authority::proof::Fact::Derived(
+                    0,
+                    returned.clone(),
+                )),
+                preserved: BTreeSet::new(),
+                role: Some(returned.clone().into()),
+                sources: BTreeSet::new(),
+                value: Value {
+                    opaque: Default::default(),
+                    loans: Default::default(),
+                    guards: Default::default(),
+                    supply: Supply::lifetime(),
+                    access: Access::Exclusive,
+                    places: BTreeSet::new(),
+                    derived: Proof::yes(),
+                },
+            }],
+        );
         assert_eq!(ghost.value(&result).derived, Proof::no());
         let outcome = freeze(
             &ghost,

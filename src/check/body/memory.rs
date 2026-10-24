@@ -126,6 +126,7 @@ impl FunctionChecker<'_> {
             self.capabilities.seed_input(
                 position.clone(),
                 super::capabilities::Value {
+                    opaque: Default::default(),
                     loans: [root].into(),
                     guards: BTreeSet::new(),
                     supply: super::capabilities::Supply::real(),
@@ -180,6 +181,11 @@ impl FunctionChecker<'_> {
             );
             let inactive = !contents.may_contain(&path);
             let value = super::capabilities::Value {
+                opaque: if inactive {
+                    super::capabilities::Opaque::None
+                } else {
+                    super::capabilities::Opaque::Unknown
+                },
                 loans: [root].into(),
                 guards: BTreeSet::new(),
                 supply: if !inactive {
@@ -523,6 +529,18 @@ impl FunctionChecker<'_> {
 
     pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
         let writes = self.presence_writes(destination, ty);
+        self.invalidate_vacancies(&writes);
+        self.widen_presence(writes);
+    }
+
+    pub(super) fn invalidate_vacancies(&mut self, writes: &BTreeSet<(Place, Ty)>) {
+        for (target, _) in writes {
+            self.storage_mut(&target.root)
+                .forget_vacancies(&target.fields);
+        }
+    }
+
+    pub(super) fn widen_presence(&mut self, writes: BTreeSet<(Place, Ty)>) {
         self.capabilities
             .invalidate_referents(&writes.iter().map(|(place, _)| place.clone()).collect());
         for (target, ty) in writes {
@@ -534,7 +552,6 @@ impl FunctionChecker<'_> {
                 .positions()
                 .cloned()
                 .collect();
-            stored.forget_vacancies(&target.fields);
             stored.presence.replace(&target.fields, &unknown.presence);
             self.capabilities.invalidate_storage_refinements(&roles);
         }

@@ -91,10 +91,8 @@ impl FunctionChecker<'_> {
                 "pending call protects borrowed descriptor storage",
             ));
         }
-        if !targets
-            .iter()
-            .any(|target| other_targets.iter().any(|other| target.overlaps(other)))
-        {
+        let apart = self.place_separation(place, other);
+        if apart == Proof::yes() {
             return Ok(());
         }
         let positions = |place: &Place| match &place.root {
@@ -106,7 +104,9 @@ impl FunctionChecker<'_> {
         };
         let left = positions(place);
         let right = positions(other);
-        let proof = if left.is_empty() || right.is_empty() {
+        let proof = if apart != Proof::no() {
+            apart
+        } else if left.is_empty() || right.is_empty() {
             Proof::no()
         } else {
             self.capabilities

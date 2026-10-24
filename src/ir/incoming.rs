@@ -251,16 +251,15 @@ impl CheckedProgram {
             .collect()
     }
 
-    // A current member cannot lend into this fixed frontier for longer than
-    // its immediate storage receiver. Detached ready owners may lend longer,
-    // but their suspended parents cannot be installed alongside those children.
-    // This is a declaration-only, same-frontier guarantee, not receiver readiness.
-    pub(crate) fn population_minimum(&self, function: usize, source: &Incoming) -> bool {
-        let Some((receiver, path)) = source.storage() else {
-            return false;
-        };
-        if receiver.is_repeated() || !path.contains(&Component::Element) {
-            return false;
+    // Stored frontiers under this receiver remain jointly compatible: lending
+    // through current storage cannot reach their fixed data origins, and a
+    // detached suspended parent cannot be installed beside its child. This is
+    // conditional internal Q, not readiness against outside holders or a claim
+    // that former backing storage has been released.
+    pub(crate) fn joint_receiver(&self, function: usize, source: &Incoming) -> Option<Incoming> {
+        let (receiver, _) = source.storage()?;
+        if receiver.is_repeated() {
+            return None;
         }
         let Ty::Reference {
             origin,
@@ -268,22 +267,23 @@ impl CheckedProgram {
             referent,
         } = self.incoming_type(function, source)
         else {
-            return false;
+            return None;
         };
         if self.contains_borrow(&referent) {
-            return false;
+            return None;
         }
         let Some((storage_origin, Access::Exclusive)) =
             self.incoming_type(function, &receiver).borrow()
         else {
-            return false;
+            return None;
         };
         // Use the LAST receiver, not an enclosing reference that can be shed
         // by extracting an intervening descriptor. Include transitive/equal/
         // static relations; caller substitutions cannot strengthen this query.
-        !self.signatures[function]
+        (!self.signatures[function]
             .bounds
-            .outlives(storage_origin, origin)
+            .outlives(storage_origin, origin))
+        .then_some(receiver)
     }
 
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
@@ -318,7 +318,7 @@ mod tests {
     };
 
     #[test]
-    fn population_minimum_uses_rigid_last_receiver_bounds() {
+    fn joint_minimum_uses_rigid_last_receiver_bounds() {
         for (source, expected) in [
             (
                 "fn touch['s,'a](xs:&'s mut List[&'a mut I64])->Unit{}",
@@ -365,10 +365,38 @@ mod tests {
                 .collect::<Vec<_>>();
             assert_eq!(frontiers.len(), 1, "{source}");
             assert_eq!(
-                program.population_minimum(function, &frontiers[0]),
+                program.joint_receiver(function, &frontiers[0]).is_some(),
                 expected,
                 "{source}"
             );
+        }
+    }
+
+    #[test]
+    fn joint_frontiers_use_the_actual_last_receiver_not_origin_equality() {
+        for (source, same) in [
+            (
+                "struct Pair['a,'b]{left:&'a mut I64,right:List[&'b mut I64]}\nfn touch['a,'b](x:&mut Pair['a,'b])->Unit where 'a:'b{}",
+                true,
+            ),
+            (
+                "struct Link['s,'a]{left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64]}\nfn touch['s,'a](x:&mut Link['s,'a])->Unit{}",
+                false,
+            ),
+        ] {
+            let program = crate::check_source(source).unwrap();
+            let function = program
+                .signatures
+                .iter()
+                .position(|signature| signature.name == "touch")
+                .unwrap();
+            let groups = program
+                .writable_slots(function)
+                .keys()
+                .filter_map(|source| program.joint_receiver(function, source))
+                .collect::<Vec<_>>();
+            assert_eq!(groups.len(), 2, "{source}");
+            assert_eq!(groups[0] == groups[1], same, "{source}");
         }
     }
 

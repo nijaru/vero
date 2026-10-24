@@ -166,6 +166,7 @@ mod tests {
         checker.capabilities.seed(
             position.clone(),
             super::super::capabilities::Value {
+                opaque: Default::default(),
                 loans: Default::default(),
                 guards: Default::default(),
                 supply: super::super::capabilities::Supply::real(),

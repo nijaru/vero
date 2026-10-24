@@ -211,6 +211,7 @@ mod tests {
         frame.seed(
             position.clone(),
             Value {
+                opaque: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: [Place {
@@ -296,27 +297,33 @@ mod tests {
         good.copy(population.clone(), &[source.clone()].into());
         // The source and destination may share their coordinate at a call.
         // Preserve the before-call proof, not a certificate revoked mid-update.
-        good.invoke(vec![crate::check::body::capabilities::Outgoing {
-            position: population.clone(),
-            role: None,
-            value: good.value(&population).clone(),
-            sources: [population.clone()].into(),
-            transport: Proof::yes(),
-            preserved: [population.clone()].into(),
-        }]);
+        good.invoke(
+            &BTreeSet::new(),
+            vec![crate::check::body::capabilities::Outgoing {
+                position: population.clone(),
+                role: None,
+                value: good.value(&population).clone(),
+                sources: [population.clone()].into(),
+                transport: Proof::yes(),
+                preserved: [population.clone()].into(),
+            }],
+        );
         assert_eq!(
             good.combined_population(&[population.clone()].into()),
             Proof::yes()
         );
         let mut fresh = good.clone();
-        fresh.invoke(vec![crate::check::body::capabilities::Outgoing {
-            position: population.clone(),
-            role: None,
-            value: good.value(&population).clone(),
-            sources: [population.clone()].into(),
-            transport: Proof::yes(),
-            preserved: BTreeSet::new(),
-        }]);
+        fresh.invoke(
+            &BTreeSet::new(),
+            vec![crate::check::body::capabilities::Outgoing {
+                position: population.clone(),
+                role: None,
+                value: good.value(&population).clone(),
+                sources: [population.clone()].into(),
+                transport: Proof::yes(),
+                preserved: BTreeSet::new(),
+            }],
+        );
         assert_eq!(
             fresh.combined_population(&[population.clone()].into()),
             Proof::no()

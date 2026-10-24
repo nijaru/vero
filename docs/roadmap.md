@@ -223,10 +223,12 @@ Preserve grounded publication, real dependencies, and conservative invalidation
 while completing interface-only DATA and hidden effects beyond bounded finite
 reconstruction. Do not bootstrap recursive source-less proofs or turn whole-family
 transport into public per-member authorization. Concrete Exclusive populations and
-cleanup-only terminal-hook member scopes have bounded paths. Next qualify general
-post-hook current-value recovery, cross-frontier helper stability, source-less Ex
-collection factory results, Element/coarse hidden descriptor effects, and broader
-container error recovery. Carry readiness, real dependencies, and correlated affine permutations
+cleanup-only terminal-hook member scopes have bounded paths. Concrete multi-field
+helper groups and grounded empty/error factory composition now have source/native
+coverage without private-body permissions or guessed absence. Preserve their
+separation of alias provenance, physical storage, and outside loans. Next qualify
+general post-hook current-value recovery, Element/coarse hidden descriptor effects,
+and broader container error recovery. Carry readiness, real dependencies, and correlated affine permutations
 through replacement, joins, indirect calls, and complete field cleanup.
 Use interface permissions and conservative invalidation, not stronger private-body
 transport routes or a Copy-only cleanup workaround. Remove

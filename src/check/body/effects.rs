@@ -103,6 +103,12 @@ impl FunctionChecker<'_> {
             ));
         }
 
+        let family_sources_absent = inputs.iter().all(|input| {
+            input
+                .family_graph
+                .as_ref()
+                .is_none_or(|graph| !graph.has_capabilities())
+        });
         let shape_writes = self.mutation_shapes(&inputs, span);
         let reachable = self.reachable_effects(&inputs, site)?;
 
@@ -304,6 +310,15 @@ impl FunctionChecker<'_> {
             let candidate_derivation = store.candidates.derived();
             let preserved_sources = store.candidates.preserved();
             let genuine_constant = constant && store.candidates.supply.is_none();
+            let opaque = store.candidates.provenance(
+                family_sources_absent,
+                genuine_constant,
+                if store.access == Access::Exclusive {
+                    conditional.and(&transport)
+                } else {
+                    conditional.clone()
+                },
+            );
             let target = store
                 .candidates
                 .roots
@@ -345,6 +360,7 @@ impl FunctionChecker<'_> {
                 let mut sources = store.candidates.positions.clone();
                 let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
+                let mut opaque = opaque.clone();
                 let mut supply = written_data.clone();
                 if weak {
                     let previous = if inactive {
@@ -365,6 +381,7 @@ impl FunctionChecker<'_> {
                     }
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
+                    opaque.merge(&self.capabilities.value(&position).opaque);
                 }
                 let mut derived = port
                     .as_ref()
@@ -378,10 +395,11 @@ impl FunctionChecker<'_> {
                     transport: transport.clone(),
                     preserved,
                     role: port.map(|port| super::capabilities::BoundaryRole::Declared {
-                        population: self.program.population_minimum(id, &store.source),
+                        joint: self.program.joint_receiver(id, &store.source),
                         port,
                     }),
                     value: Value {
+                        opaque,
                         loans: [root].into(),
                         guards: self
                             .loans
@@ -412,16 +430,16 @@ impl FunctionChecker<'_> {
         for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
             let port = Port::Result(path.clone());
             let minimum = port.exclusive_minimum(access);
-            let rooted = port.finite() && candidates.supply.is_some();
-            let conditional = if minimum || rooted {
-                candidates
-                    .supply
-                    .as_ref()
-                    .map_or_else(Proof::no, |supply| supply.when_present().clone())
+            let supplied = candidates.supply.is_some();
+            // With no eligible incoming supplier, retain the producer's checked
+            // conditional contract. This supplies neither unconditional DATA nor
+            // a private tag/length, and recursive cycles still need grounding.
+            let conditional = if supplied && (minimum || port.finite()) {
+                candidates.when_present()
             } else {
                 Proof::fact(Fact::DataWhenPresent(id, port.clone()))
             };
-            let transport = if minimum {
+            let transport = if minimum && supplied {
                 Proof::yes()
             } else {
                 Proof::fact(Fact::Derived(id, port.clone()))
@@ -434,6 +452,15 @@ impl FunctionChecker<'_> {
             );
             let candidate_derivation = candidates.derived();
             let genuine_constant = constant && candidates.supply.is_none();
+            let opaque = candidates.provenance(
+                family_sources_absent,
+                genuine_constant,
+                if access == Access::Exclusive {
+                    conditional.and(&transport)
+                } else {
+                    conditional.clone()
+                },
+            );
             let root = self.loans.issue_output(
                 Site::Output(site.clone(), index),
                 access,
@@ -453,6 +480,7 @@ impl FunctionChecker<'_> {
                 preserved: BTreeSet::new(),
                 role: Some(port.into()),
                 value: Value {
+                    opaque,
                     loans: [root].into(),
                     guards: self
                         .loans
@@ -498,7 +526,14 @@ impl FunctionChecker<'_> {
                 }
             }
         }
-        self.capabilities.invoke(outgoing);
+        let exposed = inputs
+            .iter()
+            .flat_map(|input| input.positions.iter().cloned())
+            .collect();
+        self.capabilities.invoke(&exposed, outgoing);
+        // Revoke old absence before installing effects. The new whole-family
+        // vacancy is checked value evidence, not a private post-call tag.
+        self.invalidate_vacancies(&shape_writes);
         for write in stores {
             if let Some(base) = write.population {
                 let path = &write.destination.fields[base.fields.len()..];
@@ -509,9 +544,7 @@ impl FunctionChecker<'_> {
         }
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
-        for (destination, ty) in shape_writes {
-            self.unknown_presence(&destination, &ty);
-        }
+        self.widen_presence(shape_writes);
         Ok(result)
     }
 

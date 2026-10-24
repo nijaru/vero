@@ -1,4 +1,6 @@
+mod footprint;
 mod identity;
+pub(super) use footprint::Opaque;
 mod invocation;
 mod populations;
 mod referents;
@@ -20,6 +22,7 @@ pub(super) struct Value {
     pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,
+    pub opaque: Opaque,
     // Actual descriptor roots locate validity guards independently of Q lineage.
     pub loans: BTreeSet<crate::ir::loans::LoanId>,
     // Frozen validity footprint; joins preserve its coexistence with targets.
@@ -57,7 +60,7 @@ pub(super) struct Frame {
 pub(super) enum BoundaryRole {
     Declared {
         port: Port,
-        population: bool,
+        joint: Option<crate::ir::incoming::Incoming>,
     },
     WholeFamily {
         port: Port,
@@ -71,10 +74,7 @@ pub(super) enum BoundaryRole {
 
 impl From<Port> for BoundaryRole {
     fn from(port: Port) -> Self {
-        Self::Declared {
-            port,
-            population: false,
-        }
+        Self::Declared { port, joint: None }
     }
 }
 
@@ -86,15 +86,14 @@ impl BoundaryRole {
         }
     }
     fn population(&self) -> bool {
-        self.result()
-            || matches!(
-                self,
-                Self::Declared {
-                    population: true,
-                    ..
-                }
-            )
+        self.result() || matches!(self, Self::Declared { joint: Some(_), .. })
     }
+    fn joint_with(&self, other: &Self) -> bool {
+        matches!((self, other),
+            (Self::Declared { joint: Some(a), .. }, Self::Declared { joint: Some(b), .. })
+            if a == b)
+    }
+
     fn result(&self) -> bool {
         matches!(
             self,
@@ -285,13 +284,11 @@ impl Frame {
             .extend(guards.iter().cloned());
     }
 
-    fn disjoint(left: &Value, right: &Value) -> bool {
-        left.supply.possible
-            && right.supply.possible
-            && !left
-                .places
-                .iter()
-                .any(|place| right.places.iter().any(|other| place.overlaps(other)))
+    pub(super) fn separation(left: &Value, right: &Value) -> Proof {
+        if !right.qualified_footprint() {
+            return Proof::no();
+        }
+        left.separation_from(&right.places, &right.opaque)
     }
 
     fn replace(
@@ -330,19 +327,19 @@ impl Frame {
             .values
             .iter()
             .map(|(other, existing)| {
-                let disjoint = Self::disjoint(existing, &value);
+                let disjoint = Self::separation(existing, &value);
                 (
                     other.clone(),
                     (
-                        if disjoint || value.access == Access::Shared {
+                        if value.access == Access::Shared {
                             Proof::yes()
                         } else {
-                            Proof::no()
+                            disjoint.clone()
                         },
-                        if disjoint || existing.access == Access::Shared {
+                        if existing.access == Access::Shared {
                             Proof::yes()
                         } else {
-                            Proof::no()
+                            disjoint
                         },
                     ),
                 )
@@ -389,10 +386,7 @@ impl Frame {
                             || *right_access == Access::Exclusive
                             || a.access == Access::Exclusive
                             || b.access == Access::Exclusive)
-                            || !a
-                                .places
-                                .iter()
-                                .any(|place| b.places.iter().any(|other| place.overlaps(other)))
+                            || Self::separation(a, b) == Proof::yes()
                         {
                             continue;
                         }
@@ -436,6 +430,7 @@ impl Frame {
             supply: Supply::lifetime(),
             access,
             places: BTreeSet::new(),
+            opaque: Opaque::None,
             derived: Proof::yes(),
             loans: BTreeSet::new(),
             guards: BTreeSet::new(),
@@ -446,6 +441,7 @@ impl Frame {
             if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
             }
+            value.opaque.merge(&incoming.opaque);
             // Storage validity is independent of possible DATA.
             value.loans.extend(&incoming.loans);
             value.guards.extend(incoming.guards.iter().cloned());
@@ -606,6 +602,10 @@ impl Frame {
             Supply::alternatives(parents.iter().map(|parent| &self.value(parent).supply))
         };
         let value = Value {
+            opaque: parents.iter().fold(Opaque::None, |mut opaque, parent| {
+                opaque.merge(&self.value(parent).opaque);
+                opaque
+            }),
             supply: supply.clone(),
             access,
             places,
@@ -617,8 +617,9 @@ impl Frame {
             .values
             .iter()
             .map(|(other, existing)| {
-                if Self::disjoint(existing, &value) {
-                    return (other.clone(), (Proof::yes(), Proof::yes()));
+                let apart = Self::separation(existing, &value);
+                if apart != Proof::no() {
+                    return (other.clone(), (apart.clone(), apart));
                 }
                 let mut forward = if !parents.is_empty() {
                     Proof::yes()
@@ -744,6 +745,7 @@ impl Frame {
                         access: value.access,
                         supply: Supply::absent(),
                         places: BTreeSet::new(),
+                        opaque: Opaque::None,
                         loans: BTreeSet::new(),
                         guards: BTreeSet::new(),
                         derived: Proof::yes(),
@@ -762,6 +764,21 @@ impl Frame {
         let inactive = Supply::absent();
         let missing = Supply::lifetime();
         for (position, value) in &mut result.values {
+            value.opaque =
+                paths
+                    .iter()
+                    .enumerate()
+                    .fold(Opaque::None, |mut opaque, (index, path)| {
+                        if !absent(index, position) {
+                            opaque.merge(
+                                &path
+                                    .values
+                                    .get(position)
+                                    .map_or(Opaque::Unknown, |v| v.opaque.clone()),
+                            );
+                        }
+                        opaque
+                    });
             value.derived = paths
                 .iter()
                 .enumerate()
@@ -858,6 +875,25 @@ impl Frame {
 }
 
 impl super::FunctionChecker<'_> {
+    pub(super) fn access_provenance(&self, place: &Place) -> Opaque {
+        let mut opaque = Opaque::None;
+        if let crate::ir::PlaceRoot::Through { positions, .. } = &place.root {
+            for position in positions {
+                opaque.merge(&self.capabilities.value(position).opaque);
+            }
+        }
+        opaque
+    }
+
+    pub(super) fn place_separation(&self, left: &Place, right: &Place) -> Proof {
+        footprint::separation(
+            &self.physical(left),
+            &self.access_provenance(left),
+            &self.physical(right),
+            &self.access_provenance(right),
+        )
+    }
+
     pub(super) fn physical(&self, place: &Place) -> BTreeSet<Place> {
         if let crate::ir::PlaceRoot::Through { positions, .. } = &place.root {
             assert!(!positions.is_empty(), "explicit current referent values");
@@ -1129,6 +1165,7 @@ impl super::FunctionChecker<'_> {
                         .into_iter()
                         .collect(),
                     supply: Supply::real(),
+                    opaque: Opaque::None,
                     access: Access::Shared,
                     places: self.loans.places(roots).into_iter().collect(),
                     derived: Proof::no(),
@@ -1237,6 +1274,7 @@ mod tests {
     }
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
+            opaque: Opaque::None,
             loans: Default::default(),
             guards: Default::default(),
             supply: Supply::real(),
@@ -1377,14 +1415,17 @@ mod tests {
         assert_eq!(written.storage_role(&selected), &selected);
         let joined = Frame::join(&[frame.clone(), written], |_, _| false);
         assert_eq!(joined.storage_role(&selected), &selected);
-        frame.invoke(vec![Outgoing {
-            position: source.clone(),
-            transport: Proof::no(),
-            preserved: BTreeSet::new(),
-            role: None,
-            value: original,
-            sources: BTreeSet::from([source.clone()]),
-        }]);
+        frame.invoke(
+            &BTreeSet::new(),
+            vec![Outgoing {
+                position: source.clone(),
+                transport: Proof::no(),
+                preserved: BTreeSet::new(),
+                role: None,
+                value: original,
+                sources: BTreeSet::from([source.clone()]),
+            }],
+        );
         assert_eq!(frame.storage_role(&selected), &selected);
 
         let mut ghost = Frame::default();
@@ -1542,7 +1583,7 @@ mod tests {
                 }
             })
             .collect();
-        frame.invoke(outgoing);
+        frame.invoke(&BTreeSet::new(), outgoing);
         let mut published = [Capabilities::default()];
         assert!(!frame.value(&target).supply.guarantee().evaluate(&published));
         published[0].data.insert(a);
@@ -1607,6 +1648,7 @@ mod tests {
             // A checked result can establish peers even when physical source
             // summaries enclose the same owner. The next call must use Q.
             frame.invoke(
+                &BTreeSet::new(),
                 sources
                     .iter()
                     .enumerate()
@@ -1650,7 +1692,7 @@ mod tests {
                     sources: BTreeSet::from([sources[0].clone()]),
                 });
             }
-            frame.invoke(outputs);
+            frame.invoke(&BTreeSet::new(), outputs);
             let expected = if !fresh && !duplicate && transport && !merged_fresh {
                 Proof::yes()
             } else {
@@ -1703,7 +1745,7 @@ mod tests {
                 }
             })
             .collect();
-        frame.invoke(outgoing);
+        frame.invoke(&BTreeSet::new(), outgoing);
         assert_eq!(
             frame.value(&current).places,
             BTreeSet::from([place(100), place(101)])
@@ -1741,24 +1783,27 @@ mod tests {
         let result = Port::Result(vec![]);
         let mut published = [Capabilities::default()];
         published[0].derived.extend([slot.clone(), result.clone()]);
-        frame.invoke(vec![
-            Outgoing {
-                position: p.clone(),
-                transport: Proof::fact(Fact::Derived(0, slot.clone())),
-                preserved: BTreeSet::new(),
-                role: Some(slot.clone().into()),
-                value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
-                sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
-            },
-            Outgoing {
-                position: call.clone(),
-                transport: Proof::fact(Fact::Derived(0, result.clone())),
-                preserved: BTreeSet::new(),
-                role: Some(result.clone().into()),
-                value: value(BTreeSet::from([a.clone()])),
-                sources: BTreeSet::from([incoming_a.clone()]),
-            },
-        ]);
+        frame.invoke(
+            &BTreeSet::new(),
+            vec![
+                Outgoing {
+                    position: p.clone(),
+                    transport: Proof::fact(Fact::Derived(0, slot.clone())),
+                    preserved: BTreeSet::new(),
+                    role: Some(slot.clone().into()),
+                    value: value(BTreeSet::from([a.clone(), scalar_place.clone()])),
+                    sources: BTreeSet::from([incoming_a.clone(), scalar.clone()]),
+                },
+                Outgoing {
+                    position: call.clone(),
+                    transport: Proof::fact(Fact::Derived(0, result.clone())),
+                    preserved: BTreeSet::new(),
+                    role: Some(result.clone().into()),
+                    value: value(BTreeSet::from([a.clone()])),
+                    sources: BTreeSet::from([incoming_a.clone()]),
+                },
+            ],
+        );
         frame.copy(old_result.clone(), &BTreeSet::from([call.clone()]));
         assert!(frame.permission(&p, &old_result).evaluate(&published));
         // A usable result does not promise the unknown slot remains usable.
@@ -1779,24 +1824,27 @@ mod tests {
             &BTreeSet::from([old_result.clone()]),
         );
         frame.seed(incoming_b.clone(), value(BTreeSet::from([b.clone()])));
-        frame.invoke(vec![
-            Outgoing {
-                position: p.clone(),
-                transport: Proof::fact(Fact::Derived(0, slot.clone())),
-                preserved: BTreeSet::new(),
-                role: Some(slot.clone().into()),
-                value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
-                sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
-            },
-            Outgoing {
-                position: call.clone(),
-                transport: Proof::fact(Fact::Derived(0, result.clone())),
-                preserved: BTreeSet::new(),
-                role: Some(result.into()),
-                value: value(BTreeSet::from([b])),
-                sources: BTreeSet::from([incoming_b]),
-            },
-        ]);
+        frame.invoke(
+            &BTreeSet::new(),
+            vec![
+                Outgoing {
+                    position: p.clone(),
+                    transport: Proof::fact(Fact::Derived(0, slot.clone())),
+                    preserved: BTreeSet::new(),
+                    role: Some(slot.clone().into()),
+                    value: value(BTreeSet::from([a, scalar_place, left, b.clone()])),
+                    sources: BTreeSet::from([p.clone(), rep, incoming_b.clone()]),
+                },
+                Outgoing {
+                    position: call.clone(),
+                    transport: Proof::fact(Fact::Derived(0, result.clone())),
+                    preserved: BTreeSet::new(),
+                    role: Some(result.into()),
+                    value: value(BTreeSet::from([b])),
+                    sources: BTreeSet::from([incoming_b]),
+                },
+            ],
+        );
         assert!(
             !frame.permission(&p, &old_result).evaluate(&published),
             "new p is a child of old result, not its TT peer"

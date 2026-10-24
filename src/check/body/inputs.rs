@@ -41,6 +41,7 @@ pub(super) struct Candidates {
     pub roots: Vec<LoanId>,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub places: std::collections::BTreeSet<Place>,
+    pub opaque: super::capabilities::Opaque,
     // None means no eligible formal occurrence, not absent actual DATA.
     pub supply: Option<Supply>,
     derivation: Option<crate::check::authority::proof::Proof>,
@@ -48,7 +49,13 @@ pub(super) struct Candidates {
 }
 
 impl Candidates {
-    fn include(&mut self, input: &Input, kind: SupplierKind) {
+    fn include(&mut self, input: &Input, kind: SupplierKind, frame: &super::capabilities::Frame) {
+        if input.positions.is_empty() && !input.inactive {
+            self.opaque = super::capabilities::Opaque::Unknown;
+        }
+        for position in &input.positions {
+            self.opaque.merge(&frame.value(position).opaque);
+        }
         self.positions.extend(input.positions.iter().cloned());
         if matches!(kind, SupplierKind::Fresh) {
             self.fresh.extend(input.positions.iter().cloned());
@@ -62,6 +69,30 @@ impl Candidates {
             None => supply.clone(),
             Some(previous) => Supply::alternatives([previous, supply]),
         });
+    }
+
+    pub fn provenance(
+        &self,
+        family_sources_absent: bool,
+        constant: bool,
+        qualification: crate::check::authority::proof::Proof,
+    ) -> super::capabilities::Opaque {
+        use super::capabilities::Opaque;
+        if self.opaque != Opaque::None
+            || !self.places.is_empty()
+            || self.supply.as_ref().is_some_and(|supply| supply.possible)
+        {
+            return self.opaque.clone();
+        }
+        if constant {
+            Opaque::None
+        } else if family_sources_absent {
+            // No captured DATA source is not an absence promise after a call.
+            // Any newly present data must still satisfy the checked boundary.
+            Opaque::External(qualification)
+        } else {
+            Opaque::Unknown
+        }
     }
 
     pub fn preserved(&self) -> std::collections::BTreeSet<crate::ir::capabilities::Position> {

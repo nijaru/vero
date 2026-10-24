@@ -374,6 +374,81 @@ fn main()->I64{{
 }
 
 #[test]
+fn concrete_member_fields_remain_jointly_usable_without_releasing_outside_loans() {
+    let declarations = r#"
+struct Pair['a]{left:&'a mut I64,right:&'a mut I64}
+impl['a] Drop for Pair['a]{
+    fn drop(self:&mut Pair['a])->Unit{*self.left=*self.left+10;*self.right=*self.right+100}
+}
+fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
+fn roundtrip['a](xs:&mut List[Pair['a]])->Unit{
+    let old=replace(&mut *xs,list())
+    let _=replace(&mut *xs,old)
+}
+fn relay['a](xs:&mut List[Pair['a]])->Unit{roundtrip(xs)}
+fn make['a](left:&'a mut I64,right:&'a mut I64)->List[Pair['a]]{
+    var xs:List[Pair]=list();xs.push(Pair{left,right});xs
+}
+fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut I64)->Unit{
+    let displaced=replace(xs,make(left,right))
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{declarations}
+fn main()->Result[I64,IoError]{{
+    var a=1;var b=2;var c=3;var d=4;var e=5;var f=6
+    {{
+        var xs=make(&mut a,&mut b)
+        xs.push(Pair{{left:&mut c,right:&mut d}})
+        var i=0
+        while i<2{{relay(&mut xs);i=i+1}}
+        var xs=forward(xs)
+        replace_from_spare(&mut xs,&mut e,&mut f)
+        let moved=forward(xs)
+        print_i64(*moved.at(0).left)?;print_i64(*moved.at(0).right)?
+    }}
+    print_i64(a)?;print_i64(b)?;print_i64(c)?;print_i64(d)?;print_i64(e)?;print_i64(f)?
+    Ok(0)
+}}
+"#
+        ),
+        "joint-member-fields",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n6\n11\n102\n13\n104\n15\n106\n",
+        b"",
+    );
+
+    let source = format!(
+        r#"
+{declarations}
+fn publish['s,'a](xs:&'s mut List[Pair['a]],out:&mut List[&'s I64])->Unit{{
+    out.push(&*xs.at(0).left)
+}}
+fn main()->I64{{
+    var a=1;var b=2;var xs=make(&mut a,&mut b);var out:List[&I64]=list()
+    publish(&mut xs,&mut out)
+    let moved=forward(xs)
+    *out.at(0)
+}}
+"#
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("internal joint compatibility must not release an outside child");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(
+        error.span.start,
+        source.find("forward(xs)").unwrap() + "forward(".len()
+    );
+}
+
+#[test]
 fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
     let error =
         check_source("fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->I64{0}")

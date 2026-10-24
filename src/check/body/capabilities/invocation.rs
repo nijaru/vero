@@ -84,7 +84,7 @@ impl Frame {
             })
     }
 
-    pub fn invoke(&mut self, outgoing: Vec<Outgoing>) {
+    pub fn invoke(&mut self, exposed: &BTreeSet<Position>, outgoing: Vec<Outgoing>) {
         // Uncertain formal destinations can share a candidate address. One
         // current position retains all their effects, never the last formal's
         // candidates. Distinct formal ports cannot certify that merged value.
@@ -105,6 +105,7 @@ impl Frame {
                     if output.value.supply.possible {
                         current.value.places.extend(output.value.places);
                     }
+                    current.value.opaque.merge(&output.value.opaque);
                     current.value.loans.extend(output.value.loans);
                     current.value.guards.extend(output.value.guards);
                     current.value.supply =
@@ -152,8 +153,8 @@ impl Frame {
                 && output.role.as_ref().is_some_and(BoundaryRole::population)
             {
                 // Producers check result groups and declaration-qualified
-                // current frontiers after cleanup. A frontier minimum supplies
-                // neither cross-frontier Q nor access past external children.
+                // current frontier groups after cleanup. This supplies no
+                // access past outside children or independent storage guards.
                 populations.insert(
                     (output.position.clone(), output.position.clone()),
                     Proof::yes(),
@@ -200,9 +201,23 @@ impl Frame {
                 }
                 forward = forward.and(&output.transport);
                 reverse = reverse.and(&output.transport);
-                if Self::disjoint(value, &output.value) {
-                    forward = Proof::yes();
-                    reverse = Proof::yes();
+                let mut apart = Self::separation(value, &output.value);
+                if let super::Opaque::External(qualification) = &output.value.opaque {
+                    // An independent checked result has no route to an old
+                    // capability jointly usable with every exposed argument.
+                    // This is contextual Q, not generic external disjointness.
+                    let unexposed = exposed.iter().fold(qualification.clone(), |proof, source| {
+                        proof
+                            .and(&self.permission(old, source))
+                            .and(&self.permission(source, old))
+                    });
+                    if apart == Proof::no() {
+                        apart = unexposed;
+                    }
+                }
+                if apart != Proof::no() {
+                    forward = apart.clone();
+                    reverse = apart;
                 }
                 if output.value.access == Access::Shared {
                     forward = Proof::yes();
@@ -219,7 +234,14 @@ impl Frame {
                 if left.position == right.position {
                     continue;
                 }
-                if preserves(left) && preserves(right) {
+                let joint = matches!((&left.role, &right.role),
+                    (Some(a), Some(b)) if a.joint_with(b));
+                if joint {
+                    populations.insert(
+                        Self::population_pair(&left.position, &right.position),
+                        Proof::yes(),
+                    );
+                } else if preserves(left) && preserves(right) {
                     let mut proof = left.transport.and(&right.transport);
                     for held in &left.sources {
                         for accessed in &right.sources {
@@ -231,10 +253,11 @@ impl Frame {
                         proof,
                     );
                 }
-                let mut permission = if Self::disjoint(&left.value, &right.value)
-                    || right.value.access == Access::Shared
-                {
+                let apart = Self::separation(&left.value, &right.value);
+                let mut permission = if joint || right.value.access == Access::Shared {
                     Proof::yes()
+                } else if apart != Proof::no() {
+                    apart
                 } else if preserves(left) && preserves(right) {
                     self.transported_permission(left, right)
                 } else if matches!((&left.role, &right.role),
@@ -330,6 +353,7 @@ mod tests {
             frame.seed(
                 position(n),
                 super::super::Value {
+                    opaque: Default::default(),
                     supply: Supply::real(),
                     access: Access::Exclusive,
                     derived: Proof::yes(),
@@ -403,7 +427,7 @@ mod tests {
                 usize::from(different_color),
                 groups,
             );
-            frame.invoke(vec![left, right]);
+            frame.invoke(&BTreeSet::new(), vec![left, right]);
             assert_eq!(frame.permission(&position(10), &position(11)), expected);
             assert_eq!(frame.permission(&position(11), &position(10)), expected);
         }
@@ -420,9 +444,70 @@ mod tests {
         let first = output(&frame, 10, 0, 0, groups.clone());
         let alias = output(&frame, 10, 1, 0, groups.clone());
         let other = output(&frame, 11, 2, 0, groups);
-        frame.invoke(vec![first, alias, other]);
+        frame.invoke(&BTreeSet::new(), vec![first, alias, other]);
         assert_eq!(frame.permission(&position(10), &position(11)), Proof::no());
         assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
+    }
+
+    #[test]
+    fn declared_joint_frontiers_do_not_reset_outside_suspension_or_merged_ports() {
+        use crate::ir::{borrowing::Component, capabilities::Port};
+        let receiver = Incoming::new(0, vec![]);
+        let at = |field| Position::Local(10, vec![Component::Element, Component::Field(field)]);
+        let declared = |frame: &Frame, field| {
+            let sources = [position(0), position(1)].into();
+            Outgoing {
+                position: at(field),
+                role: Some(BoundaryRole::Declared {
+                    port: Port::Slot(
+                        receiver.contents(&[Component::Element, Component::Field(field)]),
+                    ),
+                    joint: Some(receiver.clone()),
+                }),
+                value: frame.supplied_value(&sources),
+                sources,
+                preserved: BTreeSet::new(),
+                transport: Proof::yes(),
+            }
+        };
+        let mut state = frame();
+        let left = declared(&state, 0);
+        let right = declared(&state, 1);
+        let mut child = state.value(&position(0)).clone();
+        child.access = Access::Shared;
+        state.invoke(
+            &BTreeSet::new(),
+            vec![
+                left,
+                right,
+                Outgoing {
+                    position: position(20),
+                    role: None,
+                    value: child,
+                    sources: [position(0)].into(),
+                    preserved: BTreeSet::new(),
+                    transport: Proof::yes(),
+                },
+            ],
+        );
+        assert_eq!(state.permission(&at(0), &at(1)), Proof::yes());
+        assert_eq!(state.permission(&at(1), &at(0)), Proof::yes());
+        assert_eq!(state.permission(&at(0), &at(0)), Proof::no());
+        assert_eq!(
+            state.combined_population(&[at(0), at(1)].into()),
+            Proof::yes()
+        );
+        assert_eq!(state.permission(&position(20), &at(0)), Proof::no());
+        assert_eq!(state.permission(&position(20), &at(1)), Proof::no());
+
+        let mut state = frame();
+        let left = declared(&state, 0);
+        let mut alias = declared(&state, 1);
+        alias.position = at(0);
+        let right = declared(&state, 1);
+        state.invoke(&BTreeSet::new(), vec![left, alias, right]);
+        assert_eq!(state.permission(&at(0), &at(1)), Proof::no());
+        assert_eq!(state.combined_population(&[at(0)].into()), Proof::no());
     }
 
     #[test]
@@ -433,7 +518,7 @@ mod tests {
             .insert((position(1), position(0)), Proof::no());
         let left = output(&frame, 10, 0, 0, [(source(0), [position(0)].into())].into());
         let right = output(&frame, 11, 0, 0, [(source(0), [position(1)].into())].into());
-        frame.invoke(vec![left, right]);
+        frame.invoke(&BTreeSet::new(), vec![left, right]);
         assert_eq!(frame.permission(&position(10), &position(11)), Proof::yes());
         assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
     }

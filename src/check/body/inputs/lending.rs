@@ -47,7 +47,7 @@ impl FunctionChecker<'_> {
             for route in self.parent_routes(&input.ty, input.passing, output, bounds) {
                 match route {
                     ParentRoute::Descriptor => {
-                        parents.include(input, SupplierKind::Transported);
+                        parents.include(input, SupplierKind::Transported, &self.capabilities);
                         parents.roots.extend_from_slice(&input.roots);
                         for position in &input.positions {
                             parents
@@ -66,7 +66,7 @@ impl FunctionChecker<'_> {
                         {
                             continue;
                         }
-                        parents.include(input, SupplierKind::Fresh);
+                        parents.include(input, SupplierKind::Fresh, &self.capabilities);
                         if input.roots.is_empty() {
                             continue;
                         }

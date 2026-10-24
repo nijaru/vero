@@ -196,6 +196,7 @@ mod tests {
     }
     fn value(id: usize) -> Value {
         Value {
+            opaque: Default::default(),
             supply: Supply::real(),
             access: Access::Exclusive,
             places: [place(id)].into(),
@@ -283,7 +284,7 @@ mod tests {
             if also_fresh {
                 outgoing.push(output(false))
             }
-            frame.invoke(outgoing);
+            frame.invoke(&BTreeSet::new(), outgoing);
             assert_eq!(
                 frame.permission(&target, &child),
                 if preserved && !also_fresh {
