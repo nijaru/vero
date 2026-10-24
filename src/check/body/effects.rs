@@ -241,17 +241,21 @@ impl FunctionChecker<'_> {
             // Cleanup may rewrite its own dying storage while full-expression
             // suppliers still exist. Slots reached outside that owner survive
             // the hook and must keep the ordinary temporary-escape rejection.
-            let dying_storage =
-                if let crate::ir::capabilities::CallSite::Cleanup { owner, .. } = site {
-                    let root = match owner {
-                        crate::ir::cleanup::Owner::Local(local) => PlaceRoot::Local(*local),
-                        crate::ir::cleanup::Owner::Temporary(span) => PlaceRoot::Temporary(*span),
-                    };
-                    let destinations = self.loans.resolve(&store.destination);
-                    !destinations.is_empty() && destinations.iter().all(|place| place.root == root)
-                } else {
-                    false
+            let dying_storage = if let Some(owner) = site.cleanup() {
+                let root = match owner {
+                    crate::ir::cleanup::Owner::Local(local) => PlaceRoot::Local(*local),
+                    crate::ir::cleanup::Owner::Temporary(span) => PlaceRoot::Temporary(*span),
                 };
+                let destinations = self.loans.resolve(&store.destination);
+                !destinations.is_empty()
+                    && destinations.iter().all(|place| {
+                        place.root == root
+                            || matches!(&place.root,
+                            PlaceRoot::Member(scope) if scope.site.cleanup() == Some(owner))
+                    })
+            } else {
+                false
+            };
             temporary && !dying_storage
         }) {
             return Err(Diagnostic::new(
@@ -608,7 +612,7 @@ impl FunctionChecker<'_> {
         {
             graph.locate_family(
                 &path,
-                [Position::FamilyOutput(span, port.clone(), path.clone())],
+                [self.member_position(Position::FamilyOutput(span, port.clone(), path.clone()))],
             );
         }
         for path in graph
@@ -632,7 +636,8 @@ impl FunctionChecker<'_> {
                 })
                 .collect::<std::collections::BTreeMap<_, _>>();
             let sources = suppliers.values().flatten().cloned().collect();
-            let position = Position::FamilyOutput(span, port.clone(), path.clone());
+            let position =
+                self.member_position(Position::FamilyOutput(span, port.clone(), path.clone()));
             // DATA/guards/retention conjoin suppliers. Ready result peers come
             // from the public invocation minimum, not copied private source Q.
             outgoing.push(super::capabilities::Outgoing {

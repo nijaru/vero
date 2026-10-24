@@ -180,7 +180,9 @@ impl FunctionChecker<'_> {
                             PlaceRoot::Incoming(ref incoming) => {
                                 self.incoming_origin(incoming, required)
                             }
-                            PlaceRoot::Local(_) | PlaceRoot::Temporary(_) => false,
+                            PlaceRoot::Local(_)
+                            | PlaceRoot::Temporary(_)
+                            | PlaceRoot::Member(_) => false,
                             PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
                         }),
                 })
@@ -441,7 +443,10 @@ impl FunctionChecker<'_> {
             self.is_guard_slot(place)
                 || match &place.root {
                     PlaceRoot::Through { access, .. } => *access == Access::Shared,
-                    PlaceRoot::Local(_) | PlaceRoot::Incoming(_) | PlaceRoot::Temporary(_) => false,
+                    PlaceRoot::Local(_)
+                    | PlaceRoot::Incoming(_)
+                    | PlaceRoot::Temporary(_)
+                    | PlaceRoot::Member(_) => false,
                 }
         })
     }

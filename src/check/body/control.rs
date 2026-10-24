@@ -156,6 +156,11 @@ impl FunctionChecker<'_> {
         let escapes = |place: &ir::Place| match &place.root {
             PlaceRoot::Local(id) => !target.entry.locals.contains_key(id),
             PlaceRoot::Temporary(owner) => !target.entry.temporaries.contains_key(owner),
+            PlaceRoot::Member(scope) => !target
+                .entry
+                .members
+                .iter()
+                .any(|member| member.scope == **scope),
             PlaceRoot::Incoming(_) | PlaceRoot::Through { .. } => false,
         };
         let retained = value

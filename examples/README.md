@@ -77,6 +77,30 @@ with a live getter, and reuse while a refused owner or pool still retains borrow
 This is a finite resource protocol. It does not claim concrete List-of-Lease support,
 mutable iteration, general lending, fallible List growth, or the design-only pipeline.
 
+### Borrowed writers in a collection
+
+[resources/batch.vro](resources/batch.vro) stores two
+[Line writers](resources/line.vro) in an ordinary concrete List and forwards it
+through concrete helpers:
+
+```sh
+cargo run --locked -- check examples/resources/batch.vro
+cargo run --locked -- run examples/resources/batch.vro
+```
+
+It prints `A`, `A`, `B`, `A`, `C` on separate lines. Each writer borrows
+its actual backing Bytes. Explicit `finish` and Drop share an idempotent newline
+operation: the first writer is already finished, and collection cleanup finishes
+the second. Both original buffers are available after the collection ends.
+`at(0).get()` reads through a short getter; `at(0).finish()` remains forbidden.
+
+This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
+not every resource type. In particular, Lease returns a payload through borrowed
+pool metadata and still cannot be a concrete List member. Borrowing parent/child
+hook recovery, mutable iteration, allocator recovery, and fallible completion
+remain outside this example. The tests also exercise nested lists, variants,
+whole opaque owners, retained independent views, and temporary-backed cleanup.
+
 ## Records parser and queries
 
 records/main.vro reads a bounded file, transfers input to the parser, and prints the

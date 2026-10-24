@@ -1,0 +1,112 @@
+//! Universal destruction of one actual owned member, with every other member
+//! still held. This is not a source-level selected element or a copied owner.
+use super::{Destruction, FunctionChecker};
+use crate::{
+    ir::{
+        Place, PlaceRoot, Ty,
+        borrowing::{Borrowing, Component},
+        capabilities::{CallSite, MemberScope, Position},
+    },
+    source::{Diagnostic, Result},
+};
+use std::collections::BTreeMap;
+
+impl FunctionChecker<'_> {
+    pub(in crate::check::body) fn member_position(&self, position: Position) -> Position {
+        match self.members.last() {
+            Some(member) => Position::Scoped(Box::new(member.scope.clone()), Box::new(position)),
+            None => position,
+        }
+    }
+
+    pub(super) fn destruction_members(
+        &mut self,
+        population: &Place,
+        ty: &Ty,
+        site: CallSite,
+    ) -> Result<()> {
+        let span = site.span();
+        self.destruction_storage(population, &site)?;
+        let targets = self.whole_storage_targets(population).ok_or_else(|| {
+            Diagnostic::new(
+                span,
+                "T010",
+                "member cleanup requires exact whole collection storage",
+            )
+        })?;
+        let [population] = targets.as_slice() else {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "member cleanup requires one captured collection address world",
+            ));
+        };
+        let collection = Ty::List(Box::new(ty.clone()));
+        self.complete_storage_projection(population, &collection, span);
+        let contents = self.contents(population, &collection, span);
+        if !contents.may_contain(&[Component::Element]) {
+            return Ok(());
+        }
+        let scope = MemberScope::new(site, population.clone());
+        let mut member = contents.project(Component::Element);
+        // Admission keeps opaque owned payloads outside this concrete binder.
+        assert!(
+            member.families().next().is_none(),
+            "concrete member cleanup schema"
+        );
+        let sources = member
+            .components()
+            .map(|(path, _)| {
+                let position = Position::Member(Box::new(scope.clone()), path.to_vec());
+                let sources = member.positions_at(path).cloned().collect();
+                (position, sources)
+            })
+            .collect::<BTreeMap<_, _>>();
+        self.capabilities.partition_member(&sources);
+        for (path, _) in member.clone().components() {
+            member.locate(
+                path,
+                [Position::Member(Box::new(scope.clone()), path.to_vec())],
+            );
+        }
+        self.members.push(crate::check::body::memory::Member {
+            scope: scope.clone(),
+            ty: ty.clone(),
+            borrowing: member,
+        });
+        let result = self.destruction_uses(
+            &Place {
+                root: PlaceRoot::Member(Box::new(scope.clone())),
+                fields: vec![],
+            },
+            ty,
+            Destruction::Member { scope: &scope },
+        );
+        // Normal call effects on outside storage survive this scope. Retire only
+        // semantically private coordinates, not lazy external incoming storage.
+        let private = self
+            .capabilities
+            .values
+            .keys()
+            .filter(|position| position.within(&scope))
+            .cloned()
+            .collect();
+        self.capabilities.forget(&private);
+        let removed = self.members.pop().expect("active member binder");
+        assert_eq!(removed.scope, scope, "nested member cleanup finished");
+        result?;
+
+        // Every actual member has now been checked. Retire DATA AND presence at
+        // the finite whole collection base, never by granting Element a strong
+        // write. Independently transported holders keep their own coordinates.
+        self.capabilities
+            .invalidate_referents(&[population.clone()].into());
+        let original = contents.positions().cloned().collect();
+        self.capabilities.forget(&original);
+        let mut empty = Borrowing::default();
+        empty.presence.empty_collection();
+        self.storage_mut(&population.root)
+            .replace(&population.fields, &empty);
+        Ok(())
+    }
+}

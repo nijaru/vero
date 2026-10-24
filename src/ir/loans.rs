@@ -380,7 +380,8 @@ impl Loans {
                                         super::capabilities::Position::Incoming(incoming, _) => {
                                             program.incoming_type(function, incoming);
                                         }
-                                        super::capabilities::Position::Temporary(_, _) => {}
+                                        super::capabilities::Position::Temporary(_, _)
+                                        | super::capabilities::Position::Member(_, _) => {}
                                         _ => panic!(
                                             "descriptor holders must name canonical current storage"
                                         ),
@@ -392,6 +393,32 @@ impl Loans {
                             program.incoming_type(function, incoming);
                         }
                         PlaceRoot::Temporary(_) => {}
+                        PlaceRoot::Member(scope) => {
+                            let mut population = &scope.population;
+                            loop {
+                                assert!(
+                                    !population
+                                        .fields
+                                        .contains(&super::borrowing::Component::Element),
+                                    "finite captured population base"
+                                );
+                                match &population.root {
+                                    PlaceRoot::Member(parent) => population = &parent.population,
+                                    PlaceRoot::Local(id) => {
+                                        assert!(*id < locals);
+                                        break;
+                                    }
+                                    PlaceRoot::Incoming(incoming) => {
+                                        program.incoming_type(function, incoming);
+                                        break;
+                                    }
+                                    PlaceRoot::Temporary(_) => break,
+                                    PlaceRoot::Through { .. } => {
+                                        panic!("canonical member population")
+                                    }
+                                }
+                            }
+                        }
                     },
                     Target::Incoming(incoming) => {
                         program.incoming_type(function, incoming);

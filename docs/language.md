@@ -207,9 +207,12 @@ through results and writable member slots. Mutable generic helpers may forward,
 insert, and exchange whole lists without Copy/static bounds. A whole-base call
 updates the complete population envelope from every compatible supplier; uncertain
 or selected-member destinations retain old alternatives weakly. Neither grants
-indexed-member authority. Concrete members currently require borrow-free Exclusive
-referents, no Exclusive descriptor beneath a member's Shared shell, and no owned
-custom cleanup or unknown owned payload mixed with a known Exclusive frontier.
+indexed-member authority. Concrete members require borrow-free Exclusive referents
+and no Exclusive descriptor beneath a member's Shared shell. Terminal borrowing
+hooks are supported, including nested collections and variants. Unknown owned
+payloads mixed with a known Exclusive frontier, and a borrowing hook followed by
+borrowing child hooks, still need general recovery. See
+[cleanup](#cleanup-and-execution-limits).
 Coarse family destinations and Element/coarse hidden descriptor writes remain T010.
 Grounded supplier-less finite empty/error outputs carry checked vacancy rather than
 invented DATA; source-less recursive proof cycles remain unsupported. Mutable shape
@@ -576,8 +579,8 @@ supplier contributes its full graph, loans, guards, and call obligations.
 Opaque generic code may wrap, forward, and destroy a ready Ex-bearing actual without
 projecting T or rechecking its specialized body. Its outer call still checks the
 actual input envelope and retains any hidden Drop publication. Mutable generic helpers
-may also forward, insert into, and exchange a whole `List[T]`, including plain known
-Exclusive member graphs and nested whole-T collections within the limits above.
+may also forward, insert into, and exchange a whole `List[T]`, including supported
+known Exclusive member graphs and nested whole-T collections within the limits above.
 Complete population updates keep every eligible supplier, rather than a private
 chosen member. Ambiguous destinations retain unselected old alternatives weakly.
 
@@ -587,12 +590,19 @@ longer embedded origin. This supplies checked compatibility among distinct curre
 occurrences of that frontier, not readiness against other frontiers or external
 children. Producers check it at every cleaned exit. Explicitly related receiver/data
 origins remain conservative; caller-side equality cannot strengthen the declaration.
+Repeated mutable calls can therefore lose joint usability between two Exclusive
+fields even when each field's population remains compatible. Source-less Exclusive
+collection factory relays also lack result provenance, including always-empty
+implementations;
+concrete forwarding of an empty input is supported. These are implementation gaps,
+not extra language contracts.
 `List.at` remains readonly and nontaking. No population envelope proves that two
 indexes identify independent referents or supplies an exact member holder.
 Source-less recursive proof cycles and unconditional bottom-result factories remain
-restricted, as do resource-bearing Exclusive collection members, recursive borrowed
-schemas, and Element/coarse hidden descriptor writes. Mutable calls and nested
-collection-summary widening may conservatively forget vacancy. Current implementation rationale is in
+restricted, as do general resource-bearing Exclusive collection members beyond the
+terminal-hook subset, recursive borrowed schemas, and Element/coarse hidden descriptor
+writes. Mutable calls and nested collection-summary widening may conservatively
+forget vacancy. Current implementation rationale is in
 [compiler architecture](compiler-semantics.md), not an accepted API-summary language.
 
 Loans and initialization join only continuing control paths. Loop fixed points include
@@ -995,11 +1005,21 @@ one. Generated field cleanup does not dereference plain descriptors. Finite shar
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. Shared-element collections may coexist with
-separate exclusive fields, or be reached through an exclusive reference. The
-remaining unsupported cases include Exclusive member graphs with owned custom
-cleanup, borrowed Exclusive referents, or Shared member shells exposing Exclusive
-descriptors. Plain Exclusive descriptor collections use ordinary non-dereferencing
-cleanup. General recursive borrowed schemas and repeated hidden effects remain
+separate exclusive fields, or be reached through an exclusive reference.
+Exclusive members with terminal borrowing hooks also have cleanup coverage. Each
+hook acquires its actual typed receiver while other members and outside retainers
+remain held. Hook-free wrappers do not acquire unrelated plain fields. Automatic
+cleanup uses actual post-hook fields and tags; borrow-free child hooks are allowed,
+but a borrowing hook followed by borrowing child hooks still needs general
+current-value recovery. The [writer batch](../examples/README.md#borrowed-writers-in-a-collection)
+executes this subset through ordinary concrete helpers. Cleanup supplies no public
+member mutation, index identity, or unconditional loan release.
+
+Unknown owned payloads mixed with known Exclusive members, borrowed Exclusive
+referents, and Shared member shells exposing Exclusive descriptors remain restricted.
+This excludes concrete List-of-Lease publication through borrowed pool metadata.
+Plain Exclusive descriptors still clean up without dereferencing their referents.
+General recursive borrowed schemas and repeated hidden effects remain
 limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
@@ -1033,13 +1053,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Indirect/callable targets and complete modular invocation contracts |
 | Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
-| Generic ownership | Resource-bearing Exclusive member envelopes, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | General resource-bearing Exclusive member recovery beyond terminal hooks, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; resource-bearing Exclusive member envelopes, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

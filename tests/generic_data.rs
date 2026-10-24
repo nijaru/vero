@@ -162,21 +162,28 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 #[test]
 fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
     // Canonical admission sees final Drop properties. Plain owned Ex members
-    // are supported; borrowed referents, shared shells and hooks need more.
-    for declarations in [
-        "struct R['a]{items:List[&'a mut &'a I64]}",
-        "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}",
-        "struct Edit['a]{value:&'a mut I64}\nimpl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{}}\nstruct R['a]{items:List[Edit['a]]}",
+    // and terminal hooks are supported; borrowed referents, shared shells and
+    // parent/borrowing-child hook recovery still need more.
+    for (declarations, message) in [
+        (
+            "struct R['a]{items:List[&'a mut &'a I64]}",
+            "through collection elements",
+        ),
+        (
+            "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}",
+            "through collection elements",
+        ),
+        (
+            "struct Edit['a]{value:&'a mut I64}\nimpl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{}}\nstruct Parent['a]{edit:Edit['a]}\nimpl['a] Drop for Parent['a]{fn drop(self:&mut Parent['a])->Unit{}}\nstruct R['a]{items:List[Parent['a]]}",
+            "borrowing child hooks needs general recovery",
+        ),
     ] {
         let source = format!("{declarations}\nfn main()->I64{{0}}");
         let error = check_source(&source)
             .err()
             .expect("exclusive Element dependency admitted");
         assert_eq!(error.code, "T010", "{error:?}");
-        assert!(
-            error.message.contains("through collection elements"),
-            "{error:?}"
-        );
+        assert!(error.message.contains(message), "{error:?}");
         assert_eq!(
             error.span.start,
             source.rfind("struct R").unwrap(),

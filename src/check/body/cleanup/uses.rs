@@ -2,6 +2,8 @@
 //!
 //! Scope cleanup owns its exact root. Replacement inherits ordinary exclusive
 //! access to its destination; it never acquires ownership of caller storage.
+mod members;
+
 use super::{FunctionChecker, Owner};
 use crate::{
     ir::{
@@ -12,13 +14,25 @@ use crate::{
 };
 
 enum Destruction<'a> {
-    Cleanup { owner: &'a Owner, exit: Span },
-    Replacement { assignment: Span },
+    Cleanup {
+        owner: &'a Owner,
+        exit: Span,
+    },
+    Replacement {
+        assignment: Span,
+    },
+    Member {
+        scope: &'a crate::ir::capabilities::MemberScope,
+    },
 }
 
 impl Destruction<'_> {
     fn site(&self, path: Vec<Component>) -> CallSite {
         match self {
+            Self::Member { scope } => CallSite::Member {
+                scope: Box::new((*scope).clone()),
+                path,
+            },
             Self::Cleanup { owner, exit } => CallSite::Cleanup {
                 exit: *exit,
                 owner: (*owner).clone(),
@@ -65,6 +79,16 @@ impl FunctionChecker<'_> {
                 // generated Element projection. Destroying a whole List visits
                 // its elements; this does not make at() a writable source place.
                 self.writable(&destination, span)
+            }
+            CallSite::Member { scope, path } => {
+                assert_eq!(
+                    place.root,
+                    PlaceRoot::Member(scope.clone()),
+                    "cleanup owns its bound member"
+                );
+                assert_eq!(place.fields, *path, "member-relative cleanup path");
+                self.available(place, span)?;
+                self.conflict(place, true, span)
             }
             CallSite::Source(_) => unreachable!("implicit destruction site"),
         }
@@ -161,7 +185,7 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         enum Visit {
             Enter(Vec<Component>, Ty),
-            Leave(crate::check::methods::Owner),
+            Leave((crate::check::methods::Owner, Option<Ty>)),
             Sum {
                 place: Place,
                 remaining: Vec<(usize, Option<Ty>)>,
@@ -187,8 +211,8 @@ impl FunctionChecker<'_> {
         while let Some(visit) = pending.pop() {
             let (path, ty) = match visit {
                 Visit::Enter(path, ty) => (path, ty),
-                Visit::Leave(nominal) => {
-                    active.remove(&nominal);
+                Visit::Leave(schema) => {
+                    active.remove(&schema);
                     continue;
                 }
                 Visit::FinishedSum {
@@ -242,17 +266,19 @@ impl FunctionChecker<'_> {
                 continue;
             }
             if let Some(nominal) = crate::check::methods::owner(&ty) {
-                if !active.insert(nominal) {
-                    // Only borrow-free owned cycles are admitted. Their hooks
-                    // have no lending or caller-slot effects; universal headers
-                    // and whole-root entitlement cover repeated uses.
-                    assert!(
-                        !self.program.contains_borrow(&ty),
-                        "finite borrowed cleanup schema"
-                    );
+                // Borrowed schemas distinguish shrinking finite instances such
+                // as Wrap[Wrap[Line]] from a true recursive type. Borrow-free
+                // graphs still fold by owner, including changing parameterized
+                // cycles whose selected native growth is checked separately.
+                let schema = (
+                    nominal,
+                    self.program.contains_borrow(&ty).then(|| ty.clone()),
+                );
+                if !active.insert(schema.clone()) {
+                    assert!(schema.1.is_none(), "finite borrowed cleanup schema");
                     continue;
                 }
-                pending.push(Visit::Leave(nominal));
+                pending.push(Visit::Leave(schema));
             }
             let schema = self.program.destruction(&ty);
             if let Some(function) = schema.hook {
@@ -291,6 +317,12 @@ impl FunctionChecker<'_> {
                     .presence
                     .may_contain(&[Component::Element])
             {
+                continue;
+            }
+            if let DestructionContents::Elements(child) = &schema.contents
+                && crate::check::types::member_has_exclusive(self.program, child)
+            {
+                self.destruction_members(&place, child, destruction.site(path))?;
                 continue;
             }
             // Element schemas still summarize multiplicity; the current Shared

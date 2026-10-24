@@ -1,0 +1,27 @@
+pub struct Line['data] {
+    output: &'data mut Bytes,
+    finished: Bool,
+}
+
+impl ['data] Line['data] {
+    pub fn new(output: &'data mut Bytes) -> Line['data] {
+        Line {output, finished: false}
+    }
+
+    pub fn get['call](self: &'call Line['data]) -> &'call Bytes {
+        & *self.output
+    }
+
+    pub fn finish(self: &mut Line['data]) -> Unit {
+        if !self.finished {
+            self.output.push(10)
+            self.finished = true
+        }
+    }
+}
+
+impl ['data] Drop for Line['data] {
+    fn drop(self: &mut Line['data]) -> Unit {
+        self.finish()
+    }
+}

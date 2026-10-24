@@ -976,6 +976,7 @@ impl super::FunctionChecker<'_> {
             crate::ir::PlaceRoot::Local(local) => Position::Local(*local, path),
             crate::ir::PlaceRoot::Incoming(incoming) => Position::Incoming(incoming.clone(), path),
             crate::ir::PlaceRoot::Temporary(span) => Position::Temporary(*span, path),
+            crate::ir::PlaceRoot::Member(scope) => Position::Member(scope.clone(), path),
             crate::ir::PlaceRoot::Through { .. } => unreachable!("canonical descriptor storage"),
         }
     }
@@ -1085,10 +1086,10 @@ impl super::FunctionChecker<'_> {
     ) -> crate::ir::borrowing::Borrowing {
         let mut located = borrowing.clone();
         for (path, _) in borrowing.families() {
-            located.locate_family(path, [position(path.to_vec())]);
+            located.locate_family(path, [self.member_position(position(path.to_vec()))]);
         }
         for (path, _) in borrowing.components() {
-            let position = position(path.to_vec());
+            let position = self.member_position(position(path.to_vec()));
             let sources = borrowing
                 .positions_at(path)
                 .cloned()
@@ -1149,12 +1150,18 @@ impl super::FunctionChecker<'_> {
 
     pub(super) fn held_positions(&self) -> BTreeSet<Position> {
         let mut retained = self.retained_positions(
-            self.active_values.iter().cloned().chain(
-                self.incoming_contents
-                    .values()
-                    .flat_map(crate::ir::borrowing::Borrowing::positions)
-                    .cloned(),
-            ),
+            self.members
+                .iter()
+                .flat_map(|member| member.borrowing.positions())
+                .cloned()
+                .chain(
+                    self.active_values.iter().cloned().chain(
+                        self.incoming_contents
+                            .values()
+                            .flat_map(crate::ir::borrowing::Borrowing::positions)
+                            .cloned(),
+                    ),
+                ),
         );
         // Pure Shared schema paths need not be expanded. Their concrete
         // descendants remain held through prepared roots; filter out underlying
@@ -1201,21 +1208,7 @@ impl super::FunctionChecker<'_> {
                 continue;
             }
             for place in &self.capabilities.value(&position).places {
-                let contents = match &place.root {
-                    crate::ir::PlaceRoot::Local(local) => {
-                        self.states.get(local).map(|state| &state.borrowing)
-                    }
-                    crate::ir::PlaceRoot::Incoming(incoming) => {
-                        self.incoming_contents.get(incoming)
-                    }
-                    crate::ir::PlaceRoot::Temporary(owner) => self
-                        .temporary_contents
-                        .get(owner)
-                        .map(|state| &state.borrowing),
-                    crate::ir::PlaceRoot::Through { .. } => {
-                        unreachable!("frozen canonical data region")
-                    }
-                };
+                let contents = self.storage(&place.root);
                 if let Some(contents) = contents {
                     pending.extend(contents.subtree(&place.fields).positions().cloned());
                 }

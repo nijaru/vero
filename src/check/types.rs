@@ -363,17 +363,21 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
     supported_context(program, ty, span, false, false)
 }
 
+pub(super) fn member_has_exclusive(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
+    member_shape(program, ty).exclusive
+}
+
 pub(super) fn member_cleanup_supported(
     program: &crate::ir::CheckedProgram,
     ty: &Ty,
     span: Span,
 ) -> Result<()> {
     let shape = member_shape(program, ty);
-    if shape.exclusive && shape.cleanup {
+    if shape.exclusive && (shape.open_owned || shape.needs_recovery) {
         return Err(Diagnostic::new(
             span,
             "T010",
-            "exclusive borrowed components through collection elements with custom cleanup are not supported yet",
+            "exclusive collection member cleanup with unknown owned payloads or borrowing child hooks needs general recovery; not supported yet",
         ));
     }
     Ok(())
@@ -399,34 +403,83 @@ pub(super) fn member_reference_supported(
 // Header templates precede installation of their function's Copy/Drop facts.
 // Inspect immediate owned structure instead. An unknown owned payload still
 // needs general member cleanup when mixed with a concrete Ex frontier.
-#[derive(Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct MemberShape {
     borrows: bool,
     exclusive: bool,
-    cleanup: bool,
+    open_owned: bool,
+    borrowed_hook: bool,
+    needs_recovery: bool,
 }
 
 fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
-    let mut shape = MemberShape::default();
+    use std::collections::BTreeMap;
+    let mut nodes = BTreeMap::new();
+    let mut order = vec![];
     let mut pending = vec![root.clone()];
-    let mut seen = std::collections::BTreeSet::new();
     while let Some(ty) = pending.pop() {
-        if !seen.insert(ty.clone()) {
+        if nodes.contains_key(&ty) {
             continue;
         }
-        if let Some((_, access)) = ty.borrow() {
+        let mut shape = MemberShape::default();
+        let (hook, children) = if let Some((_, access)) = ty.borrow() {
             shape.borrows = true;
-            shape.exclusive |= access == Access::Exclusive;
+            shape.exclusive = access == Access::Exclusive;
+            (false, vec![])
         } else if matches!(ty, Ty::Parameter(_)) {
             shape.borrows = true;
-            shape.cleanup = true;
+            shape.open_owned = true;
+            shape.borrowed_hook = true;
+            (false, vec![])
         } else {
             let destruction = program.destruction(&ty);
-            shape.cleanup |= destruction.hook.is_some();
-            pending.extend(destruction.contents.components().map(|(_, child)| child));
+            (
+                destruction.hook.is_some(),
+                destruction
+                    .contents
+                    .components()
+                    .map(|(_, child)| child)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        pending.extend(children.iter().cloned());
+        nodes.insert(ty.clone(), (shape, hook, children));
+        order.push(ty);
+    }
+    let mut shapes = nodes
+        .iter()
+        .map(|(ty, (shape, _, _))| (ty.clone(), *shape))
+        .collect::<BTreeMap<_, _>>();
+    // Monotone structural facts also cover borrow-free owned cycles. References
+    // stop the walk; changing recursive parameterized schemas are rejected by
+    // nominal classification, before admission. No current-function bounds are
+    // queried while a header template is still being installed.
+    loop {
+        let mut changed = false;
+        for ty in order.iter().rev() {
+            let (mut shape, hook, ref children) = nodes[ty];
+            let mut child_hook = false;
+            for child in children {
+                let child = shapes[child];
+                shape.borrows |= child.borrows;
+                shape.exclusive |= child.exclusive;
+                shape.open_owned |= child.open_owned;
+                shape.borrowed_hook |= child.borrowed_hook;
+                shape.needs_recovery |= child.needs_recovery;
+                child_hook |= child.borrowed_hook;
+            }
+            shape.needs_recovery |= hook && child_hook;
+            shape.borrowed_hook |= hook && shape.borrows;
+            if shapes[ty] != shape {
+                shapes.insert(ty.clone(), shape);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
         }
     }
-    shape
+    shapes[root]
 }
 
 pub(super) fn supported_context(

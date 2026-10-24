@@ -51,6 +51,45 @@ impl Port {
     }
 }
 
+// A member binder captures a canonical whole collection in one address world.
+// Relative coordinates select ONE actual owned occurrence; the original
+// coordinates continue to represent all other members.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MemberScope {
+    pub site: CallSite,
+    pub population: super::Place,
+}
+
+impl MemberScope {
+    pub fn new(site: CallSite, population: super::Place) -> Self {
+        // The captured population already carries its parent binder. Keeping
+        // that parent again through the site would double the key at every
+        // nesting level. Retain only the root destruction site's provenance.
+        let mut root = &site;
+        while let CallSite::Member { scope, .. } = root {
+            root = &scope.site;
+        }
+        Self {
+            site: root.clone(),
+            population,
+        }
+    }
+
+    pub fn within(&self, scope: &Self) -> bool {
+        self == scope || self.population.root.within(scope)
+    }
+}
+
+impl super::PlaceRoot {
+    pub fn within(&self, scope: &MemberScope) -> bool {
+        match self {
+            Self::Member(member) => member.within(scope),
+            Self::Through { positions, .. } => positions.iter().any(|p| p.within(scope)),
+            _ => false,
+        }
+    }
+}
+
 // Source, scope cleanup, and replacement have separate finite identities.
 // Cleanup paths are owner-relative; replacement paths are destination-relative.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -65,20 +104,37 @@ pub enum CallSite {
         assignment: Span,
         path: Vec<Component>,
     },
+    Member {
+        scope: Box<MemberScope>,
+        path: Vec<Component>,
+    },
 }
 
 impl CallSite {
     fn is_repeated(&self) -> bool {
         match self {
             Self::Source(_) => false,
-            Self::Cleanup { path, .. } | Self::Replacement { path, .. } => {
-                path.contains(&Component::Element)
-            }
+            Self::Cleanup { path, .. }
+            | Self::Replacement { path, .. }
+            | Self::Member { path, .. } => path.contains(&Component::Element),
+        }
+    }
+
+    pub fn within(&self, scope: &MemberScope) -> bool {
+        matches!(self, Self::Member { scope: member, .. } if member.within(scope))
+    }
+
+    pub fn cleanup(&self) -> Option<&super::cleanup::Owner> {
+        match self {
+            Self::Cleanup { owner, .. } => Some(owner),
+            Self::Member { scope, .. } => scope.site.cleanup(),
+            _ => None,
         }
     }
 
     pub fn span(&self) -> Span {
         match self {
+            Self::Member { scope, .. } => scope.site.span(),
             Self::Source(span)
             | Self::Cleanup { exit: span, .. }
             | Self::Replacement {
@@ -95,6 +151,9 @@ pub enum Position {
     Local(usize, Vec<Component>),
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
+    Member(Box<MemberScope>, Vec<Component>),
+    // Ephemeral substitutions must not share span-only names across binders.
+    Scoped(Box<MemberScope>, Box<Position>),
     Expression(Span, Vec<Component>),
     // A signature-directed borrow, distinct from source operations at this span.
     Adjustment(Span, Vec<Component>),
@@ -121,6 +180,18 @@ pub enum Position {
 }
 
 impl Position {
+    pub fn within(&self, scope: &MemberScope) -> bool {
+        match self {
+            Self::Member(member, _) => member.within(scope),
+            Self::Scoped(member, position) => member.within(scope) || position.within(scope),
+            Self::Referent(owner, _) | Self::Loaded(_, owner) => owner.within(scope),
+            Self::Selected(_, owner, target) => owner.within(scope) || target.root.within(scope),
+            Self::Prepared(site, _) => site.within(scope),
+            Self::Destruction(site, target) => site.within(scope) || target.root.within(scope),
+            _ => false,
+        }
+    }
+
     pub(crate) fn storage_role(&self) -> &Self {
         match self {
             Self::Loaded(_, source) => source,
@@ -134,6 +205,7 @@ impl Position {
     pub(crate) fn is_repeated(&self) -> bool {
         let path = match self {
             Self::Local(_, path)
+            | Self::Member(_, path)
             | Self::Temporary(_, path)
             | Self::Expression(_, path)
             | Self::Adjustment(_, path)
@@ -157,7 +229,7 @@ impl Position {
                 }
                 path
             }
-            Self::Loaded(_, source) => return source.is_repeated(),
+            Self::Loaded(_, source) | Self::Scoped(_, source) => return source.is_repeated(),
             Self::Selected(_, _, target) => return Self::repeated_storage(target),
             Self::Prepared(site, route) => {
                 return site.is_repeated()
@@ -178,13 +250,17 @@ impl Position {
                 super::PlaceRoot::Through { positions, .. } => {
                     positions.iter().any(Self::is_repeated)
                 }
-                super::PlaceRoot::Local(_) | super::PlaceRoot::Temporary(_) => false,
+                super::PlaceRoot::Local(_)
+                | super::PlaceRoot::Temporary(_)
+                | super::PlaceRoot::Member(_) => false,
             }
     }
 
     pub(crate) fn incompatible(&self, other: &Self) -> bool {
         let paths = match (self, other) {
             (Self::Local(x, a), Self::Local(y, b)) if x == y => Some((a, b)),
+            (Self::Member(x, a), Self::Member(y, b)) if x == y => Some((a, b)),
+            (Self::Scoped(x, a), Self::Scoped(y, b)) if x == y => return a.incompatible(b),
             (Self::Referent(x, a), Self::Referent(y, b)) if x == y && !x.is_repeated() => {
                 Some((a, b))
             }
@@ -221,6 +297,61 @@ impl Position {
 mod tests {
     use super::super::incoming::Step;
     use super::*;
+    #[test]
+    fn member_identity_keeps_finite_tags_private_without_duplicating_ancestry() {
+        let span = Span {
+            source: 0,
+            start: 1,
+            end: 2,
+        };
+        let site = CallSite::Replacement {
+            assignment: span,
+            path: vec![],
+        };
+        let base = |id| super::super::Place {
+            root: super::super::PlaceRoot::Local(id),
+            fields: vec![],
+        };
+        let root = MemberScope::new(site.clone(), base(0));
+        let other = MemberScope::new(site.clone(), base(1));
+        let at = |scope: &MemberScope, path| Position::Member(Box::new(scope.clone()), path);
+        let a = at(&root, vec![Component::Variant(0)]);
+        let b = at(&root, vec![Component::Variant(1)]);
+        assert!(!a.is_repeated());
+        assert!(a.incompatible(&b));
+        assert!(!a.incompatible(&at(&other, vec![Component::Variant(1)])));
+        let nested = at(&root, vec![Component::Element, Component::Variant(0)]);
+        assert!(nested.is_repeated());
+        assert!(!nested.incompatible(&at(&root, vec![Component::Element, Component::Variant(1)])));
+        let observed = Position::Loaded(span, Box::new(Position::Referent(Box::new(a), vec![])));
+        assert!(observed.within(&root));
+        let external = Position::Incoming(Incoming::new(0, vec![]), vec![]);
+        assert!(
+            !external.within(&root),
+            "creation during a binder does not make canonical storage private"
+        );
+
+        let mut child = root.clone();
+        for _ in 0..24 {
+            child = MemberScope::new(
+                CallSite::Member {
+                    scope: Box::new(child.clone()),
+                    path: vec![],
+                },
+                super::super::Place {
+                    root: super::super::PlaceRoot::Member(Box::new(child)),
+                    fields: vec![],
+                },
+            );
+            assert_eq!(
+                child.site, site,
+                "parent identity occurs only in the captured population"
+            );
+            assert!(child.within(&root));
+            assert!(!child.within(&other));
+        }
+    }
+
     #[test]
     fn opaque_tag_exclusion_preserves_enclosing_member_multiplicity() {
         let span = Span {

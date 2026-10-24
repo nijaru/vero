@@ -9,11 +9,19 @@ use crate::source::{Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
+pub(super) struct Member {
+    pub scope: crate::ir::capabilities::MemberScope,
+    pub ty: Ty,
+    pub borrowing: Borrowing,
+}
+
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub locals: BTreeMap<usize, State>,
     pub cleanup_regions: crate::ir::cleanup::Regions<super::cleanup::Owner>,
     pub incoming: BTreeMap<Incoming, Borrowing>,
     pub temporaries: BTreeMap<Span, super::cleanup::Temporary>,
+    pub members: Vec<Member>,
     pub capabilities: super::capabilities::Frame,
 }
 
@@ -56,6 +64,7 @@ impl FunctionChecker<'_> {
             cleanup_regions: self.cleanup_regions.clone(),
             incoming: self.incoming_contents.clone(),
             temporaries: self.temporary_contents.clone(),
+            members: self.members.clone(),
             capabilities: self.capabilities.clone(),
         }
     }
@@ -65,6 +74,7 @@ impl FunctionChecker<'_> {
         self.cleanup_regions = snapshot.cleanup_regions;
         self.incoming_contents = snapshot.incoming;
         self.temporary_contents = snapshot.temporaries;
+        self.members = snapshot.members;
         self.capabilities = snapshot.capabilities;
     }
 
@@ -204,40 +214,16 @@ impl FunctionChecker<'_> {
             return;
         }
         for target in self.loans.resolve(place) {
-            let mut contents = match &target.root {
-                PlaceRoot::Local(local) => self.states[local].borrowing.subtree(&target.fields),
-                PlaceRoot::Incoming(incoming) => {
-                    self.seed_incoming(incoming);
-                    self.incoming_contents[incoming].subtree(&target.fields)
-                }
-                PlaceRoot::Temporary(owner) => self.temporary_contents[owner]
-                    .borrowing
-                    .subtree(&target.fields),
-                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
-            };
+            if let PlaceRoot::Incoming(incoming) = &target.root {
+                self.seed_incoming(incoming);
+            }
+            let mut contents = self
+                .storage(&target.root)
+                .expect("available canonical storage")
+                .subtree(&target.fields);
             contents.presence.complete(self.program, ty);
             let contents = self.complete_projection_at(ty, contents, span, Some(&target));
-            let stored = match &target.root {
-                PlaceRoot::Local(local) => {
-                    &mut self
-                        .states
-                        .get_mut(local)
-                        .expect("available owner")
-                        .borrowing
-                }
-                PlaceRoot::Incoming(incoming) => self
-                    .incoming_contents
-                    .get_mut(incoming)
-                    .expect("seeded owner"),
-                PlaceRoot::Temporary(owner) => {
-                    &mut self
-                        .temporary_contents
-                        .get_mut(owner)
-                        .expect("available temporary")
-                        .borrowing
-                }
-                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
-            };
+            let stored = self.storage_mut(&target.root);
             stored.replace(&target.fields, &contents);
         }
     }
@@ -254,15 +240,12 @@ impl FunctionChecker<'_> {
         }
         let targets = self.loans.resolve(place);
         for (index, target) in targets.iter().enumerate() {
-            let stored = match &target.root {
-                PlaceRoot::Local(local) => &self.states[local].borrowing,
-                PlaceRoot::Incoming(incoming) => {
-                    self.seed_incoming(incoming);
-                    &self.incoming_contents[incoming]
-                }
-                PlaceRoot::Temporary(owner) => &self.temporary_contents[owner].borrowing,
-                PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
-            };
+            if let PlaceRoot::Incoming(incoming) = &target.root {
+                self.seed_incoming(incoming);
+            }
+            let stored = self
+                .storage(&target.root)
+                .expect("available canonical storage");
             let loaded = stored.subtree(&target.fields);
             if index == 0 {
                 contents = loaded;
@@ -345,15 +328,7 @@ impl FunctionChecker<'_> {
             }
             pending.extend(self.loans.storage_guards([root]));
             for target in self.loans.places([root]) {
-                let contents = match &target.root {
-                    PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),
-                    PlaceRoot::Incoming(incoming) => self.incoming_contents.get(incoming),
-                    PlaceRoot::Temporary(owner) => self
-                        .temporary_contents
-                        .get(owner)
-                        .map(|state| &state.borrowing),
-                    PlaceRoot::Through { .. } => unreachable!("canonical memory address"),
-                };
+                let contents = self.storage(&target.root);
                 if let Some(contents) = contents {
                     pending.extend(contents.subtree(&target.fields).loans());
                 }
@@ -374,6 +349,11 @@ impl FunctionChecker<'_> {
                 }
                 Some((&state.borrowing, path))
             }
+            Position::Member(scope, path) => self
+                .members
+                .iter()
+                .find(|member| member.scope == **scope)
+                .map(|member| (&member.borrowing, path)),
             Position::Incoming(root, path) => self
                 .incoming_contents
                 .get(root)
@@ -431,7 +411,24 @@ impl FunctionChecker<'_> {
         self.capabilities.forget(&removed);
     }
 
-    fn storage_mut(&mut self, root: &PlaceRoot) -> &mut Borrowing {
+    pub(super) fn storage(&self, root: &PlaceRoot) -> Option<&Borrowing> {
+        match root {
+            PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),
+            PlaceRoot::Incoming(incoming) => self.incoming_contents.get(incoming),
+            PlaceRoot::Temporary(owner) => self
+                .temporary_contents
+                .get(owner)
+                .map(|state| &state.borrowing),
+            PlaceRoot::Member(scope) => self
+                .members
+                .iter()
+                .find(|member| member.scope == **scope)
+                .map(|member| &member.borrowing),
+            PlaceRoot::Through { .. } => unreachable!("canonical storage"),
+        }
+    }
+
+    pub(super) fn storage_mut(&mut self, root: &PlaceRoot) -> &mut Borrowing {
         match root {
             PlaceRoot::Local(local) => {
                 &mut self
@@ -451,6 +448,14 @@ impl FunctionChecker<'_> {
                     .temporary_contents
                     .get_mut(owner)
                     .expect("initialized temporary")
+                    .borrowing
+            }
+            PlaceRoot::Member(scope) => {
+                &mut self
+                    .members
+                    .iter_mut()
+                    .find(|member| member.scope == **scope)
+                    .expect("active cleanup member")
                     .borrowing
             }
             PlaceRoot::Through { .. } => unreachable!("canonical storage"),
@@ -501,6 +506,13 @@ impl FunctionChecker<'_> {
                             *referent
                         }
                         PlaceRoot::Temporary(span) => self.temporary_contents[span].ty.clone(),
+                        PlaceRoot::Member(scope) => self
+                            .members
+                            .iter()
+                            .find(|member| member.scope == **scope)
+                            .expect("active cleanup member")
+                            .ty
+                            .clone(),
                         PlaceRoot::Through { .. } => unreachable!("canonical storage"),
                     }
                 };

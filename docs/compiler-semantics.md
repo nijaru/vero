@@ -1202,10 +1202,10 @@ origins and retention obligations independently of descriptor replacement.
 Finite Variant routes admit exclusive descriptors both in owned values and inside
 referenced storage. Exact lending preserves every Variant and dereference step;
 ancestor DATA validity is checked independently at each reference boundary.
-Plain owned Exclusive Element frontiers with borrow-free referents are supported;
-owned custom cleanup, unknown owned payloads mixed with known Ex, borrowed Ex
-referents and Ex beneath member Shared shells remain guarded. Recursive reference
-schemas remain restricted. Missing Ex components with
+Owned Exclusive Element frontiers with borrow-free referents support plain cleanup
+and terminal borrowing hooks. Unknown owned payloads mixed with known Ex,
+borrowing parent/child hook recovery, borrowed Ex referents and Ex beneath member
+Shared shells remain guarded. Recursive reference schemas remain restricted. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
 inactivity instead discharges conditional obligations without physical supply.
@@ -1372,8 +1372,8 @@ cannot supply their missing pointer evidence. Source reachability remains struct
 Collection element schemas do not represent one selected tag or independent
 instances; matching one indexed member never refines the whole collection. Plain
 Exclusive populations use a separate compatibility relation, not shape evidence.
-Resource-bearing Exclusive member envelopes and recursive borrowed schemas remain
-staged pending their validity, effect and cleanup contracts.
+Terminal borrowing hooks use the cleanup-only member binder below. Broader
+resource-bearing envelopes and recursive borrowed schemas remain staged.
 
 ## Custom Drop
 
@@ -1402,8 +1402,9 @@ Canonical nominal admission runs after Drop registration and final classificatio
 Drop checks coverage and bounds, not a second schema policy. Admission preserves
 Element and borrowed-shell context along immediate owned components. Shared-element
 collections may coexist with exclusive siblings or sit below an earlier exclusive
-reference. Plain Ex member graphs are admitted; Ex with owned custom cleanup,
-borrowed referents or member Shared shells still rejects.
+reference. Plain Ex member graphs and terminal borrowing hooks are admitted;
+unknown owned payloads mixed with known Ex, borrowing parent/child hook recovery,
+borrowed Ex referents and Ex beneath member Shared shells remain restricted.
 Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
@@ -1481,6 +1482,42 @@ Descendant hooks inherit that destination's entitlement, including hooks below
 List elements; this does not grant writable source element access. A moved whole
 local has no displaced initialized value. The new value's full DATA stays held
 through the old hooks and installation.
+
+### Cleanup-only member scopes
+
+For a concrete Exclusive member schema, cleanup captures one canonical finite
+whole collection base in its current address world. A private member binder
+represents one arbitrary actual owned occurrence; the original coordinates now
+represent the residual other members. Projection transports existing DATA, guards,
+lineage and shape, not a new typed-entry premise. Cross-member Q comes only from
+the original distinct-occurrence population proofs. Same-member fields retain
+ordinary Q and finite variant exclusion; nested Element paths stay repeated.
+
+The binder has checker-only storage and scoped transient positions, included in
+snapshots and continuing joins. Its identity includes the captured population
+base. Nested keys retain their parent only through that base, not a second copy
+through the destruction site. Ordinary hook preparation and interface effects
+acquire the real typed receiver; a hook-free enclosing wrapper does not acquire
+all its plain fields. Post-hook cleanup reads the current shape and fields.
+
+Admission bounds this fold to receiver-closed effects: Exclusive referents are
+borrow-free, Shared shells expose no Ex capability, and no unknown owned payload
+is mixed with the known Ex frontier. A borrowing hook cannot precede a borrowing
+child hook that would need current-Self recovery. Borrow-free child hooks may run
+under ordinary post-parent storage/shape checks. These are implementation limits,
+not new core type restrictions or a Unit-return readiness promise.
+
+Leaving the binder retires semantically private positions, including descendant
+observations, but not canonical external storage lazily materialized during
+preparation. Outside mutations and shape invalidations survive; cleanup never
+restores a pre-hook snapshot. After checking every member, the finite whole
+collection base loses its destroyed population's DATA and member presence.
+Independent transported holders retain their own positions and loans. A true
+scope-cleanup site permits temporary-backed rewrites of its own dying member
+storage; replacement and surviving outside stores keep ordinary escape checks.
+Native lowering still invokes hooks on actual runtime elements. No source local,
+runtime member object, indexed mutation privilege, or specialized body check is
+introduced.
 
 ## Hosted entry
 

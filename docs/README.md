@@ -9,6 +9,7 @@ as currently executable. Research and old commits do not override these owners.
 - **Run and learn:** [build and run](../README.md#build-and-run), then the
   [standalone basics](../examples/README.md#start-small),
   [ownership walkthrough](learn.md), [borrowed resources and retry](../examples/README.md#borrowed-resources-and-owned-recovery),
+  [collection writer cleanup](../examples/README.md#borrowed-writers-in-a-collection),
   and [records program](../examples/README.md#records-parser-and-queries).
 - **Look up a current rule:** [language reference](language.md). Use its topic links
   rather than assuming an accepted-design snippet is supported.

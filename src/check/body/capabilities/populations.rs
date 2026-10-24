@@ -11,6 +11,53 @@ use crate::{check::authority::proof::Proof, ir::capabilities::Position};
 use std::collections::BTreeSet;
 
 impl Frame {
+    // Bind one owned occurrence and reinterpret the original coordinates as
+    // residual members. Copying alone would retain ordinary alias conflicts;
+    // only original distinct-member proofs justify these new cross permissions.
+    pub(in crate::check::body) fn partition_member(
+        &mut self,
+        selected: &std::collections::BTreeMap<Position, BTreeSet<Position>>,
+    ) {
+        let before = self.clone();
+        let residual = selected
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        for (position, sources) in selected {
+            assert!(
+                sources.iter().all(Position::is_repeated),
+                "original population coordinates"
+            );
+            self.copy(position.clone(), sources);
+        }
+        for (position, sources) in selected {
+            for other in &residual {
+                let proof = sources.iter().fold(Proof::yes(), |proof, source| {
+                    proof.and(&before.distinct_member_permission(source, other))
+                });
+                self.permissions
+                    .insert((position.clone(), other.clone()), proof.clone());
+                self.permissions
+                    .insert((other.clone(), position.clone()), proof);
+            }
+            // Two fields of THIS member use ordinary Q, not permission between
+            // fields belonging to distinct members. Finite tags remain exclusive.
+            for (other, other_sources) in selected {
+                if position == other {
+                    continue;
+                }
+                let proof = sources.iter().fold(Proof::yes(), |proof, source| {
+                    other_sources.iter().fold(proof, |proof, target| {
+                        proof.and(&before.permission(source, target))
+                    })
+                });
+                self.permissions
+                    .insert((position.clone(), other.clone()), proof);
+            }
+        }
+    }
+
     // A checked parameter acquisition promises readable current members at
     // entry. Unknown memory, lifetime-only graphs and fresh call outputs must
     // not use this constructor to invent a population guarantee.
@@ -83,6 +130,81 @@ mod tests {
         check::body::capabilities::{Supply, Value},
         ir::{Place, PlaceRoot, borrowing::Component, loans::Access},
     };
+
+    #[test]
+    fn a_member_partition_is_not_a_duplicate_owner_or_a_readiness_reset() {
+        use crate::{
+            ir::capabilities::{CallSite, MemberScope},
+            source::Span,
+        };
+        let mut frame = Frame::default();
+        let parent = scalar(&mut frame, 0);
+        let population = Position::Local(1, vec![Component::Element]);
+        frame.copy(population.clone(), &[parent].into());
+        let snapshot = Position::Local(2, vec![Component::Element]);
+        frame.copy(snapshot.clone(), &[population.clone()].into());
+        let scope = MemberScope {
+            site: CallSite::Replacement {
+                assignment: Span {
+                    source: 0,
+                    start: 1,
+                    end: 2,
+                },
+                path: vec![],
+            },
+            population: Place {
+                root: PlaceRoot::Local(1),
+                fields: vec![],
+            },
+        };
+        let selected = Position::Member(Box::new(scope), vec![]);
+        let original = frame.value(&population).clone();
+        frame.partition_member(&[(selected.clone(), [population.clone()].into())].into());
+        assert_eq!(
+            frame.value(&selected),
+            &original,
+            "DATA, guards and lineage are transported"
+        );
+        assert_eq!(frame.permission(&population, &population), Proof::no());
+        assert_eq!(frame.permission(&selected, &population), Proof::yes());
+        assert_eq!(frame.permission(&population, &selected), Proof::yes());
+        assert_eq!(
+            frame.permission(&selected, &snapshot),
+            Proof::no(),
+            "an independently retained overlapping snapshot is not residual storage"
+        );
+        let child = Position::Local(3, vec![]);
+        frame.borrow(
+            child.clone(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            Access::Exclusive,
+            frame.value(&selected).places.clone(),
+            &[selected.clone()].into(),
+        );
+        assert_eq!(
+            frame.permission(&child, &selected),
+            Proof::no(),
+            "parent stays suspended"
+        );
+        assert_eq!(
+            frame.permission(&child, &population),
+            Proof::yes(),
+            "residual members remain apart"
+        );
+
+        let mut missing = frame.clone();
+        let mut value = original;
+        value.supply = Supply::lifetime();
+        missing.seed(population.clone(), value);
+        missing.partition_member(&[(selected.clone(), [population.clone()].into())].into());
+        assert_eq!(missing.value(&selected).supply, Supply::lifetime());
+        assert_eq!(
+            missing.permission(&selected, &population),
+            Proof::no(),
+            "unknown population compatibility cannot become member authority"
+        );
+    }
 
     fn scalar(frame: &mut Frame, id: usize) -> Position {
         let position = Position::Local(id, vec![]);

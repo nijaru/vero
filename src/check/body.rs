@@ -120,6 +120,7 @@ pub(super) struct FunctionChecker<'a> {
     alternative_work: super::typing::PatternBudget,
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, cleanup::Temporary>,
+    members: Vec<memory::Member>,
     live: BTreeSet<usize>,
     loans: Loans,
     capabilities: capabilities::Frame,
@@ -187,6 +188,7 @@ impl<'a> FunctionChecker<'a> {
             alternative_work: super::typing::PatternBudget::new(),
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
+            members: Vec::new(),
             live: BTreeSet::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
@@ -379,6 +381,15 @@ impl<'a> FunctionChecker<'a> {
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
         for place in self.loans.resolve(place) {
+            if let PlaceRoot::Member(scope) = &place.root
+                && !self.members.iter().any(|member| member.scope == **scope)
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "B003",
+                    "borrow would outlive its cleanup member",
+                ));
+            }
             if let PlaceRoot::Temporary(owner) = &place.root
                 && !self.temporary_contents.contains_key(owner)
             {
@@ -635,6 +646,7 @@ impl<'a> FunctionChecker<'a> {
             PlaceRoot::Local(id) => self.locals[*id].mutable,
             PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
             PlaceRoot::Temporary(_) => false,
+            PlaceRoot::Member(_) => true,
             PlaceRoot::Incoming(_) => {
                 unreachable!("canonical provenance is not a source place")
             }

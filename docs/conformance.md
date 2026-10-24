@@ -191,13 +191,14 @@ Historical platform checkpoints below are unchanged.
 | Typed result envelopes | tests/result_envelopes.rs, tests/readiness.rs, tests/family_collections.rs; src/check/body/capabilities/{referents,identity,populations}.rs | Definition-level suspended-ancestor reacquisition, shared exposure, post-call mutation and fresh guards, helper/loop forwarding, sibling-store preservation, old-result snapshot fidelity, public projection versus slot authority, shared type-DAG validation and generic preparation; native duplicate readonly aliases through concrete/generic helpers and finite choices, later owner reuse and Drop, and rejection of later-child reads through returned observations without granting readonly writes |
 | Finite modular result boundary | tests/modular_calls.rs; src/check/body/capabilities.rs | Header-equivalent Unit helpers, definition-level ready-result obligations, result peers versus suspended parents, independent guards, mutually exclusive payloads and cross-slot branch outcomes, fresh guard/identity retirement, preserved whole-transport peers, directed current-parent-to-child permission without reverse or fabricated peer authority, and duplicate-source rejection, native imported split-parts helpers without returned-context threading, owning/fresh/optional/swap displacement negatives, native result-slot replacement and cleanup |
 | Initialized exchange | tests/exchange.rs; tests/readiness.rs | Explicit owning reference inputs, independent outer/invariant embedded origins, nonoverlap, retained data, full incoming/displaced readiness rather than suspended-descriptor transport, captured addresses, late reads, cancellation before cleanup |
-| Drop/cleanup | tests/owned_headers.rs, tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Universal independent receiver origins, immutable-owner descriptor calls, native exclusive scalar siblings beside Shared-element lists and exclusive references to Shared-element lists, both routes' retained dependencies, Drop-bearing Exclusive member rejection, plain descriptor-population cleanup, hook-before-fields, post-hook tags/contents, conditional initialization and retained cleanup loans across if/match/loop exits, conditional replacement and checked opaque-family consumption, lexical/parameter/element order, owned expression-statement acquisition and immediate cleanup, temporaries, early jumps/errors, no trap unwind |
+| Drop/cleanup | tests/owned_headers.rs, tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Universal independent receiver origins, immutable-owner descriptor calls, native exclusive scalar siblings beside Shared-element lists and exclusive references to Shared-element lists, both routes' retained dependencies, unsupported borrowing parent/child member recovery rejection, plain descriptor-population cleanup, hook-before-fields, post-hook tags/contents, conditional initialization and retained cleanup loans across if/match/loop exits, conditional replacement and checked opaque-family consumption, lexical/parameter/element order, owned expression-statement acquisition and immediate cleanup, temporaries, early jumps/errors, no trap unwind |
 | Recursive data | tests/recursive.rs; layout/inhabitation unit tests | Finite List-indirected trees/mutual data, transfer/destruction, infinite inline and unsupported borrowed-schema rejection |
 | Collections/allocation | tests/collections.rs, tests/allocation.rs, tests/runtime.rs | Current U8/U64 boundaries, aligned growth, zero-sized counts, empty no-allocation, Bytes reserve payload/metadata refusal and insertion promise; native bulk append preserving old prefix, order, contents, and an independently reused source; destination-backed source overlap rejects during checking; native try_push success/contents and public-field PushError construction, with refusal inheriting reserve coverage rather than fault injection |
 | Bytes/text | tests/static_views.rs, tests/text_validation.rs, tests/slicing.rs, tests/text.rs | Strict UTF-8, offsets/precedence, source loans, private Text, same-storage conversion, invalid-owner recovery, explicit copies/nonaliasing append |
 | Numerics | tests/integers.rs, tests/floats.rs, tests/float_conversions.rs, tests/checking.rs | Widths, literal selection, unsigned negation, arithmetic policies, shifts, exact/truncating conversion, rounding/NaN/subnormals/fusion |
 | Runnable basics | tests/entry.rs; examples/basics | Builds the published hello, function/loop, list borrowing/transfer, borrowed-record, generic borrowed-record and handled-error files; compares stdout, stderr and exit status |
 | Runnable resource protocol | tests/resources_example.rs; examples/resources | Actual published generic pool/lease, request-policy refusal owning the same lease, retry without checkout, Drop returning the borrowed buffer, repeated checkout, detached descriptor beyond pool metadata and original backing reuse; imported forwarding/repeated execution; moved/readonly/live-getter, refused-carrier and retained-pool negatives. Finite resource protocol, not concrete List-of-Lease or native OOM qualification. |
+| Collection resource cleanup | tests/member_cleanup.rs; examples/resources/{line,batch}.vro; member partition/identity unit tests | Published concrete writer batch and imported repeated execution; actual idempotent delimiter Drop and backing reuse; nested lists, finite nominal instances, variant members, closed generic payloads and opaque whole owners; independent copied views and intended readonly/live-getter/retainer negatives; post-hook borrow-free child cleanup and repeated temporary-backed disposal; unknown payload/borrowing-child recovery gates. No List-of-Lease, general lending or OOM qualification. |
 | Records composition | tests/records.rs; examples/records | Independent grammar/query reference, offsets, empty/duplicate/missing values, generics/views, temporary key, recovery/reparse, staging friction, errors |
 | I/O/entry/traps/install | tests/io.rs, tests/entry.rs, tests/traps.rs, tests/native.rs | Unix bytes, U64 limits/indexes, bounded reads, broken output, entry reporting, library-root checking without main, native entry requirements, source traps without source files, failed tools, atomic output/source protection |
 
@@ -218,22 +219,26 @@ in [compiler architecture](compiler-semantics.md).
 
 ### Material gaps
 
-- Generic templates/instances are qualified only within [current limits](language.md#generic-functions). The coverage table's finite variant, vacancy, and collection routes do not execute the Option design specimen or qualify Drop-bearing Exclusive member envelopes, Element/coarse hidden writes, or source-less recursive proof cycles.
+- Generic templates/instances are qualified only within [current limits](language.md#generic-functions). The coverage table's finite variant, vacancy, and collection routes do not execute the Option design specimen or qualify resource-bearing Exclusive member envelopes beyond terminal hooks, Element/coarse hidden writes, or source-less recursive proof cycles.
 - Finite descriptor-slot lending now checks outer-region limits and protected storage
   independently of referent access. Finite known result routes below references,
   qualified projections, and conditional guard coexistence have current source/native
   coverage. Finite whole-family promises rely on the bounded whole-value transport/cleanup closure;
   all-instance exclusive DATA/lineage, plain population compatibility and rooted Shared DATA minima have source/native
   coverage, but source-less Shared factories, full hidden descriptor effects, wider
-  interface-only DATA, resource-bearing/recursive envelopes and general repeated guards,
+  interface-only DATA, general resource-bearing/recursive envelopes and repeated guards,
   and the full modular §3 boundary remain unqualified. Native non-retargeting fixtures use whole
   displaced descriptors rather than exporting longer-lived children from continuing
   slots. Returned Drop-bearing values after borrowed descriptor rebinding retain
   conservative compatible dependencies; a particular body's final owner/slot identity
   cannot qualify conflicting acquisition or cleanup.
-- Plain Exclusive collection populations have bounded source/native coverage;
-  owned custom-Drop members, borrowed Ex referents, Shared member shells exposing
-  Ex, and more general loan-relative recovery remain staged. Recursive borrowed
+- Exclusive collection populations and terminal borrowing hooks have bounded
+  source/native coverage. Borrowing parent/child hook recovery, unknown owned
+  payloads mixed with known Ex, borrowed Ex referents, Shared member shells exposing
+  Ex, and general loan-relative recovery remain staged. Two-field mutable population
+  helpers can lose cross-frontier usability, and source-less Ex collection factory
+  relays lack result provenance even for empty bodies; neither is qualified by the
+  writer batch. Recursive borrowed
   schemas, cross-statement owner correlation, and repeated-site precision remain
   restricted.
   Physically enormous collections and arbitrary-stack safety remain unqualified.

@@ -76,7 +76,7 @@ impl Frame {
             .chain(self.storage_roles(held))
             .any(|role| {
                 !matches!(role,
-                Position::Local(_, path) | Position::Temporary(_, path)
+                Position::Local(_, path) | Position::Temporary(_, path) | Position::Member(_, path)
                     if !path.contains(&Component::Element))
                     && !matches!(role, Position::Incoming(source, path)
                     if !source.is_repeated()

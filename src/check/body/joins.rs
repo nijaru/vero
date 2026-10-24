@@ -95,6 +95,18 @@ impl FunctionChecker<'_> {
                 }
             }
         }
+        self.members = first.members.clone();
+        for path in rest {
+            assert_eq!(
+                self.members.len(),
+                path.members.len(),
+                "same active member binders at a join"
+            );
+            for (member, after) in self.members.iter_mut().zip(&path.members) {
+                assert_eq!(member.scope, after.scope, "same captured member");
+                member.borrowing.merge(&after.borrowing);
+            }
+        }
         self.incoming_contents.clear();
         self.temporary_contents.clear();
         for path in paths {
@@ -130,6 +142,11 @@ impl FunctionChecker<'_> {
                     }
                     Some((&state.borrowing, path))
                 }
+                Position::Member(scope, path) => snapshot
+                    .members
+                    .iter()
+                    .find(|member| member.scope == **scope)
+                    .map(|member| (&member.borrowing, path)),
                 Position::Incoming(incoming, path) => snapshot
                     .incoming
                     .get(incoming)
