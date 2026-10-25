@@ -15,8 +15,9 @@
   No compatibility modes/aliases or partial execution fallback. Keep intermediate
   commits honest and runnable; do not claim a draft witness is compiler support.
 - Accepted decisions remain revisable for a concrete counterexample, material cost,
-  or ordinary composition failure. Compare realistic whole-model alternatives; old
-  tests/compiler convenience are not requirements. Distinguish safety invariants,
+  or ordinary composition failure. Trace the failure to its contract, API, or checker
+  representation before narrowing semantics. Compare realistic whole-model alternatives;
+  old tests/compiler convenience are not requirements. Distinguish safety invariants,
   deliberately staged facilities, and current implementation limitations. Do not
   declare universal optimality/soundness or restart broad redesign from preference.
 - Treat repeated routine scaffolding, failed behavior-preserving refactors, and
@@ -26,7 +27,8 @@
   necessary constraints from accidental friction; the constitution owns UX goals.
 - CPU-first means the records parser/query plus bounded generic/lending/resource
   witnesses, not self-hosting, package infrastructure, hardware, or all sibling
-  projects. Later boundary probes precede stabilization of their affected interfaces.
+  projects. This bounds delivery and qualification, not the cohesion of the chosen
+  language baseline. Later boundary probes precede stabilization of their interfaces.
 - Preserve one checked program and Rust frontend with MLIR/LLVM native lowering.
   Resolve ownership, references, initialization, numeric behavior, and cleanup before
   emission. Never reconstruct semantics by scanning source or rechecking specialized

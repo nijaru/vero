@@ -136,11 +136,14 @@ contract, target representation, and trusted runtime must justify them together.
 ## Delivery and evidence
 
 Choose a complete, bounded language baseline before feature-by-feature compiler
-delivery. Every included construct needs one syntax and semantic contract, resolved
-interactions, and specified observable outcomes; exclusions must be explicit. Do not
-wait for compiler support or empirical qualification to make those design decisions.
-Implementation limits belong in the current reference, not implicitly in the language.
-Later counterexamples or unacceptable costs can revise the baseline.
+delivery. Resolve ownership, abstraction, mutation, cleanup, and failure as one model,
+not by independently designing each supported construct. Every included construct
+needs one syntax and semantic contract, resolved interactions, and specified observable
+outcomes; exclusions must be explicit. Implementation can proceed in dependency-closed
+stages, but each stage must obey that same model. Do not wait for compiler support or
+empirical qualification to make those design decisions. Implementation limits belong
+in the current reference, not implicitly in the language. Later counterexamples or
+unacceptable costs can revise the baseline.
 
 Retain one authoritative checked program and the Rust frontend with MLIR/LLVM
 native lowering unless concrete evidence supports replacement. Multiple internal

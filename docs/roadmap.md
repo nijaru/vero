@@ -146,8 +146,9 @@ not postponed until the feature list is complete. Keep the current semantic orde
 hidden descriptor effects and interface DATA before broadening generic publication
 and lending. Basic unknown-T cleanup uses the existing caller-typed hidden-write
 bound; it does not require a private body summary or complete those wider contracts.
-The following implementation work can proceed without replacing that model or
-the Rust frontend/MLIR/LLVM route:
+The following implementation work can proceed without changing the accepted source
+semantics or the Rust frontend/MLIR/LLVM route; the current checker representation
+is not a constraint to preserve:
 
 1. Establish phase timings and development-cost baselines on the records workload,
    shared type DAGs, and bounded generic-instance growth. Separate checking, runtime
@@ -201,9 +202,11 @@ implementing ambiguous source forms and treating the output as their meaning.
 In particular, direct explicit &mut argument reservation is a Vero extension that
 needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it. Ordinary
-borrowed-resource destruction starts with the Pool/Lease design witness; if
-publishing a ready borrowed resource from Drop does not compose cheaply, revise that
-contract before widening the cleanup slice. Existing field-publication and
+borrowed-resource destruction starts with the Pool/Lease design witness. Trace a
+composition failure to the contract, API, or checker representation before proposing
+a restriction. Replace an inadequate representation; revise the contract when a
+concrete semantic conflict or a cost comparison with a coherent alternative warrants
+it, before widening the affected slice. Existing field-publication and
 Result-based Pool/Lease qualification is cataloged in
 [conformance](conformance.md#coverage-and-evidence-navigation); it does not execute
 the Option design specimen or qualify repeated family effects.
@@ -227,53 +230,36 @@ ownership. Do not restore nonowning parameter modes or recheck generic source du
 specialization.
 
 Preserve grounded publication, real dependencies, and conservative invalidation
-while completing interface-only DATA and hidden effects beyond bounded finite
-reconstruction. Do not bootstrap recursive source-less proofs or turn whole-family
-transport into public per-member authorization. Concrete Exclusive populations and
-cleanup-only concrete member scopes support composed borrowing hooks. Concrete multi-field
-helper groups and grounded empty/error factory composition now have source/native
-coverage without private-body permissions or guessed absence. Independent finite
-receivers also compose under a shared rigid storage-origin lending limit, including
-declaration-proved equivalent origins. Concrete nested descriptor lists now also
-forward through repeated and imported helpers: repeated last receivers share the
-rigid lending limit, and ambiguous calls preserve compatibility only when untouched
-old slots are closed against the complete input context. A separate directed
-holding premise permits result acquisition without granting joint readiness or
-inverse parent access. Returned populations preserve typed pointee observations
-across helper calls and loops without qualifying canonical outside targets.
-Mandatory finite opaque inventories now survive generic product/enum transport,
-including imported helper loops, without invented hidden writes. Every affine family
-must be fully required by the result; Copy, phantom arguments and publicly impossible
-alternatives are handled from the declaration. Known wrapper hooks still run, and
-returned owners retain their actual cleanup. Keep that closed whole-operation property
-separate from destructive container transitions and extend its argument before
-admitting opaque projection or invocation. Finite all-consumed interfaces now keep
-hidden descriptor sources within each captured whole occurrence. Two independent
-borrowed-buffer leases can therefore be disposed together, including through a
-known pair carrier and whole-value swaps, without a ready-on-Unit promise. Published
-loans remain live. Prior generic forwarding can already merge those occurrence
-alternatives; recovering that canonical incidence and unbounded destruction prefixes
-remain separate work.
-Returning a list does not promise membership. Keep addresses and retained children
-separate from that internal minimum; finite metadata separation is unchanged.
-Preserve the separation of alias provenance, physical storage, and outside loans.
-Repeated initialized replacement through concrete borrowed variants also has source/native
-coverage after helper and hook effects: rigid fixed-data origins preserve separation
-from exact finite receiver metadata without restoring general readiness.
-Borrow-free actual payloads can now pass through physically resolved inexact family
-slots, preserving ordinary ownership, alias-aware stores and shape invalidation;
-this lets collections of owned-buffer leases return their items through Drop.
-Exclusive member referents with Shared-only contents also admit Shared-view lease
-collections, retaining loans through copied descriptors and observing payload hooks.
-Borrow-containing actual families still need exact destination addresses.
-Next qualify Exclusive borrowed-buffer lease collections and their correlated nested
-canonical storage/publication, post-hook recovery beyond the finite case,
-Element/coarse hidden descriptor effects, and broader container error recovery.
-Carry readiness, real dependencies, and correlated affine permutations
-through replacement, joins, indirect calls, and complete field cleanup.
-Use interface permissions and conservative invalidation, not stronger private-body
-transport routes or a Copy-only cleanup workaround. Remove
-obsolete proof routes only after their valid responsibilities have migrated.
+while completing interface-only DATA and hidden effects. Do not bootstrap recursive
+source-less proofs or turn whole-family transport into public per-member authorization.
+The [current reference](language.md#references-and-function-origins) owns the finite
+transport/disposal bounds and collection limits; conformance owns their qualification.
+Extend the closed whole-operation argument before admitting opaque projection or
+invocation through new generic capabilities.
+
+Preserve whole-affine-value relationships at generic transport boundaries before
+broadening destruction. Per-descriptor supplier unions can retain every possible loan
+while losing which hidden payload and destination belong to the same current value.
+Later cleanup cannot reconstruct that relation. Track coherent alternatives and
+nonduplication across coexisting outputs through ordinary bindings, wrapping,
+initialized exchange, joins, and loops. Concrete mutation must update or invalidate
+affected relationships without dropping real dependencies. Old pointer snapshots and
+loan-issuance sites are not current storage incidence.
+
+Qualify finite generic forwarding followed by disposal before extending unbounded
+member-cleanup prefixes. Cover partial as well as complete disposal: ending one
+carrier does not end its published descendants or account for a surviving sibling.
+Actual hooks and current post-hook fields remain authoritative. The representation
+must preserve shared canonical-storage dependencies without ready-on-return resets
+or stronger private-body permissions.
+
+Then extend correlated nested Exclusive storage/publication, Element/coarse hidden
+effects, post-hook recovery, and broader container error recovery. Returning a list
+does not promise membership; typed result observations do not establish readiness
+of every canonical MAY target. Preserve the separation of alias provenance, physical
+storage, and outside loans. Replace inadequate abstractions rather than layering
+local exceptions, and remove superseded proof routes once their valid responsibilities
+have migrated.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
