@@ -184,6 +184,18 @@ A `List[T] -> List[T]` helper may discard members, and a `T -> Result[T,E]` help
 discard its T on an error return, so neither has this preservation promise. A result
 with both a mandatory T field and an extra List[T] can still preserve its one T input.
 
+A separate finite disposal rule applies when no result alternative can retain an
+affine opaque occurrence. For example, `fn consume[T](left:T,right:T)->Unit` and
+`fn consume_pair[T](values:Pair[T])->Unit` cannot splice hidden fields between their
+original whole values. Their hidden writes are therefore bounded by each captured
+occurrence's own reachable graph, even if the body swaps whole values first.
+Tags and writable contents still invalidate; published children and backing loans
+still survive when retained. There is no ready-on-Unit or release-on-Drop promise.
+Known borrowed components, unbounded affine inputs and possibly retained affine
+outputs keep the general effect bound. Earlier forwarding may already have merged
+alternatives within one captured graph; this rule does not recover that correlation
+or qualify arbitrary lease collections.
+
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same
 rule for incoming and displaced values. Neither local relocation nor an opaque

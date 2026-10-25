@@ -6,7 +6,7 @@ mod shapes;
 
 use super::FunctionChecker;
 use crate::{
-    check::call_header::CallHeader,
+    check::{call_header::CallHeader, families::OpaqueEffects},
     ir::{
         Passing, Place, PlaceRoot, Ty,
         borrowing::Borrowing,
@@ -113,12 +113,13 @@ impl FunctionChecker<'_> {
         // values cannot be destroyed or projected on a continuing path. Keep
         // acquisition and family publication below, without inventing hidden
         // writes or suppliers through the preserved whole inventory.
-        let (shape_writes, reachable) = if self.suppliers.preserves_opaque_inventory(id) {
+        let opaque_effects = self.suppliers.opaque_effects(id);
+        let (shape_writes, reachable) = if opaque_effects == OpaqueEffects::Preserved {
             (BTreeSet::new(), reachable::ReachableEffects::default())
         } else {
             (
                 self.mutation_shapes(&inputs, span),
-                self.reachable_effects(&inputs, site)?,
+                self.reachable_effects(&inputs, site, opaque_effects == OpaqueEffects::Consumed)?,
             )
         };
 

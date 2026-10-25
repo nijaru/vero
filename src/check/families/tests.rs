@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn mandatory_opaque_returns_preserve_their_finite_input_inventory() {
+fn closed_opaque_effects_follow_finite_input_and_result_inventories() {
     let program = crate::check_source(
         r#"
 struct Pair[T]{left:T,right:T}
@@ -23,6 +23,10 @@ fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
 fn error_result[T](first:T,second:T)->Result[Pair[T],I64]{let _=first;let _=second;Err(9)}
 fn borrowed[T](value:&mut T)->Unit{}
 fn consume[T](value:T)->Unit{}
+fn consume_two[T](first:T,second:T)->Unit{}
+fn consume_pair[T](values:Pair[T])->Unit{}
+fn consume_optional[T](value:Result[T,I64])->Bool{true}
+fn consume_with_copy[T,U](value:T,other:U)->U where U:Copy{other}
 fn choose[T](first:T,second:T)->T{let _=second;first}
 fn population[T](values:List[T])->List[T]{let _=values;list()}
 fn optional[T](value:T)->Result[T,I64]{let _=value;Err(0)}
@@ -35,8 +39,8 @@ fn main()->I64{0}
     let suppliers = Suppliers::new(&program);
     for (function, signature) in program.signatures.iter().enumerate() {
         assert_eq!(
-            suppliers.preserves_opaque_inventory(function),
-            matches!(
+            suppliers.opaque_effects(function),
+            if matches!(
                 signature.name.as_str(),
                 "same"
                     | "pair"
@@ -49,7 +53,20 @@ fn main()->I64{0}
                     | "copy_population"
                     | "copied"
                     | "reborrowed"
-            ),
+            ) {
+                OpaqueEffects::Preserved
+            } else if matches!(
+                signature.name.as_str(),
+                "consume"
+                    | "consume_two"
+                    | "consume_pair"
+                    | "consume_optional"
+                    | "consume_with_copy"
+            ) {
+                OpaqueEffects::Consumed
+            } else {
+                OpaqueEffects::General
+            },
             "{}",
             signature.name
         );

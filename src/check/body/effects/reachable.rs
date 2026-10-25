@@ -58,6 +58,7 @@ impl FunctionChecker<'_> {
         &mut self,
         inputs: &[Input],
         site: &CallSite,
+        isolate_occurrences: bool,
     ) -> Result<ReachableEffects> {
         let span = site.span();
         let destinations = self
@@ -99,6 +100,15 @@ impl FunctionChecker<'_> {
             let mut suppliers = destination.positions.clone();
             let preserved = destination.positions.clone();
             for source in &sources {
+                // Closed all-consumed interfaces cannot splice hidden fields
+                // across original whole occurrences. Moving/swapping T changes
+                // its private slot, not the captured graph identified by this
+                // full anchor (including fields within one formal parameter).
+                // Canonical storage/loans can overlap: install all effects from
+                // the common pre-call state through the ordinary invocation.
+                if isolate_occurrences && source.coordinate.0 != destination.coordinate.0 {
+                    continue;
+                }
                 if source.value.supply.is_absent() {
                     continue;
                 }

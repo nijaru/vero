@@ -238,17 +238,17 @@ destinations and Element/coarse hidden destinations remain unsupported. This bou
 reconstruction does not complete interface-only DATA or the readiness argument for
 future projection/trait/callable effects.
 
-`Suppliers::preserves_opaque_inventory` qualifies a public whole-value conservation
-rule. `check/families/inventory.rs` counts stored opaque occurrences, not nominal
-arguments or concrete hidden leaves. Products add counts; inhabited alternatives
-use maximum input and minimum result counts. An incoming population of affine T is
+`Suppliers::opaque_effects` classifies closed public whole-value effects as general,
+preserved or consumed. `check/families/inventory.rs` counts stored opaque occurrences,
+not nominal arguments or concrete hidden leaves. Products add counts; inhabited
+alternatives track minimum and maximum counts. An incoming population of affine T is
 unbounded, while a result population contributes no mandatory occurrence. Known
 references/views, recursive inventories and count overflow remain unqualified.
 Copy families need no conservation count: their declared property excludes custom
 Drop and exercisable hidden Ex contents. Queries are cached after interface properties
 freeze, without using caller substitutions or body refinements.
 
-For every affine family separately, the maximum input count must not exceed the
+For preservation, every affine family's maximum input count must not exceed its
 minimum result count. Closed generic operations cannot manufacture or duplicate T,
 so on each normal return the actual counts must coincide: every supplied occurrence
 survives whole. This permits permutations and finite product/enum transport, including
@@ -260,8 +260,23 @@ Such a call skips hidden shape invalidation and hidden descriptor source/destina
 reconstruction. Actual acquisition, whole-family publication, result obligations,
 dependency transport and guards remain. Known wrapper hooks and unrelated effects
 still execute; this is not purity, new DATA, readiness restoration or a private
-identity route. Owners run their actual cleanup later. Future operations or bounds
-exposing opaque T must extend this closure before using the guarantee.
+identity route. Owners run their actual cleanup later.
+
+Otherwise, a finite input inventory with an empty affine result **maximum** is consumed
+on normal return. An optional result containing T prevents this classification even
+when some alternatives contain none. Generic code and generic wrapper hooks can
+reorder whole values, but cannot supply one original occurrence's hidden fields to
+another's representation-aware destruction. Reachable reconstruction therefore
+admits sources only from the destination's full incoming anchor, including distinct
+field occurrences inside one formal parameter. Shape invalidation remains unchanged.
+All source graphs are captured before effects and installed through the same combined
+invocation; anchors do not partition shared canonical storage or actual loans.
+This neither simulates caller-side runtime destruction nor grants readiness, DATA or
+loan release. Existing retained-source, guard, origin and access checks remain.
+Prior forwarding can already merge alternatives within an anchor; this restriction
+does not reconstruct those lost incidences. All other interfaces retain the general
+hidden bound. Future operations or bounds exposing opaque T must extend this closure
+before using either property.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;

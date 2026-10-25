@@ -89,6 +89,158 @@ fn main()->I64{{
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
 }
 
+#[test]
+fn finite_opaque_disposal_keeps_each_publishing_lease_graph_intact() {
+    let directory = Directory::new();
+    directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));
+    directory.write(
+        "ops.vro",
+        r#"pub struct Pair[T] {
+    pub left: T,
+    pub right: T
+}
+pub fn consume_pair[T](var values: Pair[T]) -> Unit {
+    swap(&mut values.left, &mut values.right)
+}
+pub fn consume[T](left: T, right: T) -> Unit {
+}
+pub fn reordered[T](var left: T, var right: T) -> Unit {
+    swap(&mut left, &mut right)
+}
+"#,
+    );
+    let binary = directory.build(
+        r#"import "ops.vro"
+import "pool.vro"
+
+pub fn run(mode: I64) -> Result[I64, IoError] {
+    var a = bytes()
+    a.push(65)
+    var b = bytes()
+    b.push(66)
+    {
+        var first = pool.Pool.new(&mut a)
+        var second = pool.Pool.new(&mut b)
+        {
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(1)
+                }
+            }
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(2)
+                }
+            }
+            print_view(left.get().view())?
+            print_view(b"\n")?
+            if mode == 0 {
+                ops.consume(left, right)
+            } else if mode == 1 {
+                ops.reordered(left, right)
+            } else {
+                ops.consume_pair(ops.Pair {left: left, right: right})
+            }
+        }
+        # Both current pools remain usable; their runtime hooks publish the buffers.
+        {
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(3)
+                }
+            }
+            print_view(left.get().view())?
+            print_view(b"\n")?
+        }
+        {
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(4)
+                }
+            }
+            print_view(right.get().view())?
+            print_view(b"\n")?
+        }
+    }
+    a.push(67)
+    b.push(68)
+    print_view(a.view())?
+    print_view(b"\n")?
+    print_view(b.view())?
+    print_view(b"\n")?
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    let first = run(0)?
+    if first != 0 {
+        return Ok(first)
+    }
+    let second = run(1)?
+    if second != 0 {
+        return Ok(second)
+    }
+    run(2)
+}
+"#,
+        "finite-opaque-disposal",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        &b"A\nA\nB\nAC\nBD\n".repeat(3),
+        b"",
+    );
+}
+
+#[test]
+fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inputs() {
+    let setup = r#"
+fn consume[T](left:T,right:T)->Unit{}
+fn main()->I64 {
+ var a=bytes();var b=bytes()
+ var first=Pool.new(&mut a);var second=Pool.new(&mut b)
+ let left=match first.checkout(){Ok(value)=>{value},Err(_)=>{return 1}}
+ let right=match second.checkout(){Ok(value)=>{value},Err(_)=>{return 2}}
+"#;
+    for (operation, rejected) in [
+        (
+            "consume(left,right);a.push(67);let _=first.checkout();0",
+            "a.push(67)",
+        ),
+        (
+            "let held=left.get().view();consume(left,right);let _=print_view(held);0",
+            "left",
+        ),
+    ] {
+        let source = format!(
+            "{}\n{setup}\n{operation}\n}}",
+            include_str!("../examples/resources/pool.vro")
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("whole disposal must retain actual loans");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            rejected,
+            "{error:?}"
+        );
+    }
+}
+
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{

@@ -17,6 +17,13 @@ use std::{
     sync::OnceLock,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OpaqueEffects {
+    General,
+    Preserved,
+    Consumed,
+}
+
 struct Declaration {
     copyable: bool,
     sources: BTreeSet<Incoming>,
@@ -28,7 +35,7 @@ struct Declaration {
 pub(super) struct Suppliers<'a> {
     pub program: &'a CheckedProgram,
     functions: Vec<OnceLock<BTreeMap<TypeParameter, Declaration>>>,
-    preserved: Vec<OnceLock<bool>>,
+    opaque_effects: Vec<OnceLock<OpaqueEffects>>,
 }
 
 impl<'a> Suppliers<'a> {
@@ -38,7 +45,7 @@ impl<'a> Suppliers<'a> {
             functions: (0..program.signatures.len())
                 .map(|_| OnceLock::new())
                 .collect(),
-            preserved: (0..program.signatures.len())
+            opaque_effects: (0..program.signatures.len())
                 .map(|_| OnceLock::new())
                 .collect(),
         }
@@ -90,14 +97,14 @@ impl<'a> Suppliers<'a> {
             .sources
     }
 
-    // Mandatory results can require the entire finite opaque input inventory.
-    // Affine T cannot be projected, destroyed and rebuilt, or duplicated; Copy
-    // excludes custom Drop and exercisable Ex contents. This is not purity or
-    // a membership promise for List[T] -> List[T]. New operations/bounds on
-    // opaque T must revisit the closure, not silently inherit this proof.
-    pub fn preserves_opaque_inventory(&self, function: usize) -> bool {
-        *self.preserved[function]
-            .get_or_init(|| inventory::preserves_opaque_inventory(self.program, function))
+    // Closed opaque operations preserve whole occurrences, not independent
+    // hidden leaves. Mandatory results can retain every input; a result with
+    // no affine occurrence instead requires complete disposal on normal return.
+    // Neither case grants purity, readiness or List membership. New operations
+    // or bounds exposing T must revisit this closure before inheriting it.
+    pub fn opaque_effects(&self, function: usize) -> OpaqueEffects {
+        *self.opaque_effects[function]
+            .get_or_init(|| inventory::opaque_effects(self.program, function))
     }
 
     pub fn graph_ownership(

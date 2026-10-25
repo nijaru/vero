@@ -116,10 +116,12 @@ fn inventory(
     result
 }
 
-pub(super) fn preserves_opaque_inventory(program: &CheckedProgram, function: usize) -> bool {
+pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super::OpaqueEffects {
+    use super::OpaqueEffects;
+
     let signature = &program.signatures[function];
     if signature.parameters.types.is_empty() {
-        return false;
+        return OpaqueEffects::General;
     }
     let mut memo = BTreeMap::new();
     let Some(input) = signature
@@ -129,18 +131,29 @@ pub(super) fn preserves_opaque_inventory(program: &CheckedProgram, function: usi
             result.product(inventory(program, &parameter.ty, &mut memo)?)
         })
     else {
-        return false;
+        return OpaqueEffects::General;
     };
     let Some(maximum) = input.maximum else {
-        return false;
+        return OpaqueEffects::General;
     };
     let Some(output) = inventory(program, &signature.result, &mut memo) else {
-        return false;
+        return OpaqueEffects::General;
     };
     // Closed operations cannot supply more affine T values than were passed.
     // If the result needs at least the maximum incoming count of EVERY family,
     // all supplied values must survive on each normally returning execution.
-    maximum
+    if maximum
         .iter()
         .all(|(parameter, count)| output.minimum.get(parameter).copied().unwrap_or(0) >= *count)
+    {
+        OpaqueEffects::Preserved
+    } else if output.maximum.is_some_and(|counts| counts.is_empty()) {
+        // No affine occurrence can survive in any normal result alternative.
+        // Each original whole value is disposed, even if generic code moved it
+        // between private slots first. Its hidden leaves never become sources
+        // for another original occurrence's representation-aware destruction.
+        OpaqueEffects::Consumed
+    } else {
+        OpaqueEffects::General
+    }
 }

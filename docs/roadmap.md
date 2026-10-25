@@ -247,7 +247,13 @@ must be fully required by the result; Copy, phantom arguments and publicly impos
 alternatives are handled from the declaration. Known wrapper hooks still run, and
 returned owners retain their actual cleanup. Keep that closed whole-operation property
 separate from destructive container transitions and extend its argument before
-admitting opaque projection or invocation.
+admitting opaque projection or invocation. Finite all-consumed interfaces now keep
+hidden descriptor sources within each captured whole occurrence. Two independent
+borrowed-buffer leases can therefore be disposed together, including through a
+known pair carrier and whole-value swaps, without a ready-on-Unit promise. Published
+loans remain live. Prior generic forwarding can already merge those occurrence
+alternatives; recovering that canonical incidence and unbounded destruction prefixes
+remain separate work.
 Returning a list does not promise membership. Keep addresses and retained children
 separate from that internal minimum; finite metadata separation is unchanged.
 Preserve the separation of alias provenance, physical storage, and outside loans.

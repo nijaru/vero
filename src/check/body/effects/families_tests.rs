@@ -395,7 +395,7 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
                     span,
                 },
             );
-            checker.reachable_effects(&inputs, &site).unwrap()
+            checker.reachable_effects(&inputs, &site, false).unwrap()
         };
         assert!(
             collect(Passing::Take, &graph, false).writes.is_empty(),
