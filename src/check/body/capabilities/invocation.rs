@@ -319,6 +319,9 @@ impl Frame {
         self.permissions.extend(pairs);
         self.exclusions.extend(exclusions);
         for output in outgoing {
+            // Replacement is not an observation copy: a reused coordinate
+            // must not attach the old pointer's pointee graph to the new value.
+            self.referents.remove(&output.position);
             self.readonly.remove(&output.position);
             self.values.insert(output.position, output.value);
         }
@@ -400,6 +403,43 @@ mod tests {
             sources,
             transport: Proof::yes(),
         }
+    }
+
+    #[test]
+    fn replacing_an_invocation_owner_discards_its_previous_pointee_observation() {
+        use super::super::Referent;
+        let mut state = frame();
+        let place = |n| Place {
+            root: PlaceRoot::Local(n),
+            fields: vec![],
+        };
+        for (owner, target) in [(0, 10), (1, 20), (2, 100), (3, 200)] {
+            let mut value = state.value(&position(0)).clone();
+            value.places = [place(target)].into();
+            state.seed(position(owner), value);
+        }
+        let view = |slot, descriptor| Referent {
+            descriptors: [(vec![], [position(descriptor)].into())].into(),
+            storage: [(vec![], [place(slot)].into())].into(),
+        };
+        state.referents.insert(position(0), view(10, 2));
+        let unaffected = view(20, 3);
+        state.referents.insert(position(1), unaffected.clone());
+        let replacement = Outgoing {
+            position: position(0),
+            value: state.value(&position(1)).clone(),
+            sources: [position(1)].into(),
+            preserved: BTreeSet::new(),
+            role: None,
+            transport: Proof::yes(),
+        };
+        state.invoke(&[position(1)].into(), vec![replacement]);
+        assert!(
+            !state.referents.contains_key(&position(0)),
+            "a replaced pointer cannot keep the previous pointer's typed view"
+        );
+        assert_eq!(state.value(&position(0)).places, [place(20)].into());
+        assert_eq!(state.referents.get(&position(1)), Some(&unaffected));
     }
 
     #[test]
