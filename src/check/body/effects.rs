@@ -218,6 +218,63 @@ impl FunctionChecker<'_> {
                 candidates,
             });
         }
+        // A weak scatter also retains unselected old slots. Qualifying its
+        // changed members does not by itself qualify those old alternatives.
+        // Close the ENTIRE rigid-origin group against all exposed arguments
+        // before using its producer's joint postcondition for ambiguous stores.
+        let mut old_groups =
+            std::collections::BTreeMap::<Origin, Option<BTreeSet<Position>>>::new();
+        let mut weak_groups = BTreeSet::new();
+        for store in &stored {
+            let Some(origin) = self.program.joint_storage_origin(id, &store.source) else {
+                continue;
+            };
+            let group = old_groups
+                .entry(origin)
+                .or_insert_with(|| Some(BTreeSet::new()));
+            let targets = self.physical(&store.destination);
+            if targets.len() != 1
+                || targets.iter().any(|target| {
+                    target
+                        .fields
+                        .contains(&crate::ir::borrowing::Component::Element)
+                })
+            {
+                weak_groups.insert(origin);
+            }
+            for mut target in targets {
+                target.fields.extend_from_slice(&store.path);
+                if target
+                    .fields
+                    .contains(&crate::ir::borrowing::Component::Element)
+                    || !(matches!(&target.root, PlaceRoot::Local(_) | PlaceRoot::Temporary(_))
+                        || matches!(&target.root, PlaceRoot::Incoming(source) if !source.is_repeated()))
+                {
+                    *group = None;
+                    break;
+                }
+                if let Some(group) = group {
+                    group.insert(Self::storage_position(&target.root, target.fields));
+                }
+            }
+        }
+        let complete = !inputs.iter().any(|input| {
+            input.family_graph.is_some() || (!input.inactive && input.positions.is_empty())
+        });
+        let exposed = inputs
+            .iter()
+            .filter(|input| !input.inactive)
+            .flat_map(|input| input.positions.iter().cloned())
+            .collect();
+        let closed_groups = old_groups
+            .into_iter()
+            .filter(|(origin, _)| complete && weak_groups.contains(origin))
+            .filter_map(|(origin, group)| {
+                self.capabilities
+                    .current_group_closed(&group?, &exposed)
+                    .then_some(origin)
+            })
+            .collect::<BTreeSet<_>>();
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_leaves(&signature.result) {
             if let crate::ir::borrowing::Leaf::Family(parameter) = leaf {
@@ -357,7 +414,15 @@ impl FunctionChecker<'_> {
                 .contains(&crate::ir::borrowing::Component::Element);
             let population =
                 !weak && members && self.whole_storage_targets(&store.destination).is_some();
-            let declared = !weak && (!members || population);
+            let closed = !members
+                && self
+                    .program
+                    .joint_storage_origin(id, &store.source)
+                    .is_some_and(|origin| closed_groups.contains(&origin));
+            // Actual destinations get the producer's result check; untouched
+            // alternatives get the closed input context. This justifies access
+            // toward the result, not an unconditional result-to-storage waiver.
+            let declared = (!weak && (!members || population)) || closed;
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
@@ -366,7 +431,8 @@ impl FunctionChecker<'_> {
                 let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
                 let mut opaque = opaque.clone();
-                if declared
+                if !weak
+                    && declared
                     && !members
                     && self
                         .program

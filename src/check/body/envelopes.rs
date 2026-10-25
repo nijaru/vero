@@ -241,12 +241,7 @@ impl FunctionChecker<'_> {
                 .storage
                 .as_ref()
                 .and_then(|storage| self.storage_holder(&storage.descriptor(), &input.positions))
-                .or_else(|| {
-                    input
-                        .storage
-                        .as_ref()
-                        .and_then(|storage| self.population_holder(storage, &input.positions))
-                });
+                .or_else(|| self.population_holder(&input));
             let mut permission = if input.source.is_repeated()
                 && input
                     .ty

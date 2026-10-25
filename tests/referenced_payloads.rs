@@ -442,38 +442,45 @@ fn main()->I64{{exercise(true);exercise(false);0}}
 }
 
 #[test]
-fn descriptor_rebinding_cannot_narrow_returned_acquisition_dependencies_from_a_body() {
-    let declarations = format!("{CHOSEN_REPLACEMENT}\n{SELECTED_REFERENCES}");
-    // Valid helper checking cannot satisfy a caller-specific negative by accident.
-    vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
+fn native_descriptor_rebinding_preserves_acquisition_and_actual_result_owners() {
+    let directory = Directory::new();
+    let mut source = format!("{CHOSEN_REPLACEMENT}\n{SELECTED_REFERENCES}");
+    // The same public header returns different actual owners in these bodies.
+    // Result acquisition uses the closed caller context, not either body's tags.
     for helper in ["rebind_ref", "take_previous_ref"] {
-        let source = format!(
+        source.push_str(&format!(
             r#"
-{declarations}
-fn main()->I64{{
+fn exercise_{helper}(first:Bool)->Unit{{
     var n=0;var m=10;var k=20
     {{
         var left=Work.Left(Edit{{value:&mut n}})
         var right=Work.Left(Edit{{value:&mut m}})
         var third=Work.Right(Edit{{value:&mut k}})
-        var selected=if true{{&mut left}}else{{&mut right}}
+        var selected=if first{{&mut left}}else{{&mut right}}
         let output={helper}(&mut selected,&mut third)
+        let _=print_i64(90)
         let _=move output
     }}
-    0
+    let _=print_i64(n+m+k)
 }}
 "#
-        );
-        let error = vero::check_source(&source)
-            .err()
-            .expect("compatible retained owners must remain held during result acquisition");
-        assert_eq!(error.code, "B002", "{helper}: {error:?}");
-        let acquisition = source.find(&format!("{helper}(&mut selected")).unwrap();
-        assert_eq!(
-            error.span.start, acquisition,
-            "must reject this caller's result acquisition, not helper checking: {error:?}"
-        );
+        ));
     }
+    source.push_str(
+        r#"
+fn main()->I64{
+ exercise_rebind_ref(true);exercise_rebind_ref(false)
+ exercise_take_previous_ref(true);exercise_take_previous_ref(false);0
+}
+"#,
+    );
+    let binary = directory.build(&source, "rebound-result-owners");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n90\n21\n11\n33\n11\n90\n21\n1\n33\n90\n1\n21\n11\n33\n90\n11\n21\n1\n33\n",
+        b"",
+    );
 }
 
 #[test]

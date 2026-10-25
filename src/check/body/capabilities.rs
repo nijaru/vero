@@ -926,7 +926,7 @@ impl super::FunctionChecker<'_> {
         )
     }
 
-    pub(super) fn whole_storage_targets(
+    fn resolved_storage_targets(
         &self,
         storage: &crate::ir::Place,
     ) -> Option<Vec<crate::ir::Place>> {
@@ -934,19 +934,23 @@ impl super::FunctionChecker<'_> {
             return None;
         }
         let targets = self.loans.resolve(storage);
-        if targets.is_empty()
-            || targets.iter().any(|target| {
-                matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
-                    if incoming.is_repeated())
-                    || target
-                        .fields
-                        .contains(&crate::ir::borrowing::Component::Element)
-            })
-            || self.physical(storage) != targets.iter().cloned().collect()
-        {
-            return None;
-        }
-        Some(targets)
+        (!targets.is_empty() && self.physical(storage) == targets.iter().cloned().collect())
+            .then_some(targets)
+    }
+
+    pub(super) fn whole_storage_targets(
+        &self,
+        storage: &crate::ir::Place,
+    ) -> Option<Vec<crate::ir::Place>> {
+        let targets = self.resolved_storage_targets(storage)?;
+        (!targets.iter().any(|target| {
+            matches!(&target.root, crate::ir::PlaceRoot::Incoming(incoming)
+                if incoming.is_repeated())
+                || target
+                    .fields
+                    .contains(&crate::ir::borrowing::Component::Element)
+        }))
+        .then_some(targets)
     }
 
     pub(super) fn storage_holder(
@@ -976,27 +980,39 @@ impl super::FunctionChecker<'_> {
 
     pub(super) fn population_holder(
         &self,
-        storage: &super::inputs::InputStorage,
-        loaded: &BTreeSet<Position>,
+        input: &super::inputs::Input,
     ) -> Option<crate::ir::borrowing::Holder> {
-        if !storage
-            .component
-            .contains(&crate::ir::borrowing::Component::Element)
+        let storage = input.storage.as_ref()?;
+        let targets = if input
+            .source
+            .storage()
+            .is_some_and(|(parent, _)| parent.is_repeated())
         {
-            return None;
-        }
-        // Validate the WHOLE current value before entering its member schema.
-        // An at() address, repeated incoming address, or frozen old descriptor
-        // cannot turn this into authority for a selected member.
-        let positions = self
-            .whole_storage_targets(&storage.destination)?
+            // The typed schema opens ALL pointees of the captured population.
+            // Their current identity is not an exact selected-member address.
+            self.resolved_storage_targets(&storage.descriptor())?
+        } else {
+            if !storage
+                .component
+                .contains(&crate::ir::borrowing::Component::Element)
+            {
+                return None;
+            }
+            // A selected index or frozen descriptor cannot certify this base.
+            self.whole_storage_targets(&storage.destination)?
+                .into_iter()
+                .map(|mut target| {
+                    target.fields.extend_from_slice(&storage.component);
+                    target
+                })
+                .collect()
+        };
+        let positions = targets
             .into_iter()
-            .map(|mut target| {
-                target.fields.extend_from_slice(&storage.component);
-                Self::storage_position(&target.root, target.fields)
-            })
+            .map(|target| Self::storage_position(&target.root, target.fields))
             .collect::<BTreeSet<_>>();
-        let roles = loaded
+        let roles = input
+            .positions
             .iter()
             .flat_map(|position| self.capabilities.storage_roles(position))
             .cloned()
@@ -1283,6 +1299,62 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn retained_slot_closure_requires_every_current_role_and_direction() {
+        let mut frame = Frame::default();
+        let a = local(0);
+        let b = local(1);
+        frame.seed(a.clone(), value([place(10)].into()));
+        frame.seed(b.clone(), value([place(20)].into()));
+        let view = Position::Referent(Box::new(local(2)), vec![]);
+        frame.project(view.clone(), &[a.clone(), b.clone()].into());
+        let group = [a.clone(), b.clone()].into();
+        let exposed = [view.clone()].into();
+        // Observation-relative permissions can be stronger than the Cartesian
+        // product of the canonical roles that they may observe.
+        frame
+            .permissions
+            .insert((a.clone(), view.clone()), Proof::yes());
+        frame
+            .permissions
+            .insert((view.clone(), a.clone()), Proof::yes());
+        assert!(frame.current_group_closed(&group, &exposed));
+        assert_eq!(frame.permission(&a, &a), Proof::no());
+
+        // A summary's own inherited Q cannot hide an incompatible unequal
+        // underlying pair, even when it names the same current-role set.
+        frame
+            .permissions
+            .insert((a.clone(), b.clone()), Proof::no());
+        assert!(!frame.current_group_closed(&[a.clone()].into(), &exposed));
+        frame
+            .permissions
+            .insert((a.clone(), b.clone()), Proof::yes());
+        frame.permissions.insert(
+            (b.clone(), a.clone()),
+            Proof::fact(Fact::Data(0, Port::Result(vec![]))),
+        );
+        assert!(!frame.current_group_closed(&group, &exposed));
+        frame
+            .permissions
+            .insert((b.clone(), a.clone()), Proof::yes());
+
+        let child = local(3);
+        frame.borrow(
+            child.clone(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            Access::Exclusive,
+            [place(20)].into(),
+            &[b.clone()].into(),
+        );
+        assert!(!frame.current_group_closed(&group, &[child].into()));
+        let saved = local(4);
+        frame.copy(saved.clone(), &[b.clone()].into());
+        frame.seed(b.clone(), value([place(20)].into()));
+        assert!(!frame.current_group_closed(&[b].into(), &[saved].into()));
+    }
+
     #[test]
     fn frontier_exclusions_survive_transport_without_granting_authority() {
         let parent = local(0);

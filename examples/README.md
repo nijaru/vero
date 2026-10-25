@@ -142,9 +142,10 @@ the second. Both original buffers are available after the collection ends.
 
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
 not every resource type. The shared-view example also permits Shared-only borrowing
-inside those referents; nested Exclusive or unknown owned referent contents remain
-unsupported. Mutable iteration, allocator recovery, and fallible completion remain
-outside this example. The tests also compose this Line with an outer counting
+inside those referents. Nested descriptor lists can also forward through concrete
+helpers; that does not qualify collections of Exclusive borrowed-buffer leases or
+unknown owned referent contents. Mutable iteration, allocator recovery, and fallible
+completion remain outside this example. The tests also compose this Line with an outer counting
 guard: both hooks run, each newline
 is written once, and both original buffers become reusable. Other cases exercise
 post-hook variant swaps, nested lists, whole opaque owners, retained independent

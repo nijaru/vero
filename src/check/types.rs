@@ -360,7 +360,7 @@ pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span
     if ty.is_open() {
         return super::aliases::template_supported(program, ty, span, false);
     }
-    supported_context(program, ty, span, false, false)
+    supported_context(program, ty, span, MemberContext::default())
 }
 
 pub(super) fn member_has_exclusive(program: &crate::ir::CheckedProgram, ty: &Ty) -> bool {
@@ -387,18 +387,19 @@ pub(super) fn member_reference_supported(
     program: &crate::ir::CheckedProgram,
     access: Access,
     referent: &Ty,
-    borrowed: bool,
+    context: MemberContext,
     span: Span,
 ) -> Result<()> {
     if access == Access::Exclusive {
         let shape = member_shape(program, referent);
-        // Shared data may be shared across destinations. Exclusive or opaque
-        // contents still need correlated nested storage, not just inline members.
-        if borrowed || shape.exclusive || shape.open_owned {
+        // Whole typed pointee populations can carry closed nested Exclusive
+        // contents. Opaque payloads and readonly member shells still lack the
+        // necessary storage/cleanup interpretation.
+        if context.shared || shape.open_owned {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "exclusive borrowed components through collection elements with exclusive or unknown referent borrowing or shared shells are not supported yet",
+                "exclusive borrowed components through collection elements with unknown referent contents or shared shells are not supported yet",
             ));
         }
     }
@@ -471,21 +472,43 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
     shapes[root]
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct MemberContext {
+    pub element: bool,
+    pub borrowed: bool,
+    shared: bool,
+}
+
+impl MemberContext {
+    pub fn element(self) -> Self {
+        Self {
+            element: true,
+            ..self
+        }
+    }
+
+    pub fn referent(self, access: Access) -> Self {
+        Self {
+            borrowed: self.borrowed || self.element,
+            shared: self.shared || (self.element && access == Access::Shared),
+            ..self
+        }
+    }
+}
+
 pub(super) fn supported_context(
     program: &crate::ir::CheckedProgram,
     ty: &Ty,
     span: Span,
-    element: bool,
-    borrowed: bool,
+    context: MemberContext,
 ) -> Result<()> {
     fn visit(
         program: &crate::ir::CheckedProgram,
         ty: &Ty,
         span: Span,
-        element: bool,
-        borrowed: bool,
+        context: MemberContext,
         active: &mut Vec<Ty>,
-        checked: &mut std::collections::BTreeSet<(Ty, bool, bool)>,
+        checked: &mut std::collections::BTreeSet<(Ty, MemberContext)>,
     ) -> Result<()> {
         if !program.contains_borrow(ty) {
             return Ok(());
@@ -497,11 +520,11 @@ pub(super) fn supported_context(
                 "recursive referenced data needs finite alias summaries; not supported yet",
             ));
         }
-        if checked.contains(&(ty.clone(), element, borrowed)) {
+        if checked.contains(&(ty.clone(), context)) {
             return Ok(());
         }
         if let Ty::List(item) = ty
-            && !borrowed
+            && !context.borrowed
         {
             member_cleanup_supported(program, item, span)?;
         }
@@ -510,38 +533,38 @@ pub(super) fn supported_context(
             Ty::Reference {
                 access, referent, ..
             } => {
-                if element {
-                    member_reference_supported(program, *access, referent, borrowed, span)?;
+                if context.element {
+                    member_reference_supported(program, *access, referent, context, span)?;
                 }
                 visit(
                     program,
                     referent,
                     span,
-                    element,
-                    borrowed || element,
+                    context.referent(*access),
                     active,
                     checked,
                 )?;
             }
             _ => {
                 for (component, child) in program.destruction(ty).contents.components() {
-                    let element = element || component == crate::ir::borrowing::Component::Element;
-                    visit(program, &child, span, element, borrowed, active, checked)?;
+                    let context = if component == crate::ir::borrowing::Component::Element {
+                        context.element()
+                    } else {
+                        context
+                    };
+                    visit(program, &child, span, context, active, checked)?;
                 }
             }
         }
         active.pop();
-        // Cache successful checks with the collection context; shared type DAGs
-        // need no repeated walks, but cycles and element restrictions still reject.
-        checked.insert((ty.clone(), element, borrowed));
+        checked.insert((ty.clone(), context));
         Ok(())
     }
     visit(
         program,
         ty,
         span,
-        element,
-        borrowed,
+        context,
         &mut Vec::new(),
         &mut Default::default(),
     )

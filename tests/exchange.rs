@@ -239,6 +239,67 @@ fn main()->I64{
     }
 }
 
+#[test]
+fn native_nested_pointee_populations_compose_without_promising_membership() {
+    let directory = Directory::new();
+    directory.write(
+        "pointees.vro",
+        r#"
+pub type Slots['p,'data]=List[&'p mut &'data mut I64]
+pub fn forward['p,'data](xs:Slots['p,'data])->Slots['p,'data]{xs}
+pub fn relay['p,'data](xs:Slots['p,'data])->Slots['p,'data]{forward(xs)}
+pub fn collect['p,'data](a:&'p mut &'data mut I64,b:&'p mut &'data mut I64)->Slots['p,'data]{
+ var xs:Slots['p,'data]=list();xs.push(a);xs.push(b);relay(xs)
+}
+pub fn clear['p,'data](xs:Slots['p,'data])->Slots['p,'data]{list()}
+"#,
+    );
+    let binary = directory.build(
+        r#"
+import "pointees.vro"
+fn main()->Result[I64,IoError]{
+ var a=1;var b=2;var ra=&mut a;var rb=&mut b
+ {
+  let xs=pointees.collect(&mut ra,&mut rb)
+  let out=pointees.forward(xs)
+  let twice=pointees.forward(out)
+  let composed=pointees.relay(twice)
+  print_i64(**composed.at(0))?
+  let _=pointees.clear(composed)
+ }
+ print_i64(*ra)?;print_i64(*rb)?
+ a=3;b=4;print_i64(a+b)?;Ok(0)
+}
+"#,
+        "nested-pointees",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n1\n2\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn nested_collection_results_keep_getters_readonly_and_carriers_borrowed() {
+    let definition =
+        "fn forward['p,'data](xs:List[&'p mut &'data mut I64])->List[&'p mut &'data mut I64]{xs}\n";
+    for (tail, code, conflicting_use) in [
+        ("**out.at(0)=9;0", "B004", "**out.at(0)"),
+        ("let held=&**out.at(0);let _=out;*held", "B002", "out"),
+    ] {
+        let source = format!(
+            "{definition}fn main()->I64{{var a=1;var b=2;var ra=&mut a;var rb=&mut b;var xs:List[&mut &mut I64]=list();xs.push(&mut ra);xs.push(&mut rb);let out=forward(xs);{tail}}}"
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("getter or carrier access admitted");
+        assert_eq!(error.code, code, "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], conflicting_use);
+    }
+}
+
 // A call may populate an empty borrowed slot. Its conditional data must stay
 // separate from metadata without guessing the helper's tag or dropping its loans.
 #[test]

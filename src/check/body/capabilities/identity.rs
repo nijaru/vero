@@ -104,6 +104,43 @@ impl Frame {
         self.role_permission(held, accessed, |_| Proof::no())
     }
 
+    // A call may observe the same current descriptor without owning a second
+    // copy of it. This is only a transition premise, never reflexive Q.
+    fn current_compatibility(&self, left: &Position, right: &Position) -> Proof {
+        if !self.finite_roles(left, right) {
+            return self
+                .permission(left, right)
+                .and(&self.permission(right, left));
+        }
+        let mut proof = Proof::yes();
+        for a in self.storage_roles(left) {
+            for b in self.storage_roles(right) {
+                if a != b {
+                    proof = proof
+                        .and(&self.permission(a, b))
+                        .and(&self.permission(b, a));
+                }
+            }
+        }
+        proof
+    }
+
+    pub(in crate::check::body) fn current_group_closed(
+        &self,
+        group: &std::collections::BTreeSet<Position>,
+        exposed: &std::collections::BTreeSet<Position>,
+    ) -> bool {
+        !group.is_empty()
+            && group.iter().all(|old| self.values.contains_key(old))
+            && group.iter().all(|old| {
+                group
+                    .iter()
+                    .filter(|other| *other != old)
+                    .chain(exposed)
+                    .all(|other| self.current_compatibility(old, other) == Proof::yes())
+            })
+    }
+
     pub(in crate::check::body) fn observation_permission(
         &self,
         held: &Position,

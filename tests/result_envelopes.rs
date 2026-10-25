@@ -64,8 +64,8 @@ fn shared_graphs_do_not_expand_preparation_or_result_authority_paths() {
             "recursive referenced data needs finite alias summaries; not supported yet",
         ),
         (
-            "struct Mixed['a]{direct:&'a mut I64,values:List[&'a mut &'a mut I64]}\nfn main()->I64{0}",
-            "exclusive borrowed components through collection elements with exclusive or unknown referent borrowing or shared shells are not supported yet",
+            "struct Mixed['a]{direct:&'a mut I64,values:List[&'a &'a mut I64]}\nfn main()->I64{0}",
+            "exclusive borrowed components through collection elements with unknown referent contents or shared shells are not supported yet",
         ),
     ] {
         let error = check_source(source)

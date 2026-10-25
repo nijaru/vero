@@ -212,10 +212,11 @@ through results and writable member slots. Mutable generic helpers may forward,
 insert, and exchange whole lists without Copy/static bounds. A whole-base call
 updates the complete population envelope from every compatible supplier; uncertain
 or selected-member destinations retain old alternatives weakly. Neither grants
-indexed-member authority. Concrete Exclusive member referents may contain Shared-only
-borrowing, but not nested Exclusive descriptors or unknown owned payloads. No Exclusive
-descriptor may appear beneath a member's Shared shell. Concrete borrowing
-hooks compose with borrowing child hooks, including nested collections and variants.
+indexed-member authority. Concrete Exclusive member referents may contain closed Shared
+or Exclusive borrowing. Whole typed pointee populations retain their current-slot
+identity without becoming exact indexed addresses. Unknown owned referent payloads
+and Exclusive descriptors beneath a member's Shared shell remain restricted.
+Concrete borrowing hooks compose with borrowing child hooks, including nested collections and variants.
 Unknown owned payloads mixed with a known Exclusive frontier still need general
 recovery. See [cleanup](#cleanup-and-execution-limits).
 Coarse family destinations and Element/coarse hidden descriptor writes remain T010.
@@ -590,7 +591,7 @@ Complete population updates keep every eligible supplier, rather than a private
 chosen member. Ambiguous destinations retain unselected old alternatives weakly.
 
 Concrete Exclusive frontiers with borrow-free referents remain jointly usable through
-mutable helpers when their finite last storage receivers have the same declared
+mutable helpers when their last storage receivers have the same declared
 origin and the callee's rigid bounds cannot prove that it outlives their embedded
 data origins. Declaration-proved equivalent storage origins also share this limit;
 equal caller substitutions do not.
@@ -605,10 +606,22 @@ fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I
 ```
 
 Producers check the complete eligible group after cleanup on every normal exit.
-Receiver identities and addresses remain separate. Bounds permitting a receiver
-origin to outlive a data origin remain conservative, as do unrelated storage origins.
-This minimum neither releases outside children nor supplies missing DATA, exact member
-addresses, or readiness against a returned child.
+Receiver identities and addresses remain separate. This also covers concrete nested
+descriptor lists through repeated and imported helpers:
+
+```vero
+fn forward['p, 'data](xs: List[&'p mut &'data mut I64]) -> List[&'p mut &'data mut I64] {
+    xs
+}
+```
+
+The same header could return an empty list; it promises neither a member count nor
+which pointers survive. If a call may update several possible slots, compatibility
+also has to hold for untouched old alternatives and every exposed argument. Opaque
+family effects and general nested resource publication remain limited.
+Bounds permitting a receiver origin to outlive a data origin remain conservative,
+as do unrelated storage origins. This minimum neither releases outside children nor
+supplies missing DATA, exact member addresses, or readiness against a returned child.
 
 Grounded concrete empty-list and error factories also compose through helpers,
 insertion, and cleanup within the borrow-free-referent boundary, including composed
@@ -1038,9 +1051,10 @@ an enclosing hook changes or swaps their values. The
 the underlying concrete-helper path. Cleanup supplies no public
 member mutation, index identity, or unconditional loan release.
 
-Unknown owned payloads mixed with known Exclusive members, Exclusive referents with
-nested Exclusive or unknown owned contents, and Shared member shells exposing Exclusive
-descriptors remain restricted.
+Unknown owned payloads mixed with known Exclusive members or stored inside Exclusive
+referents, and Shared member shells exposing Exclusive descriptors remain restricted.
+Closed nested descriptor lists can pass through the concrete helpers described
+above; that does not qualify general nested resource recovery.
 The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
 uses borrow-free `Pool[Bytes]` referents.
 The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)

@@ -120,12 +120,12 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
     );
     vero::check_source("type Elements['a]=List[&'a mut &'a I64]\nfn f['a](xs:Elements['a])->Elements['a]{xs}\nfn main()->I64{0}").unwrap();
     for source in [
-        "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static mut &'static mut I64]]\nfn main()->I64{0}",
-        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut &'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
-        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a mut &'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
-        "type Elements[T]=List[T]\nfn f(x:Elements[&'static mut &'static mut I64])->Unit{}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static &'static mut I64]]\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a &'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a &'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
+        "type Elements[T]=List[T]\nfn f(x:Elements[&'static &'static mut I64])->Unit{}\nfn main()->I64{0}",
         "type Bad[T,'a]=List[&'a mut T]\nfn main()->I64{0}",
-        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a mut &'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
+        "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a &'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
     ] {
         rejects(source, "T010");
     }

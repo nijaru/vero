@@ -607,12 +607,7 @@ impl FunctionChecker<'_> {
         let holder = storage
             .as_ref()
             .and_then(|storage| self.storage_holder(storage, &input.positions))
-            .or_else(|| {
-                input
-                    .storage
-                    .as_ref()
-                    .and_then(|storage| self.population_holder(storage, &input.positions))
-            });
+            .or_else(|| self.population_holder(input));
         if access == Access::Exclusive
             && (self.shared_storage(storage.as_ref())
                 || input

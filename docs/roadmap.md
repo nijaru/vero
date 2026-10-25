@@ -234,8 +234,12 @@ cleanup-only concrete member scopes support composed borrowing hooks. Concrete m
 helper groups and grounded empty/error factory composition now have source/native
 coverage without private-body permissions or guessed absence. Independent finite
 receivers also compose under a shared rigid storage-origin lending limit, including
-declaration-proved equivalent origins. Keep their addresses and retained children
-separate from that internal compatibility minimum. Preserve the separation of alias
+declaration-proved equivalent origins. Concrete nested descriptor lists now also
+forward through repeated and imported helpers: repeated last receivers share the
+rigid lending limit, and ambiguous calls preserve compatibility only when untouched
+old slots are closed against the complete input context. Returning a list does not
+promise membership. Keep addresses and retained children separate from that internal
+minimum; finite metadata separation is unchanged. Preserve the separation of alias
 provenance, physical storage, and outside loans. Repeated initialized replacement
 through concrete borrowed variants also has source/native
 coverage after helper and hook effects: rigid fixed-data origins preserve separation

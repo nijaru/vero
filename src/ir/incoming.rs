@@ -251,11 +251,9 @@ impl CheckedProgram {
             .collect()
     }
 
-    // Stored frontiers under this receiver remain jointly compatible: lending
-    // through current storage cannot reach their fixed data origins, and a
-    // detached suspended parent cannot be installed beside its child. This is
-    // conditional internal Q, not readiness against outside holders or a claim
-    // that former backing storage has been released.
+    // Only a finite last receiver can qualify separation of captured metadata
+    // from its fixed-data frontier. Repeated receivers may share the lending
+    // limit below, but do not identify a finite metadata address.
     pub(crate) fn fixed_data_receiver(
         &self,
         function: usize,
@@ -272,16 +270,15 @@ impl CheckedProgram {
     // lending limit. Their installed fixed-data frontiers remain compatible:
     // a child of current storage cannot reach any frontier's data origin, and
     // a detached suspended parent cannot be installed beside its child.
+    // Repeated receivers obey the same limit for every coexisting occurrence.
     // This groups access obligations, not addresses or receiver identities.
     pub(crate) fn joint_storage_origin(
         &self,
         function: usize,
         source: &Incoming,
     ) -> Option<super::origins::Origin> {
-        let receiver = self.fixed_data_receiver(function, source)?;
-        let Ty::Reference { origin, .. } = self.incoming_type(function, &receiver) else {
-            unreachable!("fixed-data receiver is exclusive")
-        };
+        let (receiver, path) = source.storage()?;
+        let origin = self.fixed_data_lending_origin(function, &receiver, &path)?;
         let bounds = &self.signatures[function].bounds;
         // Normalize only declaration-proved equivalence. Equal caller
         // substitutions cannot strengthen the checked interface.
@@ -302,16 +299,25 @@ impl CheckedProgram {
         receiver: &Incoming,
         path: &[Component],
     ) -> bool {
-        if receiver.is_repeated() {
-            return false;
-        }
+        !receiver.is_repeated()
+            && self
+                .fixed_data_lending_origin(function, receiver, path)
+                .is_some()
+    }
+
+    fn fixed_data_lending_origin(
+        &self,
+        function: usize,
+        receiver: &Incoming,
+        path: &[Component],
+    ) -> Option<super::origins::Origin> {
         let Ty::Reference {
             origin: storage_origin,
             access: Access::Exclusive,
             referent: storage,
         } = self.incoming_type(function, receiver)
         else {
-            return false;
+            return None;
         };
         let Ty::Reference {
             origin,
@@ -319,12 +325,13 @@ impl CheckedProgram {
             referent,
         } = self.component_type(&storage, path)
         else {
-            return false;
+            return None;
         };
-        !self.contains_borrow(&referent)
+        (!self.contains_borrow(&referent)
             && !self.signatures[function]
                 .bounds
-                .outlives(storage_origin, origin)
+                .outlives(storage_origin, origin))
+        .then_some(storage_origin)
     }
 
     pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
@@ -410,6 +417,47 @@ mod tests {
                     .fixed_data_receiver(function, &frontiers[0])
                     .is_some(),
                 expected,
+                "{source}"
+            );
+        }
+    }
+
+    #[test]
+    fn repeated_lending_limits_do_not_qualify_finite_metadata() {
+        for (source, joint) in [
+            (
+                "fn touch['p,'data](xs:List[&'p mut &'data mut I64])->Unit{}",
+                true,
+            ),
+            (
+                "fn touch['p,'data](xs:List[&'p mut &'data mut I64])->Unit where 'p:'data{}",
+                false,
+            ),
+            (
+                "fn touch['p,'data](xs:List[&'p mut &'data I64])->Unit{}",
+                false,
+            ),
+        ] {
+            let program = crate::check_source(source).unwrap();
+            let function = program
+                .signatures
+                .iter()
+                .position(|signature| signature.name == "touch")
+                .unwrap();
+            let nested = program
+                .writable_slots(function)
+                .into_keys()
+                .filter(|source| {
+                    source
+                        .storage()
+                        .is_some_and(|(receiver, _)| receiver.is_repeated())
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(nested.len(), 1, "{source}");
+            assert!(program.fixed_data_receiver(function, &nested[0]).is_none());
+            assert_eq!(
+                program.joint_storage_origin(function, &nested[0]).is_some(),
+                joint,
                 "{source}"
             );
         }

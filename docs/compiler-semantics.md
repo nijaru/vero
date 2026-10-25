@@ -766,19 +766,22 @@ occurrences and cannot inherit that snapshot permission. Typed input acquisition
 supplies an entry premise; unknown memory does not. Copies freeze before replacement,
 joins conjoin every continuing present world, and only verified absence is vacuous.
 
-Whole-population entitlement is separate from an exact holder. It requires a current
-loaded role set matching the complete owned component below a validated finite base,
-and its internal population proof. Frozen observations and selected Element addresses
-cannot acquire it. External Q, real guards and active arguments still check normally;
-Shared current-role observation gives no exclusive peer permission.
+Whole-population entitlement is separate from an exact holder. It requires current
+loaded roles matching either the complete owned component below a validated finite
+base or all pointees opened by a repeated receiver in the captured typed schema.
+The latter keeps a dependent pointee population, not one exact member address.
+A selected Element address alone or frozen old bits cannot establish this identity.
+Internal population compatibility, external Q, real guards and active arguments
+still check normally; Shared observation gives no exclusive peer permission.
 
 Results must establish internal population compatibility. Continuing concrete Ex
 frontiers with borrow-free referents have a declaration-derived joint minimum when
-their finite last storage receivers share a rigid storage-origin class and that
-origin cannot outlive any frontier's data origin. `fixed_data_receiver` still
-identifies each actual last receiver independently; `joint_storage_origin` groups
-only its lending limit, including equivalence proved by the declaration's bounds.
-Caller substitutions cannot strengthen that grouping or equate receiver addresses.
+their last storage receivers share a rigid storage-origin class and that origin
+cannot outlive any frontier's data origin. Repeated receivers obey this limit for
+every coexisting occurrence. `joint_storage_origin` groups that lending limit,
+including equivalence proved by declaration bounds. `fixed_data_receiver` and
+`fixed_data_frontier` remain finite-only metadata queries.
+Caller substitutions cannot strengthen the group or equate receiver addresses.
 
 Current in-place children retain the storage lease, so a child through any grouped
 receiver cannot populate another frontier's fixed longer data origin. Detached
@@ -786,11 +789,33 @@ owners can lend longer, but a suspended parent cannot be installed alongside its
 child. Producers check each eligible population AND ordinary Q between all frontiers
 in the origin group after complete cleanup on every normal exit. Calls can preserve
 compatibility across independent receivers despite overlapping candidate pools.
-Receiver/data outlives bounds, unrelated storage-origin classes, and repeated last
-receivers remain conservative. This grants no DATA, exact address, external-loan
-recovery or result-style storage waiver. Nested whole-T transport keeps its enclosing
-occurrence scope rather than treating independently apart leaves as independent
-whole suppliers.
+Receiver/data outlives bounds and unrelated storage-origin classes remain conservative.
+This grants no DATA, exact address, external-loan recovery or result-style storage
+waiver. Nested whole-T transport keeps its enclosing occurrence scope rather than
+treating independently apart leaves as independent whole suppliers.
+
+An ambiguous store also retains unselected old slots. Its possible-address union
+does not prove that every target belongs to the producer's checked population.
+Before qualifying such a store, the caller closes the complete rigid-origin group
+of old finite canonical slots: they must be mutually compatible and compatible in
+both directions with every exposed input. Same-current-descriptor identity is a
+transition premise only; every unequal pair of underlying current roles still needs
+ordinary Q. The closure must be unconditional, not an unresolved fact. Missing
+evidence, opaque families and coarse destinations decline this qualification.
+Changed/changed pairs then use the producer's joint check; changed/retained pairs
+use the closed input context; retained/retained pairs keep their original Q.
+Weak stores still retain old candidates, DATA alternatives, loans and guards.
+Mixed qualified/unqualified writes erase the certificate, and metadata separation
+still requires a non-weak finite receiver. No collection membership state or
+private-body promise that a helper preserves its elements is introduced.
+
+This closure also permits acquiring a result against the old alternatives. Actual
+writable destinations are covered by the producer's original-destination check;
+untouched alternatives are compatible with the input context. An equal current
+readonly observation cannot extract an affine Exclusive owner. This is permission
+toward the result, not unconditional permission to exercise old storage while
+keeping that result. Descriptor-rebinding helpers can therefore return different
+actual owners under the same header without narrowing their possible suppliers.
 
 `body/capabilities/footprint.rs` separates nonphysical provenance from `Value.places`,
 which continues to hold known storage sources. A grounded result without an eligible
@@ -1264,8 +1289,10 @@ referenced storage. Exact lending preserves every Variant and dereference step;
 ancestor DATA validity is checked independently at each reference boundary.
 Owned Exclusive Element frontiers with borrow-free or Shared-only borrowing referents
 support plain cleanup and composed concrete borrowing hooks. Unknown owned payloads
-mixed with known Ex, nested Ex or unknown owned contents in Ex referents, and Ex
-beneath member Shared shells remain guarded.
+mixed with known Ex, unknown owned contents in Ex referents, and Ex beneath member
+Shared shells remain guarded. Closed nested Ex pointees also support concrete
+helper forwarding through their separate population identity and call closure;
+general nested resource publication is not implied.
 Recursive reference schemas remain restricted. Missing Ex components with
 unknown presence carry declared lifetime evidence with no DATA or exclusive lineage;
 dereference and call preparation reject them even through readonly routes. Verified
@@ -1471,8 +1498,12 @@ Exclusive member referents may contain Shared-only borrowing: multiple destinati
 may conservatively retain the same Shared candidates without duplicating Exclusive
 authority. This supplies no DATA, address, or separation proof. Transitive loans,
 metadata conflicts, copied holders, and delayed observing cleanup remain checked.
-Unknown owned payloads mixed with known Ex, nested Ex or unknown owned contents in
-Ex referents, and Ex beneath member Shared shells remain restricted.
+Closed nested Ex referents also pass admission, but ordinary whole typed acquisition
+and call-transition checks still apply; admission is not general recovery support.
+Owned/borrowed cleanup context and Shared-shell context are tracked separately in
+both open alias templates and closed applications. Unknown owned payloads mixed with
+known Ex or stored in Ex referents, and Ex beneath member Shared shells remain
+restricted.
 Finite Variant paths, including referenced storage, remain supported.
 Exclusive references use ordinary conditional DATA, simultaneous-entitlement, and
 suspension checks; cleanup ownership never repairs referent authority. Cleanup retains
@@ -1568,16 +1599,17 @@ through the destruction site. Ordinary hook preparation and interface effects
 acquire the real typed receiver; a hook-free enclosing wrapper does not acquire
 all its plain fields. Post-hook cleanup reads the current shape and fields.
 
-Admission permits borrow-free or Shared-only borrowing Exclusive referents, while
-Shared shells expose no Ex capability and no unknown owned payload is mixed with
-the known Ex frontier. Borrowing parent and child hooks compose through ordinary
-typed acquisition of the actual post-parent fields and tags; hook order alone is
-not an admission restriction.
+Admission permits closed Exclusive referents, including nested Ex descriptors.
+Ex beneath member Shared shells and unknown owned payloads within or beside a known
+Ex frontier remain restricted. Borrowing parent and child hooks compose through ordinary typed acquisition of the actual post-parent
+fields and tags; hook order alone is not an admission restriction.
 
-Nested Exclusive or opaque referent contents need correlated canonical holders and
-publication into surviving external storage. Partitioning inline member coordinates
-does not supply those correlations. Shared candidates may conservatively alias
-across destinations, but their loans and guards survive publication and cleanup.
+Whole typed pointee identity and closed call transitions support concrete nested
+descriptor forwarding. They do not establish correlated opaque-family publication
+or retained-loan recovery across a sequence of member hooks. Exclusive borrowed-buffer
+lease collections still need that recovery. Partitioning inline member coordinates
+does not supply it. Shared candidates may conservatively alias across destinations,
+but their loans and guards survive publication and cleanup.
 Borrow-containing actual families still require exact destination addresses;
 the borrow-free transport exception does not apply. These are implementation limits,
 not new core type restrictions or a Unit-return readiness promise.
