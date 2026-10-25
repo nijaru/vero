@@ -47,6 +47,7 @@ struct View {
     writable: bool,
 }
 
+#[derive(Default)]
 pub(super) struct ReachableEffects {
     pub outgoing: Vec<Outgoing>,
     pub writes: Vec<(Place, Borrowing, bool)>,

@@ -109,8 +109,18 @@ impl FunctionChecker<'_> {
                 .as_ref()
                 .is_none_or(|graph| !graph.has_capabilities())
         });
-        let shape_writes = self.mutation_shapes(&inputs, span);
-        let reachable = self.reachable_effects(&inputs, site)?;
+        // A sole opaque owning input that must return whole cannot run its
+        // destructor or expose its hidden fields on a continuing path. Keep
+        // acquisition and family publication below, but do not invent hidden
+        // writes or suppliers through that surviving occurrence.
+        let (shape_writes, reachable) = if self.suppliers.preserves_input(id) {
+            (BTreeSet::new(), reachable::ReachableEffects::default())
+        } else {
+            (
+                self.mutation_shapes(&inputs, span),
+                self.reachable_effects(&inputs, site)?,
+            )
+        };
 
         use super::capabilities::{Outgoing, Value};
         use crate::check::authority::proof::{Fact, Proof};

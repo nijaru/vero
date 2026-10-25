@@ -208,7 +208,8 @@ interprets each captured actual family under its declared exposure. Before any s
 changes, it freezes writable regions through owned fields and exclusive reference
 edges; Shared paths clamp traversal. Calls widen tags in those regions, invalidate
 changed observations, and retire current shape/holder exclusions without retargeting
-older loans. This includes nested hidden references and borrow-free sum targets.
+older loans. This includes nested hidden references and borrow-free sum targets,
+except for the mandatory opaque-return case below.
 `body/effects/reachable.rs` separately freezes finite exact descriptor destinations
 and typed source graphs before invocation. An occurrence keeps its declaration family
 anchor plus an actual suffix; the suffix never becomes an Incoming path through T.
@@ -236,6 +237,20 @@ current roles lose refinements without retargeting old loaded values. Coarse fam
 destinations and Element/coarse hidden destinations remain unsupported. This bounded
 reconstruction does not complete interface-only DATA or the readiness argument for
 future projection/trait/callable effects.
+
+`Suppliers::preserves_input` qualifies one narrower public transition: a single
+owning parameter of opaque T, the same mandatory result T, and only that incoming
+whole supplier. Under the current whole-operation inventory, a normally returned
+affine occurrence cannot also be destroyed or projected and reconstructed.
+Copy adds no custom Drop or exercisable Ex fields. Such a call skips hidden
+shape invalidation and hidden descriptor source/destination reconstruction.
+It still performs actual acquisition, whole-family publication, dependency
+transport and guard checks. It does not grant purity, new DATA, readiness restoration
+or a private identity route. The returned owner runs its actual cleanup later.
+Borrowed inputs, multiple parameters and container/optional results remain on the
+general effect path; this predicate establishes no single surviving owning occurrence
+for them. Future operations or bounds exposing opaque T must extend this closure
+before using the guarantee.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;

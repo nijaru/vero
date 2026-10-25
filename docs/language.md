@@ -166,6 +166,16 @@ checking. A generic body's transfer remains a transfer when T later becomes Copy
 an owned opaque T specialized to an exclusive reference does not gain a reborrow.
 Specialization does not recheck source or rescue an invalid body/partial match.
 
+In the current whole-value subset, a single-argument `fn forward[T](value:T)->T`
+preserves its incoming opaque occurrence on normal return. With only that supplier,
+it cannot project an affine T or destroy and recreate it; a Copy bound excludes
+custom Drop and exercisable Exclusive contents. The call therefore does not invent
+hidden descriptor writes or discard pointee observations. This permits generic
+forwarding inside concrete helpers, not just at their callers.
+It is not purity: other effects may occur. Acquisition, retained loans and later
+destruction still check normally. A `List[T] -> List[T]` helper may discard members
+and run their hooks, so it has no corresponding preservation promise.
+
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same
 rule for incoming and displaced values. Neither local relocation nor an opaque

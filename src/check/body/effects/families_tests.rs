@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}\nfn consume[T](value:T)->Unit{}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -234,7 +234,7 @@ fn family_mutation_widens_hidden_tags_but_shared_exposure_does_not() {
                     vec![Origin::inferred(0, span, 0)],
                 )
             } else {
-                CallHeader::new(checker.program, 2, vec![actual.clone()], vec![])
+                CallHeader::new(checker.program, 5, vec![actual.clone()], vec![])
             };
             let site = crate::ir::capabilities::CallSite::Source(span);
             checker
@@ -296,7 +296,7 @@ fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies()
         graph.embed(Component::Field(0), &slot);
         graph.embed(Component::Field(1), &backup);
         let actual = Ty::Record(2, vec![Argument::Origin(origin), Argument::Origin(origin)]);
-        let header = CallHeader::new(checker.program, 2, vec![actual.clone()], vec![]);
+        let header = CallHeader::new(checker.program, 5, vec![actual.clone()], vec![]);
         checker
             .function_effects(
                 &header,

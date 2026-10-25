@@ -1,6 +1,33 @@
 use super::*;
 
 #[test]
+fn only_a_mandatory_sole_opaque_return_preserves_its_input() {
+    let program = crate::check_source(
+        r#"
+fn same[T](value:T)->T{value}
+fn borrowed[T](value:&mut T)->Unit{}
+fn consume[T](value:T)->Unit{}
+fn choose[T](first:T,second:T)->T{let _=second;first}
+fn population[T](values:List[T])->List[T]{let _=values;list()}
+fn optional[T](value:T)->Result[T,I64]{let _=value;Err(0)}
+fn copied[T](value:T)->T where T:Copy{value}
+fn reborrowed[T](value:T)->T{{let _=&value};value}
+fn main()->I64{0}
+"#,
+    )
+    .unwrap();
+    let suppliers = Suppliers::new(&program);
+    for (function, signature) in program.signatures.iter().enumerate() {
+        assert_eq!(
+            suppliers.preserves_input(function),
+            matches!(signature.name.as_str(), "same" | "copied" | "reborrowed"),
+            "{}",
+            signature.name
+        );
+    }
+}
+
+#[test]
 fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
     let program = crate::check_source(
         r#"

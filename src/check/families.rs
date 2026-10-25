@@ -85,6 +85,31 @@ impl<'a> Suppliers<'a> {
             .sources
     }
 
+    // In the current whole-value closure, a mandatory sole T result preserves
+    // the sole affine input: it cannot be projected or destroyed and rebuilt.
+    // Copy excludes custom Drop and exercisable Ex contents. This is a public
+    // declaration property, not purity or a promise for List[T] -> List[T].
+    // New operations/bounds on opaque T must revisit this closure.
+    pub fn preserves_input(&self, function: usize) -> bool {
+        let signature = &self.program.signatures[function];
+        let [input] = signature.params.as_slice() else {
+            return false;
+        };
+        let Ty::Parameter(parameter) = signature.result else {
+            return false;
+        };
+        input.ty == signature.result
+            && self
+                .declaration(function, parameter)
+                .is_some_and(|declaration| {
+                    declaration.sources.len() == 1
+                        && declaration
+                            .sources
+                            .first()
+                            .is_some_and(|source| source.parameter == 0 && source.route.is_empty())
+                })
+    }
+
     pub fn graph_ownership(
         &self,
         function: usize,

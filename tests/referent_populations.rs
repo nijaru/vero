@@ -10,7 +10,7 @@ pub struct Cell['d]{pub slot:Slot['d]}
 pub struct Packet['p,'d]{pub cell:&'p mut Cell['d],pub data:&'d mut Bytes}
 pub fn forward['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{items}
 pub fn identity[T](value:T)->T{value}
-pub fn relay['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{forward(items)}
+pub fn relay['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{identity(forward(items))}
 "#;
 
 #[test]
