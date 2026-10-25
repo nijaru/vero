@@ -166,15 +166,23 @@ checking. A generic body's transfer remains a transfer when T later becomes Copy
 an owned opaque T specialized to an exclusive reference does not gain a reborrow.
 Specialization does not recheck source or rescue an invalid body/partial match.
 
-In the current whole-value subset, a single-argument `fn forward[T](value:T)->T`
-preserves its incoming opaque occurrence on normal return. With only that supplier,
-it cannot project an affine T or destroy and recreate it; a Copy bound excludes
-custom Drop and exercisable Exclusive contents. The call therefore does not invent
-hidden descriptor writes or discard pointee observations. This permits generic
-forwarding inside concrete helpers, not just at their callers.
-It is not purity: other effects may occur. Acquisition, retained loans and later
-destruction still check normally. A `List[T] -> List[T]` helper may discard members
-and run their hooks, so it has no corresponding preservation promise.
+In the current whole-value subset, mandatory results can preserve an entire finite
+inventory of opaque inputs. Both `fn forward[T](value:T)->T` and a helper returning
+two T inputs in a two-field `Pair[T]` must return every supplied affine occurrence:
+they cannot project T or destroy and recreate it. Whole values may be reordered;
+the interface does not promise their original positions. Records add their stored
+occurrences, and variants require only what every possible result case contains.
+Each type parameter is checked separately. A Copy bound needs no such conservation
+because it excludes custom Drop and exercisable Exclusive contents.
+
+Qualifying calls do not invent hidden descriptor writes or discard pointee observations.
+This permits generic product/enum wrapping, unwrapping and repeated forwarding inside
+concrete helpers. It is not purity: known wrapper hooks and unrelated effects still
+run. Acquisition, retained loans, result checks and later destruction remain unchanged.
+Known borrowed components in the declared interface retain the general effect bound.
+A `List[T] -> List[T]` helper may discard members, and a `T -> Result[T,E]` helper may
+discard its T on an error return, so neither has this preservation promise. A result
+with both a mandatory T field and an extra List[T] can still preserve its one T input.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same

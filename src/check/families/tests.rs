@@ -1,10 +1,26 @@
 use super::*;
 
 #[test]
-fn only_a_mandatory_sole_opaque_return_preserves_its_input() {
+fn mandatory_opaque_returns_preserve_their_finite_input_inventory() {
     let program = crate::check_source(
         r#"
+struct Pair[T]{left:T,right:T}
+struct Packet[T]{item:T,extra:List[T]}
+enum Either[T]{Left(T),Right(T)}
+struct Borrowed['a,T]{value:T,slot:&'a mut I64}
 fn same[T](value:T)->T{value}
+fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
+fn unpack[T](values:Pair[T])->Pair[T]{values}
+fn either[T](value:Either[T])->Either[T]{value}
+fn optional_input[T](value:Result[T,I64])->T{match value{Ok(item)=>{item},Err(_)=>{loop{}}}}
+fn with_list[T](value:T)->Packet[T]{Packet{item:value,extra:list()}}
+fn tagged[T](value:T,_flag:Bool)->T{value}
+fn copy_deficit[T,U](value:T,_discarded:U)->T where U:Copy{value}
+fn copy_population[T](values:List[T])->Unit where T:Copy{let _=values}
+fn other_family[T,U](value:T,_discarded:U)->T{value}
+fn known_reference[T](value:T,_slot:&mut I64)->T{value}
+fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
+fn error_result[T](first:T,second:T)->Result[Pair[T],I64]{let _=first;let _=second;Err(9)}
 fn borrowed[T](value:&mut T)->Unit{}
 fn consume[T](value:T)->Unit{}
 fn choose[T](first:T,second:T)->T{let _=second;first}
@@ -19,8 +35,21 @@ fn main()->I64{0}
     let suppliers = Suppliers::new(&program);
     for (function, signature) in program.signatures.iter().enumerate() {
         assert_eq!(
-            suppliers.preserves_input(function),
-            matches!(signature.name.as_str(), "same" | "copied" | "reborrowed"),
+            suppliers.preserves_opaque_inventory(function),
+            matches!(
+                signature.name.as_str(),
+                "same"
+                    | "pair"
+                    | "unpack"
+                    | "with_list"
+                    | "either"
+                    | "optional_input"
+                    | "tagged"
+                    | "copy_deficit"
+                    | "copy_population"
+                    | "copied"
+                    | "reborrowed"
+            ),
             "{}",
             signature.name
         );

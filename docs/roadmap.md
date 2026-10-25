@@ -241,10 +241,13 @@ old slots are closed against the complete input context. A separate directed
 holding premise permits result acquisition without granting joint readiness or
 inverse parent access. Returned populations preserve typed pointee observations
 across helper calls and loops without qualifying canonical outside targets.
-Mandatory sole opaque returns now preserve their incoming whole occurrence, so
-generic forwarding can sit inside a concrete helper without invented hidden writes.
-Keep that closed whole-operation property separate from destructive container
-transitions and extend its argument before admitting opaque projection or invocation.
+Mandatory finite opaque inventories now survive generic product/enum transport,
+including imported helper loops, without invented hidden writes. Every affine family
+must be fully required by the result; Copy, phantom arguments and publicly impossible
+alternatives are handled from the declaration. Known wrapper hooks still run, and
+returned owners retain their actual cleanup. Keep that closed whole-operation property
+separate from destructive container transitions and extend its argument before
+admitting opaque projection or invocation.
 Returning a list does not promise membership. Keep addresses and retained children
 separate from that internal minimum; finite metadata separation is unchanged.
 Preserve the separation of alias provenance, physical storage, and outside loans.

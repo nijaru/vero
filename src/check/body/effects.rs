@@ -109,11 +109,11 @@ impl FunctionChecker<'_> {
                 .as_ref()
                 .is_none_or(|graph| !graph.has_capabilities())
         });
-        // A sole opaque owning input that must return whole cannot run its
-        // destructor or expose its hidden fields on a continuing path. Keep
-        // acquisition and family publication below, but do not invent hidden
-        // writes or suppliers through that surviving occurrence.
-        let (shape_writes, reachable) = if self.suppliers.preserves_input(id) {
+        // Mandatory results may require every opaque input occurrence. Those
+        // values cannot be destroyed or projected on a continuing path. Keep
+        // acquisition and family publication below, without inventing hidden
+        // writes or suppliers through the preserved whole inventory.
+        let (shape_writes, reachable) = if self.suppliers.preserves_opaque_inventory(id) {
             (BTreeSet::new(), reachable::ReachableEffects::default())
         } else {
             (

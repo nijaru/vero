@@ -1,5 +1,6 @@
 //! Declaration-compatible whole-family suppliers. Physical types never identify
 //! formal type parameters or select one private body's source occurrence.
+mod inventory;
 #[cfg(test)]
 mod tests;
 
@@ -27,6 +28,7 @@ struct Declaration {
 pub(super) struct Suppliers<'a> {
     pub program: &'a CheckedProgram,
     functions: Vec<OnceLock<BTreeMap<TypeParameter, Declaration>>>,
+    preserved: Vec<OnceLock<bool>>,
 }
 
 impl<'a> Suppliers<'a> {
@@ -34,6 +36,9 @@ impl<'a> Suppliers<'a> {
         Self {
             program,
             functions: (0..program.signatures.len())
+                .map(|_| OnceLock::new())
+                .collect(),
+            preserved: (0..program.signatures.len())
                 .map(|_| OnceLock::new())
                 .collect(),
         }
@@ -85,29 +90,14 @@ impl<'a> Suppliers<'a> {
             .sources
     }
 
-    // In the current whole-value closure, a mandatory sole T result preserves
-    // the sole affine input: it cannot be projected or destroyed and rebuilt.
-    // Copy excludes custom Drop and exercisable Ex contents. This is a public
-    // declaration property, not purity or a promise for List[T] -> List[T].
-    // New operations/bounds on opaque T must revisit this closure.
-    pub fn preserves_input(&self, function: usize) -> bool {
-        let signature = &self.program.signatures[function];
-        let [input] = signature.params.as_slice() else {
-            return false;
-        };
-        let Ty::Parameter(parameter) = signature.result else {
-            return false;
-        };
-        input.ty == signature.result
-            && self
-                .declaration(function, parameter)
-                .is_some_and(|declaration| {
-                    declaration.sources.len() == 1
-                        && declaration
-                            .sources
-                            .first()
-                            .is_some_and(|source| source.parameter == 0 && source.route.is_empty())
-                })
+    // Mandatory results can require the entire finite opaque input inventory.
+    // Affine T cannot be projected, destroyed and rebuilt, or duplicated; Copy
+    // excludes custom Drop and exercisable Ex contents. This is not purity or
+    // a membership promise for List[T] -> List[T]. New operations/bounds on
+    // opaque T must revisit the closure, not silently inherit this proof.
+    pub fn preserves_opaque_inventory(&self, function: usize) -> bool {
+        *self.preserved[function]
+            .get_or_init(|| inventory::preserves_opaque_inventory(self.program, function))
     }
 
     pub fn graph_ownership(
