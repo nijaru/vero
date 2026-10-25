@@ -266,15 +266,21 @@ impl FunctionChecker<'_> {
             .filter(|input| !input.inactive)
             .flat_map(|input| input.positions.iter().cloned())
             .collect();
-        let closed_groups = old_groups
-            .into_iter()
-            .filter(|(origin, _)| complete && weak_groups.contains(origin))
-            .filter_map(|(origin, group)| {
-                self.capabilities
-                    .current_group_closed(&group?, &exposed)
-                    .then_some(origin)
-            })
-            .collect::<BTreeSet<_>>();
+        let mut closed_groups = BTreeSet::new();
+        let mut result_contexts = BTreeSet::new();
+        for (origin, group) in old_groups {
+            let Some(group) = group.filter(|_| complete && weak_groups.contains(&origin)) else {
+                continue;
+            };
+            if self.capabilities.current_group_closed(&group, &exposed) {
+                closed_groups.insert(origin);
+            } else if self
+                .capabilities
+                .current_group_holds_inputs(&group, &exposed)
+            {
+                result_contexts.insert(origin);
+            }
+        }
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_leaves(&signature.result) {
             if let crate::ir::borrowing::Leaf::Family(parameter) = leaf {
@@ -423,6 +429,12 @@ impl FunctionChecker<'_> {
             // alternatives get the closed input context. This justifies access
             // toward the result, not an unconditional result-to-storage waiver.
             let declared = (!weak && (!members || population)) || closed;
+            let result_context = weak
+                && !members
+                && self
+                    .program
+                    .joint_storage_origin(id, &store.source)
+                    .is_some_and(|origin| result_contexts.contains(&origin));
             for target in targets {
                 let mut prefix = target.fields.clone();
                 prefix.extend_from_slice(&store.path);
@@ -493,10 +505,15 @@ impl FunctionChecker<'_> {
                     position: position.clone(),
                     transport: transport.clone(),
                     preserved,
-                    role: port.map(|port| super::capabilities::BoundaryRole::Declared {
-                        joint: self.program.joint_storage_origin(id, &store.source),
-                        port,
-                    }),
+                    role: port
+                        .map(|port| super::capabilities::BoundaryRole::Declared {
+                            joint: self.program.joint_storage_origin(id, &store.source),
+                            port,
+                        })
+                        .or_else(|| {
+                            result_context
+                                .then_some(super::capabilities::BoundaryRole::ResultContext)
+                        }),
                     value: Value {
                         opaque,
                         loans: [root].into(),

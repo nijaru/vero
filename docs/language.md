@@ -214,8 +214,11 @@ updates the complete population envelope from every compatible supplier; uncerta
 or selected-member destinations retain old alternatives weakly. Neither grants
 indexed-member authority. Concrete Exclusive member referents may contain closed Shared
 or Exclusive borrowing. Whole typed pointee populations retain their current-slot
-identity without becoming exact indexed addresses. Unknown owned referent payloads
-and Exclusive descriptors beneath a member's Shared shell remain restricted.
+identity without becoming exact indexed addresses. Returned populations also keep
+typed observations of their pointee fields, including when an owned payload sits
+beside borrowed metadata that may retain another payload. These observations do not
+make every possible outside target ready. Unknown owned referent payloads and
+Exclusive descriptors beneath a member's Shared shell remain restricted.
 Concrete borrowing hooks compose with borrowing child hooks, including nested collections and variants.
 Unknown owned payloads mixed with a known Exclusive frontier still need general
 recovery. See [cleanup](#cleanup-and-execution-limits).
@@ -616,9 +619,15 @@ fn forward['p, 'data](xs: List[&'p mut &'data mut I64]) -> List[&'p mut &'data m
 ```
 
 The same header could return an empty list; it promises neither a member count nor
-which pointers survive. If a call may update several possible slots, compatibility
-also has to hold for untouched old alternatives and every exposed argument. Opaque
-family effects and general nested resource publication remain limited.
+which pointers survive. If a call may update several possible slots, joint
+compatibility also has to hold for untouched old alternatives and every exposed
+argument. Acquiring the result is directional: those old alternatives must be able
+to hold the actual inputs, but need not be exercisable while the inputs or result
+are held. This weaker guarantee does not restore access to suspended parents.
+Imported packet helpers now exercise this distinction through whole-value generic
+forwarding and repeated concrete calls in a loop. Readonly getter paths and live
+views still prevent mutation or carrier consumption. Opaque family effects and
+general nested resource publication remain limited.
 Bounds permitting a receiver origin to outlive a data origin remain conservative,
 as do unrelated storage origins. This minimum neither releases outside children nor
 supplies missing DATA, exact member addresses, or readiness against a returned child.

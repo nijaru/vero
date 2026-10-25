@@ -403,6 +403,71 @@ mod tests {
     }
 
     #[test]
+    fn directional_result_context_is_not_joint_readiness_or_inverse_authority() {
+        for unqualified_alias in [false, true] {
+            let mut state = frame();
+            state.borrow(
+                position(1),
+                BTreeSet::new(),
+                BTreeSet::new(),
+                Access::Exclusive,
+                state.value(&position(0)).places.clone(),
+                &[position(0)].into(),
+            );
+            let old = [position(0)].into();
+            let inputs = [position(1)].into();
+            assert!(state.current_group_holds_inputs(&old, &inputs));
+            assert!(!state.current_group_closed(&old, &inputs));
+            let role = BoundaryRole::ResultContext;
+            assert!(!role.finite() && !role.result() && !role.population());
+            assert!(!role.joint_with(&role));
+            let context = |target| {
+                let sources = [position(0), position(1)].into();
+                let mut value = state.supplied_value(&sources);
+                value.derived = Proof::no();
+                Outgoing {
+                    position: position(target),
+                    role: Some(role.clone()),
+                    value,
+                    sources,
+                    preserved: [position(0)].into(),
+                    transport: Proof::yes(),
+                }
+            };
+            let mut outputs = vec![context(2), context(3)];
+            if unqualified_alias {
+                let mut alias = context(2);
+                alias.role = None;
+                outputs.push(alias);
+            }
+            let mut result_value = state.value(&position(1)).clone();
+            result_value.guards = result_value.places.clone();
+            outputs.push(Outgoing {
+                position: position(4),
+                role: Some(super::super::Port::Result(vec![]).into()),
+                value: result_value,
+                sources: [position(1)].into(),
+                preserved: BTreeSet::new(),
+                transport: Proof::yes(),
+            });
+            state.invoke(&inputs, outputs);
+            assert_eq!(
+                state.permission(&position(2), &position(4)),
+                if unqualified_alias {
+                    Proof::no()
+                } else {
+                    Proof::yes()
+                }
+            );
+            assert_eq!(state.permission(&position(4), &position(2)), Proof::no());
+            assert_eq!(state.permission(&position(2), &position(3)), Proof::no());
+            assert_eq!(state.permission(&position(2), &position(2)), Proof::no());
+            assert_eq!(state.value(&position(2)).derived, Proof::no());
+            assert!(!state.storage_permitted(&position(4), &position(2)));
+        }
+    }
+
+    #[test]
     fn correlation_uses_distinct_supplier_identities_not_physical_diagonal_elision() {
         for (same_port, different_color, overlapping_groups, expected) in [
             (false, false, false, Proof::yes()),

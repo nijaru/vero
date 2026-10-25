@@ -141,6 +141,28 @@ impl Frame {
             })
     }
 
+    pub(in crate::check::body) fn current_group_holds_inputs(
+        &self,
+        group: &std::collections::BTreeSet<Position>,
+        exposed: &std::collections::BTreeSet<Position>,
+    ) -> bool {
+        !group.is_empty()
+            && group.iter().all(|old| self.values.contains_key(old))
+            && group.iter().all(|old| {
+                exposed.iter().all(|input| {
+                    // The right side remains the actual observation, not every
+                    // canonical value it might denote. Unlike joint closure,
+                    // this needs neither reverse nor old/old compatibility.
+                    let permission = if self.finite_roles(old, input) {
+                        self.role_permission(old, input, |_| Proof::yes())
+                    } else {
+                        self.permission(old, input)
+                    };
+                    permission == Proof::yes()
+                })
+            })
+    }
+
     pub(in crate::check::body) fn observation_permission(
         &self,
         held: &Position,

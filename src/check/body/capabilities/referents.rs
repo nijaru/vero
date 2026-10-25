@@ -127,6 +127,12 @@ impl Frame {
                 self.storage.insert((held.clone(), target.clone()));
             }
         }
+        // The checked whole result includes all actual pointees of each
+        // returned population. This does not qualify its canonical MAY targets
+        // or turn ordinary Exclusive Q's diagonal into a reflexive permission.
+        for position in projected {
+            self.set_population(position, position, Proof::yes());
+        }
     }
 
     pub(in crate::check::body) fn lend_referent(
@@ -298,26 +304,42 @@ mod tests {
     }
     #[test]
     fn result_readiness_is_not_underlying_slot_or_future_child_permission() {
-        let mut frame = Frame::default();
-        let slot = Position::Local(0, vec![]);
-        let peer = Position::Local(1, vec![]);
-        let projected = Position::Referent(Box::new(Position::Local(2, vec![])), vec![]);
-        frame.seed(slot.clone(), value(100));
-        frame.seed(peer.clone(), value(100));
-        frame.project(projected.clone(), &[slot.clone()].into());
-        frame.ready_referents(&[projected.clone()].into(), &BTreeSet::new());
-        assert_eq!(frame.permission(&peer, &projected), Proof::yes());
-        assert_eq!(frame.permission(&peer, &slot), Proof::no());
-        assert_eq!(frame.permission(&projected, &peer), Proof::no());
-        let child = Position::Local(3, vec![]);
-        frame.borrow(
-            child.clone(),
-            BTreeSet::new(),
-            BTreeSet::new(),
-            Access::Exclusive,
-            [place(100)].into(),
-            &[projected.clone()].into(),
-        );
-        assert_eq!(frame.permission(&child, &projected), Proof::no());
+        for repeated in [false, true] {
+            let mut frame = Frame::default();
+            let path = if repeated {
+                vec![Component::Element]
+            } else {
+                vec![]
+            };
+            let slot = Position::Local(0, path.clone());
+            let peer = Position::Local(1, vec![]);
+            // The inner path has no Element; multiplicity belongs to its owner.
+            let projected = Position::Referent(Box::new(Position::Local(2, path)), vec![]);
+            frame.seed(slot.clone(), value(100));
+            frame.seed(peer.clone(), value(100));
+            frame.project(projected.clone(), &[slot.clone()].into());
+            let original = frame.combined_population(&[slot.clone()].into());
+            assert_eq!(original, if repeated { Proof::no() } else { Proof::yes() });
+            frame.ready_referents(&[projected.clone()].into(), &BTreeSet::new());
+            assert_eq!(
+                frame.combined_population(&[projected.clone()].into()),
+                Proof::yes()
+            );
+            assert_eq!(frame.combined_population(&[slot.clone()].into()), original);
+            assert_eq!(frame.permission(&projected, &projected), Proof::no());
+            assert_eq!(frame.permission(&peer, &projected), Proof::yes());
+            assert_eq!(frame.permission(&peer, &slot), Proof::no());
+            assert_eq!(frame.permission(&projected, &peer), Proof::no());
+            let child = Position::Local(3, vec![]);
+            frame.borrow(
+                child.clone(),
+                BTreeSet::new(),
+                BTreeSet::new(),
+                Access::Exclusive,
+                [place(100)].into(),
+                &[projected.clone()].into(),
+            );
+            assert_eq!(frame.permission(&child, &projected), Proof::no());
+        }
     }
 }

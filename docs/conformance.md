@@ -190,6 +190,7 @@ Historical platform checkpoints below are unchanged.
 | Borrowing/authority | src/check/authority, src/check/body, src/ir/borrowing.rs, src/ir/capabilities.rs, src/ir/incoming.rs, src/ir/presence.rs; tests/modular_calls.rs, tests/checking.rs, tests/native.rs | Retention versus actual data/permission, producer-checked all-instance exclusive DATA/lineage and rooted Shared DATA minima, native mutual-recursive relays and Shared slot forwarding, weak repeated-source rejection, rejection of input-free exclusive cycles, IR-level member-relative variant exclusion through opaque graphs and referent observations, origin/access separation, joins and repeated-call/loop independence |
 | Finite exclusive payloads/slots | tests/storage_validity.rs, tests/exclusive_payloads.rs, tests/referenced_payloads.rs, tests/exclusive_drop.rs | Slot-limited children and protected borrowed storage, shared copies preserving inherited guards, whole displaced descriptors, conditional presence, ancestor validity, readonly paths, finite choices, post-hook mutation; native header-equivalent descriptor rebinders acquire returned owners through a closed caller context without narrowing their possible suppliers, preserve actual cleanup ownership for either selected destination, and retain conflicting-access negatives; source-call activation is qualified separately |
 | Typed result envelopes | tests/result_envelopes.rs, tests/readiness.rs, tests/family_collections.rs; src/check/body/capabilities/{referents,identity,populations}.rs | Definition-level suspended-ancestor reacquisition, shared exposure, post-call mutation and fresh guards, helper/loop forwarding, sibling-store preservation, old-result snapshot fidelity, public projection versus slot authority, shared type-DAG validation and generic preparation; native duplicate readonly aliases through concrete/generic helpers and finite choices, later owner reuse and Drop, and rejection of later-child reads through returned observations without granting readonly writes |
+| Returned pointee populations | tests/referent_populations.rs; src/check/body/capabilities/{referents,invocation}.rs | Native imported packet forwarding through a whole-value generic call and repeated concrete helper calls in a loop, followed by actual backing reuse; readonly writes, outside backing mutation and live-view carrier consumption reject. Unit checks separate projected population readiness from canonical MAY targets, Exclusive diagonals and fresh children, and result-only holding permission from inverse authority, joint readiness, lineage and unqualified alias merges |
 | Finite modular result boundary | tests/modular_calls.rs; src/check/body/capabilities.rs | Header-equivalent Unit helpers, definition-level ready-result obligations, result peers versus suspended parents, independent guards, mutually exclusive payloads and cross-slot branch outcomes, fresh guard/identity retirement, preserved whole-transport peers, directed current-parent-to-child permission without reverse or fabricated peer authority, and duplicate-source rejection, native imported split-parts helpers without returned-context threading, owning/fresh/optional/swap displacement negatives, native result-slot replacement and cleanup |
 | Initialized exchange | tests/exchange.rs; tests/readiness.rs | Explicit owning reference inputs, independent outer/invariant embedded origins, nonoverlap, retained data, full incoming/displaced readiness rather than suspended-descriptor transport, captured addresses, late reads, cancellation before cleanup; native repeated helper calls on empty borrowed variants, owned scalar siblings, loop convergence and backing reuse; imported no-op/exchange helpers preserve independent fixed-data descriptor slots and whole reference-list populations under one rigid or declaration-equivalent storage origin; imported concrete nested descriptor-list helpers compose repeatedly and through a helper returning an empty list, followed by original slot/backing reuse; readonly getter writes and consuming a borrowed carrier reject, while unit checks keep conditional or one-way relations out of retained-slot closure and repeated lending limits out of finite metadata qualification; outside held/returned children still block access, cross-receiver children cannot escape their storage origin, and inverse data bounds or unrelated storage origins remain conservative |
 | Drop/cleanup | tests/owned_headers.rs, tests/drop.rs, tests/borrowed_drop.rs, tests/exclusive_drop.rs, tests/referenced_payloads.rs, tests/branching.rs | Universal independent receiver origins, immutable-owner descriptor calls, native exclusive scalar siblings beside Shared-element lists and exclusive references to Shared-element lists, both routes' retained dependencies, plain descriptor-population cleanup, hook-before-fields, post-hook tags/contents, conditional initialization and retained cleanup loans across if/match/loop exits, conditional replacement and checked opaque-family consumption, lexical/parameter/element order, owned expression-statement acquisition and immediate cleanup, temporaries, early jumps/errors, no trap unwind |
@@ -222,9 +223,9 @@ in [compiler architecture](compiler-semantics.md).
 
 - Generic templates/instances are qualified only within [current limits](language.md#generic-functions). The coverage table's finite variant, vacancy, and collection routes do not execute the Option design specimen or qualify resource-bearing Exclusive member envelopes beyond admitted concrete composed hooks, Element/coarse hidden writes, or source-less recursive proof cycles.
 - Finite descriptor-slot lending now checks outer-region limits and protected storage
-  independently of referent access. Finite known result routes below references,
-  qualified projections, and conditional guard coexistence have current source/native
-  coverage. Finite whole-family promises rely on the bounded whole-value transport/cleanup closure;
+  independently of referent access. Known result routes below references, including
+  typed population observations, qualified projections and conditional guard
+  coexistence have current source/native coverage. Finite whole-family promises rely on the bounded whole-value transport/cleanup closure;
   all-instance exclusive DATA/lineage, plain population compatibility and rooted Shared DATA minima have source/native
   coverage, but source-less Shared factories, full hidden descriptor effects, wider
   interface-only DATA, general resource-bearing/recursive envelopes and repeated guards,
@@ -239,8 +240,12 @@ in [compiler architecture](compiler-semantics.md).
 - Exclusive collection populations and composed concrete borrowing hooks have bounded
   source/native coverage. Concrete nested descriptor lists now compose through imported,
   repeated helpers and empty-list results without a membership promise; original
-  descriptor slots and backings remain usable after the carriers end. Unknown owned
-  payloads mixed with known Ex or stored in Ex referents, Shared member shells exposing
+  descriptor slots and backings remain usable after the carriers end. Returned
+  populations also preserve pointee observations when owning payload descriptors
+  coexist with borrowed retaining metadata. Directed old-slot-to-result checks
+  permit acquisition without qualifying inverse access or canonical MAY targets.
+  Unknown owned payloads mixed with known Ex or stored in Ex referents,
+  Shared member shells exposing
   Ex, and general loan-relative recovery remain staged. Forwarded leases of owned borrow-free
   and Shared-only borrowing payloads have source/native coverage; this does not qualify
   Exclusive borrowed-buffer leases or correlated nested canonical storage/publication.
@@ -251,7 +256,7 @@ in [compiler architecture](compiler-semantics.md).
   general post-hook recovery remain unqualified.
   Concrete joint-frontier helpers also cover independent finite receivers sharing
   a rigid or declaration-equivalent storage origin. This groups internal compatibility,
-  not addresses, outside readiness, or repeated pointee storage.
+  not addresses, outside readiness, or general publication into repeated pointee storage.
   Grounded empty/error factories have separate source/native evidence above;
   this is not general external-state or factory qualification. Recursive borrowed
   schemas, source-less recursive proof cycles, cross-statement owner correlation,

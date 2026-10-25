@@ -237,11 +237,14 @@ receivers also compose under a shared rigid storage-origin lending limit, includ
 declaration-proved equivalent origins. Concrete nested descriptor lists now also
 forward through repeated and imported helpers: repeated last receivers share the
 rigid lending limit, and ambiguous calls preserve compatibility only when untouched
-old slots are closed against the complete input context. Returning a list does not
-promise membership. Keep addresses and retained children separate from that internal
-minimum; finite metadata separation is unchanged. Preserve the separation of alias
-provenance, physical storage, and outside loans. Repeated initialized replacement
-through concrete borrowed variants also has source/native
+old slots are closed against the complete input context. A separate directed
+holding premise permits result acquisition without granting joint readiness or
+inverse parent access. Returned populations preserve typed pointee observations
+across helper calls and loops without qualifying canonical outside targets.
+Returning a list does not promise membership. Keep addresses and retained children
+separate from that internal minimum; finite metadata separation is unchanged.
+Preserve the separation of alias provenance, physical storage, and outside loans.
+Repeated initialized replacement through concrete borrowed variants also has source/native
 coverage after helper and hook effects: rigid fixed-data origins preserve separation
 from exact finite receiver metadata without restoring general readiness.
 Borrow-free actual payloads can now pass through physically resolved inexact family

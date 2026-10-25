@@ -101,8 +101,9 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    // Freeze finite typed observations while source selection and current slot
-    // contents still belong to the same continuing world. No borrow is minted.
+    // Freeze typed observations in the current address world. Repeated owners
+    // keep their population coordinate, not an exact selected-member address.
+    // No borrow is minted.
     pub(super) fn capture_referents(
         &mut self,
         ty: &Ty,
@@ -124,7 +125,7 @@ impl FunctionChecker<'_> {
         let mut projected = BTreeSet::new();
         let mut roots = BTreeSet::new();
         for input in inputs {
-            if input.family_graph.is_some() || input.source.is_repeated() {
+            if input.family_graph.is_some() {
                 continue;
             }
             let Some((parent, path)) = input.source.storage() else {

@@ -70,6 +70,9 @@ pub(super) enum BoundaryRole {
     // Continuing storage reached through an opaque incoming family. This is
     // holder eligibility for the same public result minimum, not a DATA port.
     Reachable(crate::ir::incoming::Incoming),
+    // Every retained old alternative can hold the captured input context.
+    // This certifies only holding this value while acquiring a result.
+    ResultContext,
 }
 
 impl From<Port> for BoundaryRole {
@@ -83,6 +86,7 @@ impl BoundaryRole {
         match self {
             Self::Declared { port, .. } | Self::WholeFamily { port, .. } => port.finite(),
             Self::Reachable(source) => Port::Slot(source.clone()).finite(),
+            Self::ResultContext => false,
         }
     }
     fn population(&self) -> bool {

@@ -774,6 +774,16 @@ A selected Element address alone or frozen old bits cannot establish this identi
 Internal population compatibility, external Q, real guards and active arguments
 still check normally; Shared observation gives no exclusive peer permission.
 
+Returned typed observations also retain this multiplicity. `capture_referents`
+freezes fields of all pointees opened by a returned population, rather than loading
+an unrelated union of canonical MAY targets at the next use. A checked whole result
+promises distinct-member compatibility for those projected observations. Producer
+return checks still establish it from the actual state; they do not seed it.
+Ordinary Exclusive Q(p,p) stays false, and canonical targets gain no population or
+outside-readiness promise. Each observation keeps its current storage dependencies;
+writes invalidate affected views, and loop joins retain only common evidence.
+Opaque family graphs remain outside this projection mechanism.
+
 Results must establish internal population compatibility. Continuing concrete Ex
 frontiers with borrow-free referents have a declaration-derived joint minimum when
 their last storage receivers share a rigid storage-origin class and that origin
@@ -809,13 +819,22 @@ Mixed qualified/unqualified writes erase the certificate, and metadata separatio
 still requires a non-weak finite receiver. No collection membership state or
 private-body promise that a helper preserves its elements is introduced.
 
-This closure also permits acquiring a result against the old alternatives. Actual
-writable destinations are covered by the producer's original-destination check;
-untouched alternatives are compatible with the input context. An equal current
-readonly observation cannot extract an affine Exclusive owner. This is permission
-toward the result, not unconditional permission to exercise old storage while
-keeping that result. Descriptor-rebinding helpers can therefore return different
-actual owners under the same header without narrowing their possible suppliers.
+Acquiring a result needs a weaker, directed premise: each untouched old alternative
+must be able to hold every actual captured input. It need not be exercisable while
+those inputs are held, nor compatible with every other old slot. Changed actual
+destinations receive the producer's original-destination Slot-to-Result check.
+`BoundaryRole::ResultContext` records only this result-acquisition guarantee when
+the bidirectional closure fails. It supplies no joint-slot or population promise,
+DATA/lineage port, finite-slot privilege or metadata-separation certificate.
+Unqualified alias writes erase it.
+
+This directed check uses ordinary Q toward the actual input observation, not a
+claim about all canonical values it might denote. Finite same-current identity
+remains a transition premise; coarse identity, missing input evidence and opaque
+families do not qualify. A result can therefore be acquired while an old parent is
+retained without permitting access to that parent while the result is held.
+Header-equivalent descriptor-rebinding helpers may return different actual owners
+without narrowing their possible suppliers.
 
 `body/capabilities/footprint.rs` separates nonphysical provenance from `Value.places`,
 which continues to hold known storage sources. A grounded result without an eligible
