@@ -206,6 +206,87 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn hook_free_opaque_operations_preserve_slots_and_individual_backing_loans() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"struct Slot[T] {item: T}
+struct Handle['a, T] {slot: &'a mut Slot[T]}
+struct Pair[T] {left: T, right: T}
+fn pair[T](left: T, right: T) -> Pair[T] {
+    Pair {left: left, right: right}
+}
+fn consume[T](var values: Pair[T]) -> Unit {
+    swap(&mut values.left, &mut values.right)
+}
+fn install[T](slot: &mut T, incoming: T) -> Unit {*slot = incoming}
+fn discard[T](value: T) -> Unit {}
+fn consume_list[T](values: List[T]) -> Unit {}
+fn run(mode: I64) -> Result[I64, IoError] {
+    var a = bytes()
+    a.push(65)
+    var b = bytes()
+    b.push(66)
+    {
+        var second = Slot {item: &mut b}
+        {
+            var first = Slot {item: &mut a}
+            var left = Handle {slot: &mut first}
+            let right = Handle {slot: &mut second}
+            print_view(left.slot.item.view())?
+            print_view(b"\n")?
+            if mode == 1 {
+                let values = pair(left, right)
+                consume(values)
+            } else if mode == 0 {
+                consume(pair(left, right))
+            } else if mode == 2 {
+                install(&mut left, right)
+                print_view(left.slot.item.view())?
+                print_view(b"\n")?
+                discard(left)
+            } else {
+                var values = list()
+                values.push(left)
+                values.push(right)
+                consume_list(values)
+            }
+            # Both current slots remain usable after generic disposal.
+            print_view(first.item.view())?
+            print_view(b"\n")?
+        }
+        # Ending only first releases A; second still retains B.
+        a.push(67)
+        print_view(a.view())?
+        print_view(b"\n")?
+        print_view(second.item.view())?
+        print_view(b"\n")?
+    }
+    b.push(68)
+    print_view(b.view())?
+    print_view(b"\n")?
+    Ok(0)
+}
+fn main() -> Result[I64, IoError] {
+    let status = run(0)?
+    if status != 0 {return Ok(status)}
+    let status = run(1)?
+    if status != 0 {return Ok(status)}
+    let status = run(2)?
+    if status != 0 {return Ok(status)}
+    run(3)
+}
+"#,
+        "hook-free-opaque-disposal",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\nA\nB\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\n",
+        b"",
+    );
+}
+
+#[test]
 fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inputs() {
     let setup = r#"
 fn consume[T](left:T,right:T)->Unit{}
@@ -251,17 +332,30 @@ impl['slot,'data] Drop for Publish['slot,'data]{
 #[test]
 fn generic_destruction_keeps_publication_and_historical_copies() {
     let directory = Directory::new();
-    let binary = directory.build(
-        &format!(
-            r#"
+    for (name, invocation) in [
+        (
+            "generic-drop-publication",
+            "discard(Publish{slot:&mut slot,item:&item})",
+        ),
+        (
+            "generic-drop-wrapped-publication",
+            "consume(&mut untouched,Wrap{value:Publish{slot:&mut slot,item:&item}})",
+        ),
+    ] {
+        let binary = directory.build(
+            &format!(
+                r#"
 {HELPERS}
 {PUBLISH}
+struct Wrap[T]{{value:T}}
+fn consume[T,U](plain:T,wrapped:U)->Unit{{}}
 fn main()->I64{{
     let initial=7
     var item=9
     var slot=&initial
+    var untouched=&initial
     let before=slot
-    discard(Publish{{slot:&mut slot,item:&item}})
+    {invocation}
     let _=print_i64(*before)
     let _=print_i64(*slot)
     item=10
@@ -269,15 +363,16 @@ fn main()->I64{{
     0
 }}
 "#
-        ),
-        "generic-drop-publication",
-    );
-    expect(
-        &Command::new(binary).output().unwrap(),
-        0,
-        b"7\n9\n7\n",
-        b"",
-    );
+            ),
+            name,
+        );
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"7\n9\n7\n",
+            b"",
+        );
+    }
 
     for (code, body) in [
         (
@@ -299,6 +394,35 @@ fn main()->I64{{
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
+}
+
+#[test]
+fn hook_free_disposal_does_not_skip_an_independent_owned_publisher() {
+    let source = format!(
+        r#"
+{PUBLISH}
+struct Wrap[T]{{value:T}}
+fn consume[T,U](plain:T,wrapped:U)->Unit{{}}
+fn main()->I64{{
+    let initial=7
+    var item=9
+    var slot=&initial
+    var untouched=&initial
+    consume(&mut untouched,Wrap{{value:Publish{{slot:&mut slot,item:&item}}}})
+    item=10
+    *slot
+}}
+"#
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("a separate opaque family's owned hook still publishes and retains loans");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(
+        &source[error.span.start..error.span.end],
+        "item",
+        "{error:?}"
+    );
 }
 
 #[test]

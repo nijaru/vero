@@ -262,13 +262,23 @@ dependency transport and guards remain. Known wrapper hooks and unrelated effect
 still execute; this is not purity, new DATA, readiness restoration or a private
 identity route. Owners run their actual cleanup later.
 
-Otherwise, a finite input inventory with an empty affine result **maximum** is consumed
-on normal return. An optional result containing T prevents this classification even
+When hidden reconstruction remains necessary, each captured opaque occurrence still
+needs a transitively owned Drop hook to exercise its hidden representation. The
+checker filters both hidden shape expansion and reachable source/destination expansion
+using frozen `has_drop_hook`; references do not import their referents' hooks. This
+bound does not require a finite or consumed inventory. It also applies to borrowed
+opaque occurrences: whole-T slot replacement remains modeled, not hidden projection.
+Complete inputs still drive declared storage writes, suppliers, DATA, dependency
+transport and guards. Known outer wrapper hooks and independent owned hooks remain.
+
+An unpreserved finite input inventory with an empty affine result **maximum** is
+consumed on normal return. An optional result containing T prevents this classification even
 when some alternatives contain none. Generic code and generic wrapper hooks can
 reorder whole values, but cannot supply one original occurrence's hidden fields to
 another's representation-aware destruction. Reachable reconstruction therefore
 admits sources only from the destination's full incoming anchor, including distinct
-field occurrences inside one formal parameter. Shape invalidation remains unchanged.
+field occurrences inside one formal parameter. Shape invalidation through retained
+owned-hook occurrences and ordinary known references remains.
 All source graphs are captured before effects and installed through the same combined
 invocation; anchors do not partition shared canonical storage or actual loans.
 This neither simulates caller-side runtime destruction nor grants readiness, DATA or
@@ -276,7 +286,7 @@ loan release. Existing retained-source, guard, origin and access checks remain.
 Prior forwarding can already merge alternatives within an anchor; this restriction
 does not reconstruct those lost incidences. All other interfaces retain the general
 hidden bound. Future operations or bounds exposing opaque T must extend this closure
-before using either property.
+before using these effect bounds.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;

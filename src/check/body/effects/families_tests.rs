@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}\nfn consume[T](value:T)->Unit{}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}\nfn consume[T](value:T)->Unit{}\nimpl['s,'d] Drop for SlotHandle['s,'d]{fn drop(self:&mut SlotHandle['s,'d])->Unit{*self.slot=self.backup}}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),
@@ -156,7 +156,7 @@ fn frozen_graphs_preserve_lineage_without_granting_acquisition_readiness() {
 }
 
 #[test]
-fn family_mutation_widens_hidden_tags_but_shared_exposure_does_not() {
+fn hook_free_opaque_operations_preserve_hidden_tags_but_exposed_shapes_invalidate() {
     for (nested, borrowed) in [(false, false), (true, false), (false, true), (true, true)] {
         with_checker(|checker, span| {
             let enum_ty = Ty::Enum(0, vec![]);
@@ -240,9 +240,10 @@ fn family_mutation_widens_hidden_tags_but_shared_exposure_does_not() {
             checker
                 .function_effects(&header, &[operand], &site)
                 .unwrap();
-            assert!(
+            assert_eq!(
                 checker.states[&0].borrowing.presence.may_contain(&full),
-                "a generic owning call can write the enum through its hidden Ex pointer"
+                borrowed && !nested,
+                "known writable storage invalidates; opaque hook-free contents cannot dereference"
             );
         });
     }

@@ -54,15 +54,15 @@ pub(super) struct ReachableEffects {
 }
 
 impl FunctionChecker<'_> {
-    pub(super) fn reachable_effects(
+    pub(super) fn reachable_effects<'a>(
         &mut self,
-        inputs: &[Input],
+        inputs: impl IntoIterator<Item = &'a Input> + Clone,
         site: &CallSite,
         isolate_occurrences: bool,
     ) -> Result<ReachableEffects> {
         let span = site.span();
         let destinations = self
-            .reachable_descriptors(inputs, span, true)
+            .reachable_descriptors(inputs.clone(), span, true)
             .into_iter()
             .filter(|d| d.writable && !d.readonly && d.storage.is_some())
             .collect::<Vec<_>>();
@@ -291,22 +291,23 @@ impl FunctionChecker<'_> {
         Ok(effects)
     }
 
-    fn reachable_descriptors(
+    fn reachable_descriptors<'a>(
         &mut self,
-        inputs: &[Input],
+        inputs: impl IntoIterator<Item = &'a Input> + Clone,
         span: Span,
         writable_only: bool,
     ) -> Vec<Descriptor> {
         let mut descriptors = vec![];
         let mut pending = vec![];
-        for input in inputs {
+        for input in inputs.clone() {
             if input.inactive {
                 continue;
             }
             let container = input.source.storage().map(|(parent, _)| parent);
             let slot_origin = container.as_ref().and_then(|parent| {
                 inputs
-                    .iter()
+                    .clone()
+                    .into_iter()
                     .find(|i| &i.source == parent)?
                     .actual
                     .borrow()

@@ -179,22 +179,32 @@ Qualifying calls do not invent hidden descriptor writes or discard pointee obser
 This permits generic product/enum wrapping, unwrapping and repeated forwarding inside
 concrete helpers. It is not purity: known wrapper hooks and unrelated effects still
 run. Acquisition, retained loans, result checks and later destruction remain unchanged.
-Known borrowed components in the declared interface retain the general effect bound.
+Known borrowed components retain declared storage effects, not an inventory
+preservation promise.
 A `List[T] -> List[T]` helper may discard members, and a `T -> Result[T,E]` helper may
 discard its T on an error return, so neither has this preservation promise. A result
 with both a mandatory T field and an extra List[T] can still preserve its one T input.
+
+Closed opaque operations can exercise hidden contents only through actual owned Drop
+hooks. An occurrence with no transitively owned hook adds no hidden mutation, whether
+it is passed whole, stored behind a reference, or occurs inside a List. Plain reference
+cleanup never dereferences its referent. Known mutable T slots can still be replaced:
+declared storage effects, whole-value suppliers and all real loans remain checked.
+This permits hook-free handles to compose through generic pair forwarding, borrowed
+replacement and disposal without inventing writes into their borrowed storage.
+Known wrapper hooks and independent families remain checked; this is not purity.
 
 A separate finite disposal rule applies when no result alternative can retain an
 affine opaque occurrence. For example, `fn consume[T](left:T,right:T)->Unit` and
 `fn consume_pair[T](values:Pair[T])->Unit` cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
-Tags and writable contents still invalidate; published children and backing loans
-still survive when retained. There is no ready-on-Unit or release-on-Drop promise.
-Known borrowed components, unbounded affine inputs and possibly retained affine
-outputs keep the general effect bound. Earlier forwarding may already have merged
-alternatives within one captured graph; this rule does not recover that correlation
-or qualify arbitrary lease collections.
+Occurrences with owned hooks still invalidate tags and writable contents; published
+children and backing loans survive when retained. There is no ready-on-Unit or
+release-on-Drop promise. Known borrowed components, unbounded affine inputs and
+possibly retained affine outputs do not qualify for this occurrence-isolation rule. Earlier forwarding may already have merged
+alternatives within one captured graph, including across generic slot/result exchanges;
+these bounds do not recover that correlation or qualify arbitrary lease collections.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same

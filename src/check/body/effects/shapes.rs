@@ -11,9 +11,9 @@ use crate::{
 use std::collections::BTreeSet;
 
 impl FunctionChecker<'_> {
-    pub(super) fn mutation_shapes(
+    pub(super) fn mutation_shapes<'a>(
         &mut self,
-        inputs: &[Input],
+        inputs: impl IntoIterator<Item = &'a Input>,
         span: Span,
     ) -> BTreeSet<(Place, Ty)> {
         let mut writes = BTreeSet::new();

@@ -117,9 +117,20 @@ impl FunctionChecker<'_> {
         let (shape_writes, reachable) = if opaque_effects == OpaqueEffects::Preserved {
             (BTreeSet::new(), reachable::ReachableEffects::default())
         } else {
+            let program = self.program;
+            // Closed opaque operations can exercise hidden contents only through
+            // an owned hook. Plain reference cleanup never visits its referent.
+            // Known typed-slot writes below still use the complete input set.
+            let effect_inputs = inputs.iter().filter(|input| {
+                input.family_graph.is_none() || program.has_drop_hook(&input.actual)
+            });
             (
-                self.mutation_shapes(&inputs, span),
-                self.reachable_effects(&inputs, site, opaque_effects == OpaqueEffects::Consumed)?,
+                self.mutation_shapes(effect_inputs.clone(), span),
+                self.reachable_effects(
+                    effect_inputs,
+                    site,
+                    opaque_effects == OpaqueEffects::Consumed,
+                )?,
             )
         };
 

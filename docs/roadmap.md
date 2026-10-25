@@ -241,8 +241,9 @@ Preserve whole-affine-value relationships at generic transport boundaries before
 broadening destruction. Per-descriptor supplier unions can retain every possible loan
 while losing which hidden payload and destination belong to the same current value.
 Later cleanup cannot reconstruct that relation. Track coherent alternatives and
-nonduplication across coexisting outputs through ordinary bindings, wrapping,
-initialized exchange, joins, and loops. Concrete mutation must update or invalidate
+nonduplication across coexisting outputs, including returned owners and continuing
+mutable whole-value slots, through ordinary bindings, wrapping, initialized exchange,
+joins, and loops. Concrete mutation must update or invalidate
 affected relationships without dropping real dependencies. Old pointer snapshots and
 loan-issuance sites are not current storage incidence.
 
