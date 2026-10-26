@@ -693,9 +693,11 @@ fn main()->I64{0}
             .unwrap();
         let value = program.functions[id].body.tail.as_ref().unwrap();
         assert!(
-            !program.functions[id]
+            program.functions[id]
                 .loans
-                .has_data(value.borrowing.roots().iter().copied())
+                .targets(value.borrowing.roots().iter().copied())
+                .iter()
+                .all(|target| matches!(target, crate::ir::loans::Target::Lifetime(_)))
         );
     }
 
@@ -723,9 +725,11 @@ fn main()->I64{0}
         // The well-formed callee proves validity IF it returns. Empty inputs
         // still supply no actual pointer, owner, or static provenance.
         assert!(
-            !function
+            function
                 .loans
-                .has_data(function.body.tail.as_ref().unwrap().borrowing.loans())
+                .targets(function.body.tail.as_ref().unwrap().borrowing.loans())
+                .iter()
+                .all(|target| matches!(target, crate::ir::loans::Target::Lifetime(_)))
         );
     }
 

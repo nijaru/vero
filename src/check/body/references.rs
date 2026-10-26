@@ -2,12 +2,18 @@
 mod tests;
 
 use super::FunctionChecker;
+use crate::check::validity::Validity;
 use crate::ir::{
     Expr, ExprKind, Place, PlaceRoot, Ty,
     loans::{Access, LoanId, Target},
     origins::Origin,
 };
 use crate::source::{Diagnostic, Result, Span};
+
+pub(super) struct StorageGuard {
+    pub loan: LoanId,
+    pub validity: Validity,
+}
 
 #[derive(Clone, Copy)]
 enum BorrowSite {
@@ -86,8 +92,7 @@ impl FunctionChecker<'_> {
         };
         let origin = ty.borrow().expect("new reference").0;
         self.inference.witness_type(self.program, &value.ty, origin);
-        self.inference
-            .supply(origin, borrowing.roots().iter().copied());
+        self.supply_origin(origin, borrowing.positions_at(&[]).cloned());
         let mut borrowed = self.expression(ty, ExprKind::Borrow(Box::new(value)), span);
         borrowed.borrowing = borrowing;
         Ok(borrowed)
@@ -126,11 +131,27 @@ impl FunctionChecker<'_> {
             return;
         }
         for (path, leaf) in self.program.borrow_components(ty) {
-            self.inference.supply(
+            if !borrowing.may_contain(&path) {
+                continue;
+            }
+            self.supply_origin(
                 leaf.borrow().expect("borrow component").0,
-                borrowing.at(&path).iter().copied(),
+                borrowing.positions_at(&path).cloned(),
             );
         }
+    }
+
+    pub(super) fn supply_origin(
+        &mut self,
+        origin: Origin,
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+    ) {
+        let positions = positions.into_iter().collect();
+        let validity = self.capabilities.validity(&positions);
+        let possible = positions
+            .iter()
+            .any(|position| self.capabilities.value(position).supply.possible);
+        self.inference.supply(origin, &validity, possible);
     }
 
     pub(super) fn validate_inference(&mut self, span: Span) -> Result<()> {
@@ -142,8 +163,8 @@ impl FunctionChecker<'_> {
                 "inferred outlives obligations require a declared origin bound",
             ));
         }
-        for (required, roots) in self.inference.demands(header) {
-            if !self.valid_origin(&roots.iter().copied().collect::<Vec<_>>(), required) {
+        for (required, validity) in self.inference.demands(header) {
+            if !self.valid_origin(validity, required) {
                 return Err(Diagnostic::new(
                     span,
                     "B003",
@@ -159,33 +180,21 @@ impl FunctionChecker<'_> {
         )
     }
 
-    pub(super) fn valid_origin(&self, roots: &[LoanId], required: Origin) -> bool {
+    pub(super) fn valid_origin(&self, validity: &Validity, required: Origin) -> bool {
         let required = self.inference.resolve(required);
-        !roots.is_empty()
-            && self
-                .loans
-                .validity_targets(roots.iter().copied())
-                .iter()
-                .all(|target| match target {
-                    Target::Static => true,
-                    Target::Lifetime(supplied) => self.program.signatures[self.function]
-                        .bounds
-                        .outlives(self.inference.resolve(*supplied), required),
-                    Target::Incoming(incoming) => self.incoming_origin(incoming, required),
-                    Target::Storage(place) | Target::Enclosing(place) => self
-                        .loans
-                        .resolve(place)
-                        .iter()
-                        .all(|place| match place.root {
-                            PlaceRoot::Incoming(ref incoming) => {
-                                self.incoming_origin(incoming, required)
-                            }
-                            PlaceRoot::Local(_)
-                            | PlaceRoot::Temporary(_)
-                            | PlaceRoot::Member(_) => false,
-                            PlaceRoot::Through { .. } => unreachable!("resolved provenance"),
-                        }),
-                })
+        validity.complete()
+            && validity.targets().all(|target| match target {
+                Target::Static => true,
+                Target::Lifetime(supplied) => self.program.signatures[self.function]
+                    .bounds
+                    .outlives(self.inference.resolve(*supplied), required),
+                Target::Incoming(incoming) => self.incoming_origin(incoming, required),
+                Target::Storage(place) | Target::Enclosing(place) => match place.root {
+                    PlaceRoot::Incoming(ref incoming) => self.incoming_origin(incoming, required),
+                    PlaceRoot::Local(_) | PlaceRoot::Temporary(_) | PlaceRoot::Member(_) => false,
+                    PlaceRoot::Through { .. } => unreachable!("frozen canonical validity"),
+                },
+            })
     }
 
     fn incoming_origin(&self, incoming: &crate::ir::incoming::Incoming, required: Origin) -> bool {
@@ -296,7 +305,12 @@ impl FunctionChecker<'_> {
                     ))
                     && (matches!(required, Origin::Inferred { .. })
                         || !borrowing.has_capabilities()
-                        || self.valid_origin(borrowing.roots(), required))
+                        || self.valid_origin(
+                            &self
+                                .capabilities
+                                .validity(&borrowing.positions_at(&[]).cloned().collect()),
+                            required,
+                        ))
             })
     }
 
@@ -390,11 +404,11 @@ impl FunctionChecker<'_> {
     pub(super) fn check_storage_retention(
         &self,
         destination: &Place,
-        roots: impl IntoIterator<Item = LoanId>,
+        sources: impl IntoIterator<Item = Place>,
         span: Span,
     ) -> Result<()> {
-        let destinations = self.loans.resolve(destination);
-        if self.loans.places(roots).iter().any(|source| {
+        let destinations = self.physical(destination);
+        if sources.into_iter().any(|source| {
             destinations
                 .iter()
                 .any(|destination| source.root == destination.root)
@@ -553,15 +567,14 @@ impl FunctionChecker<'_> {
             && let Some(slot) = slot
             && let Some(guard) = self.descriptor_storage(slot, span)
         {
-            storage.insert(guard);
-            let guards = self.loans.places([guard]).into_iter().collect();
+            storage.insert(guard.loan);
             let sources = borrowing.positions_at(&[]).cloned().collect::<Vec<_>>();
             let mut located = Vec::new();
             for source in sources {
                 let current = self.capabilities.storage_role(&source).clone();
                 let guarded = crate::ir::capabilities::Position::Loaded(span, Box::new(current));
                 self.capabilities.copy(guarded.clone(), &[source].into());
-                self.capabilities.add_guard(&guarded, &guards);
+                self.capabilities.add_guard(&guarded, &guard.validity);
                 located.push(guarded);
             }
             borrowing.locate(&[], located);
@@ -655,7 +668,16 @@ impl FunctionChecker<'_> {
         self.conflict(&place, false, span)
     }
 
-    pub(super) fn descriptor_storage(&mut self, slot: &Place, span: Span) -> Option<LoanId> {
+    pub(super) fn place_validity(&self, place: &Place) -> Validity {
+        match &place.root {
+            PlaceRoot::Through { positions, .. } => self
+                .capabilities
+                .validity(&positions.iter().cloned().collect()),
+            _ => Validity::target(Target::Storage(place.clone())),
+        }
+    }
+
+    pub(super) fn descriptor_storage(&mut self, slot: &Place, span: Span) -> Option<StorageGuard> {
         let PlaceRoot::Through { loans, storage, .. } = &slot.root else {
             return None;
         };
@@ -667,7 +689,12 @@ impl FunctionChecker<'_> {
             loans.iter().copied(),
         );
         self.loans.retain_storage(guard, storage.iter().copied());
-        Some(guard)
+        let mut validity = self.place_validity(slot);
+        validity.retain_storage(self.physical(slot));
+        Some(StorageGuard {
+            loan: guard,
+            validity,
+        })
     }
 
     pub(super) fn borrow_site(
@@ -692,15 +719,11 @@ impl FunctionChecker<'_> {
             .loans
             .issue(site, access, Some(Target::Storage(place.clone())), parents);
         self.loans.retain_storage(id, storage);
-        let guards = self
-            .loans
-            .places(self.loans.storage_guards([id]))
-            .into_iter()
-            .collect();
+        let validity = self.place_validity(place);
         self.capabilities.borrow(
             position.clone(),
             [id].into(),
-            guards,
+            validity,
             access,
             physical,
             &positions,

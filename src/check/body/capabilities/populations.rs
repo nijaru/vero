@@ -177,7 +177,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            crate::check::validity::Validity::empty(),
             Access::Exclusive,
             frame.value(&selected).places.clone(),
             &[selected.clone()].into(),
@@ -211,6 +211,7 @@ mod tests {
         frame.seed(
             position.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: Default::default(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
@@ -220,7 +221,7 @@ mod tests {
                 }]
                 .into(),
                 loans: BTreeSet::new(),
-                guards: BTreeSet::new(),
+                validity: crate::check::validity::Validity::unknown(),
                 derived: Proof::yes(),
             },
         );
@@ -277,7 +278,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            crate::check::validity::Validity::empty(),
             Access::Exclusive,
             frame.value(&parent).places.clone(),
             &[parent.clone()].into(),

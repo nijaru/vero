@@ -162,7 +162,7 @@ impl FunctionChecker<'_> {
                 // widens shape; empty current contents are not enough.
                 if targets.is_empty()
                     || (self.program.contains_borrow(&input.actual)
-                        && !self.loans.exact_address(&storage.destination))
+                        && !self.exact_address(&storage.destination))
                 {
                     return Err(Diagnostic::new(
                         span,
@@ -326,8 +326,9 @@ impl FunctionChecker<'_> {
             ));
         }
         if stored.iter().any(|store| {
-            let temporary =
-                self.ephemeral_borrow(self.retained_loans(store.candidates.roots.iter().copied()));
+            let temporary = self.ephemeral_borrow(
+                self.retained_targets(&store.candidates.places, &store.candidates.validity),
+            );
             // Cleanup may rewrite its own dying storage while full-expression
             // suppliers still exist. Slots reached outside that owner survive
             // the hook and must keep the ordinary temporary-escape rejection.
@@ -336,7 +337,7 @@ impl FunctionChecker<'_> {
                     crate::ir::cleanup::Owner::Local(local) => PlaceRoot::Local(*local),
                     crate::ir::cleanup::Owner::Temporary(span) => PlaceRoot::Temporary(*span),
                 };
-                let destinations = self.loans.resolve(&store.destination);
+                let destinations = self.physical(&store.destination);
                 !destinations.is_empty()
                     && destinations.iter().all(|place| {
                         place.root == root
@@ -357,7 +358,7 @@ impl FunctionChecker<'_> {
         for store in &stored {
             self.check_storage_retention(
                 &store.destination,
-                store.candidates.roots.iter().copied(),
+                self.retained_targets(&store.candidates.places, &store.candidates.validity),
                 span,
             )?;
         }
@@ -412,6 +413,10 @@ impl FunctionChecker<'_> {
                 } else {
                     Target::Lifetime(store.origin)
                 });
+            let mut validity = store.candidates.validity;
+            if let Some(target) = &target {
+                validity.merge(&crate::check::validity::Validity::target(target.clone()));
+            }
             let root = self.loans.issue_output(
                 Site::Stored(site.clone(), store.source.clone()),
                 store.access,
@@ -457,6 +462,8 @@ impl FunctionChecker<'_> {
                 let mut preserved = preserved_sources.clone();
                 let mut places = store.candidates.places.clone();
                 let mut opaque = opaque.clone();
+                let mut validity = validity.clone();
+                let mut address = store.candidates.address;
                 if !weak
                     && declared
                     && !members
@@ -507,6 +514,8 @@ impl FunctionChecker<'_> {
                     sources.insert(position.clone());
                     places.extend(self.capabilities.value(&position).places.iter().cloned());
                     opaque.merge(&self.capabilities.value(&position).opaque);
+                    validity.merge(&self.capabilities.value(&position).validity);
+                    address.merge(self.capabilities.value(&position).address);
                 }
                 let mut derived = port
                     .as_ref()
@@ -531,11 +540,8 @@ impl FunctionChecker<'_> {
                     value: Value {
                         opaque,
                         loans: [root].into(),
-                        guards: self
-                            .loans
-                            .places(self.loans.storage_guards([root]))
-                            .into_iter()
-                            .collect(),
+                        validity,
+                        address,
                         supply,
                         access: store.access,
                         places,
@@ -591,14 +597,19 @@ impl FunctionChecker<'_> {
                     conditional.clone()
                 },
             );
+            let target = candidates.roots.is_empty().then_some(if genuine_constant {
+                Target::Static
+            } else {
+                Target::Lifetime(origin)
+            });
+            let mut validity = candidates.validity;
+            if let Some(target) = &target {
+                validity.merge(&crate::check::validity::Validity::target(target.clone()));
+            }
             let root = self.loans.issue_output(
                 Site::Output(site.clone(), index),
                 access,
-                candidates.roots.is_empty().then_some(if genuine_constant {
-                    Target::Static
-                } else {
-                    Target::Lifetime(origin)
-                }),
+                target,
                 candidates.roots,
                 (id, port.clone()),
             );
@@ -612,14 +623,11 @@ impl FunctionChecker<'_> {
                 value: Value {
                     opaque,
                     loans: [root].into(),
-                    guards: self
-                        .loans
-                        .places(self.loans.storage_guards([root]))
-                        .into_iter()
-                        .collect(),
+                    validity,
                     supply,
                     access,
                     places: candidates.places,
+                    address: candidates.address,
                     derived,
                 },
                 sources: candidates.positions,

@@ -444,7 +444,11 @@ fn main()->I64{0}
                 .may_contain(&[Component::Variant(0), Component::Element])
         );
         assert!(
-            !function.loans.has_data(choice.borrowing.loans()),
+            function
+                .loans
+                .targets(choice.borrowing.loans())
+                .iter()
+                .all(|target| { matches!(target, crate::ir::loans::Target::Lifetime(_)) }),
             "vacuity is not physical DATA"
         );
     }

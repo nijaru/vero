@@ -449,7 +449,9 @@ validity through later operands without exercising embedded referents; activatio
 uses current contents rather than an obsolete payload snapshot. Descriptor loads check storage reads independently of referent
 access. Invariant type/origin checking precedes relocation. Snapshotting both sides
 before stores preserves old loan roots and current-value permissions across exact
-or weak storage updates. Noncontinuing preparation uses the existing Sequence and
+or weak storage updates. Captured address roles are separate from displaced payload
+positions; freezing old payloads cannot overwrite the pointers used for installation.
+Noncontinuing preparation uses the existing Sequence and
 hypothetical suffix path and never publishes an exchange. Native lowering performs
 raw loads/stores and initialization-flag transfers without destruction or allocation
 between displacement and installation; ordinary assignment still destroys its
@@ -596,19 +598,36 @@ Replacing its slot never retargets surviving copies or children.
 
 ## Loans and storage contents
 
-`src/ir/loans.rs` records access, possible targets, and retention dependencies. Targets
-distinguish local storage, explicit incoming referents, projected storage, static
-storage, and expression temporaries. Symbolic origins describe validity, not
-addresses or disjointness. A projected field address is distinct from retained
-parent dependencies, so borrowing a field need not borrow every sibling.
+`src/ir/loans.rs` records issuance metadata and causal history for the checked IR
+and diagnostics. Stable sites summarize loop instances; they do not own a current
+value's addresses, validity, or permissions. The current value frame owns possible
+referent places and their typed-route extent. An enclosing retention footprint is
+not an exact subobject address, even when its source and result types match.
+Canonical reads, writes, shape queries, and finite address choices use these current
+facts rather than expanding issuance history. Exact routes still do not identify
+individual List members or prove singleton addresses.
+
+`src/check/validity.rs` owns frozen validity obligations: canonical storage,
+incoming descriptors, static storage, and lifetime-only evidence, with unknown
+evidence represented explicitly. Validity queries, copies, and joins share one
+alternatives operation: verified absent alternatives supply no competing pointer
+or guard when a non-absent source exists. If every alternative is absent, their
+declared lifetime evidence remains for hypothetical source checking, without
+runtime DATA. Missing sources are unknown; lifetime-only evidence is not absence.
+Copying or reborrowing captures the actual value's ancestry; replacing its former
+source does not retarget that ancestry.
+Symbolic origins describe validity, not addresses or disjointness. A projected
+field address is distinct from its retained parent scopes, so borrowing a field
+need not retain every sibling's current descriptor contents.
 
 Continuing borrowed descriptor storage has separate validity guards. Dereferencing
 an exclusive descriptor loaded through a borrowed slot captures a shared storage
 guard; an actual child loan retains it independently of its referent-access parents.
 A shared descriptor copy adds no guard on its current slot, but preserves inherited
-guards. Loan validity walks include guards; DATA and referent-address projections do
-not. The current value frame carries actual loan roots across relocation and joins
-so writes check held guards without granting new lineage or peer permissions.
+guards. The current value's validity snapshot retains those scopes and the actual
+parent obligations; DATA and address projections do not acquire the guards' targets.
+Relocation preserves the snapshot and joins retain possible obligations. Writes
+check the frozen physical guards without granting new lineage or peer permissions.
 Cleanup and loop exits validate guarded storage as well as referent storage.
 
 A child cannot export the embedded descriptor's longer origin through a continuing
@@ -638,8 +657,9 @@ current value positions. A finite authority frame records each position's
 possible data regions, input derivation, and directed relationships to other
 current values. Copy, move, borrow, and storage replacement transfer these
 relationships; replacing a descriptor does not retarget old children. Loan-site
-IDs remain retention summaries, not value identity. `body/memory.rs` reads and updates canonical contents in local,
-incoming, and temporary storage. References carry capability roots, not cached
+IDs remain issuance metadata, not value identity or current retention evidence.
+`body/memory.rs` reads and updates canonical contents in local, incoming, and
+temporary storage. References carry capability roots, not cached
 referent contents. Typed incoming source routes in `src/ir/incoming.rs`
 distinguish loading a descriptor from entering its referent; copying a stored
 ByteView and borrowing its slot therefore retain different roots and origins.
@@ -652,9 +672,11 @@ any-element path; element projection selects that path before
 Copy acquisition. Empty lists and inactive variants have no fabricated holders,
 though their type arguments still satisfy nominal requirements.
 
-Live descriptors retain loans reachable through current referent contents.
-This retention is separate from access lineage: reaching an inner descriptor
-does not grant additional authority. Temporary-owner markers prohibit retaining
+Live descriptors retain scopes from their frozen validity and descriptors reachable
+through their current referent contents. Only referent DATA recurses into current
+canonical contents: a retained parent scope or storage guard does not load whatever
+that ancestor or descriptor slot contains now. This retention is separate from
+access lineage: reaching an inner descriptor does not grant additional authority. Temporary-owner markers prohibit retaining
 references to temporary slots; loading an independently valid stored descriptor
 retains its own data roots. Scope exits check live holders before ending local
 storage, so another loop iteration cannot revive an earlier pointer. Caller-backed
@@ -703,11 +725,12 @@ with query-local tentative links: it cannot anchor caller origins or make candid
 order affect later evidence. Repeated invariant arguments must still agree within
 one query; obligations are not additional declaration assumptions.
 
-Every supplying loan must satisfy a later rigid anchor. Coercion retains raw
-destination evidence before application equality, so canonicalization cannot
-erase earlier suppliers. Deferred call bounds remain obligations while their
-endpoints are inferred. Transitive demands validate every supplier when a
-region becomes rigid. Requested relations cannot supply missing header bounds;
+Every actual supplying value must satisfy a later rigid anchor. Coercion freezes
+its validity evidence before application equality, so canonicalization or descriptor
+replacement cannot erase earlier suppliers. Inference retains snapshots, not loan
+IDs to expand later: unrelated issuance growth cannot add a supplier's obligations.
+Deferred call bounds remain obligations while their endpoints are inferred.
+Transitive demands validate every captured supplier when a region becomes rigid. Requested relations cannot supply missing header bounds;
 a static demand needs static provenance. Unresolved phantom arguments diagnose.
 
 Typed outlives demands remain separate from validity witnesses. A successfully

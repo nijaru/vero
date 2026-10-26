@@ -18,7 +18,7 @@ pub(super) struct View {
 
 impl FunctionChecker<'_> {
     pub(super) fn is_guard_slot(&self, place: &Place) -> bool {
-        let targets = self.loans.resolve(place);
+        let targets = self.physical(place);
         !targets.is_empty() && targets.iter().all(|target| {
             target.fields.is_empty() && matches!(target.root, PlaceRoot::Temporary(span) if self.guard_slots.contains(&span))
         })

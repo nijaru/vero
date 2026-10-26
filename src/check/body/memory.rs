@@ -3,7 +3,7 @@ use crate::ir::{
     Place, PlaceRoot, Ty,
     borrowing::{Borrowing, Component},
     incoming::Incoming,
-    loans::{Access, LoanId, Site, Target},
+    loans::{Access, Site, Target},
 };
 use crate::source::{Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
@@ -36,10 +36,8 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn temporary_escapes(&self, contents: &Borrowing) -> bool {
-        let roots = self.retained_loans(contents.loans());
         let owners = self
-            .loans
-            .places(roots)
+            .retained_places(contents.positions().cloned())
             .into_iter()
             .filter_map(|place| {
                 if let PlaceRoot::Temporary(owner) = place.root {
@@ -118,22 +116,19 @@ impl FunctionChecker<'_> {
             let root = self.loans.issue(
                 Site::Incoming(source.clone()),
                 leaf.borrow().expect("stored descriptor").1,
-                Some(Target::Incoming(source)),
+                Some(Target::Incoming(source.clone())),
                 [],
             );
             let position =
                 crate::ir::capabilities::Position::Incoming(incoming.clone(), path.clone());
             self.capabilities.seed_input(
                 position.clone(),
-                super::capabilities::Value {
-                    opaque: Default::default(),
-                    loans: [root].into(),
-                    guards: BTreeSet::new(),
-                    supply: super::capabilities::Supply::real(),
-                    access: leaf.borrow().expect("stored descriptor").1,
-                    places: self.loans.places([root]).into_iter().collect(),
+                super::capabilities::Value::incoming(
+                    source,
+                    leaf.borrow().expect("stored descriptor").1,
+                    root,
                     derived,
-                },
+                ),
             );
             contents.insert(path.clone(), [root]);
             contents.locate(&path, [position]);
@@ -181,13 +176,16 @@ impl FunctionChecker<'_> {
             );
             let inactive = !contents.may_contain(&path);
             let value = super::capabilities::Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: if inactive {
                     super::capabilities::Opaque::None
                 } else {
                     super::capabilities::Opaque::Unknown
                 },
                 loans: [root].into(),
-                guards: BTreeSet::new(),
+                // Known absence supplies no DATA, but hypothetical source
+                // still checks this payload's declared lifetime.
+                validity: crate::check::validity::Validity::target(Target::Lifetime(origin)),
                 supply: if !inactive {
                     super::capabilities::Supply::lifetime()
                 } else {
@@ -212,14 +210,14 @@ impl FunctionChecker<'_> {
     // merged read and writing it back would assign every candidate owner's
     // descriptors to all other owners, destroying their independent authority.
     pub(super) fn complete_storage_projection(&mut self, place: &Place, ty: &Ty, span: Span) {
-        if !self.loans.exact_address(place) {
+        if !self.exact_address(place) {
             assert!(
                 !self.program.contains_borrow(ty),
                 "borrow-containing addresses require exact lending routes"
             );
             return;
         }
-        for target in self.loans.resolve(place) {
+        for target in self.physical(place) {
             if let PlaceRoot::Incoming(incoming) = &target.root {
                 self.seed_incoming(incoming);
             }
@@ -236,7 +234,7 @@ impl FunctionChecker<'_> {
 
     pub(super) fn contents(&mut self, place: &Place, ty: &Ty, span: Span) -> Borrowing {
         let mut contents = Borrowing::default();
-        if !self.loans.exact_address(place) {
+        if !self.exact_address(place) {
             assert!(
                 !self.program.contains_borrow(ty),
                 "borrow-containing addresses require exact lending routes"
@@ -244,7 +242,7 @@ impl FunctionChecker<'_> {
             contents.presence.complete(self.program, ty);
             return contents;
         }
-        let targets = self.loans.resolve(place);
+        let targets = self.physical(place);
         for (index, target) in targets.iter().enumerate() {
             if let PlaceRoot::Incoming(incoming) = &target.root {
                 self.seed_incoming(incoming);
@@ -322,24 +320,62 @@ impl FunctionChecker<'_> {
 
     // Reachability retains dependencies, not authority lineage. Loading an
     // inner descriptor does not make it a child of the outer reference.
-    pub(super) fn retained_loans(
+    pub(super) fn retained_positions(
         &self,
-        roots: impl IntoIterator<Item = LoanId>,
-    ) -> BTreeSet<LoanId> {
-        let mut pending = roots.into_iter().collect::<Vec<_>>();
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+    ) -> BTreeSet<crate::ir::capabilities::Position> {
+        let mut pending = positions.into_iter().collect::<Vec<_>>();
         let mut retained = BTreeSet::new();
-        while let Some(root) = pending.pop() {
-            if !retained.insert(root) {
+        while let Some(position) = pending.pop() {
+            if !retained.insert(position.clone()) {
                 continue;
             }
-            pending.extend(self.loans.storage_guards([root]));
-            for target in self.loans.places([root]) {
-                let contents = self.storage(&target.root);
+            let value = self.capabilities.value(&position);
+            if value.supply.is_absent() {
+                continue;
+            }
+            for place in &value.places {
+                let contents = self.storage(&place.root);
                 if let Some(contents) = contents {
-                    pending.extend(contents.subtree(&target.fields).loans());
+                    pending.extend(contents.subtree(&place.fields).positions().cloned());
                 }
             }
         }
+        retained
+    }
+
+    pub(super) fn retained_places(
+        &self,
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+    ) -> BTreeSet<Place> {
+        self.retained_positions(positions)
+            .iter()
+            .map(|position| self.capabilities.value(position))
+            .filter(|value| !value.supply.is_absent())
+            .flat_map(|value| value.places.iter().cloned().chain(value.validity.places()))
+            .collect()
+    }
+
+    // A pending store has not acquired a current descriptor position yet.
+    // Traverse only its referent DATA into current canonical contents. Frozen
+    // parent validity and guarded storage retain scopes, not whatever those
+    // ancestors or descriptor slots happen to contain now.
+    pub(super) fn retained_targets(
+        &self,
+        places: &BTreeSet<Place>,
+        validity: &crate::check::validity::Validity,
+    ) -> BTreeSet<Place> {
+        let mut retained = places.clone();
+        retained.extend(validity.places());
+        retained.extend(self.retained_places(places.iter().flat_map(|place| {
+            self.storage(&place.root).into_iter().flat_map(|contents| {
+                contents
+                    .subtree(&place.fields)
+                    .positions()
+                    .cloned()
+                    .collect::<Vec<_>>()
+            })
+        })));
         retained
     }
 
@@ -390,11 +426,11 @@ impl FunctionChecker<'_> {
             // views still carry the lending descriptor's conditional evidence.
             return;
         }
-        let targets = self.loans.resolve(place);
-        if !self.loans.exact_address(place) || targets.len() != 1 {
+        let targets = self.physical(place);
+        if !self.exact_address(place) || targets.len() != 1 {
             return;
         }
-        let target = &targets[0];
+        let target = targets.first().expect("one current address");
         if target.fields.contains(&Component::Element) {
             return;
         }
@@ -477,11 +513,11 @@ impl FunctionChecker<'_> {
         if !self.program.contains_borrow(ty) && !self.program.has_drop_hook(ty) {
             return;
         }
-        if !self.loans.exact_address(destination) {
+        if !self.exact_address(destination) {
             self.unknown_presence(destination, ty);
             return;
         }
-        for target in self.loans.resolve(destination) {
+        for target in self.physical(destination) {
             let stored = self.storage_mut(&target.root);
             stored
                 .presence
@@ -490,7 +526,7 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn presence_writes(&self, destination: &Place, ty: &Ty) -> BTreeSet<(Place, Ty)> {
-        let exact = self.loans.exact_address(destination);
+        let exact = self.exact_address(destination);
         self.physical(destination)
             .into_iter()
             .map(|mut target| {
@@ -597,7 +633,11 @@ impl FunctionChecker<'_> {
         population: bool,
         span: Span,
     ) -> Result<()> {
-        self.check_storage_retention(destination, self.retained_loans(value.loans()), span)?;
+        self.check_storage_retention(
+            destination,
+            self.retained_places(value.positions().cloned()),
+            span,
+        )?;
         let writes = self
             .physical(destination)
             .into_iter()
@@ -607,7 +647,7 @@ impl FunctionChecker<'_> {
             })
             .collect();
         self.capabilities.invalidate_referents(&writes);
-        if !self.loans.exact_address(destination) {
+        if !self.exact_address(destination) {
             assert!(
                 !value.has_capabilities(),
                 "borrow-containing stores require exact lending routes"
@@ -617,7 +657,7 @@ impl FunctionChecker<'_> {
             self.unknown_presence(destination, &Ty::Unit);
             return Ok(());
         }
-        let targets = self.loans.resolve(destination);
+        let targets = self.physical(destination);
         let uncertain = weak || targets.len() != 1;
         let mut changed = BTreeSet::new();
         for target in targets {

@@ -67,6 +67,9 @@ impl FunctionChecker<'_> {
                             continue;
                         }
                         parents.include(input, SupplierKind::Fresh, &self.capabilities);
+                        if !exact {
+                            parents.address = crate::check::body::capabilities::Address::Enclosing;
+                        }
                         if input.roots.is_empty() {
                             continue;
                         }
@@ -109,7 +112,8 @@ impl FunctionChecker<'_> {
                             && let Some(guard) =
                                 self.descriptor_storage(&storage.descriptor(), site.span())
                         {
-                            self.loans.retain_storage(root, [guard]);
+                            self.loans.retain_storage(root, [guard.loan]);
+                            parents.validity.merge(&guard.validity);
                         }
                         parents.roots.push(root);
                     }

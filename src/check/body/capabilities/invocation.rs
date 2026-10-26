@@ -104,10 +104,11 @@ impl Frame {
                     current.value.derived = current.value.derived.and(&output.value.derived);
                     if output.value.supply.possible {
                         current.value.places.extend(output.value.places);
+                        current.value.address.merge(output.value.address);
                     }
                     current.value.opaque.merge(&output.value.opaque);
                     current.value.loans.extend(output.value.loans);
-                    current.value.guards.extend(output.value.guards);
+                    current.value.validity.merge(&output.value.validity);
                     current.value.supply =
                         Supply::alternatives([&current.value.supply, &output.value.supply]);
                     let fresh = current
@@ -359,6 +360,7 @@ mod tests {
             frame.seed(
                 position(n),
                 super::super::Value {
+                    address: crate::check::body::capabilities::Address::Exact,
                     opaque: Default::default(),
                     supply: Supply::real(),
                     access: Access::Exclusive,
@@ -370,7 +372,7 @@ mod tests {
                     }]
                     .into(),
                     loans: BTreeSet::new(),
-                    guards: BTreeSet::new(),
+                    validity: crate::check::validity::Validity::unknown(),
                 },
             );
         }
@@ -473,7 +475,7 @@ mod tests {
             state.borrow(
                 position(1),
                 BTreeSet::new(),
-                BTreeSet::new(),
+                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
                 state.value(&position(0)).places.clone(),
                 &[position(0)].into(),
@@ -505,7 +507,9 @@ mod tests {
                 outputs.push(alias);
             }
             let mut result_value = state.value(&position(1)).clone();
-            result_value.guards = result_value.places.clone();
+            result_value
+                .validity
+                .retain_storage(result_value.places.iter().cloned());
             outputs.push(Outgoing {
                 position: position(4),
                 role: Some(super::super::Port::Result(vec![]).into()),

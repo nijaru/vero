@@ -3,20 +3,26 @@ mod literals;
 mod numbers;
 pub(super) use numbers::Numbers;
 
+use super::validity::Validity;
 use crate::ir::{
     self, Ty,
-    loans::LoanId,
     origins::{Bounds, Origin},
     parameters::TypeRequirement,
 };
 use crate::source::Span;
+
+#[derive(Clone, Default)]
+struct Supplier {
+    validity: Validity,
+    possible: bool,
+}
 use std::collections::{BTreeMap, BTreeSet};
 
 // Equality of application arguments is distinct from outlives and from the
 // address/authority graph. Only flexible variables acquire substitution links.
 pub(super) struct OriginCheckpoint {
     links: BTreeMap<Origin, Origin>,
-    suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
+    suppliers: BTreeMap<Origin, Supplier>,
     outlives: BTreeSet<(Origin, Origin)>,
     type_demands: BTreeMap<(Ty, Origin), Span>,
     type_witnesses: BTreeSet<(Ty, Origin)>,
@@ -26,7 +32,7 @@ pub(super) struct OriginCheckpoint {
 #[derive(Default)]
 pub(super) struct Inference {
     links: BTreeMap<Origin, Origin>,
-    suppliers: BTreeMap<Origin, BTreeSet<LoanId>>,
+    suppliers: BTreeMap<Origin, Supplier>,
     outlives: BTreeSet<(Origin, Origin)>,
     type_demands: BTreeMap<(Ty, Origin), Span>,
     type_witnesses: BTreeSet<(Ty, Origin)>,
@@ -137,21 +143,21 @@ impl Inference {
         true
     }
 
-    pub fn supply(&mut self, origin: Origin, roots: impl IntoIterator<Item = LoanId>) {
+    pub fn supply(&mut self, origin: Origin, validity: &Validity, possible: bool) {
         if !matches!(origin, Origin::Inferred { .. }) {
             return;
         }
-        let suppliers = self.suppliers.entry(origin).or_default();
-        let before = suppliers.len();
-        suppliers.extend(roots);
-        self.revision += usize::from(suppliers.len() != before);
+        let supplier = self.suppliers.entry(origin).or_default();
+        let changed = supplier.validity.merge(validity) || possible && !supplier.possible;
+        supplier.possible |= possible;
+        self.revision += usize::from(changed);
     }
 
-    pub fn has_suppliers(&self, origin: Origin, loans: &crate::ir::loans::Loans) -> bool {
+    pub fn has_suppliers(&self, origin: Origin) -> bool {
         let origin = self.resolve(origin);
-        self.suppliers.iter().any(|(&key, roots)| {
-            loans.has_data(roots.iter().copied()) && self.resolve(key) == origin
-        })
+        self.suppliers
+            .iter()
+            .any(|(&key, supplier)| supplier.possible && self.resolve(key) == origin)
     }
 
     pub fn require(&mut self, longer: Origin, shorter: Origin) {
@@ -302,7 +308,7 @@ impl Inference {
         }
     }
 
-    pub fn demands(&self, header: &Bounds) -> Vec<(Origin, &BTreeSet<LoanId>)> {
+    pub fn demands(&self, header: &Bounds) -> Vec<(Origin, &Validity)> {
         let constraints = self.constraints(header);
         let required = self
             .nodes(&constraints)
@@ -310,12 +316,12 @@ impl Inference {
             .filter(|origin| !matches!(origin, Origin::Inferred { .. }))
             .collect::<Vec<_>>();
         let mut demands = vec![];
-        for (&origin, roots) in &self.suppliers {
-            if !roots.is_empty() {
+        for (&origin, supplier) in &self.suppliers {
+            if !supplier.validity.is_empty() {
                 let supplied = self.resolve(origin);
                 for &required in &required {
                     if constraints.outlives(supplied, required) {
-                        demands.push((required, roots));
+                        demands.push((required, &supplier.validity));
                     }
                 }
             }
@@ -487,6 +493,17 @@ mod tests {
     use super::*;
     use crate::{ir::origins::Owner, source::Span};
 
+    fn validity(locals: &[usize]) -> Validity {
+        let mut result = Validity::empty();
+        for &local in locals {
+            result.merge(&Validity::target(ir::loans::Target::Storage(ir::Place {
+                root: ir::PlaceRoot::Local(local),
+                fields: vec![],
+            })));
+        }
+        result
+    }
+
     #[test]
     fn application_equality_preserves_phantoms_and_supplier_demands() {
         let site = Span {
@@ -507,8 +524,8 @@ mod tests {
         let mut bounds = Bounds::default();
         bounds.require(rigid, other);
         let mut inference = Inference::default();
-        inference.supply(a, [1]);
-        inference.supply(b, [2]);
+        inference.supply(a, &validity(&[1]), true);
+        inference.supply(b, &validity(&[2]), true);
         assert!(inference.applications(
             &Ty::Record(
                 0,
@@ -544,12 +561,8 @@ mod tests {
             )
         );
         assert_eq!(
-            inference
-                .demands(&Bounds::default())
-                .into_iter()
-                .map(|(origin, roots)| (origin, roots.iter().copied().collect::<Vec<_>>()))
-                .collect::<Vec<_>>(),
-            [(rigid, vec![1]), (rigid, vec![2])]
+            inference.demands(&Bounds::default()),
+            [(rigid, &validity(&[1])), (rigid, &validity(&[2]))]
         );
         assert!(!inference.applications(
             &Ty::Enum(0, vec![crate::ir::parameters::Argument::Origin(rigid)]),
@@ -602,7 +615,10 @@ mod tests {
         };
         let header = Bounds::default();
         let mut inference = Inference::default();
-        inference.supply(a, [1, 2]);
+        let mut supplied = validity(&[1, 2]);
+        inference.supply(a, &supplied, true);
+        // Later metadata growth is not another supplying occurrence.
+        supplied.merge(&validity(&[3]));
         inference.require(a, b);
         inference.require(b, c);
         inference.equate(c, rigid, &header);
@@ -611,7 +627,13 @@ mod tests {
         assert_eq!(inference.resolve(b), b);
         assert_eq!(
             inference.demands(&header),
-            vec![(rigid, &BTreeSet::from([1, 2]))]
+            vec![(rigid, &validity(&[1, 2]))]
+        );
+        // Supplying that changed value does add its real obligation.
+        inference.supply(a, &supplied, true);
+        assert_eq!(
+            inference.demands(&header),
+            vec![(rigid, &validity(&[1, 2, 3]))]
         );
         inference.equate(a, other, &header);
         assert!(
@@ -623,7 +645,7 @@ mod tests {
         assert!(inference.validate_relations(&bounded));
 
         let mut static_inference = Inference::default();
-        static_inference.supply(a, [3]);
+        static_inference.supply(a, &validity(&[3]), true);
         static_inference.require(a, b);
         static_inference.require(b, Origin::Static);
         assert!(static_inference.validate_relations(&header));
@@ -631,7 +653,7 @@ mod tests {
         assert_eq!(static_inference.resolve(b), Origin::Static);
         assert_eq!(
             static_inference.demands(&header),
-            vec![(Origin::Static, &BTreeSet::from([3]))]
+            vec![(Origin::Static, &validity(&[3]))]
         );
         let revision = static_inference.revision();
         static_inference.require(a, b);

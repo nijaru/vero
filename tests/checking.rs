@@ -1271,7 +1271,6 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut *slot{Choice.Le
 fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
     for source in [
         "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
         "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{var e:E['static]=E.Empty;match &mut e{E.Empty=>{0},E.Ref(value)=>{**value}}}",
         "struct P['a]{owner:Bytes,r:&'a I64}\nenum E['a]{Empty,Data(P['a])}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Data(value)=>{*value.r}}}",
         "enum E['a,'b] where 'b:'a{Empty,Ref(&'a &'b I64)}\nfn main()->I64{let e:E['static,'static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{**value}}}",
@@ -1297,13 +1296,22 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
         ("if flag{&left}else{&right}", "{*value}"),
         ("if flag{left}else{right}", "{value}"),
     ] {
-        rejects(
-            &format!(
-                "enum E['a]{{Empty,Data(ByteView['a])}}\nfn bad['a](input:ByteView['a],flag:Bool)->ByteView['static]{{let left:E['a]=E.Data(b\"known\");let right:E['a]=E.Empty;let selected={selected};match selected{{E.Empty=>{{b\"\"}},E.Data(value)=>{arm}}}}}\nfn main()->I64{{0}}"
-            ),
-            "B003",
-        );
+        // Only the live alternative supplies a pointer. A real nonstatic
+        // pointer or a private producer's unknown payload still competes with it.
+        for right in ["E.Empty", "E.Data(input)", "empty()"] {
+            let source = format!(
+                "enum E['a]{{Empty,Data(ByteView['a])}}\nfn empty['a]()->E['a]{{E.Empty}}\nfn select['a](input:ByteView['a],flag:Bool)->ByteView['static]{{let left:E['a]=E.Data(b\"known\");let right:E['a]={right};let selected={selected};match selected{{E.Empty=>{{b\"\"}},E.Data(value)=>{arm}}}}}\nfn main()->I64{{0}}"
+            );
+            if right == "E.Empty" {
+                check_source(&source).unwrap();
+            } else {
+                rejects(&source, "B003");
+            }
+        }
     }
+    check_source(
+        "enum E['a]{Empty,Data(ByteView['a])}\nfn select['a](input:E['a],flag:Bool)->ByteView['static]{match &input{E.Empty=>{let selected=if flag{E['a].Data(b\"known\")}else{input};match selected{E.Empty=>{b\"\"},E.Data(value)=>{value}}},E.Data(_)=>{b\"\"}}}\nfn main()->I64{0}",
+    ).unwrap();
     rejects(
         "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{*value}}}",
         "T001",

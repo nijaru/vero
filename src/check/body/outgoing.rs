@@ -504,9 +504,10 @@ mod tests {
         frame.seed(
             parent.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: Default::default(),
                 loans: Default::default(),
-                guards: Default::default(),
+                validity: crate::check::validity::Validity::unknown(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: places.clone(),
@@ -516,7 +517,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            crate::check::validity::Validity::empty(),
             Access::Exclusive,
             places,
             &BTreeSet::from([parent.clone()]),
@@ -565,9 +566,10 @@ mod tests {
         absent.seed(
             parent.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: Default::default(),
                 loans: Default::default(),
-                guards: Default::default(),
+                validity: crate::check::validity::Validity::unknown(),
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: BTreeSet::from([Place {
@@ -580,9 +582,10 @@ mod tests {
         absent.seed(
             result.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: Opaque::Unknown,
                 loans: Default::default(),
-                guards: Default::default(),
+                validity: crate::check::validity::Validity::unknown(),
                 supply: Supply::lifetime(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -608,9 +611,10 @@ mod tests {
         supplied.seed(
             result.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 opaque: Default::default(),
                 loans: Default::default(),
-                guards: Default::default(),
+                validity: crate::check::validity::Validity::unknown(),
                 supply: Supply::real(),
                 access: Access::Shared,
                 places: BTreeSet::new(),
@@ -646,9 +650,10 @@ mod tests {
                 role: Some(returned.clone().into()),
                 sources: BTreeSet::new(),
                 value: Value {
+                    address: crate::check::body::capabilities::Address::Exact,
                     opaque: Default::default(),
                     loans: Default::default(),
-                    guards: Default::default(),
+                    validity: crate::check::validity::Validity::unknown(),
                     supply: Supply::lifetime(),
                     access: Access::Exclusive,
                     places: BTreeSet::new(),

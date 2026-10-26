@@ -56,11 +56,11 @@ impl FunctionChecker<'_> {
         // also manifests as a conflicting access to the displaced owner.
         self.check_storage_retention(
             place,
-            self.retained_loans(value.borrowing.loans()),
+            self.retained_places(value.borrowing.positions().cloned()),
             value.span,
         )?;
         self.conflict(place, true, target.span)?;
-        if self.ephemeral_borrow(self.retained_loans(value.borrowing.loans())) {
+        if self.ephemeral_borrow(self.retained_places(value.borrowing.positions().cloned())) {
             return Err(Diagnostic::new(
                 value.span,
                 "B003",

@@ -99,13 +99,11 @@ impl FunctionChecker<'_> {
         for input in &inputs {
             self.require_input_data(input, value.span);
         }
-        for place in self.loans.places(
-            self.retained_loans(
-                inputs
-                    .iter()
-                    .filter(|input| !input.inactive)
-                    .flat_map(|input| input.roots.iter().copied()),
-            ),
+        for place in self.retained_places(
+            inputs
+                .iter()
+                .filter(|input| !input.inactive)
+                .flat_map(|input| input.positions.iter().cloned()),
         ) {
             self.available(&place, value.span)?;
         }

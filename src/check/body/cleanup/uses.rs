@@ -307,8 +307,8 @@ impl FunctionChecker<'_> {
             // sequence of simultaneously existing owned subtrees.
             if let DestructionContents::Variants(variants) = &schema.contents
                 && !place.fields.contains(&Component::Element)
-                && self.loans.exact_address(&place)
-                && !self.loans.resolve(&place).is_empty()
+                && self.exact_address(&place)
+                && !self.physical(&place).is_empty()
             {
                 let contents = self.contents(&place, &ty, destruction.site(path.clone()).span());
                 let tags = contents.presence.tags(&[]).expect("initialized sum shape");
@@ -422,8 +422,7 @@ impl FunctionChecker<'_> {
             index: 0,
         };
         self.inference.witness_type(self.program, ty, origin);
-        self.inference
-            .supply(origin, borrowing.roots().iter().copied());
+        self.supply_origin(origin, borrowing.positions_at(&[]).cloned());
         let receiver = Ty::Reference {
             origin,
             access: Access::Exclusive,

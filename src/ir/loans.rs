@@ -188,19 +188,10 @@ impl Loans {
     pub fn revision(&self) -> usize {
         self.revision
     }
-    pub fn access(&self, id: LoanId) -> Access {
-        self.entries[id].access
-    }
 
+    // Inspect emitted issuance metadata in tests, never current access evidence.
+    #[cfg(test)]
     pub fn targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
-        self.walk_targets(roots, false)
-    }
-
-    pub fn validity_targets(&self, roots: impl IntoIterator<Item = LoanId>) -> Vec<&Target> {
-        self.walk_targets(roots, true)
-    }
-
-    fn walk_targets(&self, roots: impl IntoIterator<Item = LoanId>, storage: bool) -> Vec<&Target> {
         let mut pending = roots.into_iter().collect::<Vec<_>>();
         let mut seen = BTreeSet::new();
         let mut targets = Vec::new();
@@ -218,9 +209,6 @@ impl Loans {
                 }
             }
             pending.extend(&loan.dependencies);
-            if storage {
-                pending.extend(&loan.storage);
-            }
         }
         targets
     }
@@ -231,24 +219,6 @@ impl Loans {
             self.project(id, &[], &mut BTreeSet::new(), &mut places);
         }
         places.into_iter().collect()
-    }
-
-    pub fn resolve(&self, place: &Place) -> Vec<Place> {
-        // A checked transaction captures one address, not one immutable global
-        // loan graph. Replayed issuance may grow those roots' retention.
-        if let Some(target) = place.selected_target() {
-            return vec![target];
-        }
-        match &place.root {
-            PlaceRoot::Through { loans, .. } => {
-                let mut places = BTreeSet::new();
-                for &id in loans {
-                    self.project(id, &place.fields, &mut BTreeSet::new(), &mut places);
-                }
-                places.into_iter().collect()
-            }
-            _ => vec![place.clone()],
-        }
     }
 
     fn project(
@@ -315,27 +285,6 @@ impl Loans {
             }
         }
         visiting.remove(&id);
-    }
-
-    pub fn exact_address(&self, place: &Place) -> bool {
-        if place.selected_target().is_some() {
-            return true;
-        }
-        match &place.root {
-            PlaceRoot::Through { loans, .. } => !self
-                .targets(loans.iter().copied())
-                .iter()
-                .any(|target| matches!(target, Target::Enclosing(_))),
-            _ => true,
-        }
-    }
-
-    pub fn has_data(&self, roots: impl IntoIterator<Item = LoanId>) -> bool {
-        self.targets(roots).iter().any(|target| match target {
-            Target::Static | Target::Incoming(_) => true,
-            Target::Storage(place) | Target::Enclosing(place) => !self.resolve(place).is_empty(),
-            Target::Lifetime(_) => false,
-        })
     }
 
     pub fn check_roots(&self, locals: usize, program: &CheckedProgram, function: usize) {
@@ -507,24 +456,15 @@ mod tests {
         );
         loans.retain_storage(absent, [guard]);
         assert_eq!(loans.storage_guards([absent]), BTreeSet::from([guard]));
-        assert!(
-            loans
-                .validity_targets([absent])
-                .contains(&&Target::Storage(slot.clone()))
-        );
         assert!(!loans.targets([absent]).contains(&&Target::Storage(slot)));
         assert!(loans.places([absent]).is_empty());
-        assert!(
-            !loans.has_data([absent]),
-            "storage is not a pointer supplier"
-        );
         let copied = loans.issue(Site::Descriptor(span), Access::Shared, None, [absent]);
         assert_eq!(loans.storage_guards([copied]), BTreeSet::from([guard]));
-        assert!(!loans.has_data([copied]));
+        assert!(loans.places([copied]).is_empty());
     }
 
     #[test]
-    fn selected_projection_survives_root_growth_without_narrowing_retention() {
+    fn diagnostic_projection_keeps_selected_targets_and_issuance_history() {
         let span = Span {
             source: 0,
             start: 1,
@@ -572,32 +512,10 @@ mod tests {
             root: PlaceRoot::Local(0),
             fields: vec![Component::Field(0), Component::Field(1)],
         };
-        assert_eq!(loans.resolve(&selected), vec![expected.clone()]);
         assert_eq!(loans.places([child]), vec![expected]);
-        let nested = Place {
-            root: PlaceRoot::Through {
-                storage: vec![],
-                loans: vec![child],
-                positions: vec![],
-                access: Access::Exclusive,
-                holder: None,
-            },
-            fields: vec![Component::Field(2)],
-        };
-        assert_eq!(
-            loans.resolve(&nested),
-            vec![Place {
-                root: PlaceRoot::Local(0),
-                fields: vec![
-                    Component::Field(0),
-                    Component::Field(1),
-                    Component::Field(2)
-                ],
-            }]
-        );
         assert!(
             loans.targets([child]).contains(&&Target::Storage(base(1))),
-            "the original parent's retention remains conservative"
+            "the original parent's issuance metadata remains conservative"
         );
     }
 }

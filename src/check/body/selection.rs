@@ -4,55 +4,33 @@ use crate::{
         Place, PlaceRoot,
         borrowing::{Borrowing, Component},
         incoming::Step,
-        loans::LoanId,
     },
     source::{Result, Span},
 };
-use std::collections::BTreeMap;
 
 pub(super) struct AddressChoices {
     source: Place,
-    destinations: BTreeMap<Place, Vec<LoanId>>,
+    destinations: std::collections::BTreeSet<Place>,
 }
 
 impl FunctionChecker<'_> {
     pub(super) fn address_choices(&self, place: &Place) -> Option<AddressChoices> {
-        let PlaceRoot::Through {
-            loans, positions, ..
-        } = &place.root
-        else {
+        let PlaceRoot::Through { positions, .. } = &place.root else {
             return None;
         };
         // One current descriptor role owns the choice. Multiple loaded roles
         // need supplier-to-address correlation, not footprint-set equality.
-        if place.selected_target().is_some()
-            || positions.len() != 1
-            || !self.loans.exact_address(place)
-            || self.physical(place) != self.loans.resolve(place).into_iter().collect()
-        {
+        if place.selected_target().is_some() || positions.len() != 1 || !self.exact_address(place) {
             return None;
         }
-        let mut destinations = BTreeMap::<_, Vec<_>>::new();
-        for &loan in loans {
-            // A reborrow may put several canonical addresses in one loan.
-            // Partition the current captured value, never its global retention.
-            // Already-selected views above must not re-expand those old roots.
-            let targets = self.loans.places([loan]);
-            if targets.is_empty() {
-                return None;
-            }
-            for target in targets {
-                if target
-                    .fields
-                    .iter()
-                    .chain(&place.fields)
-                    .any(|part| *part == Component::Element)
-                    || matches!(&target.root, PlaceRoot::Incoming(incoming) if incoming.route.iter().any(|step| matches!(step, Step::Component(Component::Element))))
-                {
-                    return None;
-                }
-                destinations.entry(target).or_default().push(loan);
-            }
+        // Partition the captured current value, never its global issuance roots.
+        // Keep base addresses: the source projection is applied inside each world.
+        let destinations = self.capabilities.value(&positions[0]).places.clone();
+        if destinations.iter().any(|target| {
+            target.fields.iter().chain(&place.fields).any(|part| *part == Component::Element)
+                || matches!(&target.root, PlaceRoot::Incoming(incoming) if incoming.route.iter().any(|step| matches!(step, Step::Component(Component::Element))))
+        }) {
+            return None;
         }
         (destinations.len() > 1).then(|| AddressChoices {
             source: place.clone(),
@@ -74,17 +52,18 @@ impl FunctionChecker<'_> {
             access,
             holder,
             storage,
+            loans,
             ..
         } = &choices.source.root
         else {
             unreachable!("selected reference destination")
         };
-        for (destination, loans) in choices.destinations {
+        for destination in choices.destinations {
             self.restore(before.clone());
             let selected = Place {
                 root: PlaceRoot::Through {
                     storage: storage.clone(),
-                    loans,
+                    loans: loans.clone(),
                     positions: positions
                         .iter()
                         .map(|source| self.capabilities.select_address(span, source, &destination))
@@ -124,7 +103,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
-    fn selected_multi_target_loans_do_not_reexpand_or_narrow_retention() {
+    fn current_addresses_and_frozen_retention_ignore_unrelated_issuance_growth() {
         let source = "fn f(left:&mut I64,right:&mut I64)->I64{0}\nfn main()->I64{0}";
         let program = crate::check_source(source).unwrap();
         let syntax = crate::parser::parse(source, 0).unwrap();
@@ -163,28 +142,37 @@ mod tests {
         }
         let loan = loan.unwrap();
         let position = Position::Expression(span, vec![]);
-        checker.capabilities.seed(
-            position.clone(),
-            super::super::capabilities::Value {
-                opaque: Default::default(),
-                loans: Default::default(),
-                guards: Default::default(),
-                supply: super::super::capabilities::Supply::real(),
-                access: Access::Exclusive,
-                places: targets.clone(),
-                derived: crate::check::authority::proof::Proof::yes(),
-            },
+        let mut captured = checker.capabilities.supplied_value(
+            &(0..2)
+                .map(|parameter| Position::Local(parameter, vec![]))
+                .collect(),
+        );
+        captured.loans = [loan].into();
+        checker.capabilities.seed(position.clone(), captured);
+        // The same static site also describes a different dynamic occurrence.
+        // Neither its storage nor its coarse extent belongs to this value.
+        checker.loans.issue(
+            Site::Borrow(span),
+            Access::Exclusive,
+            Some(Target::Enclosing(Place {
+                root: PlaceRoot::Local(999),
+                fields: vec![],
+            })),
+            [],
         );
         let place = Place {
             root: PlaceRoot::Through {
                 storage: vec![],
                 loans: vec![loan],
-                positions: vec![position],
+                positions: vec![position.clone()],
                 access: Access::Exclusive,
                 holder: None,
             },
             fields: vec![],
         };
+        checker.available(&place, span).unwrap();
+        assert!(checker.exact_address(&place));
+        assert_eq!(checker.retained_places([position]), targets);
         let choices = checker
             .address_choices(&place)
             .expect("one captured choice despite one multi-target root");
@@ -195,19 +183,18 @@ mod tests {
                     .selected_target()
                     .expect("captured canonical address");
                 visited.insert(target.clone());
-                assert_eq!(checker.loans.resolve(selected), vec![target]);
+                assert_eq!(checker.physical(selected), [target].into());
                 assert!(
                     checker.address_choices(selected).is_none(),
                     "selection must not manufacture another address world"
                 );
                 assert_eq!(
-                    checker
-                        .loans
-                        .places([loan])
-                        .into_iter()
-                        .collect::<BTreeSet<_>>(),
+                    checker.retained_places(match &selected.root {
+                        PlaceRoot::Through { positions, .. } => positions.iter().cloned(),
+                        _ => unreachable!(),
+                    }),
                     targets,
-                    "retention remains conservative"
+                    "selection does not retarget frozen validity"
                 );
                 Ok(Borrowing::default())
             })

@@ -576,8 +576,16 @@ destruction while live. Inherited storage dependencies survive later shared copi
 Whole `replace`/`swap` transport is different: a displaced owned descriptor keeps
 its data origin. Lending from an owned local descriptor adds no guard on that local
 slot; moving or rebinding it does not retarget existing children.
-Moving an aggregate preserves embedded obligations. Empty/cleared typed storage does
-not silently erase its type's outlives requirements or permit arbitrary retyping.
+Moving an aggregate preserves embedded obligations. Copies and reborrows keep
+their captured validity and storage dependencies when the supplying descriptor is
+rebound; references still observe their referent's current contents. When an
+application origin gains a later bound, every value actually supplied to it must
+still satisfy that bound, including suppliers replaced meanwhile.
+Empty/cleared typed storage does not silently erase its type's outlives requirements
+or permit arbitrary retyping. An absent alternative adds no competing borrow to a
+value whose actual descriptors have stronger validity. Entirely absent payloads
+still retain their declared lifetimes for hypothetical source checking; missing
+DATA alone does not establish absence.
 
 Calls conservatively retain every compatible input allowed by declared result origins,
 not the private body's chosen input. Private body permission matrices no longer grant

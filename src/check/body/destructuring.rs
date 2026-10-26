@@ -300,7 +300,7 @@ impl FunctionChecker<'_> {
         self.consume_temporary(&value);
         for binding in bindings.iter().filter(|binding| !binding.discard) {
             if self.ephemeral_borrow(
-                self.retained_loans(self.states[&binding.local].borrowing.loans()),
+                self.retained_places(self.states[&binding.local].borrowing.positions().cloned()),
             ) {
                 return Err(Diagnostic::new(
                     binding.span,

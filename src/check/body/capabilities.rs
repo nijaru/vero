@@ -1,6 +1,6 @@
 mod footprint;
 mod identity;
-pub(super) use footprint::Opaque;
+pub(super) use footprint::{Address, Opaque};
 mod invocation;
 mod populations;
 mod referents;
@@ -8,7 +8,7 @@ mod supply;
 pub(super) use referents::Referent;
 pub(super) use supply::Supply;
 
-use crate::check::authority::proof::Proof;
+use crate::check::{authority::proof::Proof, validity::Validity};
 use crate::ir::{
     Place,
     capabilities::{Port, Position},
@@ -22,13 +22,38 @@ pub(super) struct Value {
     pub supply: Supply,
     pub access: Access,
     pub places: BTreeSet<Place>,
+    pub address: Address,
     pub opaque: Opaque,
     // Actual descriptor roots locate validity guards independently of Q lineage.
     pub loans: BTreeSet<crate::ir::loans::LoanId>,
-    // Frozen validity footprint; joins preserve its coexistence with targets.
-    pub guards: BTreeSet<Place>,
+    // Retained ancestry is a current-value snapshot, not issuance-site history.
+    pub validity: Validity,
     // Qualified incoming lineage whenever this role physically exists.
     pub derived: Proof,
+}
+
+impl Value {
+    pub(super) fn incoming(
+        source: crate::ir::incoming::Incoming,
+        access: Access,
+        loan: crate::ir::loans::LoanId,
+        derived: Proof,
+    ) -> Self {
+        Self {
+            supply: Supply::real(),
+            access,
+            places: [Place {
+                root: crate::ir::PlaceRoot::Incoming(source.clone()),
+                fields: vec![],
+            }]
+            .into(),
+            address: Address::Exact,
+            opaque: Opaque::None,
+            loans: [loan].into(),
+            validity: Validity::target(crate::ir::loans::Target::Incoming(source)),
+            derived,
+        }
+    }
 }
 
 // Positions describe current values, not issuance sites. Relocation copies a
@@ -203,7 +228,7 @@ impl Frame {
         held.incompatible(target)
             || (held != target && self.exclusions.contains(&(held.clone(), target.clone())))
             || self.storage.contains(&(held.clone(), target.clone()))
-            || !self.value(held).guards.iter().any(|guard| {
+            || !self.value(held).validity.guards.iter().any(|guard| {
                 self.value(target)
                     .places
                     .iter()
@@ -268,13 +293,13 @@ impl Frame {
         }
     }
 
-    pub fn add_guard(&mut self, position: &Position, guards: &BTreeSet<Place>) {
+    pub fn add_guard(&mut self, position: &Position, validity: &Validity) {
         // A newly loaded borrowed slot contributes an unconditional guard,
         // even if a previous value at this site had a conditional one.
         let values = &self.values;
         self.storage.retain(|(held, target)| {
             held != position
-                || !guards.iter().any(|guard| {
+                || !validity.guards.iter().any(|guard| {
                     values[target]
                         .places
                         .iter()
@@ -284,8 +309,8 @@ impl Frame {
         self.values
             .get_mut(position)
             .expect("guarded data view")
-            .guards
-            .extend(guards.iter().cloned());
+            .validity
+            .merge(validity);
     }
 
     pub(super) fn separation(left: &Value, right: &Value) -> Proof {
@@ -426,6 +451,13 @@ impl Frame {
         proof
     }
 
+    pub(super) fn validity(&self, sources: &BTreeSet<Position>) -> Validity {
+        Validity::alternatives(sources.iter().map(|source| {
+            let value = self.value(source);
+            (&value.validity, value.supply.is_absent())
+        }))
+    }
+
     pub(super) fn supplied_value(&self, sources: &BTreeSet<Position>) -> Value {
         let access = self
             .value(sources.first().expect("descriptor source"))
@@ -434,21 +466,21 @@ impl Frame {
             supply: Supply::lifetime(),
             access,
             places: BTreeSet::new(),
+            address: Address::Exact,
             opaque: Opaque::None,
             derived: Proof::yes(),
             loans: BTreeSet::new(),
-            guards: BTreeSet::new(),
+            validity: self.validity(sources),
         };
         for source in sources {
             let incoming = self.value(source);
             assert_eq!(incoming.access, access, "descriptor access class");
             if incoming.supply.possible {
                 value.places.extend(incoming.places.iter().cloned());
+                value.address.merge(incoming.address);
             }
             value.opaque.merge(&incoming.opaque);
-            // Storage validity is independent of possible DATA.
             value.loans.extend(&incoming.loans);
-            value.guards.extend(incoming.guards.iter().cloned());
             value.derived = value.derived.and(&incoming.derived);
         }
         value.supply =
@@ -586,7 +618,7 @@ impl Frame {
         &mut self,
         position: Position,
         loans: BTreeSet<crate::ir::loans::LoanId>,
-        guards: BTreeSet<Place>,
+        mut validity: Validity,
         access: Access,
         places: BTreeSet<Place>,
         parents: &BTreeSet<Position>,
@@ -605,6 +637,9 @@ impl Frame {
         } else {
             Supply::alternatives(parents.iter().map(|parent| &self.value(parent).supply))
         };
+        for parent in parents {
+            validity.merge(&self.value(parent).validity);
+        }
         let value = Value {
             opaque: parents.iter().fold(Opaque::None, |mut opaque, parent| {
                 opaque.merge(&self.value(parent).opaque);
@@ -613,9 +648,13 @@ impl Frame {
             supply: supply.clone(),
             access,
             places,
+            address: parents.iter().fold(Address::Exact, |mut address, parent| {
+                address.merge(self.value(parent).address);
+                address
+            }),
             derived,
             loans,
-            guards,
+            validity,
         };
         let permissions = self
             .values
@@ -653,9 +692,10 @@ impl Frame {
             .collect();
         let inherited = parents
             .iter()
-            .flat_map(|parent| self.value(parent).guards.iter().cloned())
+            .flat_map(|parent| self.value(parent).validity.guards.iter().cloned())
             .collect::<BTreeSet<_>>();
         let added = value
+            .validity
             .guards
             .difference(&inherited)
             .cloned()
@@ -749,9 +789,10 @@ impl Frame {
                         access: value.access,
                         supply: Supply::absent(),
                         places: BTreeSet::new(),
+                        address: Address::Exact,
                         opaque: Opaque::None,
                         loans: BTreeSet::new(),
-                        guards: BTreeSet::new(),
+                        validity: Validity::empty(),
                         derived: Proof::yes(),
                     });
                 assert_eq!(joined.access, value.access, "joined descriptor access");
@@ -759,15 +800,29 @@ impl Frame {
                 // Frozen values use their own owner context and remain independent.
                 if !absent(index, position) {
                     joined.places.extend(value.places.iter().cloned());
+                    if !value.supply.is_absent() {
+                        joined.address.merge(value.address);
+                    }
                     joined.loans.extend(&value.loans);
-                    joined.guards.extend(value.guards.iter().cloned());
                 }
             }
         }
         result.join_referents(paths, &absent);
         let inactive = Supply::absent();
         let missing = Supply::lifetime();
+        let unknown_validity = Validity::unknown();
         for (position, value) in &mut result.values {
+            value.validity =
+                Validity::alternatives(paths.iter().enumerate().filter_map(|(index, path)| {
+                    match path.values.get(position) {
+                        Some(source) if !absent(index, position) => {
+                            Some((&source.validity, source.supply.is_absent()))
+                        }
+                        Some(source) if source.supply.is_absent() => Some((&source.validity, true)),
+                        None if !absent(index, position) => Some((&unknown_validity, false)),
+                        _ => None,
+                    }
+                }));
             value.opaque =
                 paths
                     .iter()
@@ -898,6 +953,15 @@ impl super::FunctionChecker<'_> {
         )
     }
 
+    pub(super) fn exact_address(&self, place: &Place) -> bool {
+        match &place.root {
+            crate::ir::PlaceRoot::Through { positions, .. } => positions
+                .iter()
+                .all(|position| self.capabilities.value(position).address == Address::Exact),
+            _ => true,
+        }
+    }
+
     pub(super) fn physical(&self, place: &Place) -> BTreeSet<Place> {
         if let crate::ir::PlaceRoot::Through { positions, .. } = &place.root {
             assert!(!positions.is_empty(), "explicit current referent values");
@@ -906,7 +970,7 @@ impl super::FunctionChecker<'_> {
                 .flat_map(|position| self.capabilities.value(position).places.iter())
                 .map(|target| {
                     let mut target = target.clone();
-                    if self.loans.exact_address(place) {
+                    if self.exact_address(place) {
                         target.fields.extend_from_slice(&place.fields);
                     }
                     target
@@ -934,12 +998,11 @@ impl super::FunctionChecker<'_> {
         &self,
         storage: &crate::ir::Place,
     ) -> Option<Vec<crate::ir::Place>> {
-        if !self.loans.exact_address(storage) {
+        if !self.exact_address(storage) {
             return None;
         }
-        let targets = self.loans.resolve(storage);
-        (!targets.is_empty() && self.physical(storage) == targets.iter().cloned().collect())
-            .then_some(targets)
+        let targets = self.physical(storage);
+        (!targets.is_empty()).then(|| targets.into_iter().collect())
     }
 
     pub(super) fn whole_storage_targets(
@@ -1069,15 +1132,17 @@ impl super::FunctionChecker<'_> {
     }
 
     pub(super) fn freeze_address(&mut self, value: &mut crate::ir::Expr) {
-        if let Some(crate::ir::Place {
-            root:
-                crate::ir::PlaceRoot::Through {
-                    positions, holder, ..
-                },
-            ..
-        }) = &mut value.place
+        if let Some(place) = &mut value.place {
+            self.freeze_place_address(place, value.span);
+        }
+    }
+
+    pub(super) fn freeze_place_address(&mut self, place: &mut Place, span: crate::source::Span) {
+        if let crate::ir::PlaceRoot::Through {
+            positions, holder, ..
+        } = &mut place.root
         {
-            let prepared = Position::Address(value.span);
+            let prepared = Position::Address(span);
             self.capabilities
                 .copy(prepared.clone(), &positions.iter().cloned().collect());
             *positions = vec![prepared];
@@ -1157,43 +1222,6 @@ impl super::FunctionChecker<'_> {
         located
     }
 
-    pub(super) fn locate_constants(
-        &mut self,
-        borrowing: &mut crate::ir::borrowing::Borrowing,
-        span: crate::source::Span,
-    ) {
-        let unlocated = borrowing
-            .components()
-            .filter(|(path, _)| borrowing.positions_at(path).next().is_none())
-            .map(|(path, roots)| (path.to_vec(), roots.to_vec()))
-            .collect::<Vec<_>>();
-        for (path, roots) in unlocated {
-            assert!(
-                roots
-                    .iter()
-                    .all(|&root| self.loans.access(root) == Access::Shared),
-                "exclusive descriptors require checked value transitions"
-            );
-            let position = Position::Expression(span, path.clone());
-            self.capabilities.seed(
-                position.clone(),
-                Value {
-                    loans: roots.iter().copied().collect(),
-                    guards: self
-                        .loans
-                        .places(self.loans.storage_guards(roots.iter().copied()))
-                        .into_iter()
-                        .collect(),
-                    supply: Supply::real(),
-                    opaque: Opaque::None,
-                    access: Access::Shared,
-                    places: self.loans.places(roots).into_iter().collect(),
-                    derived: Proof::no(),
-                },
-            );
-            borrowing.locate(&path, [position]);
-        }
-    }
     pub(super) fn descriptor_guard_conflict(
         &self,
         accessed: &BTreeSet<Position>,
@@ -1253,26 +1281,6 @@ impl super::FunctionChecker<'_> {
         }
         retained
     }
-
-    pub(super) fn retained_positions(
-        &self,
-        positions: impl IntoIterator<Item = Position>,
-    ) -> BTreeSet<Position> {
-        let mut pending = positions.into_iter().collect::<Vec<_>>();
-        let mut retained = BTreeSet::new();
-        while let Some(position) = pending.pop() {
-            if !retained.insert(position.clone()) {
-                continue;
-            }
-            for place in &self.capabilities.value(&position).places {
-                let contents = self.storage(&place.root);
-                if let Some(contents) = contents {
-                    pending.extend(contents.subtree(&place.fields).positions().cloned());
-                }
-            }
-        }
-        retained
-    }
 }
 
 #[cfg(test)]
@@ -1294,9 +1302,10 @@ mod tests {
     }
     fn value(places: BTreeSet<Place>) -> Value {
         Value {
+            address: crate::check::body::capabilities::Address::Exact,
             opaque: Opaque::None,
             loans: Default::default(),
-            guards: Default::default(),
+            validity: crate::check::validity::Validity::unknown(),
             supply: Supply::real(),
             access: Access::Exclusive,
             places,
@@ -1347,7 +1356,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            Validity::empty(),
             Access::Exclusive,
             [place(20)].into(),
             &[b.clone()].into(),
@@ -1401,7 +1410,9 @@ mod tests {
         left.seed(holder.clone(), value([place(10)].into()));
         left.seed(target.clone(), value([place(20)].into()));
         let mut right = left.clone();
-        right.add_guard(&holder, &[place(20)].into());
+        let mut guard_validity = Validity::empty();
+        guard_validity.retain_storage([place(20)]);
+        right.add_guard(&holder, &guard_validity);
 
         let joined = Frame::join(&[left.clone(), right.clone()], |index, position| {
             index == 1 && *position == target
@@ -1413,7 +1424,7 @@ mod tests {
         copied_frame.copy(copied.clone(), &[holder.clone()].into());
         copied_frame.copy(target_copy.clone(), &[target.clone()].into());
         assert!(copied_frame.storage_permitted(&copied, &target_copy));
-        copied_frame.add_guard(&copied, &[place(20)].into());
+        copied_frame.add_guard(&copied, &guard_validity);
         assert!(!copied_frame.storage_permitted(&copied, &target_copy));
         assert!(copied_frame.storage_permitted(&holder, &target_copy));
 
@@ -1424,7 +1435,7 @@ mod tests {
         // Missing DATA is not absence and must not shed a storage guard.
         let mut missing = value([place(10)].into());
         missing.supply = Supply::lifetime();
-        missing.guards.insert(place(20));
+        missing.validity.retain_storage([place(20)]);
         let mut frame = Frame::default();
         frame.seed(holder.clone(), missing);
         frame.seed(target.clone(), value([place(20)].into()));
@@ -1436,7 +1447,7 @@ mod tests {
         // Reused destinations cannot contribute the old diagonal.
         let mut frame = Frame::default();
         let mut guarded = value([place(10)].into());
-        guarded.guards.insert(place(20));
+        guarded.validity.retain_storage([place(20)]);
         frame.seed(holder.clone(), guarded);
         frame.seed(target.clone(), value([place(20)].into()));
         frame.seed(copied.clone(), value([place(10)].into()));
@@ -1448,13 +1459,13 @@ mod tests {
         first.seed(holder.clone(), value([place(20)].into()));
         let mut second = Frame::default();
         let mut guarded = value([place(10)].into());
-        guarded.guards.insert(place(20));
+        guarded.validity.retain_storage([place(20)]);
         second.seed(holder.clone(), guarded);
         let mut joined = Frame::join(&[first, second], |_, _| false);
         assert!(joined.storage_permitted(&holder, &holder));
         joined.copy(copied.clone(), &[holder].into());
         assert!(joined.storage_permitted(&copied, &copied));
-        joined.add_guard(&copied, &[place(20)].into());
+        joined.add_guard(&copied, &guard_validity);
         assert!(!joined.storage_permitted(&copied, &copied));
     }
 
@@ -1551,7 +1562,7 @@ mod tests {
             joined.borrow(
                 child.clone(),
                 BTreeSet::new(),
-                BTreeSet::new(),
+                Validity::empty(),
                 Access::Exclusive,
                 BTreeSet::from([place(100)]),
                 &BTreeSet::from([moved]),
@@ -1680,7 +1691,7 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            Validity::empty(),
             Access::Exclusive,
             BTreeSet::from([place(100)]),
             &BTreeSet::from([parent.clone()]),
@@ -1894,7 +1905,7 @@ mod tests {
         frame.borrow(
             rep.clone(),
             BTreeSet::new(),
-            BTreeSet::new(),
+            Validity::empty(),
             Access::Exclusive,
             BTreeSet::from([left.clone()]),
             &BTreeSet::from([old_result.clone()]),

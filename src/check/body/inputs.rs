@@ -39,6 +39,8 @@ enum SupplierKind {
 #[derive(Default)]
 pub(super) struct Candidates {
     pub roots: Vec<LoanId>,
+    pub validity: crate::check::validity::Validity,
+    pub address: super::capabilities::Address,
     pub positions: std::collections::BTreeSet<crate::ir::capabilities::Position>,
     pub places: std::collections::BTreeSet<Place>,
     pub opaque: super::capabilities::Opaque,
@@ -55,6 +57,12 @@ impl Candidates {
         }
         for position in &input.positions {
             self.opaque.merge(&frame.value(position).opaque);
+            if !frame.value(position).supply.is_absent() {
+                self.address.merge(frame.value(position).address);
+            }
+        }
+        if !input.inactive {
+            self.validity.merge(&frame.validity(&input.positions));
         }
         self.positions.extend(input.positions.iter().cloned());
         if matches!(kind, SupplierKind::Fresh) {

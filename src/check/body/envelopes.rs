@@ -143,27 +143,33 @@ impl FunctionChecker<'_> {
                     self.capabilities.seed_inactive(
                         position.clone(),
                         Value {
+                            address: crate::check::body::capabilities::Address::Exact,
                             opaque: Default::default(),
                             supply: input.supply.clone(),
                             access: input.ty.borrow().expect("result descriptor").1,
                             places: BTreeSet::new(),
                             loans: BTreeSet::new(),
-                            guards: BTreeSet::new(),
+                            validity: crate::check::validity::Validity::target(
+                                crate::ir::loans::Target::Lifetime(
+                                    input.actual.borrow().expect("descriptor").0,
+                                ),
+                            ),
                             derived: Proof::yes(),
                         },
                     );
                 } else if input.positions.is_empty() {
                     let value = Value {
+                        address: crate::check::body::capabilities::Address::Exact,
                         opaque: super::capabilities::Opaque::Unknown,
                         supply: input.supply.clone(),
                         access: input.ty.borrow().expect("result descriptor").1,
                         places: BTreeSet::new(),
                         loans: input.roots.iter().copied().collect(),
-                        guards: self
-                            .loans
-                            .places(self.loans.storage_guards(input.roots.iter().copied()))
-                            .into_iter()
-                            .collect(),
+                        validity: crate::check::validity::Validity::target(
+                            crate::ir::loans::Target::Lifetime(
+                                input.actual.borrow().expect("descriptor").0,
+                            ),
+                        ),
                         derived: input.derived.clone(),
                     };
                     self.capabilities.seed(position.clone(), value);

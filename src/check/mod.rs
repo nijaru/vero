@@ -16,6 +16,7 @@ mod parameters;
 mod type_application;
 mod types;
 mod typing;
+mod validity;
 mod value_types;
 mod well_formed;
 use parameters::Scope;

@@ -274,8 +274,10 @@ impl FunctionChecker<'_> {
                 for input in
                     self.input_descriptors(index, Passing::Take, ty, (&argument.value).into())
                 {
-                    if let Some((origin, _)) = input.ty.borrow() {
-                        self.inference.supply(origin, input.roots);
+                    if let Some((origin, _)) = input.ty.borrow()
+                        && !input.inactive
+                    {
+                        self.supply_origin(origin, input.positions);
                     }
                 }
             }
@@ -297,7 +299,9 @@ impl FunctionChecker<'_> {
                 let place = self.referent_place(&args[0].value);
                 let place = &place;
                 if !value.borrowing.is_empty() {
-                    if self.ephemeral_borrow(self.retained_loans(value.borrowing.loans())) {
+                    if self.ephemeral_borrow(
+                        self.retained_places(value.borrowing.positions().cloned()),
+                    ) {
                         return Err(Diagnostic::new(
                             value.span,
                             "B003",
@@ -396,10 +400,11 @@ impl FunctionChecker<'_> {
                 self.capabilities.borrow(
                     position.clone(),
                     [loan].into(),
-                    self.loans
-                        .places(self.loans.storage_guards([loan]))
-                        .into_iter()
-                        .collect(),
+                    if descriptor {
+                        self.capabilities.validity(&parents)
+                    } else {
+                        self.place_validity(owner_place.as_ref().expect("owned buffer storage"))
+                    },
                     Access::Shared,
                     physical,
                     &parents,

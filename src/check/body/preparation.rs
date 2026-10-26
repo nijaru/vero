@@ -46,9 +46,7 @@ impl FunctionChecker<'_> {
                 Preparation::Reservation(pending) => {
                     let place = pending.address.place.as_ref().expect("reserved address");
                     let mut places = self.physical(place).into_iter().collect::<Vec<_>>();
-                    if let PlaceRoot::Through { storage, .. } = &place.root {
-                        places.extend(self.loans.places(storage.iter().copied()));
-                    }
+                    places.extend(self.place_validity(place).places());
                     places
                 }
             })
@@ -74,10 +72,7 @@ impl FunctionChecker<'_> {
         use crate::check::authority::{Access as Requirement, Requirement as Kind, proof::Proof};
         let targets = self.physical(place);
         let other_targets = self.physical(other);
-        let guards = |place: &Place| match &place.root {
-            PlaceRoot::Through { storage, .. } => self.loans.places(storage.iter().copied()),
-            _ => vec![],
-        };
+        let guards = |place: &Place| self.place_validity(place).guards;
         if guards(other)
             .iter()
             .any(|guard| targets.iter().any(|target| guard.overlaps(target)))
@@ -369,8 +364,7 @@ impl FunctionChecker<'_> {
                     },
                 );
                 let origin = value.value.ty.borrow().expect("activated reference").0;
-                self.inference
-                    .supply(origin, borrowing.roots().iter().copied());
+                self.supply_origin(origin, borrowing.positions_at(&[]).cloned());
                 value.value.borrowing = borrowing;
             }
         }

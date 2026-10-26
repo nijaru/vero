@@ -82,7 +82,7 @@ impl FunctionChecker<'_> {
                 .as_ref()
                 .expect("captured descriptor destination");
             let targets = self.physical(storage);
-            if !self.loans.exact_address(storage)
+            if !self.exact_address(storage)
                 || targets.is_empty()
                 || targets
                     .iter()
@@ -149,6 +149,7 @@ impl FunctionChecker<'_> {
                 if direct {
                     if source.value.supply.possible {
                         candidate_places.extend(source.value.places.iter().cloned());
+                        value.address.merge(source.value.address);
                     }
                     if borrowed_readonly_ex && let Some(storage) = &source.storage {
                         let Ty::Reference { .. } = &source.ty else {
@@ -178,7 +179,8 @@ impl FunctionChecker<'_> {
                                 source.roots.iter().copied(),
                             );
                             if let Some(guard) = self.descriptor_storage(storage, span) {
-                                self.loans.retain_storage(root, [guard]);
+                                self.loans.retain_storage(root, [guard.loan]);
+                                value.validity.merge(&guard.validity);
                             }
                             candidate_roots.push(root);
                         }
@@ -209,6 +211,10 @@ impl FunctionChecker<'_> {
                             fields: path.clone(),
                         };
                         candidate_places.extend(self.physical(&place));
+                        value.address.merge(source.value.address);
+                        if !exact {
+                            value.address = super::super::capabilities::Address::Enclosing;
+                        }
                         let root = self.loans.issue(
                             Site::ReachableLend(
                                 site.clone(),
@@ -230,7 +236,8 @@ impl FunctionChecker<'_> {
                             && let Some(storage) = &source.storage
                             && let Some(guard) = self.descriptor_storage(storage, span)
                         {
-                            self.loans.retain_storage(root, [guard]);
+                            self.loans.retain_storage(root, [guard.loan]);
+                            value.validity.merge(&guard.validity);
                         }
                         candidate_roots.push(root);
                     }
@@ -242,7 +249,7 @@ impl FunctionChecker<'_> {
                 value.derived = value.derived.and(&source.value.derived);
                 value.places.extend(candidate_places);
                 value.opaque.merge(&source.value.opaque);
-                value.guards.extend(source.value.guards.iter().cloned());
+                value.validity.merge(&source.value.validity);
                 roots.extend(candidate_roots);
                 suppliers.extend(source.positions.iter().cloned());
             }
@@ -254,7 +261,7 @@ impl FunctionChecker<'_> {
             }
             self.check_storage_retention(
                 storage,
-                self.retained_loans(roots.iter().copied()),
+                self.retained_targets(&value.places, &value.validity),
                 span,
             )?;
             let root = self.loans.issue(
@@ -268,9 +275,9 @@ impl FunctionChecker<'_> {
                 roots,
             );
             value.loans = BTreeSet::from([root]);
-            value
-                .guards
-                .extend(self.loans.places(self.loans.storage_guards([root])));
+            if value.validity.is_empty() {
+                value.validity = crate::check::validity::Validity::target(Target::Lifetime(origin));
+            }
             let weak = targets.len() != 1;
             for target in targets {
                 let position = Self::storage_position(&target.root, target.fields.clone());
@@ -336,12 +343,15 @@ impl FunctionChecker<'_> {
                 let (_, access) = input.actual.borrow().expect("ordinary descriptor input");
                 let mut value = if input.positions.is_empty() {
                     Value {
+                        address: crate::check::body::capabilities::Address::Exact,
                         opaque: super::super::capabilities::Opaque::Unknown,
                         access,
                         supply: input.supply.clone(),
                         derived: input.derived.clone(),
                         loans: input.roots.iter().copied().collect(),
-                        guards: BTreeSet::new(),
+                        validity: crate::check::validity::Validity::target(Target::Lifetime(
+                            input.actual.borrow().expect("descriptor").0,
+                        )),
                         places: BTreeSet::new(),
                     }
                 } else {
@@ -382,6 +392,7 @@ impl FunctionChecker<'_> {
                     .collect::<BTreeSet<_>>();
                 let mut value = if positions.is_empty() {
                     Value {
+                        address: crate::check::body::capabilities::Address::Exact,
                         opaque: if view.graph.may_contain(&path) {
                             super::super::capabilities::Opaque::Unknown
                         } else {
@@ -395,7 +406,13 @@ impl FunctionChecker<'_> {
                         },
                         derived: Proof::no(),
                         loans: roots.iter().copied().collect(),
-                        guards: BTreeSet::new(),
+                        validity: if view.graph.may_contain(&path) {
+                            crate::check::validity::Validity::target(Target::Lifetime(
+                                ty.borrow().expect("descriptor").0,
+                            ))
+                        } else {
+                            crate::check::validity::Validity::empty()
+                        },
                         places: BTreeSet::new(),
                     }
                 } else {
@@ -418,7 +435,7 @@ impl FunctionChecker<'_> {
                     roots.clear();
                     positions.clear();
                     value.loans.clear();
-                    value.guards.clear();
+                    value.validity = crate::check::validity::Validity::empty();
                     value.places.clear();
                     value.opaque = super::super::capabilities::Opaque::None;
                     value.derived = Proof::yes();

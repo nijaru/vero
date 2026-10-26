@@ -471,8 +471,7 @@ impl FunctionChecker<'_> {
         )?;
         for binding in bindings.iter().filter(|_| body.ty != Ty::Never) {
             let escapes = body.tail.as_ref().is_some_and(|tail| {
-                self.loans
-                    .places(self.retained_loans(tail.borrowing.loans()))
+                self.retained_places(tail.borrowing.positions().cloned())
                     .iter()
                     .any(|place| place.local() == Some(binding.local))
             });
@@ -482,8 +481,7 @@ impl FunctionChecker<'_> {
                     self.states.get(holder).is_some_and(|state| {
                         state.may_own()
                             && self
-                                .loans
-                                .places(self.retained_loans(state.borrowing.loans()))
+                                .retained_places(state.borrowing.positions().cloned())
                                 .iter()
                                 .any(|place| place.local() == Some(binding.local))
                     })

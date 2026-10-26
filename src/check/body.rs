@@ -232,7 +232,7 @@ impl<'a> FunctionChecker<'a> {
                 let loan = checker.loans.issue(
                     Site::Incoming(incoming.clone()),
                     leaf.borrow().expect("borrow component").1,
-                    Some(Target::Incoming(incoming)),
+                    Some(Target::Incoming(incoming.clone())),
                     [],
                 );
                 if matches!(leaf, Ty::Reference { .. }) {
@@ -241,20 +241,16 @@ impl<'a> FunctionChecker<'a> {
                 let position = ir::capabilities::Position::Local(id, component.clone());
                 checker.capabilities.seed_input(
                     position.clone(),
-                    capabilities::Value {
-                        opaque: capabilities::Opaque::None,
-                        loans: [loan].into(),
-                        guards: BTreeSet::new(),
-                        supply: capabilities::Supply::real(),
-                        access: leaf.borrow().expect("input descriptor").1,
-                        places: checker.loans.places([loan]).into_iter().collect(),
-                        derived: if leaf.borrow().expect("input descriptor").1 == Access::Exclusive
-                        {
+                    capabilities::Value::incoming(
+                        incoming,
+                        leaf.borrow().expect("input descriptor").1,
+                        loan,
+                        if leaf.borrow().expect("input descriptor").1 == Access::Exclusive {
                             authority::proof::Proof::yes()
                         } else {
                             authority::proof::Proof::no()
                         },
-                    },
+                    ),
                 );
                 let borrowing = &mut checker.states.get_mut(&id).expect("new binding").borrowing;
                 borrowing.insert(component.clone(), [loan]);
@@ -381,7 +377,7 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
-        for place in self.loans.resolve(place) {
+        for place in self.physical(place) {
             if let PlaceRoot::Member(scope) = &place.root
                 && !self.members.iter().any(|member| member.scope == **scope)
             {
@@ -459,7 +455,7 @@ impl<'a> FunctionChecker<'a> {
             let held = self.held_positions();
             let holders = self.actual_arguments().chain(held.iter());
             for holder in holders {
-                let guards = &self.capabilities.value(holder).guards;
+                let guards = &self.capabilities.value(holder).validity.guards;
                 if !guards
                     .iter()
                     .any(|guard| places.iter().any(|target| guard.overlaps(target)))
@@ -735,7 +731,9 @@ impl<'a> FunctionChecker<'a> {
                     };
                     let value = self.own(value)?;
                     if name != "_"
-                        && self.ephemeral_borrow(self.retained_loans(value.borrowing.loans()))
+                        && self.ephemeral_borrow(
+                            self.retained_places(value.borrowing.positions().cloned()),
+                        )
                     {
                         return Err(Diagnostic::new(
                             value.span,
@@ -856,8 +854,7 @@ impl<'a> FunctionChecker<'a> {
             if !value.borrowing.is_empty()
                 && (self.temporary_escapes(&value.borrowing)
                     || self
-                        .loans
-                        .places(self.retained_loans(value.borrowing.loans()))
+                        .retained_places(value.borrowing.positions().cloned())
                         .iter()
                         .any(|p| {
                             p.local()
@@ -985,7 +982,22 @@ impl<'a> FunctionChecker<'a> {
                     ExprKind::Bytes(value.clone()),
                     span,
                 );
+                let position = ir::capabilities::Position::Expression(span, vec![]);
+                self.capabilities.seed(
+                    position.clone(),
+                    capabilities::Value {
+                        supply: capabilities::Supply::real(),
+                        access: Access::Shared,
+                        places: BTreeSet::new(),
+                        address: capabilities::Address::Exact,
+                        opaque: capabilities::Opaque::None,
+                        loans: [loan].into(),
+                        validity: crate::check::validity::Validity::target(Target::Static),
+                        derived: authority::proof::Proof::no(),
+                    },
+                );
                 value.borrowing.insert(vec![], [loan]);
+                value.borrowing.locate(&[], [position]);
                 value
             }
             ast::ExprKind::Unit => self.expression(Ty::Unit, ExprKind::Unit, span),
@@ -1281,12 +1293,10 @@ impl<'a> FunctionChecker<'a> {
             .borrowing
             .presence
             .complete(self.program, &checked.ty);
-        self.locate_constants(&mut checked.borrowing, span);
         if reading
             && !checked.borrowing.is_empty()
             && self
-                .loans
-                .places(checked.borrowing.loans())
+                .retained_places(checked.borrowing.positions().cloned())
                 .iter()
                 .any(|place| {
                     place
@@ -1301,10 +1311,7 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         if reading {
-            for place in self
-                .loans
-                .places(self.retained_loans(checked.borrowing.loans()))
-            {
+            for place in self.retained_places(checked.borrowing.positions().cloned()) {
                 self.available(&place, span)?;
             }
         }

@@ -102,8 +102,10 @@ impl FunctionChecker<'_> {
                         &parameter.ty,
                         actual.as_ref().into(),
                     ) {
-                        if let Some((origin, _)) = input.ty.borrow() {
-                            self.inference.supply(header.origin(origin), input.roots);
+                        if let Some((origin, _)) = input.ty.borrow()
+                            && !input.inactive
+                        {
+                            self.supply_origin(header.origin(origin), input.positions);
                         }
                     }
                 }
@@ -135,8 +137,10 @@ impl FunctionChecker<'_> {
             for input in
                 self.input_descriptors(id, Passing::Take, &parameter.ty, (&operand.value).into())
             {
-                if let Some((origin, _)) = input.ty.borrow() {
-                    self.inference.supply(header.origin(origin), input.roots);
+                if let Some((origin, _)) = input.ty.borrow()
+                    && !input.inactive
+                {
+                    self.supply_origin(header.origin(origin), input.positions);
                 }
             }
         }

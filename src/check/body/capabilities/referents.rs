@@ -274,12 +274,13 @@ mod tests {
     }
     fn value(id: usize) -> Value {
         Value {
+            address: crate::check::body::capabilities::Address::Exact,
             opaque: Default::default(),
             supply: Supply::real(),
             access: Access::Exclusive,
             places: [place(id)].into(),
             loans: BTreeSet::new(),
-            guards: BTreeSet::new(),
+            validity: crate::check::validity::Validity::unknown(),
             derived: Proof::yes(),
         }
     }
@@ -341,7 +342,7 @@ mod tests {
             frame.borrow(
                 child.clone(),
                 BTreeSet::new(),
-                BTreeSet::new(),
+                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
                 [place(100)].into(),
                 &[parent.clone()].into(),
@@ -406,7 +407,7 @@ mod tests {
             frame.borrow(
                 child.clone(),
                 BTreeSet::new(),
-                BTreeSet::new(),
+                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
                 [place(100)].into(),
                 &[projected.clone()].into(),

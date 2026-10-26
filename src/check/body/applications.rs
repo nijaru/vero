@@ -65,7 +65,7 @@ impl FunctionChecker<'_> {
                 continue;
             }
             if matches!(self.inference.resolve(origin), Origin::Inferred { .. })
-                && !self.inference.has_suppliers(origin, &self.loans)
+                && !self.inference.has_suppliers(origin)
             {
                 return Err(Diagnostic::new(
                     span,

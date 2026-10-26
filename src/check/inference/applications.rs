@@ -127,7 +127,11 @@ mod tests {
         };
         let nominal = |a, b| Ty::Record(0, vec![Argument::Origin(a), Argument::Origin(b)]);
         let mut inference = Inference::default();
-        inference.supply(flexible, [1]);
+        inference.supply(
+            flexible,
+            &crate::check::validity::Validity::target(crate::ir::loans::Target::Static),
+            true,
+        );
         inference.require(rigid(0), rigid(1));
         let before = inference.revision();
         let actual = nominal(flexible, flexible);

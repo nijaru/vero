@@ -4,6 +4,23 @@ use crate::{
     ir::{Place, PlaceRoot},
 };
 
+// Exact means a typed subobject route, not a singleton physical address or
+// an independently identifiable List element.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::check::body) enum Address {
+    #[default]
+    Exact,
+    Enclosing,
+}
+
+impl Address {
+    pub fn merge(&mut self, other: Self) {
+        if other == Self::Enclosing {
+            *self = other;
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(in crate::check::body) enum Opaque {
     // All sources are represented by Value::places (possibly a static constant).
@@ -207,24 +224,26 @@ mod tests {
         frame.seed(
             opaque.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 supply: Supply::lifetime().called(&Proof::no(), &qualification, &Proof::yes()),
                 access: Access::Exclusive,
                 places: BTreeSet::new(),
                 opaque: Opaque::external(qualification.clone()),
                 loans: BTreeSet::new(),
-                guards: BTreeSet::new(),
+                validity: crate::check::validity::Validity::unknown(),
                 derived: qualification.clone(),
             },
         );
         frame.seed(
             owned.clone(),
             Value {
+                address: crate::check::body::capabilities::Address::Exact,
                 supply: Supply::real(),
                 access: Access::Exclusive,
                 places: [place(10)].into(),
                 opaque: Opaque::None,
                 loans: BTreeSet::new(),
-                guards: BTreeSet::new(),
+                validity: crate::check::validity::Validity::unknown(),
                 derived: Proof::yes(),
             },
         );
@@ -246,7 +265,7 @@ mod tests {
             frame.borrow(
                 target.clone(),
                 BTreeSet::new(),
-                BTreeSet::new(),
+                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
                 BTreeSet::new(),
                 &[opaque.clone()].into(),

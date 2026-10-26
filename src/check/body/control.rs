@@ -180,8 +180,7 @@ impl FunctionChecker<'_> {
             );
         for borrowing in retained {
             if self
-                .loans
-                .places(self.retained_loans(borrowing.loans()))
+                .retained_places(borrowing.positions().cloned())
                 .iter()
                 .any(&escapes)
             {
@@ -198,9 +197,7 @@ impl FunctionChecker<'_> {
             if let super::preparation::Preparation::Reservation(pending) = entry {
                 let place = pending.address.place.as_ref().expect("reserved address");
                 let mut places = self.physical(place);
-                if let PlaceRoot::Through { storage, .. } = &place.root {
-                    places.extend(self.loans.places(storage.iter().copied()));
-                }
+                places.extend(self.place_validity(place).places());
                 if places.iter().any(&escapes) {
                     return Err(Diagnostic::new(
                         span,
@@ -215,15 +212,9 @@ impl FunctionChecker<'_> {
             .filter_map(super::preparation::Preparation::position)
             .chain(&self.active_values[..target.values])
         {
-            let value = self.capabilities.value(position);
-            if value
-                .places
+            if self
+                .retained_places([position.clone()])
                 .iter()
-                .chain(
-                    self.loans
-                        .places(self.loans.storage_guards(value.loans.iter().copied()))
-                        .iter(),
-                )
                 .any(&escapes)
             {
                 return Err(Diagnostic::new(

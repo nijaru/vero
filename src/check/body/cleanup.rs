@@ -31,9 +31,9 @@ impl FunctionChecker<'_> {
     // retention inside those scopes is valid, and expiration checks escape.
     pub(super) fn ephemeral_borrow(
         &self,
-        roots: impl IntoIterator<Item = crate::ir::loans::LoanId>,
+        places: impl IntoIterator<Item = crate::ir::Place>,
     ) -> bool {
-        self.loans.places(roots).iter().any(|place| {
+        places.into_iter().any(|place| {
             if let crate::ir::PlaceRoot::Temporary(span) = place.root {
                 self.temporary_contents
                     .get(&span)

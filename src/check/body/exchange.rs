@@ -109,11 +109,12 @@ impl FunctionChecker<'_> {
         let ExprKind::Call { args, .. } = &value.kind else {
             return Ok(value);
         };
-        let left_place = self.referent_place(&args[0].value);
+        let mut left_place = self.referent_place(&args[0].value);
+        self.freeze_place_address(&mut left_place, args[0].value.span);
         let left_contents = self.contents(&left_place, &output_for_target(&args[0].value.ty), span);
         let right = &args[1].value;
         if matches!(builtin, Builtin::Replace) {
-            if self.ephemeral_borrow(self.retained_loans(right.borrowing.loans())) {
+            if self.ephemeral_borrow(self.retained_places(right.borrowing.positions().cloned())) {
                 return Err(Diagnostic::new(
                     right.span,
                     "B003",
@@ -122,13 +123,14 @@ impl FunctionChecker<'_> {
             }
             self.check_storage_retention(
                 &left_place,
-                self.retained_loans(right.borrowing.loans()),
+                self.retained_places(right.borrowing.positions().cloned()),
                 span,
             )?;
             value.borrowing = self.freeze_value(&left_contents, span);
             self.store_contents(&left_place, &[], &right.borrowing, false, span)?;
         } else {
-            let right_place = self.referent_place(right);
+            let mut right_place = self.referent_place(right);
+            self.freeze_place_address(&mut right_place, right.span);
             let left_addresses = self.physical(&left_place);
             let right_addresses = self.physical(&right_place);
             if left_addresses
@@ -144,12 +146,12 @@ impl FunctionChecker<'_> {
             let right_contents = self.contents(&right_place, &output_for_target(&right.ty), span);
             self.check_storage_retention(
                 &left_place,
-                self.retained_loans(right_contents.loans()),
+                self.retained_places(right_contents.positions().cloned()),
                 span,
             )?;
             self.check_storage_retention(
                 &right_place,
-                self.retained_loans(left_contents.loans()),
+                self.retained_places(left_contents.positions().cloned()),
                 span,
             )?;
             let left_contents = self.freeze_value(&left_contents, args[0].value.span);
