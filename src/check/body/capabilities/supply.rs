@@ -2,7 +2,7 @@ use crate::check::authority::proof::Proof;
 
 // Candidate retention may include DATA on some alternatives without supplying
 // it on all of them. Physical presence is qualified separately by value shape.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check::body) struct Supply {
     pub possible: bool,
     // DATA evidence and typed occurrence shape are independent. In particular,

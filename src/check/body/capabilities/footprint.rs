@@ -6,7 +6,7 @@ use crate::{
 
 // Exact means a typed subobject route, not a singleton physical address or
 // an independently identifiable List element.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check::body) enum Address {
     #[default]
     Exact,
@@ -21,7 +21,7 @@ impl Address {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check::body) enum Opaque {
     // All sources are represented by Value::places (possibly a static constant).
     #[default]
@@ -305,10 +305,11 @@ mod tests {
             Opaque::external(qualification)
         );
         assert_eq!(joined.value(&destination).places, [place(10)].into());
-        let missing = right.values.get_mut(&destination).unwrap();
-        missing.supply = Supply::lifetime();
-        missing.opaque = Opaque::Unknown;
-        missing.places.clear();
+        right.values.transform(&destination, |missing| {
+            missing.supply = Supply::lifetime();
+            missing.opaque = Opaque::Unknown;
+            missing.places.clear();
+        });
         let joined = Frame::join(&[left, right], |_, _| false);
         assert_eq!(joined.value(&destination).opaque, Opaque::Unknown);
         assert_eq!(

@@ -653,11 +653,22 @@ descriptor and exercising its capability have different checks. Prepared shared
 reads of exclusive descriptors retain shared authority.
 
 `src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs and
-current value positions. A finite authority frame records each position's
-possible data regions, input derivation, and directed relationships to other
-current values. Copy, move, borrow, and storage replacement transfer these
-relationships; replacing a descriptor does not retarget old children. Loan-site
-IDs remain issuance metadata, not value identity or current retention evidence.
+current value positions. The frame's `capabilities/current.rs` stores current
+assignments in an ordered finite relation. Joins retain joint branch assignments;
+single-source copies preserve their relationships with other current values.
+Marginal value queries are read-only projections. A set of source positions can
+include coexisting population members, so copying that inventory does not select
+one member or address. Case-qualified separation prunes impossible collisions;
+it does not grant DATA, an Exclusive diagonal, or a storage-guard exemption.
+Directed permissions remain separate published-guarantee requirements. Replacing
+a descriptor does not retarget old children. Loan-site IDs remain issuance
+metadata, not value identity or current retention evidence.
+
+Loop entries and jumps retire evaluation coordinates not retained by continuing
+storage, results, outer preparations, or their observation dependencies. Prepared
+calls retain both acquired snapshots and the evaluated operands needed at
+activation; the latter are liveness roots, not additional authority. Fixed-point
+equality compares the live relation, not shared interning or query-cache growth.
 `body/memory.rs` reads and updates canonical contents in local, incoming, and
 temporary storage. References carry capability roots, not cached
 referent contents. Typed incoming source routes in `src/ir/incoming.rs`

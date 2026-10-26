@@ -25,6 +25,29 @@ pub(super) struct Snapshot {
     pub capabilities: super::capabilities::Frame,
 }
 
+impl Snapshot {
+    pub(super) fn retain_current(
+        &mut self,
+        prepared: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+        result: &Borrowing,
+    ) {
+        let roots = self
+            .locals
+            .values()
+            .filter(|state| state.may_own())
+            .map(|state| &state.borrowing)
+            .chain(self.incoming.values())
+            .chain(self.temporaries.values().map(|state| &state.borrowing))
+            .chain(self.members.iter().map(|member| &member.borrowing))
+            .chain([result])
+            .flat_map(Borrowing::positions)
+            .cloned()
+            .chain(prepared)
+            .collect();
+        self.capabilities.retain_current(roots);
+    }
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn temporary_place(&mut self, span: Span, ty: &Ty, contents: &Borrowing) -> Place {
         let root = PlaceRoot::Temporary(span);

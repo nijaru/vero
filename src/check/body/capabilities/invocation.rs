@@ -168,7 +168,7 @@ impl Frame {
                         .and(&output.transport),
                 );
             }
-            for (old, value) in &self.values {
+            for (old, value) in self.values.iter() {
                 if fresh.contains(old) {
                     continue;
                 }

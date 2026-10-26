@@ -1,3 +1,4 @@
+mod current;
 mod footprint;
 mod identity;
 pub(super) use footprint::{Address, Opaque};
@@ -16,7 +17,7 @@ use crate::ir::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Value {
     // Unknown lifetime-only evidence cannot supply DATA or lineage.
     pub supply: Supply,
@@ -61,7 +62,7 @@ impl Value {
 // Conditional permissions contain finite published-guarantee requirements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Frame {
-    values: BTreeMap<Position, Value>,
+    values: current::Current,
     // Usable exposure is independent of the underlying loan access class.
     // A readonly view still retains an exclusive child's original suspension.
     readonly: BTreeSet<Position>,
@@ -159,8 +160,7 @@ impl Frame {
     }
 
     pub fn forget(&mut self, removed: &BTreeSet<Position>) {
-        self.values
-            .retain(|position, _| !removed.contains(position));
+        self.values.forget(removed);
         self.readonly.retain(|position| !removed.contains(position));
         self.populations
             .retain(|(a, b), _| !removed.contains(a) && !removed.contains(b));
@@ -174,6 +174,30 @@ impl Frame {
             .retain(|(held, exercised), _| !removed.contains(held) && !removed.contains(exercised));
         self.current_roles
             .retain(|view, sources| !removed.contains(view) && sources.is_disjoint(removed));
+    }
+
+    pub fn retain_current(&mut self, mut roots: BTreeSet<Position>) {
+        let mut pending: Vec<_> = roots.iter().cloned().collect();
+        while let Some(position) = pending.pop() {
+            let dependencies = self
+                .referents
+                .get(&position)
+                .into_iter()
+                .flat_map(|view| view.descriptors.values().flatten())
+                .chain(self.storage_roles(&position));
+            for dependency in dependencies {
+                if roots.insert(dependency.clone()) {
+                    pending.push(dependency.clone());
+                }
+            }
+        }
+        let removed = self
+            .values
+            .keys()
+            .filter(|position| !roots.contains(*position))
+            .cloned()
+            .collect();
+        self.forget(&removed);
     }
 
     pub fn capture_address_role(&mut self, address: Position, source: Position) {
@@ -213,22 +237,19 @@ impl Frame {
     ) {
         self.copy(position.clone(), sources);
         self.values
-            .get_mut(&position)
-            .expect("prepared descriptor")
-            .access = access;
+            .transform(&position, |value| value.access = access);
     }
 
     pub fn qualify(&mut self, position: &Position, supply: Supply, derived: Proof) {
-        let value = self.values.get_mut(position).expect("qualified descriptor");
-        value.supply = supply;
-        value.derived = derived;
+        self.values.transform(position, |value| {
+            value.supply = supply.clone();
+            value.derived = derived.clone();
+        });
     }
 
     pub fn mark_readonly(&mut self, position: &Position) {
         self.values
-            .get_mut(position)
-            .expect("readonly descriptor")
-            .derived = Proof::no();
+            .transform(position, |value| value.derived = Proof::no());
         self.readonly.insert(position.clone());
     }
 
@@ -341,17 +362,17 @@ impl Frame {
         self.storage.retain(|(held, target)| {
             held != position
                 || !validity.guards.iter().any(|guard| {
-                    values[target]
+                    values
+                        .get(target)
+                        .expect("current guard target")
                         .places
                         .iter()
                         .any(|place| guard.overlaps(place))
                 })
         });
-        self.values
-            .get_mut(position)
-            .expect("guarded data view")
-            .validity
-            .merge(validity);
+        self.values.transform(position, |value| {
+            value.validity.merge(validity);
+        });
     }
 
     pub(super) fn separation(left: &Value, right: &Value) -> Proof {
@@ -361,17 +382,22 @@ impl Frame {
         left.separation_from(&right.places, &right.opaque)
     }
 
+    pub fn separation_between(&self, left: &Position, right: &Position) -> Proof {
+        let marginal = Self::separation(self.value(left), self.value(right));
+        if marginal == Proof::yes() {
+            return marginal;
+        }
+        self.values.conjunction(left, right, Self::separation)
+    }
+
     fn replace(
         &mut self,
         position: Position,
-        mut value: Value,
         permissions: BTreeMap<Position, (Proof, Proof)>,
+        install: impl FnOnce(&mut current::Current, Position),
     ) {
         self.current_roles
             .retain(|view, sources| *view != position && !sources.contains(&position));
-        // Qualified transport requires a valid descriptor if it exists;
-        // known absence remains vacuous without creating possible DATA.
-        value.derived = value.derived.and(value.supply.when_present());
         self.permissions
             .retain(|(held, exercised), _| *held != position && *exercised != position);
         self.exclusions
@@ -389,7 +415,7 @@ impl Frame {
         self.referents.remove(&position);
         self.storage
             .retain(|(held, target)| *held != position && *target != position);
-        self.values.insert(position, value);
+        install(&mut self.values, position);
     }
 
     pub fn seed(&mut self, position: Position, value: Value) {
@@ -415,7 +441,9 @@ impl Frame {
                 )
             })
             .collect();
-        self.replace(position, value, permissions);
+        self.replace(position, permissions, |current, position| {
+            current.insert(position, value)
+        });
     }
 
     pub fn seed_inactive(&mut self, position: Position, mut value: Value) {
@@ -456,7 +484,7 @@ impl Frame {
                             || *right_access == Access::Exclusive
                             || a.access == Access::Exclusive
                             || b.access == Access::Exclusive)
-                            || Self::separation(a, b) == Proof::yes()
+                            || self.separation_between(held, accessed) == Proof::yes()
                         {
                             continue;
                         }
@@ -545,7 +573,6 @@ impl Frame {
             .collect::<BTreeMap<_, _>>();
         let referent = self.copy_referent(sources);
         let excluded = self.copied_exclusions(&position, sources);
-        let value = self.supplied_value(sources);
         let permissions = self
             .values
             .keys()
@@ -583,7 +610,19 @@ impl Frame {
                 .all(|target| self.storage_permitted(held, target))
         });
         let readonly = sources.iter().any(|source| self.is_readonly(source));
-        self.replace(position.clone(), value, permissions);
+        // A source set can describe coexisting population members, not one
+        // exclusive choice. Only an explicit selection may choose among them.
+        let aggregate = (sources.len() != 1).then(|| self.supplied_value(sources));
+        self.replace(position.clone(), permissions, |current, position| {
+            if let Some(value) = aggregate {
+                current.insert(position, value);
+            } else {
+                current.copy(
+                    position,
+                    sources.first().expect("relocated descriptor source"),
+                );
+            }
+        });
         for ((a, b), proof) in population_pairs {
             self.set_population(&a, &b, proof);
         }
@@ -609,12 +648,10 @@ impl Frame {
     ) -> Position {
         let position = Position::Loaded(span, Box::new(source.clone()));
         self.copy(position.clone(), &BTreeSet::from([source.clone()]));
-        let value = self
-            .values
-            .get_mut(&position)
-            .expect("loaded descriptor view");
-        value.supply = value.supply.clone().within(ancestor);
-        value.derived = value.derived.and(value.supply.when_present());
+        self.values.transform(&position, |value| {
+            value.supply = value.supply.clone().within(ancestor);
+            value.derived = value.derived.and(value.supply.when_present());
+        });
         position
     }
 
@@ -626,13 +663,11 @@ impl Frame {
     ) -> Position {
         let position = Position::Selected(span, Box::new(source.clone()), target.clone());
         self.copy(position.clone(), &BTreeSet::from([source.clone()]));
-        let value = self
-            .values
-            .get_mut(&position)
-            .expect("selected address view");
-        if value.supply.possible {
-            value.places = BTreeSet::from([target.clone()]);
-        }
+        self.values.transform(&position, |value| {
+            if value.supply.possible {
+                value.places = BTreeSet::from([target.clone()]);
+            }
+        });
         let roles = self.storage_roles(source).cloned().collect();
         self.current_roles.insert(position.clone(), roles);
         // The address world selects one owner without retargeting the frozen
@@ -781,7 +816,9 @@ impl Frame {
             && !added
                 .iter()
                 .any(|guard| value.places.iter().any(|target| guard.overlaps(target)));
-        self.replace(position.clone(), value, permissions);
+        self.replace(position.clone(), permissions, |current, position| {
+            current.insert(position, value)
+        });
         self.exclude(&position, &excluded);
         self.storage.extend(storage);
         if self_storage {
@@ -822,85 +859,12 @@ impl Frame {
                     .filter(|position| !absent(index, position))
                     .cloned(),
             );
-            for (position, value) in &path.values {
-                let joined = result
-                    .values
-                    .entry(position.clone())
-                    .or_insert_with(|| Value {
-                        access: value.access,
-                        supply: Supply::absent(),
-                        places: BTreeSet::new(),
-                        address: Address::Exact,
-                        opaque: Opaque::None,
-                        loans: BTreeSet::new(),
-                        validity: Validity::empty(),
-                        derived: Proof::yes(),
-                    });
-                assert_eq!(joined.access, value.access, "joined descriptor access");
-                // Expired/moved current storage contributes no physical contents.
-                // Frozen values use their own owner context and remain independent.
-                if !absent(index, position) {
-                    joined.places.extend(value.places.iter().cloned());
-                    if !value.supply.is_absent() {
-                        joined.address.merge(value.address);
-                    }
-                    joined.loans.extend(&value.loans);
-                }
-            }
         }
+        result.values = current::Current::join(
+            &paths.iter().map(|path| &path.values).collect::<Vec<_>>(),
+            &absent,
+        );
         result.join_referents(paths, &absent);
-        let inactive = Supply::absent();
-        let missing = Supply::lifetime();
-        let unknown_validity = Validity::unknown();
-        for (position, value) in &mut result.values {
-            value.validity =
-                Validity::alternatives(paths.iter().enumerate().filter_map(|(index, path)| {
-                    match path.values.get(position) {
-                        Some(source) if !absent(index, position) => {
-                            Some((&source.validity, source.supply.is_absent()))
-                        }
-                        Some(source) if source.supply.is_absent() => Some((&source.validity, true)),
-                        None if !absent(index, position) => Some((&unknown_validity, false)),
-                        _ => None,
-                    }
-                }));
-            value.opaque =
-                paths
-                    .iter()
-                    .enumerate()
-                    .fold(Opaque::None, |mut opaque, (index, path)| {
-                        if !absent(index, position) {
-                            opaque.merge(
-                                &path
-                                    .values
-                                    .get(position)
-                                    .map_or(Opaque::Unknown, |v| v.opaque.clone()),
-                            );
-                        }
-                        opaque
-                    });
-            value.derived = paths
-                .iter()
-                .enumerate()
-                .fold(Proof::yes(), |proof, (index, path)| {
-                    proof.and(&if absent(index, position) {
-                        Proof::yes()
-                    } else {
-                        path.values
-                            .get(position)
-                            .map_or_else(Proof::no, |v| v.derived.clone())
-                    })
-                });
-            value.supply = Supply::alternatives(paths.iter().enumerate().map(|(index, path)| {
-                if absent(index, position) {
-                    &inactive
-                } else {
-                    path.values
-                        .get(position)
-                        .map_or(&missing, |value| &value.supply)
-                }
-            }));
-        }
         let population_pairs = paths
             .iter()
             .flat_map(|path| path.populations.keys().cloned())
@@ -1347,6 +1311,86 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn joint_current_copies_keep_cases_after_sources_are_replaced_or_retired() {
+        let mut first = Frame::default();
+        first.seed(local(0), value([place(100)].into()));
+        first.seed(local(1), value([place(101)].into()));
+        let mut second = Frame::default();
+        second.seed(local(0), value([place(101)].into()));
+        second.seed(local(1), value([place(100)].into()));
+        let mut joined = Frame::join(&[first, second], |_, _| false);
+        assert_eq!(
+            Frame::separation(joined.value(&local(0)), joined.value(&local(1))),
+            Proof::no()
+        );
+        assert_eq!(
+            joined.separation_between(&local(0), &local(1)),
+            Proof::yes()
+        );
+        // This prunes an impossible collision, not ordinary reflexive Q.
+        assert_eq!(joined.permission(&local(0), &local(0)), Proof::no());
+        joined.copy(local(2), &[local(0)].into());
+        joined.seed(local(0), value([place(102)].into()));
+        joined.retain_current([local(1), local(2)].into());
+        assert_eq!(
+            joined.separation_between(&local(2), &local(1)),
+            Proof::yes()
+        );
+        // A real new collision cannot inherit the old correlation.
+        joined.seed(local(1), value([place(100)].into()));
+        assert_eq!(joined.separation_between(&local(2), &local(1)), Proof::no());
+    }
+
+    #[test]
+    fn source_inventories_do_not_become_individual_address_choices() {
+        let mut frame = Frame::default();
+        frame.seed(local(0), value([place(100)].into()));
+        frame.seed(local(1), value([place(101)].into()));
+        frame.copy(local(2), &[local(0), local(1)].into());
+        // Such a source set may describe coexisting List members. Every case
+        // must retain both footprints until an explicit selector says otherwise.
+        for source in [local(0), local(1)] {
+            assert_eq!(
+                frame
+                    .values
+                    .conjunction(&local(2), &source, |inventory, member| {
+                        if inventory.places.is_superset(&member.places) {
+                            Proof::yes()
+                        } else {
+                            Proof::no()
+                        }
+                    }),
+                Proof::yes()
+            );
+        }
+    }
+
+    #[test]
+    fn loop_equality_uses_current_cases_not_marginals_or_arena_growth() {
+        let mut first = Frame::default();
+        first.seed(local(0), value([place(100)].into()));
+        first.seed(local(1), value([place(101)].into()));
+        let mut second = Frame::default();
+        second.seed(local(0), value([place(101)].into()));
+        second.seed(local(1), value([place(100)].into()));
+        let joined = Frame::join(&[first, second], |_, _| false);
+        let mut independent = Frame::default();
+        independent.seed(local(0), joined.value(&local(0)).clone());
+        independent.seed(local(1), joined.value(&local(1)).clone());
+        assert!(joined.values.iter().eq(independent.values.iter()));
+        assert_ne!(joined.values, independent.values);
+        let original = joined.clone();
+        let mut temporary = joined.clone();
+        temporary.seed(local(2), value([place(102)].into()));
+        temporary.forget(&[local(2)].into());
+        assert_eq!(temporary, original);
+        assert_eq!(
+            Frame::join(&[joined.clone(), joined.clone()], |_, _| false),
+            joined
+        );
+    }
+
     #[test]
     fn retained_slot_closure_requires_every_current_role_and_direction() {
         let mut frame = Frame::default();

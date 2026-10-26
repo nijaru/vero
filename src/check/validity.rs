@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 // Obligations of an actual value, frozen when supplied or borrowed. Issuance
 // IDs and mutable descriptor positions cannot stand in for this evidence.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Validity {
     pub guards: BTreeSet<Place>,
     targets: BTreeSet<Target>,

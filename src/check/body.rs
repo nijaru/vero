@@ -504,10 +504,12 @@ impl<'a> FunctionChecker<'a> {
             let relevant = authorized
                 .iter()
                 .filter(|accessed| {
-                    capabilities::Frame::separation(value, self.capabilities.value(accessed))
-                        != Proof::yes()
+                    self.capabilities.separation_between(&position, accessed) != Proof::yes()
                 })
                 .collect::<Vec<_>>();
+            if !authorized.is_empty() && relevant.is_empty() {
+                continue;
+            }
             // Reservations cannot use ancestry: both directions must prove
             // peers, even when signature candidate footprints overlap.
             let permission = if apart != Proof::no() {
@@ -562,10 +564,12 @@ impl<'a> FunctionChecker<'a> {
             let relevant = authorized
                 .iter()
                 .filter(|accessed| {
-                    capabilities::Frame::separation(value, self.capabilities.value(accessed))
-                        != Proof::yes()
+                    self.capabilities.separation_between(&position, accessed) != Proof::yes()
                 })
                 .collect::<Vec<_>>();
+            if !authorized.is_empty() && relevant.is_empty() {
+                continue;
+            }
             let permission = if apart != Proof::no() {
                 apart
             } else if relevant.is_empty() {

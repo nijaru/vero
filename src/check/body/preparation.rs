@@ -6,16 +6,23 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 pub(super) enum Preparation {
-    Actual(Position),
+    Actual {
+        positions: std::collections::BTreeSet<Position>,
+        // The evaluated operand is read again at activation. These are liveness
+        // roots, not additional acquired authority or current pointee contents.
+        evaluated: std::collections::BTreeSet<Position>,
+    },
     Reservation(Reservation),
 }
 
 impl Preparation {
-    pub fn position(&self) -> Option<&Position> {
+    pub fn positions(&self) -> impl Iterator<Item = &Position> {
         match self {
-            Self::Actual(position) => Some(position),
+            Self::Actual { positions, .. } => Some(positions),
             Self::Reservation(_) => None,
         }
+        .into_iter()
+        .flatten()
     }
 }
 
@@ -35,14 +42,14 @@ impl FunctionChecker<'_> {
     pub(super) fn actual_arguments(&self) -> impl Iterator<Item = &Position> {
         self.active_arguments
             .iter()
-            .filter_map(Preparation::position)
+            .flat_map(Preparation::positions)
     }
 
     pub(super) fn pending_places(&self) -> Vec<Place> {
         self.active_arguments
             .iter()
             .flat_map(|entry| match entry {
-                Preparation::Actual(_) => vec![],
+                Preparation::Actual { .. } => vec![],
                 Preparation::Reservation(pending) => {
                     let place = pending.address.place.as_ref().expect("reserved address");
                     let mut places = self.physical(place).into_iter().collect::<Vec<_>>();
@@ -59,7 +66,7 @@ impl FunctionChecker<'_> {
             .iter()
             .filter_map(|entry| match entry {
                 Preparation::Reservation(pending) => pending.address.place.clone(),
-                Preparation::Actual(_) => None,
+                Preparation::Actual { .. } => None,
             })
             .collect::<Vec<_>>();
         for other in others {
@@ -221,9 +228,7 @@ impl FunctionChecker<'_> {
         let entries = self.active_arguments.drain(base..).collect::<Vec<_>>();
         for (offset, entry) in entries.into_iter().enumerate() {
             match entry {
-                Preparation::Actual(position) => {
-                    self.active_arguments.push(Preparation::Actual(position))
-                }
+                actual @ Preparation::Actual { .. } => self.active_arguments.push(actual),
                 Preparation::Reservation(reservation) => {
                     pending.insert(base + offset, reservation);
                 }

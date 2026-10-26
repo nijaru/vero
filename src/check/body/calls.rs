@@ -128,7 +128,13 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         let inputs = self.require_ready(value, passing)?;
         let mut positions = std::collections::BTreeSet::new();
+        let mut evaluated = value
+            .borrowing
+            .positions()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>();
         for input in inputs {
+            evaluated.extend(input.positions.iter().cloned());
             if let Some(graph) = &input.family_graph {
                 // Opaque whole-family preparation preserves its graph rather
                 // than manufacturing individually exercisable hidden roots.
@@ -154,11 +160,13 @@ impl FunctionChecker<'_> {
                 positions.insert(position);
             }
         }
-        self.active_arguments.extend(
-            positions
-                .into_iter()
-                .map(super::preparation::Preparation::Actual),
-        );
+        if !positions.is_empty() || !evaluated.is_empty() {
+            self.active_arguments
+                .push(super::preparation::Preparation::Actual {
+                    positions,
+                    evaluated,
+                });
+        }
         Ok(())
     }
 

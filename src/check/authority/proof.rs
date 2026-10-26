@@ -13,7 +13,7 @@ pub(in crate::check) enum Fact {
 
 // Every retained supplier/path must satisfy its obligations. None is false;
 // an empty set is true. Set union keeps repeated loop/call requirements finite.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::check) struct Proof {
     facts: Option<BTreeSet<Fact>>,
 }

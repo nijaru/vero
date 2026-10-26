@@ -1,7 +1,7 @@
 //! Lexically targeted exits and full-state loop fixed points.
 use super::{FunctionChecker, memory::Snapshot};
 use crate::ast;
-use crate::ir::{self, Expr, ExprKind, PlaceRoot, Ty, borrowing::Borrowing};
+use crate::ir::{self, Expr, ExprKind, Place, PlaceRoot, Ty, borrowing::Borrowing};
 use crate::source::{Diagnostic, Result, Span};
 
 #[derive(Clone)]
@@ -209,7 +209,7 @@ impl FunctionChecker<'_> {
         }
         for position in self.active_arguments[..target.arguments]
             .iter()
-            .filter_map(super::preparation::Preparation::position)
+            .flat_map(super::preparation::Preparation::positions)
             .chain(&self.active_values[..target.values])
         {
             if self
@@ -250,7 +250,43 @@ impl FunctionChecker<'_> {
         if let Some(output) = output.and_then(|owner| memory.temporaries.get_mut(&owner)) {
             output.borrowing = borrowing.clone();
         }
+        // A jump keeps current values, not the history of evaluated operands
+        // from prior iterations. Frozen children and pending outer addresses
+        // remain explicit roots; their referent dependencies are retained too.
+        memory.retain_current(
+            self.loop_preparations(preparations.0, preparations.1),
+            &borrowing,
+        );
         Ok(Exit { memory, borrowing })
+    }
+
+    fn loop_preparations(
+        &self,
+        arguments: usize,
+        values: usize,
+    ) -> Vec<crate::ir::capabilities::Position> {
+        let mut roots = self.active_values[..values].to_vec();
+        for entry in &self.active_arguments[..arguments] {
+            match entry {
+                super::preparation::Preparation::Actual {
+                    positions,
+                    evaluated,
+                } => {
+                    roots.extend(positions.iter().chain(evaluated).cloned());
+                }
+                super::preparation::Preparation::Reservation(pending) => {
+                    roots.extend(pending.address.borrowing.positions().cloned());
+                    if let Some(Place {
+                        root: PlaceRoot::Through { positions, .. },
+                        ..
+                    }) = &pending.address.place
+                    {
+                        roots.extend(positions.iter().cloned());
+                    }
+                }
+            }
+        }
+        roots
     }
 
     fn solve_loop(
@@ -262,7 +298,11 @@ impl FunctionChecker<'_> {
         required: bool,
     ) -> Result<CheckedLoop> {
         let local_count = self.locals.len();
-        let entry = self.snapshot();
+        let mut entry = self.snapshot();
+        entry.retain_current(
+            self.loop_preparations(self.active_arguments.len(), self.active_values.len()),
+            &Borrowing::default(),
+        );
         let mut header = entry.clone();
         let accesses = self.proofs.accesses.len();
         let outgoing = self.proofs.outgoing.len();
