@@ -1,4 +1,4 @@
-use super::{Frame, Proof};
+use super::{BoundaryRole, Frame, Outgoing, Proof};
 use crate::ir::{Place, borrowing::Component, capabilities::Position};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -76,6 +76,78 @@ impl Frame {
         if !roles.is_empty() {
             self.current_roles.insert(position, roles);
         }
+    }
+
+    // A whole opaque occurrence selects its pointee observations with the same
+    // supplier as its owned descriptor. Preserve that coupling across output
+    // ports; subsequent canonical writes invalidate these views normally.
+    pub(super) fn transport_referents(
+        &self,
+        outgoing: &mut Vec<Outgoing>,
+    ) -> (
+        BTreeMap<Position, Referent>,
+        BTreeMap<Position, BTreeSet<Position>>,
+    ) {
+        let mut views = BTreeMap::new();
+        let mut roles = BTreeMap::new();
+        let mut index = 0;
+        while index < outgoing.len() {
+            let output = &outgoing[index];
+            index += 1;
+            let Some(BoundaryRole::WholeFamily {
+                port,
+                parameter,
+                suppliers,
+            }) = &output.role
+            else {
+                continue;
+            };
+            if output.sources.is_empty() || !output.sources.is_subset(&output.preserved) {
+                continue;
+            }
+            let Some(mut view) = self.copy_referent(&output.sources) else {
+                continue;
+            };
+            let mut children = Vec::new();
+            for (path, sources) in &mut view.descriptors {
+                let position = Position::Referent(Box::new(output.position.clone()), path.clone());
+                let nested = suppliers
+                    .iter()
+                    .map(|(incoming, parents)| {
+                        let positions = parents
+                            .iter()
+                            .flat_map(|parent| &self.referents[parent].descriptors[path])
+                            .cloned()
+                            .collect();
+                        (incoming.clone(), positions)
+                    })
+                    .collect();
+                roles.insert(
+                    position.clone(),
+                    sources
+                        .iter()
+                        .flat_map(|source| self.storage_roles(source))
+                        .cloned()
+                        .collect(),
+                );
+                children.push(Outgoing {
+                    position: position.clone(),
+                    role: Some(BoundaryRole::WholeFamily {
+                        port: port.clone(),
+                        parameter: *parameter,
+                        suppliers: nested,
+                    }),
+                    value: self.supplied_value(sources),
+                    sources: sources.clone(),
+                    preserved: sources.clone(),
+                    transport: output.transport.clone(),
+                });
+                *sources = [position].into();
+            }
+            views.insert(output.position.clone(), view);
+            outgoing.extend(children);
+        }
+        (views, roles)
     }
 
     pub(super) fn relocate_referent(&mut self, owner: &Position, mut view: Referent) {

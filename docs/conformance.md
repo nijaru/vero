@@ -234,11 +234,16 @@ in [compiler architecture](compiler-semantics.md).
   occurrences add no hidden mutation: native generic pair forwarding, borrowed
   replacement and List disposal preserve current borrowed slots and release one
   backing after only its owner ends. Declared whole-T writes still take effect.
-  Independent transitively owned hooks still publish and retain their loans. This does
-  not qualify arbitrary destruction prefixes or recover whole-value/canonical incidence
-  already merged by a prior call. Recombining a generic exchange's returned nested
-  exclusive handle with its updated slot can still reject, as can forwarded
-  publishing guards.
+  Generic exchange now also reads both returned/updated nested handle metadata and
+  recombines the handles: whole-family transport carries current pointee observations
+  under the same supplier groups. Retained children still reject acquisition, and
+  post-exchange writes retain their new backing loans. A replacement-owner test checks
+  new rather than stale observations, false Exclusive diagonals, and invalidation after
+  canonical writes. Independent transitively owned hooks still publish and retain their
+  loans. This does not qualify arbitrary destruction prefixes or recover general
+  whole-value/canonical incidence already merged by a prior call. A child of one
+  exchanged handle can still conservatively block its sibling's distinct metadata;
+  forwarded publishing guards also remain unqualified.
   Finite whole-family promises rely on the bounded whole-value transport/cleanup closure;
   all-instance exclusive DATA/lineage, plain population compatibility and rooted Shared DATA minima have source/native
   coverage, but source-less Shared factories, full hidden descriptor effects, wider

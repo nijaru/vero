@@ -219,6 +219,7 @@ fn consume[T](var values: Pair[T]) -> Unit {
     swap(&mut values.left, &mut values.right)
 }
 fn install[T](slot: &mut T, incoming: T) -> Unit {*slot = incoming}
+fn exchange[T](slot: &mut T, incoming: T) -> T {replace(slot, incoming)}
 fn discard[T](value: T) -> Unit {}
 fn consume_list[T](values: List[T]) -> Unit {}
 fn run(mode: I64) -> Result[I64, IoError] {
@@ -244,6 +245,13 @@ fn run(mode: I64) -> Result[I64, IoError] {
                 print_view(left.slot.item.view())?
                 print_view(b"\n")?
                 discard(left)
+            } else if mode == 3 {
+                let old = exchange(&mut left, right)
+                print_view(old.slot.item.view())?
+                print_view(b"\n")?
+                print_view(left.slot.item.view())?
+                print_view(b"\n")?
+                consume(pair(left, old))
             } else {
                 var values = list()
                 values.push(left)
@@ -273,7 +281,9 @@ fn main() -> Result[I64, IoError] {
     if status != 0 {return Ok(status)}
     let status = run(2)?
     if status != 0 {return Ok(status)}
-    run(3)
+    let status = run(3)?
+    if status != 0 {return Ok(status)}
+    run(4)
 }
 "#,
         "hook-free-opaque-disposal",
@@ -281,9 +291,48 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"A\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\nA\nB\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\n",
+        b"A\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\nA\nB\nA\nAC\nB\nBD\nA\nA\nB\nA\nAC\nB\nBD\nA\nA\nAC\nB\nBD\n",
         b"",
     );
+}
+
+#[test]
+fn whole_family_pointee_transport_retains_children_and_current_storage() {
+    let setup = r#"
+struct Slot[T]{item:T}
+struct Handle['a,T]{slot:&'a mut Slot[T]}
+fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}
+fn discard[T](value:T)->Unit{}
+fn main()->I64{
+ var a=bytes()
+ var b=bytes()
+ var fresh=bytes()
+ var first=Slot{item:&mut a}
+ var second=Slot{item:&mut b}
+ var left=Handle{slot:&mut first}
+ let old=exchange(&mut left,Handle{slot:&mut second})
+"#;
+    for (operation, rejected) in [
+        (
+            "let child=&*old.slot.item;discard(old);let _=child.len();0",
+            "old",
+        ),
+        (
+            "*old.slot=Slot{item:&mut fresh};fresh.push(70);let _=old.slot.item.len();0",
+            "fresh.push(70)",
+        ),
+    ] {
+        let source = format!("{setup}\n{operation}\n}}");
+        let error = check_source(&source)
+            .err()
+            .expect("transport must retain actual dependencies");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            rejected,
+            "{error:?}"
+        );
+    }
 }
 
 #[test]

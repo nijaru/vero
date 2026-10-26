@@ -713,6 +713,16 @@ impl FunctionChecker<'_> {
                 input.ty == *ty && input.family_graph.is_some() && suppliers.contains(&input.source)
             })
             .collect::<Vec<_>>();
+        // Freeze current pointees before any caller storage changes. Whole
+        // transport carries their supplier coupling, not just pointer bits.
+        for input in &candidates {
+            self.capture_referents(
+                &input.actual,
+                input.family_graph.as_ref().expect("family supplier"),
+                span,
+                false,
+            );
+        }
         // Full actual acquisition validates the whole graph, including every
         // coexistent member. Preserve that population obligation through opaque
         // transport; readonly capture does not erase the actual Ex frontier.

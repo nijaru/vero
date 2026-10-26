@@ -202,9 +202,10 @@ occurrence's own reachable graph, even if the body swaps whole values first.
 Occurrences with owned hooks still invalidate tags and writable contents; published
 children and backing loans survive when retained. There is no ready-on-Unit or
 release-on-Drop promise. Known borrowed components, unbounded affine inputs and
-possibly retained affine outputs do not qualify for this occurrence-isolation rule. Earlier forwarding may already have merged
-alternatives within one captured graph, including across generic slot/result exchanges;
-these bounds do not recover that correlation or qualify arbitrary lease collections.
+possibly retained affine outputs do not qualify for this occurrence-isolation rule.
+Earlier forwarding may already have merged which published payload belongs with which
+destination. These bounds do not reconstruct that relation or qualify arbitrary lease
+collections.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same
@@ -227,9 +228,16 @@ Changing-source branches are supported; T and U remain distinct even when their
 closed types coincide. Producer-checked result promises supply ready result peers
 and Slot-to-Result access, not general inverse access to continuing slots. Within
 the opaque whole-value subset, affine source correlation also preserves peers
-through distinct whole-T outputs/slots; it does not apply to a returned borrow of T. A private field
-layout does not narrow retention; discarding one result may leave the other dependent
-on either original supplier. Readonly Copy inputs retain their access clamp.
+through distinct whole-T outputs/slots. Current typed pointee observations follow
+that same whole-value selection: generic exchange of hook-free exclusive handles
+can read both old/new metadata and recombine the handles. A write invalidates
+affected observations; their canonical MAY targets gain no readiness promise.
+This does not apply to a returned borrow of T. A private field layout does not narrow
+retention; discarding one result may leave the other dependent on either original
+supplier. Readonly Copy inputs retain their access clamp. New children still retain
+their storage guards. Access to a sibling's distinct metadata can remain conservative
+when those guards lose the shared address selection; general canonical
+storage/publication correlation is also incomplete.
 Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-value
 subset without Copy/static/borrow-free bounds. This includes disposal inside supported
 record, sum-payload, and List carriers. Cleanup checks the current owned occurrence

@@ -240,8 +240,11 @@ invocation through new generic capabilities.
 Preserve whole-affine-value relationships at generic transport boundaries before
 broadening destruction. Per-descriptor supplier unions can retain every possible loan
 while losing which hidden payload and destination belong to the same current value.
-Later cleanup cannot reconstruct that relation. Track coherent alternatives and
-nonduplication across coexisting outputs, including returned owners and continuing
+Later cleanup cannot reconstruct that relation. Preserve current typed pointee
+observations under their whole supplier selection, including across returned and
+updated owners, while extending this to new children's guard/address incidence
+and general canonical publication. Track coherent alternatives and nonduplication
+across coexisting outputs, including returned owners and continuing
 mutable whole-value slots, through ordinary bindings, wrapping, initialized exchange,
 joins, and loops. Concrete mutation must update or invalidate
 affected relationships without dropping real dependencies. Old pointer snapshots and

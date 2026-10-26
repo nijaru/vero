@@ -126,7 +126,8 @@ impl Frame {
                 }
             }
         }
-        let outgoing = positions.into_values().collect::<Vec<_>>();
+        let mut outgoing = positions.into_values().collect::<Vec<_>>();
+        let (referents, current_roles) = self.transport_referents(&mut outgoing);
         let preserves = |output: &Outgoing| {
             !output.sources.is_empty() && output.sources.is_subset(&output.preserved)
         };
@@ -328,6 +329,8 @@ impl Frame {
         for ((a, b), proof) in populations {
             self.set_population(&a, &b, proof);
         }
+        self.referents.extend(referents);
+        self.current_roles.extend(current_roles);
     }
 }
 
@@ -408,38 +411,59 @@ mod tests {
     #[test]
     fn replacing_an_invocation_owner_discards_its_previous_pointee_observation() {
         use super::super::Referent;
-        let mut state = frame();
-        let place = |n| Place {
-            root: PlaceRoot::Local(n),
-            fields: vec![],
-        };
-        for (owner, target) in [(0, 10), (1, 20), (2, 100), (3, 200)] {
-            let mut value = state.value(&position(0)).clone();
-            value.places = [place(target)].into();
-            state.seed(position(owner), value);
+        for transported in [false, true] {
+            let mut state = frame();
+            let place = |n| Place {
+                root: PlaceRoot::Local(n),
+                fields: vec![],
+            };
+            for (owner, target) in [(0, 10), (1, 20), (2, 100), (3, 200)] {
+                let mut value = state.value(&position(0)).clone();
+                value.places = [place(target)].into();
+                state.seed(position(owner), value);
+            }
+            let view = |slot, descriptor| Referent {
+                descriptors: [(vec![], [position(descriptor)].into())].into(),
+                storage: [(vec![], [place(slot)].into())].into(),
+            };
+            state.referents.insert(position(0), view(10, 2));
+            let unaffected = view(20, 3);
+            state.referents.insert(position(1), unaffected.clone());
+            let replacement = Outgoing {
+                position: position(0),
+                value: state.value(&position(1)).clone(),
+                sources: [position(1)].into(),
+                preserved: if transported {
+                    [position(1)].into()
+                } else {
+                    BTreeSet::new()
+                },
+                role: transported.then(|| BoundaryRole::WholeFamily {
+                    port: crate::ir::capabilities::Port::Slot(source(0)),
+                    parameter: parameter(0),
+                    suppliers: [(source(0), [position(1)].into())].into(),
+                }),
+                transport: Proof::yes(),
+            };
+            state.invoke(&[position(1)].into(), vec![replacement]);
+            if transported {
+                let data = state.referents[&position(0)].descriptors[&vec![]]
+                    .first()
+                    .unwrap();
+                assert_eq!(state.value(data).places, [place(200)].into());
+                assert_eq!(state.permission(data, data), Proof::no());
+            } else {
+                assert!(
+                    !state.referents.contains_key(&position(0)),
+                    "a replaced pointer cannot keep the previous pointer's typed view"
+                );
+            }
+            assert_eq!(state.value(&position(0)).places, [place(20)].into());
+            assert_eq!(state.referents.get(&position(1)), Some(&unaffected));
+            state.invalidate_referents(&[place(20)].into());
+            assert!(!state.referents.contains_key(&position(0)));
+            assert!(!state.referents.contains_key(&position(1)));
         }
-        let view = |slot, descriptor| Referent {
-            descriptors: [(vec![], [position(descriptor)].into())].into(),
-            storage: [(vec![], [place(slot)].into())].into(),
-        };
-        state.referents.insert(position(0), view(10, 2));
-        let unaffected = view(20, 3);
-        state.referents.insert(position(1), unaffected.clone());
-        let replacement = Outgoing {
-            position: position(0),
-            value: state.value(&position(1)).clone(),
-            sources: [position(1)].into(),
-            preserved: BTreeSet::new(),
-            role: None,
-            transport: Proof::yes(),
-        };
-        state.invoke(&[position(1)].into(), vec![replacement]);
-        assert!(
-            !state.referents.contains_key(&position(0)),
-            "a replaced pointer cannot keep the previous pointer's typed view"
-        );
-        assert_eq!(state.value(&position(0)).places, [place(20)].into());
-        assert_eq!(state.referents.get(&position(1)), Some(&unaffected));
     }
 
     #[test]

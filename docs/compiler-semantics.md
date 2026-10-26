@@ -315,8 +315,19 @@ same-group source has at most one whole occurrence; a repeated same-group source
 additionally requires its universal distinct-occurrence compatibility proof. It keeps
 physical diagonals contributed by distinct groups, internal same-port ancestry,
 other type-parameter colors, guards, and ordinary borrowed-result rules unchanged.
+Before transport, the caller freezes current typed pointee observations of the
+captured actual graphs. Invocation expands preserved whole-family observations
+under the same Incoming supplier groups, so selecting a whole value also selects
+its current pointees. DATA, guards, readonly exposure and canonical dependencies
+remain attached. The observations participate in the existing transport proof,
+not a new readiness rule; ordinary writes invalidate their canonical dependencies.
+Replacing a pointer still discards its old observation before installing any
+transported view of the new value.
+
 This is the bounded whole-operation correlation, not independent slot havoc or a
-claim about future projections/traits/callables.
+claim about future projections/traits/callables. Guards of newly lent children
+can still lose their address correlation with sibling metadata; these transported
+observations do not complete general canonical-storage/publication incidence.
 
 `Fact::Family` certifies conditional whole lineage for a port/exposure, not one
 selected incoming identity or physical presence. Publication checks the current
@@ -833,7 +844,9 @@ return checks still establish it from the actual state; they do not seed it.
 Ordinary Exclusive Q(p,p) stays false, and canonical targets gain no population or
 outside-readiness promise. Each observation keeps its current storage dependencies;
 writes invalidate affected views, and loop joins retain only common evidence.
-Opaque family graphs remain outside this projection mechanism.
+Opaque source bodies do not project T. At a concrete caller, whole-family transport
+can preserve already captured actual pointee observations under its whole supplier
+selection; it does not infer a private field route or reopen a specialized body.
 
 Results must establish internal population compatibility. Continuing concrete Ex
 frontiers with borrow-free referents have a declaration-derived joint minimum when
