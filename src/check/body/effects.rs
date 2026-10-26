@@ -499,7 +499,6 @@ impl FunctionChecker<'_> {
                         super::capabilities::Supply::absent()
                     } else {
                         self.capabilities
-                            .values
                             .get(&position)
                             .map_or_else(super::capabilities::Supply::lifetime, |value| {
                                 value.supply.clone()
@@ -507,7 +506,7 @@ impl FunctionChecker<'_> {
                     };
                     supply = super::capabilities::Supply::alternatives([&supply, &previous]);
                 }
-                if !inactive && self.capabilities.values.contains_key(&position) {
+                if !inactive && self.capabilities.get(&position).is_some() {
                     if !sources.contains(&position) {
                         preserved.insert(position.clone());
                     }
@@ -521,7 +520,7 @@ impl FunctionChecker<'_> {
                     .as_ref()
                     .map_or_else(Proof::no, |_| transport.clone())
                     .and(&candidate_derivation);
-                if !inactive && let Some(previous) = self.capabilities.values.get(&position) {
+                if !inactive && let Some(previous) = self.capabilities.get(&position) {
                     derived = derived.and(&previous.derived);
                 }
                 outgoing.push(Outgoing {

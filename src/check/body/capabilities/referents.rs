@@ -41,6 +41,17 @@ impl Referent {
 }
 
 impl Frame {
+    pub(in crate::check::body) fn referent(&self, position: &Position) -> Option<&Referent> {
+        self.referents.get(position)
+    }
+
+    pub(in crate::check::body) fn install_referents(
+        &mut self,
+        views: BTreeMap<Position, Referent>,
+    ) {
+        self.referents.extend(views);
+    }
+
     pub(super) fn copy_referent(&self, sources: &BTreeSet<Position>) -> Option<Referent> {
         let views = sources
             .iter()

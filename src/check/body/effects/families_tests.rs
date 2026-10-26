@@ -378,12 +378,13 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
         let site = crate::ir::capabilities::CallSite::Source(span);
         let mut collect = |passing, graph: &Borrowing, missing_data: bool| {
             if missing_data {
-                checker
-                    .capabilities
-                    .values
-                    .get_mut(&Position::Local(11, vec![]))
-                    .expect("captured descriptor")
-                    .supply = super::super::capabilities::Supply::lifetime();
+                let position = Position::Local(11, vec![]);
+                let derived = checker.capabilities.value(&position).derived.clone();
+                checker.capabilities.qualify(
+                    &position,
+                    super::super::capabilities::Supply::lifetime(),
+                    derived,
+                );
             }
             let inputs = checker.input_descriptors(
                 0,
@@ -447,12 +448,13 @@ fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
         );
         // Isolate transport from this synthetic local's lack of incoming
         // lineage. Readonly capture must retire an otherwise qualified grant.
-        checker
-            .capabilities
-            .values
-            .get_mut(&Position::Local(10, vec![]))
-            .unwrap()
-            .derived = crate::check::authority::proof::Proof::yes();
+        let position = Position::Local(10, vec![]);
+        let supply = checker.capabilities.value(&position).supply.clone();
+        checker.capabilities.qualify(
+            &position,
+            supply,
+            crate::check::authority::proof::Proof::yes(),
+        );
         let readonly = checker.readonly_graph(&descriptor, span, &Incoming::new(0, vec![]));
         for (descriptor, expected) in [
             (descriptor, crate::check::authority::proof::Proof::yes()),

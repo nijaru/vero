@@ -176,13 +176,11 @@ impl FunctionChecker<'_> {
                 } else {
                     self.capabilities
                         .project(position.clone(), &input.positions);
-                    let value = self
-                        .capabilities
-                        .values
-                        .get_mut(&position)
-                        .expect("referent observation");
-                    value.supply = input.supply.clone();
-                    value.derived = input.derived.clone();
+                    self.capabilities.qualify(
+                        &position,
+                        input.supply.clone(),
+                        input.derived.clone(),
+                    );
                 }
                 let view = views.entry(owner.clone()).or_default();
                 view.descriptors
@@ -202,7 +200,7 @@ impl FunctionChecker<'_> {
         }
         // A pointee-field write changes that observation, not its ancestor
         // pointer bits. Deeper views retain and invalidate their own slots.
-        self.capabilities.referents.extend(views);
+        self.capabilities.install_referents(views);
         if ready {
             self.capabilities.ready_referents(&projected, &roots);
         }

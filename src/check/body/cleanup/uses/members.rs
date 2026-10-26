@@ -84,14 +84,7 @@ impl FunctionChecker<'_> {
         );
         // Normal call effects on outside storage survive this scope. Retire only
         // semantically private coordinates, not lazy external incoming storage.
-        let private = self
-            .capabilities
-            .values
-            .keys()
-            .filter(|position| position.within(&scope))
-            .cloned()
-            .collect();
-        self.capabilities.forget(&private);
+        self.capabilities.forget_member(&scope);
         let removed = self.members.pop().expect("active member binder");
         assert_eq!(removed.scope, scope, "nested member cleanup finished");
         result?;

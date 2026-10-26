@@ -266,7 +266,7 @@ impl FunctionChecker<'_> {
         if let PlaceRoot::Through { positions, .. } = &place.root {
             let views = positions
                 .iter()
-                .map(|position| self.capabilities.referents.get(position))
+                .map(|position| self.capabilities.referent(position))
                 .collect::<Option<Vec<_>>>();
             if let Some(views) = views.filter(|views| !views.is_empty()) {
                 for (path, _) in contents.clone().components() {

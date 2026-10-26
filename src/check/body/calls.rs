@@ -149,12 +149,8 @@ impl FunctionChecker<'_> {
                 };
                 let position =
                     crate::ir::capabilities::Position::Prepared(site.clone(), input.source.route);
-                self.capabilities.copy(position.clone(), &input.positions);
                 self.capabilities
-                    .values
-                    .get_mut(&position)
-                    .expect("prepared descriptor")
-                    .access = access;
+                    .prepare_reference(position.clone(), &input.positions, access);
                 positions.insert(position);
             }
         }

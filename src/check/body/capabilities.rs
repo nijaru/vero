@@ -61,7 +61,7 @@ impl Value {
 // Conditional permissions contain finite published-guarantee requirements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Frame {
-    pub values: BTreeMap<Position, Value>,
+    values: BTreeMap<Position, Value>,
     // Usable exposure is independent of the underlying loan access class.
     // A readonly view still retains an exclusive child's original suspension.
     readonly: BTreeSet<Position>,
@@ -78,7 +78,7 @@ pub(super) struct Frame {
     // not independent exclusive peers. Replacement revokes that identity;
     // frozen values never become current holders again.
     current_roles: BTreeMap<Position, BTreeSet<Position>>,
-    pub(super) referents: BTreeMap<Position, Referent>,
+    referents: BTreeMap<Position, Referent>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,8 +197,49 @@ impl Frame {
         self.current_roles.remove(view);
     }
 
+    pub fn get(&self, position: &Position) -> Option<&Value> {
+        self.values.get(position)
+    }
+
     pub fn value(&self, position: &Position) -> &Value {
-        self.values.get(position).expect("current descriptor value")
+        self.get(position).expect("current descriptor value")
+    }
+
+    pub fn prepare_reference(
+        &mut self,
+        position: Position,
+        sources: &BTreeSet<Position>,
+        access: Access,
+    ) {
+        self.copy(position.clone(), sources);
+        self.values
+            .get_mut(&position)
+            .expect("prepared descriptor")
+            .access = access;
+    }
+
+    pub fn qualify(&mut self, position: &Position, supply: Supply, derived: Proof) {
+        let value = self.values.get_mut(position).expect("qualified descriptor");
+        value.supply = supply;
+        value.derived = derived;
+    }
+
+    pub fn mark_readonly(&mut self, position: &Position) {
+        self.values
+            .get_mut(position)
+            .expect("readonly descriptor")
+            .derived = Proof::no();
+        self.readonly.insert(position.clone());
+    }
+
+    pub fn forget_member(&mut self, scope: &crate::ir::capabilities::MemberScope) {
+        let private = self
+            .values
+            .keys()
+            .filter(|position| position.within(scope))
+            .cloned()
+            .collect();
+        self.forget(&private);
     }
 
     pub fn is_readonly(&self, position: &Position) -> bool {
@@ -1121,7 +1162,7 @@ impl super::FunctionChecker<'_> {
                 .positions_at(path)
                 .cloned()
                 .collect::<BTreeSet<_>>();
-            if weak && self.capabilities.values.contains_key(&position) {
+            if weak && self.capabilities.get(&position).is_some() {
                 sources.insert(position.clone());
             }
             assert!(!sources.is_empty(), "stored descriptor source value");
@@ -1170,13 +1211,7 @@ impl super::FunctionChecker<'_> {
         });
         readonly.readonly_families();
         for position in readonly.positions() {
-            let value = self
-                .capabilities
-                .values
-                .get_mut(position)
-                .expect("frozen descriptor");
-            value.derived = Proof::no();
-            self.capabilities.readonly.insert(position.clone());
+            self.capabilities.mark_readonly(position);
         }
         readonly
     }
