@@ -172,15 +172,20 @@ two T inputs in a two-field `Pair[T]` must return every supplied affine occurren
 they cannot project T or destroy and recreate it. Whole values may be reordered;
 the interface does not promise their original positions. Records add their stored
 occurrences, and variants require only what every possible result case contains.
-Each type parameter is checked separately. A Copy bound needs no such conservation
-because it excludes custom Drop and exercisable Exclusive contents.
+Each type parameter is checked separately. An initialized mutable whole-value slot
+counts once before the call and once on return. Thus
+`fn exchange[T](slot:&mut T,value:T)->T` preserves both T occurrences across its
+result and continuing slot, without promising which goes where. The reference is
+not an additional T owner. Shared references and nested reference inventories do
+not qualify. A Copy bound needs no such conservation because it excludes custom
+Drop and exercisable Exclusive contents.
 
 Qualifying calls do not invent hidden descriptor writes or discard pointee observations.
 This permits generic product/enum wrapping, unwrapping and repeated forwarding inside
 concrete helpers. It is not purity: known wrapper hooks and unrelated effects still
 run. Acquisition, retained loans, result checks and later destruction remain unchanged.
-Known borrowed components retain declared storage effects, not an inventory
-preservation promise.
+Known borrowed components retain declared storage effects even when every opaque T
+is preserved. Conservation does not authorize access to a live child's storage.
 A `List[T] -> List[T]` helper may discard members, and a `T -> Result[T,E]` helper may
 discard its T on an error return, so neither has this preservation promise. A result
 with both a mandatory T field and an extra List[T] can still preserve its one T input.
@@ -194,15 +199,16 @@ This permits hook-free handles to compose through generic pair forwarding, borro
 replacement and disposal without inventing writes into their borrowed storage.
 Known wrapper hooks and independent families remain checked; this is not purity.
 
-A separate finite disposal rule applies when no result alternative can retain an
-affine opaque occurrence. For example, `fn consume[T](left:T,right:T)->Unit` and
-`fn consume_pair[T](values:Pair[T])->Unit` cannot splice hidden fields between their
+A separate finite disposal rule applies when neither results nor continuing slots
+can retain an affine opaque occurrence. For example,
+`fn consume[T](left:T,right:T)->Unit` and `fn consume_pair[T](values:Pair[T])->Unit`
+cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
 Occurrences with owned hooks still invalidate tags and writable contents; published
 children and backing loans survive when retained. There is no ready-on-Unit or
-release-on-Drop promise. Known borrowed components, unbounded affine inputs and
-possibly retained affine outputs do not qualify for this occurrence-isolation rule.
+release-on-Drop promise. Unqualified reference inventories, unbounded affine inputs
+and possibly retained affine outputs do not qualify for this occurrence-isolation rule.
 Earlier forwarding may already have merged which published payload belongs with which
 destination. These bounds do not reconstruct that relation or qualify arbitrary lease
 collections.

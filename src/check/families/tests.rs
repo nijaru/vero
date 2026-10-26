@@ -22,6 +22,15 @@ fn known_reference[T](value:T,_slot:&mut I64)->T{value}
 fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
 fn error_result[T](first:T,second:T)->Result[Pair[T],I64]{let _=first;let _=second;Err(9)}
 fn borrowed[T](value:&mut T)->Unit{}
+fn exchange[T](slot:&mut T,value:T)->T{replace(slot,value)}
+fn swap_slots[T](first:&mut T,second:&mut T)->Unit{swap(first,second)}
+fn discard_extra[T](slot:&mut T,value:T)->Unit{let _=value}
+fn clear_slot[T](slot:&mut Result[T,I64])->Unit{*slot=Err(0)}
+fn take_slot[T](slot:&mut Result[T,I64])->T{
+    match replace(slot,Err(0)){Ok(item)=>{item},Err(_)=>{loop{}}}
+}
+fn other_slot_family[T,U](slot:&mut T,other:U)->Unit{let _=other}
+fn nested_slot[T](slot:&mut &mut T)->Unit{}
 fn consume[T](value:T)->Unit{}
 fn consume_two[T](first:T,second:T)->Unit{}
 fn consume_pair[T](values:Pair[T])->Unit{}
@@ -53,6 +62,11 @@ fn main()->I64{0}
                     | "copy_population"
                     | "copied"
                     | "reborrowed"
+                    | "known_reference"
+                    | "borrowed"
+                    | "exchange"
+                    | "swap_slots"
+                    | "take_slot"
             ) {
                 OpaqueEffects::Preserved
             } else if matches!(

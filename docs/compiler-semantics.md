@@ -242,25 +242,30 @@ future projection/trait/callable effects.
 preserved or consumed. `check/families/inventory.rs` counts stored opaque occurrences,
 not nominal arguments or concrete hidden leaves. Products add counts; inhabited
 alternatives track minimum and maximum counts. An incoming population of affine T is
-unbounded, while a result population contributes no mandatory occurrence. Known
-references/views, recursive inventories and count overflow remain unqualified.
+unbounded, while a result population contributes no mandatory occurrence. A direct
+mutable reference parameter contributes its original whole-slot contents to the input
+and its continuing contents to the output. It does not contribute another owned T
+for the reference itself. Reference/view fields inside either inventory, shared
+reference parameters, recursive inventories and count overflow remain unqualified.
 Copy families need no conservation count: their declared property excludes custom
 Drop and exercisable hidden Ex contents. Queries are cached after interface properties
 freeze, without using caller substitutions or body refinements.
 
 For preservation, every affine family's maximum input count must not exceed its
-minimum result count. Closed generic operations cannot manufacture or duplicate T,
-so on each normal return the actual counts must coincide: every supplied occurrence
+minimum count across results and continuing slots. Closed generic operations cannot
+manufacture or duplicate T, so on each normal return the actual counts must coincide:
+every supplied occurrence
 survives whole. This permits permutations and finite product/enum transport, including
 optional inputs whose empty case cannot return normally. It does not imply membership
 for `List[T] -> List[T]`, preservation on an error alternative lacking T, or conservation
 of one family when another can be destroyed.
 
-Such a call skips hidden shape invalidation and hidden descriptor source/destination
-reconstruction. Actual acquisition, whole-family publication, result obligations,
-dependency transport and guards remain. Known wrapper hooks and unrelated effects
-still execute; this is not purity, new DATA, readiness restoration or a private
-identity route. Owners run their actual cleanup later.
+Such a call skips opaque hidden shape invalidation and opaque descriptor
+source/destination reconstruction. Known writable references still invalidate shapes
+and retain their declared effects. Actual acquisition, whole-family publication,
+result obligations, dependency transport and guards remain. Known wrapper hooks and
+unrelated effects still execute; this is not purity, new DATA, readiness restoration
+or a private identity route. Owners run their actual cleanup later.
 
 When hidden reconstruction remains necessary, each captured opaque occurrence still
 needs a transitively owned Drop hook to exercise its hidden representation. The
@@ -271,10 +276,11 @@ opaque occurrences: whole-T slot replacement remains modeled, not hidden project
 Complete inputs still drive declared storage writes, suppliers, DATA, dependency
 transport and guards. Known outer wrapper hooks and independent owned hooks remain.
 
-An unpreserved finite input inventory with an empty affine result **maximum** is
-consumed on normal return. An optional result containing T prevents this classification even
-when some alternatives contain none. Generic code and generic wrapper hooks can
-reorder whole values, but cannot supply one original occurrence's hidden fields to
+An unpreserved finite input inventory with an empty affine **maximum** across results
+and continuing slots is consumed on normal return. An optional result or continuing
+slot containing T prevents this classification even when some alternatives contain
+none. Generic code and generic wrapper hooks can reorder whole values, but cannot
+supply one original occurrence's hidden fields to
 another's representation-aware destruction. Reachable reconstruction therefore
 admits sources only from the destination's full incoming anchor, including distinct
 field occurrences inside one formal parameter. Shape invalidation through retained

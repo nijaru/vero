@@ -124,31 +124,49 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         return OpaqueEffects::General;
     }
     let mut memo = BTreeMap::new();
-    let Some(input) = signature
-        .params
-        .iter()
-        .try_fold(Inventory::empty(), |result, parameter| {
-            result.product(inventory(program, &parameter.ty, &mut memo)?)
-        })
-    else {
+    // A borrowed whole-value slot contributes its OLD contents to the input
+    // inventory and its continuing contents to the output inventory. The
+    // reference descriptor is not another owner of that value. Capture the
+    // original slot: rebinding a reference does not destroy its former storage.
+    // Nested reference routes remain unqualified by `inventory`; counting their
+    // observations as independent owners would require separate alias accounting.
+    let Some((input, continuing)) = signature.params.iter().try_fold(
+        (Inventory::empty(), Inventory::empty()),
+        |(input, continuing), parameter| {
+            let (owned, slots) = match &parameter.ty {
+                Ty::Reference {
+                    access: crate::ir::loans::Access::Exclusive,
+                    referent,
+                    ..
+                } => (Inventory::empty(), inventory(program, referent, &mut memo)?),
+                ty => (inventory(program, ty, &mut memo)?, Inventory::empty()),
+            };
+            Some((
+                input.product(owned)?.product(slots.clone())?,
+                continuing.product(slots)?,
+            ))
+        },
+    ) else {
         return OpaqueEffects::General;
     };
     let Some(maximum) = input.maximum else {
         return OpaqueEffects::General;
     };
-    let Some(output) = inventory(program, &signature.result, &mut memo) else {
+    let Some(output) = inventory(program, &signature.result, &mut memo)
+        .and_then(|output| output.product(continuing))
+    else {
         return OpaqueEffects::General;
     };
     // Closed operations cannot supply more affine T values than were passed.
-    // If the result needs at least the maximum incoming count of EVERY family,
-    // all supplied values must survive on each normally returning execution.
+    // If results plus continuing slots need at least the maximum incoming count
+    // of EVERY family, all supplied values survive on each normal return.
     if maximum
         .iter()
         .all(|(parameter, count)| output.minimum.get(parameter).copied().unwrap_or(0) >= *count)
     {
         OpaqueEffects::Preserved
     } else if output.maximum.is_some_and(|counts| counts.is_empty()) {
-        // No affine occurrence can survive in any normal result alternative.
+        // No affine occurrence can survive in results or continuing slots.
         // Each original whole value is disposed, even if generic code moved it
         // between private slots first. Its hidden leaves never become sources
         // for another original occurrence's representation-aware destruction.

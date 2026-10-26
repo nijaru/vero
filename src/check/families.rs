@@ -98,8 +98,8 @@ impl<'a> Suppliers<'a> {
     }
 
     // Closed opaque operations preserve whole occurrences, not independent
-    // hidden leaves. Mandatory results can retain every input; a result with
-    // no affine occurrence instead requires complete disposal on normal return.
+    // hidden leaves. Mandatory results and continuing whole slots can retain
+    // every input; no possible affine output instead requires complete disposal.
     // Neither case grants purity, readiness or List membership. New operations
     // or bounds exposing T must revisit this closure before inheriting it.
     pub fn opaque_effects(&self, function: usize) -> OpaqueEffects {

@@ -109,30 +109,22 @@ impl FunctionChecker<'_> {
                 .as_ref()
                 .is_none_or(|graph| !graph.has_capabilities())
         });
-        // Mandatory results may require every opaque input occurrence. Those
-        // values cannot be destroyed or projected on a continuing path. Keep
-        // acquisition and family publication below, without inventing hidden
-        // writes or suppliers through the preserved whole inventory.
+        // Whole-value conservation rules out destruction of opaque inputs, not
+        // writes through known references. Results AND continuing slots may
+        // require every T. Neither that inventory nor hook-free T is purity.
         let opaque_effects = self.suppliers.opaque_effects(id);
-        let (shape_writes, reachable) = if opaque_effects == OpaqueEffects::Preserved {
-            (BTreeSet::new(), reachable::ReachableEffects::default())
-        } else {
-            let program = self.program;
-            // Closed opaque operations can exercise hidden contents only through
-            // an owned hook. Plain reference cleanup never visits its referent.
-            // Known typed-slot writes below still use the complete input set.
-            let effect_inputs = inputs.iter().filter(|input| {
-                input.family_graph.is_none() || program.has_drop_hook(&input.actual)
-            });
-            (
-                self.mutation_shapes(effect_inputs.clone(), span),
-                self.reachable_effects(
-                    effect_inputs,
-                    site,
-                    opaque_effects == OpaqueEffects::Consumed,
-                )?,
-            )
-        };
+        let program = self.program;
+        let effect_inputs = inputs.iter().filter(|input| {
+            input.family_graph.is_none()
+                || (opaque_effects != OpaqueEffects::Preserved
+                    && program.has_drop_hook(&input.actual))
+        });
+        let shape_writes = self.mutation_shapes(effect_inputs.clone(), span);
+        let reachable = self.reachable_effects(
+            effect_inputs,
+            site,
+            opaque_effects == OpaqueEffects::Consumed,
+        )?;
 
         use super::capabilities::{Outgoing, Value};
         use crate::check::authority::proof::{Fact, Proof};

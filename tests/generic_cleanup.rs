@@ -297,6 +297,47 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn borrowed_whole_slot_conservation_defers_owned_hooks_until_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"struct Slot['a] {item: &'a mut I64}
+struct Handle['a,'b] {slot: &'a mut Slot['b]}
+impl['a,'b] Drop for Handle['a,'b] {
+    fn drop(self: &mut Handle['a,'b]) -> Unit {
+        *self.slot.item = *self.slot.item + 1
+    }
+}
+fn exchange[T](slot: &mut T, incoming: T) -> T {replace(slot,incoming)}
+fn main() -> Result[I64,IoError] {
+    var first_data=1
+    var second_data=2
+    {
+        var first=Slot{item:&mut first_data}
+        var second=Slot{item:&mut second_data}
+        {
+            var left=Handle{slot:&mut first}
+            let right=Handle{slot:&mut second}
+            let old=exchange(&mut left,right)
+            print_i64(*old.slot.item)?
+            print_i64(*left.slot.item)?
+        }
+    }
+    print_i64(first_data)?
+    print_i64(second_data)?
+    Ok(0)
+}
+"#,
+        "borrowed-whole-slot",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n2\n3\n",
+        b"",
+    );
+}
+
+#[test]
 fn whole_family_pointee_transport_retains_children_and_current_storage() {
     let setup = r#"
 struct Slot[T]{item:T}
