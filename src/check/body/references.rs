@@ -573,8 +573,8 @@ impl FunctionChecker<'_> {
             for source in sources {
                 let current = self.capabilities.storage_role(&source).clone();
                 let guarded = crate::ir::capabilities::Position::Loaded(span, Box::new(current));
-                self.capabilities.copy(guarded.clone(), &[source].into());
-                self.capabilities.add_guard(&guarded, &guard.validity);
+                self.capabilities.project(guarded.clone(), &[source].into());
+                self.capabilities.guard_region(&guarded, slot);
                 located.push(guarded);
             }
             borrowing.locate(&[], located);
@@ -714,20 +714,12 @@ impl FunctionChecker<'_> {
             PlaceRoot::Through { storage, .. } => storage.clone(),
             _ => vec![],
         };
-        let physical = self.physical(place);
         let id = self
             .loans
             .issue(site, access, Some(Target::Storage(place.clone())), parents);
         self.loans.retain_storage(id, storage);
-        let validity = self.place_validity(place);
-        self.capabilities.borrow(
-            position.clone(),
-            [id].into(),
-            validity,
-            access,
-            physical,
-            &positions,
-        );
+        self.capabilities
+            .borrow(position.clone(), [id].into(), access, place);
         self.capabilities
             .lend_referent(&position, &positions, &place.fields);
         let mut borrowing = crate::ir::borrowing::Borrowing::default();

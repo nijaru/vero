@@ -473,19 +473,18 @@ fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
                     span,
                 },
             );
-            let mut outgoing = vec![];
-            checker
+            let effect = checker
                 .family_transport(
                     &inputs,
                     &parameter,
                     function,
                     crate::ir::capabilities::Port::Result(vec![Component::Element]),
-                    span,
-                    &mut outgoing,
+                    &crate::ir::capabilities::CallSite::Source(span),
+                    &Default::default(),
                 )
                 .expect("a coherent population can be transported whole");
-            assert!(!outgoing.is_empty());
-            for output in outgoing {
+            assert!(!effect.outgoing.is_empty());
+            for output in effect.outgoing {
                 assert_eq!(
                     output.value.access,
                     Access::Exclusive,

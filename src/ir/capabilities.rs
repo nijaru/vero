@@ -144,6 +144,21 @@ impl CallSite {
     }
 }
 
+// Static effect coordinates distinguish prospective values from outgoing
+// values. They label observations, never simultaneous runtime objects.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectPart {
+    Candidate(usize),
+    Image,
+    Outgoing,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum EffectPort {
+    Declared(Port, Vec<Component>),
+    Reachable(Incoming, Vec<super::incoming::Step>),
+}
+
 // Finite value positions within one checked function frame. A binding's value
 // can change without changing its issuance site's retention summary.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -177,6 +192,7 @@ pub enum Position {
     // inner coordinates belong to the actual type, never a projected T route.
     FamilyInput(Span, Incoming, Vec<Component>),
     FamilyOutput(Span, Port, Vec<Component>),
+    Effect(CallSite, EffectPort, EffectPart),
 }
 
 impl Position {
@@ -186,16 +202,9 @@ impl Position {
             Self::Scoped(member, position) => member.within(scope) || position.within(scope),
             Self::Referent(owner, _) | Self::Loaded(_, owner) => owner.within(scope),
             Self::Selected(_, owner, target) => owner.within(scope) || target.root.within(scope),
-            Self::Prepared(site, _) => site.within(scope),
+            Self::Prepared(site, _) | Self::Effect(site, _, _) => site.within(scope),
             Self::Destruction(site, target) => site.within(scope) || target.root.within(scope),
             _ => false,
-        }
-    }
-
-    pub(crate) fn storage_role(&self) -> &Self {
-        match self {
-            Self::Loaded(_, source) => source,
-            _ => self,
         }
     }
 
@@ -231,6 +240,19 @@ impl Position {
             }
             Self::Loaded(_, source) | Self::Scoped(_, source) => return source.is_repeated(),
             Self::Selected(_, _, target) => return Self::repeated_storage(target),
+            Self::Effect(site, port, _) => {
+                return site.is_repeated()
+                    || match port {
+                        EffectPort::Declared(port, path) => {
+                            !port.finite() || path.contains(&Component::Element)
+                        }
+                        EffectPort::Reachable(anchor, route) => {
+                            anchor.is_repeated()
+                                || route
+                                    .contains(&super::incoming::Step::Component(Component::Element))
+                        }
+                    };
+            }
             Self::Prepared(site, route) => {
                 return site.is_repeated()
                     || route.contains(&super::incoming::Step::Component(Component::Element));

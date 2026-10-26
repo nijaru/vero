@@ -292,7 +292,7 @@ fn main()->I64 {
     current=route_quad(current)
     var rounds=0
     while rounds<2 {
-        current=route_quad(current)
+        current=id(route_quad(id(current)))
         rounds=rounds+1
     }
     let _=print_i64(*current.first)

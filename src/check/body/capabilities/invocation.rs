@@ -84,7 +84,26 @@ impl Frame {
             })
     }
 
-    pub fn invoke(&mut self, exposed: &BTreeSet<Position>, outgoing: Vec<Outgoing>) {
+    pub fn invoke(
+        &mut self,
+        exposed: &BTreeSet<Position>,
+        outgoing: Vec<Outgoing>,
+        images: Vec<(Position, Position)>,
+    ) {
+        let images = images.into_iter().collect::<BTreeMap<_, _>>();
+        for output in &outgoing {
+            if let Some(source) = images.get(&output.position) {
+                assert_eq!(
+                    self.value(source),
+                    &output.value,
+                    "captured invocation image"
+                );
+                assert!(
+                    outgoing.iter().all(|output| &output.position != source),
+                    "invocation images are frozen before outgoing values"
+                );
+            }
+        }
         // Uncertain formal destinations can share a candidate address. One
         // current position retains all their effects, never the last formal's
         // candidates. Distinct formal ports cannot certify that merged value.
@@ -96,6 +115,10 @@ impl Frame {
                     entry.insert(output);
                 }
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    assert!(
+                        !images.contains_key(&output.position),
+                        "prospective effects have distinct outgoing coordinates"
+                    );
                     let current = entry.get_mut();
                     assert_eq!(
                         current.value.access, output.value.access,
@@ -276,9 +299,13 @@ impl Frame {
                     let mut proof = left.transport.and(&right.transport);
                     for held in &left.sources {
                         for target in &right.sources {
-                            if held != target || right.preserved.contains(target) {
-                                proof = proof.and(&self.permission(held, target));
-                            }
+                            proof = proof.and(&if right.preserved.contains(target) {
+                                self.permission(held, target)
+                            } else {
+                                // Source labels may be distinct observations of
+                                // the same current canonical parent under R.
+                                self.current_parent_permission(held, target)
+                            });
                         }
                     }
                     proof
@@ -325,13 +352,21 @@ impl Frame {
             // must not attach the old pointer's pointee graph to the new value.
             self.referents.remove(&output.position);
             self.readonly.remove(&output.position);
-            self.values.insert(output.position, output.value);
+            if let Some(source) = images.get(&output.position) {
+                self.values.copy(output.position, source);
+            } else {
+                self.values.insert(output.position, output.value);
+            }
         }
         for ((a, b), proof) in populations {
             self.set_population(&a, &b, proof);
         }
         self.referents.extend(referents);
-        self.current_roles.extend(current_roles);
+        for (position, roles) in current_roles {
+            if !roles.is_empty() {
+                self.values.set_roles(&position, roles);
+            }
+        }
     }
 }
 
@@ -447,7 +482,7 @@ mod tests {
                 }),
                 transport: Proof::yes(),
             };
-            state.invoke(&[position(1)].into(), vec![replacement]);
+            state.invoke(&[position(1)].into(), vec![replacement], vec![]);
             if transported {
                 let data = state.referents[&position(0)].descriptors[&vec![]]
                     .first()
@@ -475,10 +510,8 @@ mod tests {
             state.borrow(
                 position(1),
                 BTreeSet::new(),
-                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
-                state.value(&position(0)).places.clone(),
-                &[position(0)].into(),
+                &crate::check::body::capabilities::test_referent(position(0)),
             );
             let old = [position(0)].into();
             let inputs = [position(1)].into();
@@ -518,7 +551,7 @@ mod tests {
                 preserved: BTreeSet::new(),
                 transport: Proof::yes(),
             });
-            state.invoke(&inputs, outputs);
+            state.invoke(&inputs, outputs, vec![]);
             assert_eq!(
                 state.permission(&position(2), &position(4)),
                 if unqualified_alias {
@@ -560,7 +593,7 @@ mod tests {
                 usize::from(different_color),
                 groups,
             );
-            frame.invoke(&BTreeSet::new(), vec![left, right]);
+            frame.invoke(&BTreeSet::new(), vec![left, right], vec![]);
             assert_eq!(frame.permission(&position(10), &position(11)), expected);
             assert_eq!(frame.permission(&position(11), &position(10)), expected);
         }
@@ -577,7 +610,7 @@ mod tests {
         let first = output(&frame, 10, 0, 0, groups.clone());
         let alias = output(&frame, 10, 1, 0, groups.clone());
         let other = output(&frame, 11, 2, 0, groups);
-        frame.invoke(&BTreeSet::new(), vec![first, alias, other]);
+        frame.invoke(&BTreeSet::new(), vec![first, alias, other], vec![]);
         assert_eq!(frame.permission(&position(10), &position(11)), Proof::no());
         assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
     }
@@ -625,6 +658,7 @@ mod tests {
                     transport: Proof::yes(),
                 },
             ],
+            vec![],
         );
         assert_eq!(state.permission(&at(0), &at(1)), Proof::yes());
         assert_eq!(state.permission(&at(1), &at(0)), Proof::yes());
@@ -641,7 +675,7 @@ mod tests {
         let mut alias = declared(&state, 1);
         alias.position = at(0);
         let right = declared(&state, 1);
-        state.invoke(&BTreeSet::new(), vec![left, alias, right]);
+        state.invoke(&BTreeSet::new(), vec![left, alias, right], vec![]);
         assert_eq!(state.permission(&at(0), &at(1)), Proof::no());
         assert_eq!(state.combined_population(&[at(0)].into()), Proof::no());
     }
@@ -654,7 +688,7 @@ mod tests {
             .insert((position(1), position(0)), Proof::no());
         let left = output(&frame, 10, 0, 0, [(source(0), [position(0)].into())].into());
         let right = output(&frame, 11, 0, 0, [(source(0), [position(1)].into())].into());
-        frame.invoke(&BTreeSet::new(), vec![left, right]);
+        frame.invoke(&BTreeSet::new(), vec![left, right], vec![]);
         assert_eq!(frame.permission(&position(10), &position(11)), Proof::yes());
         assert_eq!(frame.permission(&position(11), &position(10)), Proof::no());
     }

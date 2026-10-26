@@ -1,8 +1,12 @@
-//! Joint queries fold the existing relation. Restricting and interning a fresh
-//! full relation for every candidate pair needlessly retains large query worlds.
-use super::{Arena, CaseId, Current, Value, diagram::Id, layout::View};
+//! Joint queries fold the relation and residual observation functions together.
+//! No restricted full worlds are interned just to ask a predicate.
+use super::{
+    Arena, Case, Current, Value,
+    diagram::Id,
+    view::{MemoKey, View},
+};
 use crate::{check::authority::proof::Proof, ir::capabilities::Position};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 impl Current {
     pub fn conjunction(
@@ -11,39 +15,52 @@ impl Current {
         right: &Position,
         predicate: impl Fn(&Value, &Value) -> Proof,
     ) -> Proof {
+        self.conjunction_cases(left, right, |a, b| predicate(&a.value, &b.value))
+    }
+
+    pub fn roles_conjunction(
+        &self,
+        left: &Position,
+        right: &Position,
+        predicate: impl Fn(
+            &Value,
+            Option<&BTreeSet<Position>>,
+            &Value,
+            Option<&BTreeSet<Position>>,
+        ) -> Proof,
+    ) -> Proof {
+        self.conjunction_cases(left, right, |a, b| {
+            predicate(&a.value, a.roles.as_ref(), &b.value, b.roles.as_ref())
+        })
+    }
+
+    fn conjunction_cases(
+        &self,
+        left: &Position,
+        right: &Position,
+        predicate: impl Fn(&Case, &Case) -> Proof,
+    ) -> Proof {
         fn walk(
             arena: &Arena,
             root: Id,
-            views: [&View; 2],
-            selected: [Option<CaseId>; 2],
-            predicate: &impl Fn(&Value, &Value) -> Proof,
-            memo: &mut BTreeMap<(Id, [Option<CaseId>; 2]), Proof>,
+            views: [View; 2],
+            predicate: &impl Fn(&Case, &Case) -> Proof,
+            memo: &mut BTreeMap<(Id, [MemoKey; 2]), Proof>,
         ) -> Proof {
-            let [a, b] = views;
-            let [x, y] = selected;
             assert_ne!(root, 0, "joint queries visit feasible worlds");
-            if let (Some(x), Some(y)) = (x, y) {
-                return predicate(&arena.cases[x].value, &arena.cases[y].value);
+            if let (Some(a), Some(b)) = (views[0].constant(), views[1].constant()) {
+                return predicate(&arena.cases[a], &arena.cases[b]);
             }
             assert_ne!(root, 1, "every observed choice is in the relation");
-            let key = (root, selected);
+            let key = (root, views.each_ref().map(View::memo_key));
             if let Some(proof) = memo.get(&key) {
                 return proof.clone();
             }
             let node = arena.diagram.get(root);
             let mut proof = Proof::yes();
-            for (&atom, &child) in &node.edges {
-                let x = if a.column() == Some(node.position) {
-                    Some(a.at(atom))
-                } else {
-                    x
-                };
-                let y = if b.column() == Some(node.position) {
-                    Some(b.at(atom))
-                } else {
-                    y
-                };
-                proof = proof.and(&walk(arena, child, views, [x, y], predicate, memo));
+            for (&atom, &next) in &node.edges {
+                let residual = views.each_ref().map(|view| view.step(node.position, atom));
+                proof = proof.and(&walk(arena, next, residual, predicate, memo));
                 if proof == Proof::no() {
                     break;
                 }
@@ -58,18 +75,14 @@ impl Current {
             if layout.root == 0 {
                 continue;
             }
-            let a = &layout.bindings[left];
-            let b = &layout.bindings[right];
-            let constant = |view: &View| match view {
-                View::Constant(case) => Some(*case),
-                _ => None,
-            };
             found = true;
             proof = proof.and(&walk(
                 &arena,
                 layout.root,
-                [a, b],
-                [constant(a), constant(b)],
+                [
+                    layout.bindings[left].clone(),
+                    layout.bindings[right].clone(),
+                ],
                 &predicate,
                 &mut BTreeMap::new(),
             ));

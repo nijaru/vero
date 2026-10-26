@@ -2,7 +2,9 @@ use super::FunctionChecker;
 use crate::ast;
 use crate::check::typing;
 use crate::ir::loans::{Access, Site, Target};
-use crate::ir::{Builtin, Call, Expr, ExprKind, Passing, PlaceRoot, PreparedOperand, Tag, Ty};
+use crate::ir::{
+    Builtin, Call, Expr, ExprKind, Passing, Place, PlaceRoot, PreparedOperand, Tag, Ty,
+};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
@@ -376,43 +378,22 @@ impl FunctionChecker<'_> {
                     self.loans.retain_storage(loan, storage.iter().copied());
                 }
                 let position = crate::ir::capabilities::Position::Expression(span, path.clone());
-                let (physical, parents) = if descriptor {
-                    let sources = owner
-                        .borrowing
-                        .positions_at(&[])
-                        .cloned()
-                        .collect::<std::collections::BTreeSet<_>>();
-                    let physical = sources
-                        .iter()
-                        .flat_map(|source| self.capabilities.value(source).places.iter().cloned())
-                        .collect();
-                    (physical, sources)
-                } else {
-                    let parents = owner_place.as_ref().map_or_else(
-                        std::collections::BTreeSet::new,
-                        |place| match &place.root {
-                            PlaceRoot::Through { positions, .. } => {
-                                positions.iter().cloned().collect()
-                            }
-                            _ => std::collections::BTreeSet::new(),
+                let region = if descriptor {
+                    Place {
+                        root: PlaceRoot::Through {
+                            storage: vec![],
+                            loans: owner.borrowing.roots().to_vec(),
+                            positions: owner.borrowing.positions_at(&[]).cloned().collect(),
+                            access: Access::Shared,
+                            holder: None,
                         },
-                    );
-                    let physical =
-                        self.physical(owner_place.as_ref().expect("owned buffer storage"));
-                    (physical, parents)
+                        fields: vec![],
+                    }
+                } else {
+                    owner_place.expect("owned buffer storage")
                 };
-                self.capabilities.borrow(
-                    position.clone(),
-                    [loan].into(),
-                    if descriptor {
-                        self.capabilities.validity(&parents)
-                    } else {
-                        self.place_validity(owner_place.as_ref().expect("owned buffer storage"))
-                    },
-                    Access::Shared,
-                    physical,
-                    &parents,
-                );
+                self.capabilities
+                    .borrow(position.clone(), [loan].into(), Access::Shared, &region);
                 expression.borrowing.insert(path.clone(), [loan]);
                 expression.borrowing.locate(&path, [position]);
             }

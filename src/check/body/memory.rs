@@ -44,7 +44,45 @@ impl Snapshot {
             .cloned()
             .chain(prepared)
             .collect();
-        self.capabilities.retain_current(roots);
+        let Self {
+            locals,
+            incoming,
+            temporaries,
+            members,
+            capabilities,
+            ..
+        } = self;
+        capabilities.retain_current(roots, |place| {
+            canonical_storage(&place.root, locals, incoming, temporaries, members)
+                .into_iter()
+                .flat_map(|contents| {
+                    contents
+                        .subtree(&place.fields)
+                        .positions()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+                .collect()
+        });
+    }
+}
+
+fn canonical_storage<'a>(
+    root: &PlaceRoot,
+    locals: &'a BTreeMap<usize, State>,
+    incoming: &'a BTreeMap<Incoming, Borrowing>,
+    temporaries: &'a BTreeMap<Span, super::cleanup::Temporary>,
+    members: &'a [Member],
+) -> Option<&'a Borrowing> {
+    match root {
+        PlaceRoot::Local(local) => locals.get(local).map(|state| &state.borrowing),
+        PlaceRoot::Incoming(source) => incoming.get(source),
+        PlaceRoot::Temporary(owner) => temporaries.get(owner).map(|state| &state.borrowing),
+        PlaceRoot::Member(scope) => members
+            .iter()
+            .find(|member| member.scope == **scope)
+            .map(|member| &member.borrowing),
+        PlaceRoot::Through { .. } => unreachable!("canonical storage"),
     }
 }
 
@@ -265,7 +303,10 @@ impl FunctionChecker<'_> {
             contents.presence.complete(self.program, ty);
             return contents;
         }
+        self.complete_storage_projection(place, ty, span);
         let targets = self.physical(place);
+        let mut canonical =
+            BTreeMap::<Vec<Component>, Vec<(Place, crate::ir::capabilities::Position)>>::new();
         for (index, target) in targets.iter().enumerate() {
             if let PlaceRoot::Incoming(incoming) = &target.root {
                 self.seed_incoming(incoming);
@@ -274,6 +315,14 @@ impl FunctionChecker<'_> {
                 .storage(&target.root)
                 .expect("available canonical storage");
             let loaded = stored.subtree(&target.fields);
+            for (path, _) in loaded.components() {
+                canonical.entry(path.to_vec()).or_default().extend(
+                    loaded
+                        .positions_at(path)
+                        .cloned()
+                        .map(|source| (target.clone(), source)),
+                );
+            }
             if index == 0 {
                 contents = loaded;
             } else {
@@ -286,6 +335,7 @@ impl FunctionChecker<'_> {
             // sparse standalone loads likewise preserve their declared origin.
             contents = self.complete_projection(ty, contents, span);
         }
+        let mut observed = BTreeMap::new();
         if let PlaceRoot::Through { positions, .. } = &place.root {
             let views = positions
                 .iter()
@@ -300,7 +350,13 @@ impl FunctionChecker<'_> {
                         .map(|view| view.descriptors.get(&full))
                         .collect::<Option<Vec<_>>>();
                     if let Some(projected) = projected {
-                        contents.locate(path, projected.into_iter().flatten().cloned());
+                        let sources = projected
+                            .into_iter()
+                            .flatten()
+                            .cloned()
+                            .collect::<BTreeSet<_>>();
+                        contents.locate(path, sources.iter().cloned());
+                        observed.insert(path.to_vec(), sources);
                     }
                 }
             }
@@ -327,6 +383,24 @@ impl FunctionChecker<'_> {
                     loaded.locate(path, qualified);
                 }
                 contents = loaded;
+            }
+        }
+        if let PlaceRoot::Through { positions, .. } = &place.root
+            && let [parent] = positions.as_slice()
+        {
+            for (path, candidates) in canonical {
+                let mut full = place.fields.clone();
+                full.extend_from_slice(&path);
+                let observation =
+                    crate::ir::capabilities::Position::Referent(Box::new(parent.clone()), full);
+                self.capabilities.read_routed(
+                    observation.clone(),
+                    parent,
+                    &place.fields,
+                    &candidates,
+                    observed.get(&path),
+                );
+                contents.locate(&path, [observation]);
             }
         }
         if matches!(
@@ -477,20 +551,13 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn storage(&self, root: &PlaceRoot) -> Option<&Borrowing> {
-        match root {
-            PlaceRoot::Local(local) => self.states.get(local).map(|state| &state.borrowing),
-            PlaceRoot::Incoming(incoming) => self.incoming_contents.get(incoming),
-            PlaceRoot::Temporary(owner) => self
-                .temporary_contents
-                .get(owner)
-                .map(|state| &state.borrowing),
-            PlaceRoot::Member(scope) => self
-                .members
-                .iter()
-                .find(|member| member.scope == **scope)
-                .map(|member| &member.borrowing),
-            PlaceRoot::Through { .. } => unreachable!("canonical storage"),
-        }
+        canonical_storage(
+            root,
+            &self.states,
+            &self.incoming_contents,
+            &self.temporary_contents,
+            &self.members,
+        )
     }
 
     pub(super) fn storage_mut(&mut self, root: &PlaceRoot) -> &mut Borrowing {
@@ -684,10 +751,20 @@ impl FunctionChecker<'_> {
         let uncertain = weak || targets.len() != 1;
         let mut changed = BTreeSet::new();
         for target in targets {
-            let mut prefix = target.fields;
+            let mut prefix = target.fields.clone();
             prefix.extend_from_slice(path);
             let strong = !uncertain && (population || !prefix.contains(&Component::Element));
-            let value = self.locate_storage(&target.root, &prefix, value, !strong);
+            let selection = if !population && !prefix.contains(&Component::Element) {
+                match &destination.root {
+                    PlaceRoot::Through { positions, .. } if positions.len() == 1 => {
+                        Some((&positions[0], destination.fields.as_slice(), &target, weak))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let value = self.locate_storage(&target.root, &prefix, value, !strong, selection);
             if let PlaceRoot::Local(local) = &target.root {
                 changed.insert(*local);
             }

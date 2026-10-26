@@ -177,10 +177,8 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            crate::check::validity::Validity::empty(),
             Access::Exclusive,
-            frame.value(&selected).places.clone(),
-            &[selected.clone()].into(),
+            &crate::check::body::capabilities::test_referent(selected.clone()),
         );
         assert_eq!(
             frame.permission(&child, &selected),
@@ -278,10 +276,8 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            crate::check::validity::Validity::empty(),
             Access::Exclusive,
-            frame.value(&parent).places.clone(),
-            &[parent.clone()].into(),
+            &crate::check::body::capabilities::test_referent(parent.clone()),
         );
         assert_eq!(frame.permission(&parent, &child), Proof::yes());
         assert_eq!(frame.permission(&child, &parent), Proof::no());
@@ -308,6 +304,7 @@ mod tests {
                 transport: Proof::yes(),
                 preserved: [population.clone()].into(),
             }],
+            vec![],
         );
         assert_eq!(
             good.combined_population(&[population.clone()].into()),
@@ -324,6 +321,7 @@ mod tests {
                 transport: Proof::yes(),
                 preserved: BTreeSet::new(),
             }],
+            vec![],
         );
         assert_eq!(
             fresh.combined_population(&[population.clone()].into()),

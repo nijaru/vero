@@ -68,12 +68,6 @@ impl Frame {
         // An observation is the same current descriptor, not an independent
         // exclusive peer. Keep that identity separate from Q, or a later child
         // of the source would incorrectly become a peer of its observation.
-        let roles: BTreeSet<_> = sources
-            .iter()
-            .filter(|source| !self.value(source).supply.is_absent())
-            .flat_map(|source| self.storage_roles(source))
-            .cloned()
-            .collect();
         // An observed descendant cannot coexist with a role excluded by its
         // enclosing pointer, even if its current source slot exists on both
         // branches. Preserve that presence context separately from supplier Q.
@@ -82,11 +76,8 @@ impl Frame {
         } else {
             BTreeSet::new()
         };
-        self.copy(position.clone(), sources);
+        self.copy_observation(position.clone(), sources);
         self.exclude(&position, &excluded);
-        if !roles.is_empty() {
-            self.current_roles.insert(position, roles);
-        }
     }
 
     // A whole opaque occurrence selects its pointee observations with the same
@@ -353,10 +344,8 @@ mod tests {
             frame.borrow(
                 child.clone(),
                 BTreeSet::new(),
-                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
-                [place(100)].into(),
-                &[parent.clone()].into(),
+                &crate::check::body::capabilities::test_referent(parent.clone()),
             );
             let output = |preserved| super::super::Outgoing {
                 position: target.clone(),
@@ -374,7 +363,7 @@ mod tests {
             if also_fresh {
                 outgoing.push(output(false))
             }
-            frame.invoke(&BTreeSet::new(), outgoing);
+            frame.invoke(&BTreeSet::new(), outgoing, vec![]);
             assert_eq!(
                 frame.permission(&target, &child),
                 if preserved && !also_fresh {
@@ -418,10 +407,8 @@ mod tests {
             frame.borrow(
                 child.clone(),
                 BTreeSet::new(),
-                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
-                [place(100)].into(),
-                &[projected.clone()].into(),
+                &crate::check::body::capabilities::test_referent(projected.clone()),
             );
             assert_eq!(frame.permission(&child, &projected), Proof::no());
         }

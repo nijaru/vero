@@ -240,22 +240,25 @@ invocation through new generic capabilities.
 Preserve whole-affine-value relationships at generic transport boundaries before
 broadening destruction. Per-descriptor supplier unions can retain every possible loan
 while losing which hidden payload and destination belong to the same current value.
-Later cleanup cannot reconstruct that relation. Preserve current typed pointee
-observations under their whole supplier selection, including across returned and
-updated owners, while extending this to new children's guard/address incidence
-and general canonical publication. Track coherent alternatives and nonduplication
+Later cleanup cannot reconstruct that relation. Fixed-port transport now preserves
+whole component functions, current typed pointee observations, and finite canonical
+selection. Pointwise current roles also retain new children's guard/address incidence
+without granting an Exclusive diagonal. Keep these relationships while extending
+ordinary declared descriptor effects beyond conservative supplier summaries and
+broadening canonical publication. Track coherent alternatives and nonduplication
 across coexisting outputs, including returned owners and continuing
 mutable whole-value slots, through ordinary bindings, wrapping, initialized exchange,
 joins, and loops. Concrete mutation must update or invalidate
 affected relationships without dropping real dependencies. Old pointer snapshots and
 loan-issuance sites are not current storage incidence.
 
-Qualify finite generic forwarding followed by disposal before extending unbounded
-member-cleanup prefixes. Cover partial as well as complete disposal: ending one
-carrier does not end its published descendants or account for a surviving sibling.
-Actual hooks and current post-hook fields remain authoritative. The representation
-must preserve shared canonical-storage dependencies without ready-on-return resets
-or stronger private-body permissions.
+Finite generic pair forwarding now has native disposal coverage through both opaque
+consumption and known field cleanup. Conditional source images and destination masks
+also cover partial disposal while a sibling continues publishing. Extend this
+qualification before unbounded member-cleanup prefixes: ending one carrier does not
+end its published descendants or account for a surviving sibling. Actual hooks and
+current post-hook fields remain authoritative. Preserve shared canonical-storage
+dependencies without ready-on-return resets or stronger private-body permissions.
 
 Then extend correlated nested Exclusive storage/publication, Element/coarse hidden
 effects, post-hook recovery, and broader container error recovery. Returning a list

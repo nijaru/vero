@@ -303,7 +303,7 @@ impl<'a> FunctionChecker<'a> {
         borrowing
             .presence
             .complete(self.program, &self.locals[id].ty);
-        let borrowing = self.locate_storage(&PlaceRoot::Local(id), &[], &borrowing, false);
+        let borrowing = self.locate_storage(&PlaceRoot::Local(id), &[], &borrowing, false, None);
         for bindings in &mut self.hypothetical_bindings {
             bindings.insert(id);
         }

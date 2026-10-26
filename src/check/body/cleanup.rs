@@ -125,6 +125,7 @@ impl FunctionChecker<'_> {
             &[],
             borrowing,
             false,
+            None,
         );
         let contents = Temporary {
             kind: TemporaryKind::Expression,

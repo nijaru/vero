@@ -18,6 +18,15 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+struct FamilyTransport {
+    graph: Borrowing,
+    outgoing: Vec<super::capabilities::Outgoing>,
+    images: Vec<(
+        crate::ir::capabilities::Position,
+        crate::ir::capabilities::Position,
+    )>,
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn function_effects(
         &mut self,
@@ -111,6 +120,11 @@ impl FunctionChecker<'_> {
                 .is_none_or(|graph| !graph.has_capabilities())
         });
         let transports = self.capture_transports(id, &mut inputs, span);
+        let transported = transports
+            .iter()
+            .flat_map(|plan| plan.outputs.iter().flatten())
+            .cloned()
+            .collect::<BTreeSet<_>>();
         // Whole-value conservation rules out destruction of opaque inputs, not
         // writes through known references. Results AND continuing slots may
         // require every T. Neither that inventory nor hook-free T is purity.
@@ -145,6 +159,7 @@ impl FunctionChecker<'_> {
             weak: bool,
             population: Option<Place>,
         }
+        let mut images = reachable.images;
         let mut family_outgoing = vec![];
         let mut family_writes = vec![];
         let mut family_result = Borrowing::default();
@@ -178,33 +193,32 @@ impl FunctionChecker<'_> {
                             .fields
                             .contains(&crate::ir::borrowing::Component::Element)
                     });
-                let graph = self.family_transport(
+                let effect = self.family_transport(
                     &inputs,
                     &input.ty,
                     id,
                     Port::Slot(input.source.clone()),
-                    span,
-                    &mut family_outgoing,
+                    site,
+                    &transported,
                 )?;
-                // This envelope describes ALL current members below a whole
-                // exact base, not a write to one selected runtime member. Its
-                // supplier universe already includes retained old members.
-                // Ambiguous/member bases still scatter weakly; never grant an
-                // exact Element address or discard an unselected owner.
-                for base in targets {
-                    let mut destination = base.clone();
-                    destination.fields.extend_from_slice(&storage.component);
-                    family_writes.push(Write {
-                        destination,
-                        graph: graph.clone(),
-                        weak,
-                        population: (!weak
-                            && storage
-                                .component
-                                .contains(&crate::ir::borrowing::Component::Element))
-                        .then_some(base),
-                    });
-                }
+                family_outgoing.extend(effect.outgoing);
+                images.extend(effect.images);
+                // A whole population still describes every member of one
+                // exact base. Finite selected slots instead keep their logical
+                // address, including when an uncertain update retains old DATA.
+                let population = (!weak
+                    && storage
+                        .component
+                        .contains(&crate::ir::borrowing::Component::Element))
+                .then(|| targets.first().expect("one population base").clone());
+                let mut destination = population.as_ref().unwrap_or(&storage.destination).clone();
+                destination.fields.extend_from_slice(&storage.component);
+                family_writes.push(Write {
+                    destination,
+                    graph: effect.graph,
+                    weak,
+                    population,
+                });
             }
         }
         let mut stored = vec![];
@@ -300,15 +314,17 @@ impl FunctionChecker<'_> {
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_leaves(&signature.result) {
             if let crate::ir::borrowing::Leaf::Family(parameter) = leaf {
-                let graph = self.family_transport(
+                let effect = self.family_transport(
                     &inputs,
                     &Ty::Parameter(parameter),
                     id,
                     Port::Result(path.clone()),
-                    span,
-                    &mut family_outgoing,
+                    site,
+                    &transported,
                 )?;
-                family_result.replace(&path, &graph);
+                family_outgoing.extend(effect.outgoing);
+                images.extend(effect.images);
+                family_result.replace(&path, &effect.graph);
                 continue;
             }
             let leaf = leaf.ty();
@@ -654,11 +670,15 @@ impl FunctionChecker<'_> {
         // Family outputs have distinct virtual positions even when their
         // captured physical destinations alias. Include ordinary/hidden writes
         // and ancestor/descendant overlaps, not just identical family ports.
+        let targets = stores
+            .iter()
+            .map(|write| self.physical(&write.destination))
+            .collect::<Vec<_>>();
         for index in 0..stores.len() {
             for previous in 0..index {
-                if stores[index]
-                    .destination
-                    .overlaps(&stores[previous].destination)
+                if targets[index]
+                    .iter()
+                    .any(|left| targets[previous].iter().any(|right| left.overlaps(right)))
                 {
                     stores[index].weak = true;
                     stores[previous].weak = true;
@@ -669,7 +689,7 @@ impl FunctionChecker<'_> {
             .iter()
             .flat_map(|input| input.positions.iter().cloned())
             .collect();
-        self.capabilities.invoke(&exposed, outgoing);
+        self.capabilities.invoke(&exposed, outgoing, images);
         for transport in transports {
             self.capabilities
                 .transport_values(&transport.inputs, &transport.outputs);
@@ -697,9 +717,12 @@ impl FunctionChecker<'_> {
         ty: &Ty,
         function: usize,
         port: crate::ir::capabilities::Port,
-        span: crate::source::Span,
-        outgoing: &mut Vec<super::capabilities::Outgoing>,
-    ) -> Result<Borrowing> {
+        site: &crate::ir::capabilities::CallSite,
+        transported: &BTreeSet<crate::ir::capabilities::Position>,
+    ) -> Result<FamilyTransport> {
+        let span = site.span();
+        let mut outgoing = vec![];
+        let mut images = vec![];
         use crate::check::authority::{
             Access as Obligation, Requirement,
             proof::{Fact, Proof},
@@ -767,7 +790,11 @@ impl FunctionChecker<'_> {
             // before relying on this closed whole-value implication.
             let mut graph = Borrowing::default();
             graph.vacate(&[], [contract].into());
-            return Ok(graph);
+            return Ok(FamilyTransport {
+                graph,
+                outgoing,
+                images,
+            });
         }
         if candidates.is_empty() {
             return Err(Diagnostic::new(
@@ -824,8 +851,25 @@ impl FunctionChecker<'_> {
             let sources = suppliers.values().flatten().cloned().collect();
             let position =
                 self.member_position(Position::FamilyOutput(span, port.clone(), path.clone()));
-            // DATA/guards/retention conjoin suppliers. Ready result peers come
-            // from the public invocation minimum, not copied private source Q.
+            let value = if transported.contains(&position) {
+                // The closed whole-tuple image is installed immediately after
+                // invocation, before any output is observed or stored. Only
+                // boundary metadata needs this marginal; constructing another
+                // inventory image here would compute an unused weaker image.
+                self.capabilities.supplied_value(&sources)
+            } else {
+                let image = self.member_position(Position::Effect(
+                    site.clone(),
+                    crate::ir::capabilities::EffectPort::Declared(port.clone(), path.clone()),
+                    crate::ir::capabilities::EffectPart::Image,
+                ));
+                self.capabilities
+                    .capture_value(image.clone(), &sources, |_| {});
+                images.push((position.clone(), image.clone()));
+                self.capabilities.value(&image).clone()
+            };
+            // DATA/guards/retention conjoin suppliers pointwise. Ready result
+            // peers come from the public minimum, not private source Q.
             outgoing.push(super::capabilities::Outgoing {
                 position: position.clone(),
                 role: Some(super::capabilities::BoundaryRole::WholeFamily {
@@ -833,13 +877,17 @@ impl FunctionChecker<'_> {
                     parameter: *parameter,
                     suppliers,
                 }),
-                value: self.capabilities.supplied_value(&sources),
+                value,
                 preserved: sources.clone(),
                 sources,
                 transport: Proof::yes(),
             });
             graph.locate(&path, [position]);
         }
-        Ok(graph)
+        Ok(FamilyTransport {
+            graph,
+            outgoing,
+            images,
+        })
     }
 }

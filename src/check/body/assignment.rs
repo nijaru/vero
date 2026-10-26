@@ -129,6 +129,10 @@ impl FunctionChecker<'_> {
         );
         self.active_values.extend(prepared);
         ready?;
+        // Cleanup can retire the displaced variant's descriptor coordinates.
+        // Complete the typed canonical destination after cleanup, before the
+        // selected store needs its retained (possibly absent) alternatives.
+        self.complete_storage_projection(place, ty, value_span);
         self.store_contents(place, &[], value, false, value_span)
     }
 }

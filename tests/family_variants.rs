@@ -80,6 +80,24 @@ fn main() -> I64 {
 }
 
 #[test]
+fn loop_collection_keeps_canonical_absence_behind_a_retained_pointer() {
+    let source = r#"
+enum E['a] { Empty, Data(ByteView['a]) }
+fn bad['a](input:E['a])->ByteView['static] {
+    match &input {
+        E.Empty => { match input { E.Empty => { loop {} }, E.Data(v) => { v } } },
+        E.Data(_) => { b"" }
+    }
+}
+fn main()->I64 { 0 }
+"#;
+    let error = check_source(source)
+        .err()
+        .expect("an inactive payload cannot establish a static lifetime");
+    assert_eq!(error.code, "B003", "{error:?}");
+}
+
+#[test]
 fn reachable_empty_slots_can_be_populated_but_absent_addresses_are_not_written() {
     let source = r#"
 fn inspect[T](input: Result[&mut T, I64]) -> Unit {}
@@ -311,6 +329,59 @@ fn pool_getter_borrows_cannot_outlive_or_mutate_through_shared_carrier_storage()
             .expect("the getter borrows the carrier's storage");
         assert!(codes.contains(&error.code), "{error:?}");
     }
+}
+
+#[test]
+fn known_pair_cleanup_keeps_each_selected_family_slot_conditional() {
+    let directory = Directory::new();
+    let source = format!(
+        r#"{POOL}
+struct Pair[T] {{ left:T, right:T }}
+fn pair[T](a:T,b:T)->Pair[T] {{ Pair{{left:a,right:b}} }}
+fn main()->Result[I64,IoError] {{
+    var a=bytes()
+    a.push(65)
+    var b=bytes()
+    b.push(66)
+    var first=Pool.new(&mut a)
+    var second=Pool.new(&mut b)
+    {{
+        let left=match first.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(1)}} }}
+        let right=match second.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(2)}} }}
+        print_view(left.get().view())?
+        print_view(b"\n")?
+        let pair=pair(left,right)
+    }}
+    {{
+        let left=match first.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(3)}} }}
+        print_view(left.get().view())?
+        print_view(b"\n")?
+    }}
+    {{
+        let right=match second.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(4)}} }}
+        print_view(right.get().view())?
+        print_view(b"\n")?
+    }}
+    Ok(0)
+}}
+"#
+    );
+    let binary = directory.build(&source, "known-pair-family-publication");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A\nA\nB\n",
+        b"",
+    );
+    let retained = source.replace(
+        "    {\n        let right=match second.checkout()",
+        "    b.push(67)\n    {\n        let right=match second.checkout()",
+    );
+    let error = check_source(&retained)
+        .err()
+        .expect("the later pool use retains its published backing after both carriers end");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(&retained[error.span.start..error.span.end], "b.push(67)");
 }
 
 #[test]

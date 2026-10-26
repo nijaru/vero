@@ -1,22 +1,39 @@
 use super::{
     Case, CaseId,
     diagram::{Atom, Diagram, Id, Variable},
-    layout::{Layout, View},
+    layout::Layout,
+    view::View,
 };
 use std::collections::BTreeMap;
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum AtomValue {
+    Tuple(Vec<CaseId>),
+    SourcePort(usize),
+}
 
 #[derive(Default)]
 pub(super) struct Arena {
     pub diagram: Diagram,
     pub cases: Vec<Case>,
     interned_cases: BTreeMap<Case, CaseId>,
-    tuples: Vec<Vec<CaseId>>,
-    interned_tuples: BTreeMap<Vec<CaseId>, Atom>,
+    atoms: Vec<AtomValue>,
+    interned_atoms: BTreeMap<AtomValue, Atom>,
     pub(super) columns: usize,
+    front: Variable,
 }
 
 impl Arena {
-    pub fn case(&mut self, case: Case) -> CaseId {
+    pub fn case(&mut self, mut case: Case) -> CaseId {
+        // DATA footprints disappear with the occurrence, not its frozen loans
+        // or validity. Every image passes this boundary, including qualification.
+        if case.value.supply.is_absent() {
+            case.value.places.clear();
+            case.value.address = super::Address::Exact;
+        }
+        if case.retired || case.value.supply.is_absent() {
+            case.roles = None;
+        }
         if let Some(&id) = self.interned_cases.get(&case) {
             return id;
         }
@@ -26,24 +43,43 @@ impl Arena {
         id
     }
 
-    pub fn tuple(&mut self, tuple: Vec<CaseId>) -> Atom {
-        if let Some(&id) = self.interned_tuples.get(&tuple) {
+    fn atom(&mut self, value: AtomValue) -> Atom {
+        if let Some(&id) = self.interned_atoms.get(&value) {
             return id;
         }
-        let id = self.tuples.len();
-        self.tuples.push(tuple.clone());
-        self.interned_tuples.insert(tuple, id);
+        let id = self.atoms.len();
+        self.atoms.push(value.clone());
+        self.interned_atoms.insert(value, id);
         id
     }
 
+    pub fn tuple(&mut self, tuple: Vec<CaseId>) -> Atom {
+        self.atom(AtomValue::Tuple(tuple))
+    }
+
+    pub fn source_port(&mut self, port: usize) -> Atom {
+        self.atom(AtomValue::SourcePort(port))
+    }
+
     pub fn tuple_field(&self, tuple: Atom, field: usize) -> CaseId {
-        self.tuples[tuple][field]
+        let AtomValue::Tuple(fields) = &self.atoms[tuple] else {
+            panic!("a tuple observation uses tuple atoms");
+        };
+        fields[field]
     }
 
     pub fn column(&mut self) -> Variable {
-        let column = self.columns;
+        let column = Variable::try_from(self.columns).expect("finite choice arena");
         self.columns += 1;
         column
+    }
+
+    // A selector precedes the functions it selects. Appending it after their
+    // support would expand every internal assignment before choosing a row.
+    pub fn front_column(&mut self) -> Variable {
+        self.front = self.front.checked_sub(1).expect("finite choice arena");
+        self.columns += 1;
+        self.front
     }
 
     pub fn import(
@@ -71,11 +107,13 @@ impl Arena {
                 if let Some(&id) = self.tuples.get(&old) {
                     return id;
                 }
-                let tuple = self.source.tuples[old]
-                    .iter()
-                    .map(|&case| self.case(arena, case))
-                    .collect();
-                let id = arena.tuple(tuple);
+                let id = match &self.source.atoms[old] {
+                    AtomValue::Tuple(tuple) => {
+                        let tuple = tuple.iter().map(|&case| self.case(arena, case)).collect();
+                        arena.tuple(tuple)
+                    }
+                    AtomValue::SourcePort(port) => arena.source_port(*port),
+                };
                 self.tuples.insert(old, id);
                 id
             }
@@ -100,12 +138,12 @@ impl Arena {
             fn view(&mut self, arena: &mut Arena, view: &View) -> View {
                 match view {
                     View::Constant(case) => View::Constant(self.case(arena, *case)),
-                    View::Column { column, cases } => {
+                    View::Choice { column, cases } => {
                         let mapped = cases
                             .iter()
-                            .map(|(&atom, &case)| (self.atom(arena, atom), self.case(arena, case)))
+                            .map(|(&atom, view)| (self.atom(arena, atom), self.view(arena, view)))
                             .collect();
-                        View::mapped(self.columns[column], mapped)
+                        View::branch(self.columns[column], mapped)
                     }
                 }
             }
@@ -120,7 +158,7 @@ impl Arena {
         // Preserve the source's variable order, not traversal order through roles.
         let columns = layouts
             .iter()
-            .flat_map(|layout| layout.bindings.values().filter_map(View::column))
+            .flat_map(|layout| layout.bindings.values().flat_map(View::support))
             .collect::<std::collections::BTreeSet<_>>();
         for column in columns {
             import.columns.insert(column, self.column());

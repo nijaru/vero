@@ -9,8 +9,8 @@ use crate::{
     check::authority::proof::Proof,
     ir::{
         Passing, Place, PlaceRoot, Ty,
-        borrowing::{Borrowing, Leaf},
-        capabilities::{CallSite, Position},
+        borrowing::{Borrowing, Component, Leaf},
+        capabilities::{CallSite, EffectPart, EffectPort, Position},
         incoming::{Incoming, Step},
         loans::{Access, LoanId, Site, Target},
         origins::Origin,
@@ -47,9 +47,17 @@ struct View {
     writable: bool,
 }
 
+struct Candidate<'a> {
+    source: &'a Descriptor,
+    path: &'a [Component],
+    enclosing: bool,
+    guarded: bool,
+}
+
 #[derive(Default)]
 pub(super) struct ReachableEffects {
     pub outgoing: Vec<Outgoing>,
+    pub images: Vec<(Position, Position)>,
     pub writes: Vec<(Place, Borrowing, bool)>,
 }
 
@@ -66,10 +74,7 @@ impl FunctionChecker<'_> {
             .into_iter()
             .filter(|d| d.writable && !d.readonly && d.storage.is_some())
             .collect::<Vec<_>>();
-        let mut effects = ReachableEffects {
-            outgoing: vec![],
-            writes: vec![],
-        };
+        let mut effects = ReachableEffects::default();
         // Do not expand a pure-Shared actual schema just to discover no writes.
         if destinations.is_empty() {
             return Ok(effects);
@@ -95,17 +100,25 @@ impl FunctionChecker<'_> {
                 ));
             }
             let (origin, access) = destination.ty.borrow().expect("actual descriptor type");
-            let mut value = destination.value.clone();
             let mut roots = destination.roots.iter().copied().collect::<BTreeSet<_>>();
             let mut suppliers = destination.positions.clone();
             let preserved = destination.positions.clone();
+            let mut candidates = BTreeSet::from([self.capture_publication_candidate(
+                site,
+                &destination.coordinate,
+                0,
+                access,
+                Candidate {
+                    source: &destination,
+                    path: &[],
+                    enclosing: false,
+                    guarded: false,
+                },
+            )]);
             for source in &sources {
-                // Closed all-consumed interfaces cannot splice hidden fields
-                // across original whole occurrences. Moving/swapping T changes
-                // its private slot, not the captured graph identified by this
-                // full anchor (including fields within one formal parameter).
-                // Canonical storage/loans can overlap: install all effects from
-                // the common pre-call state through the ordinary invocation.
+                // This is declaration eligibility within one current opaque
+                // occurrence, not its original runtime cohort. Its actual fields
+                // and destinations retain their shared choices below.
                 if isolate_occurrences && source.coordinate.0 != destination.coordinate.0 {
                     continue;
                 }
@@ -144,13 +157,8 @@ impl FunctionChecker<'_> {
                 if borrowed_readonly_ex && source.storage.is_some() && !guarded_lending {
                     continue;
                 }
-                let mut candidate_places = BTreeSet::new();
                 let mut candidate_roots = vec![];
                 if direct {
-                    if source.value.supply.possible {
-                        candidate_places.extend(source.value.places.iter().cloned());
-                        value.address.merge(source.value.address);
-                    }
                     if borrowed_readonly_ex && let Some(storage) = &source.storage {
                         let Ty::Reference { .. } = &source.ty else {
                             unreachable!()
@@ -180,7 +188,6 @@ impl FunctionChecker<'_> {
                             );
                             if let Some(guard) = self.descriptor_storage(storage, span) {
                                 self.loans.retain_storage(root, [guard.loan]);
-                                value.validity.merge(&guard.validity);
                             }
                             candidate_roots.push(root);
                         }
@@ -210,18 +217,13 @@ impl FunctionChecker<'_> {
                             },
                             fields: path.clone(),
                         };
-                        candidate_places.extend(self.physical(&place));
-                        value.address.merge(source.value.address);
-                        if !exact {
-                            value.address = super::super::capabilities::Address::Enclosing;
-                        }
                         let root = self.loans.issue(
                             Site::ReachableLend(
                                 site.clone(),
                                 index,
                                 source.coordinate.0.clone(),
                                 source.coordinate.1.clone(),
-                                path,
+                                path.clone(),
                             ),
                             access,
                             Some(if exact {
@@ -237,33 +239,42 @@ impl FunctionChecker<'_> {
                             && let Some(guard) = self.descriptor_storage(storage, span)
                         {
                             self.loans.retain_storage(root, [guard.loan]);
-                            value.validity.merge(&guard.validity);
                         }
                         candidate_roots.push(root);
+                        candidates.insert(self.capture_publication_candidate(
+                            site,
+                            &destination.coordinate,
+                            candidates.len(),
+                            access,
+                            Candidate {
+                                source,
+                                path: &path,
+                                enclosing: !exact,
+                                guarded: capability == Access::Exclusive && guarded_lending,
+                            },
+                        ));
                     }
+                }
+                if direct {
+                    candidates.insert(self.capture_publication_candidate(
+                        site,
+                        &destination.coordinate,
+                        candidates.len(),
+                        access,
+                        Candidate {
+                            source,
+                            path: &[],
+                            enclosing: false,
+                            guarded: borrowed_readonly_ex,
+                        },
+                    ));
                 }
                 if !direct && candidate_roots.is_empty() {
                     continue;
                 }
-                value.supply = Supply::alternatives([&value.supply, &source.value.supply]);
-                value.derived = value.derived.and(&source.value.derived);
-                value.places.extend(candidate_places);
-                value.opaque.merge(&source.value.opaque);
-                value.validity.merge(&source.value.validity);
                 roots.extend(candidate_roots);
                 suppliers.extend(source.positions.iter().cloned());
             }
-            // An unknown write can make an initially absent payload present.
-            // Lack of a captured supplier is not a proof of continued absence.
-            if !value.supply.possible {
-                value.supply = Supply::lifetime();
-                value.opaque = super::super::capabilities::Opaque::Unknown;
-            }
-            self.check_storage_retention(
-                storage,
-                self.retained_targets(&value.places, &value.validity),
-                span,
-            )?;
             let root = self.loans.issue(
                 Site::ReachableStored(
                     site.clone(),
@@ -274,28 +285,107 @@ impl FunctionChecker<'_> {
                 roots.is_empty().then_some(Target::Lifetime(origin)),
                 roots,
             );
-            value.loans = BTreeSet::from([root]);
-            if value.validity.is_empty() {
-                value.validity = crate::check::validity::Validity::target(Target::Lifetime(origin));
-            }
-            let weak = targets.len() != 1;
-            for target in targets {
-                let position = Self::storage_position(&target.root, target.fields.clone());
-                effects.outgoing.push(Outgoing {
-                    position: position.clone(),
-                    role: Some(BoundaryRole::Reachable(destination.coordinate.0.clone())),
-                    value: value.clone(),
-                    sources: suppliers.clone(),
-                    transport: Proof::yes(),
-                    preserved: preserved.clone(),
+            let position = |part| {
+                Position::Effect(
+                    site.clone(),
+                    EffectPort::Reachable(
+                        destination.coordinate.0.clone(),
+                        destination.coordinate.1.clone(),
+                    ),
+                    part,
+                )
+            };
+            let image = position(EffectPart::Image);
+            self.capabilities
+                .capture_value(image.clone(), &candidates, |value| {
+                    // An unknown write can populate an initially absent slot;
+                    // missing suppliers cannot prove its continued absence.
+                    if !value.supply.possible {
+                        value.supply = Supply::lifetime();
+                        value.opaque = super::super::capabilities::Opaque::Unknown;
+                    }
+                    value.loans = BTreeSet::from([root]);
+                    if value.validity.is_empty() {
+                        value.validity =
+                            crate::check::validity::Validity::target(Target::Lifetime(origin));
+                    }
                 });
-                let mut graph = Borrowing::default();
-                graph.insert(vec![], [root]);
-                graph.locate(&[], [position]);
-                effects.writes.push((target, graph, weak));
-            }
+            let value = self.capabilities.value(&image).clone();
+            self.check_storage_retention(
+                storage,
+                self.retained_targets(&value.places, &value.validity),
+                span,
+            )?;
+            let outgoing = position(EffectPart::Outgoing);
+            effects.outgoing.push(Outgoing {
+                position: outgoing.clone(),
+                role: Some(BoundaryRole::Reachable(destination.coordinate.0.clone())),
+                value,
+                sources: suppliers,
+                transport: Proof::yes(),
+                preserved,
+            });
+            effects.images.push((outgoing.clone(), image));
+            let mut graph = Borrowing::default();
+            graph.insert(vec![], [root]);
+            graph.locate(&[], [outgoing]);
+            // Keep the logical selector. Expanding it into physical MAY targets
+            // here would detach the destination from its payload's choices.
+            effects.writes.push((storage.clone(), graph, false));
         }
         Ok(effects)
+    }
+
+    fn capture_publication_candidate(
+        &mut self,
+        site: &CallSite,
+        destination: &Coordinate,
+        ordinal: usize,
+        access: Access,
+        candidate: Candidate<'_>,
+    ) -> Position {
+        let source = candidate.source;
+        let position = Position::Effect(
+            site.clone(),
+            EffectPort::Reachable(destination.0.clone(), destination.1.clone()),
+            EffectPart::Candidate(ordinal),
+        );
+        let change = |value: &mut Value| {
+            value.access = access;
+            value.supply = value.supply.clone().within(&source.value.supply);
+            value.derived = value.derived.and(&source.value.derived);
+            if value.supply.possible {
+                value.places = value
+                    .places
+                    .iter()
+                    .map(|place| {
+                        let mut place = place.clone();
+                        place.fields.extend_from_slice(candidate.path);
+                        place
+                    })
+                    .collect();
+                if candidate.enclosing {
+                    value.address = super::super::capabilities::Address::Enclosing;
+                }
+            } else {
+                value.places.clear();
+            }
+        };
+        if source.positions.is_empty() {
+            // A typed obligation or verified vacancy, not an invented supplier.
+            let mut value = source.value.clone();
+            change(&mut value);
+            self.capabilities.seed(position.clone(), value);
+        } else {
+            self.capabilities
+                .capture_value(position.clone(), &source.positions, change);
+        }
+        if candidate.guarded
+            && let Some(storage) = &source.storage
+        {
+            self.capabilities.guard_region(&position, storage);
+        }
+        position
     }
 
     fn reachable_descriptors<'a>(

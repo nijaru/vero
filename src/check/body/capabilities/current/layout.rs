@@ -1,96 +1,12 @@
 //! Position bindings are finite views of immutable fact choices. Copying a
 //! binding does not introduce an equality coordinate into the decision diagram.
 use super::{
-    Arena, CaseId,
+    Arena,
     diagram::{Atom, Id, Variable},
+    view::View,
 };
 use crate::ir::capabilities::Position;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    rc::Rc,
-};
-
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum View {
-    Constant(CaseId),
-    Column {
-        column: Variable,
-        cases: Rc<BTreeMap<Atom, CaseId>>,
-    },
-}
-
-impl View {
-    pub fn column(&self) -> Option<Variable> {
-        match self {
-            Self::Constant(_) => None,
-            Self::Column { column, .. } => Some(*column),
-        }
-    }
-
-    pub fn mapped(column: Variable, cases: BTreeMap<Atom, CaseId>) -> Self {
-        let first = *cases.values().next().expect("nonempty fact view");
-        if cases.values().all(|&case| case == first) {
-            Self::Constant(first)
-        } else {
-            Self::Column {
-                column,
-                cases: Rc::new(cases),
-            }
-        }
-    }
-
-    pub fn at(&self, atom: Atom) -> CaseId {
-        match self {
-            Self::Constant(case) => *case,
-            Self::Column { cases, .. } => cases[&atom],
-        }
-    }
-
-    pub fn map(&self, change: &mut impl FnMut(CaseId) -> CaseId) -> Self {
-        match self {
-            Self::Constant(case) => Self::Constant(change(*case)),
-            Self::Column { column, cases } => {
-                let mapped: BTreeMap<_, _> = cases
-                    .iter()
-                    .map(|(&atom, &case)| (atom, change(case)))
-                    .collect();
-                if &mapped == cases.as_ref() {
-                    self.clone()
-                } else {
-                    Self::mapped(*column, mapped)
-                }
-            }
-        }
-    }
-
-    pub fn select(&self, arena: &mut Arena, root: Id, case: CaseId) -> Id {
-        match self {
-            Self::Constant(actual) => {
-                if *actual == case {
-                    root
-                } else {
-                    0
-                }
-            }
-            Self::Column { column, cases } => {
-                let allowed = cases
-                    .iter()
-                    .filter_map(|(&atom, &actual)| (actual == case).then_some(atom))
-                    .collect();
-                arena.diagram.restrict(root, *column, &allowed)
-            }
-        }
-    }
-
-    pub fn domain(&self, domains: &BTreeMap<Variable, BTreeSet<Atom>>) -> BTreeSet<CaseId> {
-        match self {
-            Self::Constant(case) => [*case].into(),
-            Self::Column { column, cases } => {
-                domains[column].iter().map(|atom| cases[atom]).collect()
-            }
-        }
-    }
-}
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Layout {
@@ -109,7 +25,7 @@ impl Default for Layout {
 
 impl Layout {
     pub fn trim(&mut self, arena: &mut Arena) {
-        let support: BTreeSet<_> = self.bindings.values().filter_map(View::column).collect();
+        let support: BTreeSet<_> = self.bindings.values().flat_map(View::support).collect();
         let removed = arena
             .diagram
             .domains(self.root)
@@ -145,7 +61,7 @@ impl Layout {
         ) -> Option<Option<Variable>> {
             let columns = changed
                 .iter()
-                .filter_map(|position| layout.bindings[position].column())
+                .flat_map(|position| layout.bindings[position].support())
                 .collect::<BTreeSet<_>>();
             if columns.len() > 1 {
                 return None;
@@ -153,7 +69,7 @@ impl Layout {
             let column = columns.first().copied();
             if let Some(column) = column
                 && layout.bindings.iter().any(|(position, view)| {
-                    !changed.contains(position) && view.column() == Some(column)
+                    !changed.contains(position) && view.support().contains(&column)
                 })
             {
                 return None;

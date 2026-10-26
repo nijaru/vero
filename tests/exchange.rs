@@ -3,6 +3,98 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn whole_value_exchange_keeps_children_on_the_selected_descriptor_slot() {
+    let source = r#"
+struct Slot[T]{item:T}
+struct Handle['a,T]{slot:&'a mut Slot[T]}
+fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}
+fn touch[T](slot:&mut T)->Unit{}
+fn main()->I64{
+    var a=1
+    var b=2
+    {
+        var first=Slot{item:&mut a}
+        var second=Slot{item:&mut b}
+        var left=Handle{slot:&mut first}
+        let right=Handle{slot:&mut second}
+        let old=exchange(&mut left,right)
+        let child=&mut *left.slot.item
+        touch(&mut *old.slot)
+        *child=9
+    }
+    let _=print_i64(a)
+    let _=print_i64(b)
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "selected-slot");
+    expect(&Command::new(binary).output().unwrap(), 0, b"1\n9\n", b"");
+    let error =
+        vero::check_source(&source.replace("touch(&mut *old.slot)", "touch(&mut *left.slot)"))
+            .err()
+            .expect("the actual selected slot stays guarded");
+    assert_eq!(error.code, "B002");
+}
+
+#[test]
+fn whole_value_transport_replaces_each_selected_canonical_slot() {
+    let source = r#"
+struct Slot[T]{item:T}
+struct Handle['slot,T]{slot:&'slot mut Slot[T],item:Slot[T]}
+struct Three[T]{first:T,second:T,third:T}
+fn three[T](first:T,second:T,third:T)->Three[T]{Three{first:first,second:second,third:third}}
+fn main()->Result[I64,IoError]{
+    var a=bytes()
+    a.push(65)
+    var b=bytes()
+    b.push(66)
+    var c=bytes()
+    c.push(67)
+    var spare_a=bytes()
+    var spare_b=bytes()
+    var spare_c=bytes()
+    var first=Slot{item:&mut spare_a}
+    var second=Slot{item:&mut spare_b}
+    var third=Slot{item:&mut spare_c}
+    {
+        var handles=three(
+            Handle{slot:&mut first,item:Slot{item:&mut a}},
+            Handle{slot:&mut second,item:Slot{item:&mut b}},
+            Handle{slot:&mut third,item:Slot{item:&mut c}})
+        swap(&mut *handles.first.slot,&mut handles.first.item)
+        swap(&mut *handles.second.slot,&mut handles.second.item)
+        swap(&mut *handles.third.slot,&mut handles.third.item)
+    }
+    spare_a.push(88)
+    spare_b.push(89)
+    spare_c.push(90)
+    print_view(spare_a.view())?
+    print_view(spare_b.view())?
+    print_view(spare_c.view())?
+    print_view(first.item.view())?
+    print_view(second.item.view())?
+    print_view(third.item.view())?
+    print_view(b"\n")?
+    Ok(0)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "selected-canonical-slots");
+    expect(&Command::new(binary).output().unwrap(), 0, b"XYZABC\n", b"");
+    let error = vero::check_source(
+        &source.replace("swap(&mut *handles.third.slot,&mut handles.third.item)", ""),
+    )
+    .err()
+    .expect("an unselected slot still retains its spare");
+    assert_eq!(error.code, "B002");
+    assert!(
+        error.message.contains("conflicting storage access"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn exchanges_require_initialized_storage_and_preserve_descriptor_lineage() {
     let declarations = r#"
 struct Pair { a:Bytes, b:Bytes }

@@ -41,6 +41,7 @@ fn possible(current: &Current, assignments: &[(Position, usize)]) -> bool {
             let case = arena.case(Case {
                 value: value(*id),
                 retired: false,
+                roles: None,
             });
             (position, case)
         })
@@ -52,6 +53,305 @@ fn possible(current: &Current, assignments: &[(Position, usize)]) -> bool {
         }
         root != 0
     })
+}
+
+#[test]
+fn typed_absence_removes_data_footprints_but_keeps_frozen_dependencies() {
+    for supply in [Supply::absent(), Supply::lifetime()] {
+        let absent = supply.is_absent();
+        let mut original = value(10);
+        original.loans.insert(0);
+        original.validity.retain_storage(value(20).places);
+        let mut current = Current::default();
+        current.insert(position(0), original.clone());
+        current.set_roles(&position(0), [position(99)].into());
+        current.transform(&position(0), |value| value.supply = supply.clone());
+        let observed = current.get(&position(0)).unwrap();
+        assert_eq!(observed.places.is_empty(), absent);
+        assert_eq!(observed.loans, original.loans);
+        assert_eq!(observed.validity, original.validity);
+        if absent {
+            assert!(current.roles(&position(0)).is_none());
+        }
+    }
+}
+
+#[test]
+fn supplied_images_reduce_independent_permutations_and_preserve_expiration() {
+    let mut current = Current::default();
+    current.insert(position(0), value(10));
+    current.insert(position(1), value(20));
+    let mut sources = vec![];
+    for pair in 0..8 {
+        let outputs = vec![vec![position(10 + pair * 2)], vec![position(11 + pair * 2)]];
+        current.transport(&[vec![position(0)], vec![position(1)]], &outputs);
+        sources.extend(outputs.into_iter().flatten());
+    }
+    let mut expected = current.clone();
+    expected.insert(position(99), Value::supplied(&[&value(10), &value(20)]));
+    current.supplied(position(99), &sources);
+    assert_eq!(
+        current, expected,
+        "independent permutations have one common inventory, retaining E"
+    );
+    // Include conditional expiration and typed vacancy: a fold must keep the
+    // same validity and retirement semantics as one simultaneous aggregation.
+    current.insert(position(2), value(30));
+    let other = current.clone();
+    current = Current::join(&[&current, &other], |path, p| {
+        path == 1 && *p == position(2)
+    });
+    current.insert(position(3), value(40));
+    current.transform(&position(3), |value| value.supply = Supply::absent());
+    let sources = vec![position(10), position(11), position(2), position(3)];
+    let mut expected = current.clone();
+    expected.choose(position(100), &sources[0], &sources, false, |_| {
+        (0..sources.len()).collect()
+    });
+    current.supplied(position(100), &sources);
+    assert_eq!(current, expected);
+}
+
+#[test]
+fn image_frontiers_skip_unobserved_choices_without_losing_joint_constraints() {
+    let mut base = Current::default();
+    for id in 0..3 {
+        base.insert(position(id), value(id));
+    }
+    let inputs = (0..3).map(|id| vec![position(id)]).collect::<Vec<_>>();
+    let outputs = (10..13).map(|id| vec![position(id)]).collect::<Vec<_>>();
+    for observed in [[10, 12], [11, 12]] {
+        let mut actual = base.clone();
+        actual.transport(&inputs, &outputs);
+        actual.supplied(position(99), &observed.map(position));
+        let mut worlds = vec![];
+        for a in 0..3 {
+            for b in 0..3 {
+                for c in 0..3 {
+                    if a == b || a == c || b == c {
+                        continue;
+                    }
+                    let assignment = [a, b, c];
+                    let mut world = base.clone();
+                    for (output, id) in outputs.iter().zip(assignment) {
+                        world.insert(output[0].clone(), value(id));
+                    }
+                    let values = observed.map(|id| value(assignment[id - 10]));
+                    world.insert(position(99), Value::supplied(&[&values[0], &values[1]]));
+                    worlds.push(world);
+                }
+            }
+        }
+        let expected = Current::join(&worlds.iter().collect::<Vec<_>>(), |_, _| false);
+        assert_eq!(
+            actual, expected,
+            "skipping a prefix or middle coordinate retains every feasible suffix and its external correlation"
+        );
+    }
+}
+
+#[test]
+fn incremental_marginals_match_full_projection_after_composed_updates() {
+    fn verify(current: &Current) {
+        let mut rebuilt = current.clone();
+        rebuilt.refresh(None);
+        assert_eq!(current.projection, rebuilt.projection);
+        for position in current
+            .role_projection
+            .keys()
+            .chain(rebuilt.role_projection.keys())
+        {
+            assert_eq!(current.roles(position), rebuilt.roles(position));
+            assert_eq!(
+                current.role_sources(position),
+                rebuilt.role_sources(position)
+            );
+        }
+    }
+    let mut current = Current::default();
+    for id in 0..4 {
+        current.insert(position(id), value(10 + id));
+        verify(&current);
+    }
+    current.set_roles(&position(0), [position(0)].into());
+    verify(&current);
+    let mut other = current.clone();
+    other.insert(position(0), value(20));
+    current = Current::join(&[&current, &other], |path, p| {
+        path == 1 && *p == position(3)
+    });
+    verify(&current);
+    current.copy(position(4), &position(0));
+    verify(&current);
+    current.derive(
+        position(5),
+        &position(0),
+        &[position(1)],
+        |value, sources| {
+            value
+                .validity
+                .retain_storage(sources[0].places.iter().cloned());
+        },
+    );
+    current.set_roles(&position(5), [position(0)].into());
+    current.observe_roles(&position(4), &[position(5)]);
+    verify(&current);
+    current.invalidate_roles_when(&position(0), &position(0), &|v| v == &value(20));
+    verify(&current);
+    current.transport(
+        &[vec![position(4), position(5)]],
+        &[vec![position(6), position(7)]],
+    );
+    verify(&current);
+    current.transport(
+        &[vec![position(0)], vec![position(1)]],
+        &[vec![position(20)], vec![position(21)]],
+    );
+    verify(&current);
+    other = current.clone();
+    other.insert(position(1), value(40));
+    current = Current::join(&[&current, &other], |_, _| false);
+    verify(&current);
+    current.transport(
+        &[
+            vec![position(0), position(1)],
+            vec![position(4), position(5)],
+        ],
+        &[
+            vec![position(10), position(11)],
+            vec![position(12), position(13)],
+        ],
+    );
+    verify(&current);
+    current.forget(&[position(0), position(1), position(4)].into());
+    verify(&current);
+    current.invalidate_roles(&[position(0)].into());
+    verify(&current);
+    current.forget(&current.keys().cloned().collect());
+    verify(&current);
+}
+
+#[test]
+fn compound_transport_preserves_internal_choices_and_joint_external_facts() {
+    let inputs = vec![
+        vec![position(0), position(1)],
+        vec![position(2), position(3)],
+    ];
+    let outputs = vec![
+        vec![position(4), position(5)],
+        vec![position(6), position(7)],
+    ];
+    let mut current = Current::default();
+    for i in 0..4 {
+        current.insert(position(i), value(10 + 10 * (i % 2)));
+    }
+    for i in 0..4 {
+        let mut other = current.clone();
+        other.insert(position(i), value(11 + 10 * (i % 2)));
+        current = Current::join(&[&current, &other], |_, _| false);
+    }
+    current.transport(&inputs, &outputs);
+    let mut worlds = vec![];
+    for bits in 0..16 {
+        let ids = (0..4)
+            .map(|i| 10 + 10 * (i % 2) + ((bits >> i) & 1))
+            .collect::<Vec<_>>();
+        for swapped in [false, true] {
+            let mut state = Current::default();
+            for (i, &id) in ids.iter().enumerate() {
+                state.insert(position(i), value(id));
+            }
+            for (row, output) in outputs.iter().enumerate() {
+                for (field, position) in output.iter().enumerate() {
+                    let source = if swapped { 1 - row } else { row };
+                    state.insert(position.clone(), value(ids[source * 2 + field]));
+                }
+            }
+            worlds.push(state);
+        }
+    }
+    let explicit = Current::join(&worlds.iter().collect::<Vec<_>>(), |_, _| false);
+    assert_eq!(
+        current, explicit,
+        "select whole rows without splicing their fields or forgetting E"
+    );
+    assert!(
+        possible(&current, &[(position(4), 10), (position(6), 10)]),
+        "distinct input occurrences may have equal facts; selectors grant no separation"
+    );
+}
+
+#[test]
+fn composed_views_freeze_joint_dependencies_without_allocating_choices() {
+    let p = position(0);
+    let q = position(1);
+    let child = position(2);
+    let mut current = Current::default();
+    current.insert(p.clone(), value(10));
+    current.insert(q.clone(), value(20));
+    let mut other = current.clone();
+    other.insert(p.clone(), value(11));
+    current = Current::join(&[&current, &other], |_, _| false);
+    other = current.clone();
+    other.insert(q.clone(), value(21));
+    current = Current::join(&[&current, &other], |_, _| false);
+    let columns = current.arena.borrow().columns;
+    current.derive(
+        child.clone(),
+        &p,
+        std::slice::from_ref(&q),
+        |value, sources| {
+            value
+                .validity
+                .retain_storage(sources[0].places.iter().cloned());
+        },
+    );
+    assert_eq!(current.arena.borrow().columns, columns);
+    let worlds = (10..=11)
+        .flat_map(|x| (20..=21).map(move |y| (x, y)))
+        .map(|(x, y)| {
+            let mut state = Current::default();
+            state.insert(p.clone(), value(x));
+            state.insert(q.clone(), value(y));
+            let mut held = value(x);
+            held.validity.retain_storage(value(y).places);
+            state.insert(child.clone(), held);
+            state
+        })
+        .collect::<Vec<_>>();
+    let explicit = Current::join(&worlds.iter().collect::<Vec<_>>(), |_, _| false);
+    assert_eq!(
+        current, explicit,
+        "functional views describe exactly the joint worlds"
+    );
+    let output = position(3);
+    let columns = current.arena.borrow().columns;
+    current.transport(&[vec![child.clone()]], &[vec![output.clone()]]);
+    assert_eq!(
+        current.arena.borrow().columns,
+        columns,
+        "one whole value keeps its component functions"
+    );
+    assert_eq!(
+        current.conjunction(&child, &output, |a, b| if a == b {
+            Proof::yes()
+        } else {
+            Proof::no()
+        }),
+        Proof::yes()
+    );
+    current.insert(q.clone(), value(99));
+    assert_eq!(
+        current.conjunction(&child, &q, |a, b| {
+            if a.validity.guards.is_disjoint(&b.places) {
+                Proof::yes()
+            } else {
+                Proof::no()
+            }
+        }),
+        Proof::yes(),
+        "a later source change cannot retarget a frozen guard"
+    );
 }
 
 #[test]
@@ -227,10 +527,12 @@ fn constant_row_factoring_removes_unobserved_choice_support() {
         let a = arena.case(Case {
             value: value(10),
             retired: false,
+            roles: None,
         });
         let b = arena.case(Case {
             value: value(20),
             retired: false,
+            roles: None,
         });
         let x = arena.tuple(vec![a]);
         let y = arena.tuple(vec![b]);
@@ -240,7 +542,7 @@ fn constant_row_factoring_removes_unobserved_choice_support() {
             bindings: [(p.clone(), View::mapped(column, [(x, a), (y, b)].into()))].into(),
         })];
     }
-    selected.refresh();
+    selected.refresh(None);
     let mut constant = Current::default();
     constant.insert(p, value(10));
     let joined = Current::join(&[&selected, &constant], |_, _| false);

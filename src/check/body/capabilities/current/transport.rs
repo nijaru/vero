@@ -2,9 +2,10 @@
 //! Observe the input views in place: copying them into a captured prefix would
 //! recreate a distant equality frontier before bag extraction could remove it.
 use super::{
-    Arena, CaseId, Current,
+    Arena, Current,
     diagram::{Atom, Id, Variable},
-    layout::{Layout, View},
+    layout::Layout,
+    view::View,
 };
 use crate::ir::capabilities::Position;
 use std::{
@@ -13,14 +14,13 @@ use std::{
 };
 
 type Bag = Vec<Atom>;
-type Partial = Vec<Vec<Option<CaseId>>>;
+type Partial = Vec<Vec<View>>;
 
 fn bags(arena: &mut Arena, layout: &Layout, rows: &[Vec<View>]) -> BTreeMap<Bag, Id> {
     fn walk(
         arena: &mut Arena,
         root: Id,
         partial: Partial,
-        rows: &[Vec<View>],
         memo: &mut BTreeMap<(Id, Partial), BTreeMap<Bag, Id>>,
     ) -> BTreeMap<Bag, Id> {
         if root == 0 {
@@ -39,25 +39,23 @@ fn bags(arena: &mut Arena, layout: &Layout, rows: &[Vec<View>]) -> BTreeMap<Bag,
         for (atom, next) in node.edges {
             let mut partial = partial.clone();
             let mut completed = vec![];
-            for (fields, views) in partial.iter_mut().zip(rows) {
+            for fields in &mut partial {
                 if fields.is_empty() {
                     continue;
                 }
-                for (field, view) in fields.iter_mut().zip(views) {
-                    if view.column() == Some(node.position) {
-                        *field = Some(view.at(atom));
-                    }
+                for field in fields.iter_mut() {
+                    *field = field.step(node.position, atom);
                 }
-                if fields.iter().all(Option::is_some) {
+                if fields.iter().all(|view| view.constant().is_some()) {
                     let tuple = fields
                         .iter()
-                        .map(|field| field.expect("completed tuple field"))
+                        .map(|field| field.constant().expect("completed tuple field"))
                         .collect();
                     completed.push(arena.tuple(tuple));
                     fields.clear();
                 }
             }
-            for (mut bag, condition) in walk(arena, next, partial, rows, memo) {
+            for (mut bag, condition) in walk(arena, next, partial, memo) {
                 bag.extend(&completed);
                 bag.sort();
                 // Inputs remain in E when old holders still observe them. Only
@@ -81,19 +79,13 @@ fn bags(arena: &mut Arena, layout: &Layout, rows: &[Vec<View>]) -> BTreeMap<Bag,
     let mut partial = vec![];
     let mut constants = vec![];
     for row in rows {
-        let fields: Vec<_> = row
-            .iter()
-            .map(|view| match view {
-                View::Constant(case) => Some(*case),
-                _ => None,
-            })
-            .collect();
-        if fields.iter().all(Option::is_some) {
+        let fields = row.clone();
+        if fields.iter().all(|view| view.constant().is_some()) {
             constants.push(
                 arena.tuple(
                     fields
                         .into_iter()
-                        .map(|field| field.expect("constant tuple field"))
+                        .map(|field| field.constant().expect("constant tuple field"))
                         .collect(),
                 ),
             );
@@ -102,7 +94,7 @@ fn bags(arena: &mut Arena, layout: &Layout, rows: &[Vec<View>]) -> BTreeMap<Bag,
             partial.push(fields);
         }
     }
-    walk(arena, layout.root, partial, rows, &mut BTreeMap::new())
+    walk(arena, layout.root, partial, &mut BTreeMap::new())
         .into_iter()
         .map(|(mut bag, root)| {
             bag.extend(&constants);
@@ -150,6 +142,47 @@ fn produce(
 }
 
 impl Current {
+    fn transport_graphs(&mut self, inputs: &[Vec<Position>], outputs: &[Vec<Position>]) {
+        let mut arena = self.arena.borrow_mut();
+        let mut columns = outputs
+            .iter()
+            .map(|_| arena.front_column())
+            .collect::<Vec<_>>();
+        columns.reverse();
+        // These labels distinguish simultaneous input occurrences, not runtime
+        // objects. Every output field selects the same whole input occurrence.
+        let ports = (0..inputs.len())
+            .map(|port| arena.source_port(port))
+            .collect::<Vec<_>>();
+        let generated = produce(&mut arena, &columns, ports.clone(), &mut BTreeMap::new());
+        for layout in &mut self.layouts {
+            let rows = inputs
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .map(|position| layout.bindings[position].clone())
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>();
+            let layout = Rc::make_mut(layout);
+            layout.root = arena.diagram.both(layout.root, generated);
+            for (row, &column) in outputs.iter().zip(&columns) {
+                for (field, position) in row.iter().enumerate() {
+                    let cases = ports
+                        .iter()
+                        .zip(&rows)
+                        .map(|(&port, source)| (port, source[field].clone()))
+                        .collect();
+                    layout
+                        .bindings
+                        .insert(position.clone(), View::branch(column, cases));
+                }
+            }
+        }
+        drop(arena);
+        self.normalize(Some(&outputs.iter().flatten().cloned().collect()));
+    }
+
     pub fn transport(&mut self, inputs: &[Vec<Position>], outputs: &[Vec<Position>]) {
         assert!(!inputs.is_empty(), "nonempty fixed transport inventory");
         assert_eq!(inputs.len(), outputs.len(), "closed whole-value inventory");
@@ -162,6 +195,22 @@ impl Current {
             return;
         }
         let removed: BTreeSet<_> = outputs.iter().flatten().cloned().collect();
+        if inputs.len() == 1 {
+            // One mandatory opaque occurrence can only retain its descriptor
+            // facts. Keep the component functions: materializing the complete
+            // tuple would enumerate unrelated choices inside a nested actual T.
+            for layout in &mut self.layouts {
+                let bindings = inputs[0]
+                    .iter()
+                    .map(|position| layout.bindings[position].clone())
+                    .collect::<Vec<_>>();
+                std::rc::Rc::make_mut(layout)
+                    .bindings
+                    .extend(outputs[0].iter().cloned().zip(bindings));
+            }
+            self.normalize(Some(&removed));
+            return;
+        }
         assert!(
             inputs
                 .iter()
@@ -169,6 +218,20 @@ impl Current {
                 .all(|position| !removed.contains(position)),
             "separate captured inputs and outputs"
         );
+        if self.layouts.iter().any(|layout| {
+            inputs.iter().any(|row| {
+                row.iter()
+                    .flat_map(|position| layout.bindings[position].support())
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    > 1
+            })
+        }) {
+            // A compound row may contain independent internal choices. Preserve
+            // those functions rather than enumerating its complete tuple worlds.
+            self.transport_graphs(inputs, outputs);
+            return;
+        }
         let mut arena = self.arena.borrow_mut();
         let columns: Vec<_> = outputs.iter().map(|_| arena.column()).collect();
         let mut captured = vec![];
@@ -220,6 +283,6 @@ impl Current {
         }
         self.layouts = layouts;
         drop(arena);
-        self.normalize();
+        self.normalize(Some(&removed));
     }
 }

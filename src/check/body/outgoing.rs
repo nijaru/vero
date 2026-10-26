@@ -517,10 +517,8 @@ mod tests {
         frame.borrow(
             child.clone(),
             BTreeSet::new(),
-            crate::check::validity::Validity::empty(),
             Access::Exclusive,
-            places,
-            &BTreeSet::from([parent.clone()]),
+            &crate::check::body::capabilities::test_referent(parent.clone()),
         );
         let p = Port::Slot(Incoming::new(0, vec![]));
         let ok = Port::Result(vec![Component::Variant(0)]);
@@ -660,6 +658,7 @@ mod tests {
                     derived: Proof::yes(),
                 },
             }],
+            vec![],
         );
         assert_eq!(ghost.value(&result).derived, Proof::no());
         let outcome = freeze(

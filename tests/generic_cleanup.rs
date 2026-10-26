@@ -206,6 +206,48 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
+fn opaque_hook_publication_releases_only_the_ended_destination_backing() {
+    let source = format!(
+        "{}\n{}",
+        include_str!("../examples/resources/pool.vro"),
+        r#"
+struct Pair[T] {left:T,right:T}
+fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
+fn consume_pair[T](var values:Pair[T])->Unit{swap(&mut values.left,&mut values.right)}
+fn main()->Result[I64,IoError]{
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    var second=Pool.new(&mut b)
+    {
+        var first=Pool.new(&mut a)
+        let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+        let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+        consume_pair(pair(left,right))
+    }
+    a.push(67)
+    print_view(a.view())?
+    print_view(b"\n")?
+    {
+        let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+        print_view(right.get().view())?
+        print_view(b"\n")?
+    }
+    Ok(0)
+}
+"#,
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&source, "conditional-hook-publication");
+    expect(&Command::new(binary).output().unwrap(), 0, b"AC\nB\n", b"");
+    let retained = source.replace("a.push(67)", "b.push(67)");
+    let error = check_source(&retained)
+        .err()
+        .expect("the continuing second pool still retains B");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(&retained[error.span.start..error.span.end], "b.push(67)");
+}
+
+#[test]
 fn hook_free_opaque_operations_preserve_slots_and_individual_backing_loans() {
     let directory = Directory::new();
     let binary = directory.build(

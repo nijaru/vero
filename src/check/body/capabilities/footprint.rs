@@ -40,6 +40,36 @@ pub(in crate::check::body) enum Opaque {
 }
 
 impl super::Value {
+    // Coexisting descriptor inventory, not a pointer/member selection.
+    pub(super) fn supplied(sources: &[&Self]) -> Self {
+        let access = sources.first().expect("descriptor source").access;
+        let mut value = Self {
+            supply: super::Supply::alternatives(sources.iter().map(|source| &source.supply)),
+            access,
+            places: Default::default(),
+            address: Address::Exact,
+            opaque: Opaque::None,
+            derived: Proof::yes(),
+            loans: Default::default(),
+            validity: crate::check::validity::Validity::alternatives(
+                sources
+                    .iter()
+                    .map(|source| (&source.validity, source.supply.is_absent())),
+            ),
+        };
+        for incoming in sources {
+            assert_eq!(incoming.access, access, "descriptor access class");
+            if incoming.supply.possible {
+                value.places.extend(incoming.places.iter().cloned());
+                value.address.merge(incoming.address);
+            }
+            value.opaque.merge(&incoming.opaque);
+            value.loans.extend(&incoming.loans);
+            value.derived = value.derived.and(&incoming.derived);
+        }
+        value
+    }
+
     pub(super) fn qualified_footprint(&self) -> bool {
         !matches!(self.opaque, Opaque::None) || self.supply.possible || self.supply.is_absent()
     }
@@ -265,10 +295,8 @@ mod tests {
             frame.borrow(
                 target.clone(),
                 BTreeSet::new(),
-                crate::check::validity::Validity::empty(),
                 Access::Exclusive,
-                BTreeSet::new(),
-                &[opaque.clone()].into(),
+                &crate::check::body::capabilities::test_referent(opaque.clone()),
             );
         }
         assert_eq!(frame.permission(&opaque, &child), Proof::yes());

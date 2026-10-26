@@ -3,8 +3,9 @@
 //! expand copies into positional equality columns or compare only marginals.
 use super::{
     Arena,
-    diagram::Id,
-    layout::{Layout, View},
+    diagram::{Id, Variable},
+    layout::Layout,
+    view::View,
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -21,11 +22,11 @@ fn same_layout(arena: &Arena, a: &Layout, b: &Layout) -> bool {
         match (x, y) {
             (View::Constant(a), View::Constant(b)) if a == b => {}
             (
-                View::Column {
+                View::Choice {
                     column: a,
                     cases: x,
                 },
-                View::Column {
+                View::Choice {
                     column: b,
                     cases: y,
                 },
@@ -43,7 +44,7 @@ fn same_layout(arena: &Arena, a: &Layout, b: &Layout) -> bool {
         arena: &Arena,
         a: Id,
         b: Id,
-        columns: &BTreeMap<usize, usize>,
+        columns: &BTreeMap<Variable, Variable>,
         seen: &mut BTreeSet<(Id, Id)>,
     ) -> bool {
         if a < 2 || b < 2 {
@@ -72,14 +73,14 @@ pub(super) fn contains(arena: &mut Arena, left: &[Rc<Layout>], right: &[Rc<Layou
         // Once every observer of a B column has matched, eliminate that column.
         // Retaining the pinned coordinate remembers ordered matching histories
         // (factorially many for a reversed permutation) instead of its residual.
-        type Retirement = BTreeMap<Option<usize>, BTreeSet<usize>>;
+        type Retirement = BTreeMap<Option<Variable>, BTreeSet<Variable>>;
         let retire = bs
             .iter()
             .map(|b| {
-                let mut last = BTreeMap::<usize, Option<usize>>::new();
+                let mut last = BTreeMap::<Variable, Option<Variable>>::new();
                 for (position, view) in &b.bindings {
-                    if let Some(column) = view.column() {
-                        let after = a.bindings[position].column();
+                    for column in view.support() {
+                        let after = a.bindings[position].support().last().copied();
                         let previous = last.entry(column).or_default();
                         *previous = (*previous).max(after);
                     }
@@ -104,14 +105,21 @@ pub(super) fn contains(arena: &mut Arena, left: &[Rc<Layout>], right: &[Rc<Layou
                 *root = arena.diagram.exists(*root, removed);
             }
         }
+        type Pending = BTreeMap<crate::ir::capabilities::Position, View>;
+        type State = (Id, Vec<Id>, Pending);
         struct Coverage<'a> {
-            a: &'a Layout,
             bs: &'a [Rc<Layout>],
             retire: &'a [Retirement],
-            memo: BTreeMap<(Id, Vec<Id>), bool>,
+            memo: BTreeMap<State, bool>,
         }
         impl Coverage<'_> {
-            fn walk(&mut self, arena: &mut Arena, root: Id, roots: Vec<Id>) -> bool {
+            fn walk(
+                &mut self,
+                arena: &mut Arena,
+                root: Id,
+                roots: Vec<Id>,
+                pending: Pending,
+            ) -> bool {
                 if root == 0 {
                     return true;
                 }
@@ -121,23 +129,22 @@ pub(super) fn contains(arena: &mut Arena, left: &[Rc<Layout>], right: &[Rc<Layou
                 if root == 1 {
                     return true;
                 }
-                let key = (root, roots.clone());
+                let key = (root, roots.clone(), pending.clone());
                 if let Some(&answer) = self.memo.get(&key) {
                     return answer;
                 }
                 let node = arena.diagram.get(root).clone();
-                let observations = self
-                    .a
-                    .bindings
-                    .iter()
-                    .filter(|(_, view)| view.column() == Some(node.position))
-                    .collect::<Vec<_>>();
                 let result = node.edges.into_iter().all(|(atom, next)| {
                     let mut selected = roots.clone();
-                    for (position, view) in &observations {
-                        let case = view.at(atom);
-                        for (b, root) in self.bs.iter().zip(&mut selected) {
-                            *root = b.bindings[*position].select(arena, *root, case);
+                    let mut residual = BTreeMap::new();
+                    for (position, view) in &pending {
+                        let view = view.step(node.position, atom);
+                        if let Some(case) = view.constant() {
+                            for (b, root) in self.bs.iter().zip(&mut selected) {
+                                *root = b.bindings[position].select(arena, *root, case);
+                            }
+                        } else {
+                            residual.insert(position.clone(), view);
                         }
                     }
                     for (root, retire) in selected.iter_mut().zip(self.retire) {
@@ -145,19 +152,27 @@ pub(super) fn contains(arena: &mut Arena, left: &[Rc<Layout>], right: &[Rc<Layou
                             *root = arena.diagram.exists(*root, removed);
                         }
                     }
-                    self.walk(arena, next, selected)
+                    self.walk(arena, next, selected, residual)
                 });
                 self.memo.insert(key, result);
                 result
             }
         }
         Coverage {
-            a,
             bs,
             retire: &retire,
             memo: BTreeMap::new(),
         }
-        .walk(arena, a.root, roots)
+        .walk(
+            arena,
+            a.root,
+            roots,
+            a.bindings
+                .iter()
+                .filter(|(_, view)| view.constant().is_none())
+                .map(|(p, v)| (p.clone(), v.clone()))
+                .collect(),
+        )
     }
     left.iter().all(|a| covered(arena, a, right))
 }

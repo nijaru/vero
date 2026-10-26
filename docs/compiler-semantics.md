@@ -645,8 +645,9 @@ recursive storage schemas.
 
 Access checks recognize the exact current descriptor slot in local, incoming, or
 temporary storage. Only its direct holder is exempted; sibling descriptors and
-transitively retained data remain checked. Ambiguous slot selections, collection
-summaries, and frozen values retaining an old place receive no exemption.
+transitively retained data remain checked. Finite selections need typed current
+identity under the same choices as DATA. Marginal address sets, collection
+summaries, and frozen values retaining an old place do not supply that identity.
 Conflicting live children suspend parent access. Stable sites summarize loop instances;
 site equality or cyclic reachability does not confer authority. Relocating a
 descriptor and exercising its capability have different checks. Prepared shared
@@ -658,8 +659,16 @@ assignments in an ordered finite relation over logical tuple choices. Positions
 are constant observations or finite views of those choices. Single-source copies
 share views; unary changes rebind only the destination's view. Neither operation
 adds equality columns for every copied descriptor. Joins factor constant choices
-and retain distinct binding layouts when aliasing differs. Marginal value queries
-are read-only projections. A set of source positions can
+and retain distinct binding layouts when aliasing differs. DATA and current-role
+marginals are read-only derived caches. Total images refresh changed observations;
+world unions rebuild all marginals. Pointwise images follow feasible choices in
+the live relation and memoize residual functions. Read-only frontiers of existing
+relation nodes skip unobserved prefixes while retaining every feasible suffix;
+they do not intern restricted worlds or add authoritative state. Commutative
+supplier inventories fold reduced images instead of retaining a complete supplier
+tuple as recursive state. Closed whole-tuple transports supply their exact images
+before any output observation or store, without first constructing unused weaker
+inventory images. A set of source positions can
 include coexisting population members, so copying that inventory does not select
 one member or address. Case-qualified separation prunes impossible collisions;
 it does not grant DATA, an Exclusive diagonal, or a storage-guard exemption.
@@ -668,33 +677,53 @@ a descriptor does not retarget old children. Loan-site IDs remain issuance
 metadata, not value identity or current retention evidence.
 
 Loop entries and jumps retire evaluation coordinates not retained by continuing
-storage, results, outer preparations, or their observation dependencies. Prepared
+storage, results, outer preparations, their observation dependencies, or canonical
+DATA reachable through live pointers. A moved lexical owner may still supply that
+canonical schema, including verified absent roles. Frozen storage guards retain
+scopes without loading ancestor contents. Prepared
 calls retain both acquired snapshots and the evaluated operands needed at
 activation; the latter are liveness roots, not additional authority. Fixed-point
-equality compares observable joint assignments, including across different binding
-layouts and arena-local choice names, not interning or query-cache growth. Joint
-separation queries fold feasible assignments without interning restricted worlds.
+equality compares observable joint assignments, retirement, and current-role
+provenance across different binding layouts and arena-local choice names, not
+interning or query-cache growth. Joint separation queries fold
+feasible assignments without interning restricted worlds.
 
 A declaration with equal fixed mandatory ports for one affine type parameter can
 transport a bag of complete descriptor tuples across its results and continuing
 slots. Components of one outgoing whole value observe the same tuple choice;
-equal tuples still retain multiplicity. Input bag extraction preserves the joint
-external subrelation without copying inputs into temporary equality columns.
-Optional, unbounded, recursive and Copy inventories of that parameter do not
-establish this fixed-port image. This preserves existing current facts, not general
-canonical-storage or publication correlation.
+equal tuples still retain multiplicity. Constant and single-column tuples use
+atomic bags. Compound tuples retain their existing functions under a whole-source-port
+permutation, without enumerating all internal tuple assignments. Every component
+of an output uses the same row selector. Source-port labels identify captured input
+occurrences, not runtime objects or permission. Both representations preserve the
+joint external subrelation without temporary equality columns. Optional, unbounded,
+recursive and Copy inventories of that parameter do not establish this fixed-port
+image. Routed canonical reads and finite publication preserve these same choices;
+this is not general Element or unbounded publication support.
 
 `body/memory.rs` reads and updates canonical contents in local, incoming, and
 temporary storage. References carry capability roots, not cached
-referent contents. Typed incoming source routes in `src/ir/incoming.rs`
+referent contents. Routed reads select current canonical DATA under the same
+choices as the pointer's address. Still-valid referent observations may supply
+checked boundary metadata and Q, never stale DATA; canonical writes invalidate
+those observations. Missing typed roles are completed independently per canonical
+owner before merging. Typed incoming source routes in `src/ir/incoming.rs`
 distinguish loading a descriptor from entering its referent; copying a stored
 ByteView and borrowing its slot therefore retain different roots and origins.
 
 A precise write to known local or incoming storage replaces only its component
-subtree. Wildcard, uncertain, and opaque shared effects merge possible contents.
-Exact opaque exclusive slots replace the current descriptor while retaining
-all signature-compatible address dependencies. List insertion merges under an
-any-element path; element projection selects that path before
+subtree. A selected finite write retains the old value in unselected worlds.
+Weak writes merge old and new only where selected; a MAY address set does not prove
+that every represented target was written. Strong replacement requires a definite
+target in that world. Wildcard, uncertain, and opaque shared effects merge possible
+contents. Exact opaque exclusive slots replace the current descriptor while retaining
+all signature-compatible address dependencies. Whole-family and caller-typed hidden
+publication capture source functions before invocation or stores, carry them through
+distinct static effect coordinates, and apply their logical destination masks afterward.
+Declared family ports and hidden routes have separate coordinates. Ordinary declared
+descriptor minima remain separate from these source images. Overlapping writes
+accumulate applicable deltas from that common pre-call state. List insertion merges
+under an any-element path; element projection selects that path before
 Copy acquisition. Empty lists and inactive variants have no fabricated holders,
 though their type arguments still satisfy nominal requirements.
 
@@ -848,9 +877,12 @@ issuance site. Exact exclusive slots receive opaque current-value tokens even
 when a callee leaves their pointer bits unchanged. Weak target reconstruction
 keeps unselected old owners as unchanged holders, not fresh derivation suppliers.
 Their original directed permissions survive without a peer-access requirement.
-An unchanged labelled supplier permits its freshly lent child, but not the reverse.
+An unchanged current supplier permits its freshly lent child, but not the reverse.
 Finite declared Slot pairs retain that direction when the held value is wholly
-transported; all distinct supplier pairs and both transport proofs still check.
+transported. Typed observations of the same current canonical descriptor share
+this transition premise under the same relation choices; source-label equality
+is neither necessary nor sufficient. All distinct underlying supplier pairs and
+both transport proofs still check.
 This grants neither sibling readiness nor storage-guard or DATA authority.
 For two wholly transported
 outgoing values, the invocation preserves every directed before-call supplier-pair
@@ -1013,9 +1045,16 @@ copies and actual borrows. Capture branch-local observations before joining so a
 selected child does not become an uncorrelated union of stored parents and children.
 Copies freeze their observation graph under the new pointer identity; reusing a call
 site cannot retarget an older result. `body/capabilities/identity.rs` keeps
-current-value role sets separate from Q. Shared observations of one descriptor are
-compatible reads, not two exclusive peers; a later child still suspends an older
-observation. Every distinct candidate pair retains its original directed checks.
+current-value role sets separate from Q. Role provenance belongs to each Case under
+the same choices as DATA; its union and completeness are derived projections.
+Only typed current observations carry it. Generic fact copies and new children do
+not inherit it, and equal-DATA replacement still revokes it. Conditional writes
+revoke only affected worlds, without erasing frozen DATA, loans or guards. Incomplete
+provenance still retains its remaining dependencies for collection. Shared
+observations of one descriptor are compatible reads, not two exclusive peers; a
+later child still suspends an older observation. Every distinct underlying current
+role retains its original directed checks. A revoked Loaded observation cannot
+recover identity from the canonical source encoded in its name.
 Observed descendants inherit the enclosing pointer's verified absence, not invented
 presence or DATA.
 
@@ -1439,8 +1478,10 @@ inactivity instead discharges conditional obligations without physical supply.
 Loads through reference ancestors with pending DATA obligations create qualified
 views of canonical descriptor state. Every loaded role retains all ancestor
 conditional proofs; missing leaves are completed before discarding unqualified
-shape, so even vacuous absence cannot hide a missing pointer supplier. Independent
-canonical owner evidence is unchanged. Shared reads remain supported without
+shape, so even vacuous absence cannot hide a missing pointer supplier. Verified
+absence removes DATA footprints, but retains loans and frozen validity. Unknown
+lifetime-only evidence may still carry physical addresses and is not normalized
+to absence. Independent canonical owner evidence is unchanged. Shared reads remain supported without
 requiring all shared recursive producers to publish DATA. Copying/preparing a view
 freezes separate positions; an unfrozen loaded view still identifies its one
 current descriptor slot for exact-holder checks.
@@ -1718,7 +1759,9 @@ exclusive access, not scope ownership or an immutable-binding cleanup privilege.
 Descendant hooks inherit that destination's entitlement, including hooks below
 List elements; this does not grant writable source element access. A moved whole
 local has no displaced initialized value. The new value's full DATA stays held
-through the old hooks and installation.
+through the old hooks and installation. Cleanup may retire the displaced variant's
+coordinates; installation completes the destination's typed canonical schema again
+after cleanup, before applying a selected store.
 
 ### Cleanup-only member scopes
 

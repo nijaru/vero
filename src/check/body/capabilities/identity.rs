@@ -9,10 +9,9 @@ use crate::{
 };
 impl Frame {
     pub fn storage_role<'a>(&'a self, position: &'a Position) -> &'a Position {
-        let role = position.storage_role();
-        match self.current_roles.get(role) {
+        match self.values.roles(position) {
             Some(sources) if sources.len() == 1 => sources.first().expect("one current role"),
-            _ => role,
+            _ => position,
         }
     }
 
@@ -20,12 +19,11 @@ impl Frame {
         &'a self,
         position: &'a Position,
     ) -> impl Iterator<Item = &'a Position> {
-        let role = position.storage_role();
-        let roles = self.current_roles.get(role);
+        let roles = self.values.roles(position);
         roles
             .into_iter()
             .flatten()
-            .chain(roles.is_none().then_some(role))
+            .chain(roles.is_none().then_some(position))
     }
 
     pub fn holder_permission(
@@ -55,17 +53,25 @@ impl Frame {
         if inherited != Proof::no() {
             return inherited;
         }
-        let mut proof = Proof::yes();
-        for a in self.storage_roles(held) {
-            for b in self.storage_roles(accessed) {
-                proof = proof.and(&if a == b {
-                    identical(a)
-                } else {
-                    self.permission(a, b)
-                });
-            }
-        }
-        proof
+        self.values
+            .roles_conjunction(held, accessed, |a, a_roles, b, b_roles| {
+                if Self::separation(a, b) == Proof::yes() {
+                    return Proof::yes();
+                }
+                let default_a = [held.clone()].into();
+                let default_b = [accessed.clone()].into();
+                let mut proof = Proof::yes();
+                for a in a_roles.unwrap_or(&default_a) {
+                    for b in b_roles.unwrap_or(&default_b) {
+                        proof = proof.and(&if a == b {
+                            identical(a)
+                        } else {
+                            self.permission(a, b)
+                        });
+                    }
+                }
+                proof
+            })
     }
 
     fn finite_roles(&self, held: &Position, accessed: &Position) -> bool {
@@ -112,17 +118,22 @@ impl Frame {
                 .permission(left, right)
                 .and(&self.permission(right, left));
         }
-        let mut proof = Proof::yes();
-        for a in self.storage_roles(left) {
-            for b in self.storage_roles(right) {
-                if a != b {
-                    proof = proof
-                        .and(&self.permission(a, b))
-                        .and(&self.permission(b, a));
+        self.values
+            .roles_conjunction(left, right, |_, left_roles, _, right_roles| {
+                let default_left = [left.clone()].into();
+                let default_right = [right.clone()].into();
+                let mut proof = Proof::yes();
+                for a in left_roles.unwrap_or(&default_left) {
+                    for b in right_roles.unwrap_or(&default_right) {
+                        if a != b {
+                            proof = proof
+                                .and(&self.permission(a, b))
+                                .and(&self.permission(b, a));
+                        }
+                    }
                 }
-            }
-        }
-        proof
+                proof
+            })
     }
 
     pub(in crate::check::body) fn current_group_closed(
@@ -141,6 +152,14 @@ impl Frame {
             })
     }
 
+    pub(super) fn current_parent_permission(&self, held: &Position, source: &Position) -> Proof {
+        if self.finite_roles(held, source) {
+            self.role_permission(held, source, |_| Proof::yes())
+        } else {
+            self.permission(held, source)
+        }
+    }
+
     pub(in crate::check::body) fn current_group_holds_inputs(
         &self,
         group: &std::collections::BTreeSet<Position>,
@@ -153,12 +172,7 @@ impl Frame {
                     // The right side remains the actual observation, not every
                     // canonical value it might denote. Unlike joint closure,
                     // this needs neither reverse nor old/old compatibility.
-                    let permission = if self.finite_roles(old, input) {
-                        self.role_permission(old, input, |_| Proof::yes())
-                    } else {
-                        self.permission(old, input)
-                    };
-                    permission == Proof::yes()
+                    self.current_parent_permission(old, input) == Proof::yes()
                 })
             })
     }
@@ -168,9 +182,7 @@ impl Frame {
         held: &Position,
         accessed: &Position,
     ) -> Proof {
-        if self.current_roles.contains_key(accessed.storage_role())
-            && self.finite_roles(held, accessed)
-        {
+        if self.values.roles(accessed).is_some() && self.finite_roles(held, accessed) {
             self.role_permission(held, accessed, |_| Proof::yes())
         } else {
             self.permission(held, accessed)

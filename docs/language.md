@@ -185,8 +185,11 @@ also retains joint descriptor facts for complete whole values at that boundary.
 Hidden components move together, equal occurrences keep their multiplicity, and
 ordinary copies do not separate their choices. This narrower fixed-port case
 excludes optional, unbounded, recursive and Copy inventories of that parameter;
-preservation alone does not establish it. Canonical storage and publication remain
-conservative below.
+preservation alone does not establish it. Within this case, component facts and
+current pointee observations share the whole-value selection. Finite canonical
+reads, selected replacement, and hidden publication retain those choices rather
+than independently merging every possible source and destination. Unbounded and
+Element effects remain limited below.
 
 Qualifying calls do not invent hidden descriptor writes or discard pointee observations.
 This permits generic product/enum wrapping, unwrapping and repeated forwarding inside
@@ -217,9 +220,12 @@ Occurrences with owned hooks still invalidate tags and writable contents; publis
 children and backing loans survive when retained. There is no ready-on-Unit or
 release-on-Drop promise. Unqualified reference inventories, unbounded affine inputs
 and possibly retained affine outputs do not qualify for this occurrence-isolation rule.
-Forwarding outside the fixed-port case, and canonical publication or retention,
-may still merge which payload belongs with which destination. These bounds do not
-reconstruct that relation or qualify arbitrary lease collections.
+Finite publication captures its prospective suppliers before the call and applies
+each write only under its destination selection. Ending one forwarded carrier can
+therefore release its backing while another carrier still publishes a different
+backing; no original-pool identity is assumed. Forwarding outside the fixed-port
+case and unbounded or coarse publication may still lose that relation. These bounds
+do not qualify arbitrary lease collections.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same
@@ -236,6 +242,8 @@ reachability through historical targets; old loaded copies keep their original d
 Unknown writes may populate an absent slot, but missing suppliers do not establish
 its DATA. Element/coarse hidden destinations reject T010. This bounded caller effect
 model does not complete interface-only DATA or general hidden descriptor effects.
+Ordinary declared descriptor outputs can still merge supplier choices outside
+transported whole-family graphs.
 Finite whole-family outputs retain every declaration-compatible occurrence of the
 same formal type parameter.
 Changing-source branches are supported; T and U remain distinct even when their
@@ -249,9 +257,12 @@ affected observations; their canonical MAY targets gain no readiness promise.
 This does not apply to a returned borrow of T. A private field layout does not narrow
 retention; discarding one result may leave the other dependent on either original
 supplier. Readonly Copy inputs retain their access clamp. New children still retain
-their storage guards. Access to a sibling's distinct metadata can remain conservative
-when those guards lose the shared address selection; general canonical
-storage/publication correlation is also incomplete.
+their storage guards. A child of one exchanged handle no longer blocks its sibling's
+distinct metadata merely because their marginal address sets overlap: current
+canonical identity and separation are checked under the same choices as DATA.
+Replacing even equal DATA revokes old current identity, without retargeting old
+children or dropping their loans. General unbounded canonical publication remains
+incomplete.
 Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-value
 subset without Copy/static/borrow-free bounds. This includes disposal inside supported
 record, sum-payload, and List carriers. Cleanup checks the current owned occurrence
@@ -262,7 +273,10 @@ Supplier-backed finite variant family output and publication are supported,
 including conditional absence, error propagation, and aliased alternative destinations.
 A current-syntax Result-based Pool/Lease implementation has native coverage for
 checkout, shared/exclusive getters, detachment, and Drop returning a borrowed
-resource without releasing its backing loan. Collections of leases whose pools own
+resource without releasing its backing loan. Finite generic pair forwarding now
+composes with both opaque consumption and direct field cleanup of borrowed-buffer
+leases. Partial disposal releases only the ended pool's backing; publication and
+later pool use still retain the other backing. Collections of leases whose pools own
 borrow-free payloads also forward through helpers and return those owners to their
 original pools on cleanup. Leases of Shared-only borrowing payloads, including
 ByteView and records with observing Drop hooks, also compose in collections.

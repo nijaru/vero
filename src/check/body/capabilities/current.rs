@@ -3,10 +3,13 @@
 //! coordinates; a whole opaque value's components share one tuple choice.
 mod arena;
 mod diagram;
+mod images;
 mod layout;
 mod queries;
 mod relations;
+mod roles;
 mod transport;
+mod view;
 
 use super::{Address, Opaque, Supply, Value};
 use crate::{
@@ -14,12 +17,13 @@ use crate::{
     ir::capabilities::Position,
 };
 use arena::Arena;
-use layout::{Layout, View};
+use layout::Layout;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
 };
+use view::View;
 
 type CaseId = usize;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,6 +31,9 @@ struct Case {
     value: Value,
     // Expired storage is not a typed absent payload supplying lifetime evidence.
     retired: bool,
+    // Typed observations of current canonical descriptors, never peer Q or
+    // an identity inferred from equal value facts.
+    roles: Option<BTreeSet<Position>>,
 }
 
 #[derive(Clone)]
@@ -36,6 +43,7 @@ pub(super) struct Current {
     // history. Identical layouts and constant-only alternatives are factored.
     layouts: Vec<Rc<Layout>>,
     projection: BTreeMap<Position, Value>,
+    role_projection: BTreeMap<Position, roles::Projection>,
 }
 
 impl Default for Current {
@@ -44,6 +52,7 @@ impl Default for Current {
             arena: Rc::default(),
             layouts: vec![Rc::new(Layout::default())],
             projection: BTreeMap::new(),
+            role_projection: BTreeMap::new(),
         }
     }
 }
@@ -91,24 +100,46 @@ impl Current {
         }
     }
 
-    fn refresh(&mut self) {
+    fn refresh(&mut self, changed: Option<&BTreeSet<Position>>) {
+        if let Some(changed) = changed {
+            self.projection
+                .retain(|position, _| !changed.contains(position));
+            self.role_projection
+                .retain(|position, _| !changed.contains(position));
+        } else {
+            self.projection.clear();
+            self.role_projection.clear();
+        }
         let arena = self.arena.borrow();
         let mut domains = BTreeMap::<Position, BTreeSet<CaseId>>::new();
+        // All binding roots stay alive through this read-only operation, so
+        // aliases can share residual-function domain queries safely.
+        let mut memo = BTreeMap::new();
         for layout in &self.layouts {
             if layout.root == 0 {
                 continue;
             }
-            let choices = arena.diagram.domains(layout.root);
+            let mut choices = None;
             for (position, view) in &layout.bindings {
-                domains
-                    .entry(position.clone())
-                    .or_default()
-                    .extend(view.domain(&choices));
+                if changed.is_some_and(|changed| !changed.contains(position)) {
+                    continue;
+                }
+                domains.entry(position.clone()).or_default().extend(
+                    if let Some(case) = view.constant() {
+                        [case].into()
+                    } else {
+                        view.single_domain(
+                            choices.get_or_insert_with(|| arena.diagram.domains(layout.root)),
+                        )
+                        .unwrap_or_else(|| view.domain(&arena, layout.root, &mut memo))
+                    },
+                );
             }
         }
-        self.projection = domains
-            .into_iter()
-            .map(|(position, ids)| {
+        self.role_projection
+            .extend(self.refresh_roles(&arena, &domains));
+        self.projection
+            .extend(domains.into_iter().map(|(position, ids)| {
                 let cases: Vec<_> = ids.iter().map(|&id| &arena.cases[id]).collect();
                 let mut value = cases[0].value.clone();
                 value.address = Address::Exact;
@@ -135,11 +166,13 @@ impl Current {
                 );
                 value.supply = Supply::alternatives(cases.iter().map(|case| &case.value.supply));
                 (position, value)
-            })
-            .collect();
+            }));
     }
 
-    fn normalize(&mut self) {
+    // Pointwise binding updates and total transport images preserve every
+    // unchanged observation's marginal. Trimming and factoring are observable
+    // equivalences. World restriction or union instead requires a full refresh.
+    fn normalize(&mut self, changed: Option<&BTreeSet<Position>>) {
         let mut arena = self.arena.borrow_mut();
         self.layouts.retain(|layout| layout.root != 0);
         for layout in &mut self.layouts {
@@ -163,7 +196,7 @@ impl Current {
             break;
         }
         drop(arena);
-        self.refresh();
+        self.refresh(changed);
     }
 
     fn install(&mut self, position: Position, case: Case) {
@@ -173,7 +206,7 @@ impl Current {
                 .bindings
                 .insert(position.clone(), View::Constant(id));
         }
-        self.normalize();
+        self.normalize(Some(&[position].into()));
     }
     pub fn insert(&mut self, position: Position, mut value: Value) {
         value.derived = value.derived.and(value.supply.when_present());
@@ -182,6 +215,7 @@ impl Current {
             Case {
                 value,
                 retired: false,
+                roles: None,
             },
         );
     }
@@ -191,9 +225,13 @@ impl Current {
                 .bindings
                 .retain(|position, _| !removed.contains(position));
         }
-        self.normalize();
+        self.normalize(Some(removed));
     }
     pub fn transform(&mut self, position: &Position, change: impl Fn(&mut Value)) {
+        self.transform_case(position, |case| change(&mut case.value));
+    }
+
+    fn transform_case(&mut self, position: &Position, change: impl Fn(&mut Case)) {
         assert!(
             !self.layouts.is_empty()
                 && self
@@ -210,14 +248,14 @@ impl Current {
             let changed = view.map(&mut |id| {
                 *mapped.entry(id).or_insert_with(|| {
                     let mut case = arena.cases[id].clone();
-                    change(&mut case.value);
+                    change(&mut case);
                     arena.case(case)
                 })
             });
             layout.bindings.insert(position.clone(), changed);
         }
         drop(arena);
-        self.normalize();
+        self.normalize(Some(&[position.clone()].into()));
     }
     pub fn copy(&mut self, position: Position, source: &Position) {
         assert!(self.contains_key(source), "copied current descriptor");
@@ -226,7 +264,9 @@ impl Current {
             let view = layout.bindings[source].clone();
             layout.bindings.insert(position.clone(), view);
         }
-        self.transform(&position, |value| {
+        self.transform_case(&position, |case| {
+            case.roles = None;
+            let value = &mut case.value;
             if !value.supply.possible {
                 value.places.clear();
                 value.address = Address::Exact;
@@ -256,6 +296,7 @@ impl Current {
                         position.clone(),
                         Case {
                             retired: true,
+                            roles: None,
                             value: Value {
                                 supply: Supply::absent(),
                                 access,
@@ -287,7 +328,7 @@ impl Current {
             alternatives.extend(result.import(&branch));
         }
         result.layouts = alternatives;
-        result.normalize();
+        result.normalize(None);
         // A union is a set of observable alternatives, not a list of paths.
         // Remove layouts already covered by the rest, including equivalent
         // layouts reached through different latent choices or unary views.
