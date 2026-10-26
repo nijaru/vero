@@ -1,6 +1,9 @@
 //! Opaque values cannot be projected or recreated by the current generic operations.
 //! Count whole affine occurrences, not their concrete hidden descriptor leaves.
-use crate::ir::{CheckedProgram, Ty, parameters::TypeParameter};
+use crate::ir::{
+    CheckedProgram, Ty, borrowing::Component, capabilities::Port, incoming::Incoming,
+    loans::Access, parameters::TypeParameter,
+};
 use std::collections::BTreeMap;
 
 type Counts = BTreeMap<TypeParameter, usize>;
@@ -60,7 +63,22 @@ fn inventory(
     program: &CheckedProgram,
     ty: &Ty,
     memo: &mut BTreeMap<Ty, Option<Inventory>>,
+    color: Option<TypeParameter>,
 ) -> Option<Inventory> {
+    if let Some(color) = color {
+        let mut terms = vec![ty];
+        let mut mentioned = false;
+        while let Some(term) = terms.pop() {
+            if matches!(term, Ty::Parameter(parameter) if *parameter == color) {
+                mentioned = true;
+                break;
+            }
+            terms.extend(term.terms());
+        }
+        if !mentioned {
+            return Some(Inventory::empty());
+        }
+    }
     if let Some(result) = memo.get(ty) {
         return result.clone();
     }
@@ -79,7 +97,12 @@ fn inventory(
         Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_) | Ty::Never => None,
         Ty::Record(id, _) => {
             (0..program.records[*id].fields.len()).try_fold(Inventory::empty(), |result, field| {
-                result.product(inventory(program, &program.field_type(ty, field), memo)?)
+                result.product(inventory(
+                    program,
+                    &program.field_type(ty, field),
+                    memo,
+                    color,
+                )?)
             })
         }
         Ty::Enum(..) | Ty::Result(..) | Ty::BuiltinEnum(_) => {
@@ -90,7 +113,7 @@ fn inventory(
                     continue;
                 }
                 let next = match payload {
-                    Some(ty) => inventory(program, &ty, memo)?,
+                    Some(ty) => inventory(program, &ty, memo, color)?,
                     None => Inventory::empty(),
                 };
                 result = Some(match result {
@@ -101,7 +124,7 @@ fn inventory(
             result
         }
         Ty::List(element) => {
-            let element = inventory(program, element, memo)?;
+            let element = inventory(program, element, memo, color)?;
             Some(Inventory {
                 minimum: Counts::new(),
                 maximum: element.maximum.filter(|maximum| maximum.is_empty()),
@@ -114,6 +137,109 @@ fn inventory(
     };
     memo.insert(ty.clone(), result.clone());
     result
+}
+
+// Unlike preservation bounds, a transport plan needs fixed, mandatory ports.
+// Query one rigid color at a time: an optional/unbounded U is not a source of T.
+fn fixed_ports(
+    program: &CheckedProgram,
+    ty: &Ty,
+    color: TypeParameter,
+    path: &mut Vec<Component>,
+    memo: &mut BTreeMap<Ty, Option<Inventory>>,
+    ports: &mut Vec<Vec<Component>>,
+) -> Option<()> {
+    let counts = inventory(program, ty, memo, Some(color))?;
+    if counts.maximum.as_ref().is_some_and(BTreeMap::is_empty) {
+        return Some(());
+    }
+    match ty {
+        Ty::Parameter(parameter) if *parameter == color && !program.copyable(ty) => {
+            ports.push(path.clone());
+        }
+        Ty::Record(id, _) => {
+            for field in 0..program.records[*id].fields.len() {
+                path.push(Component::Field(field));
+                fixed_ports(
+                    program,
+                    &program.field_type(ty, field),
+                    color,
+                    path,
+                    memo,
+                    ports,
+                )?;
+                path.pop();
+            }
+        }
+        _ => return None,
+    }
+    Some(())
+}
+
+pub(super) fn transports(program: &CheckedProgram, function: usize) -> Vec<super::Transport> {
+    let signature = &program.signatures[function];
+    if signature.parameters.types.is_empty() {
+        return vec![];
+    }
+    let mut terms = signature
+        .params
+        .iter()
+        .map(|parameter| &parameter.ty)
+        .chain([&signature.result])
+        .collect::<Vec<_>>();
+    let mut colors = std::collections::BTreeSet::new();
+    while let Some(ty) = terms.pop() {
+        if let Ty::Parameter(parameter) = ty {
+            colors.insert(*parameter);
+        }
+        terms.extend(ty.terms());
+    }
+    colors
+        .into_iter()
+        .filter_map(|color| {
+            let mut memo = BTreeMap::new();
+            let mut inputs = vec![];
+            let mut outputs = vec![];
+            for (index, parameter) in signature.params.iter().enumerate() {
+                let (ty, slot) = match &parameter.ty {
+                    Ty::Reference {
+                        access: Access::Exclusive,
+                        referent,
+                        ..
+                    } => (&**referent, true),
+                    ty => (ty, false),
+                };
+                let mut ports = vec![];
+                fixed_ports(program, ty, color, &mut vec![], &mut memo, &mut ports)?;
+                for path in ports {
+                    let source = if slot {
+                        Incoming::new(index, vec![]).contents(&path)
+                    } else {
+                        Incoming::new(index, path)
+                    };
+                    inputs.push(source.clone());
+                    if slot {
+                        outputs.push(Port::Slot(source));
+                    }
+                }
+            }
+            let mut ports = vec![];
+            fixed_ports(
+                program,
+                &signature.result,
+                color,
+                &mut vec![],
+                &mut memo,
+                &mut ports,
+            )?;
+            outputs.extend(ports.into_iter().map(Port::Result));
+            (!inputs.is_empty() && inputs.len() == outputs.len()).then_some(super::Transport {
+                parameter: color,
+                inputs,
+                outputs,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super::OpaqueEffects {
@@ -138,8 +264,11 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
                     access: crate::ir::loans::Access::Exclusive,
                     referent,
                     ..
-                } => (Inventory::empty(), inventory(program, referent, &mut memo)?),
-                ty => (inventory(program, ty, &mut memo)?, Inventory::empty()),
+                } => (
+                    Inventory::empty(),
+                    inventory(program, referent, &mut memo, None)?,
+                ),
+                ty => (inventory(program, ty, &mut memo, None)?, Inventory::empty()),
             };
             Some((
                 input.product(owned)?.product(slots.clone())?,
@@ -152,7 +281,7 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
     let Some(maximum) = input.maximum else {
         return OpaqueEffects::General;
     };
-    let Some(output) = inventory(program, &signature.result, &mut memo)
+    let Some(output) = inventory(program, &signature.result, &mut memo, None)
         .and_then(|output| output.product(continuing))
     else {
         return OpaqueEffects::General;

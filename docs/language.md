@@ -180,6 +180,14 @@ not an additional T owner. Shared references and nested reference inventories do
 not qualify. A Copy bound needs no such conservation because it excludes custom
 Drop and exercisable Exclusive contents.
 
+When a parameter has equal fixed mandatory input and output ports, the checker
+also retains joint descriptor facts for complete whole values at that boundary.
+Hidden components move together, equal occurrences keep their multiplicity, and
+ordinary copies do not separate their choices. This narrower fixed-port case
+excludes optional, unbounded, recursive and Copy inventories of that parameter;
+preservation alone does not establish it. Canonical storage and publication remain
+conservative below.
+
 Qualifying calls do not invent hidden descriptor writes or discard pointee observations.
 This permits generic product/enum wrapping, unwrapping and repeated forwarding inside
 concrete helpers. It is not purity: known wrapper hooks and unrelated effects still
@@ -209,9 +217,9 @@ Occurrences with owned hooks still invalidate tags and writable contents; publis
 children and backing loans survive when retained. There is no ready-on-Unit or
 release-on-Drop promise. Unqualified reference inventories, unbounded affine inputs
 and possibly retained affine outputs do not qualify for this occurrence-isolation rule.
-Earlier forwarding may already have merged which published payload belongs with which
-destination. These bounds do not reconstruct that relation or qualify arbitrary lease
-collections.
+Forwarding outside the fixed-port case, and canonical publication or retention,
+may still merge which payload belongs with which destination. These bounds do not
+reconstruct that relation or qualify arbitrary lease collections.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the
 full usable envelope of every known actual type. Initialized exchange uses the same

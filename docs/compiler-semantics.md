@@ -654,9 +654,12 @@ reads of exclusive descriptors retain shared authority.
 
 `src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs and
 current value positions. The frame's `capabilities/current.rs` stores current
-assignments in an ordered finite relation. Joins retain joint branch assignments;
-single-source copies preserve their relationships with other current values.
-Marginal value queries are read-only projections. A set of source positions can
+assignments in an ordered finite relation over logical tuple choices. Positions
+are constant observations or finite views of those choices. Single-source copies
+share views; unary changes rebind only the destination's view. Neither operation
+adds equality columns for every copied descriptor. Joins factor constant choices
+and retain distinct binding layouts when aliasing differs. Marginal value queries
+are read-only projections. A set of source positions can
 include coexisting population members, so copying that inventory does not select
 one member or address. Case-qualified separation prunes impossible collisions;
 it does not grant DATA, an Exclusive diagonal, or a storage-guard exemption.
@@ -668,7 +671,19 @@ Loop entries and jumps retire evaluation coordinates not retained by continuing
 storage, results, outer preparations, or their observation dependencies. Prepared
 calls retain both acquired snapshots and the evaluated operands needed at
 activation; the latter are liveness roots, not additional authority. Fixed-point
-equality compares the live relation, not shared interning or query-cache growth.
+equality compares observable joint assignments, including across different binding
+layouts and arena-local choice names, not interning or query-cache growth. Joint
+separation queries fold feasible assignments without interning restricted worlds.
+
+A declaration with equal fixed mandatory ports for one affine type parameter can
+transport a bag of complete descriptor tuples across its results and continuing
+slots. Components of one outgoing whole value observe the same tuple choice;
+equal tuples still retain multiplicity. Input bag extraction preserves the joint
+external subrelation without copying inputs into temporary equality columns.
+Optional, unbounded, recursive and Copy inventories of that parameter do not
+establish this fixed-port image. This preserves existing current facts, not general
+canonical-storage or publication correlation.
+
 `body/memory.rs` reads and updates canonical contents in local, incoming, and
 temporary storage. References carry capability roots, not cached
 referent contents. Typed incoming source routes in `src/ir/incoming.rs`

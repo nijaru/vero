@@ -3,6 +3,7 @@ mod families_tests;
 
 mod reachable;
 mod shapes;
+mod transport;
 
 use super::FunctionChecker;
 use crate::{
@@ -109,6 +110,7 @@ impl FunctionChecker<'_> {
                 .as_ref()
                 .is_none_or(|graph| !graph.has_capabilities())
         });
+        let transports = self.capture_transports(id, &mut inputs, span);
         // Whole-value conservation rules out destruction of opaque inputs, not
         // writes through known references. Results AND continuing slots may
         // require every T. Neither that inventory nor hook-free T is purity.
@@ -668,6 +670,10 @@ impl FunctionChecker<'_> {
             .flat_map(|input| input.positions.iter().cloned())
             .collect();
         self.capabilities.invoke(&exposed, outgoing);
+        for transport in transports {
+            self.capabilities
+                .transport_values(&transport.inputs, &transport.outputs);
+        }
         // Revoke old absence before installing effects. The new whole-family
         // vacancy is checked value evidence, not a private post-call tag.
         self.invalidate_vacancies(&shape_writes);

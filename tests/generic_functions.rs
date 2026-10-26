@@ -253,6 +253,11 @@ struct Pair[T] { left:T, right:T }
 fn relay[T](left:T,right:T)->Pair[T] { pack(left,right) }
 fn pack[T](left:T,right:T)->Pair[T] { Pair[T]{left:left,right:right} }
 fn exchange[T](slot:&mut T,incoming:T)->T { replace(slot,incoming) }
+struct Quad[T] { first:T, second:T, third:T, fourth:T }
+fn quad[T](a:T,b:T,c:T,d:T)->Quad[T] {
+    Quad{first:a,second:b,third:c,fourth:d}
+}
+fn route_quad[T](value:Quad[T])->Quad[T] { value }
 struct Guard { tag:I64 }
 impl Drop for Guard {
     fn drop(self:&mut Guard)->Unit { let _=print_i64(self.tag) }
@@ -279,6 +284,18 @@ fn main()->I64 {
     let _=print_i64(*pair.left)
     *pair.right=11
     let _=print_i64(*pair.right)
+    var a=1
+    var b=2
+    var c=3
+    var d=4
+    var current=quad(&mut a,&mut b,&mut c,&mut d)
+    current=route_quad(current)
+    var rounds=0
+    while rounds<2 {
+        current=route_quad(current)
+        rounds=rounds+1
+    }
+    let _=print_i64(*current.first)
     0
 }
 "#,
@@ -287,7 +304,7 @@ fn main()->I64 {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"18446744073709551615\n7\n9\n99\n3\n3\n11\n",
+        b"18446744073709551615\n7\n9\n99\n3\n3\n11\n1\n",
         b"",
     );
 }

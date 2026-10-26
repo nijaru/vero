@@ -1,13 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::ir::capabilities::Position;
-
 pub(super) type Id = usize;
 pub(super) type Atom = usize;
+// Logical choices, not object identities. Current equality observes their values,
+// never these arena-local names or the allocator's history.
+pub(super) type Variable = usize;
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Node {
-    pub position: Position,
+    pub position: Variable,
     pub edges: BTreeMap<Atom, Id>,
 }
 
@@ -26,7 +27,7 @@ impl Diagram {
         &self.nodes[root - 2]
     }
 
-    pub fn node(&mut self, position: Position, mut edges: BTreeMap<Atom, Id>) -> Id {
+    pub fn node(&mut self, position: Variable, mut edges: BTreeMap<Atom, Id>) -> Id {
         edges.retain(|_, child| *child != 0);
         if edges.is_empty() {
             return 0;
@@ -41,7 +42,7 @@ impl Diagram {
         id
     }
 
-    pub fn literal(&mut self, position: Position, atom: Atom) -> Id {
+    pub fn literal(&mut self, position: Variable, atom: Atom) -> Id {
         self.node(position, [(atom, 1)].into())
     }
 
@@ -112,11 +113,11 @@ impl Diagram {
         result
     }
 
-    pub fn exists(&mut self, root: Id, removed: &BTreeSet<Position>) -> Id {
+    pub fn exists(&mut self, root: Id, removed: &BTreeSet<Variable>) -> Id {
         fn walk(
             d: &mut Diagram,
             root: Id,
-            removed: &BTreeSet<Position>,
+            removed: &BTreeSet<Variable>,
             memo: &mut BTreeMap<Id, Id>,
         ) -> Id {
             if root < 2 {
@@ -141,10 +142,51 @@ impl Diagram {
             memo.insert(root, result);
             result
         }
-        walk(self, root, removed, &mut BTreeMap::new())
+        if removed.is_empty() {
+            root
+        } else {
+            walk(self, root, removed, &mut BTreeMap::new())
+        }
     }
 
-    pub fn domains(&self, root: Id) -> BTreeMap<Position, BTreeSet<Atom>> {
+    pub fn restrict(&mut self, root: Id, position: Variable, allowed: &BTreeSet<Atom>) -> Id {
+        fn walk(
+            d: &mut Diagram,
+            root: Id,
+            position: Variable,
+            allowed: &BTreeSet<Atom>,
+            memo: &mut BTreeMap<Id, Id>,
+        ) -> Id {
+            if root < 2 {
+                return root;
+            }
+            if let Some(&result) = memo.get(&root) {
+                return result;
+            }
+            let node = d.get(root).clone();
+            let result = if node.position > position {
+                root
+            } else {
+                let edges = node
+                    .edges
+                    .into_iter()
+                    .filter_map(|(atom, child)| {
+                        if node.position == position {
+                            allowed.contains(&atom).then_some((atom, child))
+                        } else {
+                            Some((atom, walk(d, child, position, allowed, memo)))
+                        }
+                    })
+                    .collect();
+                d.node(node.position, edges)
+            };
+            memo.insert(root, result);
+            result
+        }
+        walk(self, root, position, allowed, &mut BTreeMap::new())
+    }
+
+    pub fn domains(&self, root: Id) -> BTreeMap<Variable, BTreeSet<Atom>> {
         let mut pending = vec![root];
         let mut seen = BTreeSet::new();
         let mut domains = BTreeMap::<_, BTreeSet<_>>::new();
@@ -154,7 +196,7 @@ impl Diagram {
             }
             let node = self.get(id);
             domains
-                .entry(node.position.clone())
+                .entry(node.position)
                 .or_default()
                 .extend(node.edges.keys().copied());
             pending.extend(node.edges.values().copied());

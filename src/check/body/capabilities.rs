@@ -557,6 +557,10 @@ impl Frame {
         value
     }
 
+    pub fn transport_values(&mut self, inputs: &[Vec<Position>], outputs: &[Vec<Position>]) {
+        self.values.transport(inputs, outputs);
+    }
+
     pub fn copy(&mut self, position: Position, sources: &BTreeSet<Position>) {
         assert!(!sources.is_empty(), "relocated descriptor sources");
         let population = self.combined_population(sources);
@@ -1164,15 +1168,24 @@ impl super::FunctionChecker<'_> {
         self.freeze_positions(borrowing, |path| Position::Expression(span, path))
     }
 
+    pub(super) fn freeze_family_input(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+        source: &crate::ir::incoming::Incoming,
+    ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| {
+            Position::FamilyInput(span, source.clone(), path)
+        })
+    }
+
     pub(super) fn readonly_graph(
         &mut self,
         borrowing: &crate::ir::borrowing::Borrowing,
         span: crate::source::Span,
         source: &crate::ir::incoming::Incoming,
     ) -> crate::ir::borrowing::Borrowing {
-        let mut readonly = self.freeze_positions(borrowing, |path| {
-            Position::FamilyInput(span, source.clone(), path)
-        });
+        let mut readonly = self.freeze_family_input(borrowing, span, source);
         readonly.readonly_families();
         for position in readonly.positions() {
             self.capabilities.mark_readonly(position);

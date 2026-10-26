@@ -15,6 +15,10 @@ fn either[T](value:Either[T])->Either[T]{value}
 fn optional_input[T](value:Result[T,I64])->T{match value{Ok(item)=>{item},Err(_)=>{loop{}}}}
 fn with_list[T](value:T)->Packet[T]{Packet{item:value,extra:list()}}
 fn tagged[T](value:T,_flag:Bool)->T{value}
+fn extra_population[T,U](a:T,b:T,_extra:List[U])->Pair[T]{Pair{left:a,right:b}}
+fn extra_optional[T,U](a:T,b:T,_extra:Result[U,I64])->Pair[T]{Pair{left:a,right:b}}
+fn extra_slot[T,U](a:T,b:T,_extra:&mut List[U])->Pair[T]{Pair{left:a,right:b}}
+fn same_population[T](a:T,b:T,_extra:List[T])->Pair[T]{Pair{left:a,right:b}}
 fn copy_deficit[T,U](value:T,_discarded:U)->T where U:Copy{value}
 fn copy_population[T](values:List[T])->Unit where T:Copy{let _=values}
 fn other_family[T,U](value:T,_discarded:U)->T{value}
@@ -84,6 +88,42 @@ fn main()->I64{0}
             "{}",
             signature.name
         );
+        assert_eq!(
+            !suppliers.transports(function).is_empty(),
+            matches!(
+                signature.name.as_str(),
+                "same"
+                    | "pair"
+                    | "unpack"
+                    | "tagged"
+                    | "copy_deficit"
+                    | "other_family"
+                    | "extra_population"
+                    | "extra_optional"
+                    | "extra_slot"
+                    | "nested_reference"
+                    | "known_reference"
+                    | "borrowed"
+                    | "exchange"
+                    | "swap_slots"
+                    | "other_slot_family"
+                    | "reborrowed"
+            ),
+            "fixed affine transport ports: {}",
+            signature.name
+        );
+        if matches!(
+            signature.name.as_str(),
+            "extra_population" | "extra_optional" | "extra_slot"
+        ) {
+            let plans = suppliers.transports(function);
+            assert_eq!(plans.len(), 1, "only rigid T has a fixed inventory");
+            assert_eq!(plans[0].parameter.index, 0);
+        }
+        for transport in suppliers.transports(function) {
+            assert_eq!(transport.inputs.len(), transport.outputs.len());
+            assert!(!program.copyable(&Ty::Parameter(transport.parameter)));
+        }
     }
 }
 

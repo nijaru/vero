@@ -8,6 +8,7 @@ use super::authority::proof::{Fact, Proof};
 use crate::ir::{
     CheckedProgram, Passing, Ty,
     borrowing::{Borrowing, Component, Exposure, Family},
+    capabilities::Port,
     incoming::Incoming,
     origins::Owner,
     parameters::TypeParameter,
@@ -24,6 +25,13 @@ pub(super) enum OpaqueEffects {
     Consumed,
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct Transport {
+    pub parameter: TypeParameter,
+    pub inputs: Vec<Incoming>,
+    pub outputs: Vec<Port>,
+}
+
 struct Declaration {
     copyable: bool,
     sources: BTreeSet<Incoming>,
@@ -36,6 +44,7 @@ pub(super) struct Suppliers<'a> {
     pub program: &'a CheckedProgram,
     functions: Vec<OnceLock<BTreeMap<TypeParameter, Declaration>>>,
     opaque_effects: Vec<OnceLock<OpaqueEffects>>,
+    transports: Vec<OnceLock<Vec<Transport>>>,
 }
 
 impl<'a> Suppliers<'a> {
@@ -46,6 +55,9 @@ impl<'a> Suppliers<'a> {
                 .map(|_| OnceLock::new())
                 .collect(),
             opaque_effects: (0..program.signatures.len())
+                .map(|_| OnceLock::new())
+                .collect(),
+            transports: (0..program.signatures.len())
                 .map(|_| OnceLock::new())
                 .collect(),
         }
@@ -105,6 +117,10 @@ impl<'a> Suppliers<'a> {
     pub fn opaque_effects(&self, function: usize) -> OpaqueEffects {
         *self.opaque_effects[function]
             .get_or_init(|| inventory::opaque_effects(self.program, function))
+    }
+
+    pub fn transports(&self, function: usize) -> &[Transport] {
+        self.transports[function].get_or_init(|| inventory::transports(self.program, function))
     }
 
     pub fn graph_ownership(
