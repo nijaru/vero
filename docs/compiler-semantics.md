@@ -1340,6 +1340,11 @@ noncontinuing. The else block is typed without an expected Never constraint and 
 be publicly noncontinuing after inference. Impossible else blocks cannot supply actual
 escaping loop-result equations; width-dependent failure uses the existing deferred
 numeric-control contexts rather than choosing widths to make the pattern exhaustive.
+W002 uses this frozen failure coverage to report an irrefutable declaration with else,
+unless the initializer's type is uninhabited. Current-value refinements and later generic
+instantiations do not contribute to that decision. Alternative continuations deduplicate
+by source span and code; loop replay retains only the stable pass's warnings. The else
+still undergoes its ordinary checks.
 
 The operational checker enters the original block once. At an alternative or early-exit
 declaration it checks/acquires the initializer once, then replays the remaining
