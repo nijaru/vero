@@ -70,17 +70,17 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
             code,
         );
     }
-    let drop_types = "struct Inner{n:I64}\nimpl Drop for Inner{fn drop(self:&mut Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
-    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{*n}}}}}}\nfn main()->I64{{0}}")).unwrap();
+    let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:&mut Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
+    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}\nfn main()->I64{{0}}")).unwrap();
     rejects(
         &format!(
-            "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:1}}}};n}}"
+            "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:bytes()}}}};I64.from(n.len())}}"
         ),
         "B001",
     );
     rejects(
         &format!(
-            "{drop_types}fn main()->I64{{match Event.Full(Outer{{inner:Inner{{n:1}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{n}}}}}}"
+            "{drop_types}fn main()->I64{{match Event.Full(Outer{{inner:Inner{{n:bytes()}}}}){{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}"
         ),
         "B001",
     );

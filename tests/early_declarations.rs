@@ -117,7 +117,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "temporary owner",
         ),
         (
-            "struct D{n:I64};impl Drop for D{fn drop(self:&mut D)->Unit{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->Unit{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
             "B001",
             "custom Drop",
         ),

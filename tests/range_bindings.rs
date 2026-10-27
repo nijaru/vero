@@ -139,7 +139,7 @@ fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access
             "",
         ),
         (
-            "struct R{n:U8};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(r:R)->Unit{let R{n:0..=255}=r}",
+            "struct R{n:U8,payload:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(r:R)->Unit{let R{n:0..=255,payload}=r}",
             "B001",
             "custom Drop",
         ),

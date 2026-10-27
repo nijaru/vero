@@ -63,34 +63,27 @@ impl Emitter<'_, '_> {
                 self.branch_match(test.kind, &test.ty, Some(&scalar), &success, next);
                 self.mark(&success);
             }
-            let root = match arm.test {
-                MatchTest::Variant(tag) => self
-                    .module
-                    .program
-                    .payload_type(&inspected.ty, tag)
-                    .map(|ty| self.payload(&inspected, &ty)),
-                MatchTest::Record => Some(inspected.clone()),
-                MatchTest::Catchall => Some(scrutinee.clone()),
-                _ => None,
+            let root = if arm.test == MatchTest::Catchall {
+                &scrutinee
+            } else {
+                &inspected
             };
             if let Some(guard) = &arm.guard {
                 self.push_region();
                 let mut saved = Vec::new();
-                if let Some(root) = &root {
-                    for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
-                        let mut address = self.pattern_projection(root, &binding.projection);
-                        if binding.passing.borrowed() {
-                            let slot = self.slot(&self.locals[binding.local].ty.clone(), false);
-                            let llvm = self.module.llvm(&slot.ty);
-                            self.store_raw(&slot.ptr, &address.ptr, &llvm);
-                            address = slot;
-                        }
-                        address.storage = Storage::Borrowed;
-                        saved.push((
-                            binding.local,
-                            std::mem::replace(&mut self.locals[binding.local], address),
-                        ));
+                for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
+                    let mut address = self.pattern_projection(root, &binding.projection);
+                    if binding.passing.borrowed() {
+                        let slot = self.slot(&self.locals[binding.local].ty.clone(), false);
+                        let llvm = self.module.llvm(&slot.ty);
+                        self.store_raw(&slot.ptr, &address.ptr, &llvm);
+                        address = slot;
                     }
+                    address.storage = Storage::Borrowed;
+                    saved.push((
+                        binding.local,
+                        std::mem::replace(&mut self.locals[binding.local], address),
+                    ));
                 }
                 let result = self.expr(guard);
                 // Freeze the Bool before cleanup; hooks can mutate outer state.
@@ -113,9 +106,7 @@ impl Emitter<'_, '_> {
             for binding in arm.bindings.iter().filter(|binding| !binding.discard) {
                 self.regions.register(self.locals[binding.local].clone());
             }
-            if let Some(root) = &root {
-                self.install_pattern(root, &arm.bindings);
-            }
+            self.install_pattern(root, &arm.bindings);
             if consuming || arm.test == MatchTest::Catchall {
                 self.initialized(&scrutinee, false);
             }

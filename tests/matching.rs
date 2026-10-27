@@ -270,7 +270,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B004",
         ),
         (
-            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:&mut Log)->Unit{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:&mut E)->Unit{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(_)=>{0}}}",
+            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:&mut Log)->Unit{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:&mut E)->Unit{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(item)=>{0}}}",
             "B001",
         ),
         (

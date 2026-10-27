@@ -1395,10 +1395,12 @@ borrowed storage for subsequent fields. Each leaf receives its actual projected
 graph and current-value authority. Variant projection completes the sum's borrowing
 before selecting its payload, retaining inactive evidence and actual stored-slot
 leases. Standalone transferred descriptors get inferred
-outer origins like ordinary local bindings. Variant patterns use
-the same projections relative to the selected payload: owning patterns take the
-acquired fields, while shared/exclusive inspection lends each leaf with that access,
-including Copy fields. A writable leaf changes neither its pass kind nor its type.
+outer origins like ordinary local bindings. Record and variant binding plans
+share the inspected whole-head root, with explicit variant steps to payloads.
+Coverage filters remain case-relative until decision-graph construction.
+Owning patterns acquire their fields, while shared/exclusive inspection lends each
+leaf with that access, including Copy fields. A writable leaf changes neither its
+pass kind nor its type.
 Borrowed leaves address actual field storage and record the same checked
 referent-type validity witness as explicit borrowing. Loading an exclusive
 descriptor from continuing borrowed storage retains that slot's guards; traversing
@@ -1406,13 +1408,16 @@ an already-acquired owning field adds no lease on the consumed aggregate's slot.
 Transferred descriptors relate their original projected source type to
 the opened binding using ordinary reference-coercion validity rules; copying or
 moving a descriptor does not manufacture a new borrow witness. Owning decomposition
-rejects custom Drop at each record node; a borrowed node may inspect a Drop-bearing
-record, and an undestructured leaf may own one. Lowering relocates every
-consuming leaf before disabling aggregate cleanup. Each leaf explicitly records
-whether it is named or discarded. Discarded leaves expire in recursive declaration-
-path order before the statement/arm continues; named owners retain reverse lexical
-cleanup. Arm-entry and post-statement liveness protect named results during discarded
-hooks, including dependencies needed only by later destruction. The acquired head
+rejects non-Copy named transfers through custom-Drop ancestors. Copy decisions use
+the generic body's declared evidence, before native substitution. Each outermost
+intact owned Drop node becomes one anonymous cleanup local; its descendant discard
+entries are suppressed, preserving the hook and post-hook field cleanup as one
+ordinary destruction operation. Borrowed nodes create no such owner.
+Lowering installs named bindings and residual owners before disabling aggregate
+cleanup. Plan entries explicitly identify named or discarded locals. Residual owners
+expire in recursive declaration-path order before the statement/arm continues;
+named owners retain reverse lexical cleanup. Arm-entry and post-statement liveness
+protect named results during discarded hooks, including dependencies needed only by later destruction. The acquired head
 is retired before those hooks, so its old contents do not remain a second owner. No user operation runs between projection and installation.
 Traversed plain descriptors have no residual Drop; surviving children retain their
 inherited loans and guards, not a secretly retained copy of the head.
@@ -1435,7 +1440,7 @@ constructor or payload projection. A borrowed wildcard ends the acquired descrip
 not its referent. A consuming wildcard transfers the entire acquired value into
 transient owned storage and destroys it before the body. Full borrowing/presence
 state and any runtime tag survive until that destruction. Whole-value custom Drop
-is permitted; consuming constructor patterns still reject custom Drop owners.
+and Copy-only consuming constructor patterns preserve the same whole-owner cleanup.
 Native lowering emits one default branch, installs the whole value before
 disabling source cleanup, and never emits an impossible wildcard.
 
@@ -1669,8 +1674,10 @@ Header substitution fills the outer receiver origin separately from nominal orig
 including phantom/permuted binders. Preparation follows that descriptor into current
 contents and still checks embedded referent authority. The native hook receives the
 dying storage address as the reference value, then stores it in an ordinary owned
-parameter slot. Its body uses the ordinary checker and authority publication pipeline. Lookup rejects explicit calls before argument preparation;
-consuming record and enum destructuring reject a type with its own hook.
+parameter slot. Its body uses the ordinary checker and authority publication
+pipeline. Lookup rejects explicit calls before argument preparation.
+Owning record and enum patterns reject transfers that make a hook-bearing ancestor
+partial, but retain intact owners for whole cleanup after Copy binding acquisition.
 Canonical nominal admission runs after Drop registration and final classification;
 Drop checks coverage and bounds, not a second schema policy. Admission preserves
 Element and borrowed-shell context along immediate owned components. Shared-element

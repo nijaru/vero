@@ -123,7 +123,7 @@ fn case_names_do_not_discover_an_enum_or_override_its_application() {
 fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
     for (source, code) in [
         (
-            "enum E{A(I64)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:E)->I64{let .A(x)=v;x}",
+            "enum E{A(Bytes)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:E)->Bytes{let .A(x)=v;x}",
             "B001",
         ),
         (

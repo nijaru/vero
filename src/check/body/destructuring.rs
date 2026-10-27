@@ -1,6 +1,6 @@
 use super::FunctionChecker;
 use crate::{
-    check::typing::ResolvedPattern,
+    check::typing::{PatternNode, ResolvedPattern},
     ir::{
         self, PatternProjection, Place, Ty,
         borrowing::{Borrowing, Component},
@@ -39,15 +39,40 @@ impl FunctionChecker<'_> {
             if let Some(application) = self.typing.optional_use(node.span).cloned() {
                 self.admit_type_use(&application)?;
             }
-            if node.borrow.is_none() && self.program.destructor(&node.ty).is_some() {
+        }
+        for owner in self.pattern_owners(pattern) {
+            if let Some(binding) = pattern.bindings.iter().find(|binding| {
+                !binding.discard
+                    && !binding.passing.borrowed()
+                    && binding.projection.len() > owner.projection.len()
+                    && binding.projection.starts_with(&owner.projection)
+                    && !self.program.copyable(&self.locals[binding.local].ty)
+            }) {
                 return Err(Diagnostic::new(
-                    node.span,
+                    binding.span,
                     "B001",
-                    "cannot destructure a type with custom Drop",
+                    "cannot move a field out of a type with custom Drop",
                 ));
             }
         }
         Ok(())
+    }
+
+    fn pattern_owners<'a>(&self, pattern: &'a ResolvedPattern) -> Vec<&'a PatternNode> {
+        let mut owners: Vec<&PatternNode> = Vec::new();
+        // Nodes are in structural preorder. An outer intact owner includes all
+        // descendant hooks and fields, using their post-hook contents.
+        for node in &pattern.nodes {
+            if node.borrow.is_none()
+                && self.program.destructor(&node.ty).is_some()
+                && !owners
+                    .iter()
+                    .any(|owner| node.projection.starts_with(&owner.projection))
+            {
+                owners.push(node);
+            }
+        }
+        owners
     }
 
     // Acquisition relocates the owning head and its owning fields. Crossing a
@@ -181,7 +206,39 @@ impl FunctionChecker<'_> {
                 self.complete_storage_projection(place, &source.ty, node.span);
             }
         }
-        for binding in &pattern.bindings {
+        let owners = self.pattern_owners(&pattern);
+        let mut bindings = pattern
+            .bindings
+            .iter()
+            .filter(|binding| {
+                !binding.discard
+                    || !owners
+                        .iter()
+                        .any(|owner| binding.projection.starts_with(&owner.projection))
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        // Residual owners are real checked locals, not independently discarded
+        // child fields. Copies install first; then each whole subtree relocates
+        // to its cleanup slot. Loop replay resets these generated local IDs.
+        for owner in owners {
+            let local = self.locals.len();
+            self.locals.push(ir::Local {
+                name: "_".into(),
+                ty: owner.ty.clone(),
+                mutable: false,
+                parameter: false,
+                depth: self.depth,
+            });
+            bindings.push(ir::PatternBinding {
+                projection: owner.projection.clone(),
+                local,
+                passing: ir::Passing::Take,
+                discard: true,
+                span: owner.span,
+            });
+        }
+        for binding in &bindings {
             let source = self.pattern_source(
                 source_ty,
                 borrowing,
@@ -219,7 +276,7 @@ impl FunctionChecker<'_> {
             } else {
                 source.borrowing
             };
-            let ty = self.typing.local(binding.local).clone();
+            let ty = self.locals[binding.local].ty.clone();
             let actual = if binding.passing.borrowed() {
                 let Ty::Reference { origin, access, .. } = &ty else {
                     unreachable!("borrowed pattern binding")
@@ -242,7 +299,7 @@ impl FunctionChecker<'_> {
         // No user operation runs during projection/installation. Every surviving
         // child inherits its loans and guards before residual cleanup; traversed
         // plain descriptors have no residual Drop or continuing slot to retain.
-        Ok(pattern.bindings)
+        Ok(bindings)
     }
 
     pub(super) fn discard_pattern(

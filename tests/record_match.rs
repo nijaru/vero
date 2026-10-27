@@ -84,7 +84,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "missing",
         ),
         (
-            "struct R{a:Bool};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:R)->I64{match v{R{..}=>{1}}}",
+            "struct R{a:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:R)->Bytes{match v{R{a}=>{a}}}",
             "B001",
             "custom Drop",
         ),

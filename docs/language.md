@@ -434,8 +434,9 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 
 ### Patterns and partial ownership
 
-Complete owned record patterns acquire every field. Constructor patterns recurse
-through single payloads and record fields, as in `Ok(Err(code))` or
+Owned record patterns acquire their head, install named bindings, and dispose of
+residual owners. Constructor patterns recurse through single payloads and record
+fields, as in `Ok(Err(code))` or
 `Holder { r: Watched.Item(n) }`. Declaration alternatives such as
 `let Ok(item) | Err(item) = value` without else must jointly cover the head's public type.
 A single constructor declaration without else requires all other variants to be publicly
@@ -512,12 +513,16 @@ acquisition and cleanup are the same as for qualified constructors.
 Constructor function values and named/multiple case payloads are not implemented.
 
 Match guards use shared provisional binding places, as described below.
-Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
-field accessible. Custom Drop currently prevents consuming decomposition, but not
-whole transfer. This includes Copy-only patterns: the accepted
-[pattern contract](core-design.md#5-matching-destructuring-and-control-flow) allows
-those bindings while leaving the matched owner intact for whole cleanup. That
-behavior is not implemented yet.
+Copy leaves leave their matched fields initialized; affine leaves transfer them.
+The head follows ordinary acquisition: a Copy head copies, while an affine source
+stays consumed even if every named leaf copies.
+External patterns require every field accessible. A custom-Drop ancestor cannot be
+made partial by transferring a non-Copy field. Copy-only and discard decompositions
+are allowed: each intact Drop owner is destroyed whole at pattern completion,
+running its hook before recursively cleaning its post-hook fields and active variant.
+Omitted children are not disposed separately, and copying every field does not skip
+the hook. Generic acquisition is fixed by declared or implied Copy evidence, not a
+later specialization. Whole-leaf transfer remains allowed.
 
 `let _ = expression` explicitly disposes of its acquired value at the full expression.
 Discarded owned fields and omitted remainder components are destroyed in recursive
@@ -804,8 +809,9 @@ Pattern bindings freeze at declaration checking: specialization does not turn a
 transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
 retain type-validity evidence; transferred reference patterns use the ordinary
 validity-region relation. Nested records inherit the adjusted access. Custom Drop
-prevents consuming decomposition. Discarded components and consuming catchalls use
-immediate disposal as described above.
+prevents ownership-removing field transfers through that ancestor, not Copy-only
+decomposition. Residual owners and consuming catchalls use immediate disposal as
+described above.
 
 Current arm syntax is a record pattern `Record { field: pattern, .. }`, a constructor
 path, a Bool or fixed-width integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
@@ -887,8 +893,9 @@ Copy scalar fields are still borrowed, and a stored reference leaf keeps its
 reference layers. Moving a holder containing an exclusive descriptor can lend its
 referent without a new lease on the consumed holder slot; borrowing that holder
 retains the real descriptor-slot lease. Each decomposed record needs visibility
-and the selected access, even with no leaves. Only owning decomposition rejects
-custom Drop at that node; inspecting a referenced Drop-bearing record is allowed.
+and the selected access, even with no leaves. Owning decomposition preserves
+intact custom-Drop nodes for whole cleanup; inspecting a referenced Drop-bearing
+record never destroys that referent.
 Explicit nominal arguments and aliases constrain the inspected record, not the
 reference shells around the initializer.
 

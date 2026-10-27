@@ -15,6 +15,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         "var data=bytes();data.push(65);let read=Read{view:data.view()};0",
         "var data=bytes();data.push(65);{let read=Read{view:data.view()}};data.push(66);0",
         "let read=Read{view:b\"static\"};let moved=move read;0",
+        "let read=Read{view:b\"static\"};let Read{view}=move read;0",
         "var reads:List[Read['static]]=list();reads.push(Read{view:b\"static\"});0",
     ] {
         vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}")).unwrap();
@@ -32,10 +33,6 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         (
             "let read={let data=bytes();Read{view:data.view()}};0",
             "B003",
-        ),
-        (
-            "let read=Read{view:b\"static\"};let Read{view}=move read;0",
-            "B001",
         ),
     ] {
         let error = vero::check_source(&format!("{SHARED}\nfn main()->I64{{{body}}}"))

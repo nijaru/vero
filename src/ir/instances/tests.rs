@@ -404,7 +404,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                     next_guard: None,
                     reachable: true,
                     bindings: vec![PatternBinding {
-                        projection: vec![],
+                        projection: vec![crate::ir::PatternProjection::Variant(Tag::Ok)],
                         local: 1,
                         passing: Passing::Shared,
                         discard: false,

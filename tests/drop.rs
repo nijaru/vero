@@ -355,6 +355,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         "Log{n:1};0",
         "var l=Log{n:1};let old=replace(&mut l,Log{n:2});0",
         "let l=Log{n:1};let other=move l;0",
+        "let Log{n}=Log{n:1};n",
     ] {
         vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}")).unwrap();
     }
@@ -362,7 +363,6 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         ("let l=Log{n:1};let other=l;l.n+other.n", "B001"),
         ("let l=Log{n:1};l.drop(unknown);0", "T001"),
         ("Log.drop(unknown);0", "T001"),
-        ("let Log{n}=Log{n:1};n", "B001"),
         (
             "let l=Log{n:1};let p=&l;let old=replace(&mut l,Log{n:2});p.n",
             "B004",
@@ -426,7 +426,7 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             "B001",
         ),
         (
-            "enum R{A(I64),B}\nimpl Drop for R{fn drop(self:&mut R)->Unit{}}\nfn consume(r:R)->I64{match r{R.A(n)=>{n},R.B=>{0}}}",
+            "enum R{A(Bytes),B}\nimpl Drop for R{fn drop(self:&mut R)->Unit{}}\nfn consume(r:R)->I64{match r{R.A(n)=>{I64.from(n.len())},R.B=>{0}}}",
             "B001",
         ),
         (

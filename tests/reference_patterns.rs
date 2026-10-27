@@ -201,7 +201,7 @@ fn main()->I64{0}
             "B001",
         ),
         (
-            "fn main()->I64{var value=Watched{left:1,right:2};let Watched{left,..}=value;left}",
+            "fn main()->I64{var value=Watched{left:1,right:2};let Watched{left,..}=value;let _=value;left}",
             "B001",
         ),
         (
@@ -214,10 +214,10 @@ fn main()->I64{0}
         ),
         (
             "struct Guard['a]{pair:&'a mut Pair}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{}}\nfn main()->I64{var pair=Pair{left:1,right:2};let Guard{pair:Pair{left,..}}=Guard{pair:&mut pair};*left}",
-            "B001",
+            "B002",
         ),
         (
-            "struct Outer{inner:EmptyDrop}\nfn main()->I64{let Outer{inner:EmptyDrop{}}=Outer{inner:EmptyDrop{}};0}",
+            "struct Outer{inner:EmptyDrop}\nfn main()->I64{let source=Outer{inner:EmptyDrop{}};let Outer{inner:EmptyDrop{}}=source;let _=source;0}",
             "B001",
         ),
         (

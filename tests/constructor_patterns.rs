@@ -55,7 +55,7 @@ fn recursive_constructors_reject_gaps_refutable_declarations_and_bad_ownership()
             "T001",
         ),
         (
-            "enum E{A(I64)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:Result[E,Never])->I64{match v{Ok(E.A(n))=>{n}}}",
+            "enum E{A(Bytes)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:Result[E,Never])->I64{match v{Ok(E.A(n))=>{I64.from(n.len())}}}",
             "B001",
         ),
         (

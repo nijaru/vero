@@ -56,7 +56,7 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "refutable",
         ),
         (
-            "struct R{a:Bool,n:U8};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,..})=>{1},_=>{2}}}",
+            "struct R{a:Bool,n:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,n})=>{I64.from(n.len())},_=>{2}}}",
             "B001",
             "custom Drop",
         ),

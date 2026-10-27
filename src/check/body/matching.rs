@@ -5,7 +5,7 @@ use crate::{
     check::typing::{MatchCandidate, PatternBudget, SelectionDomain},
     ir::{
         self, Expr, ExprKind, MatchTest, PatternProjection, PatternTest, Place, Ty,
-        borrowing::Borrowing, capabilities::Position, loans::Access,
+        capabilities::Position, loans::Access,
     },
     source::{Diagnostic, Result, Span},
 };
@@ -98,13 +98,6 @@ impl FunctionChecker<'_> {
             .flat_map(|arm| self.typing.match_candidates(arm.pattern.span))
             .any(|candidate| candidate.test != MatchTest::Catchall);
         let reference = matches!(value.ty, Ty::Reference { .. });
-        if !reference && self.program.destructor(&value.ty).is_some() && structural {
-            return Err(Diagnostic::new(
-                span,
-                "B001",
-                "cannot destructure a type with custom Drop",
-            ));
-        }
         value = self.own(value)?;
         let original_ty = value.ty.clone();
         // Retain actual head storage even when it has no Drop. A guard can
@@ -168,7 +161,7 @@ impl FunctionChecker<'_> {
         };
         let mut plans = Vec::new();
         for arm in arms {
-            for candidate in self
+            for mut candidate in self
                 .typing
                 .match_candidates(arm.pattern.span)
                 .iter()
@@ -190,6 +183,28 @@ impl FunctionChecker<'_> {
                     }
                     test
                 }));
+                // Bindings and ownership nodes share the inspected whole-head
+                // root, even for a top-level enum. Coverage filters above remain
+                // relative to their case payload.
+                if let MatchTest::Variant(tag) = candidate.test {
+                    for binding in &mut candidate.pattern.bindings {
+                        binding
+                            .projection
+                            .insert(0, PatternProjection::Variant(tag));
+                    }
+                    for node in &mut candidate.pattern.nodes {
+                        node.projection.insert(0, PatternProjection::Variant(tag));
+                    }
+                    candidate.pattern.nodes.insert(
+                        0,
+                        crate::check::typing::PatternNode {
+                            span: candidate.span,
+                            ty: head.value.ty.clone(),
+                            projection: vec![],
+                            borrow,
+                        },
+                    );
+                }
                 plans.push(Plan {
                     syntax: arm,
                     candidate,
@@ -373,52 +388,43 @@ impl FunctionChecker<'_> {
             &head.value.ty,
             candidate.span,
         );
-        let (source_ty, source_borrowing, source_place) =
-            if let MatchTest::Variant(tag) = candidate.test {
-                let (_, owner, payload) = self.constructor(candidate.span)?;
+        let (source_ty, source_borrowing, source_place) = if candidate.test == MatchTest::Catchall {
+            (
+                head.original_ty.clone(),
+                self.temporary_contents[&match head.whole.root {
+                    ir::PlaceRoot::Temporary(span) => span,
+                    _ => unreachable!("match head storage"),
+                }]
+                    .borrowing
+                    .clone(),
+                head.whole.clone(),
+            )
+        } else {
+            let current = if let MatchTest::Variant(_) = candidate.test {
+                let (_, owner, _) = self.constructor(candidate.span)?;
                 if self.inference.ty(&owner) != self.inference.ty(&head.value.ty) {
                     return Err(self.mismatch(candidate.span, &owner, &head.value.ty));
                 }
-                let mut place = head.place.clone().unwrap_or_else(|| head.whole.clone());
-                place.fields.push(tag.component());
-                (
-                    payload,
-                    self.complete_projection(&head.value.ty, current.clone(), candidate.span)
-                        .project(tag.component()),
-                    place,
-                )
-            } else if candidate.test == MatchTest::Record {
-                (
-                    Some(head.value.ty.clone()),
-                    current,
-                    head.place.clone().unwrap_or_else(|| head.whole.clone()),
-                )
-            } else if candidate.test == MatchTest::Catchall {
-                (
-                    Some(head.original_ty.clone()),
-                    self.temporary_contents[&match head.whole.root {
-                        ir::PlaceRoot::Temporary(span) => span,
-                        _ => unreachable!("match head storage"),
-                    }]
-                        .borrowing
-                        .clone(),
-                    head.whole.clone(),
-                )
+                self.complete_projection(&head.value.ty, current, candidate.span)
             } else {
-                (None, Borrowing::default(), head.whole.clone())
+                current
             };
+            (
+                head.value.ty.clone(),
+                current,
+                head.place.clone().unwrap_or_else(|| head.whole.clone()),
+            )
+        };
         self.depth += 1;
         self.cleanup_regions.push();
         let guard = if let Some(syntax) = &plan.syntax.guard {
             self.cleanup_regions.push();
-            if let Some(ty) = &source_ty {
-                self.expose_guard_bindings(
-                    &candidate.pattern,
-                    ty,
-                    &source_borrowing,
-                    &source_place,
-                )?;
-            }
+            self.expose_guard_bindings(
+                &candidate.pattern,
+                &source_ty,
+                &source_borrowing,
+                &source_place,
+            )?;
             let guard = self.expr(syntax, Some(&Ty::Bool))?;
             let guard = self.own(guard)?;
             self.end_guard_bindings(&candidate.pattern, syntax.span, guard.ty != Ty::Never)?;
@@ -447,16 +453,17 @@ impl FunctionChecker<'_> {
                 _ => unreachable!("retained match head"),
             });
         }
-        let bindings = if let Some(ty) = source_ty {
-            let storage = if head.consuming || candidate.test == MatchTest::Catchall {
-                PatternStorage::Acquired
-            } else {
-                PatternStorage::Borrowed(&source_place)
-            };
-            self.bind_pattern(candidate.pattern.clone(), &ty, &source_borrowing, storage)?
+        let storage = if head.consuming || candidate.test == MatchTest::Catchall {
+            PatternStorage::Acquired
         } else {
-            Vec::new()
+            PatternStorage::Borrowed(&source_place)
         };
+        let bindings = self.bind_pattern(
+            candidate.pattern.clone(),
+            &source_ty,
+            &source_borrowing,
+            storage,
+        )?;
         for binding in bindings.iter().filter(|binding| !binding.discard) {
             self.cleanup_regions
                 .register(super::cleanup::Owner::Local(binding.local));

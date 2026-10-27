@@ -79,7 +79,7 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "enum E{A(I64),B(I64)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:E)->I64{match v{E.A(x)|E.B(x)=>{x}}}",
+            "enum E{A(Bytes),B(Bytes)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:E)->Bytes{match v{E.A(x)|E.B(x)=>{x}}}",
             "B001",
             "custom Drop",
         ),

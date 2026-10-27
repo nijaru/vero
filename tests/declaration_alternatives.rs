@@ -50,12 +50,12 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
         ),
         ("fn f(v:U8)->Unit{let 0..=255|256=v;()}", "T001", ""),
         (
-            "struct D{n:I64};impl Drop for D{fn drop(self:&mut D)->Unit{()}};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->Unit{()}};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct D{n:I64};impl Drop for D{fn drop(self:&mut D)->Unit{()}};struct R{d:D,tag:Bool};fn f()->I64{let R{d:D{..},tag:true}|R{d:D{..},tag:false}:R=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->Unit{()}};struct R{d:D,tag:Bool};fn f()->I64{let R{d:D{n:x},tag:true}|R{d:D{n:x},tag:false}:R=loop{}}",
             "B001",
             "custom Drop",
         ),
