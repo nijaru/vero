@@ -475,6 +475,10 @@ exits. A possibly successful `?` alone does not suffice; a private body's appare
 divergence is not a Never contract. Even an unreachable else is source-checked.
 A publicly impossible success pattern has no continuing edge.
 
+Parse the complete initializer first: an else belonging to its if remains part of
+that if, including across a newline. Parentheses can close the initializer before
+a declaration else; block/match initializers have no blanket grouping requirement.
+
 The head evaluates and acquires once. Selection tests precede all binding acquisition
 and disposal. Success installs bindings in the surrounding block and disposes residue
 and head auxiliaries before the following statement. Failure disposes the whole

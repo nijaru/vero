@@ -921,6 +921,43 @@ using success names there, borrowing a dead head-local owner, a guard outside ma
 or reusing the container while a lent payload/slot remains live. Or-pattern binding
 contracts and selected-order cleanup stay unchanged.
 
+A mutable edit-or-append operation must compose without caller-written bounds
+scaffolding, cloning, or a Copy/static bound on the element. This is accepted-design
+source, not current List/get_mut support:
+
+```vero
+import std.alloc
+
+fn replace_or_append[T](items: &mut List[T], index: Usize, incoming: T)
+    -> Result[Option[T], alloc.PushError[T]] {
+    let Some(slot) = items.get_mut(index) else {
+        items.try_push(incoming)?
+        return Ok(None)
+    }
+    Ok(Some(replace(slot, incoming)))
+}
+```
+
+For a List[Bytes] containing payload A, replacing index 0 with B returns the actual
+A in Ok(Some(A)) and leaves B in the list; it destroys neither payload inside the
+operation. A missing index, including Usize.MAX, appends B and returns Ok(None).
+Allocation refusal instead returns the actual B in PushError and leaves the list
+unchanged. The caller owns any displaced/refused payload and its later cleanup.
+On None, the failed getter leaves no element reference holding its receiver loan,
+so insertion in else is legal. On Some, retaining slot across a conflicting growth
+and then using it must reject. Extracting the getter into an ordinary helper whose
+result has the same origin as its exclusive List receiver preserves these outcomes;
+no private-body permission is needed. Other surviving loans and cleanup-published
+dependencies still constrain both paths; failure is not a universal recovery promise.
+
+Else association is independent of pattern selection. In
+`let _ = if flag { () } else { return 1 }`, else belongs to the initializer's if;
+a function continuing with 0 returns 1 when flag is false. In
+`let _ = (if flag { () }) else { return 1 }`, else belongs to the declaration and
+is unreachable: both flag values continue with 0, with the irrefutable-head warning.
+Newlines do not change that association. An initializer match or block needs no
+parentheses merely because it ends in a brace.
+
 The same programs use `.Case` with a determined applied enum: patterns from their
 scrutinees, named error construction from a Result signature, and constructor values
 through generic map_err/? constraints. There is no adjacency or evaluation-order

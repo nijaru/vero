@@ -1133,6 +1133,12 @@ its success path must also exit. The else remains source-checked when unreachabl
 There is no pattern guard or failure binder; ordinary alternatives are permitted
 under the same per-name binding and ordered-selection rules as match.
 
+Parse the complete initializer before looking for the declaration's else. An else
+associated with an initializer's if belongs to that if, even across a newline;
+parentheses can close that initializer before a declaration else. Braced
+initializers are otherwise allowed without mandatory grouping. Grouping adds no
+cleanup region or ownership conversion of its own.
+
 Evaluate and acquire the scrutinee once. Attempts do not move or destroy components.
 On success acquire the selected bindings, dispose residual components, and finish
 head auxiliaries before the following statement. The named bindings then belong
