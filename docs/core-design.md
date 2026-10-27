@@ -149,8 +149,8 @@ the trait's Self, not the callback's environment. Bounds combine with `+`; indep
 `where` predicates are comma-separated. `where` follows the alias target, declaration
 head, or function result.
 
-All ordinary value types are sized. There are no tuple/unit structs, associated
-constants, associated-type defaults, parameter-value defaults, variadics, function
+All ordinary value types are sized. There are no tuple/unit structs, user-defined
+associated constants, associated-type defaults, parameter-value defaults, variadics, function
 overloading, nested named items, or user-defined unsized values. Local `const` is
 the explicit exception to module-only item declarations. Anonymous functions provide
 local helpers. Blocks contain initialized `let pattern [: Type] = expression` or
@@ -368,9 +368,17 @@ References refer to initialized, aligned, valid storage under their permission
 contract. An empty slice supplies no element, addressable element permission,
 or proof that T is inhabited. Dropping a descriptor does not destroy its referent.
 
-`&place` and `&mut place` create loans; `*reference` denotes a place. First-class
-reference creation checks all access promised by its target type, not just pointer
-storage initialization. Only immediate-call reservations defer that check to activation.
+`&place` and `&mut place` create loans; `*reference` denotes a place.
+Shared borrowing also accepts a non-place operand: evaluate and acquire its value
+into an anonymous owner in the current full-expression region, then borrow that
+storage. Thus `inspect(&make_value())` and `inspect(&1)` keep their temporary owner
+through the invocation. This adds neither a cleanup region nor lifetime extension;
+the reference cannot outlive that owner, and a binding or numeric literal does not
+promote it to static storage. Shared borrowing grants no writable permission.
+
+First-class reference creation checks all access promised by its target type,
+not just pointer storage initialization. Only immediate-call reservations defer
+that check to activation.
 A narrow place need not acquire its suspended whole ancestor. A shared
 access path clamps every nested capability to read-only access; it cannot exercise
 an embedded exclusive descriptor exclusively, but promised readable data must still
@@ -1063,18 +1071,23 @@ A `var name` leaf requires a binding name; `_` and `..` introduce no local.
 Writability controls the new local slot only. It does not change acquisition,
 readiness, origins, or the types supplied by reference matching. A writable &T slot
 still cannot mutate T; an immutable &mut T slot can mutate T but cannot replace its
-own descriptor. Whole owning decomposition requires visibility and hook-free parents;
-binding a whole Drop-bearing leaf or discarding the whole value is allowed. Named
-leaves become locals in written pattern order, independently of writability;
-owning decomposition does not retain the source aggregate for repair as selective
-field transfer does.
+own descriptor. Owning decomposition requires visibility for explicitly selected
+fields. Only strict ancestors made partial by field transfers must be hook-free.
+Copy bindings leave their source fields initialized. A whole Drop-bearing leaf may
+transfer or be discarded. Named leaves become locals in written pattern order,
+independently of writability; owning decomposition does not retain the source
+aggregate for repair as selective field transfer does.
 
 Wildcard/remainder components are deliberately discarded, not secret scope-long
 bindings. Residual initialized components are destroyed at completion of the
 selected pattern, in their ordinary aggregate cleanup order, before the arm body
-or following statement. `let _ = expression` explicitly discards at that full
-expression. A named `_guard` retains a resource to lexical cleanup; `drop(value)`
-explicitly consumes a value through the ordinary owning contract. A borrowed
+or following statement. An intact owned custom-Drop ancestor is destroyed whole:
+run its hook, then clean its post-hook fields. Do not separately discard its
+omitted fields before the hook or skip it because every field was copied. Copying
+fields does not restore their owner to its consumed source place.
+`let _ = expression` explicitly discards at that full expression. A named `_guard`
+retains a resource to lexical cleanup; `drop(value)` explicitly consumes a value
+through the ordinary owning contract. A borrowed
 wildcard never destroys a referent. Discarded-component cleanup must be compatible
 with named extracted results. This changes current anonymous-binding timing and
 requires deliberate caller/test migration.
@@ -2213,6 +2226,11 @@ fixed widths do not. Unconstrained integer/float literals default to I64/F64 onl
 after local constraints resolve. Contextually typed constants may select a floating
 format without first clipping to a machine integer.
 
+For an integer primitive I with width w, unsigned bounds are 0 through 2^w-1
+and signed bounds are -2^(w-1) through 2^(w-1)-1. The constants I.MIN and I.MAX have type I
+and denote those bounds, including the target-dependent size types. Signed bit
+operations use the width-bit two's-complement encoding.
+
 Integer literals are mathematical values with decimal, 0x, or 0b spelling and
 separators only between digits. Negation of a literal, including parentheses,
 participates before range checking; negating a bound signed minimum traps.
@@ -2235,6 +2253,10 @@ MIN/-1 returns MIN, saturating returns MAX, but neither permits division by zero
 `try_add/sub/mul/div/rem/neg/shl/shr` return Result[Self, NumericError] instead of
 their specified traps. The prelude NumericError has the empty variants Overflow,
 ZeroDivisor, OutOfRange, InvalidShift, and Inexact, with no input borrowing.
+Arithmetic range failures return Overflow, including signed minimum negation,
+MIN/-1 division, and nonzero unsigned try_neg. Division/remainder by zero returns
+ZeroDivisor; invalid checked shift counts return InvalidShift. OutOfRange and
+Inexact follow the conversion contracts below. try_rem(MIN,-1) succeeds with zero.
 Unsigned try_neg succeeds only for zero. try_shl/try_shr check the count, not lost
 high bits: a U8 value of 128 shifted left by one produces Ok(0). Checked shifts
 therefore cannot replace checked multiplication when discarded bits must cause
@@ -2294,6 +2316,10 @@ primitive, and S/C for exposed source/count type parameters:
 | I.try_add/sub/mul/div/rem | `(self: I, right: I) -> Result[I,NumericError]` |
 | I.try_neg | `(self: I) -> Result[I,NumericError]` |
 | I.try_shl/shr[C] | `(self: I, count: C) -> Result[I,NumericError]`; C integer |
+| I.wrapping_add/sub/mul/div; I.saturating_add/sub/mul/div | `(self: I, right: I) -> I` |
+| I.wrapping_neg / saturating_neg | `(self: I) -> I` |
+| I.wrapping_shl/shr[C]; I.rotate_left/right[C] | `(self: I, count: C) -> I`; C integer |
+| F.mul_add | `(self: F, right: F, addend: F) -> F`; one rounding of self*right+addend |
 | I.from/wrapping_from/saturating_from[S] | `(value: S) -> I`; S integer |
 | I.try_from[S] | `(value: S) -> Result[I,NumericError]`; S integer or float |
 | I.from_trunc[S] / try_from_trunc[S] | `(value: S) -> I` / `Result[I,NumericError]`; S float |
@@ -2303,8 +2329,10 @@ primitive, and S/C for exposed source/count type parameters:
 
 The documented wrapping/saturating arithmetic uses the corresponding owned Self
 operands/result; unary negation has no right operand. Wrapping shifts/rotations use
-an exposed integer count parameter C and the count rules above. These families add
-no float remainder, float bitwise operation, saturating shift, or implicit conversion.
+an exposed integer count parameter C and the count rules above; rotations cycle
+the width-bit encoding. There are no wrapping/saturating remainder members: ordinary
+remainder already has no range-failure case. These families add no float remainder,
+float bitwise operation, saturating shift, or implicit conversion.
 The single try_from family uses the source-sensitive exact/range behavior above;
 it does not choose a different declaration by searching argument kinds.
 

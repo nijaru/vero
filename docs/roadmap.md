@@ -290,8 +290,11 @@ core, not decisions waiting for the future diagnostic framework.
 
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
-Preserve exact-hole repair, no extraction through a Drop ancestor, and held-result
-checks against remaining cleanup. Preserve stored-descriptor leases, per-node
+Preserve exact-hole repair, no affine-field extraction through a Drop ancestor,
+and held-result checks against remaining cleanup. Complete
+[Copy-only consuming patterns](design-witnesses.md#copy-bindings-under-custom-drop)
+by disposing the intact Drop owner at pattern completion, not skipping its hook
+or destroying omitted fields separately. Preserve stored-descriptor leases, per-node
 Drop/access checks, guarded retry state and persistent selected declaration cleanup
 order as callable values broaden ordinary authoring.
 Qualify whole-reference transfer versus

@@ -394,6 +394,15 @@ just as for a Bool if condition. Lazy `&&`/`||` operands finish their own auxili
 constructs no guard. Inserting/removing parentheses or formatting must change none
 of these cleanup points.
 
+Add an ordinary `inspect(value: &TempGuard) -> Bool` that calls ready. In
+`let ready = inspect(&temporary(&mut count))`, the non-place borrow materializes
+its Guard for the complete invocation, then runs its hook before the following
+statement. With count initially zero, ready is true and count is 1. In contrast,
+`let view = &temporary(&mut count)` followed by view.ready() rejects: a reference
+binding does not retain that temporary owner. Borrowing a numeric literal likewise
+supports an immediate call, not an escaping static reference. The numeric report's
+borrowed operator with `&Number.new(...)` uses this same temporary-owner rule.
+
 Also use a guard with an exclusive Option slot whose Drop clears it. Select Some(_)
 through its borrowed view while the slot is Some, then match the original slot in
 the body. The outer Some arm stays selected, but the inner match must observe None.
@@ -442,10 +451,11 @@ exists. A moved zero-field affine value does not become initialized vacuously.
 Conditional extraction must destroy each actually present field once on overwrite,
 error, or loop exit; extracting twice without restoration rejects.
 
-A custom Drop ancestor prevents field extraction; a leaf's own Drop does not.
-Fields reached through references, Box, indexes, or unknown representation are not
-owned-record paths. Returning an extracted child must remain compatible with a
-remaining guard's external accesses and destruction.
+A custom Drop ancestor prevents ownership-removing field extraction; copying a
+Copy field leaves that ancestor initialized. A leaf's own Drop does not prevent
+whole-leaf transfer. Fields reached through references, Box, indexes, or unknown
+representation are not owned-record paths. Returning an extracted child must
+remain compatible with a remaining guard's external accesses and destruction.
 
 The [row-store program](specimens/row-store/README.md) compares two initialized
 collection designs. Consuming an Array/List into its iterator transfers ownership
@@ -607,6 +617,39 @@ local cleanup is right then left. Replacing it with `let (left, right) = pair`
 followed by `var left = left` moves into a later identity: cleanup becomes left
 then right. Use observable resource cleanup to distinguish these histories.
 Pattern annotations must not perform that rebinding or an additional acquisition.
+
+### Copy bindings under custom Drop
+
+```vero
+struct Tagged['a, T] { value: T, count: &'a mut Usize }
+
+impl['a, T] Drop for Tagged['a, T] {
+    fn drop(self: &mut Self) -> Unit { *self.count = *self.count + 1 }
+}
+
+fn copy_then_observe(count: &mut Usize) -> Usize {
+    let Tagged { value, .. }: Tagged[Usize] =
+        Tagged { value: 7, count: &mut *count }
+    value + *count
+}
+```
+
+Expected: with count initially zero, return 8 and leave count at 1. The consuming
+pattern acquires the Tagged owner, copies value without a hole, then destroys the
+intact owner before the following statement. Its hook runs once before recursive
+field cleanup; `..` does not discard count separately or suppress that hook.
+
+The same rule applies to Copy payload bindings in a custom-Drop enum, including
+guarded alternatives: failed candidates dispose no pattern owner; a selected
+candidate copies its bindings before whole-owner cleanup. A named scrutinee's old
+binding remains consumed. Copying a shared descriptor retains its actual loans and
+must remain compatible with the hook and recursive cleanup.
+
+A generic field with declared T:Copy also copies; without Copy evidence its frozen
+transfer plan still rejects through a custom-Drop ancestor, even at a later Copy
+instantiation. Moving an affine field remains invalid. Compare a field copy followed
+by explicit whole-owner disposal: patterns must not add a blanket Drop restriction
+to the same initialized operation.
 
 ## Alternative and range patterns
 
@@ -2145,6 +2188,23 @@ Result-returning assignment-trait method and assignment used as a value expressi
 These outcomes require the ordinary call lifecycle, not a new operator privilege.
 The combined source remains uncompiled/unexecuted; an explicit at/set-method control
 cannot qualify indexed-place or compound-operator lowering.
+
+Checked numeric errors have fixed variants, not interchangeable range labels.
+With `minimum: I8 = -128` and `one: U8 = 1`:
+
+| Expression | Required result |
+|---|---|
+| minimum.try_neg() | Err(NumericError.Overflow) |
+| minimum.try_div(-1) | Err(NumericError.Overflow) |
+| minimum.try_rem(-1) | Ok(0) |
+| one.try_neg() | Err(NumericError.Overflow) |
+| one.try_div(0) | Err(NumericError.ZeroDivisor) |
+| one.try_shl(8) | Err(NumericError.InvalidShift) |
+| U8.try_from(-1) | Err(NumericError.OutOfRange) |
+
+These pure numeric failures retain no operand borrowing. Wrapping/saturating members
+and rotations use the fixed primitive interfaces in the core, not inferred user
+overloads or a different count policy.
 
 Resident lengths/indexes use Usize; wire/file quantities retain explicit fixed widths.
 Cross-target conversion and capacity failure must not silently truncate. Keep checked

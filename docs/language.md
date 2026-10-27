@@ -513,7 +513,11 @@ Constructor function values and named/multiple case payloads are not implemented
 
 Match guards use shared provisional binding places, as described below.
 Copy acquisition preserves the source; affine acquisition consumes it. External patterns require every
-field accessible. Custom Drop prevents consuming decomposition, but not whole transfer.
+field accessible. Custom Drop currently prevents consuming decomposition, but not
+whole transfer. This includes Copy-only patterns: the accepted
+[pattern contract](core-design.md#5-matching-destructuring-and-control-flow) allows
+those bindings while leaving the matched owner intact for whole cleanup. That
+behavior is not implemented yet.
 
 `let _ = expression` explicitly disposes of its acquired value at the full expression.
 Discarded owned fields and omitted remainder components are destroyed in recursive
@@ -598,7 +602,10 @@ still contributes its nonstatic storage origin; `T:'static` does not make its sl
 static. These are the [accepted named-interface defaults](core-design.md#origin-syntax-and-inference);
 closure/environment fallback remains unimplemented with closures themselves.
 Implicit parameter-storage loans are call-local and cannot escape. Actual static storage, not a type bound alone, is needed for a static
-borrowed value. Temporary owners cannot be retained implicitly by a view binding.
+borrowed value. Shared borrowing of a non-place value, such as `inspect(&1)`,
+materializes an owner for the current full expression. A view binding cannot retain
+that temporary, and numeric literals are not promoted to static storage. Exclusive
+borrowing still requires writable storage; `&mut 1` rejects.
 
 Nominal origin applications are currently invariant even where safe covariance is
 accepted for the redesign. Simple shared descriptor copies may shorten. Mutably
