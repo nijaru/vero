@@ -31,6 +31,71 @@ fn loop_replays_warn_once_per_source_statement() {
 }
 
 #[test]
+fn irrefutable_declaration_else_warns_from_public_types_not_values() {
+    for (source, pattern) in [
+        (
+            "fn f(v:I64)->I64{let number=v else{return 0};number}",
+            Some("number"),
+        ),
+        (
+            "fn f(v:Bool)->Unit{let true|false=v else{return};()}",
+            Some("true|false"),
+        ),
+        (
+            "fn f(v:U8)->Unit{let 0..=127|128..=255=v else{return};()}",
+            Some("0..=127|128..=255"),
+        ),
+        (
+            "enum E{Dead(Never),Live(I64)};fn f(v:&E)->I64{let E.Live(n)=v else{return 0};*n}",
+            Some("E.Live(n)"),
+        ),
+        (
+            "fn f[T](v:Result[T,Never])->T{let Ok(n)=v else{loop{}};n}",
+            Some("Ok(n)"),
+        ),
+        ("fn f(v:Bool)->Unit{let true=v else{return};()}", None),
+        ("fn f()->Unit{let true=true else{return};()}", None),
+        (
+            "enum E{A,B};fn make()->E{E.A};fn f()->Unit{let E.A=make() else{return};()}",
+            None,
+        ),
+        (
+            "fn f[E](v:Result[I64,E])->I64{let Ok(n)=v else{return 0};n};fn main()->I64{f[Never](Ok(1))}",
+            None,
+        ),
+        ("fn f(v:U8)->Unit{let 0..=255=v;()}", None),
+        ("fn f(v:Never)->Unit{let _=v else{return}}", None),
+        ("fn f()->Unit{let n:I64=loop{} else{return}}", None),
+    ] {
+        let program = check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        let warnings = program.warnings();
+        assert_eq!(
+            warnings.len(),
+            usize::from(pattern.is_some()),
+            "{source}\n{warnings:?}"
+        );
+        if let Some(pattern) = pattern {
+            let warning = &warnings[0];
+            assert_eq!(warning.code, "W002");
+            assert_eq!(&source[warning.span.start..warning.span.end], pattern);
+            assert!(warning.message.contains("else block cannot be selected"));
+        }
+    }
+}
+
+#[test]
+fn declaration_else_warnings_are_lexical_across_choices_and_loop_replays() {
+    let source = "fn f(flag:Bool)->I64{let true|false=flag;var i=0;while i<2{let n=i else{continue};1;i=n+1};i}";
+    let program = check_source(source).unwrap();
+    let warnings = program.warnings();
+    assert_eq!(warnings.len(), 2, "{warnings:?}");
+    for (warning, (code, snippet)) in warnings.iter().zip([("W002", "n"), ("W001", "1")]) {
+        assert_eq!(warning.code, code);
+        assert_eq!(&source[warning.span.start..warning.span.end], snippet);
+    }
+}
+
+#[test]
 fn move_notes_come_from_continuing_uninitialized_paths() {
     for branches in [
         "if flag{let _=a;}else{let _=a;return 0}",

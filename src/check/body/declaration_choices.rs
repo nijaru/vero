@@ -28,6 +28,7 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let statement = &syntax.statements[index];
         let ast::StmtKind::Destructure {
+            pattern,
             annotation,
             value: initializer,
             otherwise,
@@ -44,6 +45,17 @@ impl FunctionChecker<'_> {
         let lexical_region = self.cleanup_regions.len() - 1;
         let depth = self.depth;
         let warnings = self.warnings.len();
+        // Coverage is frozen from public type facts, not the initializer's tag
+        // or any operational refinement. Never-valued heads cannot select either edge.
+        if facts.failure.as_ref().is_some_and(|exit| !exit.reachable)
+            && self.program.inhabited(self.typing.ty(initializer.span))
+        {
+            self.warnings.push(Diagnostic::new(
+                pattern.span,
+                "W002",
+                "irrefutable declaration pattern; the else block cannot be selected",
+            ));
+        }
         self.cleanup_regions.push();
         // Static type-use and Drop-ancestor rules apply even when evaluating
         // the initializer never reaches selection, as for ordinary declarations.

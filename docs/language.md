@@ -52,9 +52,13 @@ and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and m
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
 
-The accepted constant-shadowing pattern and irrefutable-head warnings are not yet
-implemented. Named constants and const parameters are also part of the unfinished
-const subset; an unsupported constant declaration is not evidence for these warnings.
+W002 warns when a let/var declaration with else has an irrefutable pattern under
+the definition's public type facts. Known initializer values and later generic
+instantiations do not establish irrefutability; uninhabited heads do not warn.
+The warning preserves acceptance and checking of the unreachable else, and appears
+once per written pattern through loop replay or alternative continuations.
+Constant-shadowing diagnostics remain unimplemented with named constants and const
+parameters; if-let/while-let and their warnings are also not supported.
 
 Diagnostics include bounded source excerpts and causal move/loan notes. Loops report
 an unused source expression once, not once per checker replay. Location labels retain

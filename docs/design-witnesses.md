@@ -693,8 +693,10 @@ coverage. A nested alternative must be parenthesized, as in
 
 ## Pattern binding diagnostics
 
-These are accepted diagnostic obligations, not current compiler support. Bare names
-remain bindings; named constants do not become implicit equality patterns:
+Bare names remain bindings; named constants do not become implicit equality
+patterns. The combined constant example below is design-only; the
+[language reference](language.md#source-and-declarations) owns implemented warning
+coverage:
 
 ```vero
 const OP_READ: U8 = 1

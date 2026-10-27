@@ -1,3 +1,7 @@
+#[expect(
+    dead_code,
+    reason = "this fixture checks W002 stderr directly instead of shared W001-only build helpers"
+)]
 mod support;
 use std::process::Command;
 use support::{Directory, expect};
@@ -259,6 +263,28 @@ fn native_failure_disposes_whole_head_before_else_and_success_keeps_selected_ord
         b"",
         b"",
     );
-    let binary = directory.build(&std::fs::read_to_string(&source).unwrap(), "early");
+    let formatted = std::fs::read_to_string(&source).unwrap();
+    let checked = check_source(&formatted).unwrap();
+    let warnings = checked.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(warnings[0].code, "W002");
+    assert!(formatted[warnings[0].span.start..warnings[0].span.end].starts_with("Pair {"));
+    // Build must expose exactly the checked warnings, not hide them in the
+    // generic fixture helper (which deliberately accepts only W001).
+    let project = vero::compile(&source).unwrap();
+    let stderr = format!("{}\n", project.warnings().collect::<Vec<_>>().join("\n"));
+    let binary = directory.as_ref().join("early");
+    expect(
+        &Command::new(env!("CARGO_BIN_EXE_vero"))
+            .arg("build")
+            .arg(&source)
+            .arg("-o")
+            .arg(&binary)
+            .output()
+            .unwrap(),
+        0,
+        b"",
+        stderr.as_bytes(),
+    );
     expect(&Command::new(binary).output().unwrap(),0,b"200\n3\n2\n1\n2\n4\n100\n1\n9\n300\n7\n5\n12\n0\n8\n1\n2\n11\n-2\n12\n0\n20\n810\n812\n811\n401\n402\n7\n403\n42\n500\n9\n600\n601\n800\n700\n88\n900\n901\n900\n999\n",b"");
 }
