@@ -53,9 +53,15 @@ as currently executable. Research and old commits do not override these owners.
   accepted contracts and names what it cannot falsify.
   Compare their source and refactorings against the chosen Vero contract; external
   execution does not establish Vero pipeline support or a performance ranking.
-- **Review or implement the design:** read the constitution, affected core-design
-  clauses and their rationale, then the roadmap. Compiler architecture is not a
-  user tutorial or a reason to preserve an accidental restriction.
+- **Evaluate a design change:** start with the [goals and trade-offs](constitution.md#decision-priorities),
+  the affected [core contracts](core-design.md), and a complete program or refactor
+  whose expected behavior is independently specified. Compare syntax, semantics,
+  source complexity, runtime costs, and compiler costs together. A current rejection
+  may expose a checker limit rather than a language-design failure.
+- **Choose an implementation slice:** use the [roadmap's dependency guidance](roadmap.md#design-priority-and-implementation-order)
+  with the current reference and conformance evidence. Establish the required source
+  behavior before choosing checker machinery; architecture describes the current
+  implementation, not requirements to preserve.
 
 The walkthrough teaches supported behavior, the reference owns its exact rules,
 and the design owns intended meaning. None is a second capability inventory.
@@ -84,3 +90,8 @@ callers, and the implemented reference together. Passing an earlier subset or re
 an accepted witness does not establish new support. Conformance alone owns platform
 claims. Changes to an accepted contract need explicit reconciliation, not an alternative
 private specification or an appended contradictory plan.
+
+Repository documentation serves language users, reviewers, and implementers. Keep
+contracts, usage, reproducible evidence, and rationale needed to understand a
+trade-off here. Personal workflow, session state, and private research are not
+prerequisites for understanding or contributing to the design.

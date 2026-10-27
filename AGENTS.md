@@ -14,17 +14,23 @@
   diagnostics, standard APIs, examples, and current capability documentation together.
   No compatibility modes/aliases or partial execution fallback. Keep intermediate
   commits honest and runnable; do not claim a draft witness is compiler support.
+- Evaluate design changes against the constitution using complete programs and
+  realistic refactors, not isolated spellings or feature counts. Compare coherent
+  alternatives across readability, composition, source/semantic complexity, runtime
+  cost, and compiler cost. Do not infer blanket prohibitions from general UX goals.
 - Accepted decisions remain revisable for a concrete counterexample, material cost,
-  or ordinary composition failure. Trace the failure to its contract, API, or checker
-  representation before narrowing semantics. Compare realistic whole-model alternatives;
-  old tests/compiler convenience are not requirements. Distinguish safety invariants,
-  deliberately staged facilities, and current implementation limitations. Do not
-  declare universal optimality/soundness or restart broad redesign from preference.
-- Treat repeated routine scaffolding, failed behavior-preserving refactors, and
-  required checker-internals knowledge as language-UX signals to investigate early.
-  Correct the API/checker or reconcile the design before stabilizing affected APIs;
-  agent-generated boilerplate is not an excuse. Use concrete witnesses to separate
-  necessary constraints from accidental friction; the constitution owns UX goals.
+  or ordinary composition failure. Trace the cause to the contract, API, or checker
+  representation before narrowing semantics. A missing compiler feature is a support
+  gap, not by itself a flaw in the intended language. Establish actual dependencies
+  rather than infer them from the current representation. Old tests and checker
+  convenience are not requirements; unsupported syntax is not an ownership counterexample.
+- Verify proposed review findings against the full affected contracts and a concrete
+  consequence before calling them contradictions or using them to choose work.
+  Reviewer reports and research are evidence, not adopted decisions. Reconcile an
+  accepted correction at its owner; do not claim universal optimality or soundness.
+- Repeated scaffolding, failed behavior-preserving refactors, and required checker
+  internals knowledge are UX signals. Investigate the API/checker or contract rather
+  than normalize workarounds; generated boilerplate does not remove the human cost.
 - CPU-first means the records parser/query plus bounded generic/lending/resource
   witnesses, not self-hosting, package infrastructure, hardware, or all sibling
   projects. This bounds delivery and qualification, not the cohesion of the chosen
@@ -59,7 +65,9 @@
   boundary explicit. Do not maintain a second capability list in session records.
 - Reconcile affected sections in place rather than append a contradictory addendum.
   Git retains superseded decisions; do not recreate an archive/task/memory stack.
-- Private rationale and otherwise-lost user intent live under projects/vero in
-  nijaru/knowledge. Consult relevant research when needed and follow its AGENTS.md
-  before writing. It is evidence, not another specification. Public docs must stand
-  alone without private-record links. No release/publication/version bump is implied.
+- Keep repository docs self-contained for public readers: contracts, usage,
+  reproducible evidence, and necessary rationale belong here. Personal workflow,
+  session records, private research, and publication authorization do not. Use shared
+  knowledge-discovery rules when private intent or prior research matters; it is
+  evidence, not another specification. Do not link public docs to private stores.
+  Documentation alignment does not imply a release, publication, or version bump.

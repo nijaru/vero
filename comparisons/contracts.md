@@ -205,10 +205,11 @@ Source-level nuances the matrix compresses:
 
 ## Consequences
 
-1. **Retained-item retry stays the riskiest contract.** It is the one place where the
-   corpus contains a real static conflict (stable Rust rejects; Polonius accepts) and
-   no language offers Vero's declared interface guarantee. Prefer qualifying that
-   slice, or writing a narrower witness for it, before the broad READY migration.
+1. **Retained-item retry needs independent qualification.** The corpus contains a
+   static conflict (stable Rust rejects; Polonius accepts), but does not establish
+   Vero's declared interface guarantee. This motivates an abstract retained-item
+   witness, not a restriction on its accepted outcome. The [roadmap](../docs/roadmap.md)
+   owns migration dependencies and sequencing.
 2. **Extend bounded generic borrowed `Drop` publication.** The current-syntax
    Result-based Pool/Lease and unknown-T cleanup have source/native coverage;
    [conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns the
@@ -218,8 +219,8 @@ Source-level nuances the matrix compresses:
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file
    handle whose close effects are visible) would support it; the current corpus cannot.
-4. **Stop adding language ports for contract pressure.** Coverage is broad enough; the
-   remaining gaps are internal witnesses and checker qualification, not more models.
-   The linearity axis is now covered by executed Granule and Linear Haskell kernels;
-   Clean remains a source-only note. A further language is worth adding only for a
-   specific unmodelled contract, and that is kernel work, not another CLI port.
+4. **Additional ports need a specific evidence gap.** The corpus already covers the
+   linearity axis with executed Granule and Linear Haskell kernels; Clean remains a
+   source-only note. More CLI ports alone would not qualify Vero's internal witnesses
+   or checker. A focused kernel or whole-model comparison is useful when it addresses
+   an identified contract, cost, or authoring question, not merely to grow the list.

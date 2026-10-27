@@ -13,14 +13,21 @@ old commits are evidence, not competing specifications.
 
 ## Decision priorities
 
-Choose memory/type safety and defined failure behavior first; then modular
-reasoning, ordinary safe composition, predictable cost, and understandable
-source/diagnostics. Evaluate implementation and compilation costs alongside
-those goals. Compiler responsiveness, debugging, and bounded memory/disk use are
-product requirements, not costs excused by static safety. Measure ordinary edit/check/
-run workflows as well as optimized execution. Brevity and familiarity matter, but
-neither justifies invisible ownership changes or another mechanism to repair an
-inadequate abstraction.
+Choose memory/type safety and defined failure behavior first. Within those
+constraints, balance modular reasoning, ordinary safe composition, readable source
+and diagnostics, predictable runtime cost, and compiler responsiveness. No single
+measure—brevity, explicitness, feature count, or benchmark throughput—stands in for
+a useful language. Debugging and bounded compiler memory/disk use are product
+requirements, not costs excused by static safety. Measure ordinary edit/check/run
+workflows as well as optimized execution.
+
+Complexity needs a concrete benefit in programs people should be able to write,
+read, refactor, and maintain. Compare coherent alternatives, including their source
+ceremony, reasoning burden, runtime behavior, and implementation cost; moving the
+burden from one layer to another does not remove it. Prefer common mechanisms where
+they compose well, but do not preserve an inadequate abstraction merely to avoid a
+justified change. Familiarity and concise syntax help when their meaning remains
+predictable, not when they hide consequential ownership changes.
 
 The accepted direction is an affine value language. Ordinary value positions
 copy when Copy is proved and otherwise transfer ownership. Shared and exclusive
@@ -60,6 +67,9 @@ stabilizing it. Necessary advanced relationships remain explicit, not silently e
 Judge shorthand by where it applies, what behavior it can change, and how much context
 is needed to understand it. Explicitness is not an end in itself: infer routine,
 locally determined details while keeping consequential ownership and cost predictable.
+Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
+contracts matter more than spelling every internal step at each call. Evaluate those
+choices on complete tasks and realistic refactors, not isolated syntax examples.
 
 Infer locally determined types and origins, including information supplied by
 later uses and expected anonymous-function contracts. A binding has one type;

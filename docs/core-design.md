@@ -1,11 +1,11 @@
 # CPU-core language contract
 
-**Status: chosen CPU-core baseline, 2026-10-15; reconciled 2026-10-17; not
-implemented or qualified in full.**
-This document supersedes the mode-based core at `f4d4687`. It owns intended
-semantics, including breaking changes; [language.md](language.md) describes the
-current compiler instead. [Constitution](constitution.md) owns goals,
-[roadmap](roadmap.md) delivery, and [conformance](conformance.md) evidence.
+**Status: accepted CPU-core design, under active refinement; not implemented or
+qualified in full.**
+This document owns intended syntax and semantics, including breaking changes;
+[language.md](language.md) describes the current compiler instead.
+[Constitution](constitution.md) owns goals, [roadmap](roadmap.md) delivery, and
+[conformance](conformance.md) evidence.
 Examples below use the accepted language and are design examples until the
 language reference explicitly declares their support. Acceptance of this design
 is not a soundness proof or a stability milestone.
@@ -223,8 +223,9 @@ fn normalize(var data: Bytes) -> Bytes { data }
 ### Copy and must-use
 
 Scalars, shared references, shared slices/views, and function pointers are Copy.
-Exclusive descriptors and owning containers are not. Tuples and arrays are Copy
-when their elements are Copy. User nominal structs/enums are affine by default.
+Exclusive descriptors and heap-owning List/Box containers are not. Tuples and arrays
+are Copy when their elements are Copy. User nominal structs/enums are affine by
+default.
 `#[copy]` publishes a conditional structural Copy promise: each stored field and
 all variant payloads must be Copy, and the type cannot have custom Drop. A generic
 marked type's Copy predicate follows its actual stored types, not every phantom
@@ -2010,9 +2011,12 @@ not only a callable. Callable spellings are bounds using the same mechanism.
 Opaque leaves may occur inside ordinary return constructors, including Result.
 `impl Trait + Other` is closed; `impl['saved, T, N] Trait + Other` lists permitted
 dependencies before the whole bound list. There are no argument-position opaque
-parameters or opaque associated assignments. Each syntactic position has one hidden
-identity per declaration/instantiation; all producing paths agree. An absent Err/Never position contributes no alternate
-type. Different closure literals are not one type just because their methods match.
+parameters or associated definitions of the form `type Item = impl Trait`.
+An equality in an opaque bound, such as `impl Iterator[Item = U8]`, uses section 6's
+ordinary associated-equality rules; it constrains the exposed contract rather than
+defining another opaque type. Each opaque position has one hidden identity per
+declaration/instantiation; all producing paths agree. An absent Err/Never position
+contributes no alternate type. Different closure literals are not one type just because their methods match.
 Use an explicit enum for runtime alternatives; dynamic erasure is outside this baseline.
 
 `impl['saved, T] Trait` lists permitted dependencies, naming existing origins/type
@@ -2695,9 +2699,10 @@ publish its own labels; internal target parameter names do not reorder delivery.
 The positional prefix already occupies its parameter positions; naming one again
 is a duplicate. A pipe's argument marker occupies its written positional or named
 slot under those same rules, not an additional implicit first position. Public label
-changes affect callers that use them. After invocation, parameter cleanup follows declaration/position
-order under section 8, not written argument order. Before invocation, abandoned
-prepared owners instead undergo their ordinary reverse-completion region cleanup.
+changes affect callers that use them. After invocation, parameter cleanup follows
+section 8's reverse parameter-position order, not written argument order. Before
+invocation, abandoned prepared owners instead undergo their ordinary
+reverse-completion region cleanup.
 
 Pipes are optional call composition, not a separate API or execution model. Ordinary
 calls, methods, and named steps remain first-class alternatives. Each `|>` stage

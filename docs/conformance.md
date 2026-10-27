@@ -2,7 +2,7 @@
 
 This document owns commands, current test-evidence navigation, and exact platform
 checkpoints for the [implemented subset](language.md). The accepted
-[value/reference redesign](core-design.md) is **not qualified by these earlier runs**.
+[value/reference redesign](core-design.md) is **not qualified in full by subset runs**.
 [Design witnesses](design-witnesses.md) define required future relationships, not
 execution evidence. Documentation adoption does not advance a platform checkpoint,
 prove soundness, or establish a stability milestone.
@@ -74,24 +74,28 @@ ranking from one workload.
 
 ## Redesign qualification boundary
 
-Existing tests protect the implemented modes and restrictions as well as enduring
-invariants. Migrate expectations against the new contract, not by blanket deletion,
-weakening assertions, or preserving obsolete rejection solely because it is tested.
+Existing tests protect implemented behavior and current restrictions as well as
+enduring invariants. Migrate expectations against the new contract, not by blanket
+deletion, weakening assertions, or preserving obsolete rejection solely because it
+is tested.
 A negative witness must reject for the intended lifetime/ownership reason, not because
 its syntax or feature is wholly unsupported. Reuse distinct coverage rather than impose
 case-count or coverage-percentage targets.
 
-The first redesign evidence must combine generic owning inputs/destruction, conditional
+Qualification must combine generic owning inputs/destruction, conditional
 initialization, actual reference dependencies, call reservation/activation/cancellation,
-and held results through cleanup. Later slices add ordinary iteration, a filtering
-lender, closure/opaque factories, and fallible resource recovery. A finite model can
-expose counterexamples; it neither executes the production backend nor proves the whole
-language sound. Native and structured-diagnostic evidence are separate obligations.
+and held results through cleanup. Ordinary iteration, a filtering lender,
+closure/opaque factories, and fallible resource recovery likewise need combined
+source/native evidence, not syntax recognition alone. The [roadmap](roadmap.md)
+owns delivery order. A finite model can expose counterexamples; it neither executes
+the production backend nor proves the whole language sound. Native and
+structured-diagnostic evidence are separate obligations.
 
-No redesign execution, performance benchmark, authoring study, or whole-language proof
-is recorded by the 2026-10-12 documentation reconciliation. Current source and tests
-remain unchanged by that revision. The following catalog/checkpoints remain historical
-implementation evidence until qualified replacements are recorded here.
+The coverage catalog identifies source and tests for the implemented subset; it is
+not a platform checkpoint. Platform claims remain tied to the committed source and
+route named under [platform evidence](#platform-evidence). Documentation revisions
+do not advance those checkpoints or establish execution, performance, or authoring
+claims for the complete design.
 
 ### Bounded ownership model
 

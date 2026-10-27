@@ -245,8 +245,9 @@ not invoke the body or erase those owners with the reservation.
 Successful invocation instead cleans remaining parameters in reverse position order,
 then the remaining consumed environment. This differs from reverse written argument
 completion on abandonment. The source counters establish exactly-once destruction,
-not a temporal ordering between independent counters. The native instrumented control
-observes second/first/environment after invocation and first/environment on abandonment.
+not a temporal ordering between independent counters. An instrumented ordering
+witness must observe second/first/environment after invocation and first/environment
+on abandonment; this is a required observation, not a claim of Vero execution.
 Borrowed environments remain owned by their callers; borrowed temporary callable
 owners last through their caller-side region. Transferred environments are not also
 destroyed there.

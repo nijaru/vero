@@ -130,9 +130,8 @@ no-unwind policy. Dropping a reference never destroys its referent.
 
 See [cleanup](language.md#cleanup-and-execution-limits). Whole-value unknown
 non-Copy T can be discarded, chosen, and replaced; finite variant publication and
-bounded collection transport work within the limits in the language reference.
-Interface-only DATA, concrete exclusive member multiplicity, and redesigned
-matching remain unfinished.
+bounded collection transport work within the [current borrowing limits](language.md#references-and-function-origins).
+The reference separates those supported cases from [remaining core work](language.md#accepted-core-work-not-yet-implemented).
 
 ## Continue with a real program
 

@@ -1,15 +1,17 @@
 # Vero
 
-Vero is an experimental native systems language for humans and agents, with checked
-ownership/borrowing, typed errors, and predictable resource use. Its Rust compiler
-checks a program before lowering through MLIR/LLVM to a native executable. The language
-and APIs are unstable.
+Vero is an experimental native systems language for humans and agents. It aims to
+make systems code readable and composable while keeping ownership, failure, and
+resource costs predictable. Correctness, safety, performance, and development UX
+shape the design; complexity should solve a concrete problem, not become routine
+ceremony. The [constitution](docs/constitution.md) explains these goals and trade-offs.
 
-**Migration boundary:** the accepted design is now an affine value language with
-explicit references and modular interfaces. The compiler is partway through that
-breaking migration. [Core design](docs/core-design.md) owns the new contract;
+**Design and prototype:** the accepted language uses affine values, explicit
+references, and modular interfaces. Its Rust compiler checks a program before
+lowering through MLIR/LLVM, but has not completed the migration to that design.
+[Core design](docs/core-design.md) owns intended syntax and semantics;
 [language reference](docs/language.md) owns what actually works. The commands and
-example source below target the current compiler, not an unimplemented design example.
+example source below target the current compiler. The language and APIs are unstable.
 
 ## Build and run
 
@@ -81,7 +83,10 @@ internal boundaries; neither its Rust objects nor its ABI are language guarantee
 architecture, and qualification. The [roadmap](docs/roadmap.md) orders the breaking
 migration; [design witnesses](docs/design-witnesses.md) specify important composition
 outcomes, not delivered support or a soundness proof. CPU-first remains the records
-parser/query with bounded generic, lending, and resource witnesses.
+parser/query with bounded generic, lending, and resource witnesses. Design feedback
+is most useful with a complete program, a realistic refactor, or a measured cost that
+exposes a trade-off. Neither the accepted design nor the current compiler establishes
+that Vero is optimal or superior to other languages.
 
 Run [required verification](docs/conformance.md#required-commands), including debug/
 release and separate standalone runtime checks, for affected compiler changes. Do not

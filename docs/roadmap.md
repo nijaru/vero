@@ -23,7 +23,7 @@ do not require compiler execution; qualification follows implementation and must
 not silently redefine those outcomes or claim universal ideality or a whole-language
 soundness proof.
 
-The dependency order is:
+The main dependency tracks are:
 
 1. Use the [bounded ownership model](conformance.md#bounded-ownership-model) as an
    independent transition oracle, not another source checker or production evaluator.
@@ -41,6 +41,21 @@ The dependency order is:
    function values. Keep selected cleanup
    order and actual retry loans intact. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
+
+The tracks overlap; the numbered sections below group work rather than require
+finishing every item in one section before starting another. Select a bounded slice
+from an accepted source contract and its observable outcomes, then identify the
+missing checker, library, or surface prerequisites. If a witness is design-only,
+its unsupported syntax is not evidence against its semantics; qualification must
+wait for or include that prerequisite.
+
+Broad gap labels are not standalone implementation specifications. For example,
+interface-only DATA means descriptor validity established through public contracts
+rather than stronger private-body facts. For each use, identify the missing public
+fact, its producer and consumer, and the program that needs it. Existing finite
+routes, hidden writes, and future trait/callable operations can have different
+prerequisites; neither blanket deferral nor a new proof representation follows from
+the label alone.
 
 ### First-delivery admission
 
@@ -71,10 +86,14 @@ is coherent, rather than weakening that lifecycle for pipeline syntax.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
+In particular, Usize, generic slices, and indexed borrowing precede consuming
+SliceMut lookup/splitting and ordinary mutable iteration. Section 4 qualifies the
+container/alias migration; it does not postpone prerequisites needed by section 3.
 
-Diagnostics is **not** the next milestone. Structured/JSON output, fix-its, origin-elision and capture hints, and broader authoring
-qualification are deferred until the affected migration exposes a concrete need or a
-dedicated later pass is justified. They do not block the ownership model.
+Causal diagnostics and ordinary authoring checks accompany each affected slice.
+Broader structured diagnostics, fix-its, and origin-elision/capture hints remain a
+separate polish track unless migration exposes a concrete need. Their staging does
+not defer the accepted checked-interface inspection contract and its text/JSON views.
 
 ## Chosen design baseline
 
@@ -88,24 +107,6 @@ resource destruction, and relational whole-descriptor transport. Keep the
 [design witnesses](design-witnesses.md) as predetermined outcomes, not observations
 retrofitted to compiler behavior. The language reference stays on actual support.
 Completion claims neither optimality nor a soundness proof.
-
-## Public development readiness
-
-Keep the repository private until a focused public-readiness pass, rather than
-waiting for a finished language design. The intended public framing is an
-experimental language project, not a stable release. Before changing visibility:
-
-- Make the README design-first, with a clear prototype-support boundary and a small
-  working entry point; keep design, current behavior, and comparisons easy to find.
-- Verify the documented setup and commands from a clean checkout.
-- Review tracked content, branches, and Git history for secrets/private material;
-  confirm third-party provenance under the existing Apache-2.0 licensing.
-- State the contribution scope: concrete design feedback is useful, but public
-  availability implies neither compatibility nor acceptance of arbitrary features.
-
-Visibility still requires explicit approval. No release, version bump, public API,
-performance, or stability promise follows. This preparation does not replace or
-block continued syntax and semantic refinement.
 
 ## First qualification workload: a file parser/indexer
 
@@ -142,13 +143,14 @@ examples small; broader design specimens remain obligations until actually run.
 ## Development feedback throughout migration
 
 Compiler costs and authoring friction are checked alongside each semantic slice,
-not postponed until the feature list is complete. Keep the current semantic order:
-hidden descriptor effects and interface DATA before broadening generic publication
-and lending. Basic unknown-T cleanup uses the existing caller-typed hidden-write
-bound; it does not require a private body summary or complete those wider contracts.
-The following implementation work can proceed without changing the accepted source
-semantics or the Rust frontend/MLIR/LLVM route; the current checker representation
-is not a constraint to preserve:
+not postponed until the feature list is complete. Broader generic publication and
+lending need the validity, hidden effects, and cleanup facts exercised by their
+interfaces; qualify those dependencies with the affected programs rather than
+requiring an unspecified complete DATA subsystem first. The current unknown-T cleanup
+route is one bounded implementation, not a private-body permission or a restriction
+on the accepted language. The following development-cost work can proceed without
+changing source semantics or the Rust frontend/MLIR/LLVM route; the current checker
+representation is not a constraint to preserve:
 
 1. Establish phase timings and development-cost baselines on the records workload,
    shared type DAGs, and bounded generic-instance growth. Separate checking, runtime
@@ -216,7 +218,7 @@ Result-based Pool/Lease qualification is cataloged in
 [conformance](conformance.md#coverage-and-evidence-navigation); it does not execute
 the Option design specimen or qualify repeated family effects.
 
-## 2. Replace acquisition, calls, and cleanup as one slice
+## 2. Complete acquisition, calls, and cleanup together
 
 The [current acquisition/call rules](language.md#types-and-access) and
 [finite borrowing boundary](language.md#references-and-function-origins) are the

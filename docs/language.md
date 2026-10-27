@@ -1007,7 +1007,9 @@ allocation, or borrow erasure occurs.
 The accepted [container constructors](core-design.md#4-nominal-data-and-ordinary-containers)
 use `List[T].new()` and `Bytes.new()`; the current compiler still uses the free
 `list()`/`bytes()` operations above. The generic container/alias migration must
-replace that surface, not add compatibility spellings.
+replace that surface, not add compatibility spellings. The accepted prelude's
+`print` exact-byte convenience and `print_usize` size printer are not implemented;
+the compiler exposes `print_view` and the fixed-width printers listed above.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Argument/path bytes are
 preserved on Unix. Limits detect an excess byte rather than silently truncate. If
@@ -1033,9 +1035,12 @@ original input may duplicate it. Structured native causes/writers are not delive
 | try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
 Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
-Slice/SliceMut and mutable List element access are not delivered. List/Bytes empty
-construction allocates neither payload nor owner metadata; empty copy/append likewise
-need none. First nonempty insertion may allocate. Zero-sized List elements preserve
+Slice/SliceMut and mutable List element access are not delivered. Current List.at
+also supports read-only affine element projections; the accepted design instead
+reserves at for Copy reads and uses indexing/get/get_mut for element-place borrowing.
+That API change belongs to the container migration, not a compatibility alias.
+List/Bytes empty construction allocates neither payload nor owner metadata; empty
+copy/append likewise need none. First nonempty insertion may allocate. Zero-sized List elements preserve
 logical U64 counts and cleanup independently of payload bytes. Nonzero storage must
 fit the target's addressable allocation limits.
 
