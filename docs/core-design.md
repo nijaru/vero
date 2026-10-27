@@ -751,6 +751,7 @@ current opaque handles already provide that cost model.
 | `len()` | O(1), Usize; Copy views by value, owners and affine views through a shared receiver |
 | `at(index)` | Copy T under T:Copy; trap on bounds |
 | `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference; owners and SliceMut lend through the receiver, shared Slice preserves its data origin |
+| `SliceMut.into_get_mut(index)` | Consume an exclusive view; optional element reference preserves its data origin and incoming ancestry |
 | `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
 | `slice(start,end)` / `try_slice(start,end)` | End-exclusive shared view; trap/typed failure, under the receiver contracts below |
 | `set(index,value)` | Bounds-checked initialized replacement; destroy old value |
@@ -810,9 +811,9 @@ Array/List getters and borrowed views instead borrow their owning receiver.
 Their len signature is `len(self: &Self) -> Usize`; it does not consume an owner.
 SliceMut likewise lends through its continuing descriptor for get/get_mut, view/
 view_mut, and shared slice/try_slice. Their results use that receiver loan, not
-freely the longer external data origin; exclusive extraction uses the consuming
-split below. These are ordinary declared interfaces, not an implicit reference
-flattening or a private-body exception.
+freely the longer external data origin; long-origin exclusive extraction uses the
+consuming lookup or split below. These are ordinary declared interfaces, not an
+implicit reference flattening or a private-body exception.
 
 Index syntax `container[index]` denotes a checked element place. Acquiring Copy
 T copies; use `&container[index]` or `&mut container[index]` for borrowing. It
@@ -852,14 +853,18 @@ origin; replacing direct SliceMut indexing with get_mut is not automatically an
 equivalent origin contract.
 
 Element loans prevent conflicting replacement, movement, growth, or destruction.
-Different dynamic indexes alone do not prove independence. The standard consuming
-split has this contract, with the ordinary well-formedness of its input:
+Different dynamic indexes alone do not prove independence. The SliceMut interface
+keeps borrowing distinct from consuming lookup and split, under ordinary input
+well-formedness:
 
 ```vero
 impl['data, T] SliceMut['data, T] where T: 'data {
     pub fn len(self: &Self) -> Usize
     pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
     pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T]
+    pub fn into_get_mut(self: Self, index: Usize) -> Option[&'data mut T] {
+        if index < self.len() { Some(&mut self[index]) } else { None }
+    }
     pub fn view['s](self: &'s Self) -> Slice['s, T]
     pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T]
     pub fn slice['s](self: &'s Self, start: Usize, end: Usize) -> Slice['s, T]
@@ -875,6 +880,18 @@ a short shared view and then using its value-receiver methods preserves that lea
 it does not turn stored exclusive access into independently copyable long-lived data.
 view_mut/get_mut require writable descriptor storage for their receiver borrow;
 direct owned-descriptor indexing may modify elements through an immutable binding.
+
+into_get_mut is the ordinary consuming checked lookup shown above, not another
+trusted primitive. Acquire the ready descriptor before evaluating index, as for
+other value-receiver calls; rebinding its former slot cannot retarget the lookup.
+For index < len, return the actual element reference with the descriptor's data
+origin and every incoming lease. Otherwise return None without forming an element
+address. Both branches consume the descriptor, including on an empty view or an
+index of Usize.MAX; callers keeping the view use receiver-borrowing get_mut instead.
+The operation is O(1), allocates and clones nothing, and moves or destroys no T.
+Implicit cleanup of the consumed plain descriptor does not dereference its elements.
+An immutable descriptor binding suffices. A short receiver-derived descriptor still
+has its short origin: consumption neither lengthens it nor erases storage ancestry.
 
 For into_split_at_mut, require mid <= len, otherwise trap before forming child
 addresses. Consume a ready descriptor and return regions [0,mid) and [mid,len),
@@ -983,6 +1000,23 @@ reference, floating/text, open-ended range, array/slice, or `@` patterns. `..` i
 record-pattern remainder, not a range expression; `|` in a pattern is not the
 bitwise operator. Declarations without an else and for loops require irrefutable
 patterns; declarations with else, match, if-let and while-let admit refutable patterns.
+
+A binding leaf that shadows a named value constant or const parameter emits a
+default-on warning: it binds a new local, never tests that constant's value. Resolve
+the nearest visible declaration before introducing the pattern's bindings; do not
+use capitalization or search hidden outer declarations. Apply this to explicit,
+shorthand and writable binding leaves in every pattern context. Named-constant
+patterns are not included; use an ordinary equality condition or a match guard with
+a differently named binding when a constant comparison is intended.
+
+Also warn when a let/var declaration with else, if-let, or while-let has a pattern
+proved irrefutable for its scrutinee type, unless that type is proved uninhabited.
+Use the definition's public type facts, not a private body, favorable specialization
+or runtime-value prediction. Ordinary declarations without else and for patterns
+need no such warning. These warnings do not change binding, ownership, cleanup,
+reachability or source acceptance; unreachable else blocks remain checked. Report
+written source once, not each loop replay or expanded alternative, and combine
+overlapping causes rather than repeat the same warning.
 
 An alternative pattern matches when any alternative matches. Every alternative
 binds exactly the same names with the same per-name types, binding permissions,
@@ -1158,8 +1192,9 @@ operands preserve completed effects but do not perform the unfinished operation.
 Constant-condition branches still type-check. Reachability is structural, not
 prediction of runtime termination or favorable specialization.
 
-Never is uninhabited. Records need inhabited fields; enums an inhabited variant;
-references/Box need inhabited referents; empty lists/slices/arrays can be inhabited
+Never is a reserved, uninhabited primitive type with no values or constructors.
+Records need inhabited fields; enums an inhabited variant; references/Box need
+inhabited referents; empty lists/slices/arrays can be inhabited
 without elements. Use least fixed points over recursive nominal declarations.
 Unknown parameters are possibly inhabited unless declared facts prove otherwise.
 Publish checked nominal inhabitation facts, including those derived from private
@@ -2837,7 +2872,9 @@ An unused expression statement whose type is inhabited and neither Unit nor Neve
 warns unless must-use already rejects it; `let _ =` or a binding acknowledges it.
 A direct unused marked nominal or alias remains an error. This warning is not
 must-use propagation: it does not inspect aggregate contents and does not replace
-cleanup or completion.
+cleanup or completion. Section 5 also specifies default-on warnings for
+constant-shadowing pattern bindings and irrefutable conditional heads; those do
+not reinterpret names or turn otherwise valid source into an error.
 
 ### Checked-interface inspection
 

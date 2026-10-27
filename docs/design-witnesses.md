@@ -691,6 +691,41 @@ ranges); a U8 match covering only `0..=9` (missing values); and `0..=256` on U8
 coverage. A nested alternative must be parenthesized, as in
 `Entry { kind: (0 | 1) }`.
 
+## Pattern binding diagnostics
+
+These are accepted diagnostic obligations, not current compiler support. Bare names
+remain bindings; named constants do not become implicit equality patterns:
+
+```vero
+const OP_READ: U8 = 1
+fn binding_is_not_a_test(opcode: U8) -> Bool {
+    let OP_READ = opcode else { return false }
+    OP_READ == opcode
+}
+```
+
+Expected: one warning explaining both the constant-shadowing binding and the
+irrefutable head. If executed, this body returns true even for opcode 2: the else
+is never selected by a failed pattern. Do not silently change the program to test
+against 1. An intentional test uses `if opcode != OP_READ { return false }`, or
+`match opcode { value if value == OP_READ => { true }, _ => { false } }`.
+
+Cover the same binding in a single-arm match, a nested record shorthand, a writable
+leaf, a for pattern and an ordinary declaration without else. Warn whenever the
+nearest visible declaration is a named constant or const parameter, regardless of
+case; an intervening ordinary local hides that constant. Ordinary variable
+shadowing does not trigger this warning. Without a constant collision, irrefutable
+if-let/while-let/let-else heads still warn, including jointly exhaustive alternatives
+and fixed-integer full ranges. The irrefutable-head warning does not apply to
+declarations without else, for patterns, or a proved-uninhabited scrutinee.
+A refutable `.Case` or literal
+head does not warn merely because a particular private body always produces it.
+
+Warn from the generic definition's public facts, once per written source pattern,
+not per loop replay, expanded alternative or later favorable instantiation. Preserve
+head effects, acquisition, residual cleanup and source checking of an unreachable
+else. These diagnostics change neither acceptance nor name resolution.
+
 ## Pattern guards
 
 ```vero
@@ -1063,9 +1098,46 @@ fn invalid_long_get['data, T](var data: SliceMut['data, T], index: Usize)
 ```
 
 Expected: reject for the storage lease, not a Copy bound, missing initialization,
-or immutable binding. An explicit owned-descriptor indexing helper can instead
-preserve the data origin under the ordinary rules used by the mutable iterator
-below. This is not permission to lengthen a borrowed exclusive-descriptor lease.
+or immutable binding. Consuming into_get_mut supplies checked long-origin lookup
+without a hand-written bounds helper; it does not lengthen a borrowed exclusive-
+descriptor lease.
+
+### Consuming checked mutable lookup
+
+These wrappers use the accepted SliceMut library contract, not current compiler
+support:
+
+```vero
+fn element_mut['data, T](data: SliceMut['data, T], index: Usize)
+    -> Option[&'data mut T] {
+    data.into_get_mut(index)
+}
+fn indirect_element_mut['data, T](data: SliceMut['data, T], index: Usize)
+    -> Option[&'data mut T] {
+    let get: fn(SliceMut['data, T], Usize) -> Option[&'data mut T]
+        = SliceMut['data, T].into_get_mut
+    get(data, index)
+}
+```
+
+Both wrappers must preserve the actual backing-data origin, including for affine T
+such as Bytes. The ordinary implementation is the bounds test plus owned-descriptor
+indexed borrowing in the core contract, not a privileged extraction operation.
+
+- An in-bounds result permits mutation after the helper's descriptor slot ends;
+  the backing owner stays borrowed until the actual reference and descendants end.
+  Moving, growing or destroying that backing while the reference is needed rejects.
+- Empty views, index == len, and Usize.MAX return None without forming an address or
+  destroying an element. The descriptor is consumed even on failure; using its old
+  binding still rejects. No successful element loan survives the None branch.
+- Passing window.view_mut() retains that short receiver lease. Returning its result
+  for window's longer data origin rejects; a consuming call cannot erase ancestry.
+- The immutable owned descriptor parameter needs neither var nor T:Copy/static.
+  Reusing receiver-borrowing get_mut above must still reject for the local slot lease.
+- Prepare the value receiver before an index expression rebinds its former source
+  slot. The lookup still uses the acquired descriptor, unlike place indexing's
+  specified observation of metadata after index effects. Other conflicting argument
+  effects remain subject to ordinary call acquisition and cleanup.
 
 ## Bulk copying and reservation
 

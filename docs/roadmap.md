@@ -187,9 +187,14 @@ material composition costs, not merely because an older compiler behaved differe
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 The [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
 must preserve backing-data origins across Copy descriptor locals, wrappers, and
-function values. Keep Array/List receiver loans and SliceMut's continuing exclusive
-storage leases distinct; changing shared Slice's library signatures grants neither
-temporary-owner extension nor a storage-lease escape. The
+function values. SliceMut.into_get_mut adds the corresponding consuming checked
+exclusive lookup, expressible by ordinary bounds checking and indexed borrowing.
+Keep Array/List receiver loans and SliceMut's continuing exclusive storage leases
+distinct: neither consuming lookup nor shared Slice signatures extend a temporary
+owner or erase an incoming storage lease. The
+[pattern diagnostics](design-witnesses.md#pattern-binding-diagnostics) must surface
+constant-shadowing bindings and irrefutable conditional heads without changing
+pattern meaning or ordinary shadowing acceptance. The
 [bulk-copy witnesses](design-witnesses.md#bulk-copying-and-reservation) and
 [reference-callable forwarding](design-witnesses.md#closures-and-opaque-adapters)
 also precede library stabilization: ordinary generic wrappers must preserve Copy

@@ -52,6 +52,10 @@ and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and m
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
 
+The accepted constant-shadowing pattern and irrefutable-head warnings are not yet
+implemented. Named constants and const parameters are also part of the unfinished
+const subset; an unsupported constant declaration is not evidence for these warnings.
+
 Diagnostics include bounded source excerpts and causal move/loan notes. Loops report
 an unused source expression once, not once per checker replay. Location labels retain
 byte columns; caret padding expands tabs at four-column stops and uses Unicode scalar
@@ -1206,7 +1210,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Usize/Isize and generic byte/slice aliases, fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Usize/Isize and generic byte/slice aliases, including consuming checked SliceMut.into_get_mut; fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
