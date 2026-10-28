@@ -43,17 +43,30 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let short_circuit = matches!(operator, Binary::And | Binary::Or);
         let (wanted, right_wanted) = self.typing.operands(span).clone();
-        let left = self.expr(left, wanted.as_ref())?;
+        let boundary =
+            "operand temporaries are destroyed before the next operand or short-circuit result";
+        let left = if short_circuit {
+            self.check_bool_region(left, boundary)?
+        } else {
+            self.expr(left, wanted.as_ref())?
+        };
         if !self.program.inhabited(&left.ty) {
             let scope = self.hypothetical();
-            let mut right = self.expr(right, right_wanted.as_ref())?;
+            let mut right = if short_circuit {
+                self.check_bool_region(right, boundary)?
+            } else {
+                self.expr(right, right_wanted.as_ref())?
+            };
             self.finish_hypothetical_operands(scope, std::iter::once(&mut right), span)?;
             return Ok(left);
         }
         let before = short_circuit.then(|| self.snapshot());
-        let mut right = self.expr(right, right_wanted.as_ref())?;
+        let right = if short_circuit {
+            self.check_bool_region(right, boundary)?
+        } else {
+            self.expr(right, right_wanted.as_ref())?
+        };
         if let Some(before) = before {
-            right = self.own(right)?;
             let after = self.snapshot();
             let mut paths = vec![before.clone()];
             if self.program.inhabited(&right.ty) {

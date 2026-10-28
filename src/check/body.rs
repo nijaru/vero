@@ -1190,7 +1190,10 @@ impl<'a> FunctionChecker<'a> {
                 then_block,
                 else_block,
             } => {
-                let condition = self.expr(condition, Some(&Ty::Bool))?;
+                let condition = self.check_bool_region(
+                    condition,
+                    "condition temporaries are destroyed before the selected branch",
+                )?;
                 if !self.program.inhabited(&condition.ty) {
                     for syntax in std::iter::once(then_block).chain(else_block.iter()) {
                         let isolated = self.hypothetical();

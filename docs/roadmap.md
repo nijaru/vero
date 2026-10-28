@@ -291,9 +291,10 @@ core, not decisions waiting for the future diagnostic framework.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no affine-field extraction through a Drop ancestor,
-and held-result checks against remaining cleanup. Preserve pre-arm cleanup of
-match-head auxiliaries while completing the remaining temporary/control-head regions;
-earlier outer call preparations must remain outside each head. Preserve
+and held-result checks against remaining cleanup. Preserve pre-arm match-head cleanup,
+pre-branch Bool-condition cleanup, and per-operand logical cleanup while completing
+the remaining pattern-control forms. Freeze decisions before destruction and keep
+earlier outer call preparations outside each inner region. Preserve
 [Copy-only consuming patterns](design-witnesses.md#copy-bindings-under-custom-drop):
 dispose the intact Drop owner at pattern completion, without skipping its hook
 or destroying omitted fields separately. Preserve stored-descriptor leases, per-node

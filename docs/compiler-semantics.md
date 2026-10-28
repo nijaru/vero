@@ -1549,6 +1549,16 @@ and executes each hook before its fields.
 
 ## Control flow
 
+Bool conditions and short-circuit operands use explicit cleanup regions. Checking
+acquires the Bool before completing its region; native lowering loads the SSA bits
+before emitting destruction. Each if/while condition and each evaluated &&/||
+operand completes before its branch, loop body/exit, or next logical operand/result.
+Skipped operands execute no cleanup. An operand's outgoing Bool and an if's eventual
+result storage belong outside that operand/head region; earlier outer preparations
+remain outside too. The right-operand path joins the skipped path after its own
+cleanup, retaining actual publication and loans. Noncontinuing evaluation emits its
+crossed cleanup and retires region bookkeeping without duplicate destruction.
+
 Lexical resolution assigns fresh IDs to sequential same-block declarations,
 resolving each initializer before introducing its names. Shadowing changes name
 lookup, not storage identity, initialization, loans, or cleanup registration.

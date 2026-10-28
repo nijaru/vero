@@ -776,6 +776,14 @@ short-circuit. `if` and `match` are expressions with agreeing continuing result 
 `else if` is nested branching. Group record constructors in control-flow conditions
 or scrutinees whose braces would otherwise open the required body.
 
+Each `if`/`while` condition and each evaluated &&/|| operand has its own temporary
+region. Acquire and freeze its Bool, then destroy remaining auxiliary owners before
+entering a branch/body, exiting the loop, or continuing the logical expression.
+Cleanup can mutate the Bool's source, but does not change that frozen decision.
+Only that region ends: earlier prepared outer arguments remain alive. Ordinary
+Bool-valued arguments do not gain an early-cleanup boundary. Loans published by
+cleanup remain in their surviving holders.
+
 `while` requires Bool and a Unit-valued continuing body; `loop` takes its result from
 agreeing break values and has a Unit continuing body. With no structurally reachable
 break it is Never. While breaks carry no written value. Apostrophe labels select
@@ -1136,9 +1144,9 @@ Interleaved expression/lexical regions preserve prepared owners on early exits.
 Wildcards/remainders dispose at pattern completion; named `_guard` bindings retain
 lexical lifetime. A plain `let _` discard ends at its full expression.
 
-The complete [temporary-region contract](core-design.md#full-expressions-and-control-heads),
-beyond the delivered match-head and declaration boundaries, remains migration work.
-These existing cleanup mechanics do not qualify that whole contract.
+These delivered boundaries do not qualify the complete
+[temporary-region contract](core-design.md#full-expressions-and-control-heads).
+Its remaining, not-yet-implemented pattern-control forms are still migration work.
 
 A defining module may implement the compiler-known Drop trait with
 `fn drop(self: &mut Type) -> Unit`. It makes the type affine and runs before automatic

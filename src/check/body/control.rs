@@ -34,6 +34,29 @@ struct CheckedLoop {
 }
 
 impl FunctionChecker<'_> {
+    pub(super) fn check_bool_region(
+        &mut self,
+        syntax: &ast::Expr,
+        boundary: &'static str,
+    ) -> Result<Expr> {
+        self.cleanup_regions.push();
+        let value = self.expr(syntax, Some(&Ty::Bool))?;
+        // Acquire the bits while their source storage is still alive. Cleanup
+        // may mutate that storage, but cannot change the selected control edge.
+        let value = self.own(value)?;
+        let continuing = self.program.inhabited(&value.ty);
+        self.end_cleanup_region(syntax.span, continuing)
+            .map_err(|mut error| {
+                if error.code == "B002" {
+                    error.message =
+                        "implicit Drop of a Bool-expression temporary conflicts with a live loan"
+                            .into();
+                }
+                error.related(syntax.span, boundary)
+            })?;
+        Ok(value)
+    }
+
     pub(super) fn check_while(
         &mut self,
         id: Span,
@@ -332,14 +355,17 @@ impl FunctionChecker<'_> {
             let revision = (self.loans.revision(), self.inference.revision());
             self.locals.truncate(local_count);
             self.restore(header.clone());
-            self.cleanup_regions.push();
             let condition = syntax_condition
-                .map(|syntax| self.expr(syntax, Some(&Ty::Bool)))
+                .map(|syntax| {
+                    self.check_bool_region(
+                        syntax,
+                        "condition temporaries are destroyed before the loop body or exit",
+                    )
+                })
                 .transpose()?;
             let condition_continues = condition
                 .as_ref()
                 .is_none_or(|value| self.program.inhabited(&value.ty));
-            self.end_cleanup_region(id, condition_continues)?;
             let index = self.controls.len() - 1;
             let mut exits = vec![];
             if syntax_condition.is_some() && condition_continues {

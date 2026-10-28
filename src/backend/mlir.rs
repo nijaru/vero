@@ -802,11 +802,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.mark(&frame.header);
         let enter_body = if let Some(condition) = condition {
             let loop_body = self.label();
-            self.push_region();
-            let condition = self.expr(condition);
-            let ssa = condition.as_ref().map(|value| self.load(value));
-            self.pop_region(condition.is_some());
-            if let Some(ssa) = ssa {
+            if let Some(ssa) = self.bool_region(condition) {
                 self.cond(&ssa, &loop_body, &frame.exit);
                 self.mark(&loop_body);
                 true
@@ -967,8 +963,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 then_block,
                 else_block,
             } => {
-                let condition = self.expr(condition)?;
-                let condition = self.load(&condition);
+                let condition = self.bool_region(condition)?;
                 let output = if expr.ty != Ty::Never {
                     Some(self.slot(&expr.ty, true))
                 } else {
@@ -1032,13 +1027,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Some(value)
         }
     }
+    fn bool_region(&mut self, expression: &Expr) -> Option<String> {
+        self.push_region();
+        let value = self.expr(expression);
+        // Freeze the bits before Drop can mutate their source. A crossed exit
+        // already emitted cleanup; still retire its region bookkeeping.
+        let bits = value.as_ref().map(|value| self.load(value));
+        self.pop_region(bits.is_some());
+        bits
+    }
+
     fn binary(&mut self, op: Binary, left: &Expr, right: &Expr, ty: &Ty) -> Option<Value> {
-        let left = self.expr(left)?;
-        let operand_type = self.module.llvm(&left.ty);
-        let kind = left.ty.integer();
-        let floating = matches!(left.ty, Ty::Float(_));
-        let left = self.load(&left);
         if matches!(op, Binary::And | Binary::Or) {
+            let left = self.bool_region(left)?;
             let output = self.slot(&Ty::Bool, true);
             self.store_raw(&output.ptr, &left, "i1");
             let rhs = self.label();
@@ -1049,13 +1050,18 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.cond(&left, &join, &rhs);
             }
             self.mark(&rhs);
-            if let Some(right) = self.expr(right) {
-                self.transfer(&output, &right);
+            if let Some(right) = self.bool_region(right) {
+                self.store_raw(&output.ptr, &right, "i1");
                 self.br(&join);
             }
             self.mark(&join);
             return Some(output);
         }
+        let left = self.expr(left)?;
+        let operand_type = self.module.llvm(&left.ty);
+        let kind = left.ty.integer();
+        let floating = matches!(left.ty, Ty::Float(_));
+        let left = self.load(&left);
         let right = self.expr(right)?;
         let count_kind = right.ty.integer();
         let right = self.load(&right);
