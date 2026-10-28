@@ -48,10 +48,27 @@ impl FunctionChecker<'_> {
                     && binding.projection.starts_with(&owner.projection)
                     && !self.program.copyable(&self.locals[binding.local].ty)
             }) {
+                let ty = &self.locals[binding.local].ty;
+                let reason = if ty.has_parameters() {
+                    format!(
+                        "{} is not proven Copy by the generic interface; later instantiations do not change acquisition",
+                        self.program.type_name(ty),
+                    )
+                } else {
+                    format!(
+                        "{} is not Copy; borrow the owner to inspect its fields without consuming it",
+                        self.program.type_name(ty),
+                    )
+                };
                 return Err(Diagnostic::new(
                     binding.span,
                     "B001",
                     "cannot move a field out of a type with custom Drop",
+                )
+                .related(binding.span, reason)
+                .related(
+                    owner.span,
+                    "this owner must remain intact for Drop at pattern completion",
                 ));
             }
         }
@@ -293,7 +310,8 @@ impl FunctionChecker<'_> {
             } else {
                 source.ty
             };
-            self.validate_value_contract(&actual, &borrowing, &ty, binding.span)?;
+            self.validate_value_contract(&actual, &borrowing, &ty, binding.span)
+                .map_err(|error| self.pattern_cleanup_error(binding, error))?;
             self.bind(binding.local, borrowing);
         }
         // No user operation runs during projection/installation. Every surviving
@@ -302,19 +320,39 @@ impl FunctionChecker<'_> {
         Ok(bindings)
     }
 
+    fn pattern_cleanup_error(
+        &self,
+        binding: &ir::PatternBinding,
+        mut error: Diagnostic,
+    ) -> Diagnostic {
+        if binding.discard && self.program.needs_drop(&self.locals[binding.local].ty) {
+            if error.code == "B002" {
+                error.message =
+                    "implicit Drop at pattern completion conflicts with a live loan".into();
+            }
+            error.related(
+                binding.span,
+                "this owner must be ready for implicit Drop at pattern completion",
+            )
+        } else {
+            error
+        }
+    }
+
     pub(super) fn discard_pattern(
         &mut self,
         bindings: &[ir::PatternBinding],
         span: Span,
         continuing: bool,
     ) -> Result<()> {
-        self.cleanup_owners(
-            ir::PatternBinding::discarded(bindings)
-                .into_iter()
-                .map(|binding| super::cleanup::Owner::Local(binding.local)),
-            span,
-            continuing,
-        )?;
+        for binding in ir::PatternBinding::discarded(bindings) {
+            self.cleanup_owners(
+                [super::cleanup::Owner::Local(binding.local)],
+                span,
+                continuing,
+            )
+            .map_err(|error| self.pattern_cleanup_error(binding, error))?;
+        }
         if continuing {
             self.validate_cleanup_retention(span)?;
         }
@@ -340,6 +378,10 @@ impl FunctionChecker<'_> {
         if !continuing {
             return Ok(ir::Stmt::Expr(value));
         }
+        // The acquired head is now carried by the pattern, not by its old
+        // temporary slot. Pure projections must not conflict with that slot's
+        // pending Drop; installed bindings and residual owners retain its loans.
+        self.consume_temporary(&value);
         for test in &pattern.tests {
             self.inspect_pattern_test(
                 test,
@@ -354,7 +396,6 @@ impl FunctionChecker<'_> {
             &value.borrowing,
             PatternStorage::Acquired,
         )?;
-        self.consume_temporary(&value);
         for binding in bindings.iter().filter(|binding| !binding.discard) {
             if self.ephemeral_borrow(
                 self.retained_places(self.states[&binding.local].borrowing.positions().cloned()),

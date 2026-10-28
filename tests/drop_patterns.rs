@@ -186,6 +186,56 @@ fn main() -> I64 {
 }
 
 #[test]
+fn lending_declarations_handoff_the_owner_before_projection_and_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Pair { flag: Bool, left: I64, right: I64 }
+struct Guard['a] { pair: &'a mut Pair }
+impl['a] Drop for Guard['a] {
+    fn drop(self: &mut Guard['a]) -> Unit {
+        self.pair.left = self.pair.left + 10
+        let _ = print_i64(self.pair.left)
+    }
+}
+fn select(pair: &mut Pair) -> Unit {
+    let Guard { pair: Pair { flag: true, .. } } | Guard { pair: Pair { flag: false, .. } } = Guard { pair: &mut *pair }
+    let _ = print_i64(pair.left)
+}
+fn early(pair: &mut Pair) -> I64 {
+    let Guard { pair: Pair { flag: true, .. } } = Guard { pair: &mut *pair } else { return pair.left }
+    pair.left
+}
+fn main() -> I64 {
+    var pair = Pair { flag: true, left: 1, right: 2 }
+    let Guard { pair: Pair { .. } } = Guard { pair: &mut pair }
+    let _ = print_i64(pair.left)
+    let Guard { pair: Pair { left: _, .. } } = Guard { pair: &mut pair }
+    let _ = print_i64(pair.left)
+    match (Guard { pair: &mut pair }) {
+        Guard { pair: Pair { .. } } => { let _ = print_i64(80) }
+    }
+    let _ = print_i64(pair.left)
+    select(&mut pair)
+    pair.flag = false
+    select(&mut pair)
+    let _ = print_i64(early(&mut pair))
+    pair.flag = true
+    let _ = print_i64(early(&mut pair))
+    0
+}
+"#,
+        "lending-pattern-handoff",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"11\n11\n21\n21\n31\n80\n31\n41\n41\n51\n51\n61\n61\n71\n71\n",
+        b"",
+    );
+}
+
+#[test]
 fn copy_patterns_do_not_allow_affine_extraction_source_reuse_or_loan_erasure() {
     for (source, code, message) in [
         (

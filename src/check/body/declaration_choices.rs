@@ -88,6 +88,9 @@ impl FunctionChecker<'_> {
             self.depth = depth;
             self.loans.enter_candidate(statement.span, candidate_index);
             let isolated = (!candidate.reachable).then(|| self.hypothetical());
+            // This path assumes selection. Relocate the head before its pure
+            // projections; the failure path restores the intact `before` owner.
+            self.consume_temporary(&value);
             for test in &candidate.pattern.tests {
                 self.inspect_pattern_test(
                     test,
@@ -103,7 +106,6 @@ impl FunctionChecker<'_> {
                 &value.borrowing,
                 PatternStorage::Acquired,
             )?;
-            self.consume_temporary(&value);
             for binding in bindings.iter().filter(|binding| !binding.discard) {
                 if self.ephemeral_borrow(
                     self.retained_places(

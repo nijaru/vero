@@ -130,6 +130,75 @@ fn loan_note_selects_an_overlapping_candidate() {
 }
 
 #[test]
+fn pattern_copy_errors_distinguish_generic_proof_from_known_affinity() {
+    for (parameters, ty, caller, reason) in [
+        (
+            "[T]",
+            "T",
+            ";fn main()->I64{extract(R{value:7})}",
+            "T is not proven Copy by the generic interface; later instantiations do not change acquisition",
+        ),
+        (
+            "",
+            "Bytes",
+            "",
+            "Bytes is not Copy; borrow the owner to inspect its fields without consuming it",
+        ),
+    ] {
+        let source = format!(
+            "struct R[T]{{value:T}};impl[T] Drop for R[T]{{fn drop(self:&mut R[T])->Unit{{}}}};fn extract{parameters}(owner:R[{ty}])->{ty}{{let R{{value}}=owner;value}}{caller}"
+        );
+        let error = check_source(&source).err().unwrap();
+        assert_eq!(error.code, "B001", "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "value");
+        assert!(
+            error.related.iter().any(|note| note.message == reason),
+            "{error:?}"
+        );
+        let owner = error
+            .related
+            .iter()
+            .find(|note| note.message.contains("Drop at pattern completion"))
+            .unwrap();
+        assert_eq!(&source[owner.span.start..owner.span.end], "R{value}");
+    }
+}
+
+#[test]
+fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results() {
+    for body in [
+        "let Guard{pair:Pair{left,..}}=Guard{pair:&mut pair};*left",
+        "let Guard{pair:Pair{flag:true,left,..}}|Guard{pair:Pair{flag:false,left,..}}=Guard{pair:&mut pair};*left",
+        "let Guard{pair:Pair{flag:true,left,..}}=Guard{pair:&mut pair}else{return 0};*left",
+        "match (Guard{pair:&mut pair}){Guard{pair:Pair{left,..}} if *left>0=>{*left},_=>{0}}",
+    ] {
+        let source = format!(
+            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:&'a mut Pair}};impl['a] Drop for Guard['a]{{fn drop(self:&mut Guard['a])->Unit{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("live result crossed owner Drop");
+        assert_eq!(error.code, "B002", "{source}\n{error:?}");
+        assert!(
+            error
+                .message
+                .contains("implicit Drop at pattern completion"),
+            "{error:?}"
+        );
+        let owner = error
+            .related
+            .iter()
+            .find(|note| note.message.contains("implicit Drop at pattern completion"))
+            .unwrap_or_else(|| panic!("{source}\n{error:?}"));
+        let pattern = &source[owner.span.start..owner.span.end];
+        assert!(
+            pattern.starts_with("Guard{") && pattern.contains("left"),
+            "{pattern}"
+        );
+    }
+}
+
+#[test]
 fn owned_field_extraction_reports_the_implementation_limit() {
     let error = check_source("struct T{}\nstruct S{t:T}\nfn f()->I64{let s=S{t:T{}};let t=s.t;0}")
         .err()

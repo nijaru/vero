@@ -1350,9 +1350,13 @@ The operational checker enters the original block once. At an alternative or ear
 declaration it checks/acquires the initializer once, then replays the remaining
 original statements per candidate against frozen Typing, without a new source
 scope. Static type-use and Drop-ancestor checks run even when the initializer
-diverges before selection. Each path installs its own bindings, destroys residue, and finishes the
-initializer region before the continuation. It keeps the selected order and
-actual loans correlated through subsequent statements, shadowing, loop exits,
+diverges before selection. Ordinary declarations and selected candidate paths retire
+the acquired head's old temporary before pure projections and binding installation,
+as selected matches do. Bindings and residual owners carry its borrowing onward;
+this does not execute destruction during candidate testing. Each path installs its
+own bindings, destroys residue, and finishes the initializer region before the
+continuation. It keeps the selected order and actual loans correlated through
+subsequent statements, shadowing, loop exits,
 and cleanup of all locals in that original block, including earlier locals.
 Continuing paths join only after scope completion, against a baseline with the
 same outside cleanup boundary. Outgoing values are frozen, transferred and
