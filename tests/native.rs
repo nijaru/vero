@@ -2480,7 +2480,9 @@ print_i64(I64.from(child.len()))?
 let owned=match packet{Packet.Data(data)=>{move data}}
 print_view(owned.view())?
 print_view(b"\n")?
-print_i64(inspect(match &factory(){Packet.Data(data)=>{data}}))?
+let produced=factory()
+print_i64(inspect(match &produced{Packet.Data(data)=>{data}}))?
+let _=produced
 var n:Result[I64,Unit]=Ok(7)
 match &mut n{Ok(value)=>{*value=9},Err(unit)=>{()}}
 print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?

@@ -1203,8 +1203,8 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut *slot{Choice.Le
         "var packet=factory();let data=edit(&mut packet);data.push(65);I64.from(read(&packet).len())",
         "let packet=factory();match packet{Packet.Data(data)=>{consume(move data)}}",
         "match factory(){Packet.Data(data)=>{consume(move data)}}",
-        "inspect(match &factory(){Packet.Data(data)=>{data}})",
-        "read_view(match &factory(){Packet.Data(data)=>{data.view()}})",
+        "let packet=factory();inspect(match &packet{Packet.Data(data)=>{data}})",
+        "let packet=factory();read_view(match &packet{Packet.Data(data)=>{data.view()}})",
         "var n:Result[I64,Unit]=Ok(7);match &mut n{Ok(value)=>{*value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
         "let a=bytes();let view=match copied(a.view()){Ok(view)=>{view},Err(unit)=>{b\"\"}};I64.from(view.len())",
         "var a=bytes();var value=Choice.Left(a.view());match &mut value{Choice.Left(view)=>{*view=b\"fixed\"},Choice.Right(view)=>{*view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
@@ -1218,6 +1218,14 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut *slot{Choice.Le
             .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
     }
     for (body, code) in [
+        (
+            "inspect(match &factory(){Packet.Data(data)=>{data}})",
+            "B003",
+        ),
+        (
+            "read_view(match &factory(){Packet.Data(data)=>{data.view()}})",
+            "B003",
+        ),
         (
             "let packet=factory();match &packet{Packet.Data(data)=>{consume(move *data)}}",
             "B001",

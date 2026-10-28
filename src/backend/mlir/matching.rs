@@ -11,6 +11,23 @@ impl Emitter<'_, '_> {
         arms: &[ir::Arm],
         ty: &Ty,
     ) -> Option<Value> {
+        // The result outlives the head, including when it owns a Drop value.
+        let output = (ty != &Ty::Never).then(|| self.slot(ty, true));
+        self.push_region();
+        let result = self.matching_head(value, dereferences, consuming, arms, output);
+        self.pop_region(false);
+        result
+    }
+
+    fn matching_head(
+        &mut self,
+        value: &Expr,
+        dereferences: usize,
+        consuming: bool,
+        arms: &[ir::Arm],
+        output: Option<Value>,
+    ) -> Option<Value> {
+        let head_region = self.regions.len() - 1;
         let mut input = value;
         for _ in 0..dereferences {
             let ExprKind::Deref(inner) = &input.kind else {
@@ -41,10 +58,15 @@ impl Emitter<'_, '_> {
         let labels = arms.iter().map(|_| self.label()).collect::<Vec<_>>();
         let impossible = self.label();
         let join = self.label();
-        let output = (ty != &Ty::Never).then(|| self.slot(ty, true));
+        let head_owners = self.regions.take(head_region);
         self.br(&labels[0]);
         let mut any = false;
         for (index, arm) in arms.iter().enumerate().filter(|(_, arm)| arm.reachable) {
+            // Each decision node starts with the still-initialized head. Native
+            // flags preserve actual ownership along failure and retry edges.
+            for owner in &head_owners {
+                self.regions.register_in(head_region, owner.clone());
+            }
             self.mark(&labels[index]);
             assert_eq!(
                 arm.tests.len(),
@@ -93,6 +115,8 @@ impl Emitter<'_, '_> {
                 }
                 self.pop_region(condition.is_some());
                 let Some(condition) = condition else {
+                    // The guard's exit already cleaned crossed owners.
+                    self.regions.take(head_region);
                     continue;
                 };
                 let selected = self.label();
@@ -111,6 +135,9 @@ impl Emitter<'_, '_> {
                 self.initialized(&scrutinee, false);
             }
             self.discard_pattern(&arm.bindings);
+            for owner in self.regions.take(head_region).iter().rev() {
+                self.drop_value(owner);
+            }
             let result = self.block(&arm.body);
             if let Some(result) = &result {
                 self.transfer(output.as_ref().expect("continuing match output"), result);

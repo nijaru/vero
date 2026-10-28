@@ -1307,8 +1307,12 @@ expression-temporary retention still rejects. Expiration checks prevent slot pro
 or a retained head borrow surviving relocation.
 
 After freezing the Bool and finishing guard cleanup, true selection releases
-inspection-only uses, installs the real bindings, disposes residue and processes the
-original body. Surviving guard loans remain in their actual holders. False removes
+inspection-only uses, installs the real bindings, disposes residue, completes the
+head's auxiliary region and processes the original body. The head region is separate
+from earlier outer preparations; selected bindings occupy the arm region above it.
+Completing the head empties that region without changing active region indices.
+Retained bindings and outer preparations must survive its effects and expiration.
+Surviving guard loans remain in their actual holders. False removes
 only provisional storage and continues selection; no pattern owner was installed.
 Nonlocal guard exits clean the retained whole head. Real guard exits remain published
 while impossible bodies are source-checked under control-isolated hypothetical state.
@@ -1327,8 +1331,11 @@ Native lowering evaluates the head once, follows checked predicate/guard edges a
 uses each selected node's ordinary regions. Every parent tag dominates its payload
 reads. Guard aliases are borrowed addresses or temporary descriptor slots, never
 initialized binding owners. Bool bits freeze before temporary cleanup; only a true
-edge installs bindings and discards residue. Outgoing results move before selected
-binding cleanup. No runtime cleanup selector or semantic source scan is required.
+edge installs bindings, discards residue and destroys head auxiliaries before the
+body. Every decision node registers the same head owners; initialization flags
+preserve actual ownership across retry edges and crossed exits. Match result storage
+belongs outside the head region. Outgoing results move before selected binding
+cleanup. No runtime cleanup selector or semantic source scan is required.
 Declaration alternatives use the same original-tree selections and per-name
 contracts. Their joint product coverage is proved after ordinary type/numeric
 inference; unknown payloads remain possible, rather than becoming invented Never.

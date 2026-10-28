@@ -877,8 +877,12 @@ candidate in the same arm, then later arms, without acquiring bindings or discar
 residue. Real side effects, outer-owner moves and loans surviving cleanup remain and
 constrain those attempts. Overlapping alternatives can therefore run the guard again;
 a repeated move must be valid on each actual path. True acquires bindings and disposes
-residue before the body. Returning, propagating an error, breaking or continuing from
-a guard cleans the still-whole head, not uninstalled binding owners.
+residue, then cleans remaining head auxiliaries before the body, even when the match
+is nested in a larger expression or call argument. Earlier prepared outer arguments
+remain alive. A view depending on a head-local owner cannot survive into the arm;
+name that owner outside the match instead. Independently valid copied descriptors
+may survive head cleanup. Returning, propagating an error, breaking or continuing
+from a guard cleans the still-whole head, not uninstalled binding owners.
 
 Guarded arms contribute no exhaustiveness, even for a literal true condition. An
 unguarded arm must cover each remaining case. Guards belong only to match arms, not
@@ -1133,8 +1137,8 @@ Wildcards/remainders dispose at pattern completion; named `_guard` bindings reta
 lexical lifetime. A plain `let _` discard ends at its full expression.
 
 The complete [temporary-region contract](core-design.md#full-expressions-and-control-heads),
-including all accepted pattern-control forms and their pre-body cleanup, remains
-migration work. These existing cleanup mechanics do not qualify that whole contract.
+beyond the delivered match-head and declaration boundaries, remains migration work.
+These existing cleanup mechanics do not qualify that whole contract.
 
 A defining module may implement the compiler-known Drop trait with
 `fn drop(self: &mut Type) -> Unit`. It makes the type affine and runs before automatic

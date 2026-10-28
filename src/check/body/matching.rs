@@ -26,6 +26,7 @@ struct Head {
     consuming: bool,
     depth: usize,
     region: usize,
+    result_region: usize,
     span: Span,
     expected: Ty,
     required: bool,
@@ -92,6 +93,8 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let warnings = self.warnings.len();
         let values = self.active_values.len();
+        let result_region = self.cleanup_regions.len() - 1;
+        self.cleanup_regions.push();
         let mut value = self.expr(syntax, None)?;
         let structural = arms
             .iter()
@@ -152,6 +155,7 @@ impl FunctionChecker<'_> {
             consuming: !reference,
             depth: self.depth,
             region: self.cleanup_regions.len() - 1,
+            result_region,
             span,
             required,
             values,
@@ -355,9 +359,9 @@ impl FunctionChecker<'_> {
             .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
             .collect::<Vec<_>>();
         let borrowing = self.join(&before, &paths, span, &results, Some(&ty));
-        if let Some(head) = self.temporary_contents.get_mut(&head_slot) {
-            head.kind = super::cleanup::TemporaryKind::Expression;
-        }
+        // Selected paths already completed the head; a noncontinuing join
+        // only retires its bookkeeping, without running hypothetical cleanup.
+        self.end_cleanup_region(span, false)?;
         let mut emitted = std::collections::BTreeSet::new();
         let mut diagnostics = self.warnings.split_off(warnings);
         diagnostics.retain(|warning| emitted.insert((warning.span, warning.code)));
@@ -471,6 +475,29 @@ impl FunctionChecker<'_> {
         self.active_values.truncate(head.values);
         self.live = self.flow.after[&plan.syntax.pattern.span].clone();
         self.discard_pattern(&bindings, candidate.span, reachable && continuing)?;
+        // Bindings belong to the arm above this head region. Failed tests and
+        // false guards retain the whole head; only selection completes it.
+        let owners = self.cleanup_regions.take(head.region);
+        self.cleanup_owners(owners.into_iter().rev(), candidate.span, reachable && continuing)
+            .and_then(|()| {
+                if reachable && continuing {
+                    self.validate_cleanup_retention(candidate.span)
+                } else {
+                    Ok(())
+                }
+            })
+            .map_err(|mut error| {
+                if error.code == "B002" {
+                    error.message = "implicit Drop of a match-head temporary conflicts with a live loan".into();
+                }
+                error.related(
+                    match head.whole.root {
+                        ir::PlaceRoot::Temporary(span) => span,
+                        _ => unreachable!("match head storage"),
+                    },
+                    "match-head temporaries are destroyed before the selected arm; bind an owner outside the match to retain it",
+                )
+            })?;
         let mut body = self.block_context(
             &plan.syntax.body,
             (reachable && continuing && head.expected != Ty::Never).then_some(&head.expected),
@@ -502,7 +529,7 @@ impl FunctionChecker<'_> {
             }
         }
         if reachable && continuing && body.ty != Ty::Never {
-            self.transfer_block_result(&body, head.span, head.region, head.depth);
+            self.transfer_block_result(&body, head.span, head.result_region, head.depth);
         }
         let values = self.active_values.len();
         if reachable

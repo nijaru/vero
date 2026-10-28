@@ -114,6 +114,11 @@ impl<T> Regions<T> {
         self.regions[region].push(owner);
     }
 
+    // Complete a head below selected arm owners without changing region indices.
+    pub fn take(&mut self, region: usize) -> Vec<T> {
+        std::mem::take(&mut self.regions[region])
+    }
+
     pub fn pop(&mut self) -> Vec<T> {
         assert!(
             self.regions.len() > 1,
