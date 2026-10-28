@@ -42,6 +42,14 @@ The main dependency tracks are:
    order and actual retry loans intact. Fixed operator traits, `#[equal]`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
+Prioritize the CPU acquisition/call/cleanup track: extend generic resource
+publication, retained-result validity, and ordinary helper composition from a
+concrete missing public fact and its program. The later
+[parallel/device compatibility checks](design-witnesses.md#parallel-and-device-boundary-compatibility)
+identify no required CPU-core rewrite; GPU implementation is not a prerequisite for
+this work. Revisit an affected core contract immediately if a concrete boundary
+witness contradicts it, rather than deferring that conflict to a future backend.
+
 The tracks overlap; the numbered sections below group work rather than require
 finishing every item in one section before starting another. Select a bounded slice
 from an accepted source contract and its observable outcomes, then identify the
@@ -446,7 +454,7 @@ constrain a future adoption decision; they are not unresolved core source forms.
 | Foreign embedding | Small explicit C import/export, layout, lifetime, allocator pairing, callbacks, no-unwind and FP environment policy | Native-language package imports or stable Vero ABI |
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |
 | Concurrency | One queue/resource handoff with transfer/sharing and cancellation semantics | Universal scheduler, actors, async syntax |
-| External/GPU access | Retain actual storage until quiescence even if a user handle is discarded; separate address stability and completion | All vendors, tensor/shape/scheduling language |
+| External/GPU access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
 | Dynamic erasure | Explicit borrowed versus owning storage, object validity and dispatch compatibility | Implicit boxing or unrestricted family erasure |
 | Editor/package tooling | Shared syntax/checked facts, deterministic no-user-code checking | Persistent semantic platform or self-hosting |
 
@@ -469,6 +477,36 @@ No projection feature is adopted by that comparison. A concrete workload benefit
 and a coherent contract can justify adoption before implementation; native delivery
 must represent those effects and qualify checking/frame/allocation costs rather
 than import another language's access conventions piecemeal.
+
+### Ordinary-code GPU authoring
+
+The [authoring goal](constitution.md#source-and-abstraction) is ordinary functions,
+structured data, generics and helper composition, with routine hardware mechanics
+handled where safe. Broad hardware intent does not require simultaneous backend
+delivery or lowest-common-denominator semantics. No GPU source model, scheduler,
+capability syntax, or backend is selected by that goal.
+
+Before stabilizing parallel/device interfaces, compare complete programs for
+map/reduction, stencils or simulation, structured-data processing, and irregular
+work. The [boundary witnesses](design-witnesses.md#parallel-and-device-boundary-compatibility)
+check the shared core: public generic/callback requirements, actual disjoint access,
+capture and consuming-environment cleanup, reduction/error ordering, and owned or
+scoped external-storage retention. Address-space/layout and numeric capabilities
+must not silently change ordinary source permissions or strict arithmetic.
+
+A concrete conflict blocks the affected core decision, not independent CPU work.
+The present bounded assessment finds extension requirements, not such a conflict;
+continue the CPU acquisition/call/cleanup priority above. Missing device syntax or
+an unavailable backend does not establish a flaw in an accepted CPU contract.
+
+Choose the eventual source model through whole-program and refactoring comparisons,
+not by copying a per-thread kernel surface and assuming wrappers will supply the
+ordinary-code experience. Then qualify an end-to-end backend and a materially
+different target before freezing portability interfaces. Keep specialized schedules
+and hardware operations available where justified without making them prerequisites
+for basic programs. Source compatibility, safe external access and measured
+performance portability remain distinct claims; this direction delivers none of
+them merely by being documented.
 
 ## Decisions deliberately outside the next core
 

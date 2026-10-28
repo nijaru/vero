@@ -83,6 +83,13 @@ or borrow-free workarounds. Associated types, bounded origin-indexed families,
 closures, and opaque returns must share that model. Useful borrowed iteration
 and lending are qualification requirements, not syntax-only features.
 
+Future GPU programming should feel like ordinary Vero, preserving functions,
+structured data, generics, and helper composition without making launch geometry,
+manual transfers, or synchronization routine authoring requirements. Design for
+common compute hardware broadly, with specialized control when justified. This is
+an authoring goal, not a promise that arbitrary sequential code is parallel or that
+every operation is available on every device; CPU-first bounds delivery, not that goal.
+
 Libraries own collection, text, I/O, serialization, and application policy.
 Compiler-known primitives must have explicit checked contracts and ordinary
 compositional wrappers. Do not extend builtin-only exceptions to conceal a

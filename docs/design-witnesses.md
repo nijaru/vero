@@ -1998,9 +1998,60 @@ a new standard retry helper requires real reuse, not another language mechanism.
 U/E remaining outside fresh 'w excludes that writer loan, not all dependencies on
 cleanup or completion effects. These must still be checked in either policy.
 
+### Parallel and device boundary compatibility
+
+These are admission checks for later parallel/external-memory APIs, not adopted GPU
+syntax, implemented support, or prerequisites for independent CPU migration. They
+check the [ordinary-code authoring goal](constitution.md#source-and-abstraction)
+against the existing core before affected interfaces stabilize:
+
+- **Map and reduction through ordinary helpers.** Read two arrays, validate their
+  lengths, compute owned output `out[i] = scale(x[i], alpha) + y[i]`, reduce its
+  squared elements, then print the scalar and write the output. For `x=[1,2,3]`,
+  `y=[10,20,30]`, and `alpha=2`, require `[12,24,36]` and `2016`. Extract scale,
+  forward it generically, and move it across modules without changing acquisition,
+  captures, or permission. Device eligibility and transitive operation requirements
+  must be public checked facts, not favorable specialized-body permission. A
+  sequential fold keeps its order and failures; a parallel reduction needs its own
+  specified grouping/numeric policy. Parallel error selection, partial work and
+  cleanup cannot silently inherit sequential first-error behavior.
+- **Double-buffered stencil.** With zero beyond either end, sum each cell and its
+  two neighbors from the previous buffer. `[1,2,4,8]` must produce `[3,7,14,12]`,
+  then `[10,24,33,26]` on the next step. Share input reads, partition output writes,
+  finish every worker and retained derivative, then exchange buffer roles. The
+  left-to-right in-place version instead produces `[3,9,21,29]` on its first step;
+  offloading cannot silently substitute the parallel algorithm. Different dynamic
+  indexes or one exclusive host borrow do not prove worker independence.
+- **Task captures and callback cleanup.** Compare shared inputs, disjoint mutable
+  parts, and transferred owned state. Shared invocation is not a concurrent-sharing
+  or purity promise, and distinct capture names do not prove disjoint referents.
+  A consuming callback destroys remaining captures before returning: a helper
+  cannot wait until afterward to join tasks borrowing those captures. Keep the
+  environment alive through joining, transfer owners into task storage, or complete
+  those borrows before consuming invocation ends. Ordinary capture defaults and
+  whole-value readiness still apply.
+- **Submission, failure and actual completion.** Compare runtime-owned submission
+  with scope-bounded borrowing. Transfer ready owners into the runtime before
+  establishing external accesses; refusal before submission can return the actual
+  unsubmitted owners. After submission, errors cannot return usable buffers without
+  proving quiescence or retaining the pending protection. A movable ticket need not
+  be the storage owner; putting a suspended `&mut` in an ordinary guard does not
+  make that descriptor ready. A borrowed scope must not return normally while
+  external accesses remain possible, even after completion reports an error.
+
 Later external-memory APIs must prevent storage reuse until actual completion even
 when the user-visible operation handle is dropped or forgotten. A cancellation
-request is not a quiescence proof; pinning is not completion either.
+request is not a quiescence proof; pinning is not completion either. Leaking a ticket
+alone cannot retain arbitrary caller-owned stack storage. No universal blocking
+Drop or compulsory completion for all affine values follows.
+
+Repeat the composition pressure with structured records and variable/skewed work,
+not only dense tensors. Address spaces, transfer/layout, sharing, target capability,
+and reduction/error policies remain contracts to choose before their interfaces
+stabilize. The strict CPU arithmetic and ordinary ownership rules are not relaxed
+by a target choice; unsupported routes diagnose rather than silently change meaning.
+These bounded scenarios identify no required CPU-core rewrite, not a proof of a
+complete GPU design, race freedom, or performance portability.
 
 ## Owned text and byte ranges
 
