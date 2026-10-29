@@ -1,0 +1,77 @@
+import "pool.vro"
+
+fn forward['pool, 'data](items: List[pool.Lease['pool, &'data mut Bytes]]) -> List[pool.Lease['pool, &'data mut Bytes]] {
+    items
+}
+
+pub fn run() -> Result[I64, IoError] {
+    var a = bytes()
+    a.push(65)
+    var b = bytes()
+    b.push(66)
+    {
+        var first = pool.Pool.new(&mut a)
+        var second = pool.Pool.new(&mut b)
+        {
+            var leases: List[pool.Lease[&mut Bytes]] = list()
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(1)
+                }
+            }
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(2)
+                }
+            }
+            leases.push(left)
+            leases.push(right)
+            let forwarded = forward(leases)
+            print_view(forwarded.at(0).get().view())?
+            print_view(b"\n")?
+        }
+        # Ending the collection returns the borrowed buffers, not their owners.
+        {
+            let left = match first.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(3)
+                }
+            }
+            print_view(left.get().view())?
+            print_view(b"\n")?
+        }
+        {
+            let right = match second.checkout() {
+                Ok(lease) => {
+                    lease
+                },
+                Err(_) => {
+                    return Ok(4)
+                }
+            }
+            print_view(right.get().view())?
+            print_view(b"\n")?
+        }
+    }
+    # The pools also have to end before their backing buffers can be reused.
+    a.push(67)
+    b.push(68)
+    print_view(a.view())?
+    print_view(b"\n")?
+    print_view(b.view())?
+    print_view(b"\n")?
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    run()
+}

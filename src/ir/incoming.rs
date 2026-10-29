@@ -290,6 +290,52 @@ impl CheckedProgram {
             .min()
     }
 
+    // An owned long result cannot retain a child of current storage without
+    // the last receiver's lease reaching its origin. Detaching a descriptor can
+    // supply such a result, but cannot reinstall its suspended parent. Check
+    // these peers together on cleaned exits; this grants no outside readiness.
+    // Keep unrelated eligible classes conservative rather than conflating them.
+    pub(crate) fn joint_result_origins(
+        &self,
+        function: usize,
+    ) -> std::collections::BTreeMap<Vec<Component>, super::origins::Origin> {
+        let signature = &self.signatures[function];
+        let results = self
+            .borrow_leaves(&signature.result)
+            .into_iter()
+            .filter_map(|(path, leaf)| {
+                let Ty::Reference {
+                    origin,
+                    access: Access::Exclusive,
+                    referent,
+                } = leaf.ty()
+                else {
+                    return None;
+                };
+                (!self.contains_borrow(&referent)).then_some((path, origin))
+            })
+            .collect::<Vec<_>>();
+        if results.is_empty() {
+            return Default::default();
+        }
+        let groups = self
+            .writable_slots(function)
+            .keys()
+            .filter_map(|source| self.joint_storage_origin(function, source))
+            .collect::<std::collections::BTreeSet<_>>();
+        results
+            .into_iter()
+            .filter_map(|(path, origin)| {
+                let mut eligible = groups
+                    .iter()
+                    .copied()
+                    .filter(|storage| !signature.bounds.outlives(*storage, origin));
+                let storage = eligible.next()?;
+                eligible.next().is_none().then_some((path, storage))
+            })
+            .collect()
+    }
+
     // A fresh invocation cannot lend receiver metadata into this fixed-data
     // frontier. Query rigid declaration bounds, never caller substitutions.
     // Stores still require ready values and reject actual self-retention.
@@ -511,6 +557,61 @@ mod tests {
             assert_eq!(groups.len(), 2, "{source}");
             assert_eq!(receivers[0] == receivers[1], same_receiver, "{source}");
             assert_eq!(groups[0] == groups[1], same_group, "{source}");
+        }
+    }
+
+    #[test]
+    fn long_result_peers_follow_rigid_last_receiver_bounds() {
+        for (source, qualified) in [
+            (
+                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'d mut I64{loop{}}",
+                true,
+            ),
+            (
+                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'s mut I64{loop{}}",
+                false,
+            ),
+            (
+                "fn probe['s,'d,'r,'b](slot:&'s mut &'d mut I64)->&'r mut I64 where 's:'b,'b:'r{loop{}}",
+                false,
+            ),
+            (
+                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'static mut I64{loop{}}",
+                true,
+            ),
+            (
+                "fn probe['d](slot:&'static mut &'d mut I64)->&'d mut I64{loop{}}",
+                false,
+            ),
+            (
+                "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64{loop{}}",
+                false,
+            ),
+            (
+                "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64 where 's:'t,'t:'s{loop{}}",
+                true,
+            ),
+            (
+                "struct Link['last,'d]{slot:&'last mut &'d mut I64}\nfn probe['outer,'last,'d,'r](link:&'outer mut Link['last,'d])->&'r mut I64 where 'last:'r{loop{}}",
+                false,
+            ),
+            (
+                "struct Slot['d]{item:&'d mut I64}\nfn probe['s,'d,'r](slot:&'s mut Slot['d])->&'r mut Slot['d] where 'd:'r{loop{}}",
+                false,
+            ),
+        ] {
+            let program =
+                crate::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+            let function = program
+                .signatures
+                .iter()
+                .position(|signature| signature.name == "probe")
+                .unwrap();
+            assert_eq!(
+                program.joint_result_origins(function).contains_key(&[][..]),
+                qualified,
+                "{source}"
+            );
         }
     }
 

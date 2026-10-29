@@ -111,8 +111,47 @@ impl FunctionChecker<'_> {
         };
         let mut left_place = self.referent_place(&args[0].value);
         self.freeze_place_address(&mut left_place, args[0].value.span);
-        let left_contents = self.contents(&left_place, &output_for_target(&args[0].value.ty), span);
         let right = &args[1].value;
+        let mut right_place = matches!(builtin, Builtin::Swap).then(|| self.referent_place(right));
+        if let Some(place) = &mut right_place {
+            self.freeze_place_address(place, right.span);
+        }
+        value.borrowing = self.exchange_contents(
+            builtin,
+            &output_for_target(&args[0].value.ty),
+            &left_place,
+            right,
+            right_place.as_ref(),
+            span,
+        )?;
+        Ok(value)
+    }
+
+    fn exchange_contents(
+        &mut self,
+        builtin: Builtin,
+        ty: &Ty,
+        left: &crate::ir::Place,
+        right: &Expr,
+        right_place: Option<&crate::ir::Place>,
+        span: Span,
+    ) -> Result<crate::ir::borrowing::Borrowing> {
+        // Each captured target denotes one actual initialized slot. Keep both
+        // sides in the same address world rather than scattering their old and
+        // replacement inventories independently into every possible target.
+        if let Some(choices) = self.exchange_address_choices(left, right_place, span)? {
+            return self.selected_address_effects(choices, span, |checker, selected| {
+                checker.exchange_contents(builtin, ty, selected, right, right_place, span)
+            });
+        }
+        if let Some(place) = right_place
+            && let Some(choices) = self.exchange_address_choices(place, Some(left), span)?
+        {
+            return self.selected_address_effects(choices, span, |checker, selected| {
+                checker.exchange_contents(builtin, ty, left, right, Some(selected), span)
+            });
+        }
+        let left_contents = self.contents(left, ty, span);
         if matches!(builtin, Builtin::Replace) {
             if self.ephemeral_borrow(self.retained_places(right.borrowing.positions().cloned())) {
                 return Err(Diagnostic::new(
@@ -122,17 +161,17 @@ impl FunctionChecker<'_> {
                 ));
             }
             self.check_storage_retention(
-                &left_place,
+                left,
                 self.retained_places(right.borrowing.positions().cloned()),
                 span,
             )?;
-            value.borrowing = self.freeze_value(&left_contents, span);
-            self.store_contents(&left_place, &[], &right.borrowing, false, span)?;
+            let displaced = self.freeze_value(&left_contents, span);
+            self.store_contents(left, &[], &right.borrowing, false, span)?;
+            Ok(displaced)
         } else {
-            let mut right_place = self.referent_place(right);
-            self.freeze_place_address(&mut right_place, right.span);
-            let left_addresses = self.physical(&left_place);
-            let right_addresses = self.physical(&right_place);
+            let right_place = right_place.expect("swap has two captured targets");
+            let left_addresses = self.physical(left);
+            let right_addresses = self.physical(right_place);
             if left_addresses
                 .iter()
                 .any(|left| right_addresses.iter().any(|right| left.overlaps(right)))
@@ -143,23 +182,69 @@ impl FunctionChecker<'_> {
                     "swap requires nonoverlapping storage",
                 ));
             }
-            let right_contents = self.contents(&right_place, &output_for_target(&right.ty), span);
+            let right_contents = self.contents(right_place, ty, span);
             self.check_storage_retention(
-                &left_place,
+                left,
                 self.retained_places(right_contents.positions().cloned()),
                 span,
             )?;
             self.check_storage_retention(
-                &right_place,
+                right_place,
                 self.retained_places(left_contents.positions().cloned()),
                 span,
             )?;
-            let left_contents = self.freeze_value(&left_contents, args[0].value.span);
-            let right_contents = self.freeze_value(&right_contents, right.span);
-            self.store_contents(&left_place, &[], &right_contents, false, span)?;
-            self.store_contents(&right_place, &[], &left_contents, false, span)?;
+            // A getter's &mut T carrier and its loaded T have different
+            // lifecycles; their snapshots must not share expression coordinates.
+            use crate::ir::capabilities::ExchangeSide;
+            let left_contents = self.freeze_exchange(&left_contents, span, ExchangeSide::Left);
+            let right_contents = self.freeze_exchange(&right_contents, span, ExchangeSide::Right);
+            self.store_contents(left, &[], &right_contents, false, span)?;
+            self.store_contents(right_place, &[], &left_contents, false, span)?;
+            Ok(Default::default())
         }
-        Ok(value)
+    }
+
+    fn exchange_address_choices(
+        &self,
+        place: &crate::ir::Place,
+        other: Option<&crate::ir::Place>,
+        span: Span,
+    ) -> Result<Option<super::selection::AddressChoices>> {
+        use super::capabilities::Opaque;
+        use crate::{check::authority::proof::Proof, ir::PlaceRoot};
+        let Some(mut choices) = self.address_choices(place) else {
+            return Ok(None);
+        };
+        if let Some(other) = other
+            && let PlaceRoot::Through {
+                positions: left, ..
+            } = &place.root
+            && let PlaceRoot::Through {
+                positions: right, ..
+            } = &other.root
+            && let ([left], [right]) = (left.as_slice(), right.as_slice())
+            && [left, right].iter().all(|position| {
+                let value = self.capabilities.value(position);
+                value.access == Access::Exclusive && value.opaque == Opaque::None
+            })
+            && self.capabilities.permission(left, right) == Proof::yes()
+            && self.capabilities.permission(right, left) == Proof::yes()
+            && self.whole_storage_targets(place).is_some()
+            && let Some(targets) = self.whole_storage_targets(other)
+        {
+            // Joint Ex DATA excludes an actual overlapping pair, not every
+            // overlap in its marginal candidate sets. Discard only impossible
+            // finite address worlds; never infer Q from MAY target equality.
+            if !choices.retain_targets(|target| targets.iter().any(|other| !target.overlaps(other)))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "B002",
+                    "swap requires nonoverlapping storage",
+                ));
+            }
+        }
+        Ok(Some(choices))
     }
 
     fn exchange_call_operand(&mut self, syntax: &ast::Expr) -> Result<CallOperand> {

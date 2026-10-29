@@ -19,6 +19,95 @@ impl FunctionChecker<'_> {
         }
     }
 
+    pub(in crate::check::body) fn member_pointer(&self, storage: &Place) -> bool {
+        use crate::ir::loans::Access;
+        let PlaceRoot::Through {
+            positions,
+            access: Access::Exclusive,
+            ..
+        } = &storage.root
+        else {
+            return false;
+        };
+        let [position] = positions.as_slice() else {
+            return false;
+        };
+        let Position::Member(scope, path) = self.capabilities.storage_role(position) else {
+            return false;
+        };
+        !path.contains(&Component::Element)
+            && self.members.iter().any(|member| {
+                member.scope == **scope
+                    && matches!(
+                        self.program.component_type(&member.ty, path),
+                        Ty::Reference {
+                            access: Access::Exclusive,
+                            ..
+                        }
+                    )
+            })
+    }
+
+    pub(super) fn destruction_member_hook(
+        &mut self,
+        function: usize,
+        ty: &Ty,
+        place: &Place,
+        site: &CallSite,
+    ) -> Result<bool> {
+        use crate::ir::loans::Access;
+        if !matches!(place.root, PlaceRoot::Member(_)) {
+            return Ok(false);
+        }
+        let contents = self.contents(place, ty, site.span());
+        for (path, _) in self.program.borrow_leaves(ty) {
+            let Ty::Reference {
+                access: Access::Exclusive,
+                referent,
+                ..
+            } = self.program.component_type(ty, &path)
+            else {
+                continue;
+            };
+            if path.contains(&Component::Element) || !self.program.contains_borrow(&referent) {
+                continue;
+            }
+            let positions = contents.positions_at(&path).cloned().collect::<Vec<_>>();
+            let [position] = positions.as_slice() else {
+                continue;
+            };
+            if position.is_repeated() {
+                continue;
+            }
+            let pointer = Place {
+                root: PlaceRoot::Through {
+                    storage: vec![],
+                    loans: contents.at(&path).to_vec(),
+                    positions: positions.clone(),
+                    access: Access::Exclusive,
+                    holder: None,
+                },
+                fields: vec![],
+            };
+            if let Some(choices) = self.address_choices(&pointer) {
+                // The binder owns one actual descriptor, not the residual
+                // inventory. Its metadata target and every hook write must
+                // share one address world; unselected pools keep their old
+                // contents. This does not identify a source-level Element.
+                self.selected_address_effects(choices, site.span(), |checker, selected| {
+                    let target = selected
+                        .selected_target()
+                        .expect("selected member metadata");
+                    checker.capabilities.narrow_address(position, &target);
+                    checker.destruction_hook(function, ty, place, site)?;
+                    Ok(crate::ir::borrowing::Borrowing::default())
+                })?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     pub(super) fn destruction_members(
         &mut self,
         population: &Place,

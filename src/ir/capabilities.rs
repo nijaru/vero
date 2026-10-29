@@ -159,6 +159,12 @@ pub enum EffectPort {
     Reachable(Incoming, Vec<super::incoming::Step>),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ExchangeSide {
+    Left,
+    Right,
+}
+
 // Finite value positions within one checked function frame. A binding's value
 // can change without changing its issuance site's retention summary.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -170,6 +176,8 @@ pub enum Position {
     // Ephemeral substitutions must not share span-only names across binders.
     Scoped(Box<MemberScope>, Box<Position>),
     Expression(Span, Vec<Component>),
+    // Captured slot DATA must not alias either evaluated getter descriptor.
+    Exchange(Span, ExchangeSide, Vec<Component>),
     // A signature-directed borrow, distinct from source operations at this span.
     Adjustment(Span, Vec<Component>),
     // A provisional reference view, not a selected pattern binding's value.
@@ -217,6 +225,7 @@ impl Position {
             | Self::Member(_, path)
             | Self::Temporary(_, path)
             | Self::Expression(_, path)
+            | Self::Exchange(_, _, path)
             | Self::Adjustment(_, path)
             | Self::Exit(_, path)
             | Self::Lifetime(_, path, _) => path,
@@ -291,6 +300,11 @@ impl Position {
             | (Self::Adjustment(x, a), Self::Adjustment(y, b))
             | (Self::Exit(x, a), Self::Exit(y, b))
                 if x == y =>
+            {
+                Some((a, b))
+            }
+            (Self::Exchange(x, side_a, a), Self::Exchange(y, side_b, b))
+                if x == y && side_a == side_b =>
             {
                 Some((a, b))
             }

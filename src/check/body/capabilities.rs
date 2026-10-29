@@ -154,7 +154,7 @@ impl Frame {
         let removed = self
             .values
             .keys()
-            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span))
+            .filter(|position| matches!(position, Position::Expression(owner, _) | Position::Exchange(owner, _, _) | Position::Adjustment(owner, _) | Position::Loaded(owner, _) | Position::Lifetime(owner, _, _) | Position::FamilyInput(owner, _, _) | Position::FamilyOutput(owner, _, _) if *owner == span) || matches!(position, Position::Effect(site, _, _) if site.span() == span))
             .cloned()
             .collect::<BTreeSet<_>>();
         self.forget(&removed);
@@ -711,6 +711,8 @@ impl Frame {
             .collect::<BTreeMap<_, _>>();
         let referent = self.copy_referent(sources);
         let excluded = self.copied_exclusions(&position, sources);
+        // Freeze checked nonreflexive current-role evidence before copying
+        // clears observation roles. Equal roles are still aliases, not Ex peers.
         let permissions = self
             .values
             .keys()
@@ -718,8 +720,8 @@ impl Frame {
                 let mut forward = Proof::yes();
                 let mut reverse = Proof::yes();
                 for source in sources {
-                    forward = forward.and(&self.permission(other, source));
-                    reverse = reverse.and(&self.permission(source, other));
+                    forward = forward.and(&self.transported_observation_permission(other, source));
+                    reverse = reverse.and(&self.transported_observation_permission(source, other));
                 }
                 (other.clone(), (forward, reverse))
             })
@@ -845,6 +847,13 @@ impl Frame {
         position
     }
 
+    pub fn restrict_address(&mut self, source: &Position, target: &Place) -> bool {
+        // Selecting an address constrains existing tuple choices too. Retargeting
+        // an incompatible Case would detach a pointer from its whole-value data.
+        self.values
+            .restrict(source, |value| value.places.contains(target))
+    }
+
     pub fn select_address(
         &mut self,
         span: crate::source::Span,
@@ -853,17 +862,22 @@ impl Frame {
     ) -> Position {
         let position = Position::Selected(span, Box::new(source.clone()), target.clone());
         self.copy(position.clone(), &BTreeSet::from([source.clone()]));
-        self.values.transform(&position, |value| {
+        self.values
+            .observe_roles(&position, std::slice::from_ref(source));
+        self.narrow_address(&position, target);
+        position
+    }
+
+    pub fn narrow_address(&mut self, position: &Position, target: &Place) {
+        self.values.transform(position, |value| {
             if value.supply.possible {
                 value.places = BTreeSet::from([target.clone()]);
             }
         });
-        self.values
-            .observe_roles(&position, std::slice::from_ref(source));
-        // The address world selects one owner without retargeting the frozen
-        // DATA/loan footprint. Narrow only an already-proved observation's
-        // current role to the corresponding field of that selected owner.
-        if let Some(view) = self.referents.get(&position) {
+        // Select an actual descriptor's address without retargeting its frozen
+        // DATA/loan footprint. Existing observations narrow only their current
+        // role, never their retained validity or ancestry.
+        if let Some(view) = self.referents.get(position) {
             for (path, observations) in &view.descriptors {
                 let mut fields = target.fields.clone();
                 fields.extend_from_slice(path);
@@ -873,7 +887,6 @@ impl Frame {
                 }
             }
         }
-        position
     }
 
     pub fn exact_address(&self, place: &Place) -> bool {
@@ -1266,9 +1279,12 @@ impl super::FunctionChecker<'_> {
             .source
             .storage()
             .is_some_and(|(parent, _)| parent.is_repeated())
+            || self.member_pointer(&storage.destination)
         {
-            // The typed schema opens ALL pointees of the captured population.
-            // Their current identity is not an exact selected-member address.
+            // The typed schema opens the captured population's pointees. An
+            // actual owned member may also observe its current pointee through
+            // its own metadata descriptor. Population Q accounts for the other
+            // occurrences; neither case identifies a source-level element.
             self.resolved_storage_targets(&storage.descriptor())?
         } else {
             if !storage
@@ -1403,6 +1419,15 @@ impl super::FunctionChecker<'_> {
         span: crate::source::Span,
     ) -> crate::ir::borrowing::Borrowing {
         self.freeze_positions(borrowing, |path| Position::Expression(span, path))
+    }
+
+    pub(super) fn freeze_exchange(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        span: crate::source::Span,
+        side: crate::ir::capabilities::ExchangeSide,
+    ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| Position::Exchange(span, side, path))
     }
 
     pub(super) fn freeze_family_input(
@@ -1575,6 +1600,26 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn selecting_an_address_preserves_correlated_whole_value_data() {
+        let pointer = local(0);
+        let payload = local(1);
+        let mut first = Frame::default();
+        first.seed(pointer.clone(), value([place(10)].into()));
+        first.seed(payload.clone(), value([place(20)].into()));
+        let mut second = Frame::default();
+        second.seed(pointer.clone(), value([place(11)].into()));
+        second.seed(payload.clone(), value([place(21)].into()));
+        let mut third = Frame::default();
+        third.seed(pointer.clone(), value([place(10)].into()));
+        third.seed(payload.clone(), value([place(22)].into()));
+        let mut joined = Frame::join(&[first, second, third], |_, _| false);
+        assert!(joined.restrict_address(&pointer, &place(10)));
+        // Equal addresses do not identify one whole-value supplier.
+        assert_eq!(joined.value(&payload).places, [place(20), place(22)].into());
+        assert!(!joined.restrict_address(&pointer, &place(11)));
+    }
+
     #[test]
     fn joint_current_copies_keep_cases_after_sources_are_replaced_or_retired() {
         let mut first = Frame::default();
@@ -1846,6 +1891,32 @@ mod tests {
         frame.copy(saved.clone(), &[b.clone()].into());
         frame.seed(b.clone(), value([place(20)].into()));
         assert!(!frame.current_group_closed(&[b].into(), &[saved].into()));
+    }
+
+    #[test]
+    fn population_closure_is_not_an_exclusive_identity_or_child_waiver() {
+        let mut frame = Frame::default();
+        let population = Position::Incoming(Incoming::new(0, vec![Component::Element]), vec![]);
+        frame.seed(population.clone(), value([place(10)].into()));
+        let view = Position::Referent(Box::new(local(2)), vec![]);
+        frame.project(view.clone(), &[population.clone()].into());
+        let group = [population.clone()].into();
+        assert!(!frame.current_group_closed(&group, &[view.clone()].into()));
+        frame.set_population(&population, &population, Proof::yes());
+        assert!(frame.current_group_closed(&group, &[view.clone()].into()));
+        assert_eq!(frame.permission(&population, &population), Proof::no());
+        assert_eq!(
+            frame.observation_permission(&population, &view),
+            Proof::no()
+        );
+        let child = local(3);
+        frame.borrow(
+            child.clone(),
+            BTreeSet::new(),
+            Access::Exclusive,
+            &test_referent(view),
+        );
+        assert!(!frame.current_group_closed(&group, &[child].into()));
     }
 
     #[test]

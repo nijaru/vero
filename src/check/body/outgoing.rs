@@ -54,6 +54,7 @@ impl FunctionChecker<'_> {
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
         let mut joint = BTreeMap::<ir::origins::Origin, Vec<_>>::new();
+        let result_groups = self.program.joint_result_origins(self.function);
         if let Some(value) = value {
             // Every declared port is an obligation, including sparse payloads
             // with no role. Typed absence or checked vacancy can discharge one.
@@ -86,7 +87,17 @@ impl FunctionChecker<'_> {
                 if !value.may_contain(&path) {
                     absent.insert(port.clone());
                 }
-                frame.insert(port, value.positions_at(&path).cloned().collect());
+                let positions = value
+                    .positions_at(&path)
+                    .cloned()
+                    .collect::<std::collections::BTreeSet<_>>();
+                if let Some(origin) = result_groups.get(&path) {
+                    joint.entry(*origin).or_default().push((
+                        positions.clone(),
+                        !value.may_contain(&path) || value.vacancy(&path).is_some(),
+                    ));
+                }
+                frame.insert(port, positions);
             }
         }
         // Observe the original caller destinations, not the referents of a
@@ -152,9 +163,10 @@ impl FunctionChecker<'_> {
             }
             frame.insert(port, positions);
         }
-        // Check each rigid storage-origin group's UNION, not each receiver alone.
-        // Distinct frontiers must be compatible even when their supplier sets
-        // overlap. Outside holders are deliberately not part of this minimum.
+        // Check each rigid storage-origin group's UNION, including eligible
+        // owned long-result leaves, not each receiver alone. Distinct frontiers
+        // must be compatible even when their supplier sets overlap. Outside
+        // holders are deliberately not part of this minimum.
         for frontiers in joint.values() {
             use crate::check::authority::{Access, Requirement, proof::Proof};
             let mut permission = Proof::yes();

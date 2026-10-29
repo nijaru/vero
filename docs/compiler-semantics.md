@@ -371,10 +371,12 @@ The type proof is not inferred from empty current contents. Family contracts,
 suppliers, acquisition and storage-retention checks still apply; borrow-free values
 may own allocations and have effectful Drop hooks. This exception admits forwarded
 collections of leases of owned Bytes. Shared-view leases use the separate Shared-only
-member admission and still require exact borrowed-graph transport; Exclusive
-borrowed-buffer leases remain restricted. Coarse family destinations with
-borrow-containing actuals and Element/coarse hidden descriptor-write reconstruction
-remain staged.
+member admission and still require exact borrowed-graph transport. Concrete
+Exclusive borrowed-buffer leases additionally use the member's current metadata
+pointer and checked long-result/current-frontier relationship described below.
+Canonical Incoming pointee populations retain unselected old values through weak
+writes. Element/coarse hidden descriptor-write reconstruction and general opaque
+family destinations with borrowing actuals remain staged.
 
 `Borrowing` stores proof-bearing whole-occurrence vacancies separately from supplied
 families, descriptor graphs, and concrete `Presence` tags. A checked Full-family
@@ -918,7 +920,11 @@ joins conjoin every continuing present world, and only verified absence is vacuo
 Whole-population entitlement is separate from an exact holder. It requires current
 loaded roles matching either the complete owned component below a validated finite
 base or all pointees opened by a repeated receiver in the captured typed schema.
-The latter keeps a dependent pointee population, not one exact member address.
+An actual owned member may also observe its current pointee through its own
+Exclusive metadata field. That field must be a finite current role of an active
+private member binder, and the loaded roles must still match the canonical current
+storage. Population Q accounts for the other occurrences; this does not turn a
+canonical pointee population into one exact member address.
 A selected Element address alone or frozen old bits cannot establish this identity.
 Internal population compatibility, external Q, real guards and active arguments
 still check normally; Shared observation gives no exclusive peer permission.
@@ -951,18 +957,33 @@ child. Producers check each eligible population AND ordinary Q between all front
 in the origin group after complete cleanup on every normal exit. Calls can preserve
 compatibility across independent receivers despite overlapping candidate pools.
 Receiver/data outlives bounds and unrelated storage-origin classes remain conservative.
-This grants no DATA, exact address, external-loan recovery or result-style storage
-waiver. Nested whole-T transport keeps its enclosing occurrence scope rather than
+Owned result Ex leaves with borrow-free referents may join one eligible group when
+its rigid storage origin cannot outlive the result origin (`joint_result_origins`).
+A child of current storage cannot reach that result origin; a detached owner can
+lend longer, but its suspended parent cannot be reinstalled. Every cleaned exit
+checks the combined current/result group, including both permission directions
+and distinct-occurrence populations. Observed pointees below returned references
+are not owned result leaves. Multiple unrelated eligible classes decline this
+additional result qualification.
+
+Calls apply this minimum to actual post-store current slots and qualifying result
+positions. Weak scatters additionally require the old-target closure below; the
+directed result context is insufficient. Displaced values and outside holders
+receive no new permissions. This grants no DATA, exact address, external-loan recovery
+or result-style storage waiver. Nested whole-T transport keeps its enclosing occurrence scope rather than
 treating independently apart leaves as independent whole suppliers.
 
 An ambiguous store also retains unselected old slots. Its possible-address union
 does not prove that every target belongs to the producer's checked population.
 Before qualifying such a store, the caller closes the complete rigid-origin group
-of old finite canonical slots: they must be mutually compatible and compatible in
-both directions with every exposed input. Same-current-descriptor identity is a
-transition premise only; every unequal pair of underlying current roles still needs
-ordinary Q. The closure must be unconditional, not an unresolved fact. Missing
-evidence, opaque families and coarse destinations decline this qualification.
+of old canonical slots or Incoming pointee populations: they must be mutually
+compatible and compatible in both directions with every exposed input. Repeated
+coordinates additionally require distinct-occurrence population Q. Same-current
+roles are a transition premise only, with population Q required for repeated roles;
+every unequal pair still needs both directions of ordinary Q. This does not authorize
+ordinary Exclusive access through coarse identity. The closure must be unconditional,
+not an unresolved fact. Missing evidence, opaque families and ordinary Element
+destinations decline this qualification.
 Changed/changed pairs then use the producer's joint check; changed/retained pairs
 use the closed input context; retained/retained pairs keep their original Q.
 Weak stores still retain old candidates, DATA alternatives, loans and guards.
@@ -1047,8 +1068,10 @@ Copies freeze their observation graph under the new pointer identity; reusing a 
 site cannot retarget an older result. `body/capabilities/identity.rs` keeps
 current-value role sets separate from Q. Role provenance belongs to each Case under
 the same choices as DATA; its union and completeness are derived projections.
-Only typed current observations carry it. Generic fact copies and new children do
-not inherit it, and equal-DATA replacement still revokes it. Conditional writes
+Only typed current observations carry it. Copies freeze their checked nonreflexive
+relations before clearing those roles; equal roles do not become independent
+Exclusive peers. Generic fact copies and new children do not inherit current-role
+identity, and equal-DATA replacement still revokes it. Conditional writes
 revoke only affected worlds, without erasing frozen DATA, loans or guards. Incomplete
 provenance still retains its remaining dependencies for collection. Shared
 observations of one descriptor are compatible reads, not two exclusive peers; a
@@ -1739,6 +1762,9 @@ may belong to distinct roots or one reborrow's multi-target root. When canonical
 resolution and descriptor footprints agree, checking
 splits the entire replacement: one address covers displaced-value cleanup, all
 nested effects, and strong installation; unselected owners remain unchanged.
+Selection first constrains existing relation cases to that possible address, keeping
+an opaque whole value's other fields under the same supplier choice. Equal addresses
+do not identify one supplier, and nonphysical provenance declines this partition.
 It joins complete resulting states, rather than independently choosing a target
 for each slot write. Original pointer DATA and exclusive entitlement remain
 required, and the prepared RHS stays held throughout.
@@ -1757,6 +1783,13 @@ and dependencies still accumulate conservatively, and the captured address grant
 no DATA or peer authority. An already-selected view cannot re-expand its original
 multi-target roots into other address worlds. Multiple independently selectable arguments retain the
 ordinary conservative effect path.
+
+Initialized exchange selects both operands within the same effect world. Checked
+bidirectional Exclusive Q can exclude overlapping pairs from finite, complete
+candidate-address sets; marginal set overlap alone is not an actual alias. Without
+that joint entitlement, overlap still rejects. Loaded payload snapshots have separate
+coordinates from their reference-valued carriers, so exchanging T does not overwrite
+the captured &mut T argument's authority or lifecycle.
 
 Pending reference addresses freeze during preparation, before later operands can
 rebind their source descriptors. Address positions are separate from recursively
@@ -1818,12 +1851,20 @@ Ex beneath member Shared shells and unknown owned payloads within or beside a kn
 Ex frontier remain restricted. Borrowing parent and child hooks compose through ordinary typed acquisition of the actual post-parent
 fields and tags; hook order alone is not an admission restriction.
 
-Whole typed pointee identity and closed call transitions support concrete nested
-descriptor forwarding. They do not establish correlated opaque-family publication
-or retained-loan recovery across a sequence of member hooks. Exclusive borrowed-buffer
-lease collections still need that recovery. Partitioning inline member coordinates
-does not supply it. Shared candidates may conservatively alias across destinations,
-but their loans and guards survive publication and cleanup.
+A bound member's Exclusive metadata pointer may select one of finitely many exact
+non-Element targets. Cleanup branches the complete hook invocation by that actual
+pointer, narrowing its current address and cached pointee roles without changing
+frozen DATA, ancestry or validity. Each branch publishes into its selected target;
+unselected storage retains its old contents. This is not a public member address or
+an assumption about which pool supplied a payload. Combined with the checked
+long-result/current-frontier minimum, this supports concrete borrowed-buffer lease
+collection cleanup and pool reuse. Within an abstract collection helper, its own
+bound member's metadata pointer can observe one current pointee among a canonical
+population using the population-holder check above. This does not identify a public
+Element or discard the other pointees. Inline partitioning alone does not supply
+that recovery. General nested opaque-family publication remains restricted. Shared
+candidates may conservatively alias across destinations, but their loans and guards
+survive publication and cleanup.
 Borrow-containing actual families still require exact destination addresses;
 the borrow-free transport exception does not apply. These are implementation limits,
 not new core type restrictions or a Unit-return readiness promise.

@@ -406,6 +406,9 @@ impl FunctionChecker<'_> {
         // Sparse canonical storage must still give every conditional descriptor
         // a position. Completion preserves missing DATA instead of seeding it.
         self.complete_storage_projection(place, ty, site.span());
+        if self.destruction_member_hook(function, ty, place, site)? {
+            return Ok(());
+        }
         // One hook site can run in several selected-address worlds. Its
         // descriptor must identify that captured storage, not accumulate both
         // addresses while its current DATA still identifies only one world.

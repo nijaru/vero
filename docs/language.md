@@ -289,6 +289,8 @@ borrow-free payloads also forward through helpers and return those owners to the
 original pools on cleanup. Leases of Shared-only borrowing payloads, including
 ByteView and records with observing Drop hooks, also compose in collections.
 Copied shared views retain their backing loans independently of the leases and pools.
+Concrete collections of `Lease[&mut Bytes]` also forward and return borrowed buffers
+to reusable pools; the pools continue retaining the original backing loans.
 This does not execute the design-only Option specimen; pattern syntax and its
 current limits are described below.
 Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
@@ -736,9 +738,12 @@ Imported packet helpers now exercise this distinction through whole-value generi
 forwarding and repeated concrete calls in a loop. Readonly getter paths and live
 views still prevent mutation or carrier consumption. Opaque family effects and
 general nested resource publication remain limited.
-Bounds permitting a receiver origin to outlive a data origin remain conservative,
-as do unrelated storage origins. This minimum neither releases outside children nor
-supplies missing DATA, exact member addresses, or readiness against a returned child.
+Owned Exclusive result leaves with borrow-free referents also join a current
+storage group when its rigid receiver origin cannot outlive the result origin.
+The compiler checks the combined group after cleanup; a short result that borrows
+through current storage does not qualify. Multiple unrelated eligible storage
+classes remain conservative. This minimum supplies neither missing DATA nor exact
+member addresses, and does not release outside children or restore general readiness.
 
 Grounded concrete empty-list and error factories also compose through helpers,
 insertion, and cleanup within the borrow-free-referent boundary, including composed
@@ -1195,9 +1200,14 @@ The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in
 uses borrow-free `Pool[Bytes]` referents.
 The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
 instead uses `Pool[ByteView]`: its Shared data may alias, and retained views or
-observing cleanup still prevent conflicting backing mutation. A `Lease[&mut Bytes]`
-collection remains unsupported; it needs correlated nested Exclusive storage and
-publication, not just partitioning of inline members.
+observing cleanup still prevent conflicting backing mutation. The
+[exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
+uses `Pool[&mut Bytes]`. Cleanup follows each actual member's current metadata
+pointer, keeping selected target effects and current pointee populations correlated.
+Concrete and generic forwarding, payload permutation, and helpers that destroy the
+list before returning an empty one preserve pool reuse. This neither assumes fixed
+list membership nor frees the pools' backing loans.
+General nested resource publication remains restricted.
 Plain Exclusive descriptors still clean up without dereferencing their referents.
 Repeated initialized replacement through concrete borrowed variants also works after
 helper and Drop calls invalidate a known empty tag. For exact finite receivers and

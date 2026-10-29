@@ -141,8 +141,9 @@ Drop hooks remain delayed until their pools end. The
 [shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
 also returns actual views to both pools and keeps copied Shared descriptors valid
 after their carriers end. Observing payload hooks retain their data through pool
-cleanup. Exclusive borrowed-buffer lease collections and general member recovery
-remain unfinished. Extend executable pressure toward those effects and the returning
+cleanup. The [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
+now returns borrowed buffers to reusable pools while preserving their backing loans.
+Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,
 with invalid variants rejecting for their intended reason. Keep the small teaching
@@ -275,8 +276,12 @@ end its published descendants or account for a surviving sibling. Actual hooks a
 current post-hook fields remain authoritative. Preserve shared canonical-storage
 dependencies without ready-on-return resets or stronger private-body permissions.
 
-Then extend correlated nested Exclusive storage/publication, Element/coarse hidden
-effects, post-hook recovery, and broader container error recovery. Returning a list
+Concrete borrowed-buffer lease collections now combine current member metadata
+pointers and pointee-population closure with checked long-result/current-frontier
+compatibility, including imported forwarding, payload permutation and helper-local
+list disposal. Extend beyond
+that route toward general nested Exclusive storage/publication, Element/coarse
+hidden effects, post-hook recovery, and broader container error recovery. Returning a list
 does not promise membership; typed result observations do not establish readiness
 of every canonical MAY target. Preserve the separation of alias provenance, physical
 storage, and outside loans. Replace inadequate abstractions rather than layering

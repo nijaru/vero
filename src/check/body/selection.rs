@@ -13,6 +13,17 @@ pub(super) struct AddressChoices {
     destinations: std::collections::BTreeSet<Place>,
 }
 
+impl AddressChoices {
+    pub(super) fn retain_targets(&mut self, mut keep: impl FnMut(&Place) -> bool) -> bool {
+        self.destinations.retain(|base| {
+            let mut target = base.clone();
+            target.fields.extend_from_slice(&self.source.fields);
+            keep(&target)
+        });
+        !self.destinations.is_empty()
+    }
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn address_choices(&self, place: &Place) -> Option<AddressChoices> {
         let PlaceRoot::Through { positions, .. } = &place.root else {
@@ -25,7 +36,11 @@ impl FunctionChecker<'_> {
         }
         // Partition the captured current value, never its global issuance roots.
         // Keep base addresses: the source projection is applied inside each world.
-        let destinations = self.capabilities.value(&positions[0]).places.clone();
+        let value = self.capabilities.value(&positions[0]);
+        if value.opaque != super::capabilities::Opaque::None {
+            return None;
+        }
+        let destinations = value.places.clone();
         if destinations.iter().any(|target| {
             target.fields.iter().chain(&place.fields).any(|part| *part == Component::Element)
                 || matches!(&target.root, PlaceRoot::Incoming(incoming) if incoming.route.iter().any(|step| matches!(step, Step::Component(Component::Element))))
@@ -60,6 +75,12 @@ impl FunctionChecker<'_> {
         };
         for destination in choices.destinations {
             self.restore(before.clone());
+            if !self
+                .capabilities
+                .restrict_address(&positions[0], &destination)
+            {
+                continue;
+            }
             let selected = Place {
                 root: PlaceRoot::Through {
                     storage: storage.clone(),
@@ -82,6 +103,14 @@ impl FunctionChecker<'_> {
                 self.capabilities.finish_selection(position);
             }
             paths.push(self.snapshot());
+        }
+        if paths.is_empty() {
+            self.restore(before);
+            return Err(crate::source::Diagnostic::new(
+                span,
+                "B002",
+                "no feasible captured address",
+            ));
         }
         let values = values.iter().map(Some).collect::<Vec<_>>();
         Ok(self.join(&before, &paths, span, &values, None))

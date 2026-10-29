@@ -189,9 +189,8 @@ impl FunctionChecker<'_> {
                 }
                 let weak = targets.len() != 1
                     || targets.iter().any(|target| {
-                        target
-                            .fields
-                            .contains(&crate::ir::borrowing::Component::Element)
+                        target.fields.contains(&crate::ir::borrowing::Component::Element)
+                            || matches!(&target.root, PlaceRoot::Incoming(source) if source.is_repeated())
                     });
                 let effect = self.family_transport(
                     &inputs,
@@ -262,14 +261,17 @@ impl FunctionChecker<'_> {
             let group = old_groups
                 .entry(origin)
                 .or_insert_with(|| Some(BTreeSet::new()));
+            if !self.capabilities.exact_address(&store.destination) {
+                *group = None;
+                continue;
+            }
             let targets = self.physical(&store.destination);
-            if targets.len() != 1
-                || targets.iter().any(|target| {
-                    target
-                        .fields
-                        .contains(&crate::ir::borrowing::Component::Element)
-                })
-            {
+            if targets.len() != 1 || targets.iter().any(|target| {
+                target
+                    .fields
+                    .contains(&crate::ir::borrowing::Component::Element)
+                    || matches!(&target.root, PlaceRoot::Incoming(source) if source.is_repeated())
+            }) {
                 weak_groups.insert(origin);
             }
             for mut target in targets {
@@ -278,7 +280,7 @@ impl FunctionChecker<'_> {
                     .fields
                     .contains(&crate::ir::borrowing::Component::Element)
                     || !(matches!(&target.root, PlaceRoot::Local(_) | PlaceRoot::Temporary(_))
-                        || matches!(&target.root, PlaceRoot::Incoming(source) if !source.is_repeated()))
+                        || matches!(&target.root, PlaceRoot::Incoming(_)))
                 {
                     *group = None;
                     break;
@@ -296,17 +298,20 @@ impl FunctionChecker<'_> {
             .filter(|input| !input.inactive)
             .flat_map(|input| input.positions.iter().cloned())
             .collect();
-        let mut closed_groups = BTreeSet::new();
+        let mut qualified_groups = std::collections::BTreeMap::new();
         let mut result_contexts = BTreeSet::new();
         for (origin, group) in old_groups {
-            let Some(group) = group.filter(|_| complete && weak_groups.contains(&origin)) else {
+            let Some(group) = group else {
                 continue;
             };
-            if self.capabilities.current_group_closed(&group, &exposed) {
-                closed_groups.insert(origin);
-            } else if self
-                .capabilities
-                .current_group_holds_inputs(&group, &exposed)
+            if !weak_groups.contains(&origin)
+                || (complete && self.capabilities.current_group_closed(&group, &exposed))
+            {
+                qualified_groups.insert(origin, group);
+            } else if complete
+                && self
+                    .capabilities
+                    .current_group_holds_inputs(&group, &exposed)
             {
                 result_contexts.insert(origin);
             }
@@ -443,12 +448,12 @@ impl FunctionChecker<'_> {
                 (id, port.clone()),
             );
             let targets = self.physical(&store.destination);
-            let weak = targets.len() != 1
-                || targets.iter().any(|target| {
-                    target
-                        .fields
-                        .contains(&crate::ir::borrowing::Component::Element)
-                });
+            let weak = targets.len() != 1 || targets.iter().any(|target| {
+                target
+                    .fields
+                    .contains(&crate::ir::borrowing::Component::Element)
+                    || matches!(&target.root, PlaceRoot::Incoming(source) if source.is_repeated())
+            });
             // Keep ordinary finite port qualification independent of physical
             // holder evidence. A population port additionally needs one whole
             // base; ambiguous scatters cannot certify an unselected old group.
@@ -461,7 +466,7 @@ impl FunctionChecker<'_> {
                 && self
                     .program
                     .joint_storage_origin(id, &store.source)
-                    .is_some_and(|origin| closed_groups.contains(&origin));
+                    .is_some_and(|origin| qualified_groups.contains_key(&origin));
             // Actual destinations get the producer's result check; untouched
             // alternatives get the closed input context. This justifies access
             // toward the result, not an unconditional result-to-storage waiver.
@@ -708,6 +713,23 @@ impl FunctionChecker<'_> {
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
         self.widen_presence(shape_writes);
+        // Apply the checked long-result/current-frontier minimum after all
+        // stores. Exact targets receive the producer's guarantee; weak stores
+        // additionally require closure of every untouched old alternative.
+        // Displaced and outside holders keep their own DATA and storage guards.
+        let result_groups = self.program.joint_result_origins(id);
+        for (origin, mut group) in qualified_groups {
+            let mut results = BTreeSet::new();
+            for (path, result_origin) in &result_groups {
+                if *result_origin == origin {
+                    results.extend(result.positions_at(path).cloned());
+                }
+            }
+            if !results.is_empty() {
+                group.extend(results);
+                self.capabilities.qualify_joint_frontiers(&group);
+            }
+        }
         Ok(result)
     }
 

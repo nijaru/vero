@@ -113,11 +113,6 @@ impl Frame {
     // A call may observe the same current descriptor without owning a second
     // copy of it. This is only a transition premise, never reflexive Q.
     fn current_compatibility(&self, left: &Position, right: &Position) -> Proof {
-        if !self.finite_roles(left, right) {
-            return self
-                .permission(left, right)
-                .and(&self.permission(right, left));
-        }
         self.values
             .roles_conjunction(left, right, |_, left_roles, _, right_roles| {
                 let default_left = [left.clone()].into();
@@ -125,7 +120,14 @@ impl Frame {
                 let mut proof = Proof::yes();
                 for a in left_roles.unwrap_or(&default_left) {
                     for b in right_roles.unwrap_or(&default_right) {
-                        if a != b {
+                        if a == b {
+                            // Equal current occurrences are observations, not
+                            // extra owners. A population also requires Q for
+                            // distinct occurrences; this grants no Ex diagonal.
+                            if a.is_repeated() {
+                                proof = proof.and(&self.distinct_member_permission(a, a));
+                            }
+                        } else {
                             proof = proof
                                 .and(&self.permission(a, b))
                                 .and(&self.permission(b, a));
@@ -144,12 +146,31 @@ impl Frame {
         !group.is_empty()
             && group.iter().all(|old| self.values.contains_key(old))
             && group.iter().all(|old| {
+                !old.is_repeated() || self.distinct_member_permission(old, old) == Proof::yes()
+            })
+            && group.iter().all(|old| {
                 group
                     .iter()
                     .filter(|other| *other != old)
                     .chain(exposed)
                     .all(|other| self.current_compatibility(old, other) == Proof::yes())
             })
+    }
+
+    pub(in crate::check::body) fn qualify_joint_frontiers(
+        &mut self,
+        group: &std::collections::BTreeSet<Position>,
+    ) {
+        for held in group {
+            assert_eq!(self.value(held).access, crate::ir::loans::Access::Exclusive);
+            self.set_population(held, held, Proof::yes());
+            for target in group {
+                if held != target {
+                    self.permissions
+                        .insert((held.clone(), target.clone()), Proof::yes());
+                }
+            }
+        }
     }
 
     pub(super) fn current_parent_permission(&self, held: &Position, source: &Position) -> Proof {

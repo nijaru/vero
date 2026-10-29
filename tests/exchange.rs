@@ -95,6 +95,37 @@ fn main()->Result[I64,IoError]{
 }
 
 #[test]
+fn returned_exclusive_targets_keep_correlated_address_choices() {
+    let source = r#"
+struct Pair['s,'d]{left:&'s mut &'d mut I64,right:&'s mut &'d mut I64}
+fn pair['s,'d](left:&'s mut &'d mut I64,right:&'s mut &'d mut I64)->Pair['s,'d]{
+    Pair{left:left,right:right}
+}
+struct Parts['l,'r,'d]{left:&'l mut &'d mut I64,right:&'r mut &'d mut I64}
+fn parts['a,'b,'r,'d](a:&'a mut &'d mut I64,b:&'b mut &'d mut I64)->Parts['r,'a,'d]
+where 'a:'r,'b:'r{Parts{left:b,right:a}}
+fn main()->Result[I64,IoError]{
+    var x=1;var y=2
+    var a=&mut x;var b=&mut y
+    {
+        let Pair{left:left,right:right}=pair(&mut a,&mut b)
+        swap(left,right)
+    }
+    print_i64(*a*10+*b)?
+    {
+        let Parts{left:left,right:right}=parts(&mut a,&mut b)
+        swap(left,right)
+    }
+    print_i64(*a*10+*b)?
+    Ok(0)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "correlated-exchange");
+    expect(&Command::new(binary).output().unwrap(), 0, b"21\n12\n", b"");
+}
+
+#[test]
 fn exchanges_require_initialized_storage_and_preserve_descriptor_lineage() {
     let declarations = r#"
 struct Pair { a:Bytes, b:Bytes }

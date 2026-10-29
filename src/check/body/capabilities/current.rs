@@ -227,6 +227,59 @@ impl Current {
         }
         self.normalize(Some(removed));
     }
+    pub fn restrict(&mut self, position: &Position, keep: impl Fn(&Value) -> bool) -> bool {
+        fn walk(
+            arena: &mut Arena,
+            root: diagram::Id,
+            view: &View,
+            keep: &impl Fn(&Value) -> bool,
+            memo: &mut BTreeMap<(diagram::Id, view::MemoKey), diagram::Id>,
+        ) -> diagram::Id {
+            if root == 0 {
+                return 0;
+            }
+            if let Some(case) = view.constant() {
+                return if keep(&arena.cases[case].value) {
+                    root
+                } else {
+                    0
+                };
+            }
+            let key = (root, view.memo_key());
+            if let Some(result) = memo.get(&key) {
+                return *result;
+            }
+            let node = arena.diagram.get(root).clone();
+            let edges = node
+                .edges
+                .into_iter()
+                .map(|(atom, next)| {
+                    (
+                        atom,
+                        walk(arena, next, &view.step(node.position, atom), keep, memo),
+                    )
+                })
+                .collect();
+            let result = arena.diagram.node(node.position, edges);
+            memo.insert(key, result);
+            result
+        }
+        let mut arena = self.arena.borrow_mut();
+        for layout in &mut self.layouts {
+            let layout = Rc::make_mut(layout);
+            layout.root = walk(
+                &mut arena,
+                layout.root,
+                &layout.bindings[position],
+                &keep,
+                &mut BTreeMap::new(),
+            );
+        }
+        drop(arena);
+        self.normalize(None);
+        !self.layouts.is_empty()
+    }
+
     pub fn transform(&mut self, position: &Position, change: impl Fn(&mut Value)) {
         self.transform_case(position, |case| change(&mut case.value));
     }

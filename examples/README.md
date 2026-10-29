@@ -95,9 +95,25 @@ prevents consuming the collection, and a pool remains borrowed while its lease
 is in the collection. Tests also use owned payloads with Drop hooks: returning
 them to their pools does not destroy them early or run their hooks twice.
 
-These pools own their buffers. Unlike the first example, they do not store
-references to buffers outside the pool. Collections of those borrowed-buffer
-leases (`Lease[&mut Bytes]`) remain unsupported.
+These pools own their buffers. For pools that borrow buffers stored elsewhere,
+use the next example.
+
+### Leases of exclusive borrowed buffers
+
+[resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
+owners outside their pools and forwards a `List[pool.Lease[&mut Bytes]]`:
+
+```sh
+cargo run --locked -- check examples/resources/borrowed_leases.vro
+cargo run --locked -- run examples/resources/borrowed_leases.vro
+```
+
+It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Collection
+cleanup returns the borrowed descriptors to their actual destinations; both pools
+can check out their buffers again. The pools still retain the backing loans, so
+only after the pools end can the original buffers grow. A live getter still
+prevents consuming the collection. This concrete route does not supply mutable
+List element access or general nested resource recovery.
 
 ### Leases of shared buffer views
 
@@ -120,8 +136,8 @@ Shared borrowing is not a promise of independent storage: a retained pool, copie
 view, or observing payload destructor still protects its backing data. Tests also
 forward leases of non-Copy payloads containing shared views; their observing Drop
 hooks run once, when the pools end, not when the lease collection ends.
-Exclusive borrowed-buffer leases (`Lease[&mut Bytes]`) still need unsupported
-nested storage and publication correlations.
+Unlike Exclusive descriptors in the preceding example, a copied shared view may
+remain usable after its carriers end.
 
 ### Borrowed writers in a collection
 
@@ -143,8 +159,8 @@ the second. Both original buffers are available after the collection ends.
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
 not every resource type. The shared-view example also permits Shared-only borrowing
 inside those referents. Nested descriptor lists can also forward through concrete
-helpers; that does not qualify collections of Exclusive borrowed-buffer leases or
-unknown owned referent contents. Mutable iteration, allocator recovery, and fallible
+helpers. The exclusive borrowed-buffer example qualifies its concrete pool
+publication route, not unknown owned referent contents. Mutable iteration, allocator recovery, and fallible
 completion remain outside this example. The tests also compose this Line with an outer counting
 guard: both hooks run, each newline
 is written once, and both original buffers become reusable. Other cases exercise

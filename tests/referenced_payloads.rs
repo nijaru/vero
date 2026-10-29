@@ -458,6 +458,8 @@ fn exercise_{helper}(first:Bool)->Unit{{
         var third=Work.Right(Edit{{value:&mut k}})
         var selected=if first{{&mut left}}else{{&mut right}}
         let output={helper}(&mut selected,&mut third)
+        clear_ref(&mut left)
+        match &mut third{{Work.Empty=>{{}},Work.Left(e)=>{{*e.value=*e.value+1}},Work.Right(e)=>{{*e.value=*e.value+1}}}}
         let _=print_i64(90)
         let _=move output
     }}
@@ -478,13 +480,13 @@ fn main()->I64{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"1\n90\n21\n11\n33\n11\n90\n21\n1\n33\n90\n1\n21\n11\n33\n90\n11\n21\n1\n33\n",
+        b"1\n90\n21\n11\n33\n11\n1\n90\n21\n33\n90\n1\n22\n11\n34\n1\n90\n11\n22\n34\n",
         b"",
     );
 }
 
 #[test]
-fn selected_reference_calls_do_not_unsuspend_original_parents() {
+fn selected_reference_calls_preserve_aliases_and_backing_retention() {
     let declarations = format!(
         r#"
 {CHOSEN_REPLACEMENT}
@@ -492,15 +494,33 @@ fn selected_reference_calls_do_not_unsuspend_original_parents() {
 "#
     );
     vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
-    for body in [
-        "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);clear_ref(&mut left);let _=move child;0",
-        "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);match &mut third{Work.Empty=>{},Work.Left(e)=>{*e.value=*e.value+1},Work.Right(e)=>{*e.value=*e.value+1}};let _=move child;0",
+    // Displaced Work owns its descriptors: current metadata may be reused, as
+    // exercised above. Neither that compatibility nor whole-owner cleanup
+    // identifies which original backing the result retains.
+    for (body, conflicting_use) in [
+        (
+            "var n=0;var m=10;var left=Work.Left(Edit{value:&mut n});var right=Work.Right(Edit{value:&mut m});let selected=if true{&mut left}else{&mut right};let alias=&*selected;clear_ref(move selected);match alias{Work.Empty=>{0},Work.Left(e)=>{*e.value},Work.Right(e)=>{*e.value}}",
+            "move selected",
+        ),
+        (
+            "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);let _=move left;let _=move right;let _=move third;n=1;let _=move child;0",
+            "n",
+        ),
+        (
+            "var n=0;var m=10;var k=20;var left=Work.Left(Edit{value:&mut n});var right=Work.Left(Edit{value:&mut m});var third=Work.Right(Edit{value:&mut k});var selected=if true{&mut left}else{&mut right};let child=take_previous_ref(&mut selected,&mut third);let _=move left;let _=move right;let _=move third;k=21;let _=move child;0",
+            "k",
+        ),
     ] {
-        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+        let source = format!("{declarations}\nfn main()->I64{{{body}}}");
+        let error = vero::check_source(&source)
             .err()
-            .expect("the original suppliers and parent/child authority still govern selection");
-        assert_eq!(error.code, "B002", "{}", error.message);
+            .expect("aliases and possible result backings stay protected");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            conflicting_use,
+            "{error:?}"
+        );
     }
 }
 
