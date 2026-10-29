@@ -239,7 +239,7 @@ reconstruction does not complete interface-only DATA or the readiness argument f
 future projection/trait/callable effects.
 
 `Suppliers::opaque_effects` classifies closed public whole-value effects as general,
-preserved or consumed. `check/families/inventory.rs` counts stored opaque occurrences,
+preserved, consumed or a finite whole-value choice. `check/families/inventory.rs` counts stored opaque occurrences,
 not nominal arguments or concrete hidden leaves. Products add counts; inhabited
 alternatives track minimum and maximum counts. An incoming population of affine T is
 unbounded, while a result population contributes no mandatory occurrence. A direct
@@ -292,6 +292,17 @@ hidden DATA value into every possible pool. The native callee still performs the
 actual destruction: this summary adds no runtime cleanup and inspects neither private
 body. Successful activation retires this call's preparation copies before effects,
 while enclosing preparations and actual owners remain held.
+
+A closed interface with exactly two mandatory direct T operands and a mandatory T
+result has two whole-value dispositions: either input survives and the other is
+destroyed. Other parameters must be Copy and borrow-free. `effects/choice.rs`
+transports one selected supplier's complete graph, transfers its temporary ownership
+to the result, and holds that result through the other's actual checked cleanup and
+retention validation. Both declaration-permitted alternatives are checked and joined
+with their current external storage effects and result graphs in the same relation.
+The callee's private choice is not inferred, and fields do not choose independently.
+The ordinary native callee still performs cleanup. Optional results, additional owners
+or borrowed inputs, and arbitrary subpopulations remain outside this finite case.
 
 Other consumed interfaces retain reachable reconstruction, with sources restricted
 to each destination's full incoming anchor, including distinct field occurrences
@@ -1845,6 +1856,20 @@ through the old hooks and installation. Cleanup may retire the displaced variant
 coordinates; installation completes the destination's typed canonical schema again
 after cleanup, before applying a selected store.
 
+For owned scalar roots and bound members, an Exclusive metadata pointer may select
+one of finitely many exact non-Element targets. Cleanup branches the complete hook
+invocation by that actual pointer, narrowing its current address and cached pointee
+roles without changing frozen DATA, ancestry or validity. Eligible routes are
+mandatory receiver-relative references visible in the checked Drop declaration,
+not references beneath Variant, Element or an opaque T field. Opaque values stay
+whole during that hook; their own field cleanup is checked later. Verified absence
+of a mandatory leaf means no such hook receiver exists; inactive payload and zero-member
+worlds remain unchanged. This does not infer whole-local ownership from payload
+absence. Each branch publishes into its selected target while unselected storage
+retains its old contents. The selection grants neither a public member address nor
+an original-payload/pool identity. Arbitrary borrowed-destination roots retain their
+existing conservative effects.
+
 ### Cleanup-only member scopes
 
 For a concrete Exclusive member schema, cleanup captures one canonical finite
@@ -1867,18 +1892,8 @@ Ex beneath member Shared shells and unknown owned payloads within or beside a kn
 Ex frontier remain restricted. Borrowing parent and child hooks compose through ordinary typed acquisition of the actual post-parent
 fields and tags; hook order alone is not an admission restriction.
 
-A bound member's Exclusive metadata pointer may select one of finitely many exact
-non-Element targets. Cleanup branches the complete hook invocation by that actual
-pointer, narrowing its current address and cached pointee roles without changing
-frozen DATA, ancestry or validity. This selection uses a mandatory receiver-relative
-reference, not a reference beneath Variant or Element. Verified absence of that
-mandatory leaf means no such hook receiver exists; those zero-member or inactive
-payload worlds remain unchanged rather than disappearing during address selection.
-This does not infer whole-local ownership from payload absence.
-Each branch publishes into its selected target;
-unselected storage retains its old contents. This is not a public member address or
-an assumption about which pool supplied a payload. Combined with the checked
-long-result/current-frontier minimum, this supports concrete borrowed-buffer lease
+The metadata selection above, combined with the checked long-result/current-frontier
+minimum, supports concrete borrowed-buffer lease
 collection cleanup and pool reuse. Within an abstract collection helper, its own
 bound member's metadata pointer can observe one current pointee among a canonical
 population using the population-holder check above. This does not identify a public

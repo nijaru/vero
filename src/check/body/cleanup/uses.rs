@@ -2,6 +2,7 @@
 //!
 //! Scope cleanup owns its exact root. Replacement inherits ordinary exclusive
 //! access to its destination; it never acquires ownership of caller storage.
+mod hooks;
 mod members;
 
 use super::{FunctionChecker, Owner};
@@ -386,71 +387,11 @@ impl FunctionChecker<'_> {
             permission,
             span: site.span(),
         });
-        // T's representation is opaque here. Closed complete disposal
-        // instantiates checked cleanup interfaces at invocation; other calls
+        // T's representation is opaque here. Closed disposal and finite choice
+        // instantiate checked cleanup interfaces at invocation; other calls
         // reconstruct permitted hidden writes from actual input graphs. Neither
-        // uses a private harmless-Drop summary. Expiration/replacement retires this occurrence;
-        // do not erase supplier loans that continuing caller storage may retain.
-        Ok(())
-    }
-
-    fn destruction_hook(
-        &mut self,
-        function: usize,
-        ty: &Ty,
-        place: &Place,
-        site: &CallSite,
-    ) -> Result<()> {
-        use crate::ir::{
-            capabilities::Position,
-            loans::{Access, Site},
-            origins::{Origin, Site as OriginSite},
-        };
-        self.destruction_storage(place, site)?;
-        // Sparse canonical storage must still give every conditional descriptor
-        // a position. Completion preserves missing DATA instead of seeding it.
-        self.complete_storage_projection(place, ty, site.span());
-        if self.destruction_member_hook(function, ty, place, site)? {
-            return Ok(());
-        }
-        // One hook site can run in several selected-address worlds. Its
-        // descriptor must identify that captured storage, not accumulate both
-        // addresses while its current DATA still identifies only one world.
-        let storage = place.selected_target().unwrap_or_else(|| place.clone());
-        let borrowing = self.borrow_site(
-            place,
-            Access::Exclusive,
-            Site::Destruction(site.clone(), storage.clone()),
-            Position::Destruction(site.clone(), storage),
-        );
-        let origin = Origin::Inferred {
-            function: self.function,
-            site: OriginSite::Destruction(borrowing.roots()[0]),
-            index: 0,
-        };
-        self.inference.witness_type(self.program, ty, origin);
-        self.supply_origin(origin, borrowing.positions_at(&[]).cloned());
-        let receiver = Ty::Reference {
-            origin,
-            access: Access::Exclusive,
-            referent: Box::new(ty.clone()),
-        };
-        let header =
-            crate::check::call_header::CallHeader::destructor(self.program, function, ty, origin);
-        let operand = super::super::inputs::Operand {
-            ty: &receiver,
-            borrowing: &borrowing,
-            place: None,
-            span: site.span(),
-        };
-        let base = self.active_arguments.len();
-        self.prepare_operand(operand, crate::ir::Passing::Take, site)?;
-        let result = self.function_effects(&header, &[operand], site)?;
-        self.active_arguments.truncate(base);
-        assert!(
-            result.is_empty(),
-            "Drop returns Unit without borrowed output"
-        );
+        // uses a private harmless-Drop summary. Expiration/replacement retires
+        // this occurrence, not loans that continuing caller storage may retain.
         Ok(())
     }
 }

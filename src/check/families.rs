@@ -23,6 +23,7 @@ pub(super) enum OpaqueEffects {
     General,
     Preserved,
     Consumed,
+    Choice([usize; 2]),
 }
 
 #[derive(Clone, Debug)]

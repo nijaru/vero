@@ -299,7 +299,28 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         // between private slots first. Its hidden leaves never become sources
         // for another original occurrence's representation-aware destruction.
         OpaqueEffects::Consumed
+    } else if let Some(inputs) = whole_value_choice(program, function) {
+        OpaqueEffects::Choice(inputs)
     } else {
         OpaqueEffects::General
     }
+}
+
+// Two mandatory affine operands and one whole result have exactly two possible
+// dispositions. Other inputs must supply neither owners nor borrowed access.
+// Unlike a List result, the result cannot retain an arbitrary subpopulation.
+fn whole_value_choice(program: &CheckedProgram, function: usize) -> Option<[usize; 2]> {
+    let signature = &program.signatures[function];
+    let Ty::Parameter(_) = signature.result else {
+        return None;
+    };
+    let mut inputs = vec![];
+    for (index, parameter) in signature.params.iter().enumerate() {
+        if parameter.ty == signature.result {
+            inputs.push(index);
+        } else if !program.copyable(&parameter.ty) || program.contains_borrow(&parameter.ty) {
+            return None;
+        }
+    }
+    inputs.try_into().ok()
 }

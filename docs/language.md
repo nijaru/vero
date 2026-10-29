@@ -235,11 +235,22 @@ complete generic disposal uses the actual type's checked cleanup interfaces.
 lease collections, including generic wrappers with borrowing child hooks and imported
 helper calls. The pools keep published backing loans; held getter views still prevent
 acquiring the collection. This does not qualify partial `List[T] -> List[T]` survival.
+
+A finite choice also supports `fn choose[T](first:Bool,left:T,right:T)->T`.
+For affine T, one original whole value survives and the other is destroyed. The
+checker keeps each value's hidden fields together and holds the result throughout
+the other's checked cleanup. Other parameters must be known Copy and borrow-free;
+reference ports and additional owners do not qualify. Imported helper chains,
+wrappers, payload swaps and repeated calls preserve subsequent pool reuse without
+ending retained backing loans. T may itself be a List: selecting between two whole
+lists is not partial survival within one `List[T] -> List[T]` operation.
+
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can
 therefore release its backing while another carrier still publishes a different
-backing; no original-pool identity is assumed. Forwarding outside the fixed-port
-case and unbounded or coarse publication may still lose that relation. These bounds
+backing; no original-pool identity is assumed. Outside the fixed-port, complete-disposal
+and finite-choice cases, forwarding and unbounded or coarse publication may still lose
+that relation. These bounds
 do not qualify arbitrary lease collections.
 
 Owning acquisition in locals, aggregates, patterns, calls and results requires the

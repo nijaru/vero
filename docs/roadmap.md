@@ -146,7 +146,10 @@ now returns borrowed buffers to reusable pools while preserving their backing lo
 including closed generic `List[T] -> Unit` disposal through checked cleanup interfaces.
 Conditional moves into those collections now preserve remaining scalar ownership
 through cleanup and whole-local replacement, including empty-member paths.
-Partial opaque-list forwarding remains a separate gap.
+Closed two-input whole-T choices now preserve the returned owner through checked
+cleanup of the other input, including imported helpers, payload swaps and repeated
+calls. Partial opaque-list forwarding and optional whole-value survival remain
+separate gaps; finite choice between two complete lists does not qualify either.
 Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,

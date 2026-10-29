@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod families_tests;
 
+mod choice;
 mod reachable;
 mod shapes;
 mod transport;
@@ -103,6 +104,10 @@ impl FunctionChecker<'_> {
             signature.params.len(),
             "checked call arguments"
         );
+        let opaque_effects = self.suppliers.opaque_effects(id);
+        if let OpaqueEffects::Choice(inputs) = opaque_effects {
+            return self.choice_effects(header, values, inputs, site);
+        }
         let mut inputs = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {
             inputs.extend(self.input_descriptors(
@@ -119,7 +124,7 @@ impl FunctionChecker<'_> {
         // instead of flattening all occurrences into one reachable DATA value.
         if signature.params.len() == 1
             && signature.result == Ty::Unit
-            && self.suppliers.opaque_effects(id) == OpaqueEffects::Consumed
+            && opaque_effects == OpaqueEffects::Consumed
             && inputs.iter().all(|input| input.family_graph.is_some())
         {
             assert!(
@@ -151,7 +156,6 @@ impl FunctionChecker<'_> {
         // Whole-value conservation rules out destruction of opaque inputs, not
         // writes through known references. Results AND continuing slots may
         // require every T. Neither that inventory nor hook-free T is purity.
-        let opaque_effects = self.suppliers.opaque_effects(id);
         let program = self.program;
         let effect_inputs = inputs.iter().filter(|input| {
             input.family_graph.is_none()

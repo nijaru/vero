@@ -44,6 +44,9 @@ fn consume_pair[T](values:Pair[T])->Unit{}
 fn consume_optional[T](value:Result[T,I64])->Bool{true}
 fn consume_with_copy[T,U](value:T,other:U)->U where U:Copy{other}
 fn choose[T](first:T,second:T)->T{let _=second;first}
+fn choice_controls[T](_flag:Bool,first:T,_offset:I64,second:T)->T{second}
+fn choice_reference[T](first:T,second:T,_slot:&mut I64)->T{first}
+fn choice_owner[T](first:T,second:T,_bytes:Bytes)->T{second}
 fn population[T](values:List[T])->List[T]{let _=values;list()}
 fn optional[T](value:T)->Result[T,I64]{let _=value;Err(0)}
 fn copied[T](value:T)->T where T:Copy{value}
@@ -87,6 +90,10 @@ fn main()->I64{0}
                     | "consume_with_copy"
             ) {
                 OpaqueEffects::Consumed
+            } else if signature.name == "choose" {
+                OpaqueEffects::Choice([0, 1])
+            } else if signature.name == "choice_controls" {
+                OpaqueEffects::Choice([1, 3])
             } else {
                 OpaqueEffects::General
             },
