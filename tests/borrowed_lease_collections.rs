@@ -20,6 +20,101 @@ fn collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools() {
 }
 
 #[test]
+fn generic_disposal_preserves_actual_member_publication_through_wrappers() {
+    let directory = Directory::new();
+    directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));
+    directory.write(
+        "dispose.vro",
+        r#"
+pub fn clear[T](items:List[T])->Unit{}
+pub fn finish[T](items:List[T])->Unit{clear(items)}
+"#,
+    );
+    let binary = directory.build(
+        r#"
+import "pool.vro"
+import "dispose.vro"
+struct Wrap[T]{item:T}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{}}
+fn main()->Result[I64,IoError]{
+    var x=7;var y=9
+    {
+        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
+        var empty:List[Wrap[pool.Lease['static,&'static mut I64]]]=list()
+        dispose.finish(empty)
+        var round=0
+        while round<3{
+            {
+                var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+                var right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+                if round!=0{swap(left.get_mut(),right.get_mut())}
+                var items:List[Wrap[pool.Lease[&mut I64]]]=list()
+                items.push(Wrap{item:right});items.push(Wrap{item:left})
+                if round==0{dispose.clear(items)}else{dispose.finish(items)}
+            }
+            {
+                let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+                print_i64(**left.get())?
+            }
+            {
+                let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
+                print_i64(**right.get())?
+            }
+            round=round+1
+        }
+    }
+    x=11;y=13;print_i64(x+y)?;Ok(0)
+}
+"#,
+        "generic-lease-disposal",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n9\n9\n7\n7\n9\n24\n",
+        b"",
+    );
+}
+
+#[test]
+fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
+    let declarations = format!(
+        "{}\nfn dispose[T](items:List[T])->Unit{{}}",
+        include_str!("../examples/resources/pool.vro")
+    );
+    let setup = r#"
+var a=bytes();a.push(65);var b=bytes();b.push(66)
+var first=Pool.new(&mut a);var second=Pool.new(&mut b)
+var items:List[Lease[&mut Bytes]]=list()
+let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+items.push(left);items.push(right)
+"#;
+    for (operation, conflicting_use) in [
+        (
+            "dispose(items);a.push(67);let _=first.checkout();Ok(0)",
+            "a.push(67)",
+        ),
+        (
+            "let held=items.at(0).get().view();dispose(items);print_view(held)?;Ok(0)",
+            "items",
+        ),
+    ] {
+        let source =
+            format!("{declarations}\nfn main()->Result[I64,IoError]{{\n{setup}\n{operation}\n}}");
+        let error = vero::check_source(&source).err().expect(
+            "complete disposal cannot release published backing or acquire a suspended owner",
+        );
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            conflicting_use,
+            "{error:?}"
+        );
+    }
+}
+
+#[test]
 fn imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members() {
     let directory = Directory::new();
     directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));

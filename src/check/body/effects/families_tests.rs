@@ -297,6 +297,10 @@ fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies()
         graph.embed(Component::Field(0), &slot);
         graph.embed(Component::Field(1), &backup);
         let actual = Ty::Record(2, vec![Argument::Origin(origin), Argument::Origin(origin)]);
+        // An activated owning operand occupies real temporary storage until
+        // the consuming interface runs its checked cleanup effects.
+        checker.register_temporary(span, &actual, &graph);
+        let graph = checker.temporary_contents[&span].borrowing.clone();
         let header = CallHeader::new(checker.program, 5, vec![actual.clone()], vec![]);
         checker
             .function_effects(

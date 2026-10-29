@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn closed_opaque_effects_follow_finite_input_and_result_inventories() {
+fn closed_opaque_effects_follow_input_and_result_inventories() {
     let program = crate::check_source(
         r#"
 struct Pair[T]{left:T,right:T}
@@ -36,6 +36,9 @@ fn take_slot[T](slot:&mut Result[T,I64])->T{
 fn other_slot_family[T,U](slot:&mut T,other:U)->Unit{let _=other}
 fn nested_slot[T](slot:&mut &mut T)->Unit{}
 fn consume[T](value:T)->Unit{}
+fn consume_population[T](values:List[T])->Unit{}
+fn consume_populations[T](left:List[T],right:List[T])->Unit{}
+fn borrowed_population[T](values:&mut List[T])->Unit{}
 fn consume_two[T](first:T,second:T)->Unit{}
 fn consume_pair[T](values:Pair[T])->Unit{}
 fn consume_optional[T](value:Result[T,I64])->Bool{true}
@@ -76,6 +79,8 @@ fn main()->I64{0}
             } else if matches!(
                 signature.name.as_str(),
                 "consume"
+                    | "consume_population"
+                    | "consume_populations"
                     | "consume_two"
                     | "consume_pair"
                     | "consume_optional"

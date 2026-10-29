@@ -278,9 +278,6 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
     ) else {
         return OpaqueEffects::General;
     };
-    let Some(maximum) = input.maximum else {
-        return OpaqueEffects::General;
-    };
     let Some(output) = inventory(program, &signature.result, &mut memo, None)
         .and_then(|output| output.product(continuing))
     else {
@@ -289,13 +286,15 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
     // Closed operations cannot supply more affine T values than were passed.
     // If results plus continuing slots need at least the maximum incoming count
     // of EVERY family, all supplied values survive on each normal return.
-    if maximum
-        .iter()
-        .all(|(parameter, count)| output.minimum.get(parameter).copied().unwrap_or(0) >= *count)
-    {
+    if input.maximum.as_ref().is_some_and(|maximum| {
+        maximum
+            .iter()
+            .all(|(parameter, count)| output.minimum.get(parameter).copied().unwrap_or(0) >= *count)
+    }) {
         OpaqueEffects::Preserved
     } else if output.maximum.is_some_and(|counts| counts.is_empty()) {
-        // No affine occurrence can survive in results or continuing slots.
+        // No affine occurrence can survive in results or continuing slots,
+        // including when the incoming population has no finite maximum.
         // Each original whole value is disposed, even if generic code moved it
         // between private slots first. Its hidden leaves never become sources
         // for another original occurrence's representation-aware destruction.

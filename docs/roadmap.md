@@ -142,7 +142,9 @@ Drop hooks remain delayed until their pools end. The
 also returns actual views to both pools and keeps copied Shared descriptors valid
 after their carriers end. Observing payload hooks retain their data through pool
 cleanup. The [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
-now returns borrowed buffers to reusable pools while preserving their backing loans.
+now returns borrowed buffers to reusable pools while preserving their backing loans,
+including closed generic `List[T] -> Unit` disposal through checked cleanup interfaces.
+Partial opaque-list forwarding and conditional-owner merges remain separate gaps.
 Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,

@@ -276,23 +276,35 @@ opaque occurrences: whole-T slot replacement remains modeled, not hidden project
 Complete inputs still drive declared storage writes, suppliers, DATA, dependency
 transport and guards. Known outer wrapper hooks and independent owned hooks remain.
 
-An unpreserved finite input inventory with an empty affine **maximum** across results
-and continuing slots is consumed on normal return. An optional result or continuing
-slot containing T prevents this classification even when some alternatives contain
-none. Generic code and generic wrapper hooks can reorder whole values, but cannot
-supply one original occurrence's hidden fields to
-another's representation-aware destruction. Reachable reconstruction therefore
-admits sources only from the destination's full incoming anchor, including distinct
-field occurrences inside one formal parameter. Shape invalidation through retained
-owned-hook occurrences and ordinary known references remains.
-All source graphs are captured before effects and installed through the same combined
-invocation; anchors do not partition shared canonical storage or actual loans.
-This neither simulates caller-side runtime destruction nor grants readiness, DATA or
-loan release. Existing retained-source, guard, origin and access checks remain.
-Prior forwarding can already merge alternatives within an anchor; this restriction
-does not reconstruct those lost incidences. All other interfaces retain the general
-hidden bound. Future operations or bounds exposing opaque T must extend this closure
-before using these effect bounds.
+An unpreserved input inventory with an empty affine **maximum** across results
+and continuing slots is consumed on normal return, even if the incoming population
+is unbounded. An optional result or continuing slot containing T prevents this
+classification even when some alternatives contain none. Generic code and generic
+wrapper hooks can reorder whole values, but cannot supply one original occurrence's
+hidden fields to another's representation-aware destruction.
+
+A consuming interface with one owning operand, Unit result and no declaration-visible
+reference ports instantiates that operand's actual checked cleanup interfaces. Its
+acquired temporary remains the owner while hooks and current post-hook fields are
+checked; collection cleanup uses the existing actual-member binder. This preserves
+whole-member correlation across `List[T] -> Unit` instead of copying one flattened
+hidden DATA value into every possible pool. The native callee still performs the
+actual destruction: this summary adds no runtime cleanup and inspects neither private
+body. Successful activation retires this call's preparation copies before effects,
+while enclosing preparations and actual owners remain held.
+
+Other consumed interfaces retain reachable reconstruction, with sources restricted
+to each destination's full incoming anchor, including distinct field occurrences
+inside one formal parameter. Their source graphs are captured before effects and
+installed through the same combined invocation; anchors do not partition shared
+canonical storage or actual loans. Shape invalidation through retained owned-hook
+occurrences and ordinary known references remains. Neither route grants readiness,
+DATA or loan release: publications, descendants, guards, availability and origins
+still undergo ordinary cleanup checks. Prior forwarding may already have merged
+alternatives within an anchor; occurrence isolation does not reconstruct those lost
+incidences. Partial `List[T] -> List[T]` survival retains the general hidden bound.
+Future operations or bounds exposing opaque T must extend this closure before using
+these effect bounds.
 
 Finite whole-family suppliers come from the declaration, not an all-exit private
 identity route. All compatible occurrences of the same formal parameter contribute;

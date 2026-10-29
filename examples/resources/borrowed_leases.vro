@@ -4,6 +4,9 @@ fn forward['pool, 'data](items: List[pool.Lease['pool, &'data mut Bytes]]) -> Li
     items
 }
 
+fn dispose[T](items: List[T]) -> Unit {
+}
+
 pub fn run() -> Result[I64, IoError] {
     var a = bytes()
     a.push(65)
@@ -35,8 +38,9 @@ pub fn run() -> Result[I64, IoError] {
             let forwarded = forward(leases)
             print_view(forwarded.at(0).get().view())?
             print_view(b"\n")?
+            dispose(forwarded)
         }
-        # Ending the collection returns the borrowed buffers, not their owners.
+        # Disposing the collection returns the borrowed buffers, not their owners.
         {
             let left = match first.checkout() {
                 Ok(lease) => {

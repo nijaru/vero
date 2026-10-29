@@ -179,12 +179,15 @@ impl FunctionChecker<'_> {
             .iter()
             .map(|operand| super::inputs::Operand::from(&operand.value))
             .collect::<Vec<_>>();
+        // Activation transferred the operands. Only enclosing calls still
+        // reserve them; this call's prepared copies are not extra owners while
+        // its checked effects (including destruction) run.
+        self.active_arguments.truncate(base);
         let result = self.function_effects(
             &header,
             &operands,
             &crate::ir::capabilities::CallSite::Source(span),
         )?;
-        self.active_arguments.truncate(base);
         let mut invocation = self.invocation(Call::Function(id), values, output_ty, span);
         if let ExprKind::Call {
             origins: actual,

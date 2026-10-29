@@ -382,10 +382,10 @@ impl FunctionChecker<'_> {
             permission,
             span: site.span(),
         });
-        // T's representation is opaque in this whole-value subset. Invocation
-        // reconstructs every permitted hidden write from the caller's actual
-        // input graphs, including when the result is Unit. It is not a private
-        // harmless-Drop summary. Expiration/replacement retires this occurrence;
+        // T's representation is opaque here. Closed complete disposal
+        // instantiates checked cleanup interfaces at invocation; other calls
+        // reconstruct permitted hidden writes from actual input graphs. Neither
+        // uses a private harmless-Drop summary. Expiration/replacement retires this occurrence;
         // do not erase supplier loans that continuing caller storage may retain.
         Ok(())
     }

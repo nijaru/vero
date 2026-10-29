@@ -113,6 +113,29 @@ impl FunctionChecker<'_> {
             ));
         }
 
+        // With no visible reference port and no surviving opaque owner, this
+        // closed interface can only dispose its owned families. Instantiate
+        // their checked cleanup interfaces, retaining actual member correlation
+        // instead of flattening all occurrences into one reachable DATA value.
+        if signature.params.len() == 1
+            && signature.result == Ty::Unit
+            && self.suppliers.opaque_effects(id) == OpaqueEffects::Consumed
+            && inputs.iter().all(|input| input.family_graph.is_some())
+        {
+            assert!(
+                !self.program.needs_drop(values[0].ty)
+                    || self.temporary_contents.contains_key(&values[0].span),
+                "consuming call owns its acquired temporary"
+            );
+            self.cleanup_owners(
+                [super::cleanup::Owner::Temporary(values[0].span)],
+                span,
+                true,
+            )?;
+            self.validate_cleanup_retention(span)?;
+            return Ok(Borrowing::default());
+        }
+
         let family_sources_absent = inputs.iter().all(|input| {
             input
                 .family_graph

@@ -218,16 +218,23 @@ This permits hook-free handles to compose through generic pair forwarding, borro
 replacement and disposal without inventing writes into their borrowed storage.
 Known wrapper hooks and independent families remain checked; this is not purity.
 
-A separate finite disposal rule applies when neither results nor continuing slots
-can retain an affine opaque occurrence. For example,
+A separate disposal rule applies when neither results nor continuing slots
+can retain an affine opaque occurrence, including an unbounded input population. For example,
 `fn consume[T](left:T,right:T)->Unit` and `fn consume_pair[T](values:Pair[T])->Unit`
 cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
 Occurrences with owned hooks still invalidate tags and writable contents; published
 children and backing loans survive when retained. There is no ready-on-Unit or
-release-on-Drop promise. Unqualified reference inventories, unbounded affine inputs
-and possibly retained affine outputs do not qualify for this occurrence-isolation rule.
+release-on-Drop promise. Unqualified reference inventories and possibly retained affine
+outputs do not qualify for this occurrence-isolation rule.
+
+With one owning operand, Unit result and no declaration-visible reference ports,
+complete generic disposal uses the actual type's checked cleanup interfaces.
+`fn dispose[T](items:List[T])->Unit{}` therefore composes with borrowed-Exclusive
+lease collections, including generic wrappers with borrowing child hooks and imported
+helper calls. The pools keep published backing loans; held getter views still prevent
+acquiring the collection. This does not qualify partial `List[T] -> List[T]` survival.
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can
 therefore release its backing while another carrier still publishes a different

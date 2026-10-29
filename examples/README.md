@@ -101,15 +101,16 @@ use the next example.
 ### Leases of exclusive borrowed buffers
 
 [resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
-owners outside their pools and forwards a `List[pool.Lease[&mut Bytes]]`:
+owners outside their pools, forwards a `List[pool.Lease[&mut Bytes]]`, and disposes
+it through a generic `List[T] -> Unit` helper:
 
 ```sh
 cargo run --locked -- check examples/resources/borrowed_leases.vro
 cargo run --locked -- run examples/resources/borrowed_leases.vro
 ```
 
-It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Collection
-cleanup returns the borrowed descriptors to their actual destinations; both pools
+It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Generic
+disposal runs the leases' cleanup, returning their borrowed descriptors; both pools
 can check out their buffers again. The pools still retain the backing loans, so
 only after the pools end can the original buffers grow. A live getter still
 prevents consuming the collection. This concrete route does not supply mutable
