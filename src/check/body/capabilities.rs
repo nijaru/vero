@@ -181,7 +181,11 @@ impl Frame {
         mut roots: BTreeSet<Position>,
         canonical: impl Fn(&Place) -> Vec<Position>,
     ) {
-        let mut pending: Vec<_> = roots.iter().cloned().collect();
+        let mut pending: Vec<_> = roots
+            .iter()
+            .filter(|position| !matches!(position, Position::Initialization(_)))
+            .cloned()
+            .collect();
         while let Some(position) = pending.pop() {
             let mut dependencies = self
                 .referents
@@ -208,9 +212,8 @@ impl Frame {
         }
         let removed = self
             .values
-            .keys()
-            .filter(|position| !roots.contains(*position))
-            .cloned()
+            .coordinates()
+            .filter(|position| !roots.contains(position))
             .collect();
         self.forget(&removed);
     }
@@ -233,6 +236,18 @@ impl Frame {
 
     pub fn finish_selection(&mut self, view: &Position) {
         self.values.clear_roles(view);
+    }
+
+    pub fn initialization(&self, local: usize) -> super::Initialization {
+        self.values.initialization(local)
+    }
+
+    pub fn set_initialized(&mut self, local: usize, initialized: bool) {
+        self.values.set_initialized(local, initialized);
+    }
+
+    pub fn restrict_initialized(&mut self, local: usize, initialized: bool) -> bool {
+        self.values.restrict_initialized(local, initialized)
     }
 
     pub fn get(&self, position: &Position) -> Option<&Value> {
@@ -845,6 +860,11 @@ impl Frame {
             value.derived = value.derived.and(value.supply.when_present());
         });
         position
+    }
+
+    pub fn restrict_absent(&mut self, source: &Position) -> bool {
+        self.values
+            .restrict(source, |value| value.supply.is_absent())
     }
 
     pub fn restrict_address(&mut self, source: &Position, target: &Place) -> bool {
@@ -1531,7 +1551,7 @@ impl super::FunctionChecker<'_> {
                 .filter(|position| self.capabilities.value(position).access == Access::Shared),
         );
         for (&local, state) in &self.states {
-            if !state.may_own() {
+            if !state.may_own(local, &self.capabilities) {
                 continue;
             }
             let cleanup;

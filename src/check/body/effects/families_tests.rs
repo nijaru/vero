@@ -608,8 +608,7 @@ fn unestablished_family_cleanup_diagnoses_before_owner_expiration() {
             checker.states[&0].alive,
             "failed cleanup cannot expire its owner"
         );
-        checker.states.get_mut(&0).unwrap().initialization =
-            crate::check::body::Initialization::Uninitialized;
+        checker.capabilities.set_initialized(0, false);
         checker
             .cleanup_owner(&CleanupOwner::Local(0), span)
             .unwrap();

@@ -1,5 +1,5 @@
 use super::{
-    FunctionChecker, Initialization,
+    FunctionChecker,
     inputs::{Input, Operand},
 };
 use crate::{
@@ -63,8 +63,8 @@ impl FunctionChecker<'_> {
         self.conflict(place, true, value.span)?;
         let local = place.local().expect("whole owned place");
         let state = self.states.get_mut(&local).expect("binding");
-        state.initialization = Initialization::Uninitialized;
         state.moved_at = Some(value.span);
+        self.capabilities.set_initialized(local, false);
         let mut value = self.acquisition(value, ExprKind::Move);
         self.retain_temporary(&mut value);
         Ok(value)

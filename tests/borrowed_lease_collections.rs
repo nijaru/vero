@@ -20,7 +20,7 @@ fn collection_cleanup_returns_exclusive_borrowed_buffers_to_usable_pools() {
 }
 
 #[test]
-fn generic_disposal_preserves_actual_member_publication_through_wrappers() {
+fn generic_disposal_preserves_conditional_scalar_and_member_publication() {
     let directory = Directory::new();
     directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));
     directory.write(
@@ -49,7 +49,7 @@ fn main()->Result[I64,IoError]{
                 var right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
                 if round!=0{swap(left.get_mut(),right.get_mut())}
                 var items:List[Wrap[pool.Lease[&mut I64]]]=list()
-                items.push(Wrap{item:right});items.push(Wrap{item:left})
+                if round<2{items.push(Wrap{item:right});items.push(Wrap{item:left})}
                 if round==0{dispose.clear(items)}else{dispose.finish(items)}
             }
             {
@@ -74,6 +74,89 @@ fn main()->Result[I64,IoError]{
         b"7\n9\n9\n7\n7\n9\n24\n",
         b"",
     );
+}
+
+#[test]
+fn replacement_after_conditional_collection_cleanup_returns_each_old_owner_once() {
+    let directory = Directory::new();
+    directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));
+    let binary = directory.build(
+        r#"
+import "pool.vro"
+fn dispose[T](items:List[T])->Unit{}
+fn exercise(keep:Bool)->Result[I64,IoError]{
+    var x=7;var y=9;var z=11
+    {
+        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
+        var third=pool.Pool.new(&mut z)
+        {
+            var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            var items:List[pool.Lease[&mut I64]]=list()
+            if keep{items.push(right);items.push(left)}
+            dispose(items)
+            left=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+        }
+        {
+            let lease=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
+            print_i64(**lease.get())?
+        }
+        {
+            let lease=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}}
+            print_i64(**lease.get())?
+        }
+        {
+            let lease=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}}
+            print_i64(**lease.get())?
+        }
+    }
+    print_i64(x+y+z)?;Ok(0)
+}
+fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
+"#,
+        "conditional-lease-replacement",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n9\n11\n27\n7\n9\n11\n27\n",
+        b"",
+    );
+}
+
+#[test]
+fn conditional_collection_cleanup_preserves_unmoved_scalar_loans() {
+    let declarations = include_str!("../examples/resources/pool.vro");
+    let setup = r#"
+var x=7;var y=9
+var first=Pool.new(&mut x);var second=Pool.new(&mut y)
+let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+var items:List[Lease[&mut I64]]=list()
+if keep{items.push(right);items.push(left)}
+let _=items
+"#;
+    let program = |operation| {
+        format!(
+            "{declarations}\nfn exercise(keep:Bool)->Result[I64,IoError]{{\n{setup}\n{operation}\nOk(0)\n}}\nfn main()->Result[I64,IoError]{{exercise(false)}}"
+        )
+    };
+    vero::check_source(&program("")).expect("the complete cleanup prefix is valid");
+    for (operation, conflicting_use) in [
+        ("let _=first.checkout()", "first.checkout"),
+        ("let _=second.checkout()", "second.checkout"),
+    ] {
+        let source = program(operation);
+        let error = vero::check_source(&source)
+            .err()
+            .expect("empty-member worlds still own their scalar leases until scope cleanup");
+        assert_eq!(error.code, "B002", "{error:?}");
+        assert_eq!(
+            &source[error.span.start..error.span.end],
+            conflicting_use,
+            "{error:?}"
+        );
+    }
 }
 
 #[test]

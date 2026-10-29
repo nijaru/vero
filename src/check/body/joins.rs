@@ -73,19 +73,18 @@ impl FunctionChecker<'_> {
             // Only continuing, noninitialized alternatives can explain a move.
             state.moved_at = paths.iter().find_map(|path| {
                 let state = &path.locals[id];
-                (!state.initialization.is_initialized())
+                (!state.alive || !path.capabilities.initialization(*id).is_initialized())
                     .then_some(state.moved_at)
                     .flatten()
             });
-            let mut saw_owner = state.may_own();
+            let mut saw_owner = state.may_own(*id, &first.capabilities);
             if !saw_owner {
                 state.borrowing = Borrowing::default();
             }
             for path in rest {
                 let after = &path.locals[id];
                 state.alive &= after.alive;
-                state.initialization = state.initialization.join(after.initialization);
-                if after.may_own() {
+                if after.may_own(*id, &path.capabilities) {
                     if saw_owner {
                         state.borrowing.merge(&after.borrowing);
                     } else {
@@ -137,7 +136,7 @@ impl FunctionChecker<'_> {
                     let Some(state) = snapshot.locals.get(local) else {
                         return false;
                     };
-                    if !state.may_own() {
+                    if !state.may_own(*local, &snapshot.capabilities) {
                         return true;
                     }
                     Some((&state.borrowing, path))

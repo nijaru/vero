@@ -102,7 +102,7 @@ impl FunctionChecker<'_> {
         let (root, ty) = match owner {
             Owner::Local(id) => {
                 let state = self.states.get(id).expect("registered local owner");
-                if !state.may_own() {
+                if !state.may_own(*id, &self.capabilities) {
                     return Ok(());
                 }
                 (PlaceRoot::Local(*id), self.locals[*id].ty.clone())
@@ -135,7 +135,7 @@ impl FunctionChecker<'_> {
         // A partial destination's parent was checked before reaching this use.
         if destination.fields.is_empty()
             && let Some(local) = destination.local()
-            && !self.states[&local].initialization.may_be_initialized()
+            && !self.capabilities.initialization(local).may_be_initialized()
         {
             return Ok(());
         }
@@ -150,7 +150,8 @@ impl FunctionChecker<'_> {
     ) -> Result<()> {
         let conditional = destination.local().filter(|local| {
             destination.fields.is_empty()
-                && self.states[local].initialization == super::super::Initialization::Conditional
+                && self.capabilities.initialization(*local)
+                    == super::super::Initialization::Conditional
         });
         let Some(local) = conditional else {
             return self.destruction_uses(destination, ty, destruction);
@@ -160,18 +161,21 @@ impl FunctionChecker<'_> {
         // apply destructor writes on the alternative where no value remains.
         let span = destruction.site(vec![]).span();
         let before = self.snapshot();
-        self.states.get_mut(&local).unwrap().initialization =
-            super::super::Initialization::Initialized;
+        assert!(
+            self.capabilities.restrict_initialized(local, true),
+            "feasible initialized alternative"
+        );
         if let Err(error) = self.destruction_uses(destination, ty, destruction) {
             self.restore(before);
             return Err(error);
         }
-        self.states.get_mut(&local).unwrap().initialization =
-            super::super::Initialization::Uninitialized;
+        self.capabilities.set_initialized(local, false);
         let destroyed = self.snapshot();
         self.restore(before.clone());
-        self.states.get_mut(&local).unwrap().initialization =
-            super::super::Initialization::Uninitialized;
+        assert!(
+            self.capabilities.restrict_initialized(local, false),
+            "feasible absent alternative"
+        );
         let absent = self.snapshot();
         self.join(&before, &[destroyed, absent], span, &[], None);
         Ok(())

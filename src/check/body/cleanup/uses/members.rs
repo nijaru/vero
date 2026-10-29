@@ -69,7 +69,11 @@ impl FunctionChecker<'_> {
             else {
                 continue;
             };
-            if path.contains(&Component::Element) || !self.program.contains_borrow(&referent) {
+            if path
+                .iter()
+                .any(|part| matches!(part, Component::Element | Component::Variant(_)))
+                || !self.program.contains_borrow(&referent)
+            {
                 continue;
             }
             let positions = contents.positions_at(&path).cloned().collect::<Vec<_>>();
@@ -78,6 +82,12 @@ impl FunctionChecker<'_> {
             };
             if position.is_repeated() {
                 continue;
+            }
+            // This reference is mandatory in the hook's concrete receiver.
+            // Its verified absence means no such member/payload exists, not
+            // that an owning local with an empty payload was moved.
+            if self.capabilities.value(position).supply.is_absent() {
+                return Ok(true);
             }
             let pointer = Place {
                 root: PlaceRoot::Through {
@@ -94,6 +104,7 @@ impl FunctionChecker<'_> {
                 // inventory. Its metadata target and every hook write must
                 // share one address world; unselected pools keep their old
                 // contents. This does not identify a source-level Element.
+                let before = self.snapshot();
                 self.selected_address_effects(choices, site.span(), |checker, selected| {
                     let target = selected
                         .selected_target()
@@ -102,6 +113,17 @@ impl FunctionChecker<'_> {
                     checker.destruction_hook(function, ty, place, site)?;
                     Ok(crate::ir::borrowing::Borrowing::default())
                 })?;
+                let selected = self.snapshot();
+                self.restore(before.clone());
+                if self.capabilities.restrict_absent(position) {
+                    // No receiver with this mandatory reference exists here.
+                    // Keep the zero-member world unchanged; it may still own
+                    // scalar leases which must be destroyed later.
+                    let absent = self.snapshot();
+                    self.join(&before, &[selected, absent], site.span(), &[], None);
+                } else {
+                    self.restore(selected);
+                }
                 return Ok(true);
             }
         }

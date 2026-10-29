@@ -41,7 +41,7 @@ use crate::ir::{self, CheckedProgram, Expr, ExprKind, Place, PlaceRoot, Ty};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Initialization {
     Uninitialized,
     Initialized,
@@ -69,14 +69,13 @@ impl Initialization {
 #[derive(Clone, PartialEq, Eq)]
 struct State {
     alive: bool,
-    initialization: Initialization,
     moved_at: Option<Span>,
     borrowing: Borrowing,
 }
 
 impl State {
-    fn may_own(&self) -> bool {
-        self.alive && self.initialization.may_be_initialized()
+    fn may_own(&self, local: usize, frame: &capabilities::Frame) -> bool {
+        self.alive && frame.initialization(local).may_be_initialized()
     }
 }
 
@@ -307,11 +306,11 @@ impl<'a> FunctionChecker<'a> {
         for bindings in &mut self.hypothetical_bindings {
             bindings.insert(id);
         }
+        self.capabilities.set_initialized(id, true);
         self.states.insert(
             id,
             State {
                 alive: true,
-                initialization: Initialization::Initialized,
                 moved_at: None,
                 borrowing,
             },
@@ -411,7 +410,7 @@ impl<'a> FunctionChecker<'a> {
                         "borrow would outlive its owner",
                     ));
                 }
-                if !state.initialization.is_initialized() {
+                if !self.capabilities.initialization(id).is_initialized() {
                     let diagnostic = Diagnostic::new(
                         span,
                         "B001",

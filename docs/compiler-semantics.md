@@ -1605,12 +1605,16 @@ liveness follows the target exit; continue liveness follows its header, includin
 outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
 union their possible addresses, and intersect conditional authority across EVERY
-predecessor. Whole-local initialization is a three-state lattice: initialized,
-uninitialized, or conditional. Reads require definite initialization; cleanup and
-retained cleanup loans require only possible initialization. Contents merge only
-from initialized alternatives. A conditional destruction checks the initialized
-alternative and joins its effects with the no-value alternative, without making
-ordinary source access legal. Replacement then installs its prepared RHS on every
+predecessor. Whole-local initialization is a boolean observation in the same
+current relation as descriptor DATA, including for borrow-free locals. Its derived
+marginal is initialized, uninitialized, or conditional. Reads require definite
+initialization; cleanup and retained cleanup loans require possible initialization.
+Contents merge only from initialized alternatives. Conditional destruction restricts
+the whole relation to the owner-present worlds before checking the hook and current
+fields, then joins those effects with the unchanged owner-absent worlds. Restriction
+also updates every other local's derived ownership. Neither retired descriptors nor
+typed empty payloads certify that an owner moved. This does not make ordinary source
+access legal. Replacement then installs its prepared RHS on every
 continuing path. Expired or definitely uninitialized current roles contribute no
 physical footprint; independently frozen values remain retained. Known absence discharges that predecessor's guard; unknown/missing
 roles remain obligations. A directed relation retains branch correlation even
@@ -1866,7 +1870,12 @@ fields and tags; hook order alone is not an admission restriction.
 A bound member's Exclusive metadata pointer may select one of finitely many exact
 non-Element targets. Cleanup branches the complete hook invocation by that actual
 pointer, narrowing its current address and cached pointee roles without changing
-frozen DATA, ancestry or validity. Each branch publishes into its selected target;
+frozen DATA, ancestry or validity. This selection uses a mandatory receiver-relative
+reference, not a reference beneath Variant or Element. Verified absence of that
+mandatory leaf means no such hook receiver exists; those zero-member or inactive
+payload worlds remain unchanged rather than disappearing during address selection.
+This does not infer whole-local ownership from payload absence.
+Each branch publishes into its selected target;
 unselected storage retains its old contents. This is not a public member address or
 an assumption about which pool supplied a payload. Combined with the checked
 long-result/current-frontier minimum, this supports concrete borrowed-buffer lease

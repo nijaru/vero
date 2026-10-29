@@ -633,3 +633,85 @@ fn joins_and_equality_match_conditional_alias_layouts_not_only_marginals() {
     let repeated = Current::join(&[&joined, &expected], |_, _| false);
     assert_eq!(joined, repeated, "equivalent join histories converge");
 }
+
+#[test]
+fn initialization_and_data_share_worlds_across_imports_and_restrictions() {
+    let branch = |initialized, data| {
+        let mut current = Current::default();
+        current.set_initialized(0, initialized);
+        current.set_initialized(1, !initialized);
+        current.insert(position(2), value(data));
+        current
+    };
+    let a = branch(true, 10);
+    let b = branch(false, 20);
+    let joined = Current::join(&[&a, &b], |_, _| false);
+    assert_eq!(joined.initialization(0), Initialization::Conditional);
+    assert_eq!(joined.initialization(1), Initialization::Conditional);
+    let opposite = Current::join(&[&branch(false, 10), &branch(true, 20)], |_, _| false);
+    assert_ne!(
+        joined, opposite,
+        "matching marginals do not establish ownership correlation"
+    );
+    let repeated = Current::join(
+        &[&joined, &Current::join(&[&a, &b], |_, _| false)],
+        |_, _| false,
+    );
+    assert_eq!(
+        joined, repeated,
+        "ownership observations survive independent arena imports"
+    );
+
+    let mut present = joined.clone();
+    assert!(present.restrict_initialized(0, true));
+    assert_eq!(present, a);
+    assert_eq!(present.initialization(1), Initialization::Uninitialized);
+    let mut absent = joined;
+    assert!(absent.restrict(&position(2), |observed| observed.places == value(20).places));
+    assert_eq!(absent, b, "address selection also restricts ownership");
+}
+
+#[test]
+fn borrow_free_initialization_is_retained_and_factored_without_descriptors() {
+    let mut current = Current::default();
+    for local in 0..8 {
+        let mut initialized = current.clone();
+        initialized.set_initialized(local, true);
+        // A branch-local binding missing from another path has no owner there.
+        current = Current::join(&[&initialized, &current], |_, _| false);
+        assert_eq!(current.initialization(local), Initialization::Conditional);
+        assert_eq!(
+            current.layouts.len(),
+            1,
+            "independent ownership choices factor"
+        );
+        assert_eq!(
+            current.keys().count(),
+            0,
+            "initialization grants no capability"
+        );
+    }
+    current.forget(&[Position::Initialization(0)].into());
+    assert!(
+        !current
+            .coordinates()
+            .any(|position| position == Position::Initialization(0))
+    );
+    assert!(current.restrict_initialized(1, true));
+    assert_eq!(current.initialization(2), Initialization::Conditional);
+}
+
+#[test]
+fn an_initialized_empty_payload_is_not_a_moved_owner() {
+    let mut initialized = Current::default();
+    let mut payload = value(10);
+    payload.supply = Supply::absent();
+    initialized.insert(position(0), payload);
+    initialized.set_initialized(0, true);
+    let mut moved = initialized.clone();
+    moved.set_initialized(0, false);
+    let mut joined = Current::join(&[&initialized, &moved], |_, _| false);
+    assert!(joined.get(&position(0)).unwrap().supply.is_absent());
+    assert!(joined.restrict_initialized(0, true));
+    assert_eq!(joined, initialized);
+}

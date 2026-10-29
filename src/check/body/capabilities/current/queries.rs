@@ -49,7 +49,7 @@ impl Current {
         ) -> Proof {
             assert_ne!(root, 0, "joint queries visit feasible worlds");
             if let (Some(a), Some(b)) = (views[0].constant(), views[1].constant()) {
-                return predicate(&arena.cases[a], &arena.cases[b]);
+                return predicate(arena.descriptor(a), arena.descriptor(b));
             }
             assert_ne!(root, 1, "every observed choice is in the relation");
             let key = (root, views.each_ref().map(View::memo_key));

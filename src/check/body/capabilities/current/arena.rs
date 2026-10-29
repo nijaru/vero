@@ -1,5 +1,5 @@
 use super::{
-    Case, CaseId,
+    Case, FactId,
     diagram::{Atom, Diagram, Id, Variable},
     layout::Layout,
     view::View,
@@ -8,15 +8,15 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum AtomValue {
-    Tuple(Vec<CaseId>),
+    Tuple(Vec<FactId>),
     SourcePort(usize),
 }
 
 #[derive(Default)]
 pub(super) struct Arena {
     pub diagram: Diagram,
-    pub cases: Vec<Case>,
-    interned_cases: BTreeMap<Case, CaseId>,
+    cases: Vec<Case>,
+    interned_cases: BTreeMap<Case, FactId>,
     atoms: Vec<AtomValue>,
     interned_atoms: BTreeMap<AtomValue, Atom>,
     pub(super) columns: usize,
@@ -24,7 +24,14 @@ pub(super) struct Arena {
 }
 
 impl Arena {
-    pub fn case(&mut self, mut case: Case) -> CaseId {
+    pub fn descriptor(&self, fact: FactId) -> &Case {
+        let FactId::Descriptor(id) = fact else {
+            panic!("a capability observation must be a descriptor");
+        };
+        &self.cases[id]
+    }
+
+    pub fn case(&mut self, mut case: Case) -> FactId {
         // DATA footprints disappear with the occurrence, not its frozen loans
         // or validity. Every image passes this boundary, including qualification.
         if case.value.supply.is_absent() {
@@ -37,7 +44,7 @@ impl Arena {
         if let Some(&id) = self.interned_cases.get(&case) {
             return id;
         }
-        let id = self.cases.len();
+        let id = FactId::Descriptor(self.cases.len());
         self.cases.push(case.clone());
         self.interned_cases.insert(case, id);
         id
@@ -53,7 +60,7 @@ impl Arena {
         id
     }
 
-    pub fn tuple(&mut self, tuple: Vec<CaseId>) -> Atom {
+    pub fn tuple(&mut self, tuple: Vec<FactId>) -> Atom {
         self.atom(AtomValue::Tuple(tuple))
     }
 
@@ -61,7 +68,7 @@ impl Arena {
         self.atom(AtomValue::SourcePort(port))
     }
 
-    pub fn tuple_field(&self, tuple: Atom, field: usize) -> CaseId {
+    pub fn tuple_field(&self, tuple: Atom, field: usize) -> FactId {
         let AtomValue::Tuple(fields) = &self.atoms[tuple] else {
             panic!("a tuple observation uses tuple atoms");
         };
@@ -89,17 +96,20 @@ impl Arena {
     ) -> Vec<std::rc::Rc<Layout>> {
         struct Import<'a> {
             source: &'a Arena,
-            cases: BTreeMap<CaseId, CaseId>,
+            cases: BTreeMap<FactId, FactId>,
             tuples: BTreeMap<Atom, Atom>,
             columns: BTreeMap<Variable, Variable>,
             roots: BTreeMap<Id, Id>,
         }
         impl Import<'_> {
-            fn case(&mut self, arena: &mut Arena, old: CaseId) -> CaseId {
+            fn case(&mut self, arena: &mut Arena, old: FactId) -> FactId {
+                if matches!(old, FactId::Initialized(_)) {
+                    return old;
+                }
                 if let Some(&id) = self.cases.get(&old) {
                     return id;
                 }
-                let id = arena.case(self.source.cases[old].clone());
+                let id = arena.case(self.source.descriptor(old).clone());
                 self.cases.insert(old, id);
                 id
             }

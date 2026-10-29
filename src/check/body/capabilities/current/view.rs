@@ -1,7 +1,7 @@
 //! Pure finite observations of logical choices. A routed load or store can
 //! depend on several choices without introducing equality coordinates into R.
 use super::{
-    Arena, CaseId,
+    Arena, FactId,
     diagram::{Atom, Id, Variable},
 };
 use std::{
@@ -11,7 +11,7 @@ use std::{
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum View {
-    Constant(CaseId),
+    Constant(FactId),
     Choice {
         column: Variable,
         cases: Rc<BTreeMap<Atom, View>>,
@@ -22,7 +22,7 @@ pub(super) enum View {
 // for the memo's lifetime; these keys never define observable equality or Q.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum MemoKey {
-    Constant(CaseId),
+    Constant(FactId),
     Choice(Variable, *const BTreeMap<Atom, View>),
 }
 
@@ -39,13 +39,13 @@ impl View {
             Self::Choice { column, .. } => Some(*column),
         }
     }
-    pub fn constant(&self) -> Option<CaseId> {
+    pub fn constant(&self) -> Option<FactId> {
         match self {
             Self::Constant(case) => Some(*case),
             _ => None,
         }
     }
-    pub fn mapped(column: Variable, cases: BTreeMap<Atom, CaseId>) -> Self {
+    pub fn mapped(column: Variable, cases: BTreeMap<Atom, FactId>) -> Self {
         Self::branch(
             column,
             cases
@@ -87,7 +87,7 @@ impl View {
             }
         }
     }
-    pub fn at(&self, atom: Atom) -> CaseId {
+    pub fn at(&self, atom: Atom) -> FactId {
         match self {
             Self::Constant(case) => *case,
             Self::Choice { cases, .. } => {
@@ -115,10 +115,10 @@ impl View {
         walk(self, &mut found, &mut BTreeSet::new());
         found
     }
-    pub fn map(&self, change: &mut impl FnMut(CaseId) -> CaseId) -> Self {
+    pub fn map(&self, change: &mut impl FnMut(FactId) -> FactId) -> Self {
         fn walk(
             view: &View,
-            change: &mut impl FnMut(CaseId) -> CaseId,
+            change: &mut impl FnMut(FactId) -> FactId,
             memo: &mut BTreeMap<*const BTreeMap<Atom, View>, View>,
         ) -> View {
             match view {
@@ -144,11 +144,11 @@ impl View {
         }
         walk(self, change, &mut BTreeMap::new())
     }
-    pub fn select(&self, arena: &mut Arena, root: Id, case: CaseId) -> Id {
+    pub fn select(&self, arena: &mut Arena, root: Id, case: FactId) -> Id {
         fn indicator(
             view: &View,
             arena: &mut Arena,
-            case: CaseId,
+            case: FactId,
             memo: &mut BTreeMap<MemoKey, Id>,
         ) -> Id {
             if let Some(&root) = memo.get(&view.memo_key()) {
@@ -173,7 +173,7 @@ impl View {
     pub fn single_domain(
         &self,
         domains: &BTreeMap<Variable, BTreeSet<Atom>>,
-    ) -> Option<BTreeSet<CaseId>> {
+    ) -> Option<BTreeSet<FactId>> {
         match self {
             Self::Constant(case) => Some([*case].into()),
             Self::Choice { column, cases } => domains[column]
@@ -187,14 +187,14 @@ impl View {
         &self,
         arena: &Arena,
         root: Id,
-        memo: &mut BTreeMap<(Id, MemoKey), BTreeSet<CaseId>>,
-    ) -> BTreeSet<CaseId> {
+        memo: &mut BTreeMap<(Id, MemoKey), BTreeSet<FactId>>,
+    ) -> BTreeSet<FactId> {
         fn walk(
             view: &View,
             arena: &Arena,
             root: Id,
-            memo: &mut BTreeMap<(Id, MemoKey), BTreeSet<CaseId>>,
-        ) -> BTreeSet<CaseId> {
+            memo: &mut BTreeMap<(Id, MemoKey), BTreeSet<FactId>>,
+        ) -> BTreeSet<FactId> {
             if root == 0 {
                 return BTreeSet::new();
             }
@@ -207,7 +207,7 @@ impl View {
                 return cases.clone();
             }
             let node = arena.diagram.get(root);
-            let result: BTreeSet<CaseId> = node
+            let result: BTreeSet<FactId> = node
                 .edges
                 .iter()
                 .flat_map(|(&atom, &next)| walk(&view.step(node.position, atom), arena, next, memo))

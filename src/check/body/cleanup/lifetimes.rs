@@ -17,7 +17,7 @@ impl FunctionChecker<'_> {
                 Owner::Local(id) => {
                     let state = self.states.get_mut(&id).expect("registered local owner");
                     state.alive = false;
-                    state.initialization = super::super::Initialization::Uninitialized;
+                    self.capabilities.set_initialized(id, false);
                 }
                 Owner::Temporary(source) => {
                     self.temporary_contents.remove(&source);

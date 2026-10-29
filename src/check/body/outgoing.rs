@@ -110,7 +110,11 @@ impl FunctionChecker<'_> {
             } else {
                 let state = &self.states[&source.parameter];
                 assert!(
-                    state.alive && state.initialization.is_initialized(),
+                    state.alive
+                        && self
+                            .capabilities
+                            .initialization(source.parameter)
+                            .is_initialized(),
                     "continuing caller slot"
                 );
                 let path = source

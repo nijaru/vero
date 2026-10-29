@@ -165,10 +165,12 @@ pub enum ExchangeSide {
     Right,
 }
 
-// Finite value positions within one checked function frame. A binding's value
+// Finite observations within one checked function frame. A binding's value
 // can change without changing its issuance site's retention summary.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Position {
+    // Ownership observation only: no DATA, lineage, address, or permission.
+    Initialization(usize),
     Local(usize, Vec<Component>),
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
@@ -269,7 +271,7 @@ impl Position {
             Self::Destruction(site, target) => {
                 return site.is_repeated() || Self::repeated_storage(target);
             }
-            Self::Guard(..) | Self::Address(_) => return false,
+            Self::Initialization(_) | Self::Guard(..) | Self::Address(_) => return false,
         };
         path.contains(&Component::Element)
     }

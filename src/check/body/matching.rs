@@ -513,7 +513,7 @@ impl FunctionChecker<'_> {
                 .iter()
                 .any(|holder| {
                     self.states.get(holder).is_some_and(|state| {
-                        state.may_own()
+                        state.may_own(*holder, &self.capabilities)
                             && self
                                 .retained_places(state.borrowing.positions().cloned())
                                 .iter()

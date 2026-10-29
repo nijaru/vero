@@ -89,7 +89,10 @@ fn image(
             .iter()
             .map(|view| view.constant().expect("constant image inputs"))
             .collect::<Vec<_>>();
-        let cases = ids.iter().map(|&id| &arena.cases[id]).collect::<Vec<_>>();
+        let cases = ids
+            .iter()
+            .map(|&id| arena.descriptor(id))
+            .collect::<Vec<_>>();
         let result = change(&cases);
         Some(View::Constant(arena.case(result)))
     };
@@ -152,7 +155,7 @@ impl Current {
         }
         cases
             .into_iter()
-            .flat_map(|case| select(&arena.cases[case].value))
+            .flat_map(|case| select(&arena.descriptor(case).value))
             .collect()
     }
 
@@ -200,7 +203,7 @@ impl Current {
                 .collect::<Vec<_>>();
             views.sort_by_cached_key(View::support);
             let mut result = views[0].map(&mut |id| {
-                let case = supplied(&[&arena.cases[id]], None);
+                let case = supplied(&[arena.descriptor(id)], None);
                 arena.case(case)
             });
             for view in &views[1..] {

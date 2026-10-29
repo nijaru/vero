@@ -1185,7 +1185,11 @@ referents, even with an empty body. Those dependencies remain live until actual 
 moved on only some continuing paths cannot be read, but any remaining initialized
 value still retains its cleanup dependencies and is destroyed on those paths.
 Whole-local replacement destroys any remaining old value before installing the new
-one. Generated field cleanup does not dereference plain descriptors. Finite shared/exclusive fields
+one. Conditional moves into borrowed-Exclusive lease collections retain the relation
+between remaining scalar owners and pool contents. Empty-collection cleanup does not
+release those scalar loans; after their actual scope cleanup, the pools are reusable.
+This composes with the bounded generic disposal route above, payload swaps, wrappers,
+loops, and whole-local replacement. Generated field cleanup does not dereference plain descriptors. Finite shared/exclusive fields
 and payloads preserve actual presence, readonly exposure, suspension, caller-slot
 identity, and post-hook contents. Inactive roles need no fabricated descriptor; cleanup
 uses the variant/tag after the hook. Shared-element collections may coexist with

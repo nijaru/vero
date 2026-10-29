@@ -33,9 +33,9 @@ impl Snapshot {
     ) {
         let roots = self
             .locals
-            .values()
-            .filter(|state| state.may_own())
-            .map(|state| &state.borrowing)
+            .iter()
+            .filter(|(local, state)| state.may_own(**local, &self.capabilities))
+            .map(|(_, state)| &state.borrowing)
             .chain(self.incoming.values())
             .chain(self.temporaries.values().map(|state| &state.borrowing))
             .chain(self.members.iter().map(|member| &member.borrowing))
@@ -43,6 +43,13 @@ impl Snapshot {
             .flat_map(Borrowing::positions)
             .cloned()
             .chain(prepared)
+            // Borrow-free and moved-but-live locals also need ownership facts.
+            .chain(
+                self.locals
+                    .iter()
+                    .filter(|(_, state)| state.alive)
+                    .map(|(local, _)| crate::ir::capabilities::Position::Initialization(*local)),
+            )
             .collect();
         let Self {
             locals,
@@ -483,7 +490,7 @@ impl FunctionChecker<'_> {
                 let Some(state) = self.states.get(local) else {
                     return false;
                 };
-                if !state.may_own() {
+                if !state.may_own(*local, &self.capabilities) {
                     return true;
                 }
                 Some((&state.borrowing, path))

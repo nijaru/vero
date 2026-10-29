@@ -1,6 +1,6 @@
 //! Current-storage provenance is an observation under the same choices as DATA.
 //! Its marginal cache is navigation only; identity queries use the joint cases.
-use super::{Arena, CaseId, Current, Value};
+use super::{Arena, Current, FactId, Value};
 use crate::ir::capabilities::Position;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,7 +14,7 @@ impl Current {
     pub(super) fn refresh_roles(
         &self,
         arena: &Arena,
-        domains: &BTreeMap<Position, BTreeSet<CaseId>>,
+        domains: &BTreeMap<Position, BTreeSet<FactId>>,
     ) -> BTreeMap<Position, Projection> {
         domains
             .iter()
@@ -23,7 +23,7 @@ impl Current {
                 let mut complete = true;
                 let mut observed = false;
                 for &id in ids {
-                    let case = &arena.cases[id];
+                    let case = arena.descriptor(id);
                     if case.retired || case.value.supply.is_absent() {
                         continue;
                     }

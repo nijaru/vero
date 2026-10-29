@@ -190,8 +190,11 @@ impl FunctionChecker<'_> {
             .into_iter()
             .chain(
                 live.iter()
-                    .filter_map(|id| self.states.get(id))
-                    .filter(|state| state.may_own())
+                    .filter_map(|id| {
+                        self.states
+                            .get(id)
+                            .filter(|state| state.may_own(*id, &self.capabilities))
+                    })
                     .map(|state| &state.borrowing),
             )
             .chain(self.incoming_contents.values())

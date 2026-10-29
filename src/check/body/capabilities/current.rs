@@ -11,6 +11,7 @@ mod roles;
 mod transport;
 mod view;
 
+use super::super::Initialization;
 use super::{Address, Opaque, Supply, Value};
 use crate::{
     check::{authority::proof::Proof, validity::Validity},
@@ -25,7 +26,13 @@ use std::{
 };
 use view::View;
 
-type CaseId = usize;
+// Initialization is an observable fact, not a reference descriptor or a
+// capability. Both kinds share the relation's choices and tuple transport.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum FactId {
+    Descriptor(usize),
+    Initialized(bool),
+}
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Case {
     value: Value,
@@ -44,6 +51,7 @@ pub(super) struct Current {
     layouts: Vec<Rc<Layout>>,
     projection: BTreeMap<Position, Value>,
     role_projection: BTreeMap<Position, roles::Projection>,
+    initialization: BTreeMap<usize, Initialization>,
 }
 
 impl Default for Current {
@@ -53,6 +61,7 @@ impl Default for Current {
             layouts: vec![Rc::new(Layout::default())],
             projection: BTreeMap::new(),
             role_projection: BTreeMap::new(),
+            initialization: BTreeMap::new(),
         }
     }
 }
@@ -65,7 +74,7 @@ impl std::fmt::Debug for Current {
 }
 impl PartialEq for Current {
     fn eq(&self, other: &Self) -> bool {
-        if self.projection != other.projection {
+        if self.projection != other.projection || self.initialization != other.initialization {
             return false;
         }
         let layouts = self.import(other);
@@ -90,6 +99,32 @@ impl Current {
         self.projection.contains_key(position)
     }
 
+    pub fn coordinates(&self) -> impl Iterator<Item = Position> {
+        self.projection.keys().cloned().chain(
+            self.initialization
+                .keys()
+                .copied()
+                .map(Position::Initialization),
+        )
+    }
+
+    pub fn initialization(&self, local: usize) -> Initialization {
+        self.initialization[&local]
+    }
+
+    pub fn set_initialized(&mut self, local: usize, initialized: bool) {
+        self.install_fact(
+            Position::Initialization(local),
+            FactId::Initialized(initialized),
+        );
+    }
+
+    pub fn restrict_initialized(&mut self, local: usize, initialized: bool) -> bool {
+        self.restrict_fact(&Position::Initialization(local), |_, fact| {
+            fact == FactId::Initialized(initialized)
+        })
+    }
+
     fn import(&self, other: &Self) -> Vec<Rc<Layout>> {
         if Rc::ptr_eq(&self.arena, &other.arena) {
             other.layouts.clone()
@@ -106,12 +141,15 @@ impl Current {
                 .retain(|position, _| !changed.contains(position));
             self.role_projection
                 .retain(|position, _| !changed.contains(position));
+            self.initialization
+                .retain(|local, _| !changed.contains(&Position::Initialization(*local)));
         } else {
             self.projection.clear();
             self.role_projection.clear();
+            self.initialization.clear();
         }
         let arena = self.arena.borrow();
-        let mut domains = BTreeMap::<Position, BTreeSet<CaseId>>::new();
+        let mut domains = BTreeMap::<Position, BTreeSet<FactId>>::new();
         // All binding roots stay alive through this read-only operation, so
         // aliases can share residual-function domain queries safely.
         let mut memo = BTreeMap::new();
@@ -136,11 +174,32 @@ impl Current {
                 );
             }
         }
+        domains.retain(|position, ids| {
+            let Position::Initialization(local) = position else {
+                return true;
+            };
+            let initialization = ids
+                .iter()
+                .map(|fact| {
+                    let FactId::Initialized(initialized) = fact else {
+                        panic!("initialization observations are boolean facts");
+                    };
+                    if *initialized {
+                        Initialization::Initialized
+                    } else {
+                        Initialization::Uninitialized
+                    }
+                })
+                .reduce(Initialization::join)
+                .expect("feasible initialization observation");
+            self.initialization.insert(*local, initialization);
+            false
+        });
         self.role_projection
             .extend(self.refresh_roles(&arena, &domains));
         self.projection
             .extend(domains.into_iter().map(|(position, ids)| {
-                let cases: Vec<_> = ids.iter().map(|&id| &arena.cases[id]).collect();
+                let cases: Vec<_> = ids.iter().map(|&id| arena.descriptor(id)).collect();
                 let mut value = cases[0].value.clone();
                 value.address = Address::Exact;
                 for case in &cases {
@@ -201,6 +260,10 @@ impl Current {
 
     fn install(&mut self, position: Position, case: Case) {
         let id = self.arena.borrow_mut().case(case);
+        self.install_fact(position, id);
+    }
+
+    fn install_fact(&mut self, position: Position, id: FactId) {
         for layout in &mut self.layouts {
             Rc::make_mut(layout)
                 .bindings
@@ -228,22 +291,26 @@ impl Current {
         self.normalize(Some(removed));
     }
     pub fn restrict(&mut self, position: &Position, keep: impl Fn(&Value) -> bool) -> bool {
+        self.restrict_fact(position, |arena, fact| keep(&arena.descriptor(fact).value))
+    }
+
+    fn restrict_fact(
+        &mut self,
+        position: &Position,
+        keep: impl Fn(&Arena, FactId) -> bool,
+    ) -> bool {
         fn walk(
             arena: &mut Arena,
             root: diagram::Id,
             view: &View,
-            keep: &impl Fn(&Value) -> bool,
+            keep: &impl Fn(&Arena, FactId) -> bool,
             memo: &mut BTreeMap<(diagram::Id, view::MemoKey), diagram::Id>,
         ) -> diagram::Id {
             if root == 0 {
                 return 0;
             }
             if let Some(case) = view.constant() {
-                return if keep(&arena.cases[case].value) {
-                    root
-                } else {
-                    0
-                };
+                return if keep(arena, case) { root } else { 0 };
             }
             let key = (root, view.memo_key());
             if let Some(result) = memo.get(&key) {
@@ -300,7 +367,7 @@ impl Current {
             let view = &layout.bindings[position];
             let changed = view.map(&mut |id| {
                 *mapped.entry(id).or_insert_with(|| {
-                    let mut case = arena.cases[id].clone();
+                    let mut case = arena.descriptor(id).clone();
                     change(&mut case);
                     arena.case(case)
                 })
@@ -330,11 +397,17 @@ impl Current {
 
     pub fn join(paths: &[&Self], absent: impl Fn(usize, &Position) -> bool) -> Self {
         let mut result = paths[0].clone();
-        let positions: BTreeSet<_> = paths.iter().flat_map(|path| path.keys().cloned()).collect();
+        let positions: BTreeSet<_> = paths.iter().flat_map(|path| path.coordinates()).collect();
         let mut alternatives = vec![];
         for (index, path) in paths.iter().enumerate() {
             let mut branch = (*path).clone();
             for position in &positions {
+                if let Position::Initialization(local) = position {
+                    if !path.initialization.contains_key(local) {
+                        branch.set_initialized(*local, false);
+                    }
+                    continue;
+                }
                 let source = path.get(position);
                 let access = paths
                     .iter()
