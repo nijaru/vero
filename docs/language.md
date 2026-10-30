@@ -245,17 +245,29 @@ wrappers, payload swaps and repeated calls preserve subsequent pool reuse withou
 ending retained backing loans. T may itself be a List: selecting between two whole
 lists is not partial survival within one `List[T] -> List[T]` operation.
 
-The same finite bound supports one direct T input and a two-variant result with
-exactly one direct T payload. Examples are `Result[T,I64]`, `Result[I64,T]`, and
+The same finite bound supports one or two direct T inputs and a two-variant result
+with exactly one direct T payload. Examples are `Result[T,I64]`, `Result[I64,T]`, and
 `enum Maybe[T]{Kept(T),Empty}`. The other payload, when present, and all other
-parameters must be known Copy and borrow-free. The acquired whole T either survives
-in its payload or receives complete checked destruction before return. A concrete
-Copy input supplies an acquired copy, not ownership of the caller's original.
+parameters must be known Copy and borrow-free. One original whole T survives in its
+payload while every other original receives complete checked destruction, or all
+originals are destroyed before the absent variant returns. With two inputs, both
+complete disposal orders are checked; the public interface does not promise a private
+order. For example:
+
+```vero
+fn choose[T](keep:Bool,first:Bool,left:T,right:T)->Result[T,I64]{
+    if keep{Ok(if first{left}else{right})}else{Err(0)}
+}
+```
+
+A concrete Copy input supplies an acquired copy, not ownership of the caller's original.
 An empty List or an inner inactive variant is still a possible whole T; missing
 reference leaves never establish the outer result tag. Imported and repeated helpers,
-wrapped lease pairs, and optional whole collections have native coverage, including
-pool reuse in a borrowed absent-payload arm. Retained leases and republished backing
-loans still prevent conflicting access.
+wrapped leases, both disposal orders, and optional whole collections have native coverage,
+including mirrored payloads, nominal result hooks and pool reuse in a borrowed absent
+arm. Retained leases, outside shared copies and republished backing loans still prevent
+conflicting access. Both inputs require ready acquisition even with a literal false
+control; the private body and caller Bool do not select the caller's effect summary.
 
 One continuing optional slot also supports this bound:
 
@@ -278,8 +290,8 @@ arm. Hook execution and current post-hook field cleanup remain ordered; survivin
 backing loans, external shared copies and suspended observing payloads retain their
 ordinary restrictions. A literal caller Bool or a Unit result proves no loan release.
 Multiple optional slots, extra owner/reference inputs and other escaping results
-remain outside this bound. Neither finite route qualifies partial survival within
-one opaque List.
+remain outside this continuing-slot bound. None of these finite routes qualifies
+partial survival within one opaque List.
 
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can

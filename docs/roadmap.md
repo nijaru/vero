@@ -148,17 +148,19 @@ Conditional moves into those collections now preserve remaining scalar ownership
 through cleanup and whole-local replacement, including empty-member paths.
 Closed two-input whole-T choices now preserve the returned owner through checked
 cleanup of the other input, including imported helpers, payload swaps and repeated
-calls. One-input optional whole-T survival now shares that finite transfer/disposal
-operation for two-variant results, including imported/repeated helpers, mirrored
-payload positions, empty actual values and optional whole lease collections. Covered
-borrowed absent-payload arms reuse pools without ending retained backing loans.
+calls. Optional whole-T survival shares that finite transfer/disposal operation for
+one or two mandatory inputs and a two-variant result. Two-input calls retain either
+original or dispose both, checking both complete disposal orders. Imported/repeated
+helpers, mirrored payload positions, empty actual values, nominal result hooks and
+optional whole lease collections have coverage. Borrowed absent-payload arms reuse
+all original pools without ending retained backing loans.
 A single exclusive optional whole-T slot with a Unit result now also preserves
 unchanged entry storage or applies complete checked disposal/replacement. Imported
 helpers, mirrored payloads, swapped leases, already-absent entries and nominal Drop
 around a whole lease collection have coverage without treating reference disposal
-as referent destruction. Multiple optional slots, wider owner/reference interfaces
-and partial opaque-list forwarding remain gaps; none of these whole-List routes
-qualifies partial members.
+as referent destruction. Multiple optional slots, other wider owner/reference
+interfaces and partial opaque-list forwarding remain gaps; none of these whole-List
+routes qualifies partial members.
 Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,

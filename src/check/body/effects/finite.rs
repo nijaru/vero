@@ -19,19 +19,13 @@ impl FunctionChecker<'_> {
         effects: FiniteEffects,
         site: &CallSite,
     ) -> Result<Borrowing> {
-        let (owners, alternatives) = match effects {
-            FiniteEffects::Choice([left, right]) => (
-                [Some(left), Some(right)],
-                [(Some(left), None), (Some(right), None)],
-            ),
+        let (owners, retained, discarded) = match effects {
+            FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None),
             FiniteEffects::Optional {
-                input,
+                inputs,
                 retained,
                 discarded,
-            } => (
-                [Some(input), None],
-                [(Some(input), Some(retained)), (None, Some(discarded))],
-            ),
+            } => (inputs, Some(retained), Some(discarded)),
             FiniteEffects::OptionalSlot { input, discarded } => {
                 return self.finite_slot_effects(header, values[input], discarded, site);
             }
@@ -44,11 +38,25 @@ impl FunctionChecker<'_> {
             }),
             "a closed finite call owns its acquired operands"
         );
+        let mut alternatives = owners
+            .into_iter()
+            .flatten()
+            .map(|selected| (Some(selected), retained, owners))
+            .collect::<Vec<_>>();
+        if let Some(discarded) = discarded {
+            alternatives.push((None, Some(discarded), owners));
+            if let [Some(left), Some(right)] = owners {
+                // An absent result disposes both complete originals. Explicit
+                // disposal and private container order permit either sequence;
+                // no private body chooses the caller's public effect image.
+                alternatives.push((None, Some(discarded), [Some(right), Some(left)]));
+            }
+        }
         let before = self.snapshot();
         let result_ty = header.ty(&header.signature.result);
         let mut paths = vec![];
         let mut results = vec![];
-        for (selected, tag) in alternatives {
+        for (selected, tag, order) in alternatives {
             self.restore(before.clone());
             let checked = (|| {
                 let mut result = Borrowing::default();
@@ -90,7 +98,7 @@ impl FunctionChecker<'_> {
                 // checked public hook and ordered post-hook field cleanup.
                 let held = self.active_values.len();
                 self.active_values.extend(result.positions().cloned());
-                let discarded = owners
+                let discarded = order
                     .iter()
                     .flatten()
                     .filter(|&&input| Some(input) != selected)

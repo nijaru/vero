@@ -65,6 +65,17 @@ fn population[T](values:List[T])->List[T]{let _=values;list()}
 fn optional[T](value:T)->Result[T,I64]{let _=value;Err(0)}
 fn optional_controls[T](_flag:Bool,value:T,_offset:I64)->Result[I64,T]{Err(value)}
 fn nominal_optional[T](value:T)->Maybe[T]{Maybe.Kept(value)}
+fn optional_choice[T](left:T,right:T)->Result[T,I64]{let _=right;Ok(left)}
+fn nominal_optional_choice[T](left:T,right:T)->Maybe[T]{let _=left;Maybe.Kept(right)}
+fn optional_choice_controls[T](_flag:Bool,left:T,_code:I64,right:T)->Result[I64,T]{let _=right;Err(left)}
+fn optional_choice_copy[T](left:T,right:T)->Result[T,I64] where T:Copy{let _=right;Ok(left)}
+fn optional_three_inputs[T](first:T,second:T,third:T)->Result[T,I64]{let _=second;let _=third;Ok(first)}
+fn optional_choice_reference[T](left:T,right:T,_slot:&mut I64)->Result[T,I64]{let _=right;Ok(left)}
+fn optional_choice_owner[T](left:T,right:T,_bytes:Bytes)->Result[T,I64]{let _=right;Ok(left)}
+fn optional_choice_nested[T](left:T,right:T)->Maybe[Pair[T]]{Maybe.Kept(Pair{left:left,right:right})}
+fn optional_choice_other_family[T,U](left:T,right:T,_other:U)->Result[T,I64]{let _=right;Ok(left)}
+fn optional_choice_alternate_reference[T](left:T,right:T)->Result[T,&'static I64]{let _=right;Ok(left)}
+fn optional_choice_three_variants[T](left:T,right:T)->Three[T]{let _=right;Three.Kept(left)}
 fn optional_reference[T](value:T,_slot:&mut I64)->Result[T,I64]{Ok(value)}
 fn optional_owner[T](value:T)->Result[T,Bytes]{let _=value;Err(bytes())}
 fn optional_copy[T](value:T)->Result[T,I64] where T:Copy{Ok(value)}
@@ -87,6 +98,7 @@ fn main()->I64{0}
                     | "either"
                     | "optional_input"
                     | "optional_copy"
+                    | "optional_choice_copy"
                     | "copy_slot"
                     | "tagged"
                     | "copy_deficit"
@@ -117,9 +129,24 @@ fn main()->I64{0}
                 OpaqueEffects::Finite(FiniteEffects::Choice([1, 3]))
             } else if matches!(signature.name.as_str(), "optional" | "nominal_optional") {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
-                    input: 0,
+                    inputs: [Some(0), None],
                     retained: 0,
                     discarded: 1,
+                })
+            } else if matches!(
+                signature.name.as_str(),
+                "optional_choice" | "nominal_optional_choice"
+            ) {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    inputs: [Some(0), Some(1)],
+                    retained: 0,
+                    discarded: 1,
+                })
+            } else if signature.name == "optional_choice_controls" {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    inputs: [Some(1), Some(3)],
+                    retained: 1,
+                    discarded: 0,
                 })
             } else if matches!(signature.name.as_str(), "clear_slot" | "nominal_slot") {
                 OpaqueEffects::Finite(FiniteEffects::OptionalSlot {
@@ -133,7 +160,7 @@ fn main()->I64{0}
                 })
             } else if signature.name == "optional_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
-                    input: 1,
+                    inputs: [Some(1), None],
                     retained: 1,
                     discarded: 0,
                 })

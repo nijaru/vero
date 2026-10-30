@@ -310,17 +310,19 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
     }
 }
 
-// One whole operand can survive in one payload or be destroyed. The other
-// alternative and controls carry no ownership or borrowing capabilities.
+// One of at most two whole operands can survive in one payload, or every
+// operand is destroyed. The other variant and controls carry no capabilities.
 fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
     let (ty, retained, discarded) =
         optional_payload(program, &program.signatures[function].result)?;
     let inputs = whole_value_inputs(program, function, &ty)?;
-    let [input] = inputs.as_slice() else {
-        return None;
+    let inputs = match inputs.as_slice() {
+        [input] => [Some(*input), None],
+        [left, right] => [Some(*left), Some(*right)],
+        _ => return None,
     };
     Some(super::FiniteEffects::Optional {
-        input: *input,
+        inputs,
         retained,
         discarded,
     })

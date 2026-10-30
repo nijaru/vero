@@ -30,7 +30,7 @@ pub(super) enum OpaqueEffects {
 pub(super) enum FiniteEffects {
     Choice([usize; 2]),
     Optional {
-        input: usize,
+        inputs: [Option<usize>; 2],
         retained: usize,
         discarded: usize,
     },
