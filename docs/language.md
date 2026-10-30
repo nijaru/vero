@@ -245,11 +245,24 @@ wrappers, payload swaps and repeated calls preserve subsequent pool reuse withou
 ending retained backing loans. T may itself be a List: selecting between two whole
 lists is not partial survival within one `List[T] -> List[T]` operation.
 
+The same finite bound supports one direct T input and a two-variant result with
+exactly one direct T payload. Examples are `Result[T,I64]`, `Result[I64,T]`, and
+`enum Maybe[T]{Kept(T),Empty}`. The other payload, when present, and all other
+parameters must be known Copy and borrow-free. The acquired whole T either survives
+in its payload or receives complete checked destruction before return. A concrete
+Copy input supplies an acquired copy, not ownership of the caller's original.
+An empty List or an inner inactive variant is still a possible whole T; missing
+reference leaves never establish the outer result tag. Imported and repeated helpers,
+wrapped lease pairs, and optional whole collections have native coverage, including
+pool reuse in a borrowed absent-payload arm. Retained leases and republished backing
+loans still prevent conflicting access. This does not qualify partial survival within
+a single opaque List or optional values in continuing borrowed slots.
+
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can
 therefore release its backing while another carrier still publishes a different
 backing; no original-pool identity is assumed. Outside the fixed-port, complete-disposal
-and finite-choice cases, forwarding and unbounded or coarse publication may still lose
+and finite-disposition cases, forwarding and unbounded or coarse publication may still lose
 that relation. These bounds
 do not qualify arbitrary lease collections.
 

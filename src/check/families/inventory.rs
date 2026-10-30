@@ -300,10 +300,50 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         // for another original occurrence's representation-aware destruction.
         OpaqueEffects::Consumed
     } else if let Some(inputs) = whole_value_choice(program, function) {
-        OpaqueEffects::Choice(inputs)
+        OpaqueEffects::Finite(super::FiniteEffects::Choice(inputs))
+    } else if let Some(optional) = optional_whole_value(program, function) {
+        OpaqueEffects::Finite(optional)
     } else {
         OpaqueEffects::General
     }
+}
+
+// One whole operand can survive in one payload or be destroyed. The other
+// alternative and controls carry no ownership or borrowing capabilities.
+fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
+    let signature = &program.signatures[function];
+    if !matches!(signature.result, Ty::Enum(..) | Ty::Result(..)) {
+        return None;
+    }
+    let tags = program.variant_tags(&signature.result);
+    let [first, second] = tags.as_slice() else {
+        return None;
+    };
+    for (retained, discarded) in [(*first, *second), (*second, *first)] {
+        let Some(ty @ Ty::Parameter(_)) = program.payload_type(&signature.result, retained) else {
+            continue;
+        };
+        if program
+            .payload_type(&signature.result, discarded)
+            .is_some_and(|ty| !program.copyable(&ty) || program.contains_borrow(&ty))
+        {
+            continue;
+        }
+        let inputs = whole_value_inputs(program, function, &ty)?;
+        if let [input] = inputs.as_slice() {
+            let (Component::Variant(retained), Component::Variant(discarded)) =
+                (retained.component(), discarded.component())
+            else {
+                unreachable!("sum tags select variant payloads");
+            };
+            return Some(super::FiniteEffects::Optional {
+                input: *input,
+                retained,
+                discarded,
+            });
+        }
+    }
+    None
 }
 
 // Two mandatory affine operands and one whole result have exactly two possible
@@ -314,13 +354,19 @@ fn whole_value_choice(program: &CheckedProgram, function: usize) -> Option<[usiz
     let Ty::Parameter(_) = signature.result else {
         return None;
     };
+    whole_value_inputs(program, function, &signature.result)?
+        .try_into()
+        .ok()
+}
+
+fn whole_value_inputs(program: &CheckedProgram, function: usize, ty: &Ty) -> Option<Vec<usize>> {
     let mut inputs = vec![];
-    for (index, parameter) in signature.params.iter().enumerate() {
-        if parameter.ty == signature.result {
+    for (index, parameter) in program.signatures[function].params.iter().enumerate() {
+        if parameter.ty == *ty {
             inputs.push(index);
         } else if !program.copyable(&parameter.ty) || program.contains_borrow(&parameter.ty) {
             return None;
         }
     }
-    inputs.try_into().ok()
+    Some(inputs)
 }

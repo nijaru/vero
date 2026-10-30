@@ -1,7 +1,7 @@
 #[cfg(test)]
 mod families_tests;
 
-mod choice;
+mod finite;
 mod reachable;
 mod shapes;
 mod transport;
@@ -105,8 +105,8 @@ impl FunctionChecker<'_> {
             "checked call arguments"
         );
         let opaque_effects = self.suppliers.opaque_effects(id);
-        if let OpaqueEffects::Choice(inputs) = opaque_effects {
-            return self.choice_effects(header, values, inputs, site);
+        if let OpaqueEffects::Finite(effects) = opaque_effects {
+            return self.finite_effects(header, values, effects, site);
         }
         let mut inputs = vec![];
         for (parameter_id, (parameter, value)) in signature.params.iter().zip(values).enumerate() {

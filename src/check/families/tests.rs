@@ -7,6 +7,7 @@ fn closed_opaque_effects_follow_input_and_result_inventories() {
 struct Pair[T]{left:T,right:T}
 struct Packet[T]{item:T,extra:List[T]}
 enum Either[T]{Left(T),Right(T)}
+enum Maybe[T]{Kept(T),Empty}
 struct Borrowed['a,T]{value:T,slot:&'a mut I64}
 fn same[T](value:T)->T{value}
 fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
@@ -49,6 +50,11 @@ fn choice_reference[T](first:T,second:T,_slot:&mut I64)->T{first}
 fn choice_owner[T](first:T,second:T,_bytes:Bytes)->T{second}
 fn population[T](values:List[T])->List[T]{let _=values;list()}
 fn optional[T](value:T)->Result[T,I64]{let _=value;Err(0)}
+fn optional_controls[T](_flag:Bool,value:T,_offset:I64)->Result[I64,T]{Err(value)}
+fn nominal_optional[T](value:T)->Maybe[T]{Maybe.Kept(value)}
+fn optional_reference[T](value:T,_slot:&mut I64)->Result[T,I64]{Ok(value)}
+fn optional_owner[T](value:T)->Result[T,Bytes]{let _=value;Err(bytes())}
+fn optional_copy[T](value:T)->Result[T,I64] where T:Copy{Ok(value)}
 fn copied[T](value:T)->T where T:Copy{value}
 fn reborrowed[T](value:T)->T{{let _=&value};value}
 fn main()->I64{0}
@@ -67,6 +73,7 @@ fn main()->I64{0}
                     | "with_list"
                     | "either"
                     | "optional_input"
+                    | "optional_copy"
                     | "tagged"
                     | "copy_deficit"
                     | "copy_population"
@@ -91,9 +98,21 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Consumed
             } else if signature.name == "choose" {
-                OpaqueEffects::Choice([0, 1])
+                OpaqueEffects::Finite(FiniteEffects::Choice([0, 1]))
             } else if signature.name == "choice_controls" {
-                OpaqueEffects::Choice([1, 3])
+                OpaqueEffects::Finite(FiniteEffects::Choice([1, 3]))
+            } else if matches!(signature.name.as_str(), "optional" | "nominal_optional") {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    input: 0,
+                    retained: 0,
+                    discarded: 1,
+                })
+            } else if signature.name == "optional_controls" {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    input: 1,
+                    retained: 1,
+                    discarded: 0,
+                })
             } else {
                 OpaqueEffects::General
             },

@@ -239,8 +239,8 @@ reconstruction does not complete interface-only DATA or the readiness argument f
 future projection/trait/callable effects.
 
 `Suppliers::opaque_effects` classifies closed public whole-value effects as general,
-preserved, consumed or a finite whole-value choice. `check/families/inventory.rs` counts stored opaque occurrences,
-not nominal arguments or concrete hidden leaves. Products add counts; inhabited
+preserved, consumed or finite whole-value dispositions. `check/families/inventory.rs`
+counts stored opaque occurrences, not nominal arguments or concrete hidden leaves. Products add counts; inhabited
 alternatives track minimum and maximum counts. An incoming population of affine T is
 unbounded, while a result population contributes no mandatory occurrence. A direct
 mutable reference parameter contributes its original whole-slot contents to the input
@@ -293,16 +293,26 @@ actual destruction: this summary adds no runtime cleanup and inspects neither pr
 body. Successful activation retires this call's preparation copies before effects,
 while enclosing preparations and actual owners remain held.
 
-A closed interface with exactly two mandatory direct T operands and a mandatory T
-result has two whole-value dispositions: either input survives and the other is
-destroyed. Other parameters must be Copy and borrow-free. `effects/choice.rs`
-transports one selected supplier's complete graph, transfers its temporary ownership
-to the result, and holds that result through the other's actual checked cleanup and
-retention validation. Both declaration-permitted alternatives are checked and joined
-with their current external storage effects and result graphs in the same relation.
-The callee's private choice is not inferred, and fields do not choose independently.
-The ordinary native callee still performs cleanup. Optional results, additional owners
-or borrowed inputs, and arbitrary subpopulations remain outside this finite case.
+Two closed interfaces have finite whole-value dispositions. Exactly two mandatory
+direct T operands and a mandatory T result retain either original value and destroy
+the other. A single direct T operand and a two-variant result can instead retain that
+whole value in one direct T payload or destroy it before returning the other variant.
+The other payload must be absent or known Copy and borrow-free; both Result and nominal
+enums qualify. Other parameters in either interface must be Copy and borrow-free.
+
+`effects/finite.rs` uses one transfer/cleanup/join operation for both interfaces.
+It transports a surviving supplier's complete graph into its declared result port,
+embeds any payload under that alternative, and transfers only the acquired temporary's
+ownership. It holds the complete result through every discarded original's actual
+checked cleanup and retention validation. Each declaration-permitted fate is checked
+from the same entry snapshot, then joined with its current external storage effects
+and result graph. An optional fate supplies its typed result tag, not a tag inferred
+from descriptor absence: borrow-free T, an empty List, and an inner inactive variant
+can still be retained whole. Concrete Copy inputs dispose or return only their acquired
+copy. The callee's private choice is not inferred, fields do not choose independently,
+and the ordinary native callee still performs cleanup. This adds no general correlated
+discriminant observation to Current. Additional owners or borrowed inputs, optional
+continuing slots, and arbitrary subpopulations remain outside these finite cases.
 
 Other consumed interfaces retain reachable reconstruction, with sources restricted
 to each destination's full incoming anchor, including distinct field occurrences

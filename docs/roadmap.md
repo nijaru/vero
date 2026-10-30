@@ -148,8 +148,12 @@ Conditional moves into those collections now preserve remaining scalar ownership
 through cleanup and whole-local replacement, including empty-member paths.
 Closed two-input whole-T choices now preserve the returned owner through checked
 cleanup of the other input, including imported helpers, payload swaps and repeated
-calls. Partial opaque-list forwarding and optional whole-value survival remain
-separate gaps; finite choice between two complete lists does not qualify either.
+calls. One-input optional whole-T survival now shares that finite transfer/disposal
+operation for two-variant results, including imported/repeated helpers, mirrored
+payload positions, empty actual values and optional whole lease collections. Covered
+borrowed absent-payload arms reuse pools without ending retained backing loans.
+Partial opaque-list forwarding and optional continuing slots remain gaps; neither
+whole-list choice nor optional survival of one whole List qualifies partial members.
 Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,

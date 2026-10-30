@@ -23,7 +23,17 @@ pub(super) enum OpaqueEffects {
     General,
     Preserved,
     Consumed,
+    Finite(FiniteEffects),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FiniteEffects {
     Choice([usize; 2]),
+    Optional {
+        input: usize,
+        retained: usize,
+        discarded: usize,
+    },
 }
 
 #[derive(Clone, Debug)]
