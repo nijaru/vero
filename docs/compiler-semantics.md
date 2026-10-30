@@ -316,12 +316,13 @@ original sum, including an already-absent entry, or destroy both before returnin
 the absent variant. These shells carry no capabilities beyond their direct T payload.
 Other parameters in these interfaces must be Copy and borrow-free.
 
-For one direct owned T input, the optional result may also occupy one field of a
-record with no own Drop hook. Exactly one field must have the supported direct
-optional-T sum shape; every sibling must be Copy and borrow-free. The classifier
-records that field in `FiniteEffects::Optional`, without recursively unwrapping
-records or extending optional-input/continuing-slot interfaces. Mandatory preservation
-and complete consumption still take precedence, including formal Copy families.
+For one direct owned T input, the optional result may also occupy a nested record
+path. Each record on the path must have no own Drop hook and exactly one field
+leading to the supported direct optional-T sum; every sibling must be Copy and
+borrow-free. The classifier records the complete component path in
+`FiniteEffects::Optional`, without extending optional-input/continuing-slot interfaces.
+Mandatory preservation and complete consumption still take precedence, including
+formal Copy families.
 
 `effects/finite.rs` uses one transfer/cleanup/join operation for these owned interfaces.
 It transports a surviving supplier's complete graph into its declared result port,
@@ -335,7 +336,7 @@ with its current external storage effects and result graph. Constructed optional
 supply their typed result tag, not a tag inferred from descriptor absence: borrow-free T,
 an empty List, and an inner inactive variant can still be retained whole. A wrapped
 result transports the complete T graph to its Field/Variant port and selects presence
-at the field, not the record root; discarded-input cleanup keeps that entire result
+at the nested sum, not an enclosing record root; discarded-input cleanup keeps that entire result
 held before ordinary readiness validation and joining. For an
 already-optional input, family transport handles its direct T payload and replaces
 that subtree in the captured whole sum, preserving the original outer presence.

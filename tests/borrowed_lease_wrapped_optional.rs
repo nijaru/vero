@@ -6,6 +6,15 @@ use support::{Directory, expect};
 const WRAPPER: &str = r#"
 pub struct MaybeBox[T]{pub value:Result[T,I64]}
 pub struct WholeBox[T]{pub value:T}
+pub struct Nested[T]{pub marker:I64,pub inner:MaybeBox[T]}
+pub struct Deep[T]{pub inner:Nested[T],pub flag:Bool}
+pub struct Outer[T]{pub value:T}
+pub fn deep_reverse[T](keep:Bool,value:T)->Outer[Outer[Reversed[T]]]{
+    Outer{value:Outer{value:reverse(keep,value)}}
+}
+pub fn nested[T](keep:Bool,value:T)->Deep[T]{
+    Deep{inner:Nested{marker:23,inner:make(keep,value)},flag:keep}
+}
 pub struct Code{pub value:I64}
 pub fn affine[T](keep:Bool,value:T)->Result[T,Code]{
     if keep{Ok(value)}else{let _=value;Err(Code{value:31})}
@@ -57,6 +66,8 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
         "MaybeBox{value:optional(items)}",
         "make(true,items)",
         "make(false,items)",
+        "nested(true,items)",
+        "nested(false,items)",
         "reverse(true,items)",
         "Pool.new(items)",
         "affine(true,items)",
@@ -68,6 +79,7 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
     for construction in [
         "MaybeBox{value:Ok(items)}",
         "make(false,items)",
+        "nested(false,items)",
         "reverse(false,items)",
         "Pool.new(items)",
         "affine(false,items)",
@@ -96,8 +108,7 @@ fn imported_wrappers_retain_or_dispose_hooked_whole_lists_exactly_once() {
     let directory = Directory::new();
     directory.write("pool.vro", include_str!("../examples/resources/pool.vro"));
     directory.write("wrapper.vro", WRAPPER);
-    let binary = directory.build(
-        r#"
+    let source = r#"
 import "pool.vro"
 import "wrapper.vro"
 struct Observe[T]{item:T}
@@ -110,9 +121,9 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             var items:List[pool.Lease[&mut I64]]=list();items.push(left);items.push(right)
-            let result=wrapper.reverse(keep,Observe{item:items})
-            print_i64(result.marker)?
-            match &result.value{
+            let result=FACTORY(keep,Observe{item:items})
+            print_i64(RESULT.marker)?
+            match &RESULT.value{
                 Err(value)=>{print_i64(**value.item.at(0).get())?;print_i64(**value.item.at(1).get())?},
                 Ok(code)=>{
                     print_i64(*code)?
@@ -127,15 +138,20 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
     print_i64(x+y)?;Ok(0)
 }
 fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}
-"#,
-        "wrapped-optional-lists",
-    );
-    expect(
-        &Command::new(binary).output().unwrap(),
-        0,
-        b"23\n7\n9\n909\n7\n9\n16\n909\n23\n31\n7\n9\n7\n9\n16\n",
-        b"",
-    );
+"#;
+    for (factory, result) in [
+        ("wrapper.reverse", "result"),
+        ("wrapper.deep_reverse", "result.value.value"),
+    ] {
+        let source = source.replace("FACTORY", factory).replace("RESULT", result);
+        let binary = directory.build(&source, "wrapped-optional-lists");
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"23\n7\n9\n909\n7\n9\n16\n909\n23\n31\n7\n9\n7\n9\n16\n",
+            b"",
+        );
+    }
 }
 
 #[test]

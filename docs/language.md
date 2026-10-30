@@ -269,8 +269,8 @@ arm. Retained leases, outside shared copies and republished backing loans still 
 conflicting access. Both inputs require ready acquisition even with a literal false
 control; the private body and caller Bool do not select the caller's effect summary.
 
-One direct owned T input may also return this optional payload beneath one record
-shell, so extracting a literal wrapper construction into a helper preserves cleanup:
+One direct owned T input may also return this optional payload beneath nested record
+shells, so extracting a literal wrapper construction into a helper preserves cleanup:
 
 ```vero
 struct MaybeBox[T]{value:Result[T,I64]}
@@ -279,8 +279,8 @@ fn pack[T](keep:Bool,value:T)->MaybeBox[T]{
 }
 ```
 
-The record must have no own Drop hook and exactly one optional-T field; any sibling
-fields must be Copy and borrow-free. The sum and control restrictions above still
+Each record shell must have no own Drop hook and exactly one field leading to the
+optional T payload; sibling fields must be Copy and borrow-free. The sum and control restrictions above still
 apply. The checker retains or destroys the entire T, including a whole lease List,
 without selecting a fate from the private body or a literal Bool. Affine errors such
 as `enum Unavailable{Empty}` qualify without adding Copy: `Pool.new(T)->Pool[T]`,
@@ -289,10 +289,10 @@ inline construction. This qualifies constructor cleanup of a whole lease List, n
 checkout of that outer pool. Separately, concrete lease collections drawn from
 possibly empty backing pools support forwarding and complete disposal before checkout
 resumes. Retained wrappers or lease collections and published backing loans still
-prevent conflicting access. Nested
-record shells, multiple owned inputs, alternates with borrowing or cleanup, and shell
-hooks do not qualify for this route; it does not extend the optional-input or
-continuing-slot cases below.
+prevent conflicting access. Nested constructor helpers preserve the same cleanup;
+this does not qualify checkout or returning-filter composition. Multiple owned inputs,
+alternates with borrowing or cleanup, and shell hooks do not qualify for this route;
+it does not extend the optional-input or continuing-slot cases below.
 
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:

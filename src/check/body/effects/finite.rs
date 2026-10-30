@@ -48,23 +48,19 @@ impl FunctionChecker<'_> {
         effects: FiniteEffects,
         site: &CallSite,
     ) -> Result<Borrowing> {
-        let (owners, retained, discarded, result_field) = match effects {
-            FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None, None),
+        let (owners, retained, discarded, sum_path) = match effects {
+            FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None, vec![]),
             FiniteEffects::Optional {
                 inputs,
-                result_field,
+                result_path,
                 retained,
                 discarded,
-            } => (inputs, Some(retained), Some(discarded), result_field),
+            } => (inputs, Some(retained), Some(discarded), result_path),
             FiniteEffects::OptionalSlot { input, discarded } => {
                 return self.finite_slot_effects(header, values[input], discarded, site);
             }
         };
         let span = site.span();
-        let sum_path = result_field
-            .map(Component::Field)
-            .into_iter()
-            .collect::<Vec<_>>();
         assert!(
             owners.iter().flatten().all(|&input| {
                 !self.program.needs_drop(values[input].ty)

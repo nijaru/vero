@@ -154,15 +154,15 @@ original or dispose both, checking both complete disposal orders. Imported/repea
 helpers, mirrored payload positions, empty actual values, nominal result hooks and
 optional whole lease collections have coverage. Borrowed absent-payload arms reuse
 all original pools without ending retained backing loans. One direct owned T can
-also return under a hook-free record shell with only Copy, borrow-free siblings.
-Helper extraction preserves whole-T correlation through that optional field, including
-a complete lease List. Borrow-free alternate payloads needing no cleanup qualify
+also return under nested hook-free record shells with only Copy, borrow-free siblings.
+Helper extraction preserves whole-T correlation along the optional payload's complete
+field path, including a complete lease List. Borrow-free alternate payloads needing no cleanup qualify
 without Copy, including `Unavailable.Empty` in the actual `Pool.new` interface;
 native constructor, root choice, optional-input and continuing-slot composition have
 coverage. Concrete lease-collection forwarding and disposal also preserve receiver
 reuse across present/empty backing-pool combinations, without treating missing DATA
-as verified absence. Nested shells, alternates with borrowing or cleanup, shell hooks
-and general nested member recovery remain unqualified. Exactly two already-optional
+as verified absence. Alternates with borrowing or cleanup, shell hooks, outer-pool
+checkout and general nested member recovery remain unqualified. Exactly two already-optional
 owned inputs with the same sum result type now share this operation, preserving
 original absent tags as well as whole payloads. Imported/repeated helpers, initially
 absent entries and nominal input/result hooks around whole-List payload swaps have

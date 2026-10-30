@@ -314,48 +314,51 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
 
 // One of at most two whole operands can survive in one payload, or every
 // operand is destroyed. The other variant and controls carry no capabilities.
-// A single operand may also return beneath one hook-free record shell whose
+// A single operand may also return beneath hook-free record shells whose
 // other fields carry only Copy, borrow-free metadata.
 fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
     let result = &program.signatures[function].result;
-    let (result_field, ty, retained, discarded) =
-        if let Some((ty, retained, discarded)) = optional_payload(program, result) {
-            (None, ty, retained, discarded)
-        } else {
-            let Ty::Record(id, _) = result else {
-                return None;
-            };
-            if program.destructor(result).is_some() {
-                return None;
-            }
-            let mut payload = None;
-            for field in 0..program.records[*id].fields.len() {
-                let ty = program.field_type(result, field);
-                if program.copyable(&ty) && !program.contains_borrow(&ty) {
-                    continue;
-                }
-                let (ty, retained, discarded) = optional_payload(program, &ty)?;
-                if payload
-                    .replace((Some(field), ty, retained, discarded))
-                    .is_some()
-                {
-                    return None;
-                }
-            }
-            payload?
-        };
+    let (result_path, ty, retained, discarded) = optional_result(program, result)?;
     let inputs = whole_value_inputs(program, function, &ty)?;
     let inputs = match inputs.as_slice() {
         [input] => [Some(*input), None],
-        [left, right] if result_field.is_none() => [Some(*left), Some(*right)],
+        [left, right] if result_path.is_empty() => [Some(*left), Some(*right)],
         _ => return None,
     };
     Some(super::FiniteEffects::Optional {
         inputs,
-        result_field,
+        result_path,
         retained,
         discarded,
     })
+}
+
+fn optional_result(
+    program: &CheckedProgram,
+    result: &Ty,
+) -> Option<(Vec<Component>, Ty, usize, usize)> {
+    if let Some((ty, retained, discarded)) = optional_payload(program, result) {
+        return Some((vec![], ty, retained, discarded));
+    }
+    let Ty::Record(id, _) = result else {
+        return None;
+    };
+    if program.destructor(result).is_some() {
+        return None;
+    }
+    let mut payload = None;
+    for field in 0..program.records[*id].fields.len() {
+        let ty = program.field_type(result, field);
+        if program.copyable(&ty) && !program.contains_borrow(&ty) {
+            continue;
+        }
+        let (mut path, ty, retained, discarded) = optional_result(program, &ty)?;
+        path.insert(0, Component::Field(field));
+        if payload.replace((path, ty, retained, discarded)).is_some() {
+            return None;
+        }
+    }
+    payload
 }
 
 // Two already-optional operands can retain either whole sum (including an
@@ -371,7 +374,7 @@ fn optional_whole_inputs(
         .ok()?;
     Some(super::FiniteEffects::Optional {
         inputs: [Some(left), Some(right)],
-        result_field: None,
+        result_path: vec![],
         retained,
         discarded,
     })

@@ -18,7 +18,7 @@ use std::{
     sync::OnceLock,
 };
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum OpaqueEffects {
     General,
     Preserved,
@@ -26,12 +26,12 @@ pub(super) enum OpaqueEffects {
     Finite(FiniteEffects),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FiniteEffects {
     Choice([usize; 2]),
     Optional {
         inputs: [Option<usize>; 2],
-        result_field: Option<usize>,
+        result_path: Vec<Component>,
         retained: usize,
         discarded: usize,
     },
@@ -131,8 +131,9 @@ impl<'a> Suppliers<'a> {
     // Neither case grants purity, readiness or List membership. New operations
     // or bounds exposing T must revisit this closure before inheriting it.
     pub fn opaque_effects(&self, function: usize) -> OpaqueEffects {
-        *self.opaque_effects[function]
+        self.opaque_effects[function]
             .get_or_init(|| inventory::opaque_effects(self.program, function))
+            .clone()
     }
 
     pub fn transports(&self, function: usize) -> &[Transport] {

@@ -178,14 +178,21 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), None],
-                    result_field: Some(0),
+                    result_path: vec![Component::Field(0)],
+                    retained: 0,
+                    discarded: 1,
+                })
+            } else if signature.name == "shell_nested" {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    inputs: [Some(0), None],
+                    result_path: vec![Component::Field(0), Component::Field(0)],
                     retained: 0,
                     discarded: 1,
                 })
             } else if signature.name == "shell_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), None],
-                    result_field: Some(1),
+                    result_path: vec![Component::Field(1)],
                     retained: 1,
                     discarded: 0,
                 })
@@ -195,7 +202,7 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), None],
-                    result_field: None,
+                    result_path: vec![],
                     retained: 0,
                     discarded: 1,
                 })
@@ -210,7 +217,7 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), Some(1)],
-                    result_field: None,
+                    result_path: vec![],
                     retained: 0,
                     discarded: 1,
                 })
@@ -220,7 +227,7 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), Some(3)],
-                    result_field: None,
+                    result_path: vec![],
                     retained: 1,
                     discarded: 0,
                 })
@@ -240,7 +247,7 @@ fn main()->I64{0}
             } else if signature.name == "optional_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), None],
-                    result_field: None,
+                    result_path: vec![],
                     retained: 1,
                     discarded: 0,
                 })
