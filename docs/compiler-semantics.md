@@ -311,6 +311,13 @@ original sum, including an already-absent entry, or destroy both before returnin
 the absent variant. These shells carry no capabilities beyond their direct T payload.
 Other parameters in these interfaces must be Copy and borrow-free.
 
+For one direct owned T input, the optional result may also occupy one field of a
+record with no own Drop hook. Exactly one field must have the supported direct
+optional-T sum shape; every sibling must be Copy and borrow-free. The classifier
+records that field in `FiniteEffects::Optional`, without recursively unwrapping
+records or extending optional-input/continuing-slot interfaces. Mandatory preservation
+and complete consumption still take precedence, including formal Copy families.
+
 `effects/finite.rs` uses one transfer/cleanup/join operation for these owned interfaces.
 It transports a surviving supplier's complete graph into its declared result port,
 embeds any payload under that alternative, and transfers only the acquired temporary's
@@ -321,7 +328,10 @@ private containers and explicit disposal can choose either sequence. Each
 declaration-permitted image is checked from the same entry snapshot, then joined
 with its current external storage effects and result graph. Constructed optional fates
 supply their typed result tag, not a tag inferred from descriptor absence: borrow-free T,
-an empty List, and an inner inactive variant can still be retained whole. For an
+an empty List, and an inner inactive variant can still be retained whole. A wrapped
+result transports the complete T graph to its Field/Variant port and selects presence
+at the field, not the record root; discarded-input cleanup keeps that entire result
+held before ordinary readiness validation and joining. For an
 already-optional input, family transport handles its direct T payload and replaces
 that subtree in the captured whole sum, preserving the original outer presence.
 Retention does not run the sum's root hook; disposal runs its ordinary hook and

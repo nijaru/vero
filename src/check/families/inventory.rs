@@ -314,17 +314,45 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
 
 // One of at most two whole operands can survive in one payload, or every
 // operand is destroyed. The other variant and controls carry no capabilities.
+// A single operand may also return beneath one hook-free record shell whose
+// other fields carry only Copy, borrow-free metadata.
 fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
-    let (ty, retained, discarded) =
-        optional_payload(program, &program.signatures[function].result)?;
+    let result = &program.signatures[function].result;
+    let (result_field, ty, retained, discarded) =
+        if let Some((ty, retained, discarded)) = optional_payload(program, result) {
+            (None, ty, retained, discarded)
+        } else {
+            let Ty::Record(id, _) = result else {
+                return None;
+            };
+            if program.destructor(result).is_some() {
+                return None;
+            }
+            let mut payload = None;
+            for field in 0..program.records[*id].fields.len() {
+                let ty = program.field_type(result, field);
+                if program.copyable(&ty) && !program.contains_borrow(&ty) {
+                    continue;
+                }
+                let (ty, retained, discarded) = optional_payload(program, &ty)?;
+                if payload
+                    .replace((Some(field), ty, retained, discarded))
+                    .is_some()
+                {
+                    return None;
+                }
+            }
+            payload?
+        };
     let inputs = whole_value_inputs(program, function, &ty)?;
     let inputs = match inputs.as_slice() {
         [input] => [Some(*input), None],
-        [left, right] => [Some(*left), Some(*right)],
+        [left, right] if result_field.is_none() => [Some(*left), Some(*right)],
         _ => return None,
     };
     Some(super::FiniteEffects::Optional {
         inputs,
+        result_field,
         retained,
         discarded,
     })
@@ -343,6 +371,7 @@ fn optional_whole_inputs(
         .ok()?;
     Some(super::FiniteEffects::Optional {
         inputs: [Some(left), Some(right)],
+        result_field: None,
         retained,
         discarded,
     })

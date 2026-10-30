@@ -269,6 +269,24 @@ arm. Retained leases, outside shared copies and republished backing loans still 
 conflicting access. Both inputs require ready acquisition even with a literal false
 control; the private body and caller Bool do not select the caller's effect summary.
 
+One direct owned T input may also return this optional payload beneath one record
+shell, so extracting a literal wrapper construction into a helper preserves cleanup:
+
+```vero
+struct MaybeBox[T]{value:Result[T,I64]}
+fn pack[T](keep:Bool,value:T)->MaybeBox[T]{
+    if keep{MaybeBox{value:Ok(value)}}else{MaybeBox{value:Err(0)}}
+}
+```
+
+The record must have no own Drop hook and exactly one optional-T field; any sibling
+fields must be Copy and borrow-free. The sum and control restrictions above still
+apply. The checker retains or destroys the entire T, including a whole lease List,
+without selecting a fate from the private body or a literal Bool. Retained wrappers
+and published backing loans still prevent conflicting access. Nested record shells,
+multiple owned inputs, affine alternate payloads, and shell hooks do not qualify for
+this route; it does not extend the optional-input or continuing-slot cases below.
+
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
 

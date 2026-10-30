@@ -31,6 +31,7 @@ pub(super) enum FiniteEffects {
     Choice([usize; 2]),
     Optional {
         inputs: [Option<usize>; 2],
+        result_field: Option<usize>,
         retained: usize,
         discarded: usize,
     },

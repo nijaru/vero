@@ -153,8 +153,12 @@ one or two mandatory inputs and a two-variant result. Two-input calls retain eit
 original or dispose both, checking both complete disposal orders. Imported/repeated
 helpers, mirrored payload positions, empty actual values, nominal result hooks and
 optional whole lease collections have coverage. Borrowed absent-payload arms reuse
-all original pools without ending retained backing loans. Exactly two already-optional
-owned inputs with the same sum result type now share this operation, preserving
+all original pools without ending retained backing loans. One direct owned T can
+also return under a hook-free record shell with only Copy, borrow-free siblings.
+Helper extraction preserves whole-T correlation through that optional field, including
+a complete lease List; this does not qualify nested shells, affine alternates, shell
+hooks or general nested member recovery. Exactly two already-optional owned inputs
+with the same sum result type now share this operation, preserving
 original absent tags as well as whole payloads. Imported/repeated helpers, initially
 absent entries and nominal input/result hooks around whole-List payload swaps have
 native coverage; discarded sums still perform ordered checked cleanup.

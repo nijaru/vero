@@ -10,6 +10,28 @@ enum Either[T]{Left(T),Right(T)}
 enum Maybe[T]{Kept(T),Empty}
 enum Three[T]{Kept(T),Empty,Other}
 struct Borrowed['a,T]{value:T,slot:&'a mut I64}
+struct Shell[T]{value:Result[T,I64]}
+struct NominalShell[T]{value:Maybe[T]}
+struct Metadata[T]{code:I64,value:Result[I64,T]}
+struct Nested[T]{value:Shell[T]}
+struct Hooked[T]{value:Result[T,I64]}
+impl[T] Drop for Hooked[T]{fn drop(self:&mut Hooked[T])->Unit{}}
+struct Sibling[T,U]{value:Result[T,I64],other:U}
+enum Unavailable{Empty}
+struct AffineAlternate[T]{value:Result[T,Unavailable]}
+fn shell[T](value:T)->Shell[T]{Shell{value:Ok(value)}}
+fn shell_nominal[T](value:T)->NominalShell[T]{NominalShell{value:Maybe.Kept(value)}}
+fn shell_controls[T](_flag:Bool,value:T)->Metadata[T]{Metadata{code:7,value:Err(value)}}
+fn shell_copy[T](value:T)->Shell[T] where T:Copy{Shell{value:Ok(value)}}
+fn shell_nested[T](value:T)->Nested[T]{Nested{value:Shell{value:Ok(value)}}}
+fn shell_hook[T](value:T)->Hooked[T]{Hooked{value:Ok(value)}}
+fn shell_reference['a,T](value:T,other:&'a I64)->Sibling[T,&'a I64]{Sibling{value:Ok(value),other}}
+fn shell_owner[T](value:T,other:Bytes)->Sibling[T,Bytes]{Sibling{value:Ok(value),other}}
+fn shell_two_inputs[T](left:T,right:T)->Shell[T]{let _=right;Shell{value:Ok(left)}}
+fn shell_optional_input[T](value:Result[T,I64])->Shell[T]{Shell{value}}
+fn shell_two_fields[T](value:T)->Sibling[T,Result[T,I64]]{Sibling{value:Ok(value),other:Err(0)}}
+fn shell_borrowed_control[T](value:T,_slot:&mut I64)->Shell[T]{Shell{value:Ok(value)}}
+fn shell_affine_alternate[T](value:T)->AffineAlternate[T]{AffineAlternate{value:Ok(value)}}
 fn same[T](value:T)->T{value}
 fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
 fn unpack[T](values:Pair[T])->Pair[T]{values}
@@ -112,6 +134,7 @@ fn main()->I64{0}
                     | "either"
                     | "optional_input"
                     | "optional_copy"
+                    | "shell_copy"
                     | "optional_choice_copy"
                     | "optional_inputs_copy"
                     | "copy_slot"
@@ -142,9 +165,24 @@ fn main()->I64{0}
                 OpaqueEffects::Finite(FiniteEffects::Choice([0, 1]))
             } else if signature.name == "choice_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Choice([1, 3]))
+            } else if matches!(signature.name.as_str(), "shell" | "shell_nominal") {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    inputs: [Some(0), None],
+                    result_field: Some(0),
+                    retained: 0,
+                    discarded: 1,
+                })
+            } else if signature.name == "shell_controls" {
+                OpaqueEffects::Finite(FiniteEffects::Optional {
+                    inputs: [Some(1), None],
+                    result_field: Some(1),
+                    retained: 1,
+                    discarded: 0,
+                })
             } else if matches!(signature.name.as_str(), "optional" | "nominal_optional") {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), None],
+                    result_field: None,
                     retained: 0,
                     discarded: 1,
                 })
@@ -157,6 +195,7 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), Some(1)],
+                    result_field: None,
                     retained: 0,
                     discarded: 1,
                 })
@@ -166,6 +205,7 @@ fn main()->I64{0}
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), Some(3)],
+                    result_field: None,
                     retained: 1,
                     discarded: 0,
                 })
@@ -182,6 +222,7 @@ fn main()->I64{0}
             } else if signature.name == "optional_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), None],
+                    result_field: None,
                     retained: 1,
                     discarded: 0,
                 })

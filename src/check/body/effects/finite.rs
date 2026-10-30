@@ -19,18 +19,23 @@ impl FunctionChecker<'_> {
         effects: FiniteEffects,
         site: &CallSite,
     ) -> Result<Borrowing> {
-        let (owners, retained, discarded) = match effects {
-            FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None),
+        let (owners, retained, discarded, result_field) = match effects {
+            FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None, None),
             FiniteEffects::Optional {
                 inputs,
+                result_field,
                 retained,
                 discarded,
-            } => (inputs, Some(retained), Some(discarded)),
+            } => (inputs, Some(retained), Some(discarded), result_field),
             FiniteEffects::OptionalSlot { input, discarded } => {
                 return self.finite_slot_effects(header, values[input], discarded, site);
             }
         };
         let span = site.span();
+        let sum_path = result_field
+            .map(Component::Field)
+            .into_iter()
+            .collect::<Vec<_>>();
         assert!(
             owners.iter().flatten().all(|&input| {
                 !self.program.needs_drop(values[input].ty)
@@ -66,6 +71,8 @@ impl FunctionChecker<'_> {
                 if let Some(selected) = selected {
                     let formal = &header.signature.params[selected].ty;
                     let payload = tag.map(Component::Variant).into_iter().collect::<Vec<_>>();
+                    let mut result_payload = sum_path.clone();
+                    result_payload.extend_from_slice(&payload);
                     let family = if whole_sum {
                         self.program.component_type(formal, &payload)
                     } else {
@@ -81,7 +88,7 @@ impl FunctionChecker<'_> {
                         &inputs,
                         &family,
                         header.function,
-                        Port::Result(payload.clone()),
+                        Port::Result(result_payload.clone()),
                         site,
                         &BTreeSet::new(),
                     )?;
@@ -93,19 +100,15 @@ impl FunctionChecker<'_> {
                         // Transport only the rigid payload family, but retain
                         // the original shell's tag, including an absent entry.
                         result = values[selected].borrowing.clone();
-                        result.replace(&payload, &transferred.graph);
-                    } else if let Some(tag) = tag {
-                        result.embed(Component::Variant(tag), &transferred.graph);
-                    } else {
-                        result = transferred.graph;
                     }
+                    result.replace(&result_payload, &transferred.graph);
                 }
                 if let Some(tag) = tag
                     && !whole_sum
                 {
                     // Both declaration-permitted tags are checked separately;
                     // no private constructor or caller Bool selects a fate.
-                    result.presence.select(&[], tag);
+                    result.presence.select(&sum_path, tag);
                 }
                 // Hold the complete result through every discarded original's
                 // checked public hook and ordered post-hook field cleanup.
