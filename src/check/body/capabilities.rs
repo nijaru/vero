@@ -1914,6 +1914,27 @@ mod tests {
     }
 
     #[test]
+    fn current_closure_ignores_absent_roles_but_not_missing_data() {
+        let old = local(0);
+        let view = Position::Referent(Box::new(local(1)), vec![]);
+        let mut present = Frame::default();
+        present.seed(old.clone(), value([place(10)].into()));
+        present.project(view.clone(), &[old.clone()].into());
+        let group = [old.clone()].into();
+        let exposed = [view.clone()].into();
+        assert!(present.current_group_closed(&group, &exposed));
+
+        let paths = [present, Frame::default()];
+        let absent = Frame::join(&paths, |branch, _| branch == 1);
+        assert!(absent.current_group_closed(&group, &exposed));
+        assert_eq!(absent.permission(&old, &view), Proof::no());
+        assert_eq!(absent.permission(&old, &old), Proof::no());
+
+        let unknown = Frame::join(&paths, |_, _| false);
+        assert!(!unknown.current_group_closed(&group, &exposed));
+    }
+
+    #[test]
     fn population_closure_is_not_an_exclusive_identity_or_child_waiver() {
         let mut frame = Frame::default();
         let population = Position::Incoming(Incoming::new(0, vec![Component::Element]), vec![]);

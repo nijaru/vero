@@ -283,12 +283,14 @@ classification even when some alternatives contain none. Generic code and generi
 wrapper hooks can reorder whole values, but cannot supply one original occurrence's
 hidden fields to another's representation-aware destruction.
 
-A consuming interface with one owning operand, Unit result and no declaration-visible
-reference ports instantiates that operand's actual checked cleanup interfaces. Its
-acquired temporary remains the owner while hooks and current post-hook fields are
+A consuming interface with one or two by-value operands, Unit result and no
+declaration-visible reference ports instantiates the actual checked cleanup of its
+acquired temporaries. With two operands, both complete disposal orders are checked
+and joined; the public interface does not select an order from the private body.
+Each temporary remains the owner while hooks and current post-hook fields are
 checked; collection cleanup uses the existing actual-member binder. This preserves
-whole-member correlation across `List[T] -> Unit` instead of copying one flattened
-hidden DATA value into every possible pool. The native callee still performs the
+whole-member correlation across consuming calls, including `List[T] -> Unit`,
+instead of copying one flattened hidden DATA value into every possible pool. The native callee still performs the
 actual destruction: this summary adds no runtime cleanup and inspects neither private
 body. Successful activation retires this call's preparation copies before effects,
 while enclosing preparations and actual owners remain held.
@@ -305,7 +307,10 @@ direct T operands and a mandatory T result retain either original value and dest
 the other. One or two direct T operands and a two-variant result can instead retain
 one original whole value in one direct T payload, destroying every other original,
 or destroy all originals before returning the other variant. The other payload must
-be absent or known Copy and borrow-free; both Result and nominal enums qualify.
+be absent or known borrow-free with `needs_drop` false; both Result and nominal
+enums qualify. Affinity alone does not imply borrowing or cleanup: a nominal empty
+error such as `Unavailable.Empty` need not be Copy. Cleanup-bearing alternates,
+including Bytes and custom-Drop owners, remain outside this finite classifier.
 Exactly two operands of that same optional sum type can also return either whole
 original sum, including an already-absent entry, or destroy both before returning
 the absent variant. These shells carry no capabilities beyond their direct T payload.
@@ -341,7 +346,8 @@ and the ordinary native callee still performs cleanup. This adds no general corr
 discriminant observation to Current.
 
 A continuing-slot finite interface has one exclusive reference to a two-variant
-Result or nominal enum with one direct rigid T payload and an absent or known Copy, borrow-free alternate.
+Result or nominal enum with one direct rigid T payload and an absent or known
+borrow-free alternate requiring no cleanup.
 Its result is Unit; every other parameter must be Copy and borrow-free. The captured
 reference identifies the original continuing storage, independently of later movement
 or disposal of the reference binding. `finite_slot_effects` joins the unchanged entry
@@ -1053,9 +1059,12 @@ of old canonical slots or Incoming pointee populations: they must be mutually
 compatible and compatible in both directions with every exposed input. Repeated
 coordinates additionally require distinct-occurrence population Q. Same-current
 roles are a transition premise only, with population Q required for repeated roles;
-every unequal pair still needs both directions of ordinary Q. This does not authorize
-ordinary Exclusive access through coarse identity. The closure must be unconditional,
-not an unresolved fact. Missing evidence, opaque families and ordinary Element
+every coexisting unequal pair still needs both directions of ordinary Q. The joint
+query skips a case only when either occurrence is verified absent; missing DATA or
+unknown roles do not establish absence. This preserves closure across possibly empty
+pool states without granting ordinary Q between aliases or through an exclusive
+diagonal. It does not authorize ordinary Exclusive access through coarse identity.
+The closure must be unconditional, not an unresolved fact. Missing evidence, opaque families and ordinary Element
 destinations decline this qualification.
 Changed/changed pairs then use the producer's joint check; changed/retained pairs
 use the closed input context; retained/retained pairs keep their original Q.

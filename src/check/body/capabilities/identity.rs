@@ -114,7 +114,12 @@ impl Frame {
     // copy of it. This is only a transition premise, never reflexive Q.
     fn current_compatibility(&self, left: &Position, right: &Position) -> Proof {
         self.values
-            .roles_conjunction(left, right, |_, left_roles, _, right_roles| {
+            .roles_conjunction(left, right, |a, left_roles, b, right_roles| {
+                // Current identity is required only where both occurrences
+                // exist. Missing DATA alone does not establish that absence.
+                if a.supply.is_absent() || b.supply.is_absent() {
+                    return Proof::yes();
+                }
                 let default_left = [left.clone()].into();
                 let default_right = [right.clone()].into();
                 let mut proof = Proof::yes();

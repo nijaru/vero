@@ -32,6 +32,13 @@ fn shell_optional_input[T](value:Result[T,I64])->Shell[T]{Shell{value}}
 fn shell_two_fields[T](value:T)->Sibling[T,Result[T,I64]]{Sibling{value:Ok(value),other:Err(0)}}
 fn shell_borrowed_control[T](value:T,_slot:&mut I64)->Shell[T]{Shell{value:Ok(value)}}
 fn shell_affine_alternate[T](value:T)->AffineAlternate[T]{AffineAlternate{value:Ok(value)}}
+fn affine_optional[T](value:T)->Result[T,Unavailable]{Ok(value)}
+fn affine_choice[T](left:T,right:T)->Result[T,Unavailable]{let _=right;Ok(left)}
+fn affine_inputs[T](left:Result[T,Unavailable],right:Result[T,Unavailable])->Result[T,Unavailable]{left}
+fn affine_slot[T](slot:&mut Result[T,Unavailable])->Unit{*slot=Err(Unavailable.Empty)}
+fn hooked_alternate[T](value:T)->Result[T,Hooked[I64]]{Ok(value)}
+fn hooked_inputs[T](left:Result[T,Hooked[I64]],right:Result[T,Hooked[I64]])->Result[T,Hooked[I64]]{left}
+fn hooked_slot[T](slot:&mut Result[T,Hooked[I64]])->Unit{}
 fn same[T](value:T)->T{value}
 fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
 fn unpack[T](values:Pair[T])->Pair[T]{values}
@@ -165,7 +172,10 @@ fn main()->I64{0}
                 OpaqueEffects::Finite(FiniteEffects::Choice([0, 1]))
             } else if signature.name == "choice_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Choice([1, 3]))
-            } else if matches!(signature.name.as_str(), "shell" | "shell_nominal") {
+            } else if matches!(
+                signature.name.as_str(),
+                "shell" | "shell_nominal" | "shell_affine_alternate"
+            ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), None],
                     result_field: Some(0),
@@ -179,7 +189,10 @@ fn main()->I64{0}
                     retained: 1,
                     discarded: 0,
                 })
-            } else if matches!(signature.name.as_str(), "optional" | "nominal_optional") {
+            } else if matches!(
+                signature.name.as_str(),
+                "optional" | "nominal_optional" | "affine_optional"
+            ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), None],
                     result_field: None,
@@ -192,6 +205,8 @@ fn main()->I64{0}
                     | "nominal_optional_choice"
                     | "optional_inputs"
                     | "nominal_optional_inputs"
+                    | "affine_choice"
+                    | "affine_inputs"
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), Some(1)],
@@ -209,7 +224,10 @@ fn main()->I64{0}
                     retained: 1,
                     discarded: 0,
                 })
-            } else if matches!(signature.name.as_str(), "clear_slot" | "nominal_slot") {
+            } else if matches!(
+                signature.name.as_str(),
+                "clear_slot" | "nominal_slot" | "affine_slot"
+            ) {
                 OpaqueEffects::Finite(FiniteEffects::OptionalSlot {
                     input: 0,
                     discarded: 1,

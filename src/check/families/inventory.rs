@@ -420,9 +420,11 @@ fn optional_payload(program: &CheckedProgram, ty: &Ty) -> Option<(Ty, usize, usi
         let Some(payload @ Ty::Parameter(_)) = program.payload_type(ty, retained) else {
             continue;
         };
+        // Affinity alone adds no cleanup or loan: a nominal error can be
+        // non-Copy while carrying neither, such as Pool's Unavailable.Empty.
         if program
             .payload_type(ty, discarded)
-            .is_some_and(|ty| !program.copyable(&ty) || program.contains_borrow(&ty))
+            .is_some_and(|ty| program.needs_drop(&ty) || program.contains_borrow(&ty))
         {
             continue;
         }

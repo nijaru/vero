@@ -7,11 +7,40 @@ use crate::{
         borrowing::{Borrowing, Component},
         capabilities::{CallSite, Port},
     },
-    source::Result,
+    source::{Result, Span},
 };
 use std::collections::BTreeSet;
 
 impl FunctionChecker<'_> {
+    pub(super) fn consumed_effects(
+        &mut self,
+        values: &[Operand<'_>],
+        span: Span,
+    ) -> Result<Borrowing> {
+        if let [value] = values {
+            self.cleanup_owners([Owner::Temporary(value.span)], span, true)?;
+            self.validate_cleanup_retention(span)?;
+            return Ok(Borrowing::default());
+        }
+        assert_eq!(values.len(), 2, "closed disposal has one or two owners");
+        let before = self.snapshot();
+        let mut paths = vec![];
+        for order in [[0, 1], [1, 0]] {
+            self.restore(before.clone());
+            let owners = order.map(|index| Owner::Temporary(values[index].span));
+            if let Err(error) = self
+                .cleanup_owners(owners, span, true)
+                .and_then(|()| self.validate_cleanup_retention(span))
+            {
+                self.restore(before);
+                return Err(error);
+            }
+            paths.push(self.snapshot());
+        }
+        self.join(&before, &paths, span, &[], None);
+        Ok(Borrowing::default())
+    }
+
     pub(super) fn finite_effects(
         &mut self,
         header: &CallHeader<'_>,

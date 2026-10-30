@@ -122,23 +122,20 @@ impl FunctionChecker<'_> {
         // closed interface can only dispose its owned families. Instantiate
         // their checked cleanup interfaces, retaining actual member correlation
         // instead of flattening all occurrences into one reachable DATA value.
-        if signature.params.len() == 1
+        // Two acquired owners require both complete disposal orders.
+        if matches!(signature.params.len(), 1 | 2)
             && signature.result == Ty::Unit
             && opaque_effects == OpaqueEffects::Consumed
             && inputs.iter().all(|input| input.family_graph.is_some())
         {
             assert!(
-                !self.program.needs_drop(values[0].ty)
-                    || self.temporary_contents.contains_key(&values[0].span),
-                "consuming call owns its acquired temporary"
+                values.iter().all(|value| {
+                    !self.program.needs_drop(value.ty)
+                        || self.temporary_contents.contains_key(&value.span)
+                }),
+                "consuming call owns its acquired temporaries"
             );
-            self.cleanup_owners(
-                [super::cleanup::Owner::Temporary(values[0].span)],
-                span,
-                true,
-            )?;
-            self.validate_cleanup_retention(span)?;
-            return Ok(Borrowing::default());
+            return self.consumed_effects(values, span);
         }
 
         let family_sources_absent = inputs.iter().all(|input| {

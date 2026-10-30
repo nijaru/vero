@@ -6,6 +6,10 @@ use support::{Directory, expect};
 const WRAPPER: &str = r#"
 pub struct MaybeBox[T]{pub value:Result[T,I64]}
 pub struct WholeBox[T]{pub value:T}
+pub struct Code{pub value:I64}
+pub fn affine[T](keep:Bool,value:T)->Result[T,Code]{
+    if keep{Ok(value)}else{let _=value;Err(Code{value:31})}
+}
 pub struct Reversed[T]{pub marker:I64,pub value:Result[I64,T],pub flag:Bool}
 pub fn make[T](keep:Bool,value:T)->MaybeBox[T]{
     if keep{MaybeBox{value:Ok(value)}}else{let _=value;MaybeBox{value:Err(31)}}
@@ -54,6 +58,9 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
         "make(true,items)",
         "make(false,items)",
         "reverse(true,items)",
+        "Pool.new(items)",
+        "affine(true,items)",
+        "affine(false,items)",
     ] {
         vero::check_source(&program(construction, "", ""))
             .unwrap_or_else(|error| panic!("{construction}: {error:?}"));
@@ -62,6 +69,8 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
         "MaybeBox{value:Ok(items)}",
         "make(false,items)",
         "reverse(false,items)",
+        "Pool.new(items)",
+        "affine(false,items)",
     ] {
         for (inside, after, access) in [
             ("let _=a.checkout()", "", "a.checkout"),

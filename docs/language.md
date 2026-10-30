@@ -247,12 +247,12 @@ lists is not partial survival within one `List[T] -> List[T]` operation.
 
 The same finite bound supports one or two direct T inputs and a two-variant result
 with exactly one direct T payload. Examples are `Result[T,I64]`, `Result[I64,T]`, and
-`enum Maybe[T]{Kept(T),Empty}`. The other payload, when present, and all other
-parameters must be known Copy and borrow-free. One original whole T survives in its
-payload while every other original receives complete checked destruction, or all
-originals are destroyed before the absent variant returns. With two inputs, both
-complete disposal orders are checked; the public interface does not promise a private
-order. For example:
+`enum Maybe[T]{Kept(T),Empty}`. The other payload, when present, must be known
+borrow-free and need no cleanup; it need not be Copy. All other parameters must be
+known Copy and borrow-free. One original whole T survives in its payload while every
+other original receives complete checked destruction, or all originals are destroyed
+before the absent variant returns. With two inputs, both complete disposal orders are
+checked; the public interface does not promise a private order. For example:
 
 ```vero
 fn choose[T](keep:Bool,first:Bool,left:T,right:T)->Result[T,I64]{
@@ -282,10 +282,17 @@ fn pack[T](keep:Bool,value:T)->MaybeBox[T]{
 The record must have no own Drop hook and exactly one optional-T field; any sibling
 fields must be Copy and borrow-free. The sum and control restrictions above still
 apply. The checker retains or destroys the entire T, including a whole lease List,
-without selecting a fate from the private body or a literal Bool. Retained wrappers
-and published backing loans still prevent conflicting access. Nested record shells,
-multiple owned inputs, affine alternate payloads, and shell hooks do not qualify for
-this route; it does not extend the optional-input or continuing-slot cases below.
+without selecting a fate from the private body or a literal Bool. Affine errors such
+as `enum Unavailable{Empty}` qualify without adding Copy: `Pool.new(T)->Pool[T]`,
+with `Pool[T]{free:Result[T,Unavailable]}`, preserves the same whole-T cleanup as
+inline construction. This qualifies constructor cleanup of a whole lease List, not
+checkout of that outer pool. Separately, concrete lease collections drawn from
+possibly empty backing pools support forwarding and complete disposal before checkout
+resumes. Retained wrappers or lease collections and published backing loans still
+prevent conflicting access. Nested
+record shells, multiple owned inputs, alternates with borrowing or cleanup, and shell
+hooks do not qualify for this route; it does not extend the optional-input or
+continuing-slot cases below.
 
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
@@ -317,9 +324,10 @@ fn retain[T](keep:Bool,slot:&mut Result[T,I64])->Unit{
 
 The only non-Copy or borrowing parameter must be that exclusive reference. Its
 referent must have exactly two variants, with one direct rigid T payload and an
-absent or known Copy, borrow-free alternate; the result must be Unit. Mirrored Result
-payloads and nominal enums qualify. On normal return the original whole slot either
-remains unchanged or its old payload receives complete checked destruction before
+absent or known borrow-free, cleanup-free alternate; the result must be Unit.
+Mirrored Result payloads and nominal enums qualify. On normal return the original
+whole slot either remains unchanged or its old payload receives complete checked
+destruction before
 absent-variant replacement. An already-absent entry cannot manufacture T. Moving or
 discarding the reference binding does not destroy its original referent.
 Imported/repeated helpers, swapped lease pairs and whole lease collections have
