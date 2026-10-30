@@ -153,7 +153,11 @@ one or two mandatory inputs and a two-variant result. Two-input calls retain eit
 original or dispose both, checking both complete disposal orders. Imported/repeated
 helpers, mirrored payload positions, empty actual values, nominal result hooks and
 optional whole lease collections have coverage. Borrowed absent-payload arms reuse
-all original pools without ending retained backing loans.
+all original pools without ending retained backing loans. Exactly two already-optional
+owned inputs with the same sum result type now share this operation, preserving
+original absent tags as well as whole payloads. Imported/repeated helpers, initially
+absent entries and nominal input/result hooks around whole-List payload swaps have
+native coverage; discarded sums still perform ordered checked cleanup.
 A single exclusive optional whole-T slot with a Unit result now also preserves
 unchanged entry storage or applies complete checked disposal/replacement. Imported
 helpers, mirrored payloads, swapped leases, already-absent entries and nominal Drop

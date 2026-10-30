@@ -303,6 +303,8 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         OpaqueEffects::Finite(super::FiniteEffects::Choice(inputs))
     } else if let Some(optional) = optional_whole_value(program, function) {
         OpaqueEffects::Finite(optional)
+    } else if let Some(optional) = optional_whole_inputs(program, function) {
+        OpaqueEffects::Finite(optional)
     } else if let Some(slot) = optional_whole_slot(program, function) {
         OpaqueEffects::Finite(slot)
     } else {
@@ -323,6 +325,24 @@ fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<sup
     };
     Some(super::FiniteEffects::Optional {
         inputs,
+        retained,
+        discarded,
+    })
+}
+
+// Two already-optional operands can retain either whole sum (including an
+// absent entry), or dispose both. Their shells carry no other capabilities.
+fn optional_whole_inputs(
+    program: &CheckedProgram,
+    function: usize,
+) -> Option<super::FiniteEffects> {
+    let result = &program.signatures[function].result;
+    let (_, retained, discarded) = optional_payload(program, result)?;
+    let [left, right]: [usize; 2] = whole_value_inputs(program, function, result)?
+        .try_into()
+        .ok()?;
+    Some(super::FiniteEffects::Optional {
+        inputs: [Some(left), Some(right)],
         retained,
         discarded,
     })

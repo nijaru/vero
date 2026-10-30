@@ -3,7 +3,7 @@ use super::super::{FunctionChecker, cleanup::Owner, inputs::Operand};
 use crate::{
     check::{call_header::CallHeader, families::FiniteEffects},
     ir::{
-        Passing,
+        Passing, Ty,
         borrowing::{Borrowing, Component},
         capabilities::{CallSite, Port},
     },
@@ -60,22 +60,28 @@ impl FunctionChecker<'_> {
             self.restore(before.clone());
             let checked = (|| {
                 let mut result = Borrowing::default();
+                let whole_sum = selected.is_some_and(|input| {
+                    !matches!(header.signature.params[input].ty, Ty::Parameter(_))
+                });
                 if let Some(selected) = selected {
-                    let inputs = self.input_descriptors(
-                        selected,
-                        Passing::Take,
-                        &header.signature.params[selected].ty,
-                        values[selected],
-                    );
+                    let formal = &header.signature.params[selected].ty;
+                    let payload = tag.map(Component::Variant).into_iter().collect::<Vec<_>>();
+                    let family = if whole_sum {
+                        self.program.component_type(formal, &payload)
+                    } else {
+                        formal.clone()
+                    };
+                    let inputs =
+                        self.input_descriptors(selected, Passing::Take, formal, values[selected]);
                     let exposed = inputs
                         .iter()
                         .flat_map(|input| input.positions.iter().cloned())
                         .collect();
                     let transferred = self.family_transport(
                         &inputs,
-                        &header.signature.params[selected].ty,
+                        &family,
                         header.function,
-                        Port::Result(tag.into_iter().map(Component::Variant).collect()),
+                        Port::Result(payload.clone()),
                         site,
                         &BTreeSet::new(),
                     )?;
@@ -83,13 +89,20 @@ impl FunctionChecker<'_> {
                         .invoke(&exposed, transferred.outgoing, transferred.images);
                     // This is a transfer to the result, not a copy or Drop.
                     self.temporary_contents.remove(&values[selected].span);
-                    if let Some(tag) = tag {
+                    if whole_sum {
+                        // Transport only the rigid payload family, but retain
+                        // the original shell's tag, including an absent entry.
+                        result = values[selected].borrowing.clone();
+                        result.replace(&payload, &transferred.graph);
+                    } else if let Some(tag) = tag {
                         result.embed(Component::Variant(tag), &transferred.graph);
                     } else {
                         result = transferred.graph;
                     }
                 }
-                if let Some(tag) = tag {
+                if let Some(tag) = tag
+                    && !whole_sum
+                {
                     // Both declaration-permitted tags are checked separately;
                     // no private constructor or caller Bool selects a fate.
                     result.presence.select(&[], tag);

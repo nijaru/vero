@@ -269,6 +269,26 @@ arm. Retained leases, outside shared copies and republished backing loans still 
 conflicting access. Both inputs require ready acquisition even with a literal false
 control; the private body and caller Bool do not select the caller's effect summary.
 
+Two already-optional owned inputs can use the same result type without unpacking
+their payloads first:
+
+```vero
+fn choose_optional[T](keep:Bool,first:Bool,left:Result[T,I64],right:Result[T,I64])->Result[T,I64]{
+    if keep{if first{left}else{right}}else{Err(0)}
+}
+```
+
+Exactly two inputs must have the result's same two-variant sum type; the direct T
+payload, alternate and control restrictions above still apply. Either original
+whole sum survives, including an already-absent entry, or both receive complete
+checked destruction before an absent result returns. Mirrored Result payloads and
+nominal enums qualify. A retained nominal sum does not run its own hook early;
+discarded sums run their root hooks and ordered post-hook fields. Imported/repeated
+helpers, initially absent inputs, whole-List payload swaps under nominal Drop,
+and borrowed absent-arm pool reuse have native coverage. Three or more optional
+inputs, additional owners/references and different or nested sum shapes remain
+outside this finite bound.
+
 One continuing optional slot also supports this bound:
 
 ```vero

@@ -69,6 +69,20 @@ fn optional_choice[T](left:T,right:T)->Result[T,I64]{let _=right;Ok(left)}
 fn nominal_optional_choice[T](left:T,right:T)->Maybe[T]{let _=left;Maybe.Kept(right)}
 fn optional_choice_controls[T](_flag:Bool,left:T,_code:I64,right:T)->Result[I64,T]{let _=right;Err(left)}
 fn optional_choice_copy[T](left:T,right:T)->Result[T,I64] where T:Copy{let _=right;Ok(left)}
+fn optional_inputs[T](left:Result[T,I64],right:Result[T,I64])->Result[T,I64]{left}
+fn nominal_optional_inputs[T](left:Maybe[T],right:Maybe[T])->Maybe[T]{right}
+fn optional_inputs_controls[T](_flag:Bool,left:Result[I64,T],_code:I64,right:Result[I64,T])->Result[I64,T]{left}
+fn optional_inputs_copy[T](left:Result[T,I64],right:Result[T,I64])->Result[T,I64] where T:Copy{right}
+fn optional_single_input[T](value:Result[T,I64])->Result[T,I64]{value}
+fn optional_three_sums[T](left:Result[T,I64],middle:Result[T,I64],right:Result[T,I64])->Result[T,I64]{left}
+fn optional_inputs_reference[T](left:Result[T,I64],right:Result[T,I64],_slot:&mut I64)->Result[T,I64]{left}
+fn optional_inputs_owner[T](left:Result[T,I64],right:Result[T,I64],_bytes:Bytes)->Result[T,I64]{right}
+fn optional_inputs_extra[T](left:Result[T,I64],right:Result[T,I64],_value:T)->Result[T,I64]{left}
+fn optional_inputs_mixed[T](left:Result[T,Bool],right:Result[T,I64])->Result[T,I64]{right}
+fn optional_inputs_nested[T](left:Maybe[Pair[T]],right:Maybe[Pair[T]])->Maybe[Pair[T]]{left}
+fn optional_inputs_alternate_owner[T](left:Result[T,Bytes],right:Result[T,Bytes])->Result[T,Bytes]{right}
+fn optional_inputs_alternate_reference[T](left:Result[T,&'static I64],right:Result[T,&'static I64])->Result[T,&'static I64]{left}
+fn optional_inputs_three_variants[T](left:Three[T],right:Three[T])->Three[T]{right}
 fn optional_three_inputs[T](first:T,second:T,third:T)->Result[T,I64]{let _=second;let _=third;Ok(first)}
 fn optional_choice_reference[T](left:T,right:T,_slot:&mut I64)->Result[T,I64]{let _=right;Ok(left)}
 fn optional_choice_owner[T](left:T,right:T,_bytes:Bytes)->Result[T,I64]{let _=right;Ok(left)}
@@ -99,6 +113,7 @@ fn main()->I64{0}
                     | "optional_input"
                     | "optional_copy"
                     | "optional_choice_copy"
+                    | "optional_inputs_copy"
                     | "copy_slot"
                     | "tagged"
                     | "copy_deficit"
@@ -135,14 +150,20 @@ fn main()->I64{0}
                 })
             } else if matches!(
                 signature.name.as_str(),
-                "optional_choice" | "nominal_optional_choice"
+                "optional_choice"
+                    | "nominal_optional_choice"
+                    | "optional_inputs"
+                    | "nominal_optional_inputs"
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(0), Some(1)],
                     retained: 0,
                     discarded: 1,
                 })
-            } else if signature.name == "optional_choice_controls" {
+            } else if matches!(
+                signature.name.as_str(),
+                "optional_choice_controls" | "optional_inputs_controls"
+            ) {
                 OpaqueEffects::Finite(FiniteEffects::Optional {
                     inputs: [Some(1), Some(3)],
                     retained: 1,

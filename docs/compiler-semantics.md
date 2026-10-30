@@ -300,15 +300,18 @@ move, so reinitialization can check invariant origins without restoring ownershi
 Dead hook/preparation coordinates must not distinguish future invocation histories. This projection runs after the complete call, not inside nested
 hook traversal where an enclosing operation still needs its captured receiver.
 
-Two closed owned-input interfaces have finite whole-value dispositions. Exactly two mandatory
+Closed owned-input interfaces have finite whole-value dispositions. Exactly two mandatory
 direct T operands and a mandatory T result retain either original value and destroy
 the other. One or two direct T operands and a two-variant result can instead retain
 one original whole value in one direct T payload, destroying every other original,
 or destroy all originals before returning the other variant. The other payload must
 be absent or known Copy and borrow-free; both Result and nominal enums qualify.
-Other parameters in either interface must be Copy and borrow-free.
+Exactly two operands of that same optional sum type can also return either whole
+original sum, including an already-absent entry, or destroy both before returning
+the absent variant. These shells carry no capabilities beyond their direct T payload.
+Other parameters in these interfaces must be Copy and borrow-free.
 
-`effects/finite.rs` uses one transfer/cleanup/join operation for both interfaces.
+`effects/finite.rs` uses one transfer/cleanup/join operation for these owned interfaces.
 It transports a surviving supplier's complete graph into its declared result port,
 embeds any payload under that alternative, and transfers only the acquired temporary's
 ownership. It holds the complete result through every discarded original's actual
@@ -316,15 +319,19 @@ checked cleanup and retention validation. With two inputs and an optional result
 the absent-result fate checks both orders of complete original-value disposal:
 private containers and explicit disposal can choose either sequence. Each
 declaration-permitted image is checked from the same entry snapshot, then joined
-with its current external storage effects and result graph. An optional fate supplies its typed result tag, not a tag inferred
-from descriptor absence: borrow-free T, an empty List, and an inner inactive variant
-can still be retained whole. Concrete Copy inputs dispose or return only their acquired
-copy. The callee's private choice is not inferred, fields do not choose independently,
+with its current external storage effects and result graph. Constructed optional fates
+supply their typed result tag, not a tag inferred from descriptor absence: borrow-free T,
+an empty List, and an inner inactive variant can still be retained whole. For an
+already-optional input, family transport handles its direct T payload and replaces
+that subtree in the captured whole sum, preserving the original outer presence.
+Retention does not run the sum's root hook; disposal runs its ordinary hook and
+post-hook fields, and returned sums retain their ordinary eventual cleanup. Concrete
+Copy inputs dispose or return only their acquired copy. The callee's private choice is not inferred, fields do not choose independently,
 and the ordinary native callee still performs cleanup. This adds no general correlated
 discriminant observation to Current.
 
-A third finite interface has one exclusive reference to a two-variant Result or nominal
-enum with one direct rigid T payload and an absent or known Copy, borrow-free alternate.
+A continuing-slot finite interface has one exclusive reference to a two-variant
+Result or nominal enum with one direct rigid T payload and an absent or known Copy, borrow-free alternate.
 Its result is Unit; every other parameter must be Copy and borrow-free. The captured
 reference identifies the original continuing storage, independently of later movement
 or disposal of the reference binding. `finite_slot_effects` joins the unchanged entry
