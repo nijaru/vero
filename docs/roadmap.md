@@ -152,8 +152,13 @@ calls. One-input optional whole-T survival now shares that finite transfer/dispo
 operation for two-variant results, including imported/repeated helpers, mirrored
 payload positions, empty actual values and optional whole lease collections. Covered
 borrowed absent-payload arms reuse pools without ending retained backing loans.
-Partial opaque-list forwarding and optional continuing slots remain gaps; neither
-whole-list choice nor optional survival of one whole List qualifies partial members.
+A single exclusive optional whole-T slot with a Unit result now also preserves
+unchanged entry storage or applies complete checked disposal/replacement. Imported
+helpers, mirrored payloads, swapped leases, already-absent entries and nominal Drop
+around a whole lease collection have coverage without treating reference disposal
+as referent destruction. Multiple optional slots, wider owner/reference interfaces
+and partial opaque-list forwarding remain gaps; none of these whole-List routes
+qualifies partial members.
 Extend executable pressure toward general nested member recovery and the returning
 filtering lender. Preserve the same outcomes through helper extraction, generic
 forwarding and repeated calls,

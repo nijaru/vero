@@ -8,6 +8,7 @@ struct Pair[T]{left:T,right:T}
 struct Packet[T]{item:T,extra:List[T]}
 enum Either[T]{Left(T),Right(T)}
 enum Maybe[T]{Kept(T),Empty}
+enum Three[T]{Kept(T),Empty,Other}
 struct Borrowed['a,T]{value:T,slot:&'a mut I64}
 fn same[T](value:T)->T{value}
 fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
@@ -31,6 +32,18 @@ fn exchange[T](slot:&mut T,value:T)->T{replace(slot,value)}
 fn swap_slots[T](first:&mut T,second:&mut T)->Unit{swap(first,second)}
 fn discard_extra[T](slot:&mut T,value:T)->Unit{let _=value}
 fn clear_slot[T](slot:&mut Result[T,I64])->Unit{*slot=Err(0)}
+fn slot_controls[T](_flag:Bool,slot:&mut Result[I64,T],_code:I64)->Unit{}
+fn nominal_slot[T](slot:&mut Maybe[T])->Unit{}
+fn copy_slot[T](slot:&mut Result[T,I64])->Unit where T:Copy{}
+fn two_slots[T](left:&mut Result[T,I64],right:&mut Result[T,I64])->Unit{}
+fn slot_owner[T](slot:&mut Result[T,I64],value:T)->Unit{}
+fn slot_bytes[T](slot:&mut Result[T,I64],value:Bytes)->Unit{}
+fn slot_reference[T](slot:&mut Result[T,I64],other:&mut I64)->Unit{}
+fn slot_result[T](slot:&mut Result[T,I64])->Bool{true}
+fn slot_three[T](slot:&mut Three[T])->Unit{}
+fn slot_nested[T](slot:&mut Result[Pair[T],I64])->Unit{}
+fn slot_alternate_owner[T](slot:&mut Result[T,Bytes])->Unit{}
+fn slot_alternate_reference['a,T](slot:&mut Result[T,&'a I64])->Unit{}
 fn take_slot[T](slot:&mut Result[T,I64])->T{
     match replace(slot,Err(0)){Ok(item)=>{item},Err(_)=>{loop{}}}
 }
@@ -74,6 +87,7 @@ fn main()->I64{0}
                     | "either"
                     | "optional_input"
                     | "optional_copy"
+                    | "copy_slot"
                     | "tagged"
                     | "copy_deficit"
                     | "copy_population"
@@ -106,6 +120,16 @@ fn main()->I64{0}
                     input: 0,
                     retained: 0,
                     discarded: 1,
+                })
+            } else if matches!(signature.name.as_str(), "clear_slot" | "nominal_slot") {
+                OpaqueEffects::Finite(FiniteEffects::OptionalSlot {
+                    input: 0,
+                    discarded: 1,
+                })
+            } else if signature.name == "slot_controls" {
+                OpaqueEffects::Finite(FiniteEffects::OptionalSlot {
+                    input: 1,
+                    discarded: 0,
                 })
             } else if signature.name == "optional_controls" {
                 OpaqueEffects::Finite(FiniteEffects::Optional {

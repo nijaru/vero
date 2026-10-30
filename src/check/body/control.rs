@@ -1,7 +1,7 @@
 //! Lexically targeted exits and full-state loop fixed points.
 use super::{FunctionChecker, memory::Snapshot};
 use crate::ast;
-use crate::ir::{self, Expr, ExprKind, Place, PlaceRoot, Ty, borrowing::Borrowing};
+use crate::ir::{self, Expr, ExprKind, PlaceRoot, Ty, borrowing::Borrowing};
 use crate::source::{Diagnostic, Result, Span};
 
 #[derive(Clone)]
@@ -280,39 +280,10 @@ impl FunctionChecker<'_> {
         // from prior iterations. Frozen children and pending outer addresses
         // remain explicit roots; their referent dependencies are retained too.
         memory.retain_current(
-            self.loop_preparations(preparations.0, preparations.1),
+            self.context_roots(preparations.0, preparations.1),
             &borrowing,
         );
         Ok(Exit { memory, borrowing })
-    }
-
-    fn loop_preparations(
-        &self,
-        arguments: usize,
-        values: usize,
-    ) -> Vec<crate::ir::capabilities::Position> {
-        let mut roots = self.active_values[..values].to_vec();
-        for entry in &self.active_arguments[..arguments] {
-            match entry {
-                super::preparation::Preparation::Actual {
-                    positions,
-                    evaluated,
-                } => {
-                    roots.extend(positions.iter().chain(evaluated).cloned());
-                }
-                super::preparation::Preparation::Reservation(pending) => {
-                    roots.extend(pending.address.borrowing.positions().cloned());
-                    if let Some(Place {
-                        root: PlaceRoot::Through { positions, .. },
-                        ..
-                    }) = &pending.address.place
-                    {
-                        roots.extend(positions.iter().cloned());
-                    }
-                }
-            }
-        }
-        roots
     }
 
     fn solve_loop(
@@ -326,7 +297,7 @@ impl FunctionChecker<'_> {
         let local_count = self.locals.len();
         let mut entry = self.snapshot();
         entry.retain_current(
-            self.loop_preparations(self.active_arguments.len(), self.active_values.len()),
+            self.context_roots(self.active_arguments.len(), self.active_values.len()),
             &Borrowing::default(),
         );
         let mut header = entry.clone();

@@ -200,6 +200,15 @@ impl FunctionChecker<'_> {
         }
         invocation.borrowing = result;
         self.capture_referents(&invocation.ty, &invocation.borrowing, span, true);
+        // A completed source call no longer observes its internal hook and
+        // preparation history. Keep current storage, the result and every
+        // enclosing preparation, including their transitive dependencies.
+        let mut current = self.snapshot();
+        current.retain_current(
+            self.context_roots(self.active_arguments.len(), self.active_values.len()),
+            &invocation.borrowing,
+        );
+        self.restore(current);
         Ok(invocation)
     }
 }

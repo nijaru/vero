@@ -22,6 +22,9 @@ enum Destruction<'a> {
     Replacement {
         assignment: Span,
     },
+    HookContents {
+        assignment: Span,
+    },
     Member {
         scope: &'a crate::ir::capabilities::MemberScope,
     },
@@ -39,10 +42,12 @@ impl Destruction<'_> {
                 owner: (*owner).clone(),
                 path,
             },
-            Self::Replacement { assignment } => CallSite::Replacement {
-                assignment: *assignment,
-                path,
-            },
+            Self::Replacement { assignment } | Self::HookContents { assignment } => {
+                CallSite::Replacement {
+                    assignment: *assignment,
+                    path,
+                }
+            }
         }
     }
 }
@@ -141,6 +146,18 @@ impl FunctionChecker<'_> {
             return Ok(());
         }
         self.destruction_of_initialized(destination, ty, Destruction::Replacement { assignment })
+    }
+
+    pub(in crate::check::body) fn destruction_hook_contents(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        assignment: Span,
+    ) -> Result<()> {
+        // The root hook is already the invocation being summarized. Its
+        // possible disposal of contents still checks every nested hook and
+        // current field, under the same ordinary exclusive storage access.
+        self.destruction_of_initialized(destination, ty, Destruction::HookContents { assignment })
     }
 
     fn destruction_of_initialized(
@@ -304,7 +321,9 @@ impl FunctionChecker<'_> {
                 pending.push(Visit::Leave(schema));
             }
             let schema = self.program.destruction(&ty);
-            if let Some(function) = schema.hook {
+            if let Some(function) = schema.hook
+                && (!path.is_empty() || !matches!(destruction, Destruction::HookContents { .. }))
+            {
                 self.destruction_hook(function, &ty, &place, &destruction.site(path.clone()))?;
             }
             // The enclosing hook may change the tag. Read current shape only

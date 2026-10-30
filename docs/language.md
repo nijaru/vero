@@ -255,8 +255,31 @@ An empty List or an inner inactive variant is still a possible whole T; missing
 reference leaves never establish the outer result tag. Imported and repeated helpers,
 wrapped lease pairs, and optional whole collections have native coverage, including
 pool reuse in a borrowed absent-payload arm. Retained leases and republished backing
-loans still prevent conflicting access. This does not qualify partial survival within
-a single opaque List or optional values in continuing borrowed slots.
+loans still prevent conflicting access.
+
+One continuing optional slot also supports this bound:
+
+```vero
+fn retain[T](keep:Bool,slot:&mut Result[T,I64])->Unit{
+    if !keep{*slot=Err(0)}
+}
+```
+
+The only non-Copy or borrowing parameter must be that exclusive reference. Its
+referent must have exactly two variants, with one direct rigid T payload and an
+absent or known Copy, borrow-free alternate; the result must be Unit. Mirrored Result
+payloads and nominal enums qualify. On normal return the original whole slot either
+remains unchanged or its old payload receives complete checked destruction before
+absent-variant replacement. An already-absent entry cannot manufacture T. Moving or
+discarding the reference binding does not destroy its original referent.
+Imported/repeated helpers, swapped lease pairs and whole lease collections have
+native coverage, including nominal Drop hooks and pool reuse in a borrowed empty
+arm. Hook execution and current post-hook field cleanup remain ordered; surviving
+backing loans, external shared copies and suspended observing payloads retain their
+ordinary restrictions. A literal caller Bool or a Unit result proves no loan release.
+Multiple optional slots, extra owner/reference inputs and other escaping results
+remain outside this bound. Neither finite route qualifies partial survival within
+one opaque List.
 
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can

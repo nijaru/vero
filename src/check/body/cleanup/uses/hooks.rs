@@ -57,8 +57,11 @@ impl FunctionChecker<'_> {
         };
         let base = self.active_arguments.len();
         self.prepare_operand(operand, crate::ir::Passing::Take, site)?;
-        let result = self.function_effects(&header, &[operand], site)?;
+        // Invocation owns this receiver now. As for an ordinary source call,
+        // its prepared copy is not another live argument during effects;
+        // enclosing preparations remain held below this boundary.
         self.active_arguments.truncate(base);
+        let result = self.function_effects(&header, &[operand], site)?;
         assert!(
             result.is_empty(),
             "Drop returns Unit without borrowed output"

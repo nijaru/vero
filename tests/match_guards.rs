@@ -73,6 +73,19 @@ fn guards_borrow_prospective_bindings_without_changing_their_types() {
 }
 
 #[test]
+fn prospective_guard_views_survive_nested_calls_and_loop_boundaries() {
+    for source in [
+        "fn ping()->Bool{true};fn f(v:Bool)->Bool{match v{flag if ping() && flag=>{true},_=>{false}}}",
+        "fn f(v:Bool)->Bool{match v{flag if {loop{break true}} && flag=>{true},_=>{false}}}",
+        "fn ping()->Bool{true};fn f(v:&mut Result[I64,I64])->I64{match v{Ok(x)|Err(x) if ping() && *x>0=>{*x},_=>{0}}}",
+        "fn inspect[T](v:&T)->Bool{true};fn f(v:Bytes)->U64{match v{value if inspect(&value) && value.len()>0=>{value.len()},_=>{0}}}",
+    ] {
+        check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+}
+
+#[test]
 fn retries_keep_actual_effects_and_disjoint_pattern_histories() {
     let prefix = "struct Ticket{};fn test(t:Ticket)->Bool{false};";
     // Each value encounters exactly one of these disjoint guards. Merging

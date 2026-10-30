@@ -293,7 +293,14 @@ actual destruction: this summary adds no runtime cleanup and inspects neither pr
 body. Successful activation retires this call's preparation copies before effects,
 while enclosing preparations and actual owners remain held.
 
-Two closed interfaces have finite whole-value dispositions. Exactly two mandatory
+Completed source calls project the frame onto current storage, their captured result,
+active guard views and enclosing preparation roots, using the same transitive dependency
+retention as loop boundaries. Still-live storage retains its descriptor schema after a
+move, so reinitialization can check invariant origins without restoring ownership.
+Dead hook/preparation coordinates must not distinguish future invocation histories. This projection runs after the complete call, not inside nested
+hook traversal where an enclosing operation still needs its captured receiver.
+
+Two closed owned-input interfaces have finite whole-value dispositions. Exactly two mandatory
 direct T operands and a mandatory T result retain either original value and destroy
 the other. A single direct T operand and a two-variant result can instead retain that
 whole value in one direct T payload or destroy it before returning the other variant.
@@ -311,8 +318,21 @@ from descriptor absence: borrow-free T, an empty List, and an inner inactive var
 can still be retained whole. Concrete Copy inputs dispose or return only their acquired
 copy. The callee's private choice is not inferred, fields do not choose independently,
 and the ordinary native callee still performs cleanup. This adds no general correlated
-discriminant observation to Current. Additional owners or borrowed inputs, optional
-continuing slots, and arbitrary subpopulations remain outside these finite cases.
+discriminant observation to Current.
+
+A third finite interface has one exclusive reference to a two-variant Result or nominal
+enum with one direct rigid T payload and an absent or known Copy, borrow-free alternate.
+Its result is Unit; every other parameter must be Copy and borrow-free. The captured
+reference identifies the original continuing storage, independently of later movement
+or disposal of the reference binding. `finite_slot_effects` joins the unchanged entry
+snapshot with ordinary checked replacement through that reference followed by typed
+absent-tag installation. The unchanged fate preserves the whole sum, including an
+already-absent entry: it does not assert a retained tag from missing descriptors.
+Each fate keeps slot contents and external hook writes in the same Current world.
+Receiver acquisition, replacement rights, nested cleanup, held values and retention
+validation remain ordinary checks. This is neither ownership of caller storage nor a
+Unit-result readiness reset. Multiple optional slots, extra owners/reference ports,
+other escaping outputs and arbitrary subpopulations remain outside these finite cases.
 
 Other consumed interfaces retain reachable reconstruction, with sources restricted
 to each destination's full incoming anchor, including distinct field occurrences
@@ -1753,7 +1773,19 @@ inferred origin have destruction-site/captured-storage identities, separate from
 source borrows.
 Header substitution fills the outer receiver origin separately from nominal origins,
 including phantom/permuted binders. Preparation follows that descriptor into current
-contents and still checks embedded referent authority. The native hook receives the
+contents and still checks embedded referent authority. Before checked effects run,
+only this invocation's prepared receiver copy is retired, matching source-call
+activation; enclosing preparations and actual loans remain held.
+
+A public hook on an eligible optional sum can itself have finite continuing-slot
+fates. Its `HookContents` destruction stage checks possible disposal of current
+contents without recursively invoking the same root hook already being summarized.
+It uses ordinary replacement rights and still visits every nested hook and field.
+The enclosing complete destruction remains responsible for the actual root hook and
+then its current post-hook fields. This distinction adds no runtime destructor or
+private-body harmlessness assumption.
+
+The native hook receives the
 dying storage address as the reference value, then stores it in an ordinary owned
 parameter slot. Its body uses the ordinary checker and authority publication
 pipeline. Lookup rejects explicit calls before argument preparation.

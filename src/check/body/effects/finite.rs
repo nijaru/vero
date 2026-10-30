@@ -32,6 +32,9 @@ impl FunctionChecker<'_> {
                 [Some(input), None],
                 [(Some(input), Some(retained)), (None, Some(discarded))],
             ),
+            FiniteEffects::OptionalSlot { input, discarded } => {
+                return self.finite_slot_effects(header, values[input], discarded, site);
+            }
         };
         let span = site.span();
         assert!(
@@ -126,5 +129,59 @@ impl FunctionChecker<'_> {
             &results.iter().map(Some).collect::<Vec<_>>(),
             Some(&result_ty),
         ))
+    }
+
+    fn finite_slot_effects(
+        &mut self,
+        header: &CallHeader<'_>,
+        value: Operand<'_>,
+        discarded: usize,
+        site: &CallSite,
+    ) -> Result<Borrowing> {
+        use crate::ir::{Place, PlaceRoot, Ty, loans::Access};
+        let Ty::Reference {
+            access: Access::Exclusive,
+            referent,
+            ..
+        } = value.ty
+        else {
+            unreachable!("checked exclusive optional slot");
+        };
+        let place = Place {
+            root: PlaceRoot::Through {
+                storage: vec![],
+                loans: value.borrowing.roots().to_vec(),
+                positions: value.borrowing.positions_at(&[]).cloned().collect(),
+                access: Access::Exclusive,
+                holder: None,
+            },
+            fields: vec![],
+        };
+        let span = site.span();
+        let before = self.snapshot();
+        // Preserving the original sum also preserves an absent entry. Missing
+        // descriptors cannot manufacture a retained T or establish its tag.
+        let retained = before.clone();
+        let checked = (|| {
+            // This is replacement through the acquired exclusive reference,
+            // not ownership of its referent. Include the sum's own hook and
+            // every current post-hook field before installing the empty tag.
+            if self.program.destructor(referent) == Some(header.function) {
+                self.destruction_hook_contents(&place, referent, span)?;
+            } else {
+                self.replacement_uses(&place, referent, span)?;
+            }
+            let mut empty = Borrowing::default();
+            empty.presence.select(&[], discarded);
+            self.complete_storage_projection(&place, referent, span);
+            self.store_contents(&place, &[], &empty, false, span)?;
+            self.validate_cleanup_retention(span)
+        })();
+        if let Err(error) = checked {
+            self.restore(before);
+            return Err(error);
+        }
+        let destroyed = self.snapshot();
+        Ok(self.join(&before, &[retained, destroyed], span, &[], None))
     }
 }

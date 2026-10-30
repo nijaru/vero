@@ -303,6 +303,8 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         OpaqueEffects::Finite(super::FiniteEffects::Choice(inputs))
     } else if let Some(optional) = optional_whole_value(program, function) {
         OpaqueEffects::Finite(optional)
+    } else if let Some(slot) = optional_whole_slot(program, function) {
+        OpaqueEffects::Finite(slot)
     } else {
         OpaqueEffects::General
     }
@@ -311,37 +313,74 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
 // One whole operand can survive in one payload or be destroyed. The other
 // alternative and controls carry no ownership or borrowing capabilities.
 fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
+    let (ty, retained, discarded) =
+        optional_payload(program, &program.signatures[function].result)?;
+    let inputs = whole_value_inputs(program, function, &ty)?;
+    let [input] = inputs.as_slice() else {
+        return None;
+    };
+    Some(super::FiniteEffects::Optional {
+        input: *input,
+        retained,
+        discarded,
+    })
+}
+
+// A single borrowed optional slot is the only possible supplier and sink.
+// Rebinding its reference does not change the original continuing storage.
+fn optional_whole_slot(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
     let signature = &program.signatures[function];
-    if !matches!(signature.result, Ty::Enum(..) | Ty::Result(..)) {
+    if signature.result != Ty::Unit {
         return None;
     }
-    let tags = program.variant_tags(&signature.result);
+    let mut slot = None;
+    for (input, parameter) in signature.params.iter().enumerate() {
+        if program.copyable(&parameter.ty) && !program.contains_borrow(&parameter.ty) {
+            continue;
+        }
+        let Ty::Reference {
+            access: Access::Exclusive,
+            referent,
+            ..
+        } = &parameter.ty
+        else {
+            return None;
+        };
+        let (_, _, discarded) = optional_payload(program, referent)?;
+        if slot
+            .replace(super::FiniteEffects::OptionalSlot { input, discarded })
+            .is_some()
+        {
+            return None;
+        }
+    }
+    slot
+}
+
+fn optional_payload(program: &CheckedProgram, ty: &Ty) -> Option<(Ty, usize, usize)> {
+    if !matches!(ty, Ty::Enum(..) | Ty::Result(..)) {
+        return None;
+    }
+    let tags = program.variant_tags(ty);
     let [first, second] = tags.as_slice() else {
         return None;
     };
     for (retained, discarded) in [(*first, *second), (*second, *first)] {
-        let Some(ty @ Ty::Parameter(_)) = program.payload_type(&signature.result, retained) else {
+        let Some(payload @ Ty::Parameter(_)) = program.payload_type(ty, retained) else {
             continue;
         };
         if program
-            .payload_type(&signature.result, discarded)
+            .payload_type(ty, discarded)
             .is_some_and(|ty| !program.copyable(&ty) || program.contains_borrow(&ty))
         {
             continue;
         }
-        let inputs = whole_value_inputs(program, function, &ty)?;
-        if let [input] = inputs.as_slice() {
-            let (Component::Variant(retained), Component::Variant(discarded)) =
-                (retained.component(), discarded.component())
-            else {
-                unreachable!("sum tags select variant payloads");
-            };
-            return Some(super::FiniteEffects::Optional {
-                input: *input,
-                retained,
-                discarded,
-            });
-        }
+        let (Component::Variant(retained), Component::Variant(discarded)) =
+            (retained.component(), discarded.component())
+        else {
+            unreachable!("sum tags select variant payloads");
+        };
+        return Some((payload, retained, discarded));
     }
     None
 }

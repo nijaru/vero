@@ -34,6 +34,10 @@ pub(super) enum FiniteEffects {
         retained: usize,
         discarded: usize,
     },
+    OptionalSlot {
+        input: usize,
+        discarded: usize,
+    },
 }
 
 #[derive(Clone, Debug)]

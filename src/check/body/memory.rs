@@ -31,11 +31,14 @@ impl Snapshot {
         prepared: impl IntoIterator<Item = crate::ir::capabilities::Position>,
         result: &Borrowing,
     ) {
+        // A moved-but-live binding still has a descriptor schema: assignment
+        // targets consult its invariant origins before reinitialization. Keep
+        // that schema without changing its separate initialization/ownership.
         let roots = self
             .locals
-            .iter()
-            .filter(|(local, state)| state.may_own(**local, &self.capabilities))
-            .map(|(_, state)| &state.borrowing)
+            .values()
+            .filter(|state| state.alive)
+            .map(|state| &state.borrowing)
             .chain(self.incoming.values())
             .chain(self.temporaries.values().map(|state| &state.borrowing))
             .chain(self.members.iter().map(|member| &member.borrowing))
@@ -43,7 +46,7 @@ impl Snapshot {
             .flat_map(Borrowing::positions)
             .cloned()
             .chain(prepared)
-            // Borrow-free and moved-but-live locals also need ownership facts.
+            // Borrow-free locals also need their separate ownership facts.
             .chain(
                 self.locals
                     .iter()
@@ -94,6 +97,44 @@ fn canonical_storage<'a>(
 }
 
 impl FunctionChecker<'_> {
+    pub(super) fn context_roots(
+        &self,
+        arguments: usize,
+        values: usize,
+    ) -> Vec<crate::ir::capabilities::Position> {
+        let mut roots = self.active_values[..values].to_vec();
+        for entry in &self.active_arguments[..arguments] {
+            match entry {
+                super::preparation::Preparation::Actual {
+                    positions,
+                    evaluated,
+                } => {
+                    roots.extend(positions.iter().chain(evaluated).cloned());
+                }
+                super::preparation::Preparation::Reservation(pending) => {
+                    roots.extend(pending.address.borrowing.positions().cloned());
+                    if let Some(Place {
+                        root: PlaceRoot::Through { positions, .. },
+                        ..
+                    }) = &pending.address.place
+                    {
+                        roots.extend(positions.iter().cloned());
+                    }
+                }
+            }
+        }
+        // Guard views are prospective bindings, not initialized locals. Their
+        // shared place aliases and readonly contents must survive nested calls
+        // and loops until guard completion.
+        for view in self.guard_views.values() {
+            roots.extend(view.borrowing.positions().cloned());
+            if let PlaceRoot::Through { positions, .. } = &view.place.root {
+                roots.extend(positions.iter().cloned());
+            }
+        }
+        roots
+    }
+
     pub(super) fn temporary_place(&mut self, span: Span, ty: &Ty, contents: &Borrowing) -> Place {
         let root = PlaceRoot::Temporary(span);
         self.register_temporary(span, ty, contents);
