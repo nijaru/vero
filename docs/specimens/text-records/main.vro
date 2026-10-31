@@ -7,6 +7,7 @@ import "../row-store/watch.vro"
 import "document.vro"
 import "builder.vro"
 import "index.vro"
+import "../stdlib/slices.vro"
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
@@ -252,7 +253,7 @@ fn affine_ordering() -> Bool {
     var values = [watch.Watched.new(Keyed { key: 2, serial: 0 }, &mut a),
         watch.Watched.new(Keyed { key: 1, serial: 1 }, &mut b),
         watch.Watched.new(Keyed { key: 1, serial: 2 }, &mut c)]
-    index.sort(values.view_mut(), watched_order)
+    slices.insertion_sort(values.view_mut(), watched_order)
     let selected = index.lookup(values.view(), &1, watched_key).unwrap()
     let ordered = (selected.value.serial == 1 && values[1].value.serial == 2
         && values[2].value.serial == 0 && values[0].drop_count() == 0
@@ -273,14 +274,14 @@ fn float_order(left: &F64, right: &F64) -> Result[ops.Ordering, CompareError] {
 fn partial_ordering() -> Bool {
     let nan = F64.from_bits(0x7FF8_0000_0000_0000)
     var values = [3.0, 1.0, nan]
-    let unordered = match index.try_sort(values.view_mut(), float_order) {
+    let unordered = match slices.try_insertion_sort(values.view_mut(), float_order) {
         Err(CompareError.Unordered) => { true },
         Ok(_) => { false }
     }
     let preserved = (values[0] == 1.0 && values[1] == 3.0
         && values[2].to_bits() == nan.to_bits())
     var singleton = [nan]
-    let unobserved = match index.try_sort(singleton.view_mut(), float_order) {
+    let unobserved = match slices.try_insertion_sort(singleton.view_mut(), float_order) {
         Ok(_) => { true },
         Err(_) => { false }
     }

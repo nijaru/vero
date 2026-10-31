@@ -46,13 +46,17 @@ prove usability or soundness. The current reference and conformance retain those
 boundaries. Keep the bounded CPU scope rather than adding specimens, language
 ports or process documents merely to grow the evaluation corpus.
 
-The next design-pressure work, not a new implementation order, uses substantial
-standard-library implementations:
-slice search and in-place sorting first, then growable collections, iteration/adapters
-and a hash map. Audit complete algorithms and callers against independent behavior
-and complexity expectations, including non-Copy borrowed data. Keep unsupported source
-explicitly design-only; missing allocation or indexing primitives are dependencies
-to specify, not permission for unexplained helpers or a second ownership model.
+Use substantial standard-library implementations for the next design pressure,
+not as a replacement implementation order. The [slice-algorithm specimen](specimens/stdlib/README.md)
+provides complete lower-bound and stable insertion-sort source, integer controls,
+and affine borrowed-record callers, sharing its algorithms with the text index.
+Its first executable algorithm slice is shared search: Usize, generic shared slices,
+indexed borrowing and environment-free comparator values; sorting adds mutable
+slices, consuming split and initialized exchange. These are dependencies to deliver,
+not compiler support established by source review. Continue with growable collections,
+iteration/adapters and a hash map. Audit full algorithms and callers against independent
+behavior and complexity expectations; missing allocation or indexing primitives are
+not permission for unexplained helpers or a second ownership model.
 
 The main dependency tracks are:
 

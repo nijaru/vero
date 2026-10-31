@@ -3,51 +3,13 @@
 import std.alloc
 import std.ops
 import "document.vro"
-
-pub fn try_sort['data, T, E, C](var data: SliceMut['data, T], var compare: C)
-    -> Result[Unit, E]
-where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
-    var index: Usize = 1
-    while index < data.len() {
-        var slot = index
-        while slot > 0 {
-            match compare(&data[slot], &data[slot - 1])? {
-                ops.Ordering.Less => {
-                    let (left, right) = data.view_mut().into_split_at_mut(slot)
-                    swap(&mut left[slot - 1], &mut right[0])
-                    slot = slot - 1
-                },
-                ops.Ordering.Equal => { break },
-                ops.Ordering.Greater => { break }
-            }
-        }
-        index = index + 1
-    }
-    Ok(())
-}
-
-pub fn sort['data, T, C](data: SliceMut['data, T], compare: C) -> Unit
-where C: mut fn(left: &T, right: &T) -> ops.Ordering {
-    let adapt = mut fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
-        Ok(compare(left, right))
-    }
-    try_sort(data, adapt)?
-}
+import "../stdlib/slices.vro"
 
 pub fn lookup['data, T, K, C](data: Slice['data, T], key: &K, var compare: C)
     -> Option[&'data T]
 where C: mut fn(left: &T, right: &K) -> ops.Ordering {
-    var low: Usize = 0
-    var high = data.len()
-    while low < high {
-        let middle = low + (high - low) / 2
-        match compare(&data[middle], key) {
-            ops.Ordering.Less => { low = middle + 1 },
-            ops.Ordering.Equal => { high = middle },
-            ops.Ordering.Greater => { high = middle }
-        }
-    }
-    let candidate = match data.get(low) {
+    let position = slices.lower_bound(data, key, &mut compare)
+    let candidate = match data.get(position) {
         Some(candidate) => { candidate },
         Option.None => { return None }
     }
@@ -94,7 +56,7 @@ impl['doc] Index['doc] {
                 Err(error) => { return Err(BuildError.Allocation(error.error)) }
             }
         }
-        sort(rows.view_mut(), rows_order)
+        slices.insertion_sort(rows.view_mut(), rows_order)
         Ok(Self { rows })
     }
 

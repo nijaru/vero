@@ -2098,6 +2098,26 @@ must not justify unchecked accesses or implicit compiler laws; ordering/search r
 guarantees require an appropriate consistent comparison policy. Adapt an Ordering-
 returning comparator through Result[Ordering,Never], not a fabricated failure branch.
 
+## Slice algorithms
+
+The [stdlib specimen](specimens/stdlib/README.md) shares complete lower-bound and
+stable insertion-sort bodies with the text index above. Check empty/end/singleton
+and duplicate-first search, sorted/reverse sort paths, and heterogeneous lookup of
+non-Copy borrowed records. Lower-bound returns an insertion position; exact lookup
+must separately establish equality. The scalar position can outlive either input;
+it is not an owner-identity token. A subsequently selected element reference can
+outlive query-key cleanup, not backing-array destruction.
+
+Extract the adjacent-exchange helper through a consuming split and ordinary swap;
+no index-inequality disjointness privilege or indexed hole is needed. Substitute a
+retained stateful fallible callback for a named comparator: failure after one swap
+must return the actual error, preserve the current permutation and callback count,
+and permit retry. Equal-key serials retain original order. Element Drop counts
+remain zero during sorting and become one each after owner disposal; borrowed
+backing must remain valid through actual cleanup. Algorithmic interval/increment
+bounds must hold at maximum Usize without relying on build-mode overflow behavior.
+These are design obligations, not evidence that the source has run.
+
 ## Pipe argument slots
 
 These are accepted-design obligations, not current compiler execution evidence.

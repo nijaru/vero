@@ -1698,8 +1698,9 @@ Sorting/searching libraries may require consistent ordering and compatible compa
 policies for their result guarantees. Those are not implicit compiler laws or
 permission to omit bounds/ownership checks. A comparison may mutate its own context;
 returning Ordering alone certifies neither purity nor mathematical totality. The
-[bounded metadata index](specimens/text-records/README.md#stable-metadata-index)
-compares borrowed callbacks, fallible ordering and ordinary disjoint initialized
+[slice-algorithm specimen](specimens/stdlib/README.md) and its
+[bounded metadata-index caller](specimens/text-records/README.md#stable-metadata-index)
+compare borrowed callbacks, fallible ordering and ordinary disjoint initialized
 exchange without a Copy requirement or another standard ordering trait.
 
 Checked interface identity includes types, origin/domain bounds, associated members,

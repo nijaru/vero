@@ -68,40 +68,18 @@ not copied or revalidated; metadata-list growth can allocate/refuse. A ninth row
 rejects, but earlier allocation refusal may precede reaching it. Document's grammar
 has no eight-row limit.
 
-Generic try_sort compares borrowed T and swaps only initialized owners. A consuming
-split of a short reborrow establishes separate left/right regions for adjacent
-swap; two unequal dynamic indexes alone do not. The descriptor binding is var for
-that exclusive receiver borrow, independently of its element permissions. No T:Copy,
-indexed hole, alternate
-transport permission or new swap_at primitive is required. The small insertion-sort
-algorithm performs at most 28 comparisons/swaps for eight rows, excluding comparator
-work; large values can make moves expensive. This is not a general performance
-recommendation for large indexes.
+The shared [slice algorithms](../stdlib/README.md) own the complete insertion-sort
+and lower-bound implementations, their comparator ownership/error contracts, and
+the split/swap helper. This index's eight-row bound limits insertion sort to at
+most 28 comparisons/exchanges, excluding comparator work. Large values can make
+moves expensive; this is not a large-index sorting recommendation. The driver also
+uses those same APIs with affine watched owners and a fallible float comparator.
+An unordered pair reports failure only when actually compared; singleton NaN is
+not rejected by a whole-domain validation pass.
 
-Sort/search take the comparator by ordinary value. A Copy named function passes
-directly; a stateful caller passes &mut compare to preserve its environment/state,
-or transfers an affine callback deliberately. Only directly invoked owned slots need
-var; sort's adapter instead owns [var compare] in a mutable environment and passes
-that adapter by value. Elided &T callback inputs remain independently fresh, not
-correlated by removing written origin names. Named watched comparators explicitly
-bind their retained counter origins; the function-value interface can fix those
-origins while keeping each operand borrow fresh.
-
-A comparator error returns the actual E and leaves the current permutation, possibly
-with earlier swaps, not a restored input. The Ordering-returning wrapper adapts through
-Result[Ordering,Never] and explicit `?` extraction in the Unit-returning wrapper;
-the error type is uninhabited, so no error destination is needed. It does not
-manufacture an impossible error or add a total-order trait. Both use the same loop.
-That signature excludes recoverable comparison errors, not traps, side effects or
-inconsistent answers. Sortedness,
-stability and meaningful binary search require consistent ordering and compatible
-comparison policies. The algorithm retains checked access and a permutation for
-returning inconsistent answers; callback effects are not rolled back. PartialOrder's
-unordered result must not be collapsed into equality just because `<` is false.
-A fallible float callback reports only incomparable pairs actually observed.
-
-Generic lookup returns a reference into metadata storage, independent of the query
-key/context. Shared Slice.get takes its Copy descriptor by value and returns a
+Generic lookup obtains the lower-bound position from the shared algorithm, then
+checks equality at that position. It returns a reference into metadata storage,
+independent of the query key/context. Shared Slice.get takes its Copy descriptor by value and returns a
 data-origin reference; it does not borrow the local descriptor slot. The final
 checked lookup therefore returns its actual candidate without manual bounds
 scaffolding. Direct indexing has the same data-origin relationship, while borrowed

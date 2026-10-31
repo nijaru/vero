@@ -1,0 +1,80 @@
+# Design-only source; see README.md. Not currently runnable.
+
+import std.ops
+import "../row-store/watch.vro"
+import "slices.vro"
+
+struct Row['data] {
+    key: ByteView['data],
+    serial: Usize,
+}
+
+fn byte_order(left: ByteView, right: ByteView) -> ops.Ordering {
+    var index: Usize = 0
+    while index < left.len() && index < right.len() {
+        if left[index] < right[index] { return ops.Ordering.Less }
+        if left[index] > right[index] { return ops.Ordering.Greater }
+        index = index + 1
+    }
+    if left.len() < right.len() { return ops.Ordering.Less }
+    if left.len() > right.len() { return ops.Ordering.Greater }
+    ops.Ordering.Equal
+}
+
+fn row_order['counter, 'data](left: &watch.Watched['counter, Row['data]],
+    right: &watch.Watched['counter, Row['data]]) -> ops.Ordering {
+    byte_order(left.value.key, right.value.key)
+}
+
+fn row_key['counter, 'data](left: &watch.Watched['counter, Row['data]],
+    right: &ByteView) -> ops.Ordering {
+    byte_order(left.value.key, *right)
+}
+
+struct CompareError { call: Usize }
+
+pub fn check() -> Bool {
+    var backing: Array[U8, 2] = [98, 97]
+    var a: Usize = 0
+    var b: Usize = 0
+    var c: Usize = 0
+    var rows = [
+        watch.Watched.new(Row { key: backing.slice(0, 1), serial: 0 }, &mut a),
+        watch.Watched.new(Row { key: backing.slice(1, 2), serial: 1 }, &mut b),
+        watch.Watched.new(Row { key: backing.slice(1, 2), serial: 2 }, &mut c),
+    ]
+
+    # Fail on the second comparison, after the first initialized exchange.
+    var calls: Usize = 0
+    let error = {
+        var compare = mut fn[&mut calls](left, right) -> Result[ops.Ordering, CompareError] {
+            calls = calls + 1
+            if calls == 2 { return Err(CompareError { call: calls }) }
+            Ok(row_order(left, right))
+        }
+        match slices.try_insertion_sort(rows.view_mut(), &mut compare) {
+            Err(error) => { error },
+            Ok(_) => { return false }
+        }
+    }
+    let partial = (error.call == 2 && calls == 2
+        && rows[0].value.serial == 1 && rows[1].value.serial == 0
+        && rows[2].value.serial == 2 && rows[0].drop_count() == 0
+        && rows[1].drop_count() == 0 && rows[2].drop_count() == 0)
+
+    # Retry with a named function through the infallible adapter; no input rollback.
+    slices.insertion_sort(rows.view_mut(), row_order)
+    let selected = {
+        let key: Array[U8, 1] = [97]
+        let view = key.view()
+        let position = slices.lower_bound(rows.view(), &view, row_key)
+        rows.get(position).unwrap()
+    }
+    let ordered = (selected.value.serial == 1 && selected.value.key[0] == 97
+        && rows[1].value.serial == 2 && rows[2].value.serial == 0
+        && rows[0].drop_count() == 0 && rows[1].drop_count() == 0
+        && rows[2].drop_count() == 0)
+    let _ = rows
+    backing[0] = 99
+    partial && ordered && a == 1 && b == 1 && c == 1 && backing[0] == 99
+}
