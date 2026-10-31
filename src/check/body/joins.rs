@@ -144,7 +144,7 @@ impl FunctionChecker<'_> {
                 Position::Member(scope, path) => snapshot
                     .members
                     .iter()
-                    .find(|member| member.scope == **scope)
+                    .find(|member| member.scope == *scope)
                     .map(|member| (&member.borrowing, path)),
                 Position::Incoming(incoming, path) => snapshot
                     .incoming

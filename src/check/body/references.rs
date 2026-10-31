@@ -572,7 +572,7 @@ impl FunctionChecker<'_> {
             let mut located = Vec::new();
             for source in sources {
                 let current = self.capabilities.storage_role(&source).clone();
-                let guarded = crate::ir::capabilities::Position::Loaded(span, Box::new(current));
+                let guarded = crate::ir::capabilities::Position::Loaded(span, current.into());
                 self.capabilities.project(guarded.clone(), &[source].into());
                 self.capabilities.guard_region(&guarded, slot);
                 located.push(guarded);

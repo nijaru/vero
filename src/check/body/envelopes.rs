@@ -138,7 +138,7 @@ impl FunctionChecker<'_> {
             };
             let mut positions = BTreeSet::new();
             for owner in parents {
-                let position = Position::Referent(Box::new(owner.clone()), path.clone());
+                let position = Position::Referent(owner.clone().into(), path.clone());
                 if input.inactive {
                     self.capabilities.seed_inactive(
                         position.clone(),

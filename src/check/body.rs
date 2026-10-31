@@ -382,7 +382,7 @@ impl<'a> FunctionChecker<'a> {
     fn available(&self, place: &Place, span: Span) -> Result<()> {
         for place in self.physical(place) {
             if let PlaceRoot::Member(scope) = &place.root
-                && !self.members.iter().any(|member| member.scope == **scope)
+                && !self.members.iter().any(|member| member.scope == *scope)
             {
                 return Err(Diagnostic::new(
                     span,

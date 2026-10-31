@@ -653,7 +653,7 @@ pub(crate) enum PlaceRoot {
     Incoming(incoming::Incoming),
     Temporary(Span),
     // One universally checked owned occurrence, visible only during cleanup.
-    Member(Box<capabilities::MemberScope>),
+    Member(capabilities::Shared<capabilities::MemberScope>),
 }
 
 impl Place {

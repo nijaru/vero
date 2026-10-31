@@ -157,7 +157,7 @@ mod tests {
                 fields: vec![],
             },
         };
-        let selected = Position::Member(Box::new(scope), vec![]);
+        let selected = Position::Member(scope.into(), vec![]);
         let original = frame.value(&population).clone();
         frame.partition_member(&[(selected.clone(), [population.clone()].into())].into());
         assert_eq!(

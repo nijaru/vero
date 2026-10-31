@@ -1,3 +1,6 @@
+mod shared;
+pub use shared::Shared;
+
 use super::{CheckedProgram, borrowing::Component, incoming::Incoming, loans::Access};
 use crate::source::Span;
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,7 +72,7 @@ impl MemberScope {
             match site {
                 CallSite::Member { scope, .. } => root(&scope.site),
                 CallSite::Disposal { site, source, path } => CallSite::Disposal {
-                    site: Box::new(root(site)),
+                    site: root(site).into(),
                     source: source.clone(),
                     path: path.clone(),
                 },
@@ -112,11 +115,11 @@ pub enum CallSite {
         path: Vec<Component>,
     },
     Member {
-        scope: Box<MemberScope>,
+        scope: Shared<MemberScope>,
         path: Vec<Component>,
     },
     Disposal {
-        site: Box<CallSite>,
+        site: Shared<CallSite>,
         source: Incoming,
         path: Vec<Component>,
     },
@@ -195,9 +198,9 @@ pub enum Position {
     Local(usize, Vec<Component>),
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),
-    Member(Box<MemberScope>, Vec<Component>),
+    Member(Shared<MemberScope>, Vec<Component>),
     // Ephemeral substitutions must not share span-only names across binders.
-    Scoped(Box<MemberScope>, Box<Position>),
+    Scoped(Shared<MemberScope>, Shared<Position>),
     Expression(Span, Vec<Component>),
     // Captured slot DATA must not alias either evaluated getter descriptor.
     Exchange(Span, ExchangeSide, Vec<Component>),
@@ -209,13 +212,13 @@ pub enum Position {
     Address(Span),
     // A current storage view qualified by the lending descriptor's DATA.
     // Acquisition/preparation freezes it into a separate ordinary position.
-    Loaded(Span, Box<Position>),
+    Loaded(Span, Shared<Position>),
     // A checked transaction's captured canonical address alternative. DATA and
     // entitlement still come from the original descriptor, not this coordinate.
-    Selected(Span, Box<Position>, super::Place),
+    Selected(Span, Shared<Position>, super::Place),
     Exit(Span, Vec<Component>),
     // A typed observation behind this current pointer, not another owner.
-    Referent(Box<Position>, Vec<Component>),
+    Referent(Shared<Position>, Vec<Component>),
     Lifetime(Span, Vec<Component>, super::origins::Origin),
     Prepared(CallSite, Vec<super::incoming::Step>),
     Destruction(CallSite, super::Place),
@@ -379,7 +382,7 @@ mod tests {
         };
         let root = MemberScope::new(site.clone(), base(0));
         let other = MemberScope::new(site.clone(), base(1));
-        let at = |scope: &MemberScope, path| Position::Member(Box::new(scope.clone()), path);
+        let at = |scope: &MemberScope, path| Position::Member(scope.clone().into(), path);
         let a = at(&root, vec![Component::Variant(0)]);
         let b = at(&root, vec![Component::Variant(1)]);
         assert!(!a.is_repeated());
@@ -388,7 +391,7 @@ mod tests {
         let nested = at(&root, vec![Component::Element, Component::Variant(0)]);
         assert!(nested.is_repeated());
         assert!(!nested.incompatible(&at(&root, vec![Component::Element, Component::Variant(1)])));
-        let observed = Position::Loaded(span, Box::new(Position::Referent(Box::new(a), vec![])));
+        let observed = Position::Loaded(span, Position::Referent(a.into(), vec![]).into());
         assert!(observed.within(&root));
         let external = Position::Incoming(Incoming::new(0, vec![]), vec![]);
         assert!(
@@ -400,11 +403,11 @@ mod tests {
         for _ in 0..24 {
             child = MemberScope::new(
                 CallSite::Member {
-                    scope: Box::new(child.clone()),
+                    scope: child.clone().into(),
                     path: vec![],
                 },
                 super::super::Place {
-                    root: super::super::PlaceRoot::Member(Box::new(child)),
+                    root: super::super::PlaceRoot::Member(child.into()),
                     fields: vec![],
                 },
             );
@@ -450,9 +453,9 @@ mod tests {
                         }
                         let mut owner = position(vec![]);
                         for _ in 1..depth {
-                            owner = Position::Referent(Box::new(owner), vec![]);
+                            owner = Position::Referent(owner.into(), vec![]);
                         }
-                        Position::Referent(Box::new(owner), vec![Component::Variant(tag)])
+                        Position::Referent(owner.into(), vec![Component::Variant(tag)])
                     };
                     let left = variant(0);
                     let right = variant(1);
@@ -483,7 +486,7 @@ mod tests {
                 false,
             ),
             (
-                Position::Loaded(span, Box::new(Position::Local(0, member.clone()))),
+                Position::Loaded(span, Position::Local(0, member.clone()).into()),
                 false,
             ),
             (Position::Prepared(CallSite::Source(span), vec![]), true),
@@ -513,16 +516,16 @@ mod tests {
                 false,
             ),
             (
-                Position::Selected(span, Box::new(Position::Local(0, vec![])), slot(vec![])),
+                Position::Selected(span, Position::Local(0, vec![]).into(), slot(vec![])),
                 true,
             ),
             (
-                Position::Selected(span, Box::new(Position::Local(0, vec![])), slot(member)),
+                Position::Selected(span, Position::Local(0, vec![]).into(), slot(member)),
                 false,
             ),
         ] {
-            let left = Position::Referent(Box::new(owner.clone()), vec![Component::Variant(0)]);
-            let right = Position::Referent(Box::new(owner), vec![Component::Variant(1)]);
+            let left = Position::Referent(owner.clone().into(), vec![Component::Variant(0)]);
+            let right = Position::Referent(owner.into(), vec![Component::Variant(1)]);
             assert_eq!(left.incompatible(&right), one, "{left:?} / {right:?}");
         }
     }

@@ -773,6 +773,12 @@ site equality or cyclic reachability does not confer authority. Relocating a
 descriptor and exercising its capability have different checks. Prepared shared
 reads of exclusive descriptors retain shared authority.
 
+Recursive position, call-site, and member-scope subtrees in `src/ir/capabilities.rs`
+are immutable and allocation-shared across checker snapshots. Equality and ordering
+remain structural across separate allocations; pointer equality only skips redundant
+comparison. This compiler-memory sharing creates no live descriptor, aliasing premise,
+or source ownership relationship.
+
 `src/ir/borrowing.rs` maps stored component paths to descriptor loan IDs and
 current value positions. The frame's `capabilities/current.rs` stores current
 assignments in an ordered finite relation over logical tuple choices. Positions

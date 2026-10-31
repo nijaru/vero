@@ -183,7 +183,7 @@ impl FunctionChecker<'_> {
                 .entry
                 .members
                 .iter()
-                .any(|member| member.scope == **scope),
+                .any(|member| member.scope == *scope),
             PlaceRoot::Incoming(_) | PlaceRoot::Through { .. } => false,
         };
         let retained = value

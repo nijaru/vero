@@ -112,7 +112,7 @@ impl Frame {
             };
             let mut children = Vec::new();
             for (path, sources) in &mut view.descriptors {
-                let position = Position::Referent(Box::new(output.position.clone()), path.clone());
+                let position = Position::Referent(output.position.clone().into(), path.clone());
                 let nested = suppliers
                     .iter()
                     .map(|(incoming, parents)| {
@@ -154,7 +154,7 @@ impl Frame {
 
     pub(super) fn relocate_referent(&mut self, owner: &Position, mut view: Referent) {
         for (path, sources) in &mut view.descriptors {
-            let position = Position::Referent(Box::new(owner.clone()), path.clone());
+            let position = Position::Referent(owner.clone().into(), path.clone());
             self.project(position.clone(), sources);
             *sources = [position].into();
         }
@@ -298,7 +298,7 @@ mod tests {
             }),
             vec![],
         );
-        let projection = Position::Referent(Box::new(root.clone()), vec![]);
+        let projection = Position::Referent(root.clone().into(), vec![]);
         let saved = Position::Local(1, vec![]);
         frame.seed(source.clone(), value(100));
         frame.seed(root.clone(), value(10));
@@ -387,7 +387,7 @@ mod tests {
             let slot = Position::Local(0, path.clone());
             let peer = Position::Local(1, vec![]);
             // The inner path has no Element; multiplicity belongs to its owner.
-            let projected = Position::Referent(Box::new(Position::Local(2, path)), vec![]);
+            let projected = Position::Referent(Position::Local(2, path).into(), vec![]);
             frame.seed(slot.clone(), value(100));
             frame.seed(peer.clone(), value(100));
             frame.project(projected.clone(), &[slot.clone()].into());

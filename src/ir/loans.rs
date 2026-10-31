@@ -487,7 +487,7 @@ mod tests {
                 loans: vec![parent],
                 positions: vec![Position::Selected(
                     span,
-                    Box::new(Position::Local(2, vec![])),
+                    Position::Local(2, vec![]).into(),
                     base(0),
                 )],
                 access: Access::Exclusive,

@@ -2,6 +2,7 @@ use super::{FunctionChecker, State};
 use crate::ir::{
     Place, PlaceRoot, Ty,
     borrowing::{Borrowing, Component},
+    capabilities::{MemberScope, Shared},
     incoming::Incoming,
     loans::{Access, Site, Target},
 };
@@ -10,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Member {
-    pub scope: crate::ir::capabilities::MemberScope,
+    pub scope: Shared<MemberScope>,
     pub ty: Ty,
     pub borrowing: Borrowing,
 }
@@ -90,7 +91,7 @@ fn canonical_storage<'a>(
         PlaceRoot::Temporary(owner) => temporaries.get(owner).map(|state| &state.borrowing),
         PlaceRoot::Member(scope) => members
             .iter()
-            .find(|member| member.scope == **scope)
+            .find(|member| member.scope == *scope)
             .map(|member| &member.borrowing),
         PlaceRoot::Through { .. } => unreachable!("canonical storage"),
     }
@@ -441,7 +442,7 @@ impl FunctionChecker<'_> {
                 let mut full = place.fields.clone();
                 full.extend_from_slice(&path);
                 let observation =
-                    crate::ir::capabilities::Position::Referent(Box::new(parent.clone()), full);
+                    crate::ir::capabilities::Position::Referent(parent.clone().into(), full);
                 self.capabilities.read_routed(
                     observation.clone(),
                     parent,
@@ -540,7 +541,7 @@ impl FunctionChecker<'_> {
             Position::Member(scope, path) => self
                 .members
                 .iter()
-                .find(|member| member.scope == **scope)
+                .find(|member| member.scope == *scope)
                 .map(|member| (&member.borrowing, path)),
             Position::Incoming(root, path) => self
                 .incoming_contents
@@ -635,7 +636,7 @@ impl FunctionChecker<'_> {
                 &mut self
                     .members
                     .iter_mut()
-                    .find(|member| member.scope == **scope)
+                    .find(|member| member.scope == *scope)
                     .expect("active cleanup member")
                     .borrowing
             }
@@ -690,7 +691,7 @@ impl FunctionChecker<'_> {
                         PlaceRoot::Member(scope) => self
                             .members
                             .iter()
-                            .find(|member| member.scope == **scope)
+                            .find(|member| member.scope == *scope)
                             .expect("active cleanup member")
                             .ty
                             .clone(),

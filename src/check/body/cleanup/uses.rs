@@ -8,7 +8,9 @@ mod members;
 use super::{FunctionChecker, Owner};
 use crate::{
     ir::{
-        Place, PlaceRoot, Ty, borrowing::Component, capabilities::CallSite,
+        Place, PlaceRoot, Ty,
+        borrowing::Component,
+        capabilities::{CallSite, MemberScope, Shared},
         cleanup::Contents as DestructionContents,
     },
     source::{Result, Span},
@@ -28,7 +30,7 @@ enum Destruction<'a> {
         contents_only: bool,
     },
     Member {
-        scope: &'a crate::ir::capabilities::MemberScope,
+        scope: &'a Shared<MemberScope>,
     },
 }
 
@@ -36,7 +38,7 @@ impl Destruction<'_> {
     fn site(&self, path: Vec<Component>) -> CallSite {
         match self {
             Self::Member { scope } => CallSite::Member {
-                scope: Box::new((*scope).clone()),
+                scope: (*scope).clone(),
                 path,
             },
             Self::Cleanup { owner, exit } => CallSite::Cleanup {
@@ -45,7 +47,7 @@ impl Destruction<'_> {
                 path,
             },
             Self::Disposal { site, source, .. } => CallSite::Disposal {
-                site: Box::new((*site).clone()),
+                site: (*site).clone().into(),
                 source: (*source).clone(),
                 path,
             },

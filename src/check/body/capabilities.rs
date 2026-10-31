@@ -853,7 +853,7 @@ impl Frame {
         source: &Position,
         ancestor: &Supply,
     ) -> Position {
-        let position = Position::Loaded(span, Box::new(source.clone()));
+        let position = Position::Loaded(span, source.clone().into());
         self.project(position.clone(), &BTreeSet::from([source.clone()]));
         self.values.transform(&position, |value| {
             value.supply = value.supply.clone().within(ancestor);
@@ -880,7 +880,7 @@ impl Frame {
         source: &Position,
         target: &Place,
     ) -> Position {
-        let position = Position::Selected(span, Box::new(source.clone()), target.clone());
+        let position = Position::Selected(span, source.clone().into(), target.clone());
         self.copy(position.clone(), &BTreeSet::from([source.clone()]));
         self.values
             .observe_roles(&position, std::slice::from_ref(source));
@@ -1740,7 +1740,7 @@ mod tests {
         let a = local(10);
         let b = local(20);
         let parent = local(30);
-        let observation = Position::Referent(Box::new(parent.clone()), vec![]);
+        let observation = Position::Referent(parent.clone().into(), vec![]);
         let mut left = Frame::default();
         left.seed(a.clone(), value([place(100)].into()));
         left.seed(b.clone(), value([place(200)].into()));
@@ -1799,7 +1799,7 @@ mod tests {
         let b = local(20);
         let parent = local(30);
         let replacement = local(40);
-        let observation = Position::Referent(Box::new(local(50)), vec![]);
+        let observation = Position::Referent(local(50).into(), vec![]);
         let mut left = Frame::default();
         left.seed(a.clone(), value([place(100)].into()));
         left.seed(b.clone(), value([place(200)].into()));
@@ -1881,7 +1881,7 @@ mod tests {
         let b = local(1);
         frame.seed(a.clone(), value([place(10)].into()));
         frame.seed(b.clone(), value([place(20)].into()));
-        let view = Position::Referent(Box::new(local(2)), vec![]);
+        let view = Position::Referent(local(2).into(), vec![]);
         frame.project(view.clone(), &[a.clone(), b.clone()].into());
         let group = [a.clone(), b.clone()].into();
         let exposed = [view.clone()].into();
@@ -1931,7 +1931,7 @@ mod tests {
     #[test]
     fn current_closure_ignores_absent_roles_but_not_missing_data() {
         let old = local(0);
-        let view = Position::Referent(Box::new(local(1)), vec![]);
+        let view = Position::Referent(local(1).into(), vec![]);
         let mut present = Frame::default();
         present.seed(old.clone(), value([place(10)].into()));
         present.project(view.clone(), &[old.clone()].into());
@@ -1954,7 +1954,7 @@ mod tests {
         let mut frame = Frame::default();
         let population = Position::Incoming(Incoming::new(0, vec![Component::Element]), vec![]);
         frame.seed(population.clone(), value([place(10)].into()));
-        let view = Position::Referent(Box::new(local(2)), vec![]);
+        let view = Position::Referent(local(2).into(), vec![]);
         frame.project(view.clone(), &[population.clone()].into());
         let group = [population.clone()].into();
         assert!(!frame.current_group_closed(&group, &[view.clone()].into()));

@@ -5,7 +5,7 @@ use crate::{
     ir::{
         Place, PlaceRoot, Ty,
         borrowing::{Borrowing, Component},
-        capabilities::{CallSite, MemberScope, Position},
+        capabilities::{CallSite, MemberScope, Position, Shared},
     },
     source::{Diagnostic, Result},
 };
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 impl FunctionChecker<'_> {
     pub(in crate::check::body) fn member_position(&self, position: Position) -> Position {
         match self.members.last() {
-            Some(member) => Position::Scoped(Box::new(member.scope.clone()), Box::new(position)),
+            Some(member) => Position::Scoped(member.scope.clone(), position.into()),
             None => position,
         }
     }
@@ -37,7 +37,7 @@ impl FunctionChecker<'_> {
         };
         !path.contains(&Component::Element)
             && self.members.iter().any(|member| {
-                member.scope == **scope
+                member.scope == *scope
                     && matches!(
                         self.program.component_type(&member.ty, path),
                         Ty::Reference {
@@ -76,7 +76,7 @@ impl FunctionChecker<'_> {
         if !contents.may_contain(&[Component::Element]) {
             return Ok(());
         }
-        let scope = MemberScope::new(site, population.clone());
+        let scope: Shared<_> = MemberScope::new(site, population.clone()).into();
         let mut member = contents.project(Component::Element);
         // Admission keeps opaque owned payloads outside this concrete binder.
         assert!(
@@ -86,17 +86,14 @@ impl FunctionChecker<'_> {
         let sources = member
             .components()
             .map(|(path, _)| {
-                let position = Position::Member(Box::new(scope.clone()), path.to_vec());
+                let position = Position::Member(scope.clone(), path.to_vec());
                 let sources = member.positions_at(path).cloned().collect();
                 (position, sources)
             })
             .collect::<BTreeMap<_, _>>();
         self.capabilities.partition_member(&sources);
         for (path, _) in member.clone().components() {
-            member.locate(
-                path,
-                [Position::Member(Box::new(scope.clone()), path.to_vec())],
-            );
+            member.locate(path, [Position::Member(scope.clone(), path.to_vec())]);
         }
         self.members.push(crate::check::body::memory::Member {
             scope: scope.clone(),
@@ -105,7 +102,7 @@ impl FunctionChecker<'_> {
         });
         let result = self.destruction_uses(
             &Place {
-                root: PlaceRoot::Member(Box::new(scope.clone())),
+                root: PlaceRoot::Member(scope.clone()),
                 fields: vec![],
             },
             ty,
