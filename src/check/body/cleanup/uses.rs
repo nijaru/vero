@@ -22,8 +22,10 @@ enum Destruction<'a> {
     Replacement {
         assignment: Span,
     },
-    HookContents {
-        assignment: Span,
+    Disposal {
+        site: &'a CallSite,
+        source: &'a crate::ir::incoming::Incoming,
+        contents_only: bool,
     },
     Member {
         scope: &'a crate::ir::capabilities::MemberScope,
@@ -42,12 +44,15 @@ impl Destruction<'_> {
                 owner: (*owner).clone(),
                 path,
             },
-            Self::Replacement { assignment } | Self::HookContents { assignment } => {
-                CallSite::Replacement {
-                    assignment: *assignment,
-                    path,
-                }
-            }
+            Self::Disposal { site, source, .. } => CallSite::Disposal {
+                site: Box::new((*site).clone()),
+                source: (*source).clone(),
+                path,
+            },
+            Self::Replacement { assignment } => CallSite::Replacement {
+                assignment: *assignment,
+                path,
+            },
         }
     }
 }
@@ -72,7 +77,7 @@ impl FunctionChecker<'_> {
                 // cannot repair a descriptor's referent authority.
                 self.conflict(place, true, span)
             }
-            CallSite::Replacement { path, .. } => {
+            CallSite::Replacement { path, .. } | CallSite::Disposal { path, .. } => {
                 assert!(
                     place.fields.ends_with(path),
                     "replacement uses a subtree of its destination"
@@ -148,16 +153,25 @@ impl FunctionChecker<'_> {
         self.destruction_of_initialized(destination, ty, Destruction::Replacement { assignment })
     }
 
-    pub(in crate::check::body) fn destruction_hook_contents(
+    pub(in crate::check::body) fn disposal_uses(
         &mut self,
         destination: &Place,
         ty: &Ty,
-        assignment: Span,
+        site: &CallSite,
+        source: &crate::ir::incoming::Incoming,
+        contents_only: bool,
     ) -> Result<()> {
-        // The root hook is already the invocation being summarized. Its
-        // possible disposal of contents still checks every nested hook and
-        // current field, under the same ordinary exclusive storage access.
-        self.destruction_of_initialized(destination, ty, Destruction::HookContents { assignment })
+        // Distinct originals and recursively invoked hooks have distinct
+        // observation namespaces, even when their diagnostic span is shared.
+        self.destruction_of_initialized(
+            destination,
+            ty,
+            Destruction::Disposal {
+                site,
+                source,
+                contents_only,
+            },
+        )
     }
 
     fn destruction_of_initialized(
@@ -322,7 +336,14 @@ impl FunctionChecker<'_> {
             }
             let schema = self.program.destruction(&ty);
             if let Some(function) = schema.hook
-                && (!path.is_empty() || !matches!(destruction, Destruction::HookContents { .. }))
+                && (!path.is_empty()
+                    || !matches!(
+                        destruction,
+                        Destruction::Disposal {
+                            contents_only: true,
+                            ..
+                        }
+                    ))
             {
                 self.destruction_hook(function, &ty, &place, &destruction.site(path.clone()))?;
             }

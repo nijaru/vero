@@ -2,9 +2,9 @@
 //! relation transports their complete descriptor tuples together, including the
 //! external canonical/child state correlated with each incoming bag.
 use super::super::{FunctionChecker, inputs::Input};
-use crate::{
-    ir::{Ty, capabilities::Position},
-    source::Span,
+use crate::ir::{
+    Ty,
+    capabilities::{CallSite, EffectPart, EffectPort, Position},
 };
 
 pub(super) struct Transport {
@@ -17,8 +17,9 @@ impl FunctionChecker<'_> {
         &mut self,
         function: usize,
         inputs: &mut [Input],
-        span: Span,
+        site: &CallSite,
     ) -> Vec<Transport> {
+        let span = site.span();
         let plans = self.suppliers.transports(function).to_vec();
         plans
             .into_iter()
@@ -38,7 +39,7 @@ impl FunctionChecker<'_> {
                         .expect("whole-family input")
                         .clone();
                     let graph = self.complete_projection(&input.actual, graph, span);
-                    let graph = self.freeze_family_input(&graph, span, source);
+                    let graph = self.capture_effect_input(&graph, site, source);
                     let paths = graph
                         .components()
                         .map(|(path, _)| path.to_vec())
@@ -70,10 +71,10 @@ impl FunctionChecker<'_> {
                         schema
                             .iter()
                             .map(|path| {
-                                self.member_position(Position::FamilyOutput(
-                                    span,
-                                    port.clone(),
-                                    path.clone(),
+                                self.member_position(Position::Effect(
+                                    site.clone(),
+                                    EffectPort::Declared(port.clone(), path.clone()),
+                                    EffectPart::Outgoing,
                                 ))
                             })
                             .collect()

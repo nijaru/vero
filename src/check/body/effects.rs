@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod families_tests;
 
+mod disposition;
 mod finite;
 mod reachable;
 mod shapes;
@@ -138,13 +139,46 @@ impl FunctionChecker<'_> {
             return self.consumed_effects(values, span);
         }
 
+        if opaque_effects == OpaqueEffects::General
+            && inputs.iter().any(|input| {
+                input.family_graph.as_ref().is_some_and(|graph| {
+                    graph.families().next().is_none() && self.program.has_drop_hook(&input.actual)
+                })
+            })
+        {
+            let before = self.snapshot();
+            if let Some(result) = self.disposition_effects(header, &mut inputs, site) {
+                return result;
+            }
+            self.restore(before);
+        }
+        let transports = self.capture_transports(id, &mut inputs, site);
+        self.function_effects_inputs(header, &inputs, site, None, transports)
+    }
+
+    fn function_effects_inputs(
+        &mut self,
+        header: &CallHeader<'_>,
+        inputs: &[super::inputs::Input],
+        site: &crate::ir::capabilities::CallSite,
+        planned: Option<disposition::Planned>,
+        transports: Vec<transport::Transport>,
+    ) -> Result<Borrowing> {
+        let span = site.span();
+        let id = header.function;
+        let signature = header.signature;
+        let exact_families = planned.is_some();
+        let opaque_effects = if exact_families {
+            OpaqueEffects::Preserved
+        } else {
+            self.suppliers.opaque_effects(id)
+        };
         let family_sources_absent = inputs.iter().all(|input| {
             input
                 .family_graph
                 .as_ref()
                 .is_none_or(|graph| !graph.has_capabilities())
         });
-        let transports = self.capture_transports(id, &mut inputs, span);
         let transported = transports
             .iter()
             .flat_map(|plan| plan.outputs.iter().flatten())
@@ -187,8 +221,19 @@ impl FunctionChecker<'_> {
         let mut family_outgoing = vec![];
         let mut family_writes = vec![];
         let mut family_result = Borrowing::default();
-        for input in &inputs {
-            if input.writable && !input.address_absent && input.family_graph.is_some() {
+        let mut slot_images = vec![];
+        if let Some(planned) = planned {
+            family_result = planned.result;
+            family_outgoing = planned.outgoing;
+            images.extend(planned.images);
+            slot_images = planned.slots;
+        }
+        for input in inputs {
+            if !exact_families
+                && input.writable
+                && !input.address_absent
+                && input.family_graph.is_some()
+            {
                 let storage = input.storage.as_ref().ok_or_else(|| {
                     Diagnostic::new(
                         span,
@@ -217,7 +262,7 @@ impl FunctionChecker<'_> {
                             || matches!(&target.root, PlaceRoot::Incoming(source) if source.is_repeated())
                     });
                 let effect = self.family_transport(
-                    &inputs,
+                    inputs,
                     &input.ty,
                     id,
                     Port::Slot(input.source.clone()),
@@ -245,7 +290,7 @@ impl FunctionChecker<'_> {
             }
         }
         let mut stored = vec![];
-        for input in &inputs {
+        for input in inputs {
             if !input.writable || input.address_absent || input.family_graph.is_some() {
                 continue;
             }
@@ -255,7 +300,7 @@ impl FunctionChecker<'_> {
             let (origin, access) = input.ty.borrow().expect("caller-slot descriptor");
             let referent_destination = input.source.storage().map(|(source, _)| source);
             let candidates = self.candidate_parents(
-                &inputs,
+                inputs,
                 &signature.bounds,
                 &input.ty,
                 site,
@@ -342,9 +387,15 @@ impl FunctionChecker<'_> {
         }
         let mut output = vec![];
         for (path, leaf) in self.program.borrow_leaves(&signature.result) {
+            if exact_families && !family_result.may_contain(&path) {
+                continue;
+            }
             if let crate::ir::borrowing::Leaf::Family(parameter) = leaf {
+                if exact_families {
+                    continue;
+                }
                 let effect = self.family_transport(
-                    &inputs,
+                    inputs,
                     &Ty::Parameter(parameter),
                     id,
                     Port::Result(path.clone()),
@@ -358,7 +409,7 @@ impl FunctionChecker<'_> {
             }
             let leaf = leaf.ty();
             let candidates = self.candidate_parents(
-                &inputs,
+                inputs,
                 &signature.bounds,
                 &leaf,
                 site,
@@ -737,6 +788,9 @@ impl FunctionChecker<'_> {
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
         self.widen_presence(shape_writes);
+        for (place, ty, graph) in slot_images {
+            self.install_disposition_slot(&place, &ty, &graph, span)?;
+        }
         // Apply the checked long-result/current-frontier minimum after all
         // stores. Exact targets receive the producer's guarantee; weak stores
         // additionally require closure of every untouched old alternative.
@@ -871,7 +925,11 @@ impl FunctionChecker<'_> {
         {
             graph.locate_family(
                 &path,
-                [self.member_position(Position::FamilyOutput(span, port.clone(), path.clone()))],
+                [self.member_position(Position::Effect(
+                    site.clone(),
+                    crate::ir::capabilities::EffectPort::Declared(port.clone(), path.clone()),
+                    crate::ir::capabilities::EffectPart::Outgoing,
+                ))],
             );
         }
         for path in graph
@@ -895,8 +953,11 @@ impl FunctionChecker<'_> {
                 })
                 .collect::<std::collections::BTreeMap<_, _>>();
             let sources = suppliers.values().flatten().cloned().collect();
-            let position =
-                self.member_position(Position::FamilyOutput(span, port.clone(), path.clone()));
+            let position = self.member_position(Position::Effect(
+                site.clone(),
+                crate::ir::capabilities::EffectPort::Declared(port.clone(), path.clone()),
+                crate::ir::capabilities::EffectPart::Outgoing,
+            ));
             let value = if transported.contains(&position) {
                 // The closed whole-tuple image is installed immediately after
                 // invocation, before any output is observed or stored. Only

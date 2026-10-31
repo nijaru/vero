@@ -65,12 +65,19 @@ impl MemberScope {
         // The captured population already carries its parent binder. Keeping
         // that parent again through the site would double the key at every
         // nesting level. Retain only the root destruction site's provenance.
-        let mut root = &site;
-        while let CallSite::Member { scope, .. } = root {
-            root = &scope.site;
+        fn root(site: &CallSite) -> CallSite {
+            match site {
+                CallSite::Member { scope, .. } => root(&scope.site),
+                CallSite::Disposal { site, source, path } => CallSite::Disposal {
+                    site: Box::new(root(site)),
+                    source: source.clone(),
+                    path: path.clone(),
+                },
+                _ => site.clone(),
+            }
         }
         Self {
-            site: root.clone(),
+            site: root(&site),
             population,
         }
     }
@@ -108,12 +115,20 @@ pub enum CallSite {
         scope: Box<MemberScope>,
         path: Vec<Component>,
     },
+    Disposal {
+        site: Box<CallSite>,
+        source: Incoming,
+        path: Vec<Component>,
+    },
 }
 
 impl CallSite {
     fn is_repeated(&self) -> bool {
         match self {
             Self::Source(_) => false,
+            Self::Disposal { site, source, path } => {
+                site.is_repeated() || source.is_repeated() || path.contains(&Component::Element)
+            }
             Self::Cleanup { path, .. }
             | Self::Replacement { path, .. }
             | Self::Member { path, .. } => path.contains(&Component::Element),
@@ -121,7 +136,11 @@ impl CallSite {
     }
 
     pub fn within(&self, scope: &MemberScope) -> bool {
-        matches!(self, Self::Member { scope: member, .. } if member.within(scope))
+        match self {
+            Self::Member { scope: member, .. } => member.within(scope),
+            Self::Disposal { site, .. } => site.within(scope),
+            _ => false,
+        }
     }
 
     pub fn cleanup(&self) -> Option<&super::cleanup::Owner> {
@@ -135,6 +154,7 @@ impl CallSite {
     pub fn span(&self) -> Span {
         match self {
             Self::Member { scope, .. } => scope.site.span(),
+            Self::Disposal { site, .. } => site.span(),
             Self::Source(span)
             | Self::Cleanup { exit: span, .. }
             | Self::Replacement {
@@ -148,6 +168,7 @@ impl CallSite {
 // values. They label observations, never simultaneous runtime objects.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EffectPart {
+    Captured,
     Candidate(usize),
     Image,
     Outgoing,
@@ -321,6 +342,12 @@ impl Position {
             (Self::FamilyOutput(x, a, left), Self::FamilyOutput(y, b, right))
                 if x == y && a == b && a.finite() =>
             {
+                Some((left, right))
+            }
+            (
+                Self::Effect(x, EffectPort::Declared(a, left), p),
+                Self::Effect(y, EffectPort::Declared(b, right), q),
+            ) if x == y && a == b && p == q && a.finite() && !x.is_repeated() => {
                 Some((left, right))
             }
             // Lifetime summaries and prepared addresses do not identify an

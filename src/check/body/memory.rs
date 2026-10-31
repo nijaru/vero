@@ -103,6 +103,7 @@ impl FunctionChecker<'_> {
         values: usize,
     ) -> Vec<crate::ir::capabilities::Position> {
         let mut roots = self.active_values[..values].to_vec();
+        roots.extend(self.effect_observations.iter().cloned());
         for entry in &self.active_arguments[..arguments] {
             match entry {
                 super::preparation::Preparation::Actual {

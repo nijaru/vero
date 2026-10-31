@@ -1450,6 +1450,21 @@ impl super::FunctionChecker<'_> {
         self.freeze_positions(borrowing, |path| Position::Exchange(span, side, path))
     }
 
+    pub(super) fn capture_effect_input(
+        &mut self,
+        borrowing: &crate::ir::borrowing::Borrowing,
+        site: &crate::ir::capabilities::CallSite,
+        source: &crate::ir::incoming::Incoming,
+    ) -> crate::ir::borrowing::Borrowing {
+        self.freeze_positions(borrowing, |path| {
+            Position::Effect(
+                site.clone(),
+                crate::ir::capabilities::EffectPort::Declared(Port::Slot(source.clone()), path),
+                crate::ir::capabilities::EffectPart::Captured,
+            )
+        })
+    }
+
     pub(super) fn freeze_family_input(
         &mut self,
         borrowing: &crate::ir::borrowing::Borrowing,

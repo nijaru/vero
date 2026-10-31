@@ -285,14 +285,13 @@ apply. The checker retains or destroys the entire T, including a whole lease Lis
 without selecting a fate from the private body or a literal Bool. Affine errors such
 as `enum Unavailable{Empty}` qualify without adding Copy: `Pool.new(T)->Pool[T]`,
 with `Pool[T]{free:Result[T,Unavailable]}`, preserves the same whole-T cleanup as
-inline construction. This qualifies constructor cleanup of a whole lease List, not
-checkout of that outer pool. Separately, concrete lease collections drawn from
-possibly empty backing pools support forwarding and complete disposal before checkout
-resumes. Retained wrappers or lease collections and published backing loans still
-prevent conflicting access. Nested constructor helpers preserve the same cleanup;
-this does not qualify checkout or returning-filter composition. Multiple owned inputs,
-alternates with borrowing or cleanup, and shell hooks do not qualify for this route;
-it does not extend the optional-input or continuing-slot cases below.
+inline construction. This constructor route alone does not qualify outer-pool checkout;
+borrowed-slot/result composition has a separate bound below. Concrete lease collections
+drawn from possibly empty backing pools also support forwarding and complete disposal
+before checkout resumes. Retained wrappers or lease collections and published backing
+loans still prevent conflicting access. Multiple owned inputs, alternates with borrowing
+or cleanup, and shell hooks do not qualify for this constructor route; it does not
+extend the optional-input or continuing-slot cases below.
 
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
@@ -336,8 +335,34 @@ arm. Hook execution and current post-hook field cleanup remain ordered; survivin
 backing loans, external shared copies and suspended observing payloads retain their
 ordinary restrictions. A literal caller Bool or a Unit result proves no loan release.
 Multiple optional slots, extra owner/reference inputs and other escaping results
-remain outside this continuing-slot bound. None of these finite routes qualifies
-partial survival within one opaque List.
+remain outside this continuing-slot bound.
+
+A coupled borrowed-slot/result route additionally supports outer-pool checkout and
+returning filtering lenders over whole resource collections. It admits up to two
+optional-T source sums beneath record fields, reached through writable references;
+other inputs must be references or Copy, borrow-free controls. Each source has a direct
+T payload and a borrow-free, cleanup-free alternate. Actual T must be concrete, and
+at least one actual family must contain a Drop hook. Original source storage must be
+exact, nonrepeated and disjoint. Result records and sums may contain optional-T sinks
+and known references, including hooked Lease/Frame shells. Mandatory-T results,
+Element source routes, and result references lent through a Variant or Element remain
+outside this route. Symbolic actual families retain the general modular checker.
+
+One original whole optional value can continue in a slot, move into one result sink,
+or receive actual checked cleanup; it cannot supply two destinations. An empty List
+is still a present T, independently of its missing descriptors. Known references see
+the resulting population, so an empty pool can remain borrowed without retaining a
+payload that was destroyed. Cleanup uses the actual hook, post-hook fields and List
+members; frozen destinations do not confer replacement authority. Public fates are
+checked together, not selected from a private body or literal Bool.
+
+This supports imported generic Source.next/nonempty composition, predicate-helper
+extraction, rejected-frame cleanup, retry, exhaustion, and later pool/backing reuse
+with a hooked whole List of inner leases. Hooks on returned payloads remain delayed
+until their actual owners end. Held frames and borrowed backings still reject
+conflicting use. These are bounded whole-value routes, not partial survival within
+one opaque List or general opaque factory support; executable evidence and remaining
+qualification gaps are in [conformance](conformance.md).
 
 Finite publication captures its prospective suppliers before the call and applies
 each write only under its destination selection. Ending one forwarded carrier can

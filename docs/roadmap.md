@@ -161,8 +161,8 @@ without Copy, including `Unavailable.Empty` in the actual `Pool.new` interface;
 native constructor, root choice, optional-input and continuing-slot composition have
 coverage. Concrete lease-collection forwarding and disposal also preserve receiver
 reuse across present/empty backing-pool combinations, without treating missing DATA
-as verified absence. Alternates with borrowing or cleanup, shell hooks, outer-pool
-checkout and general nested member recovery remain unqualified. Exactly two already-optional
+as verified absence. Alternates with borrowing or cleanup and shell hooks remain outside
+that constructor route; broader member recovery remains unqualified. Exactly two already-optional
 owned inputs with the same sum result type now share this operation, preserving
 original absent tags as well as whole payloads. Imported/repeated helpers, initially
 absent entries and nominal input/result hooks around whole-List payload swaps have
@@ -171,14 +171,22 @@ A single exclusive optional whole-T slot with a Unit result now also preserves
 unchanged entry storage or applies complete checked disposal/replacement. Imported
 helpers, mirrored payloads, swapped leases, already-absent entries and nominal Drop
 around a whole lease collection have coverage without treating reference disposal
-as referent destruction. Multiple optional slots, other wider owner/reference
-interfaces and partial opaque-list forwarding remain gaps; none of these whole-List
-routes qualifies partial members.
-Extend executable pressure toward general nested member recovery and the returning
-filtering lender. Preserve the same outcomes through helper extraction, generic
-forwarding and repeated calls,
-with invalid variants rejecting for their intended reason. Keep the small teaching
-examples small; broader design specimens remain obligations until actually run.
+as referent destruction.
+Coupled borrowed optional slots and result sinks now execute a bounded returning
+filtering lender with imported generic helper extraction, whole hooked Lists of inner
+leases, rejected-frame cleanup, retry, exhaustion and later backing-pool reuse.
+Reentrant generic hooks preserve enclosing captured inputs and pending survivor images;
+empty whole payloads do not disappear with their descriptors. Retained-frame, receiver
+and still-live backing conflicts reject at their intended uses. The
+[language reference](language.md#generic-functions) owns this route's concrete storage,
+result and footprint bounds. This does not complete symbolic/opaque borrowed-family
+composition, partial opaque-list forwarding or general nested member recovery.
+
+Extend pressure beyond those bounds while preserving helper parity and actual cleanup.
+The larger hooked lender also exposes substantial checker cost; reducing correlated
+state/position processing remains development-feedback work, not a reason to narrow
+its language contract or infer private fates. Keep the small teaching examples small;
+broader design specimens remain obligations until actually run.
 
 ## Development feedback throughout migration
 

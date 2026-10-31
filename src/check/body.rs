@@ -127,6 +127,9 @@ pub(super) struct FunctionChecker<'a> {
     inferred_applications: BTreeSet<(Span, Origin)>,
     active_arguments: Vec<preparation::Preparation>,
     active_values: Vec<ir::capabilities::Position>,
+    // Pending abstract effects own observations, not extra live descriptors.
+    // Nested cleanup must retain their captured addresses and prospective images.
+    effect_observations: Vec<ir::capabilities::Position>,
     proofs: Proofs,
     controls: Vec<control::Target>,
     hypothetical_bindings: Vec<BTreeSet<usize>>,
@@ -195,6 +198,7 @@ impl<'a> FunctionChecker<'a> {
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
             active_values: vec![],
+            effect_observations: vec![],
             proofs: Proofs::default(),
             controls: vec![],
             hypothetical_bindings: vec![],

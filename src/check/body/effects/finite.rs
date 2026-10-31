@@ -215,11 +215,13 @@ impl FunctionChecker<'_> {
             // This is replacement through the acquired exclusive reference,
             // not ownership of its referent. Include the sum's own hook and
             // every current post-hook field before installing the empty tag.
-            if self.program.destructor(referent) == Some(header.function) {
-                self.destruction_hook_contents(&place, referent, span)?;
-            } else {
-                self.replacement_uses(&place, referent, span)?;
-            }
+            self.disposal_uses(
+                &place,
+                referent,
+                site,
+                &crate::ir::incoming::Incoming::new(0, vec![]),
+                self.program.destructor(referent) == Some(header.function),
+            )?;
             let mut empty = Borrowing::default();
             empty.presence.select(&[], discarded);
             self.complete_storage_projection(&place, referent, span);

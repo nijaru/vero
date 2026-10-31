@@ -25,10 +25,14 @@ impl FunctionChecker<'_> {
         if self.destruction_metadata_hook(function, ty, place, site)? {
             return Ok(());
         }
-        // One hook site can run in several selected-address worlds. Its
-        // descriptor must identify that captured storage, not accumulate both
-        // addresses while its current DATA still identifies only one world.
-        let storage = place.selected_target().unwrap_or_else(|| place.clone());
+        // Identity names the exact captured storage, without reembedding the
+        // receiver's observation ancestry in each nested destruction key.
+        // Authorization still borrows the original place below; a canonical
+        // address alone never grants cleanup authority.
+        let storage = self
+            .whole_storage_targets(place)
+            .and_then(|targets| (targets.len() == 1).then(|| targets[0].clone()))
+            .unwrap_or_else(|| place.clone());
         let borrowing = self.borrow_site(
             place,
             Access::Exclusive,

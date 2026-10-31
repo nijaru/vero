@@ -299,8 +299,11 @@ Completed source calls project the frame onto current storage, their captured re
 active guard views and enclosing preparation roots, using the same transitive dependency
 retention as loop boundaries. Still-live storage retains its descriptor schema after a
 move, so reinitialization can check invariant origins without restoring ownership.
-Dead hook/preparation coordinates must not distinguish future invocation histories. This projection runs after the complete call, not inside nested
-hook traversal where an enclosing operation still needs its captured receiver.
+Dead hook/preparation coordinates must not distinguish future invocation histories.
+Nested projection retains explicitly registered pending effect observations, including
+captured input pointers, frozen destinations and prospective family images. These are
+GC roots, not additional live exclusive holders or authority. Their scoped lifetime ends
+when the complete enclosing effect has consumed them.
 
 Closed owned-input interfaces have finite whole-value dispositions. Exactly two mandatory
 direct T operands and a mandatory T result retain either original value and destroy
@@ -358,8 +361,43 @@ already-absent entry: it does not assert a retained tag from missing descriptors
 Each fate keeps slot contents and external hook writes in the same Current world.
 Receiver acquisition, replacement rights, nested cleanup, held values and retention
 validation remain ordinary checks. This is neither ownership of caller storage nor a
-Unit-result readiness reset. Multiple optional slots, extra owners/reference ports,
-other escaping outputs and arbitrary subpopulations remain outside these finite cases.
+Unit-result readiness reset. Wider borrowed interfaces use the separate coupled route
+below when qualified; arbitrary subpopulations remain outside these finite cases.
+
+`effects/disposition` handles coupled continuing optional slots and optional result
+sinks from a public declaration. It admits at most two concrete actual-family sources,
+with direct T payloads below field-only two-variant sums, exact nonrepeated disjoint
+storage, and at least one actual hooked family. Receiver routes use Fields/Dereferences;
+result planning visits bounded record/sum cases (at most 32). Other inputs are known
+references or Copy, borrow-free controls. Mandatory-T and Element-family outputs decline
+this route, as do known result references whose formal lending path crosses Variant or
+Element. In particular, a reference into a payload cannot survive a fate disposing that
+payload. Opaque/symbolic actual families retain General checking without specialization
+or body rechecking.
+
+The plan assigns whole original optional tokens injectively to continuing/result sums
+or disposal, including both disposal orders for two discarded originals. Token presence
+is independent of descriptor DATA: empty Lists and inactive inner payloads can still be
+present T. Image construction freezes original graphs and destinations before cleanup.
+Survivors remain actually held; discarded originals stay initialized through their
+ordinary sum hooks and post-hook field/member cleanup. Original receiver capabilities
+and certified storage holders authorize destruction; frozen addresses only identify
+final destinations. A root hook is skipped only when it is already the public invocation
+being summarized, never instead of its post-hook fields.
+
+Cleanup-before-known-effects qualification walks the complete captured readable-reference
+closure, including transitive Shared reads, whole Exclusive referents and validity guards.
+Unresolved/opaque addresses fail closed. External cleanup regions must be disjoint from
+known-effect regions and other originals; only the dying occurrence's own subtree is
+confined. Guard retention is checked separately. This is not a mutation-summary proof.
+
+Provisional final slots let known metadata observe the selected family population using
+captured old addresses. Known and family outputs then share one public-minimum invocation.
+Exact whole-sum images are installed after ordinary shape widening; actual result readiness
+and cleanup retention precede the correlated storage/result join. Capture/output coordinates
+include the complete enclosing CallSite and source port: nested generic hooks may share a
+source span without sharing a captured descriptor. Disposal sites grant no cleanup ownership.
+This route changes abstract checking only; native bodies still perform all real cleanup.
 
 Other consumed interfaces retain reachable reconstruction, with sources restricted
 to each destination's full incoming anchor, including distinct field occurrences
