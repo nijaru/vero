@@ -14,14 +14,37 @@ avoidable authoring friction at their contract owners before implementing the
 **affected behavior**. Independent implementation and qualification can continue;
 there is no project-wide design sign-off gate.
 
-Stress complete programs through helper extraction, callback substitution,
-borrowing/lending, cleanup, and failure ownership. Compare coherent whole-model
-alternatives and their costs when a witness exposes friction. Keep the bounded CPU
-scope rather than adding features or language ports merely to collect alternatives.
-A precise specification alone does not establish a usable design. Design outcomes
-do not require compiler execution; qualification follows implementation and must
-not silently redefine those outcomes or claim universal ideality or a whole-language
-soundness proof.
+### Refine through programs and API changes
+
+Use an existing complete program and a concrete authoring change as the unit of
+refinement, not a feature count or isolated spelling. The streaming pipeline,
+text/report, row-store, numeric, error and closure specimens provide those tasks.
+
+1. Specify the behavior to preserve: success, relevant refusal/retry paths, actual
+   ownership and progress, retained results, cleanup, and permitted costs. Apply
+   relevant helper extraction, generic wrapping, callback substitution or longer
+   result retention; do not impose every mutation on every task.
+2. Locate the friction in the library API, syntax/inference, semantic contract,
+   checker representation or tooling. Unsupported syntax is not a semantic
+   counterexample. Compare coherent alternatives on the same task before changing
+   a rule; neither the fewest annotations nor the current implementation wins by
+   default.
+3. Review the public contracts and complete affected flows. Compare reading and
+   editing effort, required ownership repairs, diagnostic explanations, runtime
+   costs and checking time/memory. Use actual authoring trials where possible;
+   prescribed mutations alone do not establish that authors can discover a repair.
+4. Reconcile the chosen correction at its maintained owner, then implement a
+   dependency-closed slice through checking, lowering, diagnostics and callers.
+   Prefer ordinary library operations when they express the intended relationship;
+   do not normalize scaffolding or add a private permission to rescue a helper.
+
+Keep evidence distinct: an accepted contract, reviewed source, compiler checking,
+native execution and observed authoring/cost results establish different things.
+Design-only source can expose a contract or API problem before its prerequisites
+are implemented; it cannot establish compiler support. Native success does not
+prove usability or soundness. The current reference and conformance retain those
+boundaries. Keep the bounded CPU scope rather than adding specimens, language
+ports or process documents merely to grow the evaluation corpus.
 
 The main dependency tracks are:
 

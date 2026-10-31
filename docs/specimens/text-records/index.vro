@@ -2,7 +2,6 @@
 
 import std.alloc
 import std.ops
-import std.text
 import "document.vro"
 
 pub fn try_sort['data, T, E, C](var data: SliceMut['data, T], var compare: C)
@@ -77,8 +76,8 @@ fn rows_order(left: &document.RowView, right: &document.RowView) -> ops.Ordering
     text_order(left.key, right.key)
 }
 
-fn row_key(left: &document.RowView, right: &text.Text) -> ops.Ordering {
-    text_order(left.key, right.view())
+fn row_key(left: &document.RowView, right: &TextView) -> ops.Ordering {
+    text_order(left.key, *right)
 }
 
 pub enum BuildError { TooMany, Allocation(alloc.AllocationError) }
@@ -99,8 +98,8 @@ impl['doc] Index['doc] {
         Ok(Self { rows })
     }
 
-    pub fn find(self: &Self, key: &text.Text) -> Option[document.RowView['doc]] {
-        match lookup(self.rows.view(), key, row_key) {
+    pub fn find(self: &Self, key: TextView) -> Option[document.RowView['doc]] {
+        match lookup(self.rows.view(), &key, row_key) {
             Some(row) => { Some(*row) },
             Option.None => { None }
         }

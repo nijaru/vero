@@ -10,6 +10,10 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   SliceMut['data,T] and returning an explicitly data-origin reference. Use the same
   checked split and bounds policy. Do not silently replace it with get_mut's shorter
   receiver-borrowing interface or a borrow of an owned temporary array.
+- Replace head.into_get_mut(0).unwrap() with owned-descriptor indexing
+  `let item: &'data mut T = &mut head[0]` and plain implicit head cleanup. Preserve
+  the element origin and incoming ancestry; acquiring head after that borrow is
+  not equivalent to leaving it for cleanup.
 - Route Elements through generic peel/take_two or a nominal wrapper with the same
   Iterator.Item. Keep the first item across the second next and dispose the iterator
   before using the returned items. No concrete-body, Copy, static, or covariance
@@ -34,9 +38,11 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - Replace the iterator's consuming split with a split through a short &mut receiver,
   or return head.get_mut(0) for the long data origin. This attempts to export a
   receiver/local-slot loan; longer-lived backing alone does not grant it.
-- Explicitly acquire head after borrowing its element: use drop(head), let _ = head,
-  an identity call or an owning capture before returning item. The plain implicit
-  cleanup in the original does not acquire a suspended descriptor.
+- In the owned-indexing alternative, explicitly acquire head after borrowing its
+  element: use drop(head), let _ = head, an identity call or an owning capture before
+  returning item. Plain implicit cleanup does not acquire a suspended descriptor.
+  In the consuming-lookup form head is already transferred; reusing it is a separate
+  moved-value error, not this readiness control.
 - Keep the old whole remainder in self while returning an exclusive head, or
   reinstall that whole descriptor after splitting. Its overlapping capabilities
   are suspended; a local assignment cannot bypass uniform readiness.

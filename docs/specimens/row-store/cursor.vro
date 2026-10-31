@@ -22,7 +22,7 @@ impl['data, T] Iterator for Elements['data, T] where T: 'data {
         if rest.len() == 0 { return None }
 
         let (head, tail) = rest.into_split_at_mut(1)
-        let item: &'data mut T = &mut head[0]
+        let item = head.into_get_mut(0).unwrap()
         self.remaining = Some(tail)
 
         Some(item)

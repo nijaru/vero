@@ -8,6 +8,11 @@ outcomes, not results from the current compiler.
 - Forward lookup through a named helper, materialized function value or nominal
   callable with the same independent document/key origins. Keep the result after
   a temporary key ends. A bound that ties the output to both inputs is not equivalent.
+- Use literal, borrowed and temporary-owner TextView keys through both Document.find
+  and Index.find. Preserve duplicate-first lookup and document-backed results after
+  the key and index end; do not introduce an owned query copy just to change strategy.
+  Compare values from the returned rows, and retain the index's explicit eight-row
+  construction limit rather than claiming equivalence for all document sizes.
 - Extract exact byte comparison and input slicing into helpers accepting Copy views
   by value, with explicit data-origin outputs where returned. Do not add a reference
   to a descriptor slot or a hidden independent copy.

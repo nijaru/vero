@@ -1360,13 +1360,13 @@ iterator and continue using its first two references; the backing owner must rem
 borrowed until those actual retainers end. Borrowed iterator cleanup destroys no
 referent element.
 
-The cursor consumes a ready SliceMut with into_split_at_mut, borrows the head via
-owned-descriptor indexing for its data origin, and reinstalls only the disjoint tail.
-The old head may undergo plain implicit cleanup, but acquiring that suspended
-descriptor must reject. Even with a writable head binding, returning head.get_mut(0)
-for the long data origin rejects: that method publishes a receiver-bound loan. An
-owned-descriptor free helper with the explicitly long output is an equivalent
-abstraction, not a private
+The cursor consumes a ready SliceMut with into_split_at_mut, consumes the head via
+into_get_mut for its data origin, and reinstalls only the disjoint tail. Equivalent
+owned-descriptor indexing may instead leave the suspended head for plain implicit
+cleanup; acquiring that descriptor after borrowing its element must reject. Even
+with a writable head binding, returning head.get_mut(0) for the long data origin
+rejects: that method publishes a receiver-bound loan. An owned-descriptor free
+helper with the explicitly long output is an equivalent abstraction, not a private
 body privilege. Consuming a shorter reborrow preserves its incoming ancestry.
 Checked separation includes empty endpoints and logical zero-sized elements;
 unequal dynamic indexes or numeric addresses are not the proof.

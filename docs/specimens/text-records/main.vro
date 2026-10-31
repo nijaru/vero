@@ -202,7 +202,7 @@ fn range_failures() -> Bool {
     unchanged && pure && bounds && empty && document.equal(result.as_bytes(), b"éxéx")
 }
 
-fn indexed_temporary_key() -> Bool {
+fn indexed_query_keys() -> Bool {
     let doc = match load(b"z=last\na=first\nm=middle\na=second\n") {
         Some(doc) => { doc },
         Option.None => { return false }
@@ -214,13 +214,20 @@ fn indexed_temporary_key() -> Bool {
     let traversal = (document.equal(first.key.as_bytes(), b"z")
         && document.equal(second.value.as_bytes(), b"first"))
     let sorted = index.Index.new(&doc).unwrap()
-    let found = sorted.find(&text.Text.from_view("a")).unwrap()
-    let absent = match sorted.find(&text.Text.from_view("b")) {
+    let literal = sorted.find("a").unwrap()
+    let borrowed = {
+        let key = text.Text.from_view("a")
+        sorted.find(key.view()).unwrap()
+    }
+    let found = sorted.find(text.Text.from_view("a").view()).unwrap()
+    let absent = match sorted.find("b") {
         Option.None => { true },
         Some(_) => { false }
     }
     let _ = sorted
-    traversal && absent && document.equal(found.value.as_bytes(), b"first")
+    (traversal && absent && document.equal(literal.value.as_bytes(), b"first")
+        && document.equal(borrowed.value.as_bytes(), b"first")
+        && document.equal(found.value.as_bytes(), b"first"))
 }
 
 struct Keyed { key: I64, serial: U64 }
@@ -296,7 +303,7 @@ fn index_limit() -> Bool {
 fn main() -> I64 {
     if (report_and_temporary_key() && recover_utf8() && recover_syntax()
         && utf8_precedes_grammar() && text_boundaries() && range_failures()
-        && indexed_temporary_key() && affine_ordering() && partial_ordering()
+        && indexed_query_keys() && affine_ordering() && partial_ordering()
         && index_limit()) {
         0
     } else {

@@ -44,7 +44,7 @@ fails the driver; main returns 0 only when all cases pass.
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
 | `range_failures` | Interior empty range fails without mutation; its error survives another append; outside range fails Bounds; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
-| `indexed_temporary_key` | Retain two rows across next/iterator cleanup; stable index query with a temporary owned key returns first `a=first`; copied row remains usable after index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
+| `indexed_query_keys` | Retain two rows across next/iterator cleanup; literal, borrowed and temporary-owner view keys all return first `a=first`; copied rows remain usable after key/index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
 | `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
 | `partial_ordering` | `[3,1,NaN]` fails after becoming `[1,3,NaN]`; exact NaN bits preserved; singleton NaN succeeds without comparison | Failure is not rollback; only observed incomparability rejects, not global validation |
 | `index_limit` | Ninth row returns TooMany; selected pure error survives Document cleanup | Bounded indexing policy rejects excess instead of silently indexing a prefix |
@@ -108,7 +108,13 @@ scaffolding. Direct indexing has the same data-origin relationship, while borrow
 SliceMut getters retain their continuing exclusive-descriptor lease. Copying a
 selected RowView inside Index.find removes the metadata-element loan, not the
 document loan. Retaining the generic `&RowView` itself would require the index
-to remain alive. The temporary owned key lives through its ordinary call only.
+to remain alive. Index.find accepts a Copy TextView just as Document.find does;
+literal queries need no owned Text solely to satisfy lookup. Its generic comparator
+borrows the local view descriptor without retaining that slot or the query data.
+The driver separately retains results past a borrowed key owner's block and a
+temporary owner's ordinary call, then destroys the index before using those results.
+The index's eight-row construction limit remains an explicit policy difference;
+changing the lookup strategy is not equivalent for unrestricted documents.
 
 ## Whole report alternatives
 

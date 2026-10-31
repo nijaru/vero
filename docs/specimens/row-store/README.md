@@ -53,15 +53,22 @@ Do not extrapolate its recovery to unknown T or Drop.
 ## Why the iterator owns a remainder
 
 Elements.next replaces its optional remainder with None, then consumes the ready
-old descriptor with into_split_at_mut(1). Only the tail is reinstalled. The returned
-reference borrows the head's external element, not the local head descriptor slot.
-Implicit cleanup can discard that suspended plain descriptor without dereferencing
-its element. Explicit drop(head), let _ = head, an identity call, or packaging head
-would acquire it and must reject while the returned child is still needed.
+old descriptor with into_split_at_mut(1), then consumes the one-element head with
+into_get_mut(0). Only the disjoint tail is reinstalled. The returned reference keeps
+the data origin and incoming ancestry, not the consumed head's local storage. This
+uses the ordinary consuming lookup from the core contract; it needs no extra
+primitive, annotation or suspended-value transport.
+
+Owned-descriptor indexing is a behavior-preserving alternative: borrow `&mut head[0]`
+and leave the suspended plain head to implicit cleanup. That cleanup does not read
+its element. Explicit drop(head), let _ = head, an identity call or packaging head
+would instead acquire it and must reject while the child is still needed. The
+consuming lookup avoids leaving that suspended binding for ordinary callers.
 
 | Whole library/caller choice | Consequence |
 |---|---|
-| Consuming split plus owned-descriptor indexing | Ordinary source Iterator; retains successive disjoint items; one narrow checked region-split boundary |
+| Consuming split plus consuming lookup | Ordinary source Iterator; retains successive disjoint items without a remaining suspended head binding; one narrow checked region-split boundary |
+| Consuming split plus owned-descriptor indexing | Equivalent long element origin; suspended plain head must remain unacquired until its implicit cleanup |
 | Receiver-borrowing split/get_mut on the current remainder | Items retain the current receiver loan; suitable for lending, not this retaining Iterator caller |
 | Consuming split_first primitive | Also works; unnecessary here because split-at plus ordinary indexing expresses it |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
