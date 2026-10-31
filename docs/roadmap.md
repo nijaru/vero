@@ -46,6 +46,14 @@ prove usability or soundness. The current reference and conformance retain those
 boundaries. Keep the bounded CPU scope rather than adding specimens, language
 ports or process documents merely to grow the evaluation corpus.
 
+The next design-pressure work, not a new implementation order, uses substantial
+standard-library implementations:
+slice search and in-place sorting first, then growable collections, iteration/adapters
+and a hash map. Audit complete algorithms and callers against independent behavior
+and complexity expectations, including non-Copy borrowed data. Keep unsupported source
+explicitly design-only; missing allocation or indexing primitives are dependencies
+to specify, not permission for unexplained helpers or a second ownership model.
+
 The main dependency tracks are:
 
 1. Use the [bounded ownership model](conformance.md#bounded-ownership-model) as an
@@ -153,57 +161,14 @@ The first milestone remains synchronous CPU data processing, not self-hosting,
 networking, packages, hardware, or all sibling projects. Small generic and lending
 witnesses extend its semantic pressure without becoming additional products.
 
-Use runnable programs to qualify the ownership work, not just isolated compiler
-fixtures. The [borrowed-buffer resource example](../examples/README.md#borrowed-resources-and-owned-recovery)
-adds a public generic pool/lease, actual refused-owner retry, repeated checkout,
-detachment and backing reuse. The [writer batch](../examples/README.md#borrowed-writers-in-a-collection)
-extends that pressure to concrete resource-bearing collection members with terminal
-borrowing hooks. The [owned-buffer lease collection](../examples/README.md#checked-out-buffers-in-a-collection)
-returns both owned buffers to their original pools after helper forwarding; payload
-Drop hooks remain delayed until their pools end. The
-[shared-view lease collection](../examples/README.md#leases-of-shared-buffer-views)
-also returns actual views to both pools and keeps copied Shared descriptors valid
-after their carriers end. Observing payload hooks retain their data through pool
-cleanup. The [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
-now returns borrowed buffers to reusable pools while preserving their backing loans,
-including closed generic `List[T] -> Unit` disposal through checked cleanup interfaces.
-Conditional moves into those collections now preserve remaining scalar ownership
-through cleanup and whole-local replacement, including empty-member paths.
-Closed two-input whole-T choices now preserve the returned owner through checked
-cleanup of the other input, including imported helpers, payload swaps and repeated
-calls. Optional whole-T survival shares that finite transfer/disposal operation for
-one or two mandatory inputs and a two-variant result. Two-input calls retain either
-original or dispose both, checking both complete disposal orders. Imported/repeated
-helpers, mirrored payload positions, empty actual values, nominal result hooks and
-optional whole lease collections have coverage. Borrowed absent-payload arms reuse
-all original pools without ending retained backing loans. One direct owned T can
-also return under nested hook-free record shells with only Copy, borrow-free siblings.
-Helper extraction preserves whole-T correlation along the optional payload's complete
-field path, including a complete lease List. Borrow-free alternate payloads needing no cleanup qualify
-without Copy, including `Unavailable.Empty` in the actual `Pool.new` interface;
-native constructor, root choice, optional-input and continuing-slot composition have
-coverage. Concrete lease-collection forwarding and disposal also preserve receiver
-reuse across present/empty backing-pool combinations, without treating missing DATA
-as verified absence. Alternates with borrowing or cleanup and shell hooks remain outside
-that constructor route; broader member recovery remains unqualified. Exactly two already-optional
-owned inputs with the same sum result type now share this operation, preserving
-original absent tags as well as whole payloads. Imported/repeated helpers, initially
-absent entries and nominal input/result hooks around whole-List payload swaps have
-native coverage; discarded sums still perform ordered checked cleanup.
-A single exclusive optional whole-T slot with a Unit result now also preserves
-unchanged entry storage or applies complete checked disposal/replacement. Imported
-helpers, mirrored payloads, swapped leases, already-absent entries and nominal Drop
-around a whole lease collection have coverage without treating reference disposal
-as referent destruction.
-Coupled borrowed optional slots and result sinks now execute a bounded returning
-filtering lender with imported generic helper extraction, whole hooked Lists of inner
-leases, rejected-frame cleanup, retry, exhaustion and later backing-pool reuse.
-Reentrant generic hooks preserve enclosing captured inputs and pending survivor images;
-empty whole payloads do not disappear with their descriptors. Retained-frame, receiver
-and still-live backing conflicts reject at their intended uses. The
-[language reference](language.md#generic-functions) owns this route's concrete storage,
-result and footprint bounds. This does not complete symbolic/opaque borrowed-family
-composition, partial opaque-list forwarding or general nested member recovery.
+Use runnable programs to qualify ownership, not just isolated checker fixtures. The
+[resource examples](../examples/README.md#borrowed-resources-and-owned-recovery)
+exercise refused-owner retry, checkout, detachment, collection cleanup and backing
+reuse. The [language reference](language.md#generic-functions) owns admitted generic
+transport/disposal and returning-lender bounds; the
+[coverage catalog](conformance.md#coverage-and-evidence-navigation) owns exact tests
+and executable evidence. Neither the examples nor finite routes complete the
+larger design-only specimens.
 
 Extend pressure beyond those bounds while preserving helper parity and actual cleanup.
 The larger hooked lender also exposes substantial checker cost; reducing correlated
@@ -330,25 +295,15 @@ joins, and loops. Concrete mutation must update or invalidate
 affected relationships without dropping real dependencies. Old pointer snapshots and
 loan-issuance sites are not current storage incidence.
 
-Finite generic pair forwarding now has native disposal coverage through both opaque
-consumption and known field cleanup. Conditional source images and destination masks
-also cover partial disposal while a sibling continues publishing. Extend this
-qualification before unbounded member-cleanup prefixes: ending one carrier does not
-end its published descendants or account for a surviving sibling. Actual hooks and
-current post-hook fields remain authoritative. Preserve shared canonical-storage
-dependencies without ready-on-return resets or stronger private-body permissions.
+Extend joint whole-family qualification to unbounded member-cleanup prefixes:
+ending one carrier must not end its published descendants or hide a surviving
+sibling. Actual hooks and current post-hook fields remain authoritative.
 
-Concrete borrowed-buffer lease collections now combine current member metadata
-pointers and pointee-population closure with checked long-result/current-frontier
-compatibility, including imported forwarding, payload permutation and helper-local
-list disposal. Extend beyond
-that route toward general nested Exclusive storage/publication, Element/coarse
-hidden effects, post-hook recovery, and broader container error recovery. Returning a list
-does not promise membership; typed result observations do not establish readiness
-of every canonical MAY target. Preserve the separation of alias provenance, physical
-storage, and outside loans. Replace inadequate abstractions rather than layering
-local exceptions, and remove superseded proof routes once their valid responsibilities
-have migrated.
+Extend beyond the admitted concrete lease route toward general nested Exclusive
+storage/publication, Element/coarse hidden effects, post-hook recovery and broader
+container error recovery. Preserve the separation of alias provenance, physical
+storage and outside loans. Replace inadequate abstractions rather than layering
+local exceptions; retire superseded proof routes after their responsibilities migrate.
 
 Review diagnostics and ordinary authoring during each boundary change. Show the
 original acquisition/borrow, affected storage, and later use or destructor causing
@@ -536,7 +491,7 @@ a specification does not establish that the specification matches the user's int
 or verify the compiler that lowers it. No proof DSL, plugin framework, or new modeling
 language is required by this core.
 
-Computed access/writeback and projections are excluded. If reconsidered, use a
+For a future computed-access proposal under the core's scope boundary, use a
 transformed-value accessor, not only stored-field borrowing. Compare an owned result, callback, and
 explicit guard against a yield-once projection, including post-access effects,
 abandoned control flow, cleanup, and failure; writeback is not resource completion.
@@ -577,15 +532,8 @@ them merely by being documented.
 
 ## Decisions deliberately outside the next core
 
-No public access views, narrowed hooks, mutability-parametric accessors, computed
-projections, general authority/effect-row language, transport-only callable contracts,
-allocation-reusing lifetime reset, exposure-specific invariant retyping, pinning,
-deep higher-rank polymorphism, type-parameterized associated families, or implicit
-dynamic objects are adopted. These are explicit scope decisions with reconsideration
-conditions above, not forgotten design questions. Neither routine restoration
-clauses nor a universal releasing-Drop restriction is part of this baseline.
-Algorithm/ABI details and future platform contracts remain evidence gates, not
-blanket permission to improvise.
-
-Changes require a concrete counterexample, material cost, or authoring need and
-reconciliation at the core-design owner. Preserve the goal, not a past mechanism.
+The [core-design scope boundary](core-design.md#deliberate-boundaries) owns excluded
+facilities; section 5 above owns future directions and boundary probes. Reopen an
+affected choice for a concrete counterexample, material cost or authoring need,
+and reconcile it at the core owner before dependent implementation. Preserve the
+goal, not a past mechanism.

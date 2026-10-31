@@ -1,0 +1,8 @@
+
+import "workload.vro"
+fn relay()->Result[I64,IoError]{workload.run()}
+fn main()->Result[I64,IoError]{
+    let first=relay()?
+    if first!=0{return Ok(first)}
+    relay()
+}

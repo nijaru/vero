@@ -692,8 +692,8 @@ even when caused by private representation changes.
 Ordinary clear retains a collection's type obligations. Whole replacement,
 destruction, or proved end of use can release them. Allocation-preserving origin
 reset and exposure-specific retyping through invariant components are not next-core
-APIs; do not implement them as privileged clear behavior. Self-referential
-owner-plus-view structures and pinning are also outside this core.
+APIs; do not implement them as privileged clear behavior. For self-referential
+owner-plus-view storage and pinning, see the [scope boundary](#deliberate-boundaries).
 
 ## 4. Nominal data and ordinary containers
 
@@ -2964,8 +2964,10 @@ source acceptance nor claims that an actual runtime value is currently ready.
 
 ### Deliberate boundaries
 
-No public access-view or narrowed-hook language, general inferred effect-row/authority-
-summary language, transport-only callable protocol, exposure-specific retyping,
+No public access-view or narrowed-hook language, mutability-parametric accessors,
+yield-based computed projections, self-referential owner-plus-view structures or
+pinning, general inferred effect-row/authority-summary language, transport-only
+callable protocol, exposure-specific retyping,
 allocation-reusing origin reset, nested higher-rank polymorphism, general associated
 type-level functions, range expressions, user-defined indexing,
 implicit conversions, casts, exceptions/unwinding, macros, or implicit

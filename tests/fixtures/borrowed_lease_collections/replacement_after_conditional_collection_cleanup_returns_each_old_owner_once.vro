@@ -1,0 +1,32 @@
+
+import "pool.vro"
+fn dispose[T](items:List[T])->Unit{}
+fn exercise(keep:Bool)->Result[I64,IoError]{
+    var x=7;var y=9;var z=11
+    {
+        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
+        var third=pool.Pool.new(&mut z)
+        {
+            var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            var items:List[pool.Lease[&mut I64]]=list()
+            if keep{items.push(right);items.push(left)}
+            dispose(items)
+            left=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+        }
+        {
+            let lease=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
+            print_i64(**lease.get())?
+        }
+        {
+            let lease=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}}
+            print_i64(**lease.get())?
+        }
+        {
+            let lease=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}}
+            print_i64(**lease.get())?
+        }
+    }
+    print_i64(x+y+z)?;Ok(0)
+}
+fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}

@@ -1,0 +1,63 @@
+
+struct Trace { n: I64 }
+impl Drop for Trace {
+    fn drop(self: &mut Trace) -> Unit { let _ = print_i64(self.n) }
+}
+impl Trace { fn flag(self: &Trace) -> Bool { true } }
+fn reject() -> Bool { let _ = print_i64(24); false }
+fn combine(owner: Trace, value: I64) -> I64 {
+    let _ = print_i64(1000)
+    let _ = owner
+    value
+}
+fn early() -> I64 {
+    match (Trace { n: 80 }).flag() { true if { return 9 } => { 0 }, _ => { 0 } }
+}
+fn fail() -> Result[Bool, I64] { Err(91) }
+fn set_to(slot: &mut I64, value: I64) -> Unit { *slot = value }
+fn prepare(owner: Trace, flag: Bool) -> Bool { let _ = owner; flag }
+fn head_return(exit: Bool) -> I64 {
+    match prepare(Trace { n: 120 }, if exit { return 10 } else { true }) {
+        true => { 0 }, false => { 0 }
+    }
+}
+fn head_error() -> Result[I64, I64] {
+    match prepare(Trace { n: 130 }, fail()?) { true => { Ok(0) }, false => { Ok(1) } }
+}
+fn guard_error() -> Result[I64, I64] {
+    match (Trace { n: 90 }).flag() { true if fail()? => { Ok(0) }, _ => { Ok(1) } }
+}
+fn main() -> I64 {
+    match (Trace { n: 10 }).flag() { true => { let _ = print_i64(11) }, false => {} }
+    match (Trace { n: 20 }).flag() {
+        true if reject() => { let _ = print_i64(21) },
+        true => { let _ = print_i64(22) },
+        false => {}
+    }
+    match (Trace { n: 30 }) { owner => { let _ = print_i64(31); let _ = owner } }
+    match (&Trace { n: 40 }) { Trace { .. } => { let _ = print_i64(41) } }
+    let result = match (Trace { n: 60 }).flag() {
+        true => { Trace { n: 61 } }, false => { Trace { n: 62 } }
+    }
+    let _ = print_i64(63)
+    let _ = result
+    let _ = combine(Trace { n: 70 }, match (Trace { n: 71 }).flag() {
+        true => { let _ = print_i64(72); 7 }, false => { 0 }
+    })
+    let _ = print_i64(early())
+    let _ = print_i64(match guard_error() { Ok(n) | Err(n) => { n } })
+    var n = 5
+    set_to(&mut n, match (Trace { n: 110 }).flag() { true => { n + 1 }, false => { 0 } })
+    let _ = print_i64(n)
+    let _ = print_i64(head_return(true))
+    let _ = print_i64(match head_error() { Ok(n) | Err(n) => { n } })
+    match (match (Trace { n: 140 }).flag() {
+        true => { Trace { n: 141 } }, false => { Trace { n: 143 } }
+    }).flag() { true => { let _ = print_i64(142) }, false => {} }
+    var i = 0
+    while i < 2 {
+        i = i + 1
+        match (Trace { n: 100 + i }).flag() { true if { continue } => {}, _ => {} }
+    }
+    0
+}

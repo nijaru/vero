@@ -1,0 +1,27 @@
+
+import "retainer.vro"
+fn main()->Result[I64,IoError]{
+    let original=7
+    var copied:Result[I64,I64]=Ok(original)
+    retainer.relay(false,&mut copied);print_i64(original)?
+    let item=9;let shared=&item
+    var shared_slot:Result[&I64,I64]=Ok(shared)
+    retainer.relay(false,&mut shared_slot);print_i64(*shared)?
+    let inner:Result[&'static mut I64,I64]=Err(3)
+    var nested:Result[Result[&'static mut I64,I64],I64]=Ok(inner)
+    retainer.ignore(&mut nested);retainer.relay(true,&mut nested)
+    match nested{
+        Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(1)}}},
+        Err(_)=>{return Ok(2)}
+    }
+    let empty:List[&'static mut I64]=list()
+    var collection:Result[List[&'static mut I64],I64]=Ok(empty)
+    retainer.relay(true,&mut collection)
+    match collection{Ok(value)=>{print_i64(if value.len()==0{0}else{9})?},Err(_)=>{return Ok(3)}}
+    var absent:Result[List[&'static mut I64],I64]=Err(5)
+    retainer.relay(true,&mut absent)
+    match &absent{Err(code)=>{print_i64(*code)?},Ok(_)=>{return Ok(4)}}
+    retainer.relay(false,&mut absent)
+    match absent{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(5)}}
+    Ok(0)
+}

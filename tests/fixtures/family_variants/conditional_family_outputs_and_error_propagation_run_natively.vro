@@ -1,0 +1,30 @@
+
+struct Token { id: I64 }
+impl Drop for Token { fn drop(self: &mut Token) -> Unit { let _=print_i64(self.id) } }
+enum Maybe[T] { Empty, Full(T) }
+fn choose[T](value: T, keep: Bool) -> Result[T, I64] {
+    if keep { Ok(value) } else { Err(0) }
+}
+fn relay[T](value: T, keep: Bool) -> Result[T, I64] { choose(value, keep) }
+fn wrap[T](value: T) -> Maybe[T] { Maybe.Full(value) }
+fn unpack[T](value: Maybe[T]) -> Result[T, I64] {
+    match value { Maybe.Empty => { Err(0) }, Maybe.Full(item) => { Ok(item) } }
+}
+fn pass[T](value: Result[I64, T]) -> Result[I64, T] { value }
+fn propagate[T](value: Result[I64, T]) -> Result[I64, T] {
+    let _=pass(value)?
+    Ok(0)
+}
+fn main() -> I64 {
+    { let _=relay(Token { id: 1 }, true) }
+    { let _=relay(Token { id: 2 }, false) }
+    { let _=unpack(wrap(Token { id: 3 })) }
+    { let _=unpack[Token](Maybe.Empty) }
+    { let _=propagate[I64](Ok(7)) }
+    var n = 4
+    match propagate(Err(&mut n)) {
+        Ok(value) => {}, Err(value) => { *value = 40 }
+    }
+    let _=print_i64(n)
+    0
+}

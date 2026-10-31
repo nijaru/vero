@@ -1,0 +1,8 @@
+
+import "batch.vro"
+fn relay()->Result[I64,IoError]{batch.run()}
+fn main()->Result[I64,IoError]{
+    let first=relay()?
+    if first!=0{return Ok(first)}
+    relay()
+}

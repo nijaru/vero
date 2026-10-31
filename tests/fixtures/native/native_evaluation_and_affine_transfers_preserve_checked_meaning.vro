@@ -1,0 +1,66 @@
+
+struct Pair { left: I64, right: I64 }
+fn bump(n: &mut I64) -> I64 { *n = *n + 1
+*n }
+fn combine(a: I64, b: I64) -> I64 { a * 10 + b }
+fn both(a: &mut I64, b: &mut I64) -> I64 { *a = *a + 1
+*b = *b + 1
+*a + *b }
+fn owned(input: Bytes) -> Bytes { input }
+fn taken(input: ByteView) -> I64 { I64.from(input.len()) }
+fn success(input: Bytes) -> Result[Bytes, IoError] { Ok(move input) }
+fn forward(input: Bytes) -> Result[Bytes, IoError] {
+    let output = success(move input)?
+    Ok(move output)
+}
+fn main() -> Result[I64, IoError] {
+    var count = 0
+    print_i64(combine(bump(&mut count), bump(&mut count)))?
+    if false && bump(&mut count) > 0 { return Ok(99) }
+    if true || bump(&mut count) > 0 {} else { return Ok(99) }
+    print_i64(count)?
+    let arranged = Pair { right: bump(&mut count), left: bump(&mut count) }
+    print_i64(combine(arranged.left, arranged.right))?
+    print_i64(I64.from(b"é".len()))?
+    var pair = Pair { left: 1, right: 2 }
+    print_i64(both(&mut pair.left, &mut pair.right))?
+    var input = bytes()
+    input.push(0)
+    input.set(0, 65)
+    let data = owned(move input)
+    print_i64(taken(data.view()))?
+    match forward(move data) {
+        Ok(output) => { print_view(output.view())?
+print_view(b"\n")? },
+        Err(error) => { return Err(error) }
+    }
+    let initial = bytes()
+    var storage = bytes()
+    var view = initial.view()
+    var i = 0
+    while i < 2 {
+        let n = view.len()
+        view = initial.view()
+        storage.push(1)
+        view = storage.view()
+        i = i + 1
+    }
+    print_i64(I64.from(view.len()))?
+    var trimmed = b"abcd"
+    var j = 0
+    while j < 3 {
+        trimmed = trimmed.slice(1, trimmed.len())
+        j = j + 1
+    }
+    print_i64(I64.from(trimmed.len()))?
+    var left = b"a"
+    var right = b"bb"
+    var k = 0
+    while k < 2 {
+        left = right.slice(0, right.len())
+        right = left.slice(0, left.len())
+        k = k + 1
+    }
+    print_i64(I64.from(left.len() + right.len()))?
+    Ok(0)
+}

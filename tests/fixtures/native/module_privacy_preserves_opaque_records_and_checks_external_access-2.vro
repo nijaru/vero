@@ -1,0 +1,14 @@
+
+import "vault.vro"
+fn main()->Result[I64,IoError] {
+    var token=vault.make(7)
+    token.count=3
+    print_i64(token.count)?
+    print_i64(vault.secret(&token))?
+    print_i64(*vault.borrow(&token))?
+    let open=vault.Open{value:9}
+    let vault.Open{value:opened}=open
+    print_i64(opened)?
+    match vault.Event.Data(token) {vault.Event.Data(value)=>{print_i64(value.count)?},vault.Event.Empty=>{}}
+    Ok(0)
+}

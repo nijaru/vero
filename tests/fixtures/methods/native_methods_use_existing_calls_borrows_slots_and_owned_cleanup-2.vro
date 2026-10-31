@@ -1,0 +1,28 @@
+
+import "counter.vro" as c
+fn effect()->I64 { let _=print_view(b"E");2 }
+fn main()->Result[I64,IoError] {
+    var a=c.Count.new(1)
+    a.add(effect())
+    print_i64(a.get())?
+    print_i64(*a.peek['_]())?
+    a.bump(4)
+    var r=&mut a
+    r.bump(1)
+    print_i64(r.inspect())?
+    var b=c.Counter.new(9)
+    c.Counter.redirect(&mut r,&mut b)
+    r.bump(1)
+    print_i64(a.get())?
+    print_i64(b.get())?
+    print_i64(a.snapshot({a.add(10);1}))?
+    print_i64(a.get())?
+    let bag=c.Bag.new()
+    print_i64(bag.try_len()?)?
+    let bag2=(move bag).append()
+    print_i64((move bag2).consume())?
+    print_i64(c.Bag.new().consume())?
+    print_i64(c.Code.new(4).value())?
+    print_i64(a.doubled())?
+    Ok(0)
+}

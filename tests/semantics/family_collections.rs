@@ -1,0 +1,504 @@
+use crate::support;
+
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+const HELPERS: &str = r#"
+fn pass[T](values:List[T])->List[T]{values}
+fn pack[T](value:T)->List[T]{var values:List[T]=list();values.push(value);pass(values)}
+fn discard_packed[T](value:T)->Unit{let values=pack(value)}
+fn empty[T]()->List[T]{list()}
+fn empty_relay[T]()->List[T]{pass(empty[T]())}
+"#;
+
+const HELD: &str = r#"
+struct Held['a]{value:&'a I64}
+impl['a] Drop for Held['a]{fn drop(self:&mut Held['a])->Unit{let _=print_i64(*self.value)}}
+"#;
+
+#[test]
+fn native_collection_transport_preserves_affine_values_borrows_and_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{HELD}
+fn relay[T](values:List[T])->Result[List[T],I64]{{Ok(pass(values))}}
+fn through[T](values:List[T])->Result[List[T],I64]{{let items=relay(values)?;Ok(pass(items))}}
+fn different[T,U](left:List[T],right:List[U])->List[T]{{left}}
+struct Edit['a]{{counter:&'a mut I64}}
+impl['a] Drop for Edit['a]{{fn drop(self:&mut Edit['a])->Unit{{*self.counter=*self.counter+1}}}}
+fn main()->I64{{
+    let left=7
+    let right=9
+    {{
+        var values:List[Held]=list()
+        values.push(Held{{value:&left}})
+        values.push(Held{{value:&right}})
+        match through(values){{
+            Ok(returned)=>{{let _=print_i64(I64.from(returned.len()))}},
+            Err(error)=>{{}}
+        }}
+    }}
+    {{
+        var values:List[Bytes]=list()
+        values.push(bytes())
+        let returned=pass(values)
+        let _=print_i64(I64.from(returned.len()))
+    }}
+    {{
+        var values:List[Held]=empty_relay[Held]()
+        values.push(Held{{value:&left}})
+        let returned=pass(values)
+    }}
+    var count=0
+    discard_packed(Edit{{counter:&mut count}})
+    let _=print_i64(count)
+    {{
+        var other=9
+        var first:List[Held]=list()
+        first.push(Held{{value:&left}})
+        var second:List[Held]=list()
+        second.push(Held{{value:&other}})
+        let kept=different(first,second)
+        other=13
+        let _=print_i64(other)
+    }}
+    0
+}}
+"#
+        ),
+        "family-collections",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n7\n9\n1\n7\n1\n9\n13\n7\n",
+        b"",
+    );
+}
+
+const MUTABLE: &str = r#"
+fn inspect[T](values:&mut List[T])->Unit{}
+fn inspect_again[T](values:&mut List[T])->Unit{inspect(values)}
+fn inspect_repeatedly[T](values:&mut List[T])->Unit{
+    var round=0
+    while round<3{inspect_again(&mut *values);round=round+1}
+}
+fn inspect_other[T,U](values:&mut List[T],other:List[U])->Unit{inspect(values)}
+fn append[T](values:&mut List[T],item:T)->Unit{values.push(item)}
+fn exchange[T](values:&mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
+fn append_both[T](left:&mut List[T],right:&mut List[T],x:T,y:T)->Unit{
+    left.push(x);right.push(y)
+}
+fn select['a,T](left:&'a mut List[T],right:&'a mut List[T],first:Bool)->&'a mut List[T]{
+    if first{left}else{right}
+}
+"#;
+
+#[test]
+fn native_mutable_collection_helpers_preserve_members_and_displaced_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+{HELD}
+fn main()->I64{{
+    let left=7
+    let right=9
+    {{
+        var values:List[Held]=list()
+        inspect_again(&mut values)
+        append(&mut values,Held{{value:&left}})
+        append(&mut values,Held{{value:&right}})
+        inspect_repeatedly(&mut values)
+        let _=print_i64(I64.from(values.len()))
+    }}
+    {{
+        var values=pack(Held{{value:&left}})
+        let replacement=pack(Held{{value:&right}})
+        let previous=exchange(&mut values,replacement)
+        let _=print_i64(I64.from(values.len()))
+        let _=print_i64(I64.from(previous.len()))
+    }}
+    {{
+        var first:List[I64]=list()
+        var second:List[I64]=list()
+        append(select(&mut first,&mut second,true),3)
+        append(select(&mut first,&mut second,false),4)
+        let _=print_i64(first.at(0)+second.at(0))
+    }}
+    {{
+        let a=7;let b=9;let c=11;let d=13
+        let x=17;let y=19;let z=21;let w=23
+        var first=pack(&a);var second=pack(&b)
+        var third=pack(&c);var fourth=pack(&d)
+        append_both(select(&mut first,&mut second,true),
+            select(&mut third,&mut fourth,false),&x,&y)
+        append_both(select(&mut first,&mut second,false),
+            select(&mut third,&mut fourth,true),&z,&w)
+        let _=print_i64(*first.at(1));let _=print_i64(*second.at(1))
+        let _=print_i64(*third.at(1));let _=print_i64(*fourth.at(1))
+    }}
+    {{
+        var independent=13
+        var values=pack(Held{{value:&left}})
+        inspect_other(&mut values,pack(Held{{value:&independent}}))
+        independent=14
+        let _=print_i64(independent)
+    }}
+    0
+}}
+"#
+        ),
+        "mutable-family-collections",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n7\n9\n1\n1\n7\n9\n7\n17\n21\n23\n19\n13\n14\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn mutable_collection_helpers_retain_old_and_every_compatible_new_supplier() {
+    for operation in [
+        "inspect_repeatedly(&mut values)",
+        "append(&mut values,Held{value:&right})",
+        "let previous=exchange(&mut values,pack(Held{value:&right}))",
+    ] {
+        for changed in ["left", "right"] {
+            if changed == "right" && operation.starts_with("inspect") {
+                continue;
+            }
+            let source = format!(
+                "{HELPERS}\n{MUTABLE}\n{HELD}\nfn main()->I64{{var left=7;var right=9;var values=pack(Held{{value:&left}});{operation};{changed}=13;0}}"
+            );
+            let error = check_source(&source)
+                .err()
+                .expect("mutable publication must retain its compatible backing loans");
+            assert_eq!(error.code, "B002", "{source}\n{error:?}");
+        }
+    }
+    // Two ambiguous reference arguments bypass selected-world execution. End
+    // the unselected owners before the demanded read, so their stale summaries
+    // cannot accidentally mask a missing scatter to the selected destinations.
+    for (changed, demanded) in [("x", "first"), ("y", "third")] {
+        let source = format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+fn main()->I64{{
+    let a=1;let b=2;let c=3;let d=4;var x=5;var y=6
+    var first=pack(&a);var second=pack(&b)
+    var third=pack(&c);var fourth=pack(&d)
+    append_both(select(&mut first,&mut second,true),
+        select(&mut third,&mut fourth,true),&x,&y)
+    let _=second;let _=fourth
+    {changed}=13
+    *{demanded}.at(1)
+}}
+"#
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("every possible destination must retain incoming loans");
+        assert_eq!(error.code, "B002", "{source}\n{error:?}");
+    }
+    for body in [
+        "append(&mut values,&9);*values.at(0)",
+        "{let item=9;append(&mut values,&item)};*values.at(0)",
+    ] {
+        let source = format!("{MUTABLE}\nfn main()->I64{{var values:List[&I64]=list();{body}}}");
+        let error = check_source(&source)
+            .err()
+            .expect("collection publication cannot retain a dying owner");
+        assert_eq!(error.code, "B003", "{source}\n{error:?}");
+    }
+}
+
+const PUBLISH: &str = r#"
+struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
+impl['slot,'data] Drop for Publish['slot,'data]{
+    fn drop(self:&mut Publish['slot,'data])->Unit{*self.slot=self.item}
+}
+"#;
+
+#[test]
+fn publication_survives_opaque_collection_wrapping_and_destruction() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{PUBLISH}
+fn main()->I64{{
+    let initial=7
+    var item=9
+    var slot=&initial
+    let before=slot
+    discard_packed(Publish{{slot:&mut slot,item:&item}})
+    let _=print_i64(*before)
+    let _=print_i64(*slot)
+    item=10
+    let _=print_i64(*before)
+    0
+}}
+"#
+        ),
+        "collection-publication",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n9\n7\n",
+        b"",
+    );
+    for (code, body) in [
+        (
+            "B002",
+            "let initial=7;var item=9;var slot=&initial;discard_packed(Publish{slot:&mut slot,item:&item});item=10;*slot",
+        ),
+        (
+            "B003",
+            "let initial=7;var slot=&initial;{let item=9;discard_packed(Publish{slot:&mut slot,item:&item})};*slot",
+        ),
+        (
+            "B003",
+            "let initial=7;var slot=&initial;discard_packed(Publish{slot:&mut slot,item:&9});*slot",
+        ),
+    ] {
+        let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->I64{{{body}}}");
+        let error = check_source(&source)
+            .err()
+            .expect("published borrowing must outlive its continuing uses");
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn collection_results_retain_every_eligible_formal_supplier() {
+    for changed in ["left", "right"] {
+        let source = format!(
+            r#"
+{HELPERS}
+{HELD}
+fn choose[T](left:List[T],right:List[T])->List[T]{{left}}
+fn main()->I64{{
+    var left=7
+    var right=9
+    var first:List[Held]=list()
+    first.push(Held{{value:&left}})
+    var second:List[Held]=list()
+    second.push(Held{{value:&right}})
+    let kept=choose(first,second)
+    {changed}=13
+    0
+}}
+"#
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("the private choice cannot release another eligible supplier");
+        assert_eq!(error.code, "B002", "{changed}: {error:?}");
+    }
+}
+
+#[test]
+fn native_exclusive_populations_preserve_whole_values_and_readonly_members() {
+    // Formerly rejected at type admission. Exercise the real native route:
+    // repeated calls retain member proofs, exchange moves whole populations,
+    // and nested T does not lose its enclosing source occurrence.
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{HELPERS}
+{MUTABLE}
+struct Item[T]{{target:T}}
+fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right);values}}
+fn concrete['a](left:&'a mut I64,right:&'a mut I64)->List[Item[&'a mut I64]]{{
+    collect(Item{{target:left}},Item{{target:right}})
+}}
+fn sum['a](values:&List[Item[&'a mut I64]])->I64{{*values.at(0).target+*values.at(1).target}}
+fn concrete_touch['a](values:&mut List[Item[&'a mut I64]])->Unit{{}}
+fn concrete_relay['a](values:&mut List[Item[&'a mut I64]])->Unit{{concrete_touch(values)}}
+fn concrete_append['a](values:&mut List[Item[&'a mut I64]],item:Item[&'a mut I64])->Unit{{values.push(item)}}
+fn main()->I64{{
+    var left=3
+    var right=4
+    var third=5
+    var fourth=6
+    {{
+        var values=pass(concrete(&mut left,&mut right))
+        inspect_repeatedly(&mut values)
+        var iteration=0
+        while iteration<3{{concrete_relay(&mut values);iteration=iteration+1}}
+        concrete_append(&mut values,Item{{target:&mut third}})
+        let _=print_i64(sum(&values))
+        let _=print_i64(*values.at(2).target)
+        let displaced=exchange(&mut values,pack(Item{{target:&mut fourth}}))
+        let _=print_i64(*values.at(0).target)
+        let _=print_i64(I64.from(displaced.len()))
+    }}
+    {{
+        let nested=pass(collect(pack(Item{{target:&mut left}}),pack(Item{{target:&mut right}})))
+        let _=print_i64(*nested.at(0).at(0).target+*nested.at(1).at(0).target)
+    }}
+    left=8
+    right=9
+    let _=print_i64(left+right+third+fourth)
+    {{
+        let raw=pass(pack(&mut left))
+        let _=print_i64(*raw.at(0))
+    }}
+    let empty=empty_relay[&mut I64]()
+    let _=print_i64(I64.from(empty.len()))
+    0
+}}
+"#
+        ),
+        "exclusive-populations",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n5\n6\n3\n7\n28\n8\n0\n",
+        b"",
+    );
+}
+
+#[test]
+fn concrete_member_fields_remain_jointly_usable_without_releasing_outside_loans() {
+    let declarations = r#"
+struct Pair['a]{left:&'a mut I64,right:&'a mut I64}
+impl['a] Drop for Pair['a]{
+    fn drop(self:&mut Pair['a])->Unit{*self.left=*self.left+10;*self.right=*self.right+100}
+}
+fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
+fn roundtrip['a](xs:&mut List[Pair['a]])->Unit{
+    let old=replace(&mut *xs,list())
+    let _=replace(&mut *xs,old)
+}
+fn relay['a](xs:&mut List[Pair['a]])->Unit{roundtrip(xs)}
+fn make['a](left:&'a mut I64,right:&'a mut I64)->List[Pair['a]]{
+    var xs:List[Pair]=list();xs.push(Pair{left,right});xs
+}
+fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut I64)->Unit{
+    let displaced=replace(xs,make(left,right))
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(
+        &format!(
+            r#"
+{declarations}
+fn main()->Result[I64,IoError]{{
+    var a=1;var b=2;var c=3;var d=4;var e=5;var f=6
+    {{
+        var xs=make(&mut a,&mut b)
+        xs.push(Pair{{left:&mut c,right:&mut d}})
+        var i=0
+        while i<2{{relay(&mut xs);i=i+1}}
+        var xs=forward(xs)
+        replace_from_spare(&mut xs,&mut e,&mut f)
+        let moved=forward(xs)
+        print_i64(*moved.at(0).left)?;print_i64(*moved.at(0).right)?
+    }}
+    print_i64(a)?;print_i64(b)?;print_i64(c)?;print_i64(d)?;print_i64(e)?;print_i64(f)?
+    Ok(0)
+}}
+"#
+        ),
+        "joint-member-fields",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"5\n6\n11\n102\n13\n104\n15\n106\n",
+        b"",
+    );
+
+    let source = format!(
+        r#"
+{declarations}
+fn publish['s,'a](xs:&'s mut List[Pair['a]],out:&mut List[&'s I64])->Unit{{
+    out.push(&*xs.at(0).left)
+}}
+fn main()->I64{{
+    var a=1;var b=2;var xs=make(&mut a,&mut b);var out:List[&I64]=list()
+    publish(&mut xs,&mut out)
+    let moved=forward(xs)
+    *out.at(0)
+}}
+"#
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("internal joint compatibility must not release an outside child");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(
+        error.span.start,
+        source.find("forward(xs)").unwrap() + "forward(".len()
+    );
+}
+
+#[test]
+fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
+    let error =
+        check_source("fn cycle[T](values:List[T])->List[T]{cycle(values)}\nfn main()->I64{0}")
+            .err()
+            .expect("a recursive promise cannot bootstrap its own lineage");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("whole-family transport or outgoing lineage is not established"),
+        "{error:?}"
+    );
+
+    for (code, body) in [
+        (
+            "B002",
+            "var n=1;let parent=&mut n;let child=&mut *parent;let values=collect(parent,child);0",
+        ),
+        (
+            "B002",
+            "var n=1;let values=collect(pack(&mut n),pack(&mut n));0",
+        ),
+        ("B004", "var n=1;let values=pack(&mut n);*values.at(0)=9;0"),
+        (
+            "B002",
+            "var n=1;let values=pack(&mut n);let child=&*values.at(0);let moved=pass(values);let _=print_i64(*child);0",
+        ),
+        (
+            "B002",
+            "var left=1;var right=2;let a=pack(&mut left);let b=pack(&mut right);let kept=choose(a,b);right=9;let _=print_i64(I64.from(kept.len()));0",
+        ),
+        (
+            "B002",
+            "var n=1;var xs=pack(&mut n);var out:List[&I64]=list();publish(&mut xs,&mut out);let moved=pass(xs);*out.at(0)",
+        ),
+    ] {
+        let source = format!(
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:&'s mut List[&'a mut I64],out:&mut List[&'s I64])->Unit{{out.push(&*xs.at(0))}}\nfn main()->I64{{{body}}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("population proof cannot waive a real conflicting owner or readonly route");
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+    let source = format!(
+        "{HELPERS}\nstruct Graph['a]{{parent:&'a mut I64,child:&'a I64}}\nfn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&*graph.parent;discard_packed(graph);*child}}"
+    );
+    let error = check_source(&source)
+        .err()
+        .expect("wrapping cannot acquire a suspended actual input");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert!(error.message.contains("live loan"), "{error:?}");
+}

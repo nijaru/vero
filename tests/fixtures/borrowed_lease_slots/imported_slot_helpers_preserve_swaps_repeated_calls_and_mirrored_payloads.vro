@@ -1,0 +1,35 @@
+
+import "pool.vro"
+import "retainer.vro"
+struct Pair[T]{left:T,right:T}
+struct Wrap[T]{item:T}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{let _=print_i64(202)}}
+fn exercise(swap_payloads:Bool,keep:Bool,keep_again:Bool)->Result[I64,IoError]{
+    var x=7;var y=9
+    {
+        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        {
+            var left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            var right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            if swap_payloads{swap(left.get_mut(),right.get_mut())}
+            var slot:Result[Wrap[Pair[pool.Lease[&mut I64]]],I64]=Ok(Wrap{item:Pair{left:left,right:right}})
+            retainer.ignore(&mut slot);retainer.relay(keep,&mut slot);retainer.relay(true,&mut slot)
+            match slot{
+                Ok(value)=>{
+                    print_i64(**value.item.left.get())?;print_i64(**value.item.right.get())?
+                    var mirrored:Result[I64,Wrap[Pair[pool.Lease[&mut I64]]]]=Err(value)
+                    retainer.reverse(keep_again,&mut mirrored);retainer.reverse(true,&mut mirrored)
+                    match &mirrored{
+                        Ok(_)=>{print_i64(0)?},
+                        Err(value)=>{print_i64(**value.item.left.get())?;print_i64(**value.item.right.get())?}
+                    }
+                },
+                Err(_)=>{print_i64(0)?}
+            }
+        }
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
+    }
+    print_i64(x+y)?;Ok(0)
+}
+fn main()->Result[I64,IoError]{let _=exercise(true,true,true)?;let _=exercise(false,true,false)?;exercise(true,false,true)}

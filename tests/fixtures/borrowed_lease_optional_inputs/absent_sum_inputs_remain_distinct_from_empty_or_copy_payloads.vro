@@ -1,0 +1,25 @@
+
+import "chooser.vro"
+fn main()->Result[I64,IoError]{
+    let left:Result[I64,I64]=Ok(7);let right:Result[I64,I64]=Ok(9)
+    let _=chooser.choose(false,left,true,right,true)
+    match left{Ok(value)=>{print_i64(value)?},Err(_)=>{return Ok(1)}}
+    match right{Ok(value)=>{print_i64(value)?},Err(_)=>{return Ok(2)}}
+    let absent_left:Result[&'static mut I64,I64]=Err(31)
+    let absent_right:Result[&'static mut I64,I64]=Err(37)
+    match chooser.relay(true,absent_left,false,absent_right,false){Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(3)}}
+    let empty_left:Result[I64,List[&'static mut I64]]=Err(list())
+    let empty_right:Result[I64,List[&'static mut I64]]=Err(list())
+    match chooser.reverse(true,empty_left,true,empty_right){Err(value)=>{if value.len()!=0{return Ok(4)};print_i64(0)?},Ok(_)=>{return Ok(5)}}
+    let inactive_left:Result[Result[&'static mut I64,I64],I64]=Ok(Err(3))
+    let inactive_right:Result[Result[&'static mut I64,I64],I64]=Ok(Err(5))
+    match chooser.choose(true,inactive_left,false,inactive_right,true){
+        Ok(value)=>{match value{Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(6)}}},Err(_)=>{return Ok(7)}
+    }
+    {
+        let absent:chooser.Maybe[&'static mut I64]=chooser.Maybe.Empty
+        let result=chooser.nominal(false,true,absent,true,chooser.Maybe.Empty,false)
+        match &result{chooser.Maybe.Empty=>{print_i64(0)?},chooser.Maybe.Kept(_)=>{return Ok(8)}}
+    }
+    Ok(0)
+}

@@ -1,0 +1,18 @@
+
+import std.alloc
+fn main()->I64{
+    var buffer=bytes()
+    match buffer.try_push(65){
+        Ok(unit)=>{},
+        Err(error)=>{return 1}
+    }
+    match buffer.try_push(66){
+        Ok(unit)=>{},
+        Err(error)=>{return 2}
+    }
+    match print_view(buffer.view()){Ok(unit)=>{},Err(error)=>{return 3}}
+    match print_u64(buffer.len()){Ok(unit)=>{},Err(error)=>{return 4}}
+    let failure=alloc.PushError{item:7,error:alloc.AllocationError.OutOfMemory}
+    let _=print_i64(I64.from(failure.item))
+    0
+}

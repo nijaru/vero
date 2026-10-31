@@ -1,0 +1,104 @@
+struct Row['a]{piece:ByteView['a], other:ByteView['a]}
+struct Outer['a]{row:Row['a],count:I64}
+struct Owned['a]{piece:ByteView['a],payload:Bytes}
+fn copy['r,'a](row:&'r Row['a])->ByteView['a]{row.piece}
+fn slot['r,'a](row:&'r Row['a])->&'r ByteView['a]{&row.piece}
+fn project['r,'a](outer:&'r Outer['a])->&'r Row['a]{&outer.row}
+fn save['r,'a](row:&'r mut Row['a],piece:ByteView['a])->Unit{row.piece=piece}
+fn add['r,'a](values:&'r mut List[ByteView['a]],piece:ByteView['a])->Unit{values.push(piece)}
+fn nested['r,'s,'a](row:&'r &'s Row['a])->ByteView['a]{row.piece}
+fn equivalent['r,'a,'b](row:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {row}
+fn independent['a](piece:ByteView['a])->ByteView['a]{
+    let owned=Owned{piece:piece,payload:bytes()}
+    owned_piece(&owned)
+}
+fn owned_piece['r,'a](owned:&'r Owned['a])->ByteView['a]{owned.piece}
+fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->Unit{owned.piece=piece}
+fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
+fn reset_row['a](row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
+fn reset_branch['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
+    if first {*slot=b"R"}else{*slot=b"S"}
+    *slot
+}
+fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->Unit{
+    row.piece=data.view()
+    row.piece=b"T"
+    data.set(0,85)
+}
+fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->Unit{
+    *slot=data.view()
+    *slot=b"V"
+    data.set(0,87)
+}
+fn main()->Result[I64,IoError] {
+    let escaped={let row=Row{piece:b"A",other:b"unused"}
+copy(&row)}
+    print_view(escaped)?
+    let row:Row['static]=Row{piece:b"B",other:b"unused"}
+    let pointer=&row
+    print_view(nested(&pointer))?
+    print_view(*slot(pointer))?
+    let equal:&Row['static]=equivalent(pointer)
+    print_view(equal.piece)?
+    var left=bytes()
+    left.push(67)
+    var right=bytes()
+    right.push(68)
+    var pair=Row{piece:left.view(),other:right.view()}
+    let alias=&mut pair
+    alias.piece=b"E"
+    left.push(70)
+    print_view(alias.piece)?
+    print_view(alias.other)?
+    var target:Row['static]=Row{piece:b"old",other:b"unused"}
+    save(&mut target,b"F")
+    print_view(target.piece)?
+    var values:List[ByteView['static]]=list()
+    add(&mut values,b"G")
+    print_view(values.at(0))?
+    let temporary=(&Row{piece:b"H",other:b"unused"}).piece
+    print_view(temporary)?
+    var outer=Outer{row:Row{piece:b"I",other:b"unused"},count:0}
+    let inside=project(&outer)
+    outer.count=9
+    print_view(inside.piece)?
+    print_i64(outer.count)?
+    var first=Row{piece:b"J",other:b"unused"}
+    var second=Row{piece:b"K",other:b"unused"}
+    var parent=&mut first
+    let child=&*parent
+    parent=&mut second
+    print_view(child.piece)?
+    parent.piece=b"L"
+    print_view(parent.piece)?
+    print_view(independent(b"M"))?
+    let wrapped:Result[Row['static],Unit]=Ok(Row{piece:b"N",other:b"unused"})
+    let reference=&wrapped
+    let selected=match reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
+    print_view(selected)?
+    var owned=Owned{piece:b"old",payload:bytes()}
+    save_owned(&mut owned,b"O")
+    print_view(owned.piece)?
+    let static_piece={var data=bytes()
+    data.push(65)
+    var piece=data.view()
+    reset_slot(&mut piece)}
+    print_view(static_piece)?
+    var data=bytes()
+    data.push(66)
+    var reset_target=Row{piece:data.view(),other:data.view()}
+    print_view(reset_row(&mut reset_target))?
+    print_view(reset_target.other)?
+    var piece=data.view()
+    print_view(reset_branch(&mut piece,true))?
+    print_view(reset_branch(&mut piece,false))?
+    var released_row=Row{piece:b"",other:b""}
+    release_row(&mut released_row,&mut data)
+    print_view(released_row.piece)?
+    print_view(data.view())?
+    var released_slot=b""
+    release_slot(&mut released_slot,&mut data)
+    print_view(released_slot)?
+    print_view(data.view())?
+    Ok(0)
+}

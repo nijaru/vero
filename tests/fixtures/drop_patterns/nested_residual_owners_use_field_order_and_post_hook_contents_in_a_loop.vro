@@ -1,0 +1,29 @@
+
+struct Mark { n: I64 }
+impl Drop for Mark {
+    fn drop(self: &mut Mark) -> Unit { let _ = print_i64(self.n) }
+}
+enum Choice { Full(Mark), Empty }
+struct Owner { tag: I64, child: Mark, choice: Choice }
+impl Drop for Owner {
+    fn drop(self: &mut Owner) -> Unit {
+        let _ = print_i64(self.tag)
+        self.child = Mark { n: self.tag + 20 }
+        self.choice = Choice.Empty
+        let _ = print_i64(8)
+    }
+}
+struct Plain { before: Mark, owner: Owner, after: Mark }
+fn main() -> I64 {
+    var iteration = 0
+    while iteration < 2 {
+        let Plain { owner: Owner { tag, .. }, .. } = Plain {
+            before: Mark { n: 1 },
+            owner: Owner { tag: 2, child: Mark { n: 3 }, choice: Choice.Full(Mark { n: 5 }) },
+            after: Mark { n: 4 }
+        }
+        let _ = print_i64(tag)
+        iteration = iteration + 1
+    }
+    0
+}

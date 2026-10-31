@@ -1,0 +1,38 @@
+
+import "pool.vro"
+import "chooser.vro"
+struct Wrap[T]{marker:I64,item:T}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{let _=print_i64(self.marker)}}
+fn exercise(left_present:Bool,right_present:Bool,keep:Bool,first:Bool,left_first:Bool)->Result[I64,IoError]{
+    var x=7;var y=9
+    {
+        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        {
+            let left=if left_present{Ok(Wrap{marker:101,item:match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}})}else{Err(31)}
+            let right=if right_present{Ok(Wrap{marker:202,item:match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}})}else{Err(37)}
+            let chosen=chooser.choose(keep,left,first,right,left_first)
+            let result=chooser.relay(true,Err(17),false,chosen,false)
+            match &result{
+                Ok(value)=>{print_i64(**value.item.get())?},
+                Err(code)=>{
+                    print_i64(*code)?
+                    {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}
+                    {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
+                }
+            }
+        }
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
+    }
+    x=11;y=13;print_i64(x+y)?;Ok(0)
+}
+fn main()->Result[I64,IoError]{
+    let _=exercise(true,true,true,true,true)?
+    let _=exercise(true,true,true,false,false)?
+    let _=exercise(true,true,false,false,true)?
+    let _=exercise(true,true,false,true,false)?
+    let _=exercise(false,true,true,true,true)?
+    let _=exercise(true,false,true,false,false)?
+    let _=exercise(false,false,true,true,true)?
+    exercise(false,false,false,false,false)
+}

@@ -1,0 +1,115 @@
+
+struct Row['data]{piece:ByteView['data],payload:Bytes}
+struct Rows['slot,'data]{current:&'slot mut Row['data],previous:&'slot ByteView['data]}
+fn old_row['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
+let previous=replace(&mut parent,move next)
+Rows{current:parent,previous:&previous.piece}
+}
+struct Pointers['slot,'data]{current:&'slot mut &'data I64,previous:&'slot &'data I64}
+fn old_pointer['slot,'data](var parent:&'slot mut &'data I64,next:&'slot mut &'data I64)->Pointers['slot,'data]{
+let previous=replace(&mut parent,move next)
+Pointers{current:parent,previous:&*previous}
+}
+fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{
+*parent=move replacement
+&mut **parent
+}
+struct Peers['a]{current:&'a mut I64,previous:&'a mut I64}
+fn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{
+let previous=replace(&mut parent,move replacement)
+Peers{current:parent,previous:&mut *previous}
+}
+fn ancestor['a](parent:&'a mut I64)->&'a mut I64{
+&mut *parent
+}
+fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->Unit{
+*slot=move parent
+}
+fn write_pair(left:&mut I64,right:&mut I64)->Unit{
+*left=31
+*right=32
+}
+fn repeated(first:Bool)->I64{
+var a=1
+var b=2
+var parent=&mut a
+var replacement=&mut b
+var i=0
+while i<2{
+let child=if first{
+swap(&mut parent,&mut replacement)
+&mut *replacement
+}else{&mut *replacement}
+*parent=10
+*child=20
+i=i+1
+}
+*parent
+}
+fn main()->Result[I64,IoError]{
+var a=1
+var b=2
+var parent=&mut a
+let child=rebind(&mut parent,&mut b)
+*child=12
+print_i64(*child)?
+*parent=13
+print_i64(*parent)?
+var c=3
+var d=4
+var peer=&mut c
+let Peers{current:peer,previous:previous}=old(peer,&mut d)
+*previous=20
+*peer=30
+print_i64(*previous+*peer)?
+write_pair(&mut *peer,&mut *previous)
+print_i64(*previous+*peer)?
+var e=5
+var f=6
+var slot=&mut e
+let whole=&mut f
+slot=ancestor(&mut *whole)
+*slot=40
+print_i64(*slot)?
+*whole=41
+print_i64(*whole)?
+var g=7
+var h=8
+var continuing=&mut g
+let original=&mut h
+reset(&mut continuing,&mut *original)
+*continuing=60
+print_i64(*continuing)?
+*original=61
+print_i64(*original)?
+print_i64(repeated(true))?
+print_i64(repeated(false))?
+var data_a=bytes()
+data_a.push(65)
+var data_b=bytes()
+data_b.push(66)
+let escaped={
+var left=Row{piece:data_a.view(),payload:bytes()}
+var right=Row{piece:data_b.view(),payload:bytes()}
+right.payload.push(88)
+var current=&mut left
+let Rows{current:current,previous:previous}=old_row(current,&mut right)
+*current=Row{piece:data_b.view(),payload:bytes()}
+print_view(*previous)?
+print_view(current.piece)?
+*previous
+}
+print_view(escaped)?
+print_view(b"\n")?
+let n=7
+let m=8
+let replacement=9
+var first=&n
+var second=&m
+var outer=&mut first
+let Pointers{current:outer,previous:old_inner}=old_pointer(outer,&mut second)
+*outer=&replacement
+print_i64(* *old_inner)?
+print_i64(* *outer)?
+Ok(0)
+}

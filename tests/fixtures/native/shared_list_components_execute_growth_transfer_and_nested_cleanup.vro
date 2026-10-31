@@ -1,0 +1,40 @@
+
+fn append['a](saved:&mut List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
+fn first['a](saved:&List[ByteView['a]])->ByteView['a]{saved.at(0)}
+fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
+fn append_number(saved:&mut List[I64])->Unit{saved.push(9)}
+fn main()->Result[I64,IoError]{
+var data=bytes()
+data.push(65)
+var saved:List[ByteView]=list()
+append(&mut saved,data.view())
+let view=first(&saved)
+saved.push(b"second\n")
+print_view(view)?
+print_view(b"\n")?
+let relocated=forward(move saved)
+print_view(relocated.at(1))?
+let after={var local:List[ByteView]=list()
+local.push(data.view())
+local.at(0)}
+print_view(after)?
+print_view(b"\n")?
+let n=7
+var refs:List[&I64]=list()
+refs.push(&n)
+print_i64(*refs.at(0))?
+var wrapped:List[Result[ByteView,Unit]]=list()
+wrapped.push(Ok(b"wrapped\n"))
+wrapped.push(Err(()))
+match wrapped.at(0){Ok(v)=>{print_view(v)?},Err(e)=>{()}}
+var inner:List[ByteView]=list()
+inner.push(data.view())
+var outer:List[List[ByteView]]=list()
+outer.push(move inner)
+print_view(outer.at(0).at(0))?
+print_view(b"\n")?
+var numbers:List[I64]=list()
+append_number(&mut numbers)
+print_i64(numbers.at(0))?
+Ok(0)
+}

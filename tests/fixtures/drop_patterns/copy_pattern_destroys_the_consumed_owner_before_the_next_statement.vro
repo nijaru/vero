@@ -1,0 +1,30 @@
+
+struct Tagged['a] { value: I64, count: &'a mut I64 }
+impl['a] Drop for Tagged['a] {
+    fn drop(self: &mut Tagged['a]) -> Unit { *self.count = *self.count + 1 }
+}
+struct Scalar { n: I64 }
+impl Drop for Scalar {
+    fn drop(self: &mut Scalar) -> Unit {
+        self.n = self.n + 1
+        let _ = print_i64(self.n)
+    }
+}
+struct Empty {}
+impl Drop for Empty {
+    fn drop(self: &mut Empty) -> Unit { let _ = print_i64(11) }
+}
+fn observe(count: &mut I64) -> I64 {
+    let Tagged { value, .. } = Tagged { value: 7, count: &mut *count }
+    value + *count
+}
+fn main() -> I64 {
+    var count = 0
+    let _ = print_i64(observe(&mut count))
+    let _ = print_i64(count)
+    let Scalar { n } = Scalar { n: 4 }
+    let _ = print_i64(n)
+    let Scalar { .. } = Scalar { n: 9 }
+    let Empty {} = Empty {}
+    0
+}

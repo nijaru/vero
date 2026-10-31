@@ -1,0 +1,32 @@
+
+import "pool.vro"
+import "helpers.vro"
+fn main()->Result[I64,IoError]{
+    var x=7;var y=9
+    {
+        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
+        var round=0
+        while round<3{
+            {
+                let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+                let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+                var items=helpers.collect(left,right,round!=2)
+                if round==1{items=helpers.clear(items)}
+                items=helpers.relay(items)
+                items=helpers.relay(items)
+                if round==0{print_i64(**items.at(0).get())?;print_i64(**items.at(1).get())?}
+                else{print_u64(items.len())?}
+            }
+            {
+                let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+                print_i64(**left.get())?
+            }
+            {
+                let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
+                print_i64(**right.get())?
+            }
+            round=round+1
+        }
+    }
+    x=11;y=13;print_i64(x+y)?;Ok(0)
+}

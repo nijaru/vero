@@ -1,0 +1,34 @@
+
+import "pool.vro"
+import "dispose.vro"
+struct Wrap[T]{item:T}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{}}
+fn main()->Result[I64,IoError]{
+    var x=7;var y=9
+    {
+        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
+        var empty:List[Wrap[pool.Lease['static,&'static mut I64]]]=list()
+        dispose.finish(empty)
+        var round=0
+        while round<3{
+            {
+                var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+                var right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+                if round!=0{swap(left.get_mut(),right.get_mut())}
+                var items:List[Wrap[pool.Lease[&mut I64]]]=list()
+                if round<2{items.push(Wrap{item:right});items.push(Wrap{item:left})}
+                if round==0{dispose.clear(items)}else{dispose.finish(items)}
+            }
+            {
+                let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
+                print_i64(**left.get())?
+            }
+            {
+                let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
+                print_i64(**right.get())?
+            }
+            round=round+1
+        }
+    }
+    x=11;y=13;print_i64(x+y)?;Ok(0)
+}

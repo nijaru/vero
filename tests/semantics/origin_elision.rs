@@ -1,0 +1,107 @@
+use crate::support;
+
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+#[test]
+fn native_elision_preserves_slot_borrows_aliases_and_independent_data() {
+    let directory = Directory::new();
+    directory.write(
+        "views.vro",
+        include_str!("../fixtures/origin_elision/native_elision_preserves_slot_borrows_aliases_and_independent_data.vro"),
+    );
+    let binary = directory.build(
+        include_str!("../fixtures/origin_elision/native_elision_preserves_slot_borrows_aliases_and_independent_data-2.vro"),
+        "main",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n7\n2\n2\n1\n2\n3\n2\nA\n9\nAAB!\n",
+        b"",
+    );
+}
+
+#[test]
+fn ambiguous_result_relations_are_not_guessed_from_types_or_bodies() {
+    for source in [
+        "struct Limits{end:U64}\nfn prefix(data:ByteView,limits:&Limits)->ByteView{data.slice(0,limits.end)}",
+        "struct Index{data:Bytes}\nfn find(index:&Index,key:ByteView)->ByteView{index.data.view()}",
+        "fn choose(left:ByteView,right:ByteView)->ByteView{left}",
+        "fn choose(left:&I64,right:&Bool)->&I64{left}",
+        "fn choose(left:ByteView,right:ByteView,label:ByteView['static])->ByteView{left}",
+        "fn choose['a,'b](left:ByteView['a],right:ByteView['b])->ByteView where 'a:'b{left}",
+        "type Erased['a]=I64 where 'a:'static\nfn absent['a](ignored:Erased['a])->ByteView{b\"x\"}",
+        "fn absent[T](value:T)->ByteView where T:'static{b\"x\"}",
+        "fn absent['a]()->ByteView where 'a:'static{b\"x\"}",
+        "type Coupled['a]=&'a ByteView['a]\nfn get['data](slot:&ByteView['data],other:ByteView)->Coupled{slot}",
+    ] {
+        let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "B003", "{source}: {error:?}");
+        assert!(
+            error.message.contains("cannot infer"),
+            "{source}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn output_elision_does_not_assume_output_bounds_or_erase_alias_obligations() {
+    for source in [
+        "type StaticView['a]=ByteView['a] where 'a:'static\nfn bad(data:ByteView)->StaticView{data}",
+        "type Erased['a]=I64 where 'a:'static\nfn bad(data:ByteView)->Erased{0}",
+        "type StaticView['a]=ByteView['a] where 'a:'static\nfn bad(data:ByteView,label:ByteView['static])->StaticView{data}",
+        "type Erased['a]=I64 where 'a:'static\nfn bad(data:ByteView,label:ByteView['static])->Erased{0}",
+    ] {
+        let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "B003", "{source}: {error:?}");
+        assert!(error.message.contains("outlives"), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
+    for source in [
+        "fn bad['data](slot:&mut &'data mut I64)->&mut &mut I64{slot}",
+        "fn bad(data:ByteView)->&I64{let local=7;&local}",
+        "fn bad[T](value:T,label:ByteView['static])->&T where T:'static{&value}",
+        "fn slot['data](value:&ByteView['data],label:ByteView['static])->&ByteView['data]{value}\nfn escape()->U64{let result={let local=b\"A\";slot(&local,b\"field\")};result.len()}",
+        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->U64{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
+        "fn view(data:&Bytes)->ByteView{data.view()}\nfn escape()->U64{let result={let local=bytes();view(&local)};result.len()}",
+    ] {
+        let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "B003", "{source}: {error:?}");
+        assert!(
+            !error.message.contains("cannot infer"),
+            "{source}: {error:?}"
+        );
+    }
+    check_source(
+        "fn good['data](slot:&mut &'data mut I64)->&mut &'data mut I64{slot}\nfn main()->I64{0}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn origin_omission_does_not_infer_types_or_bind_declaration_origins() {
+    for source in [
+        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder[_])->Unit{}",
+        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder)->Unit{}",
+        "type Ref['a]=&'a I64\nstruct Bad{value:Ref}",
+        "type Bad=&'_ I64",
+        "struct Bad{value:ByteView['_]}",
+        "fn elided(value:&I64)->&I64{value}\nfn main()->I64{let n=7;*elided['_](&n)}",
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "T001", "{source}: {error:?}");
+    }
+}

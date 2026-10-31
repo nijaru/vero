@@ -1,0 +1,16 @@
+
+struct Pointer['a,T] { value: &'a mut T }
+fn from_result[T](target: Result[&mut T,I64], value:T)->Unit {
+    match target { Ok(slot) => { *slot=value }, Err(error) => {} }
+}
+fn from_record['a,T](holder: Pointer['a,T], value:T)->Unit {
+    let Pointer { value:slot } = move holder
+    *slot=value
+}
+fn main()->I64 {
+    var n=1
+    from_result(Ok(&mut n),2)
+    from_record(Pointer { value:&mut n },3)
+    let _=print_i64(n)
+    0
+}

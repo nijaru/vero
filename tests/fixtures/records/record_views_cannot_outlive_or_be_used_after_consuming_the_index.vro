@@ -1,0 +1,14 @@
+
+import "rows.vro"
+fn escaped() -> ByteView['static] {
+    var input = bytes()
+    input.push(107)
+    input.push(61)
+    input.push(118)
+    input.push(10)
+    match rows.parse(input) {
+        Ok(index) => { index.entry(0).value },
+        Err(error) => { b"" }
+    }
+}
+fn main() -> I64 { 0 }

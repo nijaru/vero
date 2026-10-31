@@ -1,0 +1,33 @@
+
+import "views.vro" as v
+fn main()->Result[I64,IoError]{
+    let n=7
+    print_i64(*v.forward(v.direct(&n)))?
+    print_i64(*v.ignore(&n,0))?
+    let row=v.make(b"AB")
+    print_i64(*row.count())?
+    print_i64(*v.count(&row))?
+    print_u64(v.scoped(&row,b".").len())?
+    match v.fallible(&row){Ok(value)=>{print_i64(*value)?},Err(_)=>{return Ok(1)}}
+    let escaped={let local=v.Row.new(b"XYZ");local.data()}
+    print_u64(escaped.len())?
+    var data=bytes();data.push(65);data.push(66)
+    match v.marked(data.view()){
+        v.Mark.Data(value)=>{print_u64(value.len())?}
+        v.Mark.Empty=>{return Ok(3)}
+    }
+    let limited={let end=2;v.bounded(data.view(),&end)}
+    match v.wrap(v.prefix(limited,1)){
+        Ok(value)=>{print_view(value)?;print_view(b"\n")?}
+        Err(_)=>{return Ok(2)}
+    }
+    var value=8
+    let reference=v.reborrow(&mut value)
+    *reference=9
+    print_i64(value)?
+    print_view(v.labeled(data.view(),b"."))?
+    print_view(v.bounded_label(data.view(),b".."))?
+    let fixed={let literal=b"!\n";v.static_input(literal)}
+    print_view(fixed)?
+    Ok(0)
+}

@@ -1,0 +1,15 @@
+
+import "pointees.vro"
+fn main()->Result[I64,IoError]{
+ var a=1;var b=2;var ra=&mut a;var rb=&mut b
+ {
+  let xs=pointees.collect(&mut ra,&mut rb)
+  let out=pointees.forward(xs)
+  let twice=pointees.forward(out)
+  let composed=pointees.relay(twice)
+  print_i64(**composed.at(0))?
+  let _=pointees.clear(composed)
+ }
+ print_i64(*ra)?;print_i64(*rb)?
+ a=3;b=4;print_i64(a+b)?;Ok(0)
+}

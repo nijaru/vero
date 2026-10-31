@@ -233,7 +233,7 @@ into_bytes consumes the index and recovers its input; callers may edit/re-parse 
 after dependent views cease to be used.
 
 Entry[T] and its generic construction preserve both values' borrowed dependencies.
-Lookup[T] is a local enum, not a builtin. tests/records.rs composes stored entries,
+Lookup[T] is a local enum, not a builtin. tests/semantics/records.rs composes stored entries,
 lookup with a temporary key, input recovery, and re-parsing. It compares independent
 grammar/lookup expectations and distinguishes current staging friction from genuine
 lifetime/ownership failures. New [design witnesses](../docs/design-witnesses.md) extend

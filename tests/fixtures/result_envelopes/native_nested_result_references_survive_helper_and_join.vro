@@ -1,0 +1,16 @@
+
+fn choose['s,'d](left:&'s mut &'d mut I64,right:&'s mut &'d mut I64,parent:&'d mut I64,first:Bool)->&'s mut &'d mut I64{
+    if first{*left=parent;left}
+    else{*right=parent;right}
+}
+fn forward['s,'d](left:&'s mut &'d mut I64,right:&'s mut &'d mut I64,parent:&'d mut I64,first:Bool)->&'s mut &'d mut I64{
+    choose(left,right,parent,first)
+}
+fn exercise(first:Bool)->Unit{
+    var x=1;var y=2;var z=3;
+    var left=&mut x;var right=&mut y;
+    let selected=loop{break forward(&mut left,&mut right,&mut z,first)};
+    **selected=7;
+    let _=print_i64(z);
+}
+fn main()->I64{exercise(true);exercise(false);0}

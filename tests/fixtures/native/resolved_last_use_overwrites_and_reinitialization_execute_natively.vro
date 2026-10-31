@@ -1,0 +1,115 @@
+
+fn append(n: I64, b: &mut Bytes) -> I64 { b.push(65)
+n + I64.from(b.len()) }
+fn last_use() -> I64 {
+    var b = bytes()
+    let v = b.view()
+    append(I64.from(v.len()), &mut b)
+}
+fn branch(flag: Bool) -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    if flag { v = b.view() } else { v = b.view() }
+    a.push(1)
+    I64.from(v.len())
+}
+fn continuing(flag: Bool) -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    if flag { return 8 } else { v = b.view() }
+    a.push(1)
+    I64.from(v.len())
+}
+enum Switch { Left, Right }
+fn matched() -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    match Switch.Left {
+        Switch.Left => { v = b.view() },
+        Switch.Right => { v = b.view() }
+    }
+    a.push(1)
+    I64.from(v.len())
+}
+fn overwrite() -> I64 {
+    var b = bytes()
+    var v = b.view()
+    v = { b.push(65)
+b.view() }
+    I64.from(v.len())
+}
+fn replace_owner() -> I64 {
+    var b = bytes()
+    b.push(65)
+    let v = b.view()
+    b = { let _ = v.len()
+bytes() }
+    I64.from(b.len())
+}
+fn initialized(flag: Bool) -> I64 {
+    var b = bytes()
+    let old = move b
+    if flag { b = bytes() } else { b = bytes() }
+    b.push(1)
+    I64.from(b.len())
+}
+fn loop_body() -> I64 {
+    var b = bytes()
+    var i = 0
+    while i < 2 { b = bytes()
+b.push(1)
+let _ = move b
+i = i + 1 }
+    i
+}
+fn consume(b: Bytes) -> Bool { b.len() > 0 }
+fn loop_condition() -> I64 {
+    var b = bytes()
+    b.push(1)
+    while consume(move b) { b = bytes() }
+    0
+}
+fn loop_overwrite() -> I64 {
+    var a = bytes()
+    let b = bytes()
+    var v = a.view()
+    var i = 0
+    while i < 2 { v = b.view()
+a.push(1)
+let _ = v.len()
+i = i + 1 }
+    I64.from(a.len())
+}
+fn shadow() -> I64 {
+    var b = bytes()
+    let v = b.view()
+    { let v = b"abc"
+b.push(65)
+let _ = v.len() }
+    I64.from(b.len())
+}
+fn never_binding() -> I64 {
+    if false { let unused = { return 7 } } else { let answer = 3
+answer }
+}
+fn main() -> Result[I64, IoError] {
+    print_i64(last_use())?
+    print_i64(branch(true))?
+    print_i64(branch(false))?
+    print_i64(continuing(true))?
+    print_i64(continuing(false))?
+    print_i64(matched())?
+    print_i64(overwrite())?
+    print_i64(replace_owner())?
+    print_i64(initialized(true))?
+    print_i64(initialized(false))?
+    print_i64(loop_body())?
+    print_i64(loop_condition())?
+    print_i64(loop_overwrite())?
+    print_i64(shadow())?
+    print_i64(never_binding())?
+    Ok(0)
+}

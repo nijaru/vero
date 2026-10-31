@@ -1,0 +1,37 @@
+
+import std.text
+type Text=text.Text
+struct Mark{number:I64}
+impl Drop for Mark{fn drop(self:&mut Mark)->Unit{let _=print_i64(self.number)}}
+fn reject()->Result[I64,text.InvalidText]{let _guard=Mark{number:99};var raw=bytes();raw.push(65);raw.push(255);let value=Text.from_bytes(move raw)?;Ok(I64.from(value.len()))}
+fn main()->Result[I64,text.InvalidText]{
+    var raw=bytes()
+    raw.push(195);raw.push(169)
+    var value=Text.from_bytes(move raw)?
+    let _=print_i64(I64.from(value.len()))
+    let _=print_i64(I64.from(value.count_scalars()))
+    let part=value.try_slice(0,2)
+    match part{Ok(part)=>{let _=print_view(part.as_bytes())},Err(error)=>{let _=error;return Ok(5)}}
+    value.append("🌍\0é")
+    let _=print_i64(I64.from(value.len()))
+    let _=print_i64(I64.from(value.count_scalars()))
+    let _=print_view(value.as_bytes())
+    let copy=Text.from_view(value.view())
+    let back=(move value).into_bytes()
+    let _=print_i64(I64.from(back.len()))
+    let _=print_i64(I64.from(copy.count_scalars()))
+    var empty=Text.new()
+    empty.append("")
+    let _=print_i64(I64.from(empty.view().count_scalars()))
+    var invalid=bytes()
+    invalid.push(65);invalid.push(255)
+    match Text.from_bytes(move invalid){
+        Ok(value)=>{let _=move value;return Ok(6)},
+        Err(error)=>{
+            let text.InvalidText{bytes,error}=move error
+            let _=print_view(bytes.view())
+            match error{Utf8Error.InvalidSequence(offset)=>{let _=print_i64(I64.from(offset))}}
+        }
+    }
+    reject()
+}

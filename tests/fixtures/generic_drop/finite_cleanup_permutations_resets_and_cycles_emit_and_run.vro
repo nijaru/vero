@@ -1,0 +1,35 @@
+
+struct Permute[T, U] { n: I64 }
+impl[T, U] Drop for Permute[T, U] {
+    fn drop(self: &mut Permute[T, U]) -> Unit {
+        let _=print_i64(self.n)
+        if self.n > 0 { let next: Permute[U, T] = Permute { n: self.n - 1 } }
+    }
+}
+struct Reset[T] { n: I64 }
+impl[T] Drop for Reset[T] {
+    fn drop(self: &mut Reset[T]) -> Unit {
+        let _=print_i64(self.n)
+        if self.n > 0 { let next: Reset[I64] = Reset { n: self.n - 1 } }
+    }
+}
+struct A[T] { n: I64 }
+struct B[T] { n: I64 }
+impl[T] Drop for A[T] {
+    fn drop(self: &mut A[T]) -> Unit {
+        let _=print_i64(self.n)
+        if self.n > 0 { let next: B[List[T]] = B { n: self.n - 1 } }
+    }
+}
+impl[T] Drop for B[T] {
+    fn drop(self: &mut B[T]) -> Unit {
+        let _=print_i64(self.n)
+        if self.n > 0 { let next: A[I64] = A { n: self.n - 1 } }
+    }
+}
+fn main() -> I64 {
+    { let p: Permute[I8, I64] = Permute { n: 2 } }
+    { let r: Reset[I8] = Reset { n: 2 } }
+    { let a: A[I8] = A { n: 3 } }
+    0
+}

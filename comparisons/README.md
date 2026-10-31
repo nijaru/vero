@@ -139,10 +139,10 @@ Choose new language features only for a concrete improvement across those uses.
 
 ## Findings
 
-Current corpus-level conclusions. Per-project pages own versions, commands, focused
-controls and remaining failures; [contract review](contracts.md) maps the same
-implementations to accepted Vero contracts. Repeated-check counts belong to those
-pages, not here.
+Corpus-level findings below concern differences between evidence routes and actual
+adapter defects. [Contract review](contracts.md) owns per-contract verdicts, including
+refused-owner return, helper extraction, progress and reborrowing. Per-project pages
+own versions, commands, focused controls and remaining failures.
 
 - **Affine reuse without borrowing is viable.** Bend 2, Granule and Linear Haskell
   execute shared selection/refusal kernels with single-owner values and no reference
@@ -165,26 +165,6 @@ pages, not here.
   references, rather than promising Vero's lexical Drop order. Immutable storage
   (Gleam, Elixir, Roc) returns replacements instead of recovering an owner in place;
   Swift COW permits escaping slices and can move mutation cost later.
-- **Refused-owner return is cheap and model-independent.** Every CLI port and the
-  executed Bend/Granule/Linear Haskell kernels return the actual supplied value or
-  handle, including GC languages and Bend's kind-generic result. Hylo's generic
-  carrier is checked but not executed. In by-value models that return is a copy, so
-  identity is observable for pointer-shaped resources but exclusivity is not
-  implied.
-- **Helper extraction and callbacks do not require copying.** Go method values,
-  Swift method references, Haskell typeclasses, Mojo traits and Koka effects all
-  process items through extracted helpers. A scoped consumer is a legitimate library
-  policy, not the only form that keeps view safety. Rust's `f(parent)` is the only
-  competing terser spelling, and it gives up the direct-call reservation rule.
-- **Progress belongs in ordinary data.** Go's `(n, err)`, Zig tagged progress,
-  Odin records, Rust error-prefix accumulation and Roc threaded state independently
-  preserve accepted prefixes. The corpus supports reusing `write_all`-style drains
-  rather than introducing a language transaction effect.
-- **Direct explicit `&mut` argument reservation has no external equivalent.** Rust
-  rejects the free-call case Vero accepts; Vero's bounded reservation route has
-  native coverage in [conformance](../docs/conformance.md#coverage-and-evidence-navigation),
-  while broader callable and piped combinations remain open. The corpus supplies no
-  external confirmation of the rule.
 - **Concrete ports expose real adapter defects.** Shared regressions found a
   delimiter-first Rust parser bug and Go/OCaml SIGPIPE-policy mismatches. Those were
   fixes in the ports, not evidence about the corresponding languages.

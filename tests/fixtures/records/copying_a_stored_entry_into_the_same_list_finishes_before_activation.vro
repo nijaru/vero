@@ -1,0 +1,10 @@
+
+import "rows.vro"
+fn main() -> I64 {
+    var entries: List[rows.Entry[ByteView]] = list()
+    entries.push(rows.Entry { key: b"k", value: b"v" })
+    entries.push(entries.at(0))
+    let _ = print_u64(entries.len())
+    let _ = print_view(entries.at(1).key)
+    0
+}

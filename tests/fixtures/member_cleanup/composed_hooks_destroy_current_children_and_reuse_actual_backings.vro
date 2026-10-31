@@ -1,0 +1,57 @@
+
+import "line.vro"
+struct Counted['a,'b]{writer:line.Line['a],count:&'b mut I64}
+impl['a,'b] Drop for Counted['a,'b]{
+    fn drop(self:&mut Counted['a,'b])->Unit{
+        self.writer.finish()
+        *self.count=*self.count+1
+    }
+}
+fn forward['a,'b](xs:List[Counted['a,'b]])->List[Counted['a,'b]]{xs}
+struct Child['a]{value:&'a mut I64}
+impl['a] Drop for Child['a]{
+    fn drop(self:&mut Child['a])->Unit{
+        *self.value=*self.value+10
+        let _=print_i64(*self.value)
+    }
+}
+enum Choice['a]{First(Child['a]),Last(Child['a]),Empty}
+impl['a] Drop for Choice['a]{
+    fn drop(self:&mut Choice['a])->Unit{
+        match self{
+            Choice.First(child)=>{*child.value=*child.value+1},
+            Choice.Last(child)=>{*child.value=*child.value+1},
+            Choice.Empty=>{}
+        }
+    }
+}
+struct Pair['a]{first:Choice['a],second:Choice['a]}
+impl['a] Drop for Pair['a]{
+    fn drop(self:&mut Pair['a])->Unit{
+        let first=replace(&mut self.first,Choice.Empty)
+        self.first=replace(&mut self.second,Choice.Empty)
+        self.second=first
+    }
+}
+fn main()->Result[I64,IoError]{
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    var first=0;var second=0
+    {
+        var xs:List[Counted]=list()
+        xs.push(Counted{writer:line.Line.new(&mut a),count:&mut first})
+        xs.push(Counted{writer:line.Line.new(&mut b),count:&mut second})
+        let values=forward(xs)
+        print_view(values.at(0).writer.get().view())?;print_view(b"\n")?
+    }
+    print_view(a.view())?;print_view(b.view())?
+    print_i64(first)?;print_i64(second)?
+    a.push(67);a.push(10);print_view(a.view())?
+    var n=0;var m=2
+    {
+        var xs:List[Pair]=list()
+        xs.push(Pair{first:Choice.First(Child{value:&mut n}),second:Choice.Last(Child{value:&mut m})})
+    }
+    print_i64(n)?;print_i64(m)?
+    Ok(0)
+}

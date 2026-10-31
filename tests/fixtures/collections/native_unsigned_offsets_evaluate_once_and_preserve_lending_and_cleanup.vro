@@ -1,0 +1,26 @@
+
+struct Token{n:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}}
+fn offset(mark:I64)->U64{let _=print_i64(mark);1}
+fn main()->Result[I64,IoError]{
+    var data=bytes()
+    data.push(65);data.push(66);data.push(67)
+    let length:U64=data.len()
+    print_i64(I64.from(length))?
+    print_i64(I64.from(data.at(offset(1))))?
+    let view=data.view()
+    let end:U64=view.len()
+    data.set(0,90)
+    print_view(data.slice(0,end))?
+    print_view(data.slice(end,end))?
+    var tokens:List[Token]=list()
+    tokens.push(Token{n:80});tokens.push(Token{n:81})
+    let count:U64=tokens.len()
+    print_i64(I64.from(count))?
+    print_i64(tokens.at(offset(2)).n)?
+    var i=0
+    var sum=0
+    while i<tokens.len(){sum=sum+tokens.at(i).n;i=i+1}
+    print_i64(sum)?
+    Ok(0)
+}

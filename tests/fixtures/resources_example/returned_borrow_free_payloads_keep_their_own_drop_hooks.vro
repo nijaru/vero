@@ -1,0 +1,20 @@
+
+import "pool.vro"
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+fn relay[T](items:List[T])->List[T]{items}
+fn main()->Result[I64,IoError]{
+    {
+        var first=pool.Pool.new(Token{id:1})
+        var second=pool.Pool.new(Token{id:2})
+        {
+            var leases:List[pool.Lease[Token]]=list()
+            let a=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            let b=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            leases.push(a);leases.push(b)
+            let forwarded=relay(leases)
+        }
+        print_i64(3)?
+    }
+    print_i64(4)?;Ok(0)
+}

@@ -1,0 +1,11 @@
+
+pub struct Code{pub value:I64}
+pub fn root[T](keep:Bool,left:T,right:T)->Result[T,Code]{
+    if keep{let _=right;Ok(left)}else{let _=left;let _=right;Err(Code{value:31})}
+}
+pub fn choose[T](first:Bool,left:Result[T,Code],right:Result[T,Code])->Result[T,Code]{
+    if first{left}else{right}
+}
+pub fn retain[T](keep:Bool,slot:&mut Result[T,Code])->Unit{
+    if !keep{*slot=Err(Code{value:37})}
+}

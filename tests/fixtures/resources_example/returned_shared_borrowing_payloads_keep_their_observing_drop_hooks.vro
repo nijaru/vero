@@ -1,0 +1,26 @@
+
+import "pool.vro"
+struct Watch['a]{view:ByteView['a]}
+impl['a] Drop for Watch['a]{
+    fn drop(self:&mut Watch['a])->Unit{
+        let _=print_view(self.view);let _=print_view(b"\n")
+    }
+}
+fn relay[T](items:List[T])->List[T]{items}
+fn main()->Result[I64,IoError]{
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    {
+        var first=pool.Pool.new(Watch{view:a.view()})
+        var second=pool.Pool.new(Watch{view:b.view()})
+        {
+            var leases:List[pool.Lease[Watch]]=list()
+            let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
+            let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
+            leases.push(left);leases.push(right)
+            let forwarded=relay(leases)
+        }
+        print_i64(3)?
+    }
+    print_i64(4)?;Ok(0)
+}

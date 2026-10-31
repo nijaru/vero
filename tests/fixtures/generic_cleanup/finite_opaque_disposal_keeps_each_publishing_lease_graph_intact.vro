@@ -1,0 +1,12 @@
+pub struct Pair[T] {
+    pub left: T,
+    pub right: T
+}
+pub fn consume_pair[T](var values: Pair[T]) -> Unit {
+    swap(&mut values.left, &mut values.right)
+}
+pub fn consume[T](left: T, right: T) -> Unit {
+}
+pub fn reordered[T](var left: T, var right: T) -> Unit {
+    swap(&mut left, &mut right)
+}

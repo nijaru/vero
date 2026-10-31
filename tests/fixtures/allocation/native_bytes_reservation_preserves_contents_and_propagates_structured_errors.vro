@@ -1,0 +1,31 @@
+
+import std.alloc
+struct Guard{number:I64}
+impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.number)}}
+fn fail()->Result[Unit,alloc.AllocationError]{
+    let _guard=Guard{number:99}
+    var b=bytes()
+    b.push(90)
+    b.try_reserve(18446744073709551615)?
+    Ok(())
+}
+fn main()->Result[Unit,alloc.AllocationError]{
+    var b=bytes()
+    Bytes.try_reserve(&mut b,0)?
+    b.try_reserve(3)?
+    let _=print_u64(b.len())
+    b.push(65);b.push(66);b.push(67)
+    match b.try_reserve(9223372036854775807){
+        Ok(_)=>{return Err(alloc.AllocationError.OutOfMemory)},
+        Err(error)=>{match error{
+            alloc.AllocationError.OutOfMemory=>{return Err(error)},
+            alloc.AllocationError.CapacityOverflow=>{}
+        }}
+    }
+    let _=print_view(b.view())
+    let _=print_u64(b.len())
+    b.try_reserve(32)?
+    b.push(68)
+    let _=print_view(b.view())
+    fail()
+}

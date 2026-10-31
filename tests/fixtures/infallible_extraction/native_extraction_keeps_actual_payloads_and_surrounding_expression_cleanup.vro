@@ -1,0 +1,8 @@
+
+struct Hidden{empty:Never}
+pub struct EmptyError{hidden:Hidden}
+pub struct Ticket['a]{pub id:I64,count:&'a mut I64}
+impl['a] Drop for Ticket['a]{fn drop(self:&mut Ticket['a])->Unit{*self.count=*self.count+1}}
+pub fn ticket(count:&mut I64)->Result[Ticket,EmptyError]{Ok(Ticket{id:7,count:count})}
+pub fn pure[T](value:T)->Result[T,EmptyError]{Ok(value)}
+pub fn empty[T]()->Result[List[T],Never]{Ok(list())}

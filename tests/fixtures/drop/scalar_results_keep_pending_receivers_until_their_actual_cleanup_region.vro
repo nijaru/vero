@@ -1,0 +1,14 @@
+
+struct R{n:I64}
+impl R{fn value(self:&R)->I64{self.n}}
+impl Drop for R{fn drop(self:&mut R)->Unit{let _=print_i64(self.n)}}
+fn combine(a:I64,b:I64)->I64{let _=print_i64(30);a+b}
+fn take(r:R)->I64{r.n}
+fn main()->Result[I64,IoError]{
+    print_i64(combine(R{n:1}.value(),{let r=R{n:2};3}))?
+    print_i64(take(R{n:3}))?
+    var count=0
+    while (R{n:5}.value()==5)&&count<1{count=count+1}
+    print_i64(count)?
+    Ok(0)
+}

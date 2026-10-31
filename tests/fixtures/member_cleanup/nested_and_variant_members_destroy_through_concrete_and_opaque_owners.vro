@@ -1,0 +1,44 @@
+
+import "line.vro"
+enum Either['a]{A(line.Line['a]),B(line.Line['a])}
+fn identity[T](x:T)->T{x}
+fn forward['a](xs:List[line.Line['a]])->List[line.Line['a]]{xs}
+fn nested['a](xs:List[List[line.Line['a]]])->Unit{let _=identity(xs)}
+fn variants['a](xs:List[Either['a]])->Unit{let _=identity(xs)}
+struct Bag['a]{nested:List[List[line.Line['a]]],variants:List[Either['a]]}
+struct Wrap[T]{value:T}
+fn opaque[T](x:T)->Unit{}
+fn main()->Result[I64,IoError]{
+    {let empty:List[line.Line['static]]=list();let _=forward(empty)}
+    var a=bytes();a.push(65)
+    var b=bytes();b.push(66)
+    {
+        var xs:List[line.Line]=list()
+        xs.push(line.Line.new(&mut a));xs.push(line.Line.new(&mut b))
+        var outer:List[List[line.Line]]=list();outer.push(xs)
+        nested(outer)
+    }
+    var c=bytes();c.push(67)
+    var d=bytes();d.push(68)
+    {
+        var xs:List[Either]=list()
+        xs.push(Either.A(line.Line.new(&mut c)));xs.push(Either.B(line.Line.new(&mut d)))
+        variants(xs)
+    }
+    var e=bytes();e.push(69)
+    var f=bytes();f.push(70)
+    {
+        var xs:List[line.Line]=list();xs.push(line.Line.new(&mut e))
+        var outer:List[List[line.Line]]=list();outer.push(xs)
+        var ys:List[Either]=list();ys.push(Either.B(line.Line.new(&mut f)))
+        opaque(Bag{nested:outer,variants:ys})
+    }
+    var g=bytes();g.push(71)
+    {
+        var xs:List[Wrap[Wrap[line.Line]]]=list()
+        xs.push(Wrap{value:Wrap{value:line.Line.new(&mut g)}})
+    }
+    print_view(a.view())?;print_view(b.view())?;print_view(c.view())?
+    print_view(d.view())?;print_view(e.view())?;print_view(f.view())?;print_view(g.view())?
+    Ok(0)
+}

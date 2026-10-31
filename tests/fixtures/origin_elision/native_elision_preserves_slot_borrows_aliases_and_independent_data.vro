@@ -1,0 +1,26 @@
+
+pub type Borrow['a]=&'a I64
+pub type View['a]=ByteView['a]
+pub type Ignored['a]=I64
+pub struct Row['data]{bytes:ByteView['data],stored_count:I64}
+pub enum Mark['data]{Data(View['data]),Empty}
+impl['data] Row['data]{
+    pub fn new(data:ByteView['data])->Row['data]{Row{bytes:data,stored_count:I64.from(data.len())}}
+    pub fn count(self:&Row['data])->Borrow{&self.stored_count}
+    pub fn data(self:&Row['data])->View['data]{self.bytes}
+}
+pub fn make(input:View)->Row{Row{bytes:input,stored_count:I64.from(input.len())}}
+pub fn marked(input:View)->Mark{Mark.Data(input)}
+pub fn count(row:&Row)->Borrow{&row.stored_count}
+pub fn fallible(row:&Row)->Result[Borrow,Bool]{Ok(&row.stored_count)}
+pub fn scoped(row:&Row,label:View['static])->View{row.bytes.slice(0,label.len())}
+pub fn forward[T](input:&T)->&T{input}
+pub fn direct(input:Borrow['_])->&'_ I64{input}
+pub fn ignore(input:&I64,n:Ignored)->&I64{input}
+pub fn prefix(input:View,end:U64)->View{input.slice(0,end)}
+pub fn bounded['data](input:View['data],end:&U64)->View['data]{input.slice(0,*end)}
+pub fn wrap(input:View)->Result[View,Bool]{Ok(input)}
+pub fn reborrow(input:&mut I64)->&mut I64{input}
+pub fn labeled(input:View,label:View['static])->View{input.slice(0,label.len())}
+pub fn bounded_label['label](input:View,label:View['label])->View where 'label:'static{input.slice(0,label.len())}
+pub fn static_input(input:View['static])->View{input}

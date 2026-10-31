@@ -1,0 +1,51 @@
+
+enum Child{A(I64),B(I64)}
+impl Drop for Child{
+    fn drop(self:&mut Child)->Unit{
+        match self{
+            Child.A(n)=>{let _=print_i64(*n)},
+            Child.B(n)=>{let _=print_i64(*n)}
+        }
+    }
+}
+struct Parent['a]{p:&'a mut I64,child:Child}
+impl['a] Drop for Parent['a]{
+    fn drop(self:&mut Parent['a])->Unit{*self.p=7;self.child=Child.B(9)}
+}
+struct Terminal['a,'b]{p:&'a mut I64,source:&'b Bytes,view:ByteView['b]}
+impl['a,'b] Drop for Terminal['a,'b]{
+    fn drop(self:&mut Terminal['a,'b])->Unit{
+        self.view=self.source.view()
+        *self.p=*self.p+I64.from(self.view.len())
+    }
+}
+fn one['a,'b](x:Terminal['a,'b])->List[Terminal['a,'b]]{
+    var xs:List[Terminal]=list();xs.push(x);xs
+}
+fn source()->Bytes{var b=bytes();b.push(65);b}
+struct Typed['a,T]{p:&'a mut I64,item:T}
+impl['a,T] Drop for Typed['a,T]{
+    fn drop(self:&mut Typed['a,T])->Unit{*self.p=*self.p+1}
+}
+fn main()->Result[I64,IoError]{
+    var n=0
+    {var xs:List[Parent]=list();xs.push(Parent{p:&mut n,child:Child.A(1)})}
+    print_i64(n)?
+    var total=0
+    var passes=0
+    while passes<2{
+        let _=one(Terminal{p:&mut total,source:&source(),view:b""})
+        passes=passes+1
+    }
+    print_i64(total)?
+    var hits=0
+    var spare=4
+    var i=0
+    while i<2{
+        var xs:List[Typed[&mut I64]]=list()
+        xs.push(Typed{p:&mut hits,item:&mut spare})
+        i=i+1
+    }
+    print_i64(hits)?;print_i64(spare)?
+    Ok(0)
+}

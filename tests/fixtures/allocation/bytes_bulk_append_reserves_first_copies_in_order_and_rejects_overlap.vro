@@ -1,0 +1,27 @@
+
+import std.alloc
+struct Guard{number:I64}
+impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.number)}}
+fn main()->I64{
+    let _guard=Guard{number:7}
+    var target=bytes()
+    target.push(65)
+    match target.try_extend_from_slice(b"BC"){
+        Ok(unit)=>{},
+        Err(error)=>{return 1}
+    }
+    match print_view(target.view()){Ok(unit)=>{},Err(error)=>{return 2}}
+    match print_u64(target.len()){Ok(unit)=>{},Err(error)=>{return 3}}
+    var empty=bytes()
+    match empty.try_extend_from_slice(b""){
+        Ok(unit)=>{},
+        Err(error)=>{return 4}
+    }
+    match print_u64(empty.len()){Ok(unit)=>{},Err(error)=>{return 5}}
+    let source=b"XY"
+    var other=bytes()
+    match other.try_extend_from_slice(source){Ok(unit)=>{},Err(error)=>{return 6}}
+    match print_view(source){Ok(unit)=>{},Err(error)=>{return 7}}
+    match print_u64(other.len()){Ok(unit)=>{},Err(error)=>{return 8}}
+    0
+}

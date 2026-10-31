@@ -1,0 +1,20 @@
+
+struct Buffers{data:Bytes,items:List[I64]}
+fn grow(value:&mut Buffers)->Unit{value.data.push(65);value.items.push(7)}
+fn through(target:&mut Buffers)->Unit{grow(&mut *target)}
+fn main()->Result[I64,IoError]{
+    let empty=argument(1)?
+    print_i64(I64.from(empty.len()))?
+    var value=Buffers{data:bytes(),items:list()}
+    print_i64(I64.from(value.data.len()))?
+    print_i64(I64.from(value.items.len()))?
+    grow(&mut value)
+    let old=replace(&mut value.data,bytes())
+    print_i64(I64.from(old.at(0)))?
+    through(&mut value)
+    var outer:List[Buffers]=list()
+    outer.push(move value)
+    print_i64(I64.from(outer.at(0).data.at(0)))?
+    print_i64(I64.from(outer.at(0).items.len()))?
+    Ok(0)
+}

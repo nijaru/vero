@@ -1,4 +1,5 @@
 pub mod compiler;
+pub mod trap;
 
 use std::{
     fs,

@@ -1,0 +1,34 @@
+
+type Octet=U8
+struct Sample{low:Octet,high:U8}
+fn marked(value:U8,tag:I64)->U8{let _=print_i64(tag);value}
+fn index()->U64{let _=print_i64(2);0}
+fn returned(view:ByteView)->Result[Octet,IoError]{Ok(view.at(0))}
+fn main()->Result[I64,IoError]{
+    var b=bytes()
+    b.push(marked(255,1))
+    b.set(index(),marked(128,3))
+    print_i64(I64.from(returned(b.view())?))?
+    print_i64(I64.from(b.at(0).wrapping_add(127)))?
+    let sample=Sample{low:b.at(0),high:255}
+    print_i64(I64.from(sample.low)+I64.from(sample.high))?
+    var all=bytes()
+    var items:List[U8]=list()
+    var i=0
+    while i<256{
+        let value=U8.from(i)
+        all.push(value);items.push(value)
+        i=i+1
+    }
+    i=0
+    while i<256{
+        if all.at(i)!=U8.from(i){return Ok(1)}
+        if all.at(i)!=items.at(i){return Ok(2)}
+        all.set(i,U8.from(255-i))
+        if F32.round_from(all.at(i))!=F32.round_from(255-i){return Ok(3)}
+        i=i+1
+    }
+    print_i64(I64.from(all.at(0)))?
+    print_i64(I64.from(all.at(255)))?
+    Ok(0)
+}

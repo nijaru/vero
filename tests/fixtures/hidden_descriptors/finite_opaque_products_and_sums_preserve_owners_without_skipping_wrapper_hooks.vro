@@ -1,0 +1,59 @@
+
+pub struct Pair[T] {
+    pub left: T,
+    pub right: T
+}
+pub enum Choice[T] {
+    First(T),
+    Second(T)
+}
+pub struct Packet[T] {
+    pub item: T,
+    pub extra: List[T]
+}
+pub struct Holder[T] {
+    pub value: Result[T, I64]
+}
+impl [T] Drop for Holder[T] {
+    fn drop(self: &mut Holder[T]) -> Unit {
+        let _ = print_i64(5)
+    }
+}
+pub fn peel[T](var holder: Holder[T]) -> T {
+    match replace(&mut holder.value, Err(0)) {
+        Ok(item) => {
+            item
+        },
+        Err(_) => {
+            loop {
+            }
+        }
+    }
+}
+pub fn pair[T](left: T, right: T) -> Pair[T] {
+    Pair {left: left, right: right}
+}
+pub fn reorder[T](values: Pair[T]) -> Pair[T] {
+    let Pair {left, right} = values;
+    Pair {left: right, right: left}
+}
+pub fn choice[T](value: T, first: Bool) -> Choice[T] {
+    if first {
+        Choice.First(value)
+    } else {
+        Choice.Second(value)
+    }
+}
+pub fn unwrap[T](value: Choice[T]) -> T {
+    match value {
+        Choice.First(item) => {
+            item
+        },
+        Choice.Second(item) => {
+            item
+        }
+    }
+}
+pub fn packet[T](item: T) -> Packet[T] {
+    Packet {item: item, extra: list()}
+}

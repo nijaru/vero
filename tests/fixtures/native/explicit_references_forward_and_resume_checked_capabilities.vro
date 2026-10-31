@@ -1,0 +1,140 @@
+
+struct Row { left: I64, right: I64, data: Bytes }
+fn read(value: &I64) -> I64 { *value }
+fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn field(row: &Row) -> &Bytes { &row.data }
+fn left(row: &mut Row) -> &mut I64 { &mut row.left }
+fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
+where 'a: 'out, 'b: 'out { if first { a } else { b } }
+fn prefix(view: ByteView, end: I64) -> ByteView { view.slice(0, U64.from(end)) }
+fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &**parent }
+fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut **parent }
+fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
+fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> Unit { *target = source }
+fn save_child['a](target: &mut &'a I64, source: &'a I64) -> Unit { *target = source }
+fn choose_taken['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
+    if first {return forward_taken(move a)}
+    move b
+}
+fn roundtrip(var value:&mut I64)->&mut I64{
+    var i=0
+    while i<2 {value=relay_taken(move value);i=i+1}
+    move value
+}
+fn forward_taken(value:&mut I64)->&mut I64{relay_taken(move value)}
+fn relay_taken(value:&mut I64)->&mut I64{move value}
+fn correlated(first:Bool)->I64{
+    var a=1
+    var b=2
+    var parent=&mut a
+    let replacement=&mut b
+    let selected=if first{
+        let old=&mut *parent
+        parent=move replacement
+        move old
+    }else{&mut *replacement}
+    let child=relay_taken(move selected)
+    *parent=10
+    *child=20
+    *parent
+}
+enum Side{Left,Right}
+fn correlated_match(side:Side)->I64{
+    var a=1
+    var b=2
+    var parent=&mut a
+    let replacement=&mut b
+    let child=match side{
+        Side.Left=>{let old=&mut *parent
+            parent=move replacement
+            move old},
+        Side.Right=>{&mut *replacement}}
+    *parent=30
+    *child=40
+    *parent
+}
+fn main() -> Result[I64, IoError] {
+    var count = 1
+    print_i64(read(&count))?
+    edit(&mut count)
+    let whole = &mut count
+    let shared = &*whole
+    print_i64(*shared)?
+    let moved = move whole
+    *moved = *moved + 3
+    let child = &mut *moved
+    *child = *child + 2
+    *moved = *moved + 4
+    print_i64(count)?
+    var row = Row { left: 10, right: 20, data: bytes() }
+    row.data.push(65)
+    print_view(field(&row).view())?
+    print_view(b"\n")?
+    let parent = &mut row
+    let a = &mut parent.left
+    let b = &mut parent.right
+    *a = *a + *b
+    *b = *b + 1
+    print_i64(parent.left + parent.right)?
+    let selected = left(&mut *parent)
+    *selected = *selected + 1
+    print_i64(row.left)?
+    print_i64(*choose(&row.left, &row.right, false))?
+    print_view(prefix(b"hello", 2))?
+    print_view(b"\n")?
+    let one = 1
+    let two = 2
+    var selected_ref = &one
+    print_i64(snapshot(selected_ref, { selected_ref = &two
+0 }))?
+    print_i64(*selected_ref)?
+    var saved = b""
+    save(&mut saved, row.data.view())
+    print_view(saved)?
+    print_view(b"\n")?
+    var datum = 7
+    let exclusive = &mut datum
+    var saved_child = &one
+    save_child(&mut saved_child, &*exclusive)
+    print_i64(*saved_child)?
+    print_i64(*exclusive)?
+    *exclusive = 8
+    print_i64(datum)?
+    var data = bytes()
+    data.push(65)
+    let data_ref = &mut data
+    *data_ref = bytes()
+    data_ref.push(66)
+    print_view(data_ref.view())?
+    print_view(b"\n")?
+    print_i64(read(&9))?
+    var local = 1
+    var local_parent = &mut local
+    let local_shared = shared_child(&local_parent)
+    print_i64(*local_shared)?
+    let local_exclusive = exclusive_child(&mut local_parent)
+    *local_exclusive = 3
+    print_i64(*local_exclusive)?
+    *local_parent = 4
+    print_i64(local)?
+    var first=10
+    var second=20
+    let parent_a=&mut first
+    let parent_b=&mut second
+    let first_child=&mut *parent_a
+    let second_child=&mut *parent_b
+    let owned_selected=choose_taken(move first_child,move second_child,true)
+    *owned_selected=30
+    print_i64(*parent_a+*parent_b)?
+    let chosen_again=choose_taken(&mut *parent_a,&mut *parent_b,false)
+    *chosen_again=40
+    print_i64(*parent_a+*parent_b)?
+    let next=roundtrip(&mut *parent_b)
+    *next=50
+    print_i64(*parent_a+*parent_b)?
+    print_i64(correlated(true))?
+    print_i64(correlated(false))?
+    print_i64(correlated_match(Side.Left))?
+    print_i64(correlated_match(Side.Right))?
+    Ok(0)
+}

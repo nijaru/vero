@@ -1,0 +1,23 @@
+
+pub struct Holder['data,T]{pub value:&'data T}
+pub type Alias['data,T]=Holder['data,T]
+pub struct Pair['left,L,'right,R]{pub left:&'left L,pub right:&'right R}
+pub type Both['data,T]=Pair['data,T,'data,T]
+pub enum Choice['data,T]{Found(&'data T),Empty}
+pub struct View['data]{pub data:ByteView['data]}
+pub type ViewAlias['data]=View['data]
+impl[T,'data] Holder['data,T]{
+    pub fn new(value:&'data T)->Holder['data,T]{Holder{value:value}}
+    pub fn get(self:&Holder['data,T])->&'data T{self.value}
+    pub fn echo['call,U](self:&'call Holder['data,T],value:U)->U{value}
+}
+pub fn hold[T](value:&T)->Alias[T]{Holder{value:value}}
+pub fn both[T](value:&T)->Both[T]{Pair{left:value,right:value}}
+pub fn select[T](value:&T)->Choice[T]{Choice.Found(value)}
+pub fn forward['data,T](value:&'data T)->&'data T{value}
+pub fn second[L,'left,R,'right](left:&'left L,right:&'right R)->&'right R{right}
+pub fn acquire['call,T](witness:&'call I64,value:T)->T{value}
+pub fn nested['data](value:&'data I64)->&'data I64{acquire[&'data I64](value,value)}
+pub fn borrow['data](value:&'data I64)->&'data I64{value}
+pub struct Token{pub value:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.value)}}

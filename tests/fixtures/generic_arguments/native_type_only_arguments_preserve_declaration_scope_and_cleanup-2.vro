@@ -1,0 +1,29 @@
+
+import "holders.vro" as h
+fn main()->Result[I64,IoError]{
+    let value=42
+    let holder:h.Alias[I64]=h.Holder[I64].new(&value)
+    print_i64(*holder.get())?
+    print_i64(holder.echo[I64](*h.forward[I64](h.hold(&value).value)))?
+    print_i64(h.Holder[I64].echo[_](&holder,19))?
+    let direct:h.Holder=h.Alias[I64]{value:&value}
+    print_i64(*direct.value)?
+    let pair=h.both(&value)
+    print_i64(*pair.left+*pair.right)?
+    match h.select(&value){
+        h.Choice.Found(reference)=>{print_i64(*reference)?}
+        h.Choice.Empty=>{return Ok(1)}
+    }
+    let byte:U8=66
+    print_u64(U64.from(*h.second[I64,U8](&value,&byte)))?
+    print_u64(U64.from(*h.second[I64,'_,U8,'_](&value,&byte)))?
+    print_i64(*h.nested(&value))?
+    print_i64(*h.borrow[](&value))?
+    let view:h.ViewAlias[]=h.ViewAlias[]{data:b"AB"}
+    print_u64(view.data.len())?
+    {
+        let token=holder.echo[_](h.Token{value:91})
+        print_i64(token.value)?
+    }
+    Ok(0)
+}

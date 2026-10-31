@@ -1,0 +1,16 @@
+
+import "resource.vro" as r
+fn fail()->Result[I64,IoError]{let l=r.Resource.new(1);Err(IoError.Read)}
+fn prepare(a:r.Resource,b:I64)->Unit{}
+fn early()->Result[I64,IoError]{prepare(r.Resource.new(2),fail()?);Ok(0)}
+fn returned()->r.Resource{let a=r.Resource.new(3);return move a}
+fn main()->I64{
+    match early(){Ok(_)=>{},Err(_)=>{let _=print_view(b"E")}}
+    {let a=returned()}
+    var count=0
+    loop{let l=r.Resource.new(4);count=count+1;if count==1{continue};break}
+    'outer: loop{let l=r.Resource.new(5);loop{let inner=r.Resource.new(6);break 'outer}}
+    {var ls:List[r.Resource]=list();ls.push(r.Resource.new(7));ls.push(r.Resource.new(8))}
+    {var ls:List[r.Context]=list();ls.push(r.Context.new());ls.push(r.Context.new())}
+    0
+}

@@ -1,0 +1,69 @@
+use crate::support;
+use std::process::Command;
+use support::{Directory, expect};
+use vero::check_source;
+
+#[test]
+fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
+    for source in [
+        "struct Node{children:List[Node],n:I64}\nfn child['a](node:&'a Node)->&'a Node{&node.children.at(0)}\nfn main()->I64{0}",
+        "struct A{next:List[B]}\nenum B{End,More(A)}\nfn main()->I64{let a=A{next:list()};let b=B.More(move a);match b{B.End=>{0},B.More(a)=>{I64.from(a.next.len())}}}",
+        "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:&mut Tree['y,'x])->Unit{}}\nfn main()->I64{let t:Tree['static,'static]=Tree{children:list()};0}",
+        "struct Token['a,'b]{}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->Unit{}}\nstruct A['a,'b]{next:List[B['a,'b]]}\nstruct B['a,'b]{next:List[A['a,'b]],token:Token['a,'b]}\nfn inspect['a,'b](a:A['a,'b])->I64{0}\nfn main()->I64{0}",
+        "struct Tree{children:List[Tree]}\nstruct Wrapper['a]{tree:Tree,p:&'a I64}\nfn main()->I64{let n=7;let w=Wrapper{tree:Tree{children:list()},p:&n};*w.p}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
+    }
+    for (source, code) in [
+        ("struct R{next:R}\nfn main()->I64{0}", "T001"),
+        ("enum R{End,Next(R)}\nfn main()->I64{0}", "T001"),
+        ("struct A{b:B}\nstruct B{a:A}\nfn main()->I64{0}", "T001"),
+        ("struct R{next:Result[Bytes,R]}\nfn main()->I64{0}", "T001"),
+        (
+            "struct R['a]{next:List[R['a]],p:&'a I64}\nfn main()->I64{0}",
+            "T010",
+        ),
+        (
+            "enum R['a]{End(ByteView['a]),Next(List[R['a]])}\nfn main()->I64{0}",
+            "T010",
+        ),
+        ("struct R['a]{next:&'a R['a]}\nfn main()->I64{0}", "T010"),
+        (
+            "struct R{next:List[R]}\nfn take(r:R)->Unit{}\nfn main()->I64{let r=R{next:list()};take(r);I64.from(r.next.len())}",
+            "B001",
+        ),
+        (
+            "struct R{next:List[R]}\nfn main()->I64{var r=R{next:list()};r.next.push(move r);0}",
+            "B002",
+        ),
+        (
+            "struct R{next:List[R],n:I64}\nfn child['a](r:&'a R)->&'a R{&r.next.at(0)}\nfn main()->I64{var r=R{next:list(),n:0};r.next.push(R{next:list(),n:1});let p=child(&r);r.next.push(R{next:list(),n:2});p.n}",
+            "B002",
+        ),
+        (
+            "struct R{next:List[R],n:I64}\nfn main()->I64{let p={let r=R{next:list(),n:0};&r};p.n}",
+            "B003",
+        ),
+    ] {
+        let error = match check_source(source) {
+            Ok(_) => panic!("invalid program was accepted: {source}"),
+            Err(error) => error,
+        };
+        assert_eq!(error.code, code, "{source}: {}", error.message);
+    }
+}
+
+#[test]
+fn native_recursive_lists_keep_layout_lending_transfer_and_cleanup_order() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/recursive/native_recursive_lists_keep_layout_lending_transfer_and_cleanup_order.vro"),
+        "recursive-owned",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"4\n1\n2\n12\n1\n11\n0\n10\n0\n10\n1\n11\n0\n10\n0\n10\n1\n11\n0\n10\n0\n10\n0\n7\n17\n18\n0\n10\n",
+        b"",
+    );
+}

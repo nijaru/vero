@@ -1,0 +1,25 @@
+
+struct Tagged[T] { value: T }
+impl[T] Drop for Tagged[T] {
+    fn drop(self: &mut Tagged[T]) -> Unit { let _ = print_i64(9) }
+}
+fn extract[T: Copy](owner: Tagged[T]) -> T {
+    let Tagged { value } = owner
+    value
+}
+enum Single { Value(I64) }
+impl Drop for Single {
+    fn drop(self: &mut Single) -> Unit { let _ = print_i64(8) }
+}
+fn main() -> I64 {
+    let _ = print_i64(extract(Tagged { value: 4 }))
+    var data = bytes()
+    data.push(65)
+    let view = extract(Tagged { value: data.view() })
+    let _ = print_view(view)
+    data.push(66)
+    let _ = print_u64(data.len())
+    let Single.Value(n) | Single.Value(n) = Single.Value(6)
+    let _ = print_i64(n)
+    0
+}

@@ -1,0 +1,27 @@
+
+import "packets.vro"
+fn main()->Result[I64,IoError]{
+ var a=bytes();a.push(65)
+ var b=bytes();b.push(66)
+ {
+  var left=packets.Cell{slot:packets.Slot.Empty}
+  var right=packets.Cell{slot:packets.Slot.Empty}
+  {
+   var items:List[packets.Packet]=list()
+   items.push(packets.Packet{cell:&mut left,data:&mut a})
+   items.push(packets.Packet{cell:&mut right,data:&mut b})
+   var forwarded=packets.identity(packets.relay(items))
+   var n=0
+   while n<2{
+    forwarded=packets.relay(forwarded)
+    print_view(forwarded.at(0).data.view())?;print_view(b"\n")?
+    n=n+1
+   }
+   print_view(forwarded.at(1).data.view())?;print_view(b"\n")?
+  }
+ }
+ a.push(67);b.push(68)
+ print_view(a.view())?;print_view(b"\n")?
+ print_view(b.view())?;print_view(b"\n")?
+ Ok(0)
+}

@@ -1,130 +1,21 @@
-#[path = "support/compiler.rs"]
-mod compiler;
-#[path = "support/trap.rs"]
-mod trap;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::sync::atomic::{AtomicU64, Ordering};
+mod support;
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-struct Directory(PathBuf);
-impl Directory {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
-            "vero-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        fs::create_dir(&path).unwrap();
-        Self(path)
-    }
-    fn write(&self, name: &str, bytes: impl AsRef<[u8]>) -> PathBuf {
-        let path = self.0.join(name);
-        fs::write(&path, bytes).unwrap();
-        path
-    }
-    fn build(&self, source: &Path, name: &str) -> PathBuf {
-        let binary = self.0.join(name);
-        let output = cli()
-            .arg("build")
-            .arg(source)
-            .arg("-o")
-            .arg(&binary)
-            .output()
-            .unwrap();
-        compiler::expect_build(output);
-        binary
-    }
-}
-impl Drop for Directory {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).unwrap();
-    }
-}
+use std::{fs, process::Command};
+use support::{Directory, expect, trap};
+
 fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_vero"))
-}
-fn expect(output: &Output, status: i32, stdout: &[u8], stderr: &[u8]) {
-    assert_eq!(output.status.code(), Some(status), "{output:?}");
-    assert_eq!(output.stdout, stdout, "{output:?}");
-    assert_eq!(output.stderr, stderr, "{output:?}");
 }
 
 #[test]
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
-    let source = directory.write(
-        "main.vro",
-        r#"
-struct Pair { left: I64, right: I64 }
-fn bump(n: &mut I64) -> I64 { *n = *n + 1
-*n }
-fn combine(a: I64, b: I64) -> I64 { a * 10 + b }
-fn both(a: &mut I64, b: &mut I64) -> I64 { *a = *a + 1
-*b = *b + 1
-*a + *b }
-fn owned(input: Bytes) -> Bytes { input }
-fn taken(input: ByteView) -> I64 { I64.from(input.len()) }
-fn success(input: Bytes) -> Result[Bytes, IoError] { Ok(move input) }
-fn forward(input: Bytes) -> Result[Bytes, IoError] {
-    let output = success(move input)?
-    Ok(move output)
-}
-fn main() -> Result[I64, IoError] {
-    var count = 0
-    print_i64(combine(bump(&mut count), bump(&mut count)))?
-    if false && bump(&mut count) > 0 { return Ok(99) }
-    if true || bump(&mut count) > 0 {} else { return Ok(99) }
-    print_i64(count)?
-    let arranged = Pair { right: bump(&mut count), left: bump(&mut count) }
-    print_i64(combine(arranged.left, arranged.right))?
-    print_i64(I64.from(b"é".len()))?
-    var pair = Pair { left: 1, right: 2 }
-    print_i64(both(&mut pair.left, &mut pair.right))?
-    var input = bytes()
-    input.push(0)
-    input.set(0, 65)
-    let data = owned(move input)
-    print_i64(taken(data.view()))?
-    match forward(move data) {
-        Ok(output) => { print_view(output.view())?
-print_view(b"\n")? },
-        Err(error) => { return Err(error) }
-    }
-    let initial = bytes()
-    var storage = bytes()
-    var view = initial.view()
-    var i = 0
-    while i < 2 {
-        let n = view.len()
-        view = initial.view()
-        storage.push(1)
-        view = storage.view()
-        i = i + 1
-    }
-    print_i64(I64.from(view.len()))?
-    var trimmed = b"abcd"
-    var j = 0
-    while j < 3 {
-        trimmed = trimmed.slice(1, trimmed.len())
-        j = j + 1
-    }
-    print_i64(I64.from(trimmed.len()))?
-    var left = b"a"
-    var right = b"bb"
-    var k = 0
-    while k < 2 {
-        left = right.slice(0, right.len())
-        right = left.slice(0, left.len())
-        k = k + 1
-    }
-    print_i64(I64.from(left.len() + right.len()))?
-    Ok(0)
-}
-"#,
+    let binary = directory.build(
+        include_str!(
+            "fixtures/native/native_evaluation_and_affine_transfers_preserve_checked_meaning.vro"
+        ),
+        "evaluation",
     );
-    let binary = directory.build(&source, "evaluation");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -138,35 +29,9 @@ fn value_arguments_snapshot_before_later_argument_mutation() {
     let directory = Directory::new();
     let source = directory.write(
         "main.vro",
-        r#"
-#[copy]
-struct Counter { value: I64 }
-fn bump(counter: &mut Counter) -> I64 {
-    counter.value = counter.value + 1
-    counter.value
-}
-fn read(before: Counter, later: I64) -> I64 { before.value * 10 + later }
-fn scalar(before: I64, later: I64) -> I64 { before * 10 + later }
-fn descriptor(before: ByteView, ignored: I64) -> I64 { I64.from(before.len()) }
-fn first[T: Copy](before: T, ignored: I64) -> T { before }
-fn main() -> Result[I64, IoError] {
-    var counter = Counter { value: 1 }
-    print_i64(read(counter, bump(&mut counter)))?
-    print_i64(scalar(counter.value, bump(&mut counter)))?
-    print_i64(counter.value)?
-    var view = b"ab"
-    print_i64(descriptor(view, { view = b"longer"
-0 }))?
-    print_i64(I64.from(view.len()))?
-    var number = 5
-    print_i64(first(number, { number = 9
-0 }))?
-    print_i64(number)?
-    Ok(0)
-}
-"#,
+        include_str!("fixtures/native/value_arguments_snapshot_before_later_argument_mutation.vro"),
     );
-    let binary = directory.build(&source, "value-snapshots");
+    let binary = directory.build_file(&source, "value-snapshots");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -180,55 +45,9 @@ fn acquired_copies_are_independent_of_borrowed_storage() {
     let directory = Directory::new();
     let source = directory.write(
         "main.vro",
-        r#"
-#[copy]
-struct Row { count: I64 }
-struct Flags { enabled: Bool }
-struct Packet { data: Bytes, count: I64 }
-#[copy]
-enum Choice { Value(Row), Empty }
-fn and_flag(flag: &mut Bool) -> Bool { true && *flag }
-fn or_field(flags: &Flags) -> Bool { false || flags.enabled }
-fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
-fn copy_row(source: &mut Row) -> Row {
-    let copy = *source
-    source.count = 9
-    copy
-}
-fn copy_choice(source: &mut Choice) -> Choice {
-    let copy = *source
-    *source = Choice.Empty
-    copy
-}
-fn main() -> Result[I64, IoError] {
-    var row = Row { count: 3 }
-    let before = copy_row(&mut row)
-    print_i64(before.count)?
-    print_i64(row.count)?
-    var rows: List[Row] = list()
-    rows.push(before)
-    let element = rows.at(0)
-    rows.push(Row { count: 7 })
-    print_i64(element.count)?
-    print_i64(packet().count)?
-    var choice = Choice.Value(Row { count: 5 })
-    let copied = copy_choice(&mut choice)
-    match copied {
-        Choice.Value(value) => { print_i64(value.count)? },
-        Choice.Empty => { return Ok(99) }
-    }
-    match choice {
-        Choice.Value(value) => { return Ok(99) },
-        Choice.Empty => { print_i64(0)? }
-    }
-    var enabled = true
-    if and_flag(&mut enabled) && or_field(&Flags { enabled: true }) { print_i64(1)? }
-    else { return Ok(99) }
-    Ok(0)
-}
-"#,
+        include_str!("fixtures/native/acquired_copies_are_independent_of_borrowed_storage.vro"),
     );
-    let binary = directory.build(&source, "acquired-copies");
+    let binary = directory.build_file(&source, "acquired-copies");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -242,149 +61,11 @@ fn explicit_references_forward_and_resume_checked_capabilities() {
     let directory = Directory::new();
     let source = directory.write(
         "references.vro",
-        r#"
-struct Row { left: I64, right: I64, data: Bytes }
-fn read(value: &I64) -> I64 { *value }
-fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
-fn field(row: &Row) -> &Bytes { &row.data }
-fn left(row: &mut Row) -> &mut I64 { &mut row.left }
-fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
-where 'a: 'out, 'b: 'out { if first { a } else { b } }
-fn prefix(view: ByteView, end: I64) -> ByteView { view.slice(0, U64.from(end)) }
-fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &**parent }
-fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut **parent }
-fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
-fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> Unit { *target = source }
-fn save_child['a](target: &mut &'a I64, source: &'a I64) -> Unit { *target = source }
-fn choose_taken['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
-    if first {return forward_taken(move a)}
-    move b
-}
-fn roundtrip(var value:&mut I64)->&mut I64{
-    var i=0
-    while i<2 {value=relay_taken(move value);i=i+1}
-    move value
-}
-fn forward_taken(value:&mut I64)->&mut I64{relay_taken(move value)}
-fn relay_taken(value:&mut I64)->&mut I64{move value}
-fn correlated(first:Bool)->I64{
-    var a=1
-    var b=2
-    var parent=&mut a
-    let replacement=&mut b
-    let selected=if first{
-        let old=&mut *parent
-        parent=move replacement
-        move old
-    }else{&mut *replacement}
-    let child=relay_taken(move selected)
-    *parent=10
-    *child=20
-    *parent
-}
-enum Side{Left,Right}
-fn correlated_match(side:Side)->I64{
-    var a=1
-    var b=2
-    var parent=&mut a
-    let replacement=&mut b
-    let child=match side{
-        Side.Left=>{let old=&mut *parent
-            parent=move replacement
-            move old},
-        Side.Right=>{&mut *replacement}}
-    *parent=30
-    *child=40
-    *parent
-}
-fn main() -> Result[I64, IoError] {
-    var count = 1
-    print_i64(read(&count))?
-    edit(&mut count)
-    let whole = &mut count
-    let shared = &*whole
-    print_i64(*shared)?
-    let moved = move whole
-    *moved = *moved + 3
-    let child = &mut *moved
-    *child = *child + 2
-    *moved = *moved + 4
-    print_i64(count)?
-    var row = Row { left: 10, right: 20, data: bytes() }
-    row.data.push(65)
-    print_view(field(&row).view())?
-    print_view(b"\n")?
-    let parent = &mut row
-    let a = &mut parent.left
-    let b = &mut parent.right
-    *a = *a + *b
-    *b = *b + 1
-    print_i64(parent.left + parent.right)?
-    let selected = left(&mut *parent)
-    *selected = *selected + 1
-    print_i64(row.left)?
-    print_i64(*choose(&row.left, &row.right, false))?
-    print_view(prefix(b"hello", 2))?
-    print_view(b"\n")?
-    let one = 1
-    let two = 2
-    var selected_ref = &one
-    print_i64(snapshot(selected_ref, { selected_ref = &two
-0 }))?
-    print_i64(*selected_ref)?
-    var saved = b""
-    save(&mut saved, row.data.view())
-    print_view(saved)?
-    print_view(b"\n")?
-    var datum = 7
-    let exclusive = &mut datum
-    var saved_child = &one
-    save_child(&mut saved_child, &*exclusive)
-    print_i64(*saved_child)?
-    print_i64(*exclusive)?
-    *exclusive = 8
-    print_i64(datum)?
-    var data = bytes()
-    data.push(65)
-    let data_ref = &mut data
-    *data_ref = bytes()
-    data_ref.push(66)
-    print_view(data_ref.view())?
-    print_view(b"\n")?
-    print_i64(read(&9))?
-    var local = 1
-    var local_parent = &mut local
-    let local_shared = shared_child(&local_parent)
-    print_i64(*local_shared)?
-    let local_exclusive = exclusive_child(&mut local_parent)
-    *local_exclusive = 3
-    print_i64(*local_exclusive)?
-    *local_parent = 4
-    print_i64(local)?
-    var first=10
-    var second=20
-    let parent_a=&mut first
-    let parent_b=&mut second
-    let first_child=&mut *parent_a
-    let second_child=&mut *parent_b
-    let owned_selected=choose_taken(move first_child,move second_child,true)
-    *owned_selected=30
-    print_i64(*parent_a+*parent_b)?
-    let chosen_again=choose_taken(&mut *parent_a,&mut *parent_b,false)
-    *chosen_again=40
-    print_i64(*parent_a+*parent_b)?
-    let next=roundtrip(&mut *parent_b)
-    *next=50
-    print_i64(*parent_a+*parent_b)?
-    print_i64(correlated(true))?
-    print_i64(correlated(false))?
-    print_i64(correlated_match(Side.Left))?
-    print_i64(correlated_match(Side.Right))?
-    Ok(0)
-}
-"#,
+        include_str!(
+            "fixtures/native/explicit_references_forward_and_resume_checked_capabilities.vro"
+        ),
     );
-    let binary = directory.build(&source, "references");
+    let binary = directory.build_file(&source, "references");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -398,79 +79,9 @@ fn taken_parameters_have_independent_storage_permissions() {
     let directory = Directory::new();
     let source = directory.write(
         "main.vro",
-        r#"
-struct Packet { data: Bytes, count: I64 }
-fn grow(var data: Bytes) -> Bytes {
-    data.push(65)
-    data.push(66)
-    if data.len() != 2 || data.at(1) != 66 { return bytes() }
-    data.set(0, 67)
-    data
-}
-fn consume(data: Bytes) -> I64 { I64.from(data.len()) }
-fn reset(var data: Bytes) -> Bytes {
-    let previous = consume(move data)
-    data = bytes()
-    data.push(U8.from(previous))
-    data
-}
-fn extend(var items: List[Bytes]) -> List[Bytes] {
-    items.push(bytes())
-    items
-}
-fn replace_field(var packet: Packet) -> Packet {
-    packet.data = bytes()
-    packet.data.push(68)
-    packet.count = packet.count + 1
-    packet
-}
-fn increment(var value: I64) -> I64 { value = value + 1
-value }
-fn rewrite(var view: ByteView) -> I64 {
-    let prior = view.slice(0, view.len())
-    view = b"changed"
-    let before = I64.from(prior.len() * 10 + view.len())
-    var owner = bytes()
-    owner.push(68)
-    view = owner.view()
-    before + I64.from(view.at(0))
-}
-fn fail(var data: Bytes) -> Result[Bytes, IoError] {
-    data.push(1)
-    let unused = argument(9)?
-    Ok(move data)
-}
-fn main() -> Result[I64, IoError] {
-    let data = grow(bytes())
-    print_view(data.view())?
-    print_view(b"\n")?
-    let replacement = reset(move data)
-    print_i64(I64.from(replacement.at(0)))?
-    let items: List[Bytes] = list()
-    let extended = extend(move items)
-    print_i64(I64.from(extended.len()))?
-    let packet = Packet { data: bytes(), count: 4 }
-    let replaced = replace_field(move packet)
-    print_i64(replaced.count + I64.from(replaced.data.at(0)))?
-    let count = 5
-    print_i64(increment(count))?
-    print_i64(count)?
-    print_i64(rewrite(b"ab"))?
-    match fail(bytes()) {
-        Ok(_) => { return Ok(99) },
-        Err(error) => { match error {
-            IoError.Argument => { print_i64(9)? },
-            IoError.Open => { return Ok(98) },
-            IoError.Read => { return Ok(98) },
-            IoError.TooLarge => { return Ok(98) },
-            IoError.Write => { return Ok(98) }
-        } }
-    }
-    Ok(0)
-}
-"#,
+        include_str!("fixtures/native/taken_parameters_have_independent_storage_permissions.vro"),
     );
-    let binary = directory.build(&source, "taken-writable");
+    let binary = directory.build_file(&source, "taken-writable");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -484,124 +95,11 @@ fn resolved_last_use_overwrites_and_reinitialization_execute_natively() {
     let directory = Directory::new();
     let source = directory.write(
         "flow.vro",
-        r#"
-fn append(n: I64, b: &mut Bytes) -> I64 { b.push(65)
-n + I64.from(b.len()) }
-fn last_use() -> I64 {
-    var b = bytes()
-    let v = b.view()
-    append(I64.from(v.len()), &mut b)
-}
-fn branch(flag: Bool) -> I64 {
-    var a = bytes()
-    let b = bytes()
-    var v = a.view()
-    if flag { v = b.view() } else { v = b.view() }
-    a.push(1)
-    I64.from(v.len())
-}
-fn continuing(flag: Bool) -> I64 {
-    var a = bytes()
-    let b = bytes()
-    var v = a.view()
-    if flag { return 8 } else { v = b.view() }
-    a.push(1)
-    I64.from(v.len())
-}
-enum Switch { Left, Right }
-fn matched() -> I64 {
-    var a = bytes()
-    let b = bytes()
-    var v = a.view()
-    match Switch.Left {
-        Switch.Left => { v = b.view() },
-        Switch.Right => { v = b.view() }
-    }
-    a.push(1)
-    I64.from(v.len())
-}
-fn overwrite() -> I64 {
-    var b = bytes()
-    var v = b.view()
-    v = { b.push(65)
-b.view() }
-    I64.from(v.len())
-}
-fn replace_owner() -> I64 {
-    var b = bytes()
-    b.push(65)
-    let v = b.view()
-    b = { let _ = v.len()
-bytes() }
-    I64.from(b.len())
-}
-fn initialized(flag: Bool) -> I64 {
-    var b = bytes()
-    let old = move b
-    if flag { b = bytes() } else { b = bytes() }
-    b.push(1)
-    I64.from(b.len())
-}
-fn loop_body() -> I64 {
-    var b = bytes()
-    var i = 0
-    while i < 2 { b = bytes()
-b.push(1)
-let _ = move b
-i = i + 1 }
-    i
-}
-fn consume(b: Bytes) -> Bool { b.len() > 0 }
-fn loop_condition() -> I64 {
-    var b = bytes()
-    b.push(1)
-    while consume(move b) { b = bytes() }
-    0
-}
-fn loop_overwrite() -> I64 {
-    var a = bytes()
-    let b = bytes()
-    var v = a.view()
-    var i = 0
-    while i < 2 { v = b.view()
-a.push(1)
-let _ = v.len()
-i = i + 1 }
-    I64.from(a.len())
-}
-fn shadow() -> I64 {
-    var b = bytes()
-    let v = b.view()
-    { let v = b"abc"
-b.push(65)
-let _ = v.len() }
-    I64.from(b.len())
-}
-fn never_binding() -> I64 {
-    if false { let unused = { return 7 } } else { let answer = 3
-answer }
-}
-fn main() -> Result[I64, IoError] {
-    print_i64(last_use())?
-    print_i64(branch(true))?
-    print_i64(branch(false))?
-    print_i64(continuing(true))?
-    print_i64(continuing(false))?
-    print_i64(matched())?
-    print_i64(overwrite())?
-    print_i64(replace_owner())?
-    print_i64(initialized(true))?
-    print_i64(initialized(false))?
-    print_i64(loop_body())?
-    print_i64(loop_condition())?
-    print_i64(loop_overwrite())?
-    print_i64(shadow())?
-    print_i64(never_binding())?
-    Ok(0)
-}
-"#,
+        include_str!(
+            "fixtures/native/resolved_last_use_overwrites_and_reinitialization_execute_natively.vro"
+        ),
     );
-    let binary = directory.build(&source, "flow");
+    let binary = directory.build_file(&source, "flow");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -613,31 +111,8 @@ fn main() -> Result[I64, IoError] {
 #[test]
 fn whole_record_destructuring_executes_transfer_rebinding_and_error_cleanup() {
     let directory = Directory::new();
-    let source=directory.write("destructure.vro",r#"
-struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
-struct Both['a]{p:&'a mut I64,c:&'a mut I64}
-struct Handle['a]{p:&'a mut I64}
-fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
-fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
-fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+I64.from(arg.len()))}
-fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}
-fn main()->Result[I64,IoError]{
-    let bytes=split(packet())
-    print_view(bytes.view())?
-    match early(packet()){Ok(n)=>{print_i64(n)?},Err(e)=>{print_i64(5)?}}
-    var n=3
-    var m=2
-    let p=&mut n
-    let c=&mut m
-    let both=Both{p:move p,c:move c}
-    let Both{c:child,p:parent}=move both
-    *child=3
-    print_i64(*parent)?
-    print_i64(rebind(Handle{p:move parent}))?
-    Ok(0)
-}
-"#);
-    let binary = directory.build(&source, "destructure");
+    let source=directory.write("destructure.vro",include_str!("fixtures/native/whole_record_destructuring_executes_transfer_rebinding_and_error_cleanup.vro"));
+    let binary = directory.build_file(&source, "destructure");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -691,7 +166,7 @@ fn marked_and_wrapped_results_keep_native_copy_semantics_across_modules() {
     );
     let check = cli().arg("check").arg(&source).output().unwrap();
     assert_eq!(check.status.code(), Some(0), "{check:?}");
-    let binary = directory.build(&source, "must-use");
+    let binary = directory.build_file(&source, "must-use");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -779,7 +254,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
     );
     let check = cli().arg("check").arg(&source).output().unwrap();
     assert_eq!(check.status.code(), Some(0), "{check:?}");
-    let binary = directory.build(&source, "constructors");
+    let binary = directory.build_file(&source, "constructors");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -851,7 +326,7 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
     );
     let check = cli().arg("check").arg(&source).output().unwrap();
     assert_eq!(check.status.code(), Some(0), "{check:?}");
-    let binary = directory.build(&source, "specialized");
+    let binary = directory.build_file(&source, "specialized");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -918,7 +393,7 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
     "#);
     expected.push_str("2\n3\n3\n4\n5\n6\n");
     let source = directory.write("main.vro", &text);
-    let binary = directory.build(&source, "conversions");
+    let binary = directory.build_file(&source, "conversions");
     for input in ["", "X", "ABCD"] {
         let number = input.len() as i64 - 1;
         let output = format!("{expected}{number}\n{number}\n{number}\n{number}\n");
@@ -1000,7 +475,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         b"checked 3 source file(s)\n",
         b"",
     );
-    let binary = directory.build(&source, "origin-aliases");
+    let binary = directory.build_file(&source, "origin-aliases");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1076,7 +551,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
         b"checked 3 source file(s)\n",
         b"",
     );
-    let binary = directory.build(&source, "aliases");
+    let binary = directory.build_file(&source, "aliases");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -1179,7 +654,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         fn main()->I64{match run(){Ok(u)=>{0},Err(e)=>{1}}}
     "#,
     );
-    let binary = directory.build(&source, "loops");
+    let binary = directory.build_file(&source, "loops");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -1286,7 +761,7 @@ fn main() -> Result[I64, IoError] {{
 "#
             ),
         );
-        let binary = directory.build(&source, name);
+        let binary = directory.build_file(&source, name);
         let expected = format!("0\n{prefix}7\n");
         expect(
             &Command::new(binary).output().unwrap(),
@@ -1295,25 +770,13 @@ fn main() -> Result[I64, IoError] {{
             b"",
         );
     }
-    let source=directory.write("inhabitation.vro",r#"
-enum Empty{}
-struct Dead{bytes:Bytes,empty:Empty}
-enum Choice{Missing(Dead),Present(Bytes)}
-fn absurd(n:Empty)->Never{match n{}}
-fn pointer(p:&mut Empty)->I64{match p{}}
-fn from_error(r:Result[Never,I64])->Result[I64,I64]{r?}
-fn no_error(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}
-fn measure(e:Choice)->I64{match e{Choice.Missing(d)=>{let _=print_i64(999);true},Choice.Present(b)=>{I64.from(b.len())}}}
-fn main()->Result[I64,IoError]{
-    match from_error(Err(7)){Ok(n)=>{print_i64(n)?},Err(n)=>{print_i64(n)?}}
-    print_i64(no_error(Ok(8))?)?
-    var b=bytes()
-    b.push(65)
-    print_i64(measure(Choice.Present(move b)))?
-    Ok(0)
-}
-"#);
-    let binary = directory.build(&source, "inhabitation");
+    let source = directory.write(
+        "inhabitation.vro",
+        include_str!(
+            "fixtures/native/nonreturning_evaluation_has_no_phantom_continuation_or_invocation.vro"
+        ),
+    );
+    let binary = directory.build_file(&source, "inhabitation");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1342,7 +805,7 @@ fn main()->I64{{{body}}}
 "#
             ),
         );
-        let binary = directory.build(&source, name);
+        let binary = directory.build_file(&source, name);
         expect(
             &Command::new(binary).output().unwrap(),
             70,
@@ -1360,7 +823,7 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
     let directory = Directory::new();
     let source = directory.write("main.vro", "fn main() -> Result[I64, IoError] { let data = argument(1)?\nprint_view(data.view())?\nOk(0) }");
     let argument = OsString::from_vec(b"-\xff".to_vec());
-    let binary = directory.build(&source, "arguments");
+    let binary = directory.build_file(&source, "arguments");
     expect(
         &Command::new(binary).arg(&argument).output().unwrap(),
         0,
@@ -1380,66 +843,8 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
 #[test]
 fn inferred_applications_execute_constraints_without_freezing_descriptors() {
     let directory = Directory::new();
-    let source = directory.write("inference.vro", r#"
-fn same_result['a](x: Result[ByteView['a], I64], y: Result[ByteView['a], I64]) -> Unit {}
-fn anchor_result['a](x: Result[ByteView['a], I64], witness: Result[ByteView['a], I64]) -> Unit {}
-fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
-    let x: Result[ByteView, I64] = Ok(left)
-    let y: Result[ByteView, I64] = Ok(right)
-    var i = 0
-    while i < 2 { same_result(x, y)
-        i = i + 1 }
-    anchor_result(x, witness)
-    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
-}
-fn requires_result['a, 'b](x: Result[ByteView['a], I64], y: Result[ByteView['b], I64]) -> Unit where 'a: 'b {}
-fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
-    let x: Result[ByteView, I64] = Ok(left)
-    let y: Result[ByteView, I64] = Ok(right)
-    var i = 0
-    while i < 2 { requires_result(x, y)
-        i = i + 1 }
-    anchor_result(y, witness)
-    match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
-}
-fn same_list['a](x: &List[ByteView['a]], y: &List[ByteView['a]]) -> Unit {}
-fn anchor_list['a](x: &List[ByteView['a]], witness: &List[ByteView['a]]) -> Unit {}
-fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: &List[ByteView['b]]) -> I64 where 'a: 'b {
-    var x: List[ByteView] = list()
-    var y: List[ByteView] = list()
-    x.push(left)
-    y.push(right)
-    same_list(&x, &y)
-    anchor_list(&x, witness)
-    I64.from(y.at(0).at(0))
-}
-fn shorten_success['a, 'b](r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
-fn shorten_error['a, 'b](r: Result[ByteView['b], ByteView['a]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
-fn descriptor['a](input: ByteView['a], witness: Result[ByteView['a], I64]) -> I64 {
-    var value = input
-    let wrapped: Result[ByteView, I64] = Ok(value)
-    anchor_result(wrapped, witness)
-    var local = bytes()
-    local.push(9)
-    value = local.view()
-    I64.from(value.at(0))
-}
-fn main() -> Result[I64, IoError] {
-    let witness: Result[ByteView['static], I64] = Ok(b"B")
-    var list_witness: List[ByteView['static]] = list()
-    list_witness.push(b"B")
-    print_i64(results(b"A", b"B", witness))?
-    print_i64(lists(b"A", b"B", &list_witness))?
-    print_i64(descriptor(b"B", witness))?
-    print_i64(ordered(b"A", b"B", witness))?
-    let success: Result[ByteView['static], ByteView['static]] = Ok(b"C")
-    let failure: Result[ByteView['static], ByteView['static]] = Err(b"D")
-    print_i64(I64.from(match shorten_success(success) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
-    print_i64(I64.from(match shorten_error(failure) { Ok(v) => { v.at(0) }, Err(v) => { v.at(0) } }))?
-    Ok(0)
-}
-"#);
-    let binary = directory.build(&source, "inference");
+    let source = directory.write("inference.vro", include_str!("fixtures/native/inferred_applications_execute_constraints_without_freezing_descriptors.vro"));
+    let binary = directory.build_file(&source, "inference");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1570,7 +975,7 @@ fn main()->Result[I64,IoError]{
         ),
     ] {
         let source = directory.write("records.vro", source);
-        let binary = directory.build(&source, name);
+        let binary = directory.build_file(&source, name);
         expect(&Command::new(binary).output().unwrap(), 0, expected, b"");
     }
 }
@@ -1597,7 +1002,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
     source.push_str("var value=1\nprint_i64(value.rotate_left({value=2;1}))?\nprint_i64(value)?\nlet reference=&value\nprint_i64(reference.wrapping_shr(65))?\nOk(0)\n}");
     expected.push_str("2\n2\n1\n");
     let source = directory.write("modular-bits.vro", source);
-    let binary = directory.build(&source, "modular-bits");
+    let binary = directory.build_file(&source, "modular-bits");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1619,7 +1024,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
         "#
             ),
         );
-        let binary = directory.build(&source, method);
+        let binary = directory.build_file(&source, method);
         for length in [1, 2, 64, 65, 66, 128] {
             let count = ((length - 1) % 64) as u32;
             let value = reference(i64::MIN + 1, count);
@@ -1764,7 +1169,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
     );
     expected.push_str("E2\nE4\n0\n");
     let source = directory.write("try-numeric.vro", source);
-    let binary = directory.build(&source, "try-numeric");
+    let binary = directory.build_file(&source, "try-numeric");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1784,7 +1189,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
     }
     source.push_str("Ok(0)\n}");
     let source = directory.write("try-dynamic.vro", source);
-    let binary = directory.build(&source, "try-dynamic");
+    let binary = directory.build_file(&source, "try-dynamic");
     for length in [0, 1, 2, 64, 65, 100] {
         let count = length - 1;
         let mut expected = String::new();
@@ -1867,7 +1272,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
     source.push_str("var x=7\nprint_i64(x.wrapping_add({x=9;1}))?\nprint_i64(x)?\nlet pointer=&x\nprint_i64(pointer.saturating_mul(2))?\nOk(0)\n}");
     expected.push_str("8\n9\n18\n");
     let source = directory.write("arithmetic.vro", &source);
-    let binary = directory.build(&source, "arithmetic");
+    let binary = directory.build_file(&source, "arithmetic");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1890,7 +1295,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
         "#
             ),
         );
-        let binary = directory.build(&source, &format!("{policy}-division"));
+        let binary = directory.build_file(&source, &format!("{policy}-division"));
         for (argument, value) in [("xx", bound), ("xxxx", i64::MIN), ("xxxxx", i64::MIN / 2)] {
             expect(
                 &Command::new(&binary).arg(argument).output().unwrap(),
@@ -1931,7 +1336,7 @@ fn integer_radices_and_parenthesized_minimum_literals_execute_without_casts() {
         }
     "#,
     );
-    let binary = directory.build(&source, "literals");
+    let binary = directory.build_file(&source, "literals");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -1979,7 +1384,7 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
         }
     "#,
     );
-    let binary = directory.build(&source, "bits");
+    let binary = directory.build_file(&source, "bits");
     expect(&Command::new(binary).output().unwrap(),0,b"-1\n9223372036854775807\n-9223372036854775808\n0\n170\n-9223372036854775807\n1\n-9223372036854775808\n-2\n0\n-1\n-1\n0\n-2\n2\n8\n3\n11\n22\n1\n1\n2\n0\n5\n6\n7\n4\n",b"");
 
     for (name, operator, high_bit) in [
@@ -2000,7 +1405,7 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
         "#
             ),
         );
-        let binary = directory.build(&source, name);
+        let binary = directory.build_file(&source, name);
         for (length, tail) in [(1, b"1\n".as_slice()), (64, high_bit)] {
             let mut expected = b"1\n2\n".to_vec();
             expected.extend_from_slice(tail);
@@ -2050,7 +1455,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         }
     "#,
     );
-    let binary = directory.build(&source, "remainder");
+    let binary = directory.build_file(&source, "remainder");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -2083,7 +1488,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
         ("status", "256"),
     ] {
         let source = directory.write("trap.vro", format!("fn main() -> I64 {{ {body} }}"));
-        let binary = directory.build(&source, name);
+        let binary = directory.build_file(&source, name);
         let output = Command::new(binary).output().unwrap();
         assert_eq!(output.status.code(), Some(70), "{name}: {output:?}");
         assert!(output.stdout.is_empty(), "{name}: {output:?}");
@@ -2099,61 +1504,12 @@ fn aggregate_layout_and_owned_error_payloads_survive_scope_transfers() {
     let directory = Directory::new();
     let source = directory.write(
         "owners.vro",
-        r#"
-struct Bundle { mark: Bool, data: Bytes, spare: List[Bytes] }
-enum Failure { Input(Bytes), Other }
-fn make() -> Bundle {
-    var data = bytes()
-    data.push(65)
-    var spare: List[Bytes] = list()
-    spare.push(bytes())
-    Bundle { mark: true, data: move data, spare: move spare }
-}
-fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
-fn read(data: &Bytes) -> I64 { I64.from(data.len()) }
-fn fail(effects: &mut I64) -> Result[List[Bytes], Failure] {
-    *effects = *effects + 1
-    Err(Failure.Input(bytes()))
-}
-fn partial(effects: &mut I64) -> Result[Bundle, Failure] {
-    Ok(Bundle { mark: true, data: bytes(), spare: fail(&mut *effects)? })
-}
-fn early(keep: Bundle, effects: &mut I64) -> Result[Bundle, Failure] {
-    let _ = fail(&mut *effects)?
-    Ok(move keep)
-}
-fn main() -> I64 {
-    var sum = read(&make().data)
-    var bundles: List[Bundle] = list()
-    var index = 0
-    while index < 4 {
-        bundles.push(choose(index % 2 == 0))
-        if bundles.at(index).mark {
-            sum = sum + I64.from(bundles.at(index).data.len())
-        }
-        index = index + 1
-    }
-    var units: List[Unit] = list()
-    units.push(())
-    units.push(())
-    units.push(())
-    sum = sum + I64.from(units.len())
-    var effects = 0
-    let result = partial(&mut effects)
-    sum = sum + match result {
-        Ok(value) => { I64.from(value.data.len()) },
-        Err(error) => { match error {
-            Failure.Input(data) => { I64.from(data.len()) },
-            Failure.Other => { 99 }
-        } }
-    }
-    let _ = early(make(), &mut effects)
-    sum + effects
-}
-"#,
+        include_str!(
+            "fixtures/native/aggregate_layout_and_owned_error_payloads_survive_scope_transfers.vro"
+        ),
     );
     // One temporary read + four records + three zero-sized items + two effects.
-    let binary = directory.build(&source, "owners");
+    let binary = directory.build_file(&source, "owners");
     expect(&Command::new(binary).output().unwrap(), 10, b"", b"");
 }
 
@@ -2161,7 +1517,7 @@ fn main() -> I64 {
 fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
     let source = directory.write("main.vro", "fn main() -> I64 { 0 }");
-    let binary = directory.build(&source, "existing");
+    let binary = directory.build_file(&source, "existing");
     let failed_toolchain = directory.write("failed-rustc", "#!/bin/sh\nexit 23\n");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&failed_toolchain, fs::Permissions::from_mode(0o755)).unwrap();
@@ -2181,7 +1537,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     );
     assert!(diagnostic.contains("exit status: 23"), "{diagnostic}");
     expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
-    let missing_toolchain = directory.0.join("no-rustc");
+    let missing_toolchain = directory.as_ref().join("no-rustc");
     let output = cli()
         .env("RUSTC", &missing_toolchain)
         .arg("build")
@@ -2238,7 +1594,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     }
     fs::write(&source, "fn main() -> I64 { 7 }").unwrap();
-    let missing_llvm = directory.0.join("no-llvm");
+    let missing_llvm = directory.as_ref().join("no-llvm");
     expect(
         &cli()
             .env("LLVM_BIN_DIR", &missing_llvm)
@@ -2265,7 +1621,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
             .contains("cannot invoke mlir-opt")
     );
     expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
-    assert!(!fs::read_dir(&directory.0).unwrap().any(|entry| {
+    assert!(!fs::read_dir(directory.as_ref()).unwrap().any(|entry| {
         entry
             .unwrap()
             .file_name()
@@ -2329,7 +1685,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     );
     fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
     assert_eq!(vero::compile(&main).unwrap().source_count(), 3);
-    let binary = directory.build(&main, "cycle");
+    let binary = directory.build_file(&main, "cycle");
     expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
     for source in [
         "import \"worker-file.vro\" as I64\nfn main()->I64{0}",
@@ -2346,34 +1702,14 @@ fn module_privacy_preserves_opaque_records_and_checks_external_access() {
     let directory = Directory::new();
     directory.write(
         "vault.vro",
-        r#"
-struct Hidden { value:I64 }
-pub struct Token { secret:Hidden, pub count:I64 }
-pub struct Open { pub value:I64 }
-pub enum Event { Data(Token),Empty }
-pub fn make(n:I64)->Token {Token{secret:Hidden{value:n},count:1}}
-pub fn secret(token:&Token)->I64 {token.secret.value}
-pub fn borrow['a](token:&'a Token)->&'a I64 {&token.secret.value}
-"#,
+        include_str!(
+            "fixtures/native/module_privacy_preserves_opaque_records_and_checks_external_access.vro"
+        ),
     );
-    let main = directory.write("main.vro", r#"
-import "vault.vro"
-fn main()->Result[I64,IoError] {
-    var token=vault.make(7)
-    token.count=3
-    print_i64(token.count)?
-    print_i64(vault.secret(&token))?
-    print_i64(*vault.borrow(&token))?
-    let open=vault.Open{value:9}
-    let vault.Open{value:opened}=open
-    print_i64(opened)?
-    match vault.Event.Data(token) {vault.Event.Data(value)=>{print_i64(value.count)?},vault.Event.Empty=>{}}
-    Ok(0)
-}
-"#);
+    let main = directory.write("main.vro", include_str!("fixtures/native/module_privacy_preserves_opaque_records_and_checks_external_access-2.vro"));
     let checked = cli().arg("check").arg(&main).output().unwrap();
     expect(&checked, 0, b"checked 3 source file(s)\n", b"");
-    let binary = directory.build(&main, "privacy");
+    let binary = directory.build_file(&main, "privacy");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -2405,43 +1741,8 @@ fn main()->Result[I64,IoError] {
 #[test]
 fn shared_result_components_execute_acquisition_projection_and_propagation() {
     let directory = Directory::new();
-    let source = directory.write("shared-result.vro", r#"
-fn round['a, 'b](var r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['a], ByteView['b]] { let copy = r
-copy }
-fn unwrap['a, 'b](r: Result[ByteView['a], Unit]) -> Result[ByteView['b], Unit] where 'a: 'b { Ok(r?) }
-fn pass_error['a](r: Result[I64, ByteView['a]]) -> Result[I64, ByteView['a]] { let n: I64 = r?
-Ok(n + 1) }
-fn reference(r: Result[&I64, Unit]) -> Result[&I64, Unit] { r }
-fn mixed['a](r: Result[ByteView['a], Bytes]) -> Result[ByteView['a], Bytes] { r }
-fn save['a](r: &mut Result[ByteView['a], Unit], v: ByteView['a]) -> Unit { *r = Ok(v) }
-fn main() -> Result[I64, IoError] {
-var data = bytes()
-data.push(65)
-let r1: Result[ByteView, ByteView] = Ok(data.view())
-match round(r1) { Ok(v) => { print_view(v)? }, Err(v) => { print_view(v)? } }
-print_view(b"\n")?
-let r2: Result[ByteView, ByteView] = Err(b"error\n")
-match round(r2) { Ok(v) => { print_view(v)? }, Err(v) => { print_view(v)? } }
-let r3: Result[ByteView, Unit] = Ok(b"short\n")
-match unwrap(r3) { Ok(v) => { print_view(v)? }, Err(e) => { () } }
-let r4: Result[I64, ByteView] = Err(b"propagated\n")
-match pass_error(r4) { Ok(n) => { print_i64(n)? }, Err(v) => { print_view(v)? } }
-let n = 7
-let r5: Result[&I64, Unit] = Ok(&n)
-match reference(r5) { Ok(p) => { print_i64(*p)? }, Err(e) => { () } }
-let r6: Result[ByteView, Bytes] = Ok(b"affine\n")
-match mixed(move r6) { Ok(v) => { print_view(v)? }, Err(e) => { print_i64(I64.from(e.len()))? } }
-var r7: Result[ByteView, Unit] = Err(())
-save(&mut r7, b"stored\n")
-match r7 { Ok(v) => { print_view(v)? }, Err(e) => { () } }
-let nested: Result[Result[ByteView, Unit], Unit] = Ok(Ok(b"nested\n"))
-match nested { Ok(payload) => { match payload { Ok(v) => { print_view(v)? }, Err(e) => { () } } }, Err(e) => { () } }
-data.push(66)
-print_i64(I64.from(data.len()))?
-Ok(0)
-}
-"#);
-    let binary = directory.build(&source, "shared-result");
+    let source = directory.write("shared-result.vro", include_str!("fixtures/native/shared_result_components_execute_acquisition_projection_and_propagation.vro"));
+    let binary = directory.build_file(&source, "shared-result");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -2455,58 +1756,9 @@ fn matching_modes_execute_payload_authority_and_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
         "matching.vro",
-        r#"
-enum Packet{Data(Bytes)}
-struct Owned['a]{label:ByteView['a],data:Bytes}
-enum Envelope['a]{Data(Owned['a])}
-enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
-fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
-fn edit(packet:&mut Packet)->&mut Bytes{match &mut *packet{Packet.Data(data)=>{data}}}
-fn inspect(data:&Bytes)->I64{I64.from(data.len())}
-fn factory()->Packet{var data=bytes();data.push(67);Packet.Data(move data)}
-fn envelope['a](label:ByteView['a])->Envelope['a]{Envelope.Data(Owned{label:label,data:bytes()})}
-fn failed()->Result[I64,Unit]{
-match factory(){Packet.Data(data)=>{let result:Result[I64,Unit]=Err(());let value=result?;Ok(value)}}
-}
-fn main()->Result[I64,IoError]{
-var b=bytes()
-b.push(65)
-var packet=Packet.Data(move b)
-print_i64(I64.from(match &packet{Packet.Data(data)=>{data.len()}}))?
-print_i64(I64.from(read(&packet).len()))?
-let child=edit(&mut packet)
-child.push(66)
-print_i64(I64.from(child.len()))?
-let owned=match packet{Packet.Data(data)=>{move data}}
-print_view(owned.view())?
-print_view(b"\n")?
-let produced=factory()
-print_i64(inspect(match &produced{Packet.Data(data)=>{data}}))?
-let _=produced
-var n:Result[I64,Unit]=Ok(7)
-match &mut n{Ok(value)=>{*value=9},Err(unit)=>{()}}
-print_i64(match n{Ok(value)=>{value},Err(unit)=>{0}})?
-let copied=match envelope(owned.view()){Envelope.Data(payload)=>{payload.label}}
-print_view(copied)?
-print_view(b"\n")?
-var released=bytes()
-released.push(88)
-var choice=Choice.Left(released.view())
-match &mut choice{Choice.Left(view)=>{*view=b"fixed"},Choice.Right(view)=>{*view=b"fixed"}}
-released.push(89)
-print_i64(I64.from(released.len()))?
-var i=0
-while i<3{
-let second=match factory(){Packet.Data(data)=>{move data}}
-print_i64(I64.from(second.len()))?
-match failed(){Ok(value)=>{print_i64(value)?},Err(unit)=>{()}}
-i=i+1
-}
-Ok(0)
-}
-"#,
+        include_str!("fixtures/native/matching_modes_execute_payload_authority_and_cleanup.vro"),
     );
-    let binary = directory.build(&source, "matching");
+    let binary = directory.build_file(&source, "matching");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -2522,124 +1774,11 @@ fn exclusive_slots_execute_replacement_suspension_and_loop_transport() {
     // parent resumes only after that child ends; both original uses still run.
     let source = directory.write(
         "exclusive-slots.vro",
-        r#"
-struct Row['data]{piece:ByteView['data],payload:Bytes}
-struct Rows['slot,'data]{current:&'slot mut Row['data],previous:&'slot ByteView['data]}
-fn old_row['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
-let previous=replace(&mut parent,move next)
-Rows{current:parent,previous:&previous.piece}
-}
-struct Pointers['slot,'data]{current:&'slot mut &'data I64,previous:&'slot &'data I64}
-fn old_pointer['slot,'data](var parent:&'slot mut &'data I64,next:&'slot mut &'data I64)->Pointers['slot,'data]{
-let previous=replace(&mut parent,move next)
-Pointers{current:parent,previous:&*previous}
-}
-fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{
-*parent=move replacement
-&mut **parent
-}
-struct Peers['a]{current:&'a mut I64,previous:&'a mut I64}
-fn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{
-let previous=replace(&mut parent,move replacement)
-Peers{current:parent,previous:&mut *previous}
-}
-fn ancestor['a](parent:&'a mut I64)->&'a mut I64{
-&mut *parent
-}
-fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->Unit{
-*slot=move parent
-}
-fn write_pair(left:&mut I64,right:&mut I64)->Unit{
-*left=31
-*right=32
-}
-fn repeated(first:Bool)->I64{
-var a=1
-var b=2
-var parent=&mut a
-var replacement=&mut b
-var i=0
-while i<2{
-let child=if first{
-swap(&mut parent,&mut replacement)
-&mut *replacement
-}else{&mut *replacement}
-*parent=10
-*child=20
-i=i+1
-}
-*parent
-}
-fn main()->Result[I64,IoError]{
-var a=1
-var b=2
-var parent=&mut a
-let child=rebind(&mut parent,&mut b)
-*child=12
-print_i64(*child)?
-*parent=13
-print_i64(*parent)?
-var c=3
-var d=4
-var peer=&mut c
-let Peers{current:peer,previous:previous}=old(peer,&mut d)
-*previous=20
-*peer=30
-print_i64(*previous+*peer)?
-write_pair(&mut *peer,&mut *previous)
-print_i64(*previous+*peer)?
-var e=5
-var f=6
-var slot=&mut e
-let whole=&mut f
-slot=ancestor(&mut *whole)
-*slot=40
-print_i64(*slot)?
-*whole=41
-print_i64(*whole)?
-var g=7
-var h=8
-var continuing=&mut g
-let original=&mut h
-reset(&mut continuing,&mut *original)
-*continuing=60
-print_i64(*continuing)?
-*original=61
-print_i64(*original)?
-print_i64(repeated(true))?
-print_i64(repeated(false))?
-var data_a=bytes()
-data_a.push(65)
-var data_b=bytes()
-data_b.push(66)
-let escaped={
-var left=Row{piece:data_a.view(),payload:bytes()}
-var right=Row{piece:data_b.view(),payload:bytes()}
-right.payload.push(88)
-var current=&mut left
-let Rows{current:current,previous:previous}=old_row(current,&mut right)
-*current=Row{piece:data_b.view(),payload:bytes()}
-print_view(*previous)?
-print_view(current.piece)?
-*previous
-}
-print_view(escaped)?
-print_view(b"\n")?
-let n=7
-let m=8
-let replacement=9
-var first=&n
-var second=&m
-var outer=&mut first
-let Pointers{current:outer,previous:old_inner}=old_pointer(outer,&mut second)
-*outer=&replacement
-print_i64(* *old_inner)?
-print_i64(* *outer)?
-Ok(0)
-}
-"#,
+        include_str!(
+            "fixtures/native/exclusive_slots_execute_replacement_suspension_and_loop_transport.vro"
+        ),
     );
-    let binary = directory.build(&source, "exclusive-slots");
+    let binary = directory.build_file(&source, "exclusive-slots");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -2653,49 +1792,11 @@ fn shared_list_components_execute_growth_transfer_and_nested_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
         "shared-lists.vro",
-        r#"
-fn append['a](saved:&mut List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
-fn first['a](saved:&List[ByteView['a]])->ByteView['a]{saved.at(0)}
-fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
-fn append_number(saved:&mut List[I64])->Unit{saved.push(9)}
-fn main()->Result[I64,IoError]{
-var data=bytes()
-data.push(65)
-var saved:List[ByteView]=list()
-append(&mut saved,data.view())
-let view=first(&saved)
-saved.push(b"second\n")
-print_view(view)?
-print_view(b"\n")?
-let relocated=forward(move saved)
-print_view(relocated.at(1))?
-let after={var local:List[ByteView]=list()
-local.push(data.view())
-local.at(0)}
-print_view(after)?
-print_view(b"\n")?
-let n=7
-var refs:List[&I64]=list()
-refs.push(&n)
-print_i64(*refs.at(0))?
-var wrapped:List[Result[ByteView,Unit]]=list()
-wrapped.push(Ok(b"wrapped\n"))
-wrapped.push(Err(()))
-match wrapped.at(0){Ok(v)=>{print_view(v)?},Err(e)=>{()}}
-var inner:List[ByteView]=list()
-inner.push(data.view())
-var outer:List[List[ByteView]]=list()
-outer.push(move inner)
-print_view(outer.at(0).at(0))?
-print_view(b"\n")?
-var numbers:List[I64]=list()
-append_number(&mut numbers)
-print_i64(numbers.at(0))?
-Ok(0)
-}
-"#,
+        include_str!(
+            "fixtures/native/shared_list_components_execute_growth_transfer_and_nested_cleanup.vro"
+        ),
     );
-    let binary = directory.build(&source, "shared-lists");
+    let binary = directory.build_file(&source, "shared-lists");
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
@@ -2709,113 +1810,9 @@ fn referenced_shared_contents_execute_alias_updates_forwarding_and_cleanup() {
     let directory = Directory::new();
     let source = directory.write(
         "aliased.vro",
-        r#"struct Row['a]{piece:ByteView['a], other:ByteView['a]}
-struct Outer['a]{row:Row['a],count:I64}
-struct Owned['a]{piece:ByteView['a],payload:Bytes}
-fn copy['r,'a](row:&'r Row['a])->ByteView['a]{row.piece}
-fn slot['r,'a](row:&'r Row['a])->&'r ByteView['a]{&row.piece}
-fn project['r,'a](outer:&'r Outer['a])->&'r Row['a]{&outer.row}
-fn save['r,'a](row:&'r mut Row['a],piece:ByteView['a])->Unit{row.piece=piece}
-fn add['r,'a](values:&'r mut List[ByteView['a]],piece:ByteView['a])->Unit{values.push(piece)}
-fn nested['r,'s,'a](row:&'r &'s Row['a])->ByteView['a]{row.piece}
-fn equivalent['r,'a,'b](row:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {row}
-fn independent['a](piece:ByteView['a])->ByteView['a]{
-    let owned=Owned{piece:piece,payload:bytes()}
-    owned_piece(&owned)
-}
-fn owned_piece['r,'a](owned:&'r Owned['a])->ByteView['a]{owned.piece}
-fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->Unit{owned.piece=piece}
-fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
-fn reset_row['a](row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
-fn reset_branch['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
-    if first {*slot=b"R"}else{*slot=b"S"}
-    *slot
-}
-fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->Unit{
-    row.piece=data.view()
-    row.piece=b"T"
-    data.set(0,85)
-}
-fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->Unit{
-    *slot=data.view()
-    *slot=b"V"
-    data.set(0,87)
-}
-fn main()->Result[I64,IoError] {
-    let escaped={let row=Row{piece:b"A",other:b"unused"}
-copy(&row)}
-    print_view(escaped)?
-    let row:Row['static]=Row{piece:b"B",other:b"unused"}
-    let pointer=&row
-    print_view(nested(&pointer))?
-    print_view(*slot(pointer))?
-    let equal:&Row['static]=equivalent(pointer)
-    print_view(equal.piece)?
-    var left=bytes()
-    left.push(67)
-    var right=bytes()
-    right.push(68)
-    var pair=Row{piece:left.view(),other:right.view()}
-    let alias=&mut pair
-    alias.piece=b"E"
-    left.push(70)
-    print_view(alias.piece)?
-    print_view(alias.other)?
-    var target:Row['static]=Row{piece:b"old",other:b"unused"}
-    save(&mut target,b"F")
-    print_view(target.piece)?
-    var values:List[ByteView['static]]=list()
-    add(&mut values,b"G")
-    print_view(values.at(0))?
-    let temporary=(&Row{piece:b"H",other:b"unused"}).piece
-    print_view(temporary)?
-    var outer=Outer{row:Row{piece:b"I",other:b"unused"},count:0}
-    let inside=project(&outer)
-    outer.count=9
-    print_view(inside.piece)?
-    print_i64(outer.count)?
-    var first=Row{piece:b"J",other:b"unused"}
-    var second=Row{piece:b"K",other:b"unused"}
-    var parent=&mut first
-    let child=&*parent
-    parent=&mut second
-    print_view(child.piece)?
-    parent.piece=b"L"
-    print_view(parent.piece)?
-    print_view(independent(b"M"))?
-    let wrapped:Result[Row['static],Unit]=Ok(Row{piece:b"N",other:b"unused"})
-    let reference=&wrapped
-    let selected=match reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
-    print_view(selected)?
-    var owned=Owned{piece:b"old",payload:bytes()}
-    save_owned(&mut owned,b"O")
-    print_view(owned.piece)?
-    let static_piece={var data=bytes()
-    data.push(65)
-    var piece=data.view()
-    reset_slot(&mut piece)}
-    print_view(static_piece)?
-    var data=bytes()
-    data.push(66)
-    var reset_target=Row{piece:data.view(),other:data.view()}
-    print_view(reset_row(&mut reset_target))?
-    print_view(reset_target.other)?
-    var piece=data.view()
-    print_view(reset_branch(&mut piece,true))?
-    print_view(reset_branch(&mut piece,false))?
-    var released_row=Row{piece:b"",other:b""}
-    release_row(&mut released_row,&mut data)
-    print_view(released_row.piece)?
-    print_view(data.view())?
-    var released_slot=b""
-    release_slot(&mut released_slot,&mut data)
-    print_view(released_slot)?
-    print_view(data.view())?
-    Ok(0)
-}
-"#,
+        include_str!("fixtures/native/referenced_shared_contents_execute_alias_updates_forwarding_and_cleanup.vro"),
     );
-    let binary = directory.build(&source, "aliased");
+    let binary = directory.build_file(&source, "aliased");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
@@ -2829,67 +1826,9 @@ fn nominal_borrowed_components_execute_construction_replacement_and_nested_clean
     let directory = Directory::new();
     let source = directory.write(
         "nominal.vro",
-        r#"struct Link['a,'b] where 'a:'b {
-    first:ByteView['a]
-    second:ByteView['b]
-}
-struct Envelope['a] {
-    link:Link['a,'a]
-    payload:Bytes
-}
-struct Point['a] {
-    value:&'a I64
-    piece:ByteView['a]
-}
-struct Token['a] {}
-enum Maybe['a] {
-    Empty
-    Found(Envelope['a])
-}
-fn forward['a,'b](link:&Link['a,'b])->ByteView['b]{link.first}
-fn rebind['a,'b](link:&mut Link['a,'b],piece:ByteView['a])->Unit{link.first=piece}
-fn take['a](value:Maybe['a])->Result[I64,IoError] {
-    match value {
-        Maybe.Empty=>{Ok(0)},
-        Maybe.Found(payload)=>{print_view(payload.link.second)?
-Ok(I64.from(payload.payload.len()))}
-    }
-}
-fn token_size['a,'r](token:&'r Token['a])->I64{9}
-fn main()->Result[I64,IoError] {
-    var link=Link{first:b"alpha",second:b"beta"}
-    print_view(forward(&link))?
-    print_view(link.second)?
-    rebind(&mut link,b"gamma")
-    print_view(link.first)?
-    var left=bytes()
-    left.push(65)
-    var right=bytes()
-    right.push(66)
-    var pair=Link{first:left.view(),second:right.view()}
-    pair.first=b"Z"
-    left.push(67)
-    print_view(pair.second)?
-    let n=17
-    let point=Point{value:&n,piece:b"point"}
-    print_i64(*point.value)?
-    let token:Token['static]=Token{}
-    print_i64(token_size(&token))?
-    var entries:List[Link]=list()
-    entries.push(Link{first:b"list",second:b"element"})
-    print_view(entries.at(0).first)?
-    var data=bytes()
-    data.push(1)
-    let envelope=Envelope{link:Link{first:b"affine",second:b"owned"},payload:move data}
-    let found=Maybe.Found(move envelope)
-    print_i64(take(move found)?)?
-    let empty:Maybe['static]=Maybe.Empty
-    print_i64(take(move empty)?)?
-    Ok(0)
-}
-"#,
+        include_str!("fixtures/native/nominal_borrowed_components_execute_construction_replacement_and_nested_cleanup.vro"),
     );
-    let binary = directory.build(&source, "nominal");
+    let binary = directory.build_file(&source, "nominal");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
