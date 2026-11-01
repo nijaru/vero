@@ -50,12 +50,13 @@ as currently executable. Research and old commits do not override these owners.
 - **Stress error composition:** [typed loading and owned recovery](specimens/error-composition/README.md)
   combines explicit error wrapping, infallible extraction and retry with actual
   input/state. This is design-only, not compiler support.
-- **Compare language alternatives:** [cross-language programs](../comparisons/README.md)
-  provide independent records/pipeline workloads and multi-file design alternatives.
-  [Contract review](../comparisons/contracts.md) reads that corpus against the
-  accepted contracts and names what it cannot falsify.
-  Compare their source and refactorings against the chosen Vero contract; external
-  execution does not establish Vero pipeline support or a performance ranking.
+- **Compare language alternatives:** the [reference map](../comparisons/README.md#select-reference-models)
+  connects complete programs, focused kernels and source/documentation-only models,
+  including storage and GPU alternatives. [Contract review](../comparisons/contracts.md)
+  owns findings from the executable corpus and its limits. Compare the relevant
+  implementations and refactorings, not just surface examples or whether another
+  language reproduces Vero's choices; external execution does not establish Vero
+  pipeline support or a performance ranking.
 - **Evaluate a design change:** start with the [goals and trade-offs](constitution.md#decision-priorities),
   the [semantic invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices),
   the affected core contract, and a complete program or refactor

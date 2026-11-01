@@ -94,9 +94,13 @@ annotation was compiled.
   repeatedly rejects the idea that a scoped consumer is the only way to keep view
   safety: OCaml, Go, Zig, C++, ATS and Haskell all return items and document the
   guarantee they lack.
-- **No hidden reborrow.** Rust's terser `f(parent)` is the only competing spelling,
-  and it costs the direct-call reservation rule. Nothing in the corpus shows a case
-  where implicit reborrow would be needed for composition rather than brevity.
+- **Argument preparation.** Rust's implicit reborrowing reduces edits when forwarding
+  references or extracting helpers; that is a convention/composition trade-off, not
+  only a character-count difference. This corpus does not compare a Vero reborrowing
+  alternative under the same reservation contract. Automatic reborrowing of an
+  existing reference and borrowing an owner are separate policies; neither inherently
+  requires giving up direct-call reservations. Vero's chosen explicit rule remains
+  a design choice, not an external finding that implicit preparation is inferior.
 - **Linearity is not borrowing.** Granule and Linear Haskell both enforce single
   consumption (including list elements) and preserve the actual refused owner, yet
   neither supplies a reference type, stale-view invalidation, or destruction order.
@@ -133,8 +137,9 @@ annotation was compiled.
   resource completion nor successful cleanup.
 - **Declared defaults and `_` inference.** Rust and Haskell infer; Bend's tested
   kind-generic helpers explicitly supply quantities/types and use more type
-  annotations. Nothing external models "infer absent lists locally, but a written
-  partial list keeps declared defaults".
+  annotations. Nothing external models Vero's policy of selecting declared defaults
+  before solving local holes, with `_` explicitly requesting inference instead.
+  Required arguments without defaults can still infer in local absent-list uses.
 - **Callable access declared once with `self`.** Rust cannot implement `Fn` on stable,
   so no port has a nominal callable protocol with declared receiver access.
 - **Deterministic cleanup order.** All 15 CLI programs pass the shared observations

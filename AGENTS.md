@@ -18,6 +18,10 @@
   realistic refactors, not isolated spellings or feature counts. Compare coherent
   alternatives across readability, composition, source/semantic complexity, runtime
   cost, and compiler cost. Do not infer blanket prohibitions from general UX goals.
+  Before recommending a change, use the [reference map](comparisons/README.md#select-reference-models)
+  and its contract review to select relevant countermodels across the existing
+  corpus, not just languages named in the latest discussion. Follow the map's
+  source/evidence boundaries; a permitted alternative is not evidence of its benefit.
 - Accepted decisions remain revisable for a concrete counterexample, material cost,
   or ordinary composition failure. Trace the cause to the contract, API, or checker
   representation before narrowing semantics. A missing compiler feature is a support

@@ -118,6 +118,56 @@ focused checks and remaining failures. Gleam/Elixir are BEAM launchers, not nati
 executables. Focused kernels qualify only their narrower source/routes. Other
 platforms and Vero's full intended pipeline are not qualified by this corpus.
 
+## Select reference models
+
+This page is the entry point for comparative coverage, not a ranking. The
+[implementation table](#read-the-implementations) and [kernel index](probes/README.md)
+cover the existing programs, focused controls and source-only notes. Per-project
+pages own versions, execution routes and gaps; [contract review](contracts.md) owns
+findings from that corpus. The sources below add models without a local port.
+
+Start a design comparison from this map, then select the models relevant to the
+question. Consider the strongest competing design, not only languages closest to
+Vero or most recently discussed. A scoped projection, persistent value, effect
+handler or region allocator can be a coherent alternative even when it does not
+reproduce Vero's loan contract. State the guarantees and costs that change.
+
+Read the affected implementation and public contract before relying on a summary.
+Compare complete tasks and relevant helper, generic-wrapper, callback, retained-item
+and failure-path refactors. Separate API choices and checker limitations from
+language rules. Explain which evidence supports the recommendation and what remains
+uncertain. Existing execution evidence can be reused; this does not require rerunning
+every language, adding ports, or consulting every model for every spelling change.
+A permitted syntax or reviewer preference is not comparative evidence.
+
+Additional primary-source routes are documentation/source review, not locally
+executed comparisons:
+
+- **Goose:** [language reference](https://aardappel.github.io/goose/docs/reference.html)
+  and [specification](https://aardappel.github.io/goose/docs/goose_spec.html) for data
+  stacks, roots, placement and specialization. The
+  [defer implementation](https://github.com/aardappel/goose/commit/e1d95ed09c0c99dad39b9c9726e00f0e6e67c64b)
+  distinguishes block cleanup from value destruction.
+- **High-level GPU algorithms:** [Futhark](https://futhark.readthedocs.io/en/latest/performance.html),
+  [Taichi](https://docs.taichi-lang.org/docs/kernel_function) and
+  [Helion](https://github.com/pytorch/helion) for array/loop composition and scheduling.
+- **Kernel abstractions and progressive control:**
+  [Slang](https://shader-slang.org/slang/user-guide/capabilities),
+  [Triton](https://triton-lang.org/main/programming-guide/chapter-1/introduction.html)
+  and [Gluon](https://triton-lang.org/main/gluon/index.html).
+- **Established offload models:** [CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html),
+  [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/),
+  [SYCL](https://www.khronos.org/sycl/), [OpenMP](https://www.openmp.org/specifications/)
+  and [NVIDIA HPC compilers](https://docs.nvidia.com/hpc-sdk/compilers/hpc-compilers-user-guide/index.html#stdpar),
+  including standard-parallel and Fortran routes.
+
+These links identify comparison routes, not reproduced performance or portability
+results. Recheck rolling contracts against a selected version before relying on
+capabilities or limitations. Vero's intended meaning remains in
+[core design](../docs/core-design.md); its
+[device-boundary witnesses](../docs/design-witnesses.md#parallel-and-device-boundary-compatibility)
+are requirements, not GPU execution evidence.
+
 ## What is and is not matched
 
 Compare observable application behavior separately from interface guarantees:
@@ -132,10 +182,6 @@ Compare observable application behavior separately from interface guarantees:
 - Preserve actual refused owners, partial progress and live failed completion state.
   Do not reconstruct errors, restart accepted prefixes or pretend cleanup is flush.
 - No wall-clock, allocation or authoring-superiority claim follows from these traces.
-
-Authoring comparisons must examine complete implementations plus equivalent helper,
-generic-wrapper, named-accounting, retained-item and failure-progress mutations.
-Choose new language features only for a concrete improvement across those uses.
 
 ## Findings
 
