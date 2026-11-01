@@ -1,12 +1,15 @@
-# Slice search and stable insertion sort
+# Standard-library algorithms
 
 **Design-only source; not compiler-checked or runnable.** [slices.vro](slices.vro)
 contains the complete generic algorithms. [main.vro](main.vro) supplies integer
 controls; [records.vro](records.vro) uses affine, Drop-bearing records with keys
 borrowed from local backing storage. The [text index](../text-records/index.vro)
 uses these same algorithms rather than maintaining another implementation.
+[iter.vro](iter.vro) adds complete lazy iterator adapters and selection kernels;
+[iteration.vro](iteration.vro) exercises affine owners, mutable references, and
+buffer-reusing lenders. All callers share the driver, not a separate test protocol.
 
-## Algorithm contracts
+## Slice algorithm contracts
 
 `lower_bound(data, key, compare)` returns a Usize in `0..=data.len()`: the first
 position whose element is not Less than key, or len when every element is Less.
@@ -117,9 +120,108 @@ key backing. It must cease being used before array disposal. Dropping the array
 destroys its current elements once; each counter stays with its owner through
 swaps. No borrowing is erased by moving a descriptor.
 
+## Iterator adapters and lending selection
+
+`filter_map`, `map`, and `filter` own their iterator and callback, so adapters can
+be nested without staging borrowed temporaries. `find_map`, `try_find_map`, and
+`find` borrow the iterator and consume only through the selected/error item; the
+unconsumed remainder stays available. Passing &mut iterator to an owning adapter
+uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
+not a second borrowed constructor. Returned ordinary items do not gain a loan of
+local adapter/reference metadata.
+
+There is one ordinary selection loop, in try_find_map. The infallible wrapper uses
+Result[Option[O],Never]; the lazy FilterMap.next delegates to it. Map and filter wrap
+filter_map rather than duplicate the loop. Private FilterMap[I,F,O] stores I and F;
+O selects its output contract without an extra runtime field, an unconstrained impl
+parameter, or a new callable-output projection. Each adapter invokes its callback
+once per consumed input item, never to dispose of an unrequested tail or handle
+end-of-input. Iterator/callback cleanup retains its ordinary effects. Callback
+effects are not rolled back. Err returns the actual E and stops before another next call.
+Each next/selection can traverse an arbitrarily long rejected prefix; O(k) source/
+callback calls for k examined items is not constant-time filtering. Adapter storage
+is its iterator and callback plus constant control state; those values may themselves
+own allocations. No adapter allocation or cloning is introduced here.
+
+Filter/find inspect &I.Item, retaining affine candidates until the decision. For
+Item = &mut T this is genuinely &&mut T. Anonymous field predicates remain concise;
+the named large(&I64) caller uses `fn(item) { large(&**item) }`. That adapter makes a
+short shared inspection, not an exclusive move or a recovered long data loan.
+A Borrow-target protocol would make anonymous predicates' target ambiguous; a
+canonical associated target would require overlapping identity/reference blankets
+or per-type boilerplate. A Copy-only duplicate excludes mutable references. None
+improves these complete callers enough to justify another protocol or implicit
+reference-flattening rule. The explicit named-helper adapter remains an authoring
+cost, not evidence of perfect ergonomics.
+
+`find_lending` and `try_find_lending` return L.Item['s] from one &'s mut L input,
+but require their predicate at fresh family origins over the full L:'call domain.
+A fixed Item['s] predicate is insufficient: mutable callback state could save a
+source view, return false, and leave the source borrowed at retry. Fresh outer &Item
+inspection alone prevents candidate-slot escape, not copying carried source data.
+The higher-ranked family contract prevents retaining a new invocation-dependent
+view in fixed predicate storage; independent data publication keeps its real loans.
+It does not require static sources or configuration that outlives the selected item.
+
+On predicate error, try_find_lending returns `(E, L.Item['s])`, the actual cause and
+candidate, rather than destroying the candidate or demanding a borrowed-error family
+from the predicate. The caller can inspect that owner, discard it to release the
+source, or copy independently carried shared data and keep the source suspended
+after wrapper disposal. No new HKT or predicate protocol is needed. A caller wanting
+only the cause must explicitly discard the item; resource recovery is not implicit.
+The infallible wrapper's `(Never, Item)` error is publicly uninhabited. False candidates
+undergo complete cleanup before retry; accepted/error items retain their actual
+invariant family and source loans. Exclusive-inner data inspected through &Loan
+does not acquire a longer origin merely because the outer item can be returned.
+
+A persistent filtered Lender has different requirements: its predicate must work
+at fresh invocation origins, and items retain its actual wrapper/storage lease.
+It cannot replace a free selector whose temporary predicate/configuration ends
+before the selected item. This is not a prohibition on persistent lending adapters;
+a generic consumer needing one would earn a separate composition case. The existing
+[fallible pipeline selector](../streaming-pipeline/pipeline.vro) still returns actual
+frames with read/parse errors. It is not replaced with a pure Lender or a count loop.
+
+### Iterator caller outcomes
+
+These are design obligations, not execution results:
+
+| Caller in iteration.vro | Expected outcome | Distinct risk |
+|---|---|---|
+| `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Nested-reference callback adaptation, affine &mut items independent of metadata |
+| `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic &mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
+| `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
+| `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; all counters end at 1 | Owned error, held error plus continuing iterator, callback state and no retry after error |
+| `lending_selection` | Input `[3,11,5,21]` selects 11 then 21; observed prior releases are 1 then 3, mutation to 99 succeeds after local configuration ends, final releases 4 and exhaustion None | Non-Copy rejected-item cleanup, invariant accepted family, nonstatic source and short-lived predicate |
+| `lending_refusal` | Reject/drop 3, return actual loan 11 with cause and release count still 1; caller disposal increments it to 2 | Custom-Drop candidate is protected on error, not destroyed by the selector |
+| `borrowed_error` | Err returns cause and actual candidate 8; a copied shared error view survives candidate disposal. After its last use selection returns validated 13 | Source-loan retention, whole-candidate error recovery, an actually invariant family (shared data plus a validation-function input) |
+
+The negative controls must reject source reuse/destruction while a Loan or borrowed
+error is still needed, exporting a reference to the candidate's local slot,
+shortening/widening an opaque invariant family, and storing a rejected candidate's
+new source view in continuing predicate state. Read parent counters only after
+all retaining owners end; a private predicate does not identify which parent is free.
+The existing [PieceSource witness](../../design-witnesses.md#ordinary-iteration-versus-lending)
+separately protects associated-family trait bounds and their complete domain.
+
+For example, inserting this mutation into iteration.vro must reject at the capture
+assignment: the fresh call origin does not outlive the fixed 's slot. With a fixed
+Item['s] predicate instead, the assignment would type-check and obstruct retry.
+
+```vero
+fn stash_rejected['s](source: &'s mut SharedReplay) -> Unit {
+    let first: Option[ByteView['s]] = None
+    let _ = iter.find_lending(source, fn[var first](item) {
+        if let Some(previous) = &first { return previous[0] == item.bytes[0] }
+        first = Some(item.bytes)
+        false
+    })
+}
+```
+
 ## Findings and implementation boundary
 
-This extraction exposes no missing ownership rule or primitive for these algorithms.
+The slice extraction exposes no missing ownership rule or primitive for its algorithms.
 The source-level cost is the split-and-two-borrows sequence, now localized in one
 ordinary helper. A rotation or swap-at API could be convenient elsewhere, but this
 batch does not justify adding trusted machinery. Returning an insertion position
@@ -140,6 +242,11 @@ in dependency-closed compiler increments, not a monomorphic U64 translation clai
 as this specimen's execution. Array-based drivers need their separate array support.
 The [roadmap](../../roadmap.md#design-priority-and-implementation-order) retains the
 broader implementation priorities; this batch is not a global design gate.
+
+Iterator callers additionally require coherent traits, associated families,
+standard reference forwarding and location-sensitive retry checking. Returning the
+candidate on predicate error preserves resource recovery without a separate error-
+family protocol. The generic lending loop is still a qualification obligation.
 
 ## Independent references
 

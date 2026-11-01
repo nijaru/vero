@@ -41,7 +41,7 @@ as currently executable. Research and old commits do not override these owners.
   combines checked parsing/totals, generic failure ownership, affine operator outputs,
   named/piped call preparation, explicit size conversions and resumable byte output.
   It is design-only, not compiler support.
-- **Audit standard-library algorithms:** [slice search and stable insertion sort](specimens/stdlib/README.md)
+- **Audit standard-library algorithms:** [slice search/sort, iterator adapters and lending selection](specimens/stdlib/README.md)
   provide complete generic bodies, integer boundaries, and affine borrowed-record
   callers with comparison failure and cleanup. They are design-only, not compiler support.
 - **Stress closure APIs:** [local, returned, stateful, consuming and lending callbacks](specimens/closures/README.md)

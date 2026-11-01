@@ -1408,15 +1408,27 @@ impl['d] Lender for Lines['d] {
 }
 ```
 
-The standard library supplies the ordinary self-conversion blanket implementation:
+The standard library supplies ordinary exclusive-reference forwarding and the
+self-conversion blanket implementation:
 
 ```vero
+impl['d, I: Iterator] Iterator for &'d mut I {
+    type Item = I.Item
+    fn next(self: &mut Self) -> Option[Self.Item] {
+        Iterator.next(&mut **self)
+    }
+}
 impl[I: Iterator] IntoIterator for I {
     type Item = <I as Iterator>.Item
     type Iter = I
     fn into_iter(self: Self) -> Self.Iter { self }
 }
 ```
+
+Forwarding preserves I.Item, independent of the wrapper's current receiver loan.
+An owning lazy adapter can therefore retain a cursor through an explicit &mut I
+argument without a second borrowed-adapter constructor. These implementations belong
+to the standard trait owner, not an orphan implementation in each consumer module.
 
 Thus an ordinary Iterator works directly in for without a second user implementation.
 This is coherent library resolution, not implicit trait inheritance or a special
@@ -1493,6 +1505,22 @@ to remove nesting. Ordinary borrowed-item APIs may instead expose a narrow refer
 inspector or an explicit adapter. Qualify both ownership kinds and callback/helper
 composition before freezing such APIs, rather than making incidental nesting the
 only user-facing path.
+
+A generic repeated lending selector must exclude predicate retention on false,
+not just clean up its candidate. With a fixed Item['s] predicate, mutable callback
+state could retain a copied source view on a false answer; candidate cleanup would
+not make retry safe. Shared inspection of &Item alone does not prohibit that
+publication. The [complete selection source](specimens/stdlib/iter.vro) uses fresh
+family origins over the source's full admissible domain, not just the eventual
+return origin. It returns the actual candidate
+alongside a predicate error. This preserves source-borrowing error inspection
+without requiring a result-family protocol or allowing false-path retention.
+The caller may copy independently carried shared data from the returned item,
+then destroy its wrapper; all actual loans remain. An exclusive-inner borrow still
+retains its real short inspection/storage lease. Neither error nor success result
+may borrow a dead candidate-local slot. A stored lending adapter retains its
+actual adapter storage lease and is not a lifetime-neutral replacement for a free
+selector whose temporary predicate ends before the selected item.
 
 ### Specialization, operators, and interface identity
 
@@ -1723,6 +1751,14 @@ that implicit-conversion privilege. A qualified call such as
 `Type.method(&mut value, ...)` supplies the receiver as an ordinary explicit
 argument; it does not silently apply dot-receiver borrowing. This keeps qualified
 methods, free functions, and function values on the same argument rule.
+
+When a reference and its referent both implement the same trait method, an already
+matching reference receiver is used before introducing a borrow of the reference's
+metadata slot. Thus `let r = &mut iterator; r.next()` reborrows the iterator rather
+than requiring var r merely because the standard reference-forwarding implementation
+also exists. This choice precedes access checking, not a retry after permission
+failure. A generic body's declared bound fixes its receiver adjustment before
+substitution; concrete instantiation does not redo lookup.
 
 A function value has the complete value/reference parameter and result contract.
 Function types may omit parameter names for positional-only use; a written public

@@ -3,6 +3,7 @@
 import std.ops
 import "slices.vro"
 import "records.vro"
+import "iteration.vro"
 
 fn integer_order(left: &I64, right: &I64) -> ops.Ordering {
     if *left < *right { return ops.Ordering.Less }
@@ -72,5 +73,9 @@ fn sorted_and_reverse() -> Bool {
 }
 
 fn main() -> I64 {
-    if integer_boundaries() && sorted_and_reverse() && records.check() { 0 } else { 1 }
+    if integer_boundaries() && sorted_and_reverse() && records.check() && iteration.check() {
+        0
+    } else {
+        1
+    }
 }

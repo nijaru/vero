@@ -53,8 +53,13 @@ and affine borrowed-record callers, sharing its algorithms with the text index.
 Its first executable algorithm slice is shared search: Usize, generic shared slices,
 indexed borrowing and environment-free comparator values; sorting adds mutable
 slice references, disjoint split and initialized exchange. These are dependencies to deliver,
-not compiler support established by source review. Continue with growable collections,
-iteration/adapters and a hash map. Audit full algorithms and callers against independent
+not compiler support established by source review. The same specimen now supplies
+complete lazy iterator adapters and borrowing selection, including affine refusal
+and lending results that outlive temporary query configuration. These additionally
+need coherent traits, standard reference forwarding, callable bounds and location-
+sensitive cleanup; source review does not deliver them. Continue with growable
+collections, lending-adapter composition where consumers require it, and a hash map.
+Audit full algorithms and callers against independent
 behavior and complexity expectations; missing allocation or indexing primitives are
 not permission for unexplained helpers or a second ownership model.
 

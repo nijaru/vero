@@ -1,0 +1,85 @@
+# Design-only source; see README.md. Not currently runnable.
+
+pub fn try_find_map[I: Iterator, F, O, E](iterator: &mut I, var map: F)
+    -> Result[Option[O], E]
+where F: mut fn(I.Item) -> Result[Option[O], E] {
+    while let Some(item) = iterator.next() {
+        match map(item)? {
+            Some(output) => { return Ok(Some(output)) },
+            Option.None => {}
+        }
+    }
+    Ok(None)
+}
+
+pub fn find_map[I: Iterator, F, O](iterator: &mut I, map: F) -> Option[O]
+where F: mut fn(I.Item) -> Option[O] {
+    try_find_map(iterator, fn[var map](item: I.Item) -> Result[Option[O], Never] {
+        Ok(map(item))
+    })?
+}
+
+struct FilterMap[I, F, O] {
+    iterator: I,
+    map: F,
+}
+
+impl[I: Iterator, F, O] Iterator for FilterMap[I, F, O]
+where F: mut fn(I.Item) -> Option[O] {
+    type Item = O
+
+    fn next(self: &mut Self) -> Option[Self.Item] {
+        find_map(&mut self.iterator, &mut self.map)
+    }
+}
+
+pub fn filter_map[I: Iterator, F, O](iterator: I, map: F)
+    -> impl[I, F, O] Iterator[Item = O]
+where F: mut fn(I.Item) -> Option[O] {
+    FilterMap[I, F, O] { iterator, map }
+}
+
+pub fn map[I: Iterator, F, O](iterator: I, transform: F)
+    -> impl[I, F, O] Iterator[Item = O]
+where F: mut fn(I.Item) -> O {
+    filter_map(iterator, fn[var transform](item: I.Item) -> Option[O] {
+        Some(transform(item))
+    })
+}
+
+pub fn filter[I: Iterator, P](iterator: I, predicate: P)
+    -> impl[I, P] Iterator[Item = I.Item]
+where P: mut fn(&I.Item) -> Bool {
+    filter_map(iterator, fn[var predicate](item: I.Item) -> Option[I.Item] {
+        if predicate(&item) { Some(item) } else { None }
+    })
+}
+
+pub fn find[I: Iterator, P](iterator: &mut I, predicate: P) -> Option[I.Item]
+where P: mut fn(&I.Item) -> Bool {
+    find_map(iterator, fn[var predicate](item: I.Item) -> Option[I.Item] {
+        if predicate(&item) { Some(item) } else { None }
+    })
+}
+
+pub fn try_find_lending['s, L: Lender, P, E](source: &'s mut L, var predicate: P)
+    -> Result[Option[L.Item['s]], (E, L.Item['s])]
+where P: (for['call] mut fn(&L.Item['call]) -> Result[Bool, E] where L: 'call) {
+    while let Some(item) = source.next() {
+        match predicate(&item) {
+            Ok(true) => { return Ok(Some(item)) },
+            Ok(false) => {},
+            Err(error) => { return Err((error, item)) }
+        }
+    }
+    Ok(None)
+}
+
+pub fn find_lending['s, L: Lender, P](source: &'s mut L, predicate: P)
+    -> Option[L.Item['s]]
+where P: (for['call] mut fn(&L.Item['call]) -> Bool where L: 'call) {
+    try_find_lending(source,
+        fn[var predicate](item) -> Result[Bool, Never] {
+            Ok(predicate(item))
+        })?
+}

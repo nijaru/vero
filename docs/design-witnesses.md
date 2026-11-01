@@ -1410,6 +1410,34 @@ concrete Frame cannot establish this generic contract. Calling next while a reta
 result still borrows reusable storage rejects. Preserve the full Self:'a domain;
 coincident call origins do not establish an inverse bound or family covariance.
 
+### Selection and lazy adapters
+
+The [complete iterable algorithms and callers](specimens/stdlib/README.md#iterator-adapters-and-lending-selection)
+combine lazy map/filter with first-match selection. Owning composition and explicit
+&mut I forwarding must use the same adapter constructor. Dispose local adapters,
+then use a selected &mut element and resume the retained cursor, keeping two disjoint
+results. A direct next through an immutable &mut I binding must not require a writable
+metadata slot merely because forwarding exists. Generic bodies still resolve under
+their written bounds before substitution.
+
+For owned custom-Drop items, return an actual selected owner or an actual owner in E;
+preserve unconsumed iterator state and callback effects on error. Rejected, retained,
+and unrequested tail owners each drop once; lazy tail disposal must not invoke map.
+Do not read a parent counter while any retaining owner could still borrow it.
+
+The lending selector returns a non-Copy invariant family item after rejecting and
+completely cleaning earlier candidates. Its short-lived predicate/configuration can
+end before that result; the source cannot. Preserve the predicate's fresh-family
+L:'call domain. Reject a mutable predicate that stores a new source view on false;
+cleanup of the original candidate does not end that retained loan. Predicate error
+returns the actual cause and candidate. A caller can copy independent shared data
+from that item and keep reuse blocked after candidate/predicate cleanup. It must
+not borrow the candidate's local slot. Conversely, inspection of an exclusive-inner
+Loan through &Loan cannot export its longer data origin through that short storage
+borrow. Reject source reuse/destruction before the selected item/error's last use,
+local-slot escape, family shorten/widen, and unconditional/static domain shortcuts.
+The existing PieceSource case separately requires its associated Piece bound.
+
 ## Generic inference and declared defaults
 
 ```vero
