@@ -72,12 +72,17 @@ large-collection sorting policy. Heapsort remains a useful later pressure case.
 ## Borrowing, helper extraction, and primitive boundary
 
 `exchange_previous` is a complete ordinary helper, not an intrinsic. It consumes
-a short explicit `&mut *data` reborrow, splits its referent at slot, then calls ordinary swap
+a short explicit `&mut data` reborrow of the sort's place-bound slice, splits its
+referent at slot, then calls ordinary swap
 on the left region's last element and right region's first. The sort establishes
 `0 < slot < len` before calling it; each operation still checks its own bounds.
 Dynamic index inequality alone grants no disjoint access. The split supplies it.
-The parent descriptor resumes after the helper's Unit return and plain descriptor
+The parent access resumes after the helper's Unit return and plain descriptor
 cleanup; no element reference is retained across the next comparison or exchange.
+The sort's `*data` binding names the slice, not a replaceable descriptor slot; its
+public input is still &mut Slice[T]. The wrapper keeps a plain data binding because
+it forwards that descriptor. [Place binding](../../core-design.md#place-binding-leaves)
+changes neither callable compatibility nor the reference's data/storage dependencies.
 
 The boundary is the [existing container and split contract](../../core-design.md#4-nominal-data-and-ordinary-containers),
 [initialized swap](../../core-design.md#owned-record-field-transfers), and ordinary

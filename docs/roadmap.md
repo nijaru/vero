@@ -14,6 +14,42 @@ avoidable authoring friction at their contract owners before implementing the
 **affected behavior**. Independent implementation and qualification can continue;
 there is no project-wide design sign-off gate.
 
+### Cohesive syntax and semantics refinement
+
+Use the [semantic invariants](core-design.md#0-semantic-invariants-and-design-choices)
+as the common boundary, not as a reason to freeze every current convenience policy.
+Refine the surface in dependency order:
+
+1. Establish value acquisition, initialized storage, access, actual dependencies,
+   cleanup and failure independently of spelling. Separate these invariants from
+   chosen rules such as explicit call borrowing or capture defaults.
+2. Design bindings and reference values together with calls, patterns, captures,
+   receiver adjustment and result origins. The selected `*name` place-binding leaf
+   uses ordinary reference inputs; descriptor transport remains a plain binding.
+   This is not default borrowing or a second parameter protocol.
+3. Review anonymous-function inference, declaration applications and opaque contracts
+   against that same model. Compare consumption inference and mutability-polymorphic
+   access on complete callers before selecting them; neither follows automatically
+   from place binding. Keep the existing explicit policies until replaced at core.
+4. Review control, error composition and resource APIs with actual success/refusal/
+   retry state. Distinguish source indentation from callback boundaries, error routing,
+   destruction and external completion. A shorter type is not a substitute for a
+   clear recovery contract.
+5. Review numeric shorthand, defaults and other convenience against known public
+   types and policies. In particular, any proposed conversion shorthand must specify
+   whether it changes an already typed arithmetic operation, not merely its result.
+   Do not add an overload, arbitrary evaluation or hidden sharing system to save
+   routine argument spelling without a corresponding whole-program benefit.
+
+For each connected correction, specify syntax and input types, name/place meaning,
+argument and capture acquisition, evaluation/control edges, origins, cleanup and
+failure before adopting its surface. Check direct and indirect invocation and a
+relevant helper extraction. Reconcile affected contracts and complete programs
+in one design change, rather than accepting isolated attractive signatures. The
+[cohesive refactor witnesses](design-witnesses.md#cohesive-surface-refactors) select
+existing programs and observable outcomes; they are not another test quota or a
+requirement to migrate the compiler before evaluating the design.
+
 ### Refine through programs and API changes
 
 Use an existing complete program and a concrete authoring change as the unit of

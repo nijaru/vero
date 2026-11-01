@@ -57,7 +57,8 @@ as currently executable. Research and old commits do not override these owners.
   Compare their source and refactorings against the chosen Vero contract; external
   execution does not establish Vero pipeline support or a performance ranking.
 - **Evaluate a design change:** start with the [goals and trade-offs](constitution.md#decision-priorities),
-  the affected [core contracts](core-design.md), and a complete program or refactor
+  the [semantic invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices),
+  the affected core contract, and a complete program or refactor
   whose expected behavior is independently specified. Compare syntax, semantics,
   source complexity, runtime costs, and compiler costs together. A current rejection
   may expose a checker limit rather than a language-design failure.

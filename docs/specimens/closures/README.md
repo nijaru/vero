@@ -7,7 +7,7 @@ allocation behavior. [Core design](../../core-design.md#7-callables-and-closure-
 owns the meaning; [design witnesses](../../design-witnesses.md#closures-and-opaque-adapters)
 owns the failure controls and required interactions.
 
-[main.vro](main.vro) combines the five authoring groups with the nested/flat
+[main.vro](main.vro) combines the authoring groups with the nested/flat
 resource-composition comparison in [scoped.vro](scoped.vro).
 Once implemented, the required outcome is exit zero with no stdout or stderr.
 
@@ -16,6 +16,7 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Local predicate | `local_predicate` | The omitted capture list borrows the array and threshold; index evaluation happens during invocation |
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
+| Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and initialized affine exchange returns 7 while installing 9 |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
 | Admission/retry | `admitted`, `admission_retry` | Explicit self returns pending work intact rather than reconstructing captures |
 | Flat callback composition | `scoped.nested`, `scoped.flat`, `scoped.check` | Both spellings return the actual receipt after writing AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the live failed buffer; unused affine consuming captures drop once; a mutating callback runs twice, and Copy evidence permits two consuming copies |
@@ -27,7 +28,8 @@ The counter initializes fresh `[var count = start]` beside immutable `step`.
 Its body establishes exclusive environment access; repeating a mut fn literal
 prefix is unnecessary. Changing step remains an error, even in an exclusive or
 consuming callback. The increment literal instead mutates only its explicit &mut
-parameter, so its empty environment remains shared-callable.
+parameter, so its empty environment remains shared-callable. Its `*slot` binding
+names that target directly; the input remains &mut Usize, with no argument autoborrowing.
 
 external_view and external_labeled deliberately write ByteView annotations without
 origin names. Their expected public bounds supply the fixed external-data origins;
@@ -39,6 +41,10 @@ Capture initializers execute when the literal is constructed, not when invoked.
 The driver checks their written order and enclosing-scope name resolution. Its
 explicit for-binder callback constructs one ticket, then inspects two separately
 scoped arrays; fresh invocation origins do not enter initializer scope.
+A computed reference initializer `[*value = expression]` likewise runs once, not
+once per call: its backing descriptor lends the same caller-owned counter on both
+invocations. The counter reaches 2 with one construction. This does not infer an
+exclusive capture from body use.
 Ownership, partial moves and actual cleanup remain ordinary; see the
 [contract owner](../../core-design.md#contextual-closures-and-captures).
 
@@ -61,6 +67,13 @@ The remaining source is the callback body, not outer-function continuation code.
 Its return and ? target that callback; the different WorkError/OutputError types make
 an accidental outer return observably wrong. To continue in the caller afterward,
 name the result of an explicitly nested block, as skipped/repeated do.
+
+Both forms place-bind writer and scratch from their reference inputs. The inner
+`[&mut writer]` explicitly constructs a child borrow of the writer target; it does
+not acquire the affine Buffered referent or borrow a hidden parameter-descriptor slot.
+A plain `[writer]` would instead attempt referent acquisition and reject. This is a
+real capture-construction change from forwarding the incoming descriptor, not merely
+punctuation removal; its loans must end before outer completion can consume output.
 
 The inner helper owns actual two-byte scratch storage. Its higher-ranked argument
 cannot escape through fixed U/E. The outer memory-buffer helper owns output and

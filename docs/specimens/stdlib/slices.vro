@@ -25,7 +25,7 @@ fn exchange_previous[T](data: &mut Slice[T], slot: Usize) -> Unit {
     swap(&mut left[slot - 1], &mut right[0])
 }
 
-pub fn try_insertion_sort['data, T, E, C](data: &'data mut Slice[T], var compare: C)
+pub fn try_insertion_sort['data, T, E, C](*data: &'data mut Slice[T], var compare: C)
     -> Result[Unit, E]
 where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
     var index: Usize = 1
@@ -34,7 +34,7 @@ where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
         while slot > 0 {
             match compare(&data[slot], &data[slot - 1])? {
                 ops.Ordering.Less => {
-                    exchange_previous(&mut *data, slot)
+                    exchange_previous(&mut data, slot)
                     slot = slot - 1
                 },
                 ops.Ordering.Equal => { break },

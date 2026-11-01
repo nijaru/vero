@@ -19,6 +19,78 @@ generic lender, assume a globally releasing Drop, or add recovery clauses to mak
 pass. The source and mutations expose the costs of the chosen model as well as its
 required successes.
 
+## Cohesive surface refactors
+
+Evaluate a surface change against the [shared invariants](core-design.md#0-semantic-invariants-and-design-choices),
+not just its signature length. These existing complete programs connect the layers;
+reuse their outcomes rather than creating a parallel example or test quota.
+
+| Connected contract | Program and required observation | Refactor risk |
+|---|---|---|
+| Value versus place binding and call adaptation | [Closure program](specimens/closures/main.vro): place_bindings reaches count 5 and calls 2, borrowed Some payload 4, and returns affine Limits(7) while installing Limits(9). stateful_callbacks also invokes a place-bound literal by its published slot label | Direct, pointer and generic calls must keep the same reference input; a body alias cannot cause call-site autoborrowing or specialization-dependent binding |
+| Capture construction and invocation | The same program constructs one computed alias reference, invokes it twice, and changes the caller counter to 2; ordinary capture initializers still run once in written order | Alias construction must not move to invocation, infer a capture permission from body use, or make parameter mutation require exclusive environment access |
+| Generic algorithms and ownership | [Shared search and mutable sort](specimens/stdlib/README.md#complete-callers-and-expected-outcomes) retain duplicate-first lookup, stable serials, actual comparison error/permutation and exactly-once record cleanup | Place-bound slice access must admit unsized referents, preserve comparator ownership/domain and leave explicit descriptor forwarding available |
+| Stored descriptors and independent items | [Row-store cursor](specimens/row-store/README.md) retains two disjoint mutable results after cursor disposal | Do not turn a stored descriptor into a borrowed-place alias, flatten its slot lease, or infer that ending metadata ends its data loans |
+| Callback control and external completion | [Nested and flat composition](specimens/closures/README.md#explicit-flat-callback-boundaries) both write AB and flush once on success; refusal discards pending A; completion failure returns the actual buffer and destroys the receipt once | A callback boundary governs return/?, a borrowed writer capture retains actual dependencies, and less indentation cannot select a different flush/recovery policy |
+| Public origins and abstraction | Closure bounded_viewer preserves the receiver relationship beyond short limits; external_view returns data beyond temporary callback metadata. [Lending selection](specimens/stdlib/README.md#iterator-adapters-and-lending-selection) retains its full fresh-family predicate domain | Local type omissions may use an independent expected contract, not private provenance, unconditional static, or family covariance |
+| Evaluation, errors and numbers | [Numeric report mutations](specimens/numeric-report/mutations.md) retain written argument order, pipe preparation/cancellation, actual refused owners and declared arithmetic failures | A named slot, conversion abbreviation or error wrapper must not silently reorder effects, retype prior arithmetic or choose an error route |
+
+These are preservation obligations when the operation and public contract are
+intended to stay equivalent. A new owned parameter, capture, reference derivation,
+or cleanup region can intentionally change them; record that semantic difference
+instead of claiming a formatting-only refactor. Native and authoring qualification
+remain distinct from reviewing the source.
+
+### Place-binding separation controls
+
+The [binding rule](core-design.md#place-binding-leaves) must reject an alias input
+that is not reference-shaped under symbolic checking, an affine extraction through
+an alias, mutation through shared protection, and a nested-origin escape:
+
+```vero
+fn unknown[T](*value: T) -> Unit {}                 # No known reference input.
+fn extract[T](*value: &mut T) -> T { value }        # Borrowing does not own T.
+fn write_shared(*slot: &&mut I64) -> Unit { *slot = 7 }
+fn escape['slot, 'data, T](*slot: &'slot mut &'data mut T)
+    -> &'data mut T { &mut *slot }                 # No 'slot: 'data promise.
+```
+
+Each is a separate negative module. Replacing escape's output by &'slot mut T is
+positive; initialized exchange with an incoming &'data mut T can instead return the
+actual detached &'data mut T. A var declaration covering an alias diagnoses, whereas
+`let (var owned, *alias) = pair` retains separate slot and target permissions.
+Alternatives must agree on the alias's complete access/origin contract, not just a
+scalar target type. Acquiring an affine reference field through an owned Drop
+ancestor remains forbidden; borrowed decomposition can alias its actual descriptor
+slot without extracting it.
+
+A failed guard must not fabricate a provisional-slot escape error or erase a
+published target loan. This negative keeps a real payload view across another
+candidate's exclusive acquisition:
+
+```vero
+fn retained_guard() -> I64 {
+    var input = Some(3)
+    var retained: Option[&I64] = None
+    match &mut input {
+        Some(*item) if { retained = Some(&item); false } => {},
+        Some(*item) => { item += 1 },
+        Option.None => {},
+    }
+    match retained {
+        Some(value) => { *value },
+        Option.None => { 0 },
+    }
+}
+```
+
+Reject because the retained view conflicts with subsequent exclusive access. Replacing
+the guard's publication by a local, nonescaping inspection is positive. Apply the same
+rule if guard cleanup publishes the view. Consuming an alias-capturing environment
+still cannot extract an affine referent; lending through a borrowed environment must
+retain its actual receiver/storage lease. Rejection for unsupported syntax does not
+qualify these negative controls.
+
 ## Value and reference acquisition
 
 ```vero

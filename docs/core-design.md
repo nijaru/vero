@@ -12,6 +12,7 @@ is not a soundness proof or a stability milestone.
 
 ## Contents
 
+0. [Semantic invariants and design choices](#0-semantic-invariants-and-design-choices)
 1. [Scope and source conventions](#1-scope-and-source-conventions)
 2. [Values, storage, and copyability](#2-values-storage-and-copyability)
 3. [Borrow types, origins, and loans](#3-borrow-types-origins-and-loans)
@@ -24,6 +25,111 @@ is not a soundness proof or a stability milestone.
 10. [Bytes and validated text](#10-bytes-and-validated-text)
 11. [Errors, hosted entry, and I/O](#11-errors-hosted-entry-and-io)
 12. [Checked representation and validation](#12-checked-representation-and-validation)
+
+## 0. Semantic invariants and design choices
+
+The semantic model is shared by bindings, calls, patterns, operators, closures,
+iteration, and cleanup. Their detailed contracts below select one language, not
+independent mechanisms that may repair each other. The invariants in this section
+state what those contracts must preserve; they are not a complete operational
+semantics or a proof that every interaction has been qualified.
+
+### State that source operations must preserve
+
+Reason about distinct facts rather than treating a live variable as proof of all
+of them:
+
+| Fact | Meaning | Detailed owner |
+|---|---|---|
+| Storage and initialization | Identity of a place and which owned components are present | [Acquisition](#acquisition-and-binding-permissions), [field transfers](#owned-record-field-transfers) |
+| Ownership and duplication | Which value is acquired, retained, transferred, or destroyed; whether Copy is proved | [Copy](#copy-and-must-use) |
+| Access | Which reads, writes, borrows, or acquisitions are currently usable, including suspended parent access | [References](#3-borrow-types-origins-and-loans), [acquisition and recovery](#acquisition-retention-and-recovery) |
+| Dependencies | Actual borrowing retained by values, derivatives, continuing storage, and cleanup; data validity and descriptor-storage leases | [Origins](#origin-syntax-and-inference), [modular calls](#modular-call-and-destruction-boundary) |
+| Pending execution | Already evaluated operands, acquired owners, call reservations, and control destinations | [Call preparation](#call-preparation-and-exclusive-activation), [interruption](#interrupted-preparation-and-destruction) |
+| Cleanup and completion | Ordered destruction obligations versus an API's promised external progress or completion | [Cleanup](#8-cleanup-and-fallible-completion), [I/O completion](#buffered-writers-and-explicit-completion) |
+
+These are semantic facts, not required runtime fields or a public checker protocol.
+An initialized owner may have temporarily suspended access. A valid origin alone
+proves neither current exclusive access nor initialization. A destroyed carrier may
+have transferred its borrowed resource to another owner.
+
+### Invariants
+
+1. **Acquisition preserves value identity and authority.** An owning position uses
+   the same declared-context Copy-or-Move rule throughout the language. Copy creates
+   another value, not another referent; transfer preserves embedded dependencies.
+   Neither operation acquires an unusable capability merely because relocating bits
+   would be physically safe. Unknown owned T remains ordinary ownership, not a demand
+   for Copy, static, or absence of contained borrowing.
+2. **Binding permissions and referent permissions are independent.** Slot writability
+   does not grant access through a shared reference; an immutable exclusive-descriptor
+   slot does not make its referent immutable. Borrowed access does not confer ownership
+   of the referent. Consuming a callback environment does not permit moving an affine
+   value out of borrowed capture storage.
+3. **Conflicting access cannot be simultaneously usable.** Parent and child descriptors
+   may coexist, and disjoint regions may be usable together. Their mere number is not
+   the rule: incompatible accesses to the same region must be excluded. Derivation,
+   projection, matching, and descriptor movement preserve actual ancestry and storage
+   leases. Origins do not prove disjointness; initialized exchange is not arbitrary
+   lifetime reset.
+4. **Initialization and cleanup follow the actual path.** No read or acquisition uses
+   an absent component. Partial ownership is not whole-value readiness. Each normal
+   exit transfers the outgoing values and cleans the remaining initialized ownership
+   exactly once in the specified order. Cleanup is a possible use and must remain
+   compatible with those outgoing values. Its transfers retain their loans; ending a
+   scope or carrier is not a universal release. Traps have the separate no-unwind rule.
+5. **Public interfaces govern abstraction.** Calls use declared contracts, published
+   type properties, and the caller's local state, not favorable private implementations.
+   Generic bodies are checked under their declared symbolic facts and are not rechecked
+   under concrete substitutions. The same checked input contract and operand form use
+   the same acquisition rule through direct, qualified, generic, and function-value
+   calls. A helper may require more access or introduce cleanup than an inline operation;
+   that difference must be explained by its contract or scope, not hidden permission.
+6. **Inference resolves facts; it does not invent a repair policy.** A binding and an
+   anonymous function each have one checked contract. Expected types may supply omitted
+   information; they do not select new captures, cloning, allocation, lifetime extension,
+   or error conversion to escape a conflict. Syntactic elaboration must specify its
+   operations, evaluation positions, and access requirements before permission checking;
+   failure does not retry a more permissive interpretation.
+7. **Evaluation and failure have stable meaning.** Each specified operand and initializer
+   executes once in the specified order, with conditional execution where the construct
+   requires it. An interrupted preparation cancels abandoned reservations, not completed
+   effects or ownership transfers. Typed failures carry the actual state and progress
+   promised by the API, which need not return every input. Destruction alone does not
+   establish flush, commit, cancellation, or external completion.
+8. **Representation does not choose semantics.** Lowering, optimization, and build mode
+   preserve source acceptance, defined numeric behavior, evaluation, and observable
+   cleanup. Reference bits, backend tags, and physical by-address passing do not prove
+   source permission. Allocation, copying, dispatch, validation, and scanning may be
+   ordinary library work under stated contracts; they are not implicit repairs for
+   an ownership error.
+
+### Chosen policies, not universal necessities
+
+The invariants constrain a design without uniquely selecting every spelling or
+convenience rule. The following policies remain binding parts of this baseline;
+changing one requires replacing its affected contracts and callers coherently, not
+adding an alternative interpretation beside it.
+
+| Design choice | Selected policy and interaction |
+|---|---|
+| Values and references | Ordinary values copy or move; `&T` and `&mut T` are compositional reference values, including when stored or returned |
+| Binding syntax | `let`/`var` control owned slots; `*name` explicitly binds a reference input's target place; plain reference bindings retain descriptor values |
+| Call adaptation | Ordinary arguments borrow explicitly; receiver adjustment, comparison borrowing, and immediate-call reservations have bounded rules |
+| Capture construction | Omission shared-borrows inferred structural places; explicit entries select ownership, exclusive borrowing, snapshots, or writable state |
+| Invocation inference | A plain literal infers shared or exclusive environment access; consuming invocation is explicit and is separate from capture construction |
+| Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
+| Destruction | Owners have specified lexical/temporary cleanup regions; last use of a borrow is not last-use destruction of its owner |
+| Failure and numerics | Result propagation preserves the error type; numeric conversions and arithmetic failure policies are explicit |
+
+The [place-binding leaf](#place-binding-leaves) is one such design choice: a body
+can name the target without changing the reference input or adding a calling
+convention. First-class references remain necessary for storing, replacing, and
+transferring descriptors. Invocation inference, capture defaults, implicit conversion,
+and parameter defaults are separate policies, not consequences of place binding.
+[Combined refinement](roadmap.md#cohesive-syntax-and-semantics-refinement) orders their
+review; [design witnesses](design-witnesses.md#cohesive-surface-refactors) own the
+required complete-program observations.
 
 ## 1. Scope and source conventions
 
@@ -68,7 +174,10 @@ references/borrows in those positions; infix `a && b` is logical-and. Group reco
 constructors in control-flow conditions/scrutinees when their braces would
 otherwise open the control-flow body.
 
-Named functions declare parameter and result types. Each body is a local
+Named functions declare parameter and result types. A parameter binds `name`,
+`var name`, or `*name`; its annotation always describes the input value's type,
+not a different type selected from the body. Parameter labels are the bound names.
+Each body is a local
 inference region: initializers, later uses, and declared interfaces can resolve
 holes, but cannot retype a binding, invent a default element/error type, or repair
 ownership. Only unconstrained numeric literals receive implicit fallback types;
@@ -203,6 +312,8 @@ check merely because the result is immediately projected instead of bound whole.
 | `var x: T` | Own T, in a writable local binding |
 | `x: &T` | Own a Copy shared descriptor, not its referent |
 | `x: &mut T` | Own an affine exclusive descriptor, not its referent |
+| `*x: &T` | Acquire a shared descriptor and bind x to its read-only target place |
+| `*x: &mut T` | Acquire an exclusive descriptor and bind x to its target place |
 
 `var` affects the callee's slot only and is not part of callable compatibility.
 An immutable binding containing `&mut T` may modify T through that descriptor;
@@ -219,6 +330,82 @@ fn inspect(data: &Bytes) -> Unit { let _ = data.len() }
 fn append(data: &mut Bytes, byte: U8) -> Unit { data.push(byte) }
 fn normalize(var data: Bytes) -> Bytes { data }
 ```
+
+### Place-binding leaves
+
+`*name` is a binding leaf, not a new reference type or argument-passing mode. First
+establish the value type an ordinary binding leaf would receive, including ordinary
+reference-matching adjustment. It must be a known safe-reference type. Acquire that
+reference at the ordinary leaf's acquisition position, but bind name to its target
+place rather than to a replaceable descriptor slot. Remove exactly one reference
+layer. Unknown symbolic T does not become a reference merely because a concrete
+instantiation later is one. An anonymous parameter uses a written reference type or
+an independently available expected reference interface; body requirements do not
+choose shared versus exclusive input for it.
+
+```vero
+fn increment(*count: &mut Usize) -> Unit { count += 1 }
+fn relay['a, T](*target: &'a mut T) -> &'a mut T { &mut target }
+fn install[T](*target: &mut T, value: T) -> T { replace(&mut target, value) }
+
+var count: Usize = 0
+increment(&mut count)
+let *alias: &mut Usize = &mut count
+alias += 1
+```
+
+Annotations describe the input value throughout: alias has place type Usize, while
+its input is &mut Usize. A plain `let descriptor: &mut Usize = ...` instead binds a
+reference value. Neither form owns the Usize referent. A place alias can target an
+unsized referent because its input reference is sized. The name introduces no new
+referent storage, temporary extension, or independent lifetime.
+
+The backing reference has the ordinary ownership and cleanup position of that leaf,
+but its hidden slot is not exposed by name. Selection obeys the existing field-transfer
+and custom-Drop restrictions: an alias cannot extract an affine reference field from
+an owned Drop ancestor. Borrowed decomposition may instead alias that field's actual
+slot. Selected residual cleanup must remain compatible with aliased storage.
+`&alias`/`&mut alias` borrow the actual target, retaining all input data and storage
+dependencies. Assignment to alias
+replaces the target's initialized contents under ordinary assignment rules, not the
+backing descriptor. Moving an affine target out is still a move from borrowed
+storage and rejects; use initialized exchange to extract it. Shared access clamps
+nested capabilities, while exclusive access still requires ordinary readiness.
+A `var` declaration covering a place-binding leaf diagnoses; mixed declarations use
+`let` with `var name` on owned leaves. There is no `*var name`, repeated-star leaf,
+or arbitrary subtree modifier. Explicit record fields use `field: *name`, not a
+second record-field shorthand.
+
+Bindings resolve the selected target once; rebinding the original descriptor later,
+when permitted, does not retarget the alias. If the input itself addresses a stored
+reference, the alias names that descriptor slot, not its pointee. For example,
+`*slot: &'slot mut &'data mut T` has target type &'data mut T: `&mut *slot` lends
+through the actual continuing slot and remains bounded by 'slot. Only initialized
+exchange can detach and return the original ready &'data mut T. An alias inside a
+closure similarly retains the actual environment-receiver lease when access to its
+backing reference requires one; the binding cannot treat a borrowed environment's
+stored exclusive reference as an independently owned descriptor.
+
+`*name` does not change the checked call interface, parameter label, receiver kind,
+or result-origin defaults. Determine receiver selection and any result elision from
+the normalized input types, not the target-place types. Binding a referent does not
+introduce a by-value Sized requirement for it. `fn increment(*count: &mut Usize)`
+still has input &mut Usize, including as a function pointer or under a generic
+callback bound.
+Ordinary arguments remain Copy-or-Move, without implicit borrowing. In the body,
+plain target is acquisition of its referent; forwarding the reference instead
+writes `&mut target`. Keep a plain descriptor binding when transferring or storing
+that descriptor is the task. An explicit `*self: &Self` or `*self: &mut Self` follows
+the same receiver selection and capture-access restrictions as its reference-valued
+counterpart, not an owning Self receiver or access to private capture fields.
+
+This binding operation pays one explicit dereference at introduction instead of
+repeating it at each target use. It preserves the annotation's input-type meaning
+across parameters, declarations and patterns, rather than introducing parameter-only
+ownership words. It need not shorten every function: descriptor-forwarding wrappers
+and cursor state deliberately keep ordinary reference bindings. Reference-type
+spelling is a separate surface choice; place binding does not make nested reference
+or storage relationships disappear.
 
 ### Copy and must-use
 
@@ -965,7 +1152,8 @@ conditional, and yielded for-item patterns, not a separate match-only mode.
 Reference matching never extends a temporary or changes acquisition by specialization.
 The old `match move` and `match mut` forms are not retained as aliases.
 
-Patterns are `_`, a binding name, a writable binding leaf `var name`, tuples,
+Patterns are `_`, a binding name, a writable binding leaf `var name`, a
+[place-binding leaf](#place-binding-leaves) `*name`, tuples,
 `Record { field, renamed: pattern, .. }`, qualified empty variants such as
 `Option.None`, positional variants such as `Enum.Pair(left, right)`, named variants
 such as `Enum.Named { item: pattern }`, Bool literals, fixed integer literals,
@@ -973,7 +1161,9 @@ inclusive integer ranges `low..=high`, and alternatives `pattern | pattern`,
 recursively. A bare name binds; an empty variant pattern uses its qualified path
 or the contextual `.Case` form below. Prelude constructor calls such as Some(item)
 resolve ordinarily. There are no
-reference, floating/text, open-ended range, array/slice, or `@` patterns. `..` is
+reference-constructor, floating/text, open-ended range, array/slice, or `@` patterns.
+The `*name` leaf binds one known reference target; it does not recursively match a
+reference constructor or direct reference adjustment to peel further layers. `..` is
 record-pattern remainder, not a range expression; `|` in a pattern is not the
 bitwise operator. Declarations without an else and for loops require irrefutable
 patterns; declarations with else, match, if-let and while-let admit refutable patterns.
@@ -997,7 +1187,9 @@ overlapping causes rather than repeat the same warning.
 
 An alternative pattern matches when any alternative matches. Every alternative
 binds exactly the same names with the same per-name types, binding permissions,
-and owned-or-borrowed acquisition kind. A missing name or changed per-name contract
+and value-versus-place binding kind. Place aliases also retain their input reference's
+access and origin/lease contract; equal target types alone do not make alternatives
+compatible. Ordinary acquisition and reference-matching obligations still apply. A missing name or changed per-name contract
 diagnoses; written binding order may differ. Only the selected alternative runs its
 acquisition and residual-discard plan. Named locals initialize in that alternative's
 written order and clean up in reverse order, so both binding cleanup order and
@@ -1026,7 +1218,8 @@ a size-typed range is never irrefutable. Declarations without else and for accep
 alternatives/ranges only under those irrefutability conditions.
 
 A local declaration starts with `let pattern` or `var pattern`. The former defaults
-its named leaves to immutable; the latter makes all of them writable. Within a
+its owned named leaves to immutable; the latter makes all of them writable and
+rejects place-binding leaves, whose permissions come from their reference input. Within a
 pattern, `var name` makes that leaf writable without creating another binding or
 acquisition: `let (var left, right) = pair` makes only left writable. Bare leaves in
 match arms, if-let, while-let and for patterns default to immutable. Thus write
@@ -1079,8 +1272,12 @@ are allowed; moving, consuming, replacing, or mutating it diagnoses. An exclusiv
 payload binding under `match &mut` is read-only in the guard. The names keep their
 prospective body-binding types; shared-place access does not change a T binding's
 type to &T. An owning binding's guard view aliases the actual matched storage.
-A borrowed binding instead exposes a provisional reference view: borrowing its
-descriptor slot is limited to that guard attempt, without promotion into the body.
+A borrowed descriptor binding instead exposes a provisional reference view: borrowing
+its descriptor slot is limited to that guard attempt, without promotion into the body.
+A place-binding leaf views the actual target read-only during a guard, with its
+prospective target type and real reference/storage dependencies. It does not acquire
+its backing descriptor until selection and cannot add an artificial guard-slot lease
+or detach an exclusive descriptor stored in the matched value.
 Dereferencing the view addresses the real matched place; a borrow of that place
 retains its actual head/owner and stored-descriptor leases, not an artificial lease
 on the provisional slot. This does not detach an exclusive descriptor stored in
@@ -1941,6 +2138,7 @@ on the body:
 | `[var name = expression]` | Acquire the expression into a writable owned slot |
 | `[&x]` | Shared-borrow x's place |
 | `[&mut x]` | Exclusively borrow x's place |
+| `[*name = expression]` | Acquire a reference value and bind name to its target place |
 
 Owned entries use ordinary ready Copy-or-Move acquisition, not forced transfer of
 Copy data. A writable owned slot needs no writable source binding; an exclusive
@@ -1949,6 +2147,15 @@ entry clamps nested access read-only. Explicit `[x]` is construction, not docume
 of omitted-list inference. A scalar factory returning a snapshot therefore writes
 `fn [limit](value: I64) -> Bool { value > limit }`; omitting the list borrows the dead
 parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
+
+The alias initializer follows the same one-layer binding rule as parameters and
+patterns. Its reference kind must be known from the initializer or an independently
+available expected type, not inferred from desired body permissions. `[&x]` and
+`[&mut x]` remain the whole-binding shorthands for constructing and place-binding
+those borrows; `[*name = expression]` also allows a renamed or computed reference.
+A plain `[reference]` still acquires a reference value, not a place alias. Capturing
+an existing alias by `[alias]` acquires its referent, so an affine target requires
+an explicit borrowed entry instead. All receiver-relative storage leases remain.
 
 Initializer expressions resolve in the enclosing lexical scope; new capture names
 are visible only in the callback body, not in another entry's initializer. Each
@@ -1972,8 +2179,8 @@ Nominal call methods likewise keep their declared receivers.
 |---|---|
 | `fn(args)` without explicit self | Infer shared `&Env` or exclusive `&mut Env` |
 | `consume fn(args)` without explicit self | Own Env |
-| `fn(self: &Env, args)` | Explicitly require shared access |
-| `fn(self: &mut Env, args)` | Explicitly require exclusive access |
+| `fn(self: &Env, args)` or `fn(*self: &Env, args)` | Explicitly require shared access |
+| `fn(self: &mut Env, args)` or `fn(*self: &mut Env, args)` | Explicitly require exclusive access |
 | `fn(self: Env, args)` | Own Env |
 
 Infer access to the captured environment, not whether the body contains a write.
@@ -2978,10 +3185,11 @@ unused-value warning, bounded field transfer, direct-call reservations, associat
 families, general return opacity, Usize sizes, uniform ready
 acquisition, ordinary borrowing-resource destruction, and ordinary library
 composition are chosen decisions. Public named access views and narrow
-hooks are excluded. The included syntax and semantic alternatives are settled here;
-algorithm selection and qualification remain implementation work. A concrete
-counterexample can reopen a contract; change this owner explicitly before implementing
-another meaning.
+hooks are excluded. The selected syntax and policies are binding here, not universal consequences of
+[safety or ownership](#0-semantic-invariants-and-design-choices). Algorithm selection
+and qualification remain implementation work. A concrete counterexample, ordinary
+composition failure, or material authoring/cost problem can reopen a contract;
+change this owner explicitly before implementing another meaning.
 Ordinary-authoring failures and material cost can contradict the goals without
 exhibiting unsafety. Compare whole-model alternatives early; do not postpone an
 otherwise justified syntax/contract correction merely because its implementation
@@ -3033,6 +3241,11 @@ Preserve selected defaults and retained requirements, including those whose alia
 arguments were erased. Private field paths and hidden opaque representations are
 not public contracts; show published derived facts without exposing those paths or
 naming inaccessible identities. Layout/ABI details appear only when actually promised.
+
+Report parameter binding kind separately from the input type and call contract.
+For `*name`, distinguish the reference-valued input from the target-place type and
+permissions; do not print it as an owning T parameter or as argument autoborrowing.
+Binding kind does not create another function-type identity.
 
 A local node query additionally shows its inferred type, selected constructor/
 method/trait identity and applied arguments, parameter-slot mapping, and literal
