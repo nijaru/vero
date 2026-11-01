@@ -58,7 +58,7 @@ only the disjoint tail is reinstalled. Both methods borrow sequence referents,
 not local reference slots, so no consuming getter or writable metadata binding is
 needed. The returned reference retains its data origin and incoming ancestry.
 
-Direct indexing `&mut head[0]` has the same element-origin relationship. The suspended
+Direct indexing `mut head[0]` has the same element-origin relationship. The suspended
 plain head and old whole reference may undergo implicit cleanup, which does not read
 their referents. Explicit drop(head), let _ = head, an identity call or packaging
 head would acquire it and must reject while its child remains needed.
@@ -70,7 +70,7 @@ head would acquire it and must reject while its child remains needed.
 | Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-An explicit free-function reborrow is `helper(&mut *window)`; a dot call reborrows
+An explicit free-function reborrow is `helper(mut deref window)`; a dot call reborrows
 its referent automatically. Neither extends an incoming short origin. There is no
 new split syntax, transport exception, unsafe block or restoration trait. The checked
 standard split is a trusted raw-region boundary, not an allocation; this source does
@@ -85,7 +85,7 @@ requires no additional heap allocation for an inline array. Transferring that in
 array may still relocate many bytes; this is not a constant-time construction claim.
 
 Use Array[Option[T],N] when a fixed set of slots must survive with explicit vacancies.
-replace(&mut slots[index], None) exchanges initialized values and returns the actual
+replace(mut slots[index], None) exchanges initialized values and returns the actual
 old Option. It requires that value's ordinary readiness and does not admit suspended
 transport. The empty Option remains a valid array element. This representation pays
 an occupancy discriminator per slot subject to ordinary layout optimization; it is

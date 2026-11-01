@@ -5,10 +5,10 @@ import std.ops
 import "document.vro"
 import "../stdlib/slices.vro"
 
-pub fn lookup['data, T, K, C](data: &'data Slice[T], key: &K, var compare: C)
-    -> Option[&'data T]
-where C: mut fn(left: &T, right: &K) -> ops.Ordering {
-    let position = slices.lower_bound(data, key, &mut compare)
+pub fn lookup[origin data, T, K, C](data: ref[data] Slice[T], key: ref K, var compare: C)
+    -> Option[ref[data] T]
+where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
+    let position = slices.lower_bound(data, key, mut compare)
     let candidate = match data.get(position) {
         Some(candidate) => { candidate },
         Option.None => { return None }
@@ -23,8 +23,8 @@ where C: mut fn(left: &T, right: &K) -> ops.Ordering {
 fn text_order(left: TextView, right: TextView) -> ops.Ordering {
     let a = left.as_bytes()
     let b = right.as_bytes()
-    var index: Usize = 0
-    while index < a.len() && index < b.len() {
+    var index: int = 0
+    while index < a.len() and index < b.len() {
         if a[index] < b[index] { return ops.Ordering.Less }
         if a[index] > b[index] { return ops.Ordering.Greater }
         index = index + 1
@@ -34,21 +34,21 @@ fn text_order(left: TextView, right: TextView) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn rows_order(left: &document.RowView, right: &document.RowView) -> ops.Ordering {
+fn rows_order(left: ref document.RowView, right: ref document.RowView) -> ops.Ordering {
     text_order(left.key, right.key)
 }
 
-fn row_key(left: &document.RowView, right: &TextView) -> ops.Ordering {
-    text_order(left.key, *right)
+fn row_key(left: ref document.RowView, right: ref TextView) -> ops.Ordering {
+    text_order(left.key, deref right)
 }
 
 pub enum BuildError { TooMany, Allocation(alloc.AllocationError) }
 
-pub struct Index['doc] { rows: List[document.RowView['doc]] }
+pub struct Index[origin doc] { rows: List[document.RowView[origin doc]] }
 
-impl['doc] Index['doc] {
-    pub fn new(doc: &'doc document.Document) -> Result[Self, BuildError] {
-        var rows = List[document.RowView['doc]].new()
+impl[origin doc] Index[origin doc] {
+    pub fn new(doc: ref[doc] document.Document) -> Result[Self, BuildError] {
+        var rows = List[document.RowView[origin doc]].new()
         for row in doc.rows() {
             if rows.len() == 8 { return Err(BuildError.TooMany) }
             match rows.try_push(row) {
@@ -60,9 +60,9 @@ impl['doc] Index['doc] {
         Ok(Self { rows })
     }
 
-    pub fn find(self: &Self, key: TextView) -> Option[document.RowView['doc]] {
-        match lookup(self.rows.view(), &key, row_key) {
-            Some(row) => { Some(*row) },
+    pub fn find(self: ref Self, key: TextView) -> Option[document.RowView[origin doc]] {
+        match lookup(self.rows.view(), ref key, row_key) {
+            Some(row) => { Some(deref row) },
             Option.None => { None }
         }
     }

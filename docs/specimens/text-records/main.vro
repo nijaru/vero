@@ -11,7 +11,7 @@ import "../stdlib/slices.vro"
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
-    bytes.try_extend_from_slice(input)?
+    try bytes.try_extend_from_slice(input)
     Ok(bytes)
 }
 
@@ -33,21 +33,21 @@ enum RenderError {
     Invalid(text.InvalidText),
 }
 
-fn render(doc: &document.Document) -> Result[text.Text, RenderError] {
+fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
     }
     var output = builder.Builder.new()
-    let _ = output.append("one=").map_err(RenderError.Allocation)?
-    let span = output.append(value).map_err(RenderError.Allocation)?
-    let _ = output.append("\ntwo=").map_err(RenderError.Allocation)?
-    let _ = output.duplicate(span.start, span.end).map_err(RenderError.Edit)?
-    let _ = output.append("\n").map_err(RenderError.Allocation)?
+    let _ = try output.append("one=").map_err(RenderError.Allocation)
+    let span = try output.append(value).map_err(RenderError.Allocation)
+    let _ = try output.append("\ntwo=").map_err(RenderError.Allocation)
+    let _ = try output.duplicate(span.start, span.end).map_err(RenderError.Edit)
+    let _ = try output.append("\n").map_err(RenderError.Allocation)
     output.finish().map_err(RenderError.Invalid)
 }
 
-fn render_existing(doc: &document.Document) -> Option[text.Text] {
+fn render_existing(doc: ref document.Document) -> Option[text.Text] {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return None }
@@ -64,34 +64,34 @@ fn render_existing(doc: &document.Document) -> Option[text.Text] {
     Some(output)
 }
 
-fn report_and_temporary_key() -> Bool {
+fn report_and_temporary_key() -> bool {
     let data = match load(b"name=é\nother=e\xCC\x81\nname=ignored\n") {
         Some(data) => { data },
         Option.None => { return false }
     }
     let query = document.lookup
-    let found = query(&data, text.Text.from_view("name").view()).unwrap()
-    let exact = (document.equal(found.as_bytes(), b"é") && found.len() == 2
-        && found.count_scalars() == 1
-        && data.find("other").unwrap().count_scalars() == 2)
+    let found = query(ref data, text.Text.from_view("name").view()).unwrap()
+    let exact = (document.equal(found.as_bytes(), b"é") and found.len() == 2
+        and found.count_scalars() == 1
+        and data.find("other").unwrap().count_scalars() == 2)
     let _ = found
 
-    let report = match render(&data) {
+    let report = match render(ref data) {
         Ok(report) => { report },
         Err(_) => { return false }
     }
-    let existing = match render_existing(&data) {
+    let existing = match render_existing(ref data) {
         Some(existing) => { existing },
         Option.None => { return false }
     }
     let _ = data
 
-    (exact && document.equal(existing.as_bytes(), report.as_bytes())
-        && document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
-        && report.len() == 14 && report.count_scalars() == 12)
+    (exact and document.equal(existing.as_bytes(), report.as_bytes())
+        and document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
+        and report.len() == 14 and report.count_scalars() == 12)
 }
 
-fn recover_utf8() -> Bool {
+fn recover_utf8() -> bool {
     let raw = match copy(b"name=\xFF\n") {
         Ok(raw) => { raw },
         Err(_) => { return false }
@@ -112,10 +112,10 @@ fn recover_utf8() -> Bool {
         Ok(document) => { document },
         Err(_) => { return false }
     }
-    offset == 5 && document.equal(recovered.find("name").unwrap().as_bytes(), b"a")
+    offset == 5 and document.equal(recovered.find("name").unwrap().as_bytes(), b"a")
 }
 
-fn recover_syntax() -> Bool {
+fn recover_syntax() -> bool {
     let raw = match copy(b"name=ok") {
         Ok(raw) => { raw },
         Err(_) => { return false }
@@ -137,30 +137,30 @@ fn recover_syntax() -> Bool {
         Ok(document) => { document },
         Err(_) => { return false }
     }
-    missing && document.equal(recovered.find("name").unwrap().as_bytes(), b"ok")
+    missing and document.equal(recovered.find("name").unwrap().as_bytes(), b"ok")
 }
 
-fn utf8_precedes_grammar() -> Bool {
+fn utf8_precedes_grammar() -> bool {
     let raw = match copy(b"bad key=x\nname=\xFF\n") {
         Ok(raw) => { raw },
         Err(_) => { return false }
     }
     match document.Document.from_bytes(raw) {
         Err(document.Rejected { bytes, cause: document.Cause.Utf8(Utf8Error.InvalidSequence(offset)) }) => {
-            offset == 15 && document.equal(bytes.view(), b"bad key=x\nname=\xFF\n")
+            offset == 15 and document.equal(bytes.view(), b"bad key=x\nname=\xFF\n")
         },
         _ => { false }
     }
 }
 
-fn boundary_error(result: Result[TextView, SliceError], expected: Usize) -> Bool {
+fn boundary_error(result: Result[TextView, SliceError], expected: int) -> bool {
     match result {
         Err(SliceError.Boundary(offset)) => { offset == expected },
         _ => { false }
     }
 }
 
-fn text_boundaries() -> Bool {
+fn text_boundaries() -> bool {
     let empty_inside = boundary_error("éx".try_slice(1, 1), 1)
     let end_inside = boundary_error("éx".try_slice(0, 1), 1)
     let reversed = match "éx".try_slice(2, 1) {
@@ -171,10 +171,10 @@ fn text_boundaries() -> Bool {
         Err(SliceError.Bounds) => { true },
         _ => { false }
     }
-    empty_inside && end_inside && reversed && outside && "éx".slice(3, 3).len() == 0
+    empty_inside and end_inside and reversed and outside and "éx".slice(3, 3).len() == 0
 }
 
-fn range_failures() -> Bool {
+fn range_failures() -> bool {
     var output = builder.Builder.new()
     if let Err(_) = output.append("é") { return false }
     let error = match output.duplicate(1, 1) {
@@ -191,8 +191,12 @@ fn range_failures() -> Bool {
         Err(builder.Error.Bounds) => { output.len() == 3 },
         _ => { false }
     }
+    let negative = match output.duplicate(int.MIN, 0) {
+        Err(builder.Error.Bounds) => { output.len() == 3 },
+        _ => { false }
+    }
     let empty = match output.duplicate(2, 2) {
-        Ok(span) => { span.start == 3 && span.end == 3 },
+        Ok(span) => { span.start == 3 and span.end == 3 },
         Err(_) => { return false }
     }
     if let Err(_) = output.duplicate(0, 3) { return false }
@@ -200,10 +204,10 @@ fn range_failures() -> Bool {
         Ok(result) => { result },
         Err(_) => { return false }
     }
-    unchanged && pure && bounds && empty && document.equal(result.as_bytes(), b"éxéx")
+    unchanged and pure and bounds and negative and empty and document.equal(result.as_bytes(), b"éxéx")
 }
 
-fn indexed_query_keys() -> Bool {
+fn indexed_query_keys() -> bool {
     let doc = match load(b"z=last\na=first\nm=middle\na=second\n") {
         Some(doc) => { doc },
         Option.None => { return false }
@@ -213,8 +217,8 @@ fn indexed_query_keys() -> Bool {
     let second = rows.next().unwrap()
     let _ = rows
     let traversal = (document.equal(first.key.as_bytes(), b"z")
-        && document.equal(second.value.as_bytes(), b"first"))
-    let sorted = index.Index.new(&doc).unwrap()
+        and document.equal(second.value.as_bytes(), b"first"))
+    let sorted = index.Index.new(ref doc).unwrap()
     let literal = sorted.find("a").unwrap()
     let borrowed = {
         let key = text.Text.from_view("a")
@@ -226,74 +230,74 @@ fn indexed_query_keys() -> Bool {
         Some(_) => { false }
     }
     let _ = sorted
-    (traversal && absent && document.equal(literal.value.as_bytes(), b"first")
-        && document.equal(borrowed.value.as_bytes(), b"first")
-        && document.equal(found.value.as_bytes(), b"first"))
+    (traversal and absent and document.equal(literal.value.as_bytes(), b"first")
+        and document.equal(borrowed.value.as_bytes(), b"first")
+        and document.equal(found.value.as_bytes(), b"first"))
 }
 
-struct Keyed { key: I64, serial: U64 }
+struct Keyed { key: i64, serial: u64 }
 
-fn integer_order(left: I64, right: I64) -> ops.Ordering {
+fn integer_order(left: i64, right: i64) -> ops.Ordering {
     if left < right { return ops.Ordering.Less }
     if left > right { return ops.Ordering.Greater }
     ops.Ordering.Equal
 }
 
-fn watched_order['left, 'right](left: &watch.Watched['left, Keyed],
-    right: &watch.Watched['right, Keyed])
+fn watched_order[origin left, origin right](left: ref watch.Watched[origin left, Keyed],
+    right: ref watch.Watched[origin right, Keyed])
     -> ops.Ordering { integer_order(left.value.key, right.value.key) }
 
-fn watched_key['counter](left: &watch.Watched['counter, Keyed], right: &I64)
-    -> ops.Ordering { integer_order(left.value.key, *right) }
+fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], right: ref i64)
+    -> ops.Ordering { integer_order(left.value.key, deref right) }
 
-fn affine_ordering() -> Bool {
-    var a: Usize = 0
-    var b: Usize = 0
-    var c: Usize = 0
-    var values = [watch.Watched.new(Keyed { key: 2, serial: 0 }, &mut a),
-        watch.Watched.new(Keyed { key: 1, serial: 1 }, &mut b),
-        watch.Watched.new(Keyed { key: 1, serial: 2 }, &mut c)]
+fn affine_ordering() -> bool {
+    var a: int = 0
+    var b: int = 0
+    var c: int = 0
+    var values = [watch.Watched.new(Keyed { key: 2, serial: 0 }, mut a),
+        watch.Watched.new(Keyed { key: 1, serial: 1 }, mut b),
+        watch.Watched.new(Keyed { key: 1, serial: 2 }, mut c)]
     slices.insertion_sort(values.view_mut(), watched_order)
-    let selected = index.lookup(values.view(), &1, watched_key).unwrap()
-    let ordered = (selected.value.serial == 1 && values[1].value.serial == 2
-        && values[2].value.serial == 0 && values[0].drop_count() == 0
-        && values[1].drop_count() == 0 && values[2].drop_count() == 0)
+    let selected = index.lookup(values.view(), ref 1, watched_key).unwrap()
+    let ordered = (selected.value.serial == 1 and values[1].value.serial == 2
+        and values[2].value.serial == 0 and values[0].drop_count() == 0
+        and values[1].drop_count() == 0 and values[2].drop_count() == 0)
     let _ = values
-    ordered && a == 1 && b == 1 && c == 1
+    ordered and a == 1 and b == 1 and c == 1
 }
 
 enum CompareError { Unordered }
 
-fn float_order(left: &F64, right: &F64) -> Result[ops.Ordering, CompareError] {
-    if *left < *right { return Ok(ops.Ordering.Less) }
-    if *left > *right { return Ok(ops.Ordering.Greater) }
-    if *left == *right { return Ok(ops.Ordering.Equal) }
+fn float_order(left: ref f64, right: ref f64) -> Result[ops.Ordering, CompareError] {
+    if deref left < deref right { return Ok(ops.Ordering.Less) }
+    if deref left > deref right { return Ok(ops.Ordering.Greater) }
+    if deref left == deref right { return Ok(ops.Ordering.Equal) }
     Err(CompareError.Unordered)
 }
 
-fn partial_ordering() -> Bool {
-    let nan = F64.from_bits(0x7FF8_0000_0000_0000)
+fn partial_ordering() -> bool {
+    let nan = f64.from_bits(0x7FF8_0000_0000_0000)
     var values = [3.0, 1.0, nan]
     let unordered = match slices.try_insertion_sort(values.view_mut(), float_order) {
         Err(CompareError.Unordered) => { true },
         Ok(_) => { false }
     }
-    let preserved = (values[0] == 1.0 && values[1] == 3.0
-        && values[2].to_bits() == nan.to_bits())
+    let preserved = (values[0] == 1.0 and values[1] == 3.0
+        and values[2].to_bits() == nan.to_bits())
     var singleton = [nan]
     let unobserved = match slices.try_insertion_sort(singleton.view_mut(), float_order) {
         Ok(_) => { true },
         Err(_) => { false }
     }
-    unordered && preserved && unobserved
+    unordered and preserved and unobserved
 }
 
-fn index_limit() -> Bool {
+fn index_limit() -> bool {
     let doc = match load(b"a=1\nb=2\nc=3\nd=4\ne=5\nf=6\ng=7\nh=8\ni=9\n") {
         Some(doc) => { doc },
         Option.None => { return false }
     }
-    let error = match index.Index.new(&doc) {
+    let error = match index.Index.new(ref doc) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
@@ -301,11 +305,11 @@ fn index_limit() -> Bool {
     match error { index.BuildError.TooMany => { true }, _ => { false } }
 }
 
-fn main() -> I64 {
-    if (report_and_temporary_key() && recover_utf8() && recover_syntax()
-        && utf8_precedes_grammar() && text_boundaries() && range_failures()
-        && indexed_query_keys() && affine_ordering() && partial_ordering()
-        && index_limit()) {
+fn main() -> i64 {
+    if (report_and_temporary_key() and recover_utf8() and recover_syntax()
+        and utf8_precedes_grammar() and text_boundaries() and range_failures()
+        and indexed_query_keys() and affine_ordering() and partial_ordering()
+        and index_limit()) {
         0
     } else {
         1

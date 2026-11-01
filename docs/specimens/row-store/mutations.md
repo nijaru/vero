@@ -7,11 +7,11 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 ## Preserve the contract
 
 - Extract the iterator's head borrowing into a free function accepting
-  &'data mut Slice[T] and returning an explicitly data-origin reference. get_mut
+  mut[data] Slice[T] and returning an explicitly data-origin reference. get_mut
   and indexed borrowing must preserve that relationship; neither borrows an
   independent local reference slot. A temporary backing array is different.
 - Replace head.get_mut(0).unwrap() with indexed borrowing
-  `let item: &'data mut T = &mut head[0]` and plain implicit head cleanup. Preserve
+  `let item: mut[data] T = mut head[0]` and plain implicit head cleanup. Preserve
   the element origin and incoming ancestry; acquiring head after that borrow is
   not equivalent to leaving it for cleanup.
 - Route Elements through generic peel/take_two or a nominal wrapper with the same
@@ -36,7 +36,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 ## Reject for the intended reason
 
 - Keep the remainder installed and split through a continuing
-  &'slot mut &'data mut Slice[T], then export a child for 'data. This attempts to
+  mut[slot] mut[data] Slice[T], then export a child for origin data. This attempts to
   erase its actual reference-storage lease; longer-lived backing does not grant it.
 - In the owned-indexing alternative, explicitly acquire head after borrowing its
   element: use drop(head), let _ = head, an identity call or an owning capture before

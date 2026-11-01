@@ -6,7 +6,7 @@ These are design expectations, not compiler results.
 ## Arithmetic and parse policy
 
 - Replace checked multiply-by-ten with checked shifts by three and one plus add.
-  For U64 prefix 2305843009213693952 the shifts lose bits and their sum succeeds;
+  For u64 prefix 2305843009213693952 the shifts lose bits and their sum succeeds;
   multiplying by ten must overflow. try_shl checks counts, not mathematical result.
 - Multiply before checking the next byte. MAX followed by `x` would report overflow
   instead of BadDigit(20). Keep byte validation before arithmetic for this parser.
@@ -17,13 +17,16 @@ These are design expectations, not compiler results.
   many leading zeros. The twenty-byte output bound is not an input-length limit.
 - Use a sign, Unicode digit, whitespace or repaired text. This parser deliberately
   rejects it; source literal grammar and UTF-8 validity do not imply decimal grammar.
-- Hoist `1 << 63` into `let source: U64` before U64.try_from(source). It changes
-  source typing from the default I64 of the original argument and changes the value.
-- Materialize U8.try_from with an explicit fn(U64)->Result[U8,NumericError] interface,
-  or use U8.try_from[U64] directly. Preserve the same source-domain conversion.
+- Replace the explicit i64 source in checked_numeric_rules by an explicitly u64
+  shift. It changes the operation's source domain and conversion outcome. A bare
+  `u64.try_from(1 << 63)` instead defaults its shift to int: native64 produces the
+  signed minimum and OutOfRange, while native32 traps on the shift count. The
+  destination conversion does not retarget that arithmetic.
+- Materialize u8.try_from with an explicit fn(u64)->Result[u8,NumericError] interface,
+  or use u8.try_from[u64] directly. Preserve the same source-domain conversion.
   A bare generic source has no implicit Integer/Float requirement; supply the
   conversion callback or a public trait operation rather than rechecking its body.
-- Convert each whole U64 to Usize for formatting. That needlessly loses portable
+- Convert each whole u64 to int for formatting. That needlessly loses portable
   values on narrower targets. Only the bounded cursor/index needs resident size.
 
 ## Generic extraction and failure ownership
@@ -73,7 +76,7 @@ These are design expectations, not compiler results.
 ## Shared diagnostic derivation
 
 - Infer a Debug requirement from every generic parameter rather than actual stored
-  field types. Phantom arguments add none; Envelope[T]'s T requirement belongs to
+  field types. Phantom arguments add none; Envelope[T]origin s T requirement belongs to
   its formatter impl, not every construction. Known unsupported concrete fields
   diagnose, as do conditional requirements that cannot be published without private
   identities. A manual formatter can choose explicit redaction instead.
@@ -81,7 +84,7 @@ These are design expectations, not compiler results.
   grant a narrower access envelope because its manual formatter ignores the counter.
   The marker discloses all its own fields; nested calls retain ordinary shared access.
   A suspended exclusive child can still prevent formatting the containing value.
-- Give Bytes/ByteView a byte-string presentation while List[U8]/&Slice[U8] print
+- Give Bytes/ByteView a byte-string presentation while List[u8]/ref Slice[u8] print
   numeric elements. They are aliases. fmt.bytes is the explicit borrowed adapter,
   not a type-policy exception, validation, copy or lifetime extension.
 - Change Write.Error into a universal code, reconstruct an owned error, flush on
@@ -97,13 +100,13 @@ These are design expectations, not compiler results.
 
 ## Fixed operator contracts
 
-- Replace `&left + &right` with `left + right` when only the borrowed implementation
+- Replace `ref left + ref right` with `left + right` when only the borrowed implementation
   matches. Reject rather than inserting borrows, clones or a return-type-selected
-  implementation. Owning Number+U64 is a different published operation.
+  implementation. Owning Number+u64 is a different published operation.
 - Write `fn twice[T: ops.Add[Output=T]](value:T) -> T { value + value }` without Copy.
-  Its first acquisition moves unknown T; a later I64 specialization cannot rescue
+  Its first acquisition moves unknown T; a later i64 specialization cannot rescue
   the second. Require positive Copy evidence or supply two actual owned values.
-- Expect U64 directly from borrowed addition or expect owning failure to become
+- Expect u64 directly from borrowed addition or expect owning failure to become
   NumericError. Output is the selected associated type; match/propagate it explicitly.
   An error containing Number cannot be replaced with a reconstructed placeholder.
 - Capture self in an owning map_err while still needing it on successful offset
@@ -112,19 +115,19 @@ These are design expectations, not compiler results.
 - Dispose the original Number's parent counter while Refused still holds Number.
   The loan is retained by the real owner; pure NumericError and Refused have different
   dependencies. A temporary borrowed operand may die once its pure result is protected.
-- Read Number+U64 as permission for U64+Number, or Number==U64 as U64==Number.
+- Read Number+u64 as permission for u64+Number, or Number==u64 as u64==Number.
   No commutative or reverse implementation is synthesized. Qualified/function-value
   calls also require their declared reference arguments rather than syntax autoborrow.
 - Implement PartialOrder without its Equal requirement, or derive order from Equal
   alone. The first lacks a public capability; the second invents one. Satisfying
   the requirement does not prove agreement or permit effect-erasing optimizations.
-- Expand <= into `< || ==`, reverse operands for >, or use `!(left < right)` for >=.
+- Expand <= into `< or ==`, reverse operands for >, or use `not (left < right)` for >=.
   These can change dispatch/effects, and negation makes unordered inputs true.
   Preserve one left-method invocation and the explicit result table.
 - Rank intervals solely by low endpoint while equality still compares both endpoints.
   This is a different comparator policy, not an equivalent PartialOrder. Use an
   explicit ranking comparator instead of claiming equality agreement.
-- Force Shl's default Rhs=Self onto an already typed U64 count for a U8 operand.
+- Force Shl's default Rhs=Self onto an already typed u64 count for a u8 operand.
   Defaults select omitted declaration arguments, not operator operand conversions.
 
 ## Compound updates
@@ -140,19 +143,19 @@ These are design expectations, not compiler results.
   overlapping reference as RHS. Reject at preparation/activation even for primitives
   or a privately harmless implementation. A temporary scalar read is different.
 - Use += on an immutable binding, borrow out an affine target to call owning Add,
-  invent a writable &mut descriptor slot, or install a default/sentinel. Require
+  invent a writable mut descriptor slot, or install a default/sentinel. Require
   the actual target access and fixed in-place implementation. *pointer updates
   its referent; pointer as a target has the reference type as Self.
 - Return Result from an AddAssign method or use += where a value expression is
-  required. It is a Unit-returning operation in statement syntax. Recoverable
-  failure remains explicit, and RHS ? still targets the enclosing function.
+  required. It is a unit-returning operation in statement syntax. Recoverable
+  failure remains explicit, and RHS try still targets the enclosing function.
 - Replace try_add_assign or Totals.add preflight with += and expect a recoverable
   error or count/sum rollback. Primitive overflow traps in both build profiles;
   user methods have their stated effects, not a synthesized transaction.
 - Keep an abandoned reservation through guard cleanup, invoke the operation after
-  RHS ?, or dispose the target/owned RHS twice. Cancel before crossed cleanup;
+  RHS try, or dispose the target/owned RHS twice. Cancel before crossed cleanup;
   retain completed trace effects and actual borrowing, including Drop publication.
-- Force ShlAssign's Rhs default onto a typed U64 count for U8, permit floating
+- Force ShlAssign's Rhs default onto a typed u64 count for u8, permit floating
   remainder/bitwise assignment, or infer automatic forwarding through references.
   Primitive availability matches the binary operators; no extra operation is implied.
 
@@ -195,12 +198,12 @@ These are design expectations, not compiler results.
   place throughout; a factory write/move/replacement is not allowed merely because
   the final call has not started. Returning a callback that retains a shared view
   into that same target also blocks activation; copying the scalar is different.
-- Wrap the input &mut in a block, bind it first, or route it through a preceding
+- Wrap the input mut in a block, bind it first, or route it through a preceding
   identity call, then expect the deferred reservation to survive. Those produce
   actual descriptors. With `fn identity[T](value:T)->T { value }`, a first pipe
   activates its own input before returning; a second acquires the returned value.
 - Pipe an existing parent descriptor, then reuse it in the factory/arguments.
-  Its acquisition moved it. Explicit &mut *parent forms a child reservation instead;
+  Its acquisition moved it. Explicit mut *parent forms a child reservation instead;
   do not make pipe or a concrete expected type silently reborrow.
 - Pipe a temporary Digits.view() through identity and bind the returned view beyond
   that expression. The temporary owner still dies at its ordinary boundary. A
@@ -209,7 +212,7 @@ These are design expectations, not compiler results.
   defer its activation until an enclosing call. The delivered value and every
   loan-bearing result wrapper now follow ordinary public contracts. A later RHS
   failure cannot erase a loan still retained by a result or continuing slot.
-- On ? failure, skip prepared-owner cleanup, invoke commit anyway, or keep the
+- On try failure, skip prepared-owner cleanup, invoke commit anyway, or keep the
   cancelled reservation during OnDrop. These respectively leak/delay the actual
   Number, change sum, or reject the required guard effect. Preserve the protected
   error and actual resources; cancellation is not rollback or loan erasure.

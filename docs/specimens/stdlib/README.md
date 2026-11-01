@@ -2,7 +2,8 @@
 
 **Design-only source; not compiler-checked or runnable.** [slices.vro](slices.vro)
 contains the complete generic algorithms. [main.vro](main.vro) supplies integer
-controls; [records.vro](records.vro) uses affine, Drop-bearing records with keys
+controls, including negative/extreme optional lookups, negative slicing and empty
+reverse traversal using len-1; [records.vro](records.vro) uses affine, Drop-bearing records with keys
 borrowed from local backing storage. The [text index](../text-records/index.vro)
 uses these same algorithms rather than maintaining another implementation.
 [iter.vro](iter.vro) adds complete lazy iterator adapters and selection kernels;
@@ -11,7 +12,7 @@ buffer-reusing lenders. All callers share the driver, not a separate test protoc
 
 ## Slice algorithm contracts
 
-`lower_bound(data, key, compare)` returns a Usize in `0..=data.len()`: the first
+`lower_bound(data, key, compare)` returns an int in `0..=data.len()`: the first
 position whose element is not Less than key, or len when every element is Less.
 For that key, Less answers must form a prefix followed by non-Less answers and
 remain consistent during the search. Globally sorted input is sufficient, not
@@ -25,7 +26,7 @@ checks the candidate separately when it needs exact lookup.
 a consistent strict weak order: Equal denotes its equivalence classes. It compares
 the current element with its predecessor and exchanges only on Less. Equal owners
 never cross. `try_insertion_sort` uses the same loop with a fallible callback;
-the infallible wrapper adapts through Result[Ordering,Never], not a second loop or
+the infallible wrapper adapts through Result[Ordering,never], not a second loop or
 a fabricated error. Neither API requires Copy, static data, a new ordering trait,
 or compiler knowledge of comparator bodies.
 
@@ -45,7 +46,7 @@ precondition, not an optimizer axiom. Traps retain the language's no-unwind poli
 Search maintains `0 <= low <= high <= n`. Its midpoint is
 `low + (high - low) / 2`, not `(low + high) / 2`; when the interval is nonempty,
 `low <= middle < high <= n`. Consequently both middle + 1 and the midpoint sum
-fit Usize, including n = Usize.MAX. An empty range makes no callback or element
+fit int, including n = int.MAX. An empty range makes no callback or element
 access. There are at most floor(log2(n)) + 1 comparisons for n > 0, with O(1)
 index/descriptor storage. Slice indexing is random access; no iterator traversal
 is hidden in that bound. Comparator work and cleanup have their own costs.
@@ -72,21 +73,21 @@ large-collection sorting policy. Heapsort remains a useful later pressure case.
 ## Borrowing, helper extraction, and primitive boundary
 
 `exchange_previous` is a complete ordinary helper, not an intrinsic. It consumes
-a short explicit `&mut data` reborrow of the sort's place-bound slice, splits its
+a short explicit `mut data` reborrow of the sort's place-bound slice, splits its
 referent at slot, then calls ordinary swap
 on the left region's last element and right region's first. The sort establishes
 `0 < slot < len` before calling it; each operation still checks its own bounds.
 Dynamic index inequality alone grants no disjoint access. The split supplies it.
-The parent access resumes after the helper's Unit return and plain descriptor
+The parent access resumes after the helper's unit return and plain descriptor
 cleanup; no element reference is retained across the next comparison or exchange.
-The sort's `*data` binding names the slice, not a replaceable descriptor slot; its
-public input is still &mut Slice[T]. The wrapper keeps a plain data binding because
+The sort's `deref data` binding names the slice, not a replaceable descriptor slot; its
+public input is still mut Slice[T]. The wrapper keeps a plain data binding because
 it forwards that descriptor. [Place binding](../../core-design.md#place-binding-leaves)
 changes neither callable compatibility nor the reference's data/storage dependencies.
 
 The boundary is the [existing container and split contract](../../core-design.md#4-nominal-data-and-ordinary-containers),
 [initialized swap](../../core-design.md#owned-record-field-transfers), and ordinary
-Usize arithmetic. Length/index address formation and disjoint splitting require
+int arithmetic. Length/index address formation and disjoint splitting require
 trusted storage operations. Swap exchanges ready initialized T without cloning,
 allocation or T destruction and preserves embedded obligations. No new swap_at,
 raw pointer, unchecked hole or private-body privilege is introduced. Empty and
@@ -95,7 +96,7 @@ zero-sized regions follow the existing logical-position contract.
 Comparators take shared element references with fresh invocation borrows. They may
 change independent context; returning Ordering is not a purity promise. A callback
 is passed by ordinary value: a named function copies, an affine closure transfers,
-and `&mut compare` retains the caller's environment/state through ordinary
+and `mut compare` retains the caller's environment/state through ordinary
 [callable forwarding](../../core-design.md#receiver-adjustment-and-function-values).
 Only slots needing exclusive invocation are var. The wrapper owns its comparator
 in `[var compare]`; the literal infers exclusive invocation from that declared
@@ -120,7 +121,7 @@ Row is nominally affine even before Watched adds custom Drop and an exclusive
 counter reference. Keys share backing bytes; counters are separate local slots.
 Comparisons and observations read narrow key/serial fields, not an acquired whole
 suspended owner.
-The selected `&Watched` borrows array storage, not the local query descriptor or
+The selected `ref Watched` borrows array storage, not the local query descriptor or
 key backing. It must cease being used before array disposal. Dropping the array
 destroys its current elements once; each counter stays with its owner through
 swaps. No borrowing is erased by moving a descriptor.
@@ -131,7 +132,7 @@ swaps. No borrowing is erased by moving a descriptor.
 iterator and callback by value. Affine inputs transfer; Copy acquisition copies the
 value, not its referents. This gives owning pipelines one composition rule through
 their terminal selector, without staging a writable cursor solely for that call.
-Pass &mut iterator to advance the actual cursor while retaining it and its
+Pass mut iterator to advance the actual cursor while retaining it and its
 unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
 not a second constructor/consumer or implicit reborrowing. Returned ordinary items
 do not gain a loan of local adapter/reference metadata.
@@ -145,7 +146,7 @@ that all backing loans ended. The lending selectors remain borrowed: their resul
 may depend on the source's actual reusable storage, not a dying local source.
 
 There is one ordinary selection loop, in try_find_map. The infallible wrapper uses
-Result[Option[O],Never]; the lazy FilterMap.next delegates to it. Map and filter wrap
+Result[Option[O],never]; the lazy FilterMap.next delegates to it. Map and filter wrap
 filter_map rather than duplicate the loop. Private FilterMap[I,F,O] stores I and F;
 O selects its output contract without an extra runtime field, an unconstrained impl
 parameter, or a new callable-output projection. Each adapter invokes its callback
@@ -158,15 +159,15 @@ choosing a result, but destructors still run ordinary user code. Ordinary array/
 iterators destroy the remaining owners;
 with n such Drop-bearing owners, even an immediate match can require O(n) destruction.
 Custom cleanup may instead transfer resources into surviving storage, retaining
-their loans. Passing &mut I leaves source disposal with the caller. Moving from a
+their loans. Passing mut I leaves source disposal with the caller. Moving from a
 borrowed call to an owned pipeline can therefore change cleanup timing relative to
 a later unwrap or error conversion; it is not a formatting-only refactor. Adapter
 storage is its iterator and callback plus constant control state; those values may
 themselves own allocations. No adapter allocation or cloning is introduced here.
 
-Filter/find inspect &I.Item, retaining affine candidates until the decision. For
-Item = &mut T this is genuinely &&mut T. Anonymous field predicates remain concise;
-the named large(&I64) caller uses `fn(item) { large(&**item) }`. That adapter makes a
+Filter/find inspect ref I.Item, retaining affine candidates until the decision. For
+Item = mut T this is genuinely ref mut T. Anonymous field predicates remain concise;
+the named large(ref i64) caller uses `fn(item) { large(ref deref deref item) }`. That adapter makes a
 short shared inspection, not an exclusive move or a recovered long data loan.
 A Borrow-target protocol would make anonymous predicates' target ambiguous; a
 canonical associated target would require overlapping identity/reference blankets
@@ -175,24 +176,24 @@ improves these complete callers enough to justify another protocol or implicit
 reference-flattening rule. The explicit named-helper adapter remains an authoring
 cost, not evidence of perfect ergonomics.
 
-`find_lending` and `try_find_lending` return L.Item['s] from one &'s mut L input,
-but require their predicate at fresh family origins over the full L:'call domain.
-A fixed Item['s] predicate is insufficient: mutable callback state could save a
-source view, return false, and leave the source borrowed at retry. Fresh outer &Item
+`find_lending` and `try_find_lending` return L.Item[origin s] from one mut[s] L input,
+but require their predicate at fresh family origins over the full L: origin call domain.
+A fixed Item[origin s] predicate is insufficient: mutable callback state could save a
+source view, return false, and leave the source borrowed at retry. Fresh outer ref Item
 inspection alone prevents candidate-slot escape, not copying carried source data.
 The higher-ranked family contract prevents retaining a new invocation-dependent
 view in fixed predicate storage; independent data publication keeps its real loans.
 It does not require static sources or configuration that outlives the selected item.
 
-On predicate error, try_find_lending returns `(E, L.Item['s])`, the actual cause and
+On predicate error, try_find_lending returns `(E, L.Item[origin s])`, the actual cause and
 candidate, rather than destroying the candidate or demanding a borrowed-error family
 from the predicate. The caller can inspect that owner, discard it to release the
 source, or copy independently carried shared data and keep the source suspended
 after wrapper disposal. No new HKT or predicate protocol is needed. A caller wanting
 only the cause must explicitly discard the item; resource recovery is not implicit.
-The infallible wrapper's `(Never, Item)` error is publicly uninhabited. False candidates
+The infallible wrapper's `(never, Item)` error is publicly uninhabited. False candidates
 undergo complete cleanup before retry; accepted/error items retain their actual
-invariant family and source loans. Exclusive-inner data inspected through &Loan
+invariant family and source loans. Exclusive-inner data inspected through ref Loan
 does not acquire a longer origin merely because the outer item can be returned.
 
 A persistent filtered Lender has different requirements: its predicate must work
@@ -209,12 +210,12 @@ These are design obligations, not execution results:
 
 | Caller in iteration.vro | Expected outcome | Distinct risk |
 |---|---|---|
-| `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Nested-reference callback adaptation, affine &mut items independent of metadata |
-| `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic &mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
+| `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Nested-reference callback adaptation, affine mut items independent of metadata |
+| `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
 | `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
 | `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
 | `owned_cleanup(false/true)` | Reject 2, return actual owner 7 on success/error; source hook and callback guard already report 1 while item count is 0; after disposal all item counts are 1 | Unknown iterator/callback cleanup must protect the outgoing owner on both paths |
-| `copy_snapshot` | Direct Copy input selects 0 without moving its original cursor; &mut input selects 0 and advances that cursor to 1 | Ordinary value acquisition, not forced transfer or implicit source borrowing |
+| `copy_snapshot` | Direct Copy input selects 0 without moving its original cursor; mut input selects 0 and advances that cursor to 1 | Ordinary value acquisition, not forced transfer or implicit source borrowing |
 | `lending_selection` | Input `[3,11,5,21]` selects 11 then 21; observed prior releases are 1 then 3, mutation to 99 succeeds after local configuration ends, final releases 4 and exhaustion None | Non-Copy rejected-item cleanup, invariant accepted family, nonstatic source and short-lived predicate |
 | `lending_refusal` | Reject/drop 3, return actual loan 11 with cause and release count still 1; caller disposal increments it to 2 | Custom-Drop candidate is protected on error, not destroyed by the selector |
 | `borrowed_error` | Err returns cause and actual candidate 8; a copied shared error view survives candidate disposal. After its last use selection returns validated 13 | Source-loan retention, whole-candidate error recovery, an actually invariant family (shared data plus a validation-function input) |
@@ -228,14 +229,14 @@ The existing [PieceSource witness](../../design-witnesses.md#ordinary-iteration-
 separately protects associated-family trait bounds and their complete domain.
 
 For example, inserting this mutation into iteration.vro must reject at the capture
-assignment: the fresh call origin does not outlive the fixed 's slot. With a fixed
-Item['s] predicate instead, the assignment would type-check and obstruct retry.
+assignment: the fresh call origin does not outlive the fixed origin s slot. With a fixed
+Item[origin s] predicate instead, the assignment would type-check and obstruct retry.
 
 ```vero
-fn stash_rejected['s](source: &'s mut SharedReplay) -> Unit {
-    let first: Option[ByteView['s]] = None
+fn stash_rejected[origin s](source: mut[s] SharedReplay) -> unit {
+    let first: Option[ByteView[origin s]] = None
     let _ = iter.find_lending(source, fn[var first](item) {
-        if let Some(previous) = &first { return previous[0] == item.bytes[0] }
+        if let Some(previous) = ref first { return previous[0] == item.bytes[0] }
         first = Some(item.bytes)
         false
     })
@@ -250,18 +251,18 @@ ordinary helper. A rotation or swap-at API could be convenient elsewhere, but th
 batch does not justify adding trusted machinery. Returning an insertion position
 also separates search from exact-match policy without extra generic bounds.
 
-The compiler still lacks the Usize/generic-slice/indexed-borrow/callable facilities
+The compiler still lacks the int/generic-slice/indexed-borrow/callable facilities
 used here; see the [current reference](../../language.md#types-and-access). This is
 a support gap, not a rejected ownership program. No checking time, native speed,
 cleanup execution or observed user-authoring success is established by this source.
 
-The first executable algorithm slice is the shared-search route: Usize lengths and
-arithmetic, &Slice[T] references and indexed shared borrowing, and environment-free
+The first executable algorithm slice is the shared-search route: int lengths and
+arithmetic, ref Slice[T] references and indexed shared borrowing, and environment-free
 function values with fresh invocation borrows. It needs the generic lower_bound
-body checked once and lowered from checked operations. Sorting then adds &mut Slice[T],
+body checked once and lowered from checked operations. Sorting then adds mut Slice[T],
 disjoint split/tuple results and indexed exclusive exchange; the stateful/fallible
 callers additionally need closure forwarding and cleanup. Deliver these prerequisites
-in dependency-closed compiler increments, not a monomorphic U64 translation claimed
+in dependency-closed compiler increments, not a monomorphic u64 translation claimed
 as this specimen's execution. Array-based drivers need their separate array support.
 The [roadmap](../../roadmap.md#design-priority-and-implementation-order) retains the
 broader implementation priorities; this batch is not a global design gate.

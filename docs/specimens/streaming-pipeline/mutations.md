@@ -6,12 +6,12 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 
 ## Refactors that must preserve behavior
 
-- Extract Frame.decode's byte parsing into a free helper taking `ByteView['a]` and
-  returning `Result[Record['a], ParseError]`. Its output retains the view's data,
+- Extract Frame.decode's byte parsing into a free helper taking `ByteView[origin a]` and
+  returning `Result[Record[origin a], ParseError]`. Its output retains the view's data,
   not a helper-local descriptor slot. No private-body privilege is needed.
 - Extract the post-accounting checksum into a function taking ByteView by value.
   Do not add a needless reference-to-descriptor layer or clone the payload.
-- Expand with_buffer's two `?` steps into explicit success/error matches. Preserve
+- Expand with_buffer's two `try` steps into explicit success/error matches. Preserve
   the actual body error, no helper-initiated flush on body failure, and exactly-once
   held-success disposal before a completion error is delivered. Do not add Copy/static
   bounds or destroy the live failed buffer returned for retry. Custom cleanup effects
@@ -24,7 +24,7 @@ Keep each mutation's intended reason distinct from missing implementation suppor
   Store and callback bounds. Both next_selected's rejected branch and accepted
   family-item return remain valid without inspecting Framed or Lease implementations.
 - Replace account with a named nominal callable having a public inherent
-  `call(self: &mut Self, ...)` and the same invocation domain. It must work for
+  `call(self: mut Self, ...)` and the same invocation domain. It must work for
   repeated invocation while the payload is still read afterward.
 - Swap two ready exclusive statistics references inside an accounting handle,
   then update them on the next call. Affine alternatives are correlated permutations,
@@ -34,15 +34,15 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 A scalar threshold factory is an ordinary explicit owning capture:
 
 ```vero
-fn at_least(minimum: U8) -> opaque fn(value: U8) -> Bool {
-    fn [minimum](value: U8) -> Bool { value >= minimum }
+fn at_least(minimum: u8) -> opaque fn(value: u8) -> bool {
+    fn [minimum](value: u8) -> bool { value >= minimum }
 }
 ```
 
 Use that returned callable from a Record adapter. The environment owns its snapshot;
 the entry uses ordinary acquisition, so Copy data need not lose its source binding.
 The factory itself need not allocate. Omitting the owning capture must reject a
-borrow of its dead parameter slot, not silently switch capture behavior for U8.
+borrow of its dead parameter slot, not silently switch capture behavior for u8.
 
 Compare the shorthand F/A bounds with explicitly tied origins for the known
 covariant Record and borrow-free Stats/Config. Preserve compatibility through generic
@@ -72,26 +72,26 @@ restriction, not an assertion of physical memory unsafety.
 ### Use initialized exchange as a transport escape
 
 ```vero
-fn bad['a](var parent: &'a mut I64, var spare: &'a mut I64) -> Unit {
-    let child = &mut *parent
-    swap(&mut parent, &mut spare)
-    *child = 7
+fn bad[origin a](var parent: mut[a] i64, var spare: mut[a] i64) -> unit {
+    let child = mut deref parent
+    swap(mut parent, mut spare)
+    deref child = 7
 }
 ```
 
-The borrowed places are descriptor slots, but ordinary &mut access and exchange
+The borrowed places are descriptor slots, but ordinary mut access and exchange
 must supply the capabilities their types promise. At activation, parent is suspended
 by the still-needed child. A storage-only exception would restore the old loophole.
-Likewise `let parked = parent` or `replace(&mut parent, spare)` cannot acquire that
+Likewise `let parked = parent` or `replace(mut parent, spare)` cannot acquire that
 suspended descriptor. Merely reserving an address does not grant readiness.
 
 In contrast, direct `parent = spare` does not acquire the old descriptor: its plain
 cleanup need not dereference it. That overwrite can accept while child continues to
-refer to the original I64. It must not retarget child to the replacement.
+refer to the original i64. It must not retarget child to the replacement.
 
 ### Export the buffer's embedded origin through a borrowed frame
 
-Change Frame.decode to return Record['data] instead of Record tied to its receiver
+Change Frame.decode to return Record[origin data] instead of Record tied to its receiver
 borrow. Loading an exclusive buffer descriptor through a borrowed Lease does not
 supply that long authority. The short slot/storage lease remains relevant even if
 the backing array lives longer. Do not use runtime address stability as permission.
@@ -99,32 +99,32 @@ the backing array lives longer. Do not use runtime address stability as permissi
 ### Mutate through an inferred read capture
 
 ```vero
-fn borrowed_threshold() -> Bool {
-    var minimum: U8 = 10
-    let select = fn(value: U8) -> Bool { value >= minimum }
+fn borrowed_threshold() -> bool {
+    var minimum: u8 = 10
+    let select = fn(value: u8) -> bool { value >= minimum }
     minimum = 20
     select(15)
 }
 ```
 
-The assignment conflicts with the still-needed shared capture, even though U8 is
+The assignment conflicts with the still-needed shared capture, even though u8 is
 Copy. Explicit `[minimum]` instead creates a snapshot and accepts with true;
-explicit `[&minimum]` has the same borrowing behavior as inference. Body use or a
+explicit `[ref minimum]` has the same borrowing behavior as inference. Body use or a
 specialized Copy type must not choose a different capture policy.
 
-### Infer ownership or writable capture storage
+### Confuse invocation access with capture construction
 
-Without an explicit self receiver, fn cannot consume a captured non-Copy owner
-merely because its body needs to; write consume fn. Use an explicit owning self
-when the body needs the whole environment, such as returning it intact for retry;
-do not add an unused receiver binding. Do not combine consume fn with explicit self.
-A plain fn infers only shared/exclusive environment access.
+A plain fn infers owning invocation when its body moves an owned non-Copy capture,
+but cannot infer that a borrowed capture should become owned or writable. Explicit
+consume fn forces owning cleanup even for a read-only body. Use an explicit owning
+self when the body needs the whole environment, such as returning it intact for
+retry; do not add an unused receiver binding or combine consume fn with explicit self.
 
 fn [var count] may mutate count and therefore infers exclusive invocation.
 fn [count] still rejects reassigning its immutable slot, even under consuming
-invocation. An explicitly shared `fn [var count](self: &Env)` rejects the write;
+invocation. An explicitly shared `fn [var count](self: ref Env)` rejects the write;
 a shared callable bound rejects a body that inferred exclusive access. Mutating
-only an explicit &mut parameter must leave a literal shared-callable. No receiver
+only an explicit mut parameter must leave a literal shared-callable. No receiver
 can upgrade a shared capture or recover ownership through it.
 
 Rename state with [var count = start] and retain immutable configuration alongside

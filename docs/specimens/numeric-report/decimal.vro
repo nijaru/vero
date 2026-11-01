@@ -1,40 +1,40 @@
 # Design-only source; see README.md. Not currently runnable.
 
-pub enum ParseError { Empty, BadDigit(Usize), Overflow(Usize) }
+pub enum ParseError { Empty, BadDigit(int), Overflow(int) }
 
-fn advance(value: U64, digit: U8) -> Result[U64, NumericError] {
-    let product = value.try_mul(10)?
-    product.try_add(U64.from(digit))
+fn advance(value: u64, digit: u8) -> Result[u64, NumericError] {
+    let product = try value.try_mul(10)
+    product.try_add(u64.from(digit))
 }
 
-pub fn parse(input: TextView) -> Result[U64, ParseError] {
+pub fn parse(input: TextView) -> Result[u64, ParseError] {
     let bytes = input.as_bytes()
     if bytes.len() == 0 { return Err(ParseError.Empty) }
-    var value: U64 = 0
-    var index: Usize = 0
+    var value: u64 = 0
+    var index: int = 0
 
     while index < bytes.len() {
         let byte = bytes[index]
-        if byte < 48 || byte > 57 { return Err(ParseError.BadDigit(index)) }
-        value = advance(value, byte - 48).map_err(fn(_error: NumericError) -> ParseError {
+        if byte < 48 or byte > 57 { return Err(ParseError.BadDigit(index)) }
+        value = try advance(value, byte - 48).map_err(fn(_error: NumericError) -> ParseError {
             ParseError.Overflow(index)
-        })?
+        })
         index = index + 1
     }
 
     Ok(value)
 }
 
-pub struct Digits { bytes: Array[U8, 20], start: Usize }
+pub struct Digits { bytes: Array[u8, 20], start: int }
 
 impl Digits {
-    pub fn new(var value: U64) -> Self {
-        var bytes: Array[U8, 20] = [0; 20]
-        var start: Usize = 20
+    pub fn new(var value: u64) -> Self {
+        var bytes: Array[u8, 20] = [0; 20]
+        var start: int = 20
 
         loop {
             start = start - 1
-            bytes[start] = 48 + U8.from(value % 10)
+            bytes[start] = 48 + u8.from(value % 10)
             value = value / 10
             if value == 0 { break }
         }
@@ -42,14 +42,14 @@ impl Digits {
         Self { bytes, start }
     }
 
-    pub fn view(self: &Self) -> ByteView { self.bytes.view().slice(self.start, 20) }
+    pub fn view(self: ref Self) -> ByteView { self.bytes.view().slice(self.start, 20) }
 }
 
 pub enum LimitError { Representation(NumericError), Bounds }
 
-pub fn take['data](input: ByteView['data], wire: U64)
-    -> Result[ByteView['data], LimitError] {
-    let length = Usize.try_from(wire).map_err(LimitError.Representation)?
+pub fn take[origin data](input: ByteView[origin data], wire: u64)
+    -> Result[ByteView[origin data], LimitError] {
+    let length = try int.try_from(wire).map_err(LimitError.Representation)
     if length > input.len() { return Err(LimitError.Bounds) }
     Ok(input.slice(0, length))
 }

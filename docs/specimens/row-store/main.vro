@@ -5,7 +5,7 @@ import "../streaming-pipeline/store.vro"
 import "cursor.vro"
 import "watch.vro"
 
-fn row(value: U8) -> Result[store.Row, alloc.AllocationError] {
+fn row(value: u8) -> Result[store.Row, alloc.AllocationError] {
     var payload = Bytes.new()
     match payload.try_push(value) {
         Ok(_) => {},
@@ -15,9 +15,9 @@ fn row(value: U8) -> Result[store.Row, alloc.AllocationError] {
     Ok(store.Row { value, payload })
 }
 
-fn retained_rows() -> Bool {
+fn retained_rows() -> bool {
     var rows = store.Bounded[store.Row].new(3)
-    let values: Array[U8, 3] = [10, 20, 30]
+    let values: Array[u8, 3] = [10, 20, 30]
 
     for value in values {
         let item = match row(value) {
@@ -37,7 +37,7 @@ fn retained_rows() -> Bool {
     second.payload[0] = second.value
     let _ = iterator
 
-    let updated = first.payload[0] == 11 && second.payload[0] == 22
+    let updated = first.payload[0] == 11 and second.payload[0] == 22
     let _ = first
     let _ = second
 
@@ -45,72 +45,72 @@ fn retained_rows() -> Bool {
     let middle = items.remove(1)
     let front = items.swap_remove(0)
 
-    (updated && middle.value == 22 && middle.payload[0] == 22
-        && front.value == 11 && front.payload[0] == 11
-        && items.len() == 1 && items.get(0).unwrap().payload[0] == 30)
+    (updated and middle.value == 22 and middle.payload[0] == 22
+        and front.value == 11 and front.payload[0] == 11
+        and items.len() == 1 and items.get(0).unwrap().payload[0] == 30)
 }
 
-fn retained_after_iterator_cleanup() -> Bool {
-    var values: Array[I64, 3] = [1, 2, 3]
+fn retained_after_iterator_cleanup() -> bool {
+    var values: Array[i64, 3] = [1, 2, 3]
     let (first, second) = cursor.take_two(cursor.Elements.new(values.view_mut())).unwrap()
 
-    *first = *first + 10
-    *second = *second + 20
-    let sum = *first + *second
+    deref first = deref first + 10
+    deref second = deref second + 20
+    let sum = deref first + deref second
     let _ = first
     let _ = second
 
-    sum == 33 && values[2] == 3
+    sum == 33 and values[2] == 3
 }
 
-fn owned_prefix() -> Bool {
-    var first_drops: Usize = 0
-    var second_drops: Usize = 0
-    var third_drops: Usize = 0
-    let values = [watch.Watched.new(10, &mut first_drops),
-        watch.Watched.new(20, &mut second_drops),
-        watch.Watched.new(30, &mut third_drops)]
+fn owned_prefix() -> bool {
+    var first_drops: int = 0
+    var second_drops: int = 0
+    var third_drops: int = 0
+    let values = [watch.Watched.new(10, mut first_drops),
+        watch.Watched.new(20, mut second_drops),
+        watch.Watched.new(30, mut third_drops)]
 
     let (head, var tail) = cursor.peel(values.into_iter())
     let first = head.unwrap()
     let second = tail.next().unwrap()
     let _ = tail
 
-    let alive = (first.value == 10 && second.value == 20
-        && first.drop_count() == 0 && second.drop_count() == 0)
+    let alive = (first.value == 10 and second.value == 20
+        and first.drop_count() == 0 and second.drop_count() == 0)
     let _ = second
     let _ = first
 
-    alive && first_drops == 1 && second_drops == 1 && third_drops == 1
+    alive and first_drops == 1 and second_drops == 1 and third_drops == 1
 }
 
-fn occupied_slots() -> Bool {
-    var first_drops: Usize = 0
-    var second_drops: Usize = 0
-    var third_drops: Usize = 0
-    var slots = [Some(watch.Watched.new(10, &mut first_drops)),
-        Some(watch.Watched.new(20, &mut second_drops)),
-        Some(watch.Watched.new(30, &mut third_drops))]
+fn occupied_slots() -> bool {
+    var first_drops: int = 0
+    var second_drops: int = 0
+    var third_drops: int = 0
+    var slots = [Some(watch.Watched.new(10, mut first_drops)),
+        Some(watch.Watched.new(20, mut second_drops)),
+        Some(watch.Watched.new(30, mut third_drops))]
 
-    let selected = replace(&mut slots[1], None).unwrap()
-    let vacant = match &slots[1] {
+    let selected = replace(mut slots[1], None).unwrap()
+    let vacant = match ref slots[1] {
         Option.None => { true },
         Some(_) => { false }
     }
     let _ = slots
 
-    let alive = (vacant && selected.value == 20 && selected.drop_count() == 0
-        && first_drops == 1 && third_drops == 1)
+    let alive = (vacant and selected.value == 20 and selected.drop_count() == 0
+        and first_drops == 1 and third_drops == 1)
     let _ = selected
 
-    alive && second_drops == 1
+    alive and second_drops == 1
 }
 
-fn fallible_array() -> Bool {
-    var drops: Array[Usize, 3] = [0; 3]
+fn fallible_array() -> bool {
+    var drops: Array[int, 3] = [0; 3]
     var counters = cursor.Elements.new(drops.view_mut())
-    let result = Array[watch.Watched['_, Usize], 3].try_from_fn(
-        fn [&mut counters](index: Usize) {
+    let result = Array[watch.Watched[origin _, int], 3].try_from_fn(
+        fn [mut counters](index: int) {
             let item = watch.Watched.new(index, counters.next().unwrap())
             if index == 2 {
                 return Err(store.Refused { item, cause: store.Cause.Policy })
@@ -124,25 +124,25 @@ fn fallible_array() -> Bool {
     }
     let _ = counters
 
-    let alive = refused.item.value == 2 && refused.item.drop_count() == 0
+    let alive = refused.item.value == 2 and refused.item.drop_count() == 0
     let _ = refused
 
-    alive && drops[0] == 1 && drops[1] == 1 && drops[2] == 1
+    alive and drops[0] == 1 and drops[1] == 1 and drops[2] == 1
 }
 
-fn empty_factory() -> Bool {
-    var drops: Usize = 0
-    let saved = Some(watch.Watched.new(7, &mut drops))
-    let empty = Array[watch.Watched['_, I64], 0].from_fn(
-        fn [var saved](_index: Usize) { replace(&mut saved, None).unwrap() })
+fn empty_factory() -> bool {
+    var drops: int = 0
+    let saved = Some(watch.Watched.new(7, mut drops))
+    let empty = Array[watch.Watched[origin _, i64], 0].from_fn(
+        fn [var saved](_index: int) { replace(mut saved, None).unwrap() })
     let _ = empty
 
     drops == 1
 }
 
-fn main() -> I64 {
-    if (retained_rows() && retained_after_iterator_cleanup() && owned_prefix()
-        && occupied_slots() && fallible_array() && empty_factory()) {
+fn main() -> i64 {
+    if (retained_rows() and retained_after_iterator_cleanup() and owned_prefix()
+        and occupied_slots() and fallible_array() and empty_factory()) {
         0
     } else {
         1

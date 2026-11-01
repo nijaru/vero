@@ -4,95 +4,95 @@ import "iter.vro"
 import "../row-store/cursor.vro"
 import "../row-store/watch.vro"
 
-fn large(value: &I64) -> Bool { *value >= 4 }
+fn large(value: ref i64) -> bool { deref value >= 4 }
 
-fn borrowed_chain() -> Bool {
-    var data: Array[I64, 4] = [1, 4, 7, 10]
+fn borrowed_chain() -> bool {
+    var data: Array[i64, 4] = [1, 4, 7, 10]
     let selected = (cursor.Elements.new(data.view_mut())
-        |> iter.filter(_, fn(item) { large(&**item) })
-        |> iter.find(_, fn(item) { **item % 2 == 1 })).unwrap()
-    *selected = 70
+        |> iter.filter(_, fn(item) { large(ref deref deref item) })
+        |> iter.find(_, fn(item) { deref deref item % 2 == 1 })).unwrap()
+    deref selected = 70
     let _ = selected
-    data[0] == 1 && data[1] == 4 && data[2] == 70 && data[3] == 10
+    data[0] == 1 and data[1] == 4 and data[2] == 70 and data[3] == 10
 }
 
-fn borrowed_adapter() -> Bool {
-    var data: Array[I64, 3] = [1, 2, 3]
+fn borrowed_adapter() -> bool {
+    var data: Array[i64, 3] = [1, 2, 3]
     var source = cursor.Elements.new(data.view_mut())
     let first = iter.find_map(
-        iter.map(&mut source, fn(item) {
-            *item = *item + 10
+        iter.map(mut source, fn(item) {
+            deref item = deref item + 10
             item
         }),
         fn(item) { Some(item) },
     ).unwrap()
-    # The generic adapter's &mut I forwarding leaves the cursor, not its local
+    # The generic adapter's mut I forwarding leaves the cursor, not its local
     # reference slot, as the continuing iterator. Both results remain usable.
-    let reference = &mut source
+    let reference = mut source
     let second = reference.next().unwrap()
     let _ = reference
     let _ = source
-    *first = *first + 100
-    *second = *second + 20
+    deref first = deref first + 100
+    deref second = deref second + 20
     let _ = first
     let _ = second
-    data[0] == 111 && data[1] == 22 && data[2] == 3
+    data[0] == 111 and data[1] == 22 and data[2] == 3
 }
 
-fn owned_chain() -> Bool {
-    var a: Usize = 0
-    var b: Usize = 0
-    var c: Usize = 0
-    var d: Usize = 0
-    let owners: Array[watch.Watched[Usize], 4] = [
-        watch.Watched.new(2, &mut a),
-        watch.Watched.new(9, &mut b),
-        watch.Watched.new(7, &mut c),
-        watch.Watched.new(11, &mut d),
+fn owned_chain() -> bool {
+    var a: int = 0
+    var b: int = 0
+    var c: int = 0
+    var d: int = 0
+    let owners: Array[watch.Watched[int], 4] = [
+        watch.Watched.new(2, mut a),
+        watch.Watched.new(9, mut b),
+        watch.Watched.new(7, mut c),
+        watch.Watched.new(11, mut d),
     ]
-    var mapped: Usize = 0
+    var mapped: int = 0
     let selected = (owners.into_iter()
-        |> iter.map(_, fn[&mut mapped](owner) {
+        |> iter.map(_, fn[mut mapped](owner) {
             mapped = mapped + 1
             let key = owner.value * 10
             (key, owner)
         })
         |> iter.filter(_, fn(pair) { pair.0 >= 70 })
         |> iter.find_map(_, fn(pair) { Some(pair.1) })).unwrap()
-    let accepted = selected.value == 9 && selected.drop_count() == 0 && mapped == 2
+    let accepted = selected.value == 9 and selected.drop_count() == 0 and mapped == 2
     let _ = selected
-    accepted && a == 1 && b == 1 && c == 1 && d == 1
+    accepted and a == 1 and b == 1 and c == 1 and d == 1
 }
 
-struct Observed['drops, I] {
+struct Observed[origin drops, I] {
     iterator: I,
-    drops: &'drops mut Usize,
+    drops: mut[drops] int,
 }
 
-impl['drops, I: Iterator] Iterator for Observed['drops, I] {
+impl[origin drops, I: Iterator] Iterator for Observed[origin drops, I] {
     type Item = I.Item
-    fn next(self: &mut Self) -> Option[Self.Item] { self.iterator.next() }
+    fn next(self: mut Self) -> Option[Self.Item] { self.iterator.next() }
 }
 
-impl['drops, I] Drop for Observed['drops, I] {
-    fn drop(self: &mut Self) -> Unit { *self.drops += 1 }
+impl[origin drops, I] Drop for Observed[origin drops, I] {
+    fn drop(self: mut Self) -> unit { deref self.drops += 1 }
 }
 
-fn owned_cleanup(refuse: Bool) -> Bool {
-    var a: Usize = 0
-    var b: Usize = 0
-    var c: Usize = 0
-    var source_drops: Usize = 0
-    var callback_drops: Usize = 0
-    let owners: Array[watch.Watched[Usize], 3] = [
-        watch.Watched.new(2, &mut a),
-        watch.Watched.new(7, &mut b),
-        watch.Watched.new(9, &mut c),
+fn owned_cleanup(refuse: bool) -> bool {
+    var a: int = 0
+    var b: int = 0
+    var c: int = 0
+    var source_drops: int = 0
+    var callback_drops: int = 0
+    let owners: Array[watch.Watched[int], 3] = [
+        watch.Watched.new(2, mut a),
+        watch.Watched.new(7, mut b),
+        watch.Watched.new(9, mut c),
     ]
-    let source = Observed { iterator: owners.into_iter(), drops: &mut source_drops }
-    let guard = watch.Watched.new(0, &mut callback_drops)
+    let source = Observed { iterator: owners.into_iter(), drops: mut source_drops }
+    let guard = watch.Watched.new(0, mut callback_drops)
     let result = iter.try_find_map(source, fn[guard, refuse](item) {
-        let _ = &guard
+        let _ = ref guard
         if item.value == 2 { return Ok(None) }
         if refuse { Err(item) } else { Ok(Some(item)) }
     })
@@ -101,18 +101,18 @@ fn owned_cleanup(refuse: Bool) -> Bool {
         Err(item) => { (item, true) },
         Ok(Option.None) => { return false }
     }
-    let retained = (rejected == refuse && selected.value == 7
-        && selected.drop_count() == 0 && source_drops == 1 && callback_drops == 1)
+    let retained = (rejected == refuse and selected.value == 7
+        and selected.drop_count() == 0 and source_drops == 1 and callback_drops == 1)
     let _ = selected
-    retained && a == 1 && b == 1 && c == 1
+    retained and a == 1 and b == 1 and c == 1
 }
 
-#[copy]
-struct Count { cursor: Usize, end: Usize }
+@copy
+struct Count { cursor: int, end: int }
 
 impl Iterator for Count {
-    type Item = Usize
-    fn next(self: &mut Self) -> Option[Usize] {
+    type Item = int
+    fn next(self: mut Self) -> Option[int] {
         if self.cursor == self.end { return None }
         let value = self.cursor
         self.cursor += 1
@@ -120,32 +120,32 @@ impl Iterator for Count {
     }
 }
 
-fn copy_snapshot() -> Bool {
+fn copy_snapshot() -> bool {
     var source = Count { cursor: 0, end: 2 }
     let snapshot = iter.find_map(source, fn(item) { Some(item) }).unwrap()
     let unchanged = source.cursor == 0
-    let current = iter.find_map(&mut source, fn(item) { Some(item) }).unwrap()
-    snapshot == 0 && unchanged && current == 0 && source.cursor == 1
+    let current = iter.find_map(mut source, fn(item) { Some(item) }).unwrap()
+    snapshot == 0 and unchanged and current == 0 and source.cursor == 1
 }
 
-struct Refused['counter] {
-    item: watch.Watched['counter, Usize],
-    calls: Usize,
+struct Refused[origin counter] {
+    item: watch.Watched[origin counter, int],
+    calls: int,
 }
 
-fn refusal_and_remainder() -> Bool {
-    var a: Usize = 0
-    var b: Usize = 0
-    var c: Usize = 0
-    let owners: Array[watch.Watched[Usize], 3] = [
-        watch.Watched.new(2, &mut a),
-        watch.Watched.new(7, &mut b),
-        watch.Watched.new(9, &mut c),
+fn refusal_and_remainder() -> bool {
+    var a: int = 0
+    var b: int = 0
+    var c: int = 0
+    let owners: Array[watch.Watched[int], 3] = [
+        watch.Watched.new(2, mut a),
+        watch.Watched.new(7, mut b),
+        watch.Watched.new(9, mut c),
     ]
-    var source_drops: Usize = 0
-    var source = Observed { iterator: owners.into_iter(), drops: &mut source_drops }
-    var calls: Usize = 0
-    let refused = match iter.try_find_map(&mut source, fn[&mut calls](item) {
+    var source_drops: int = 0
+    var source = Observed { iterator: owners.into_iter(), drops: mut source_drops }
+    var calls: int = 0
+    let refused = match iter.try_find_map(mut source, fn[mut calls](item) {
         calls = calls + 1
         if item.value == 7 { return Err(Refused { item, calls }) }
         if item.value >= 9 { return Ok(Some(item)) }
@@ -159,98 +159,98 @@ fn refusal_and_remainder() -> Bool {
         Some(_) => { false },
         Option.None => { true }
     }
-    let accepted = (refused.item.value == 7 && refused.item.drop_count() == 0
-        && refused.calls == 2 && calls == 2 && tail.value == 9
-        && tail.drop_count() == 0 && exhausted && *source.drops == 0)
+    let accepted = (refused.item.value == 7 and refused.item.drop_count() == 0
+        and refused.calls == 2 and calls == 2 and tail.value == 9
+        and tail.drop_count() == 0 and exhausted and deref source.drops == 0)
     let _ = source
     let _ = refused
     let _ = tail
-    accepted && source_drops == 1 && a == 1 && b == 1 && c == 1
+    accepted and source_drops == 1 and a == 1 and b == 1 and c == 1
 }
 
-struct Replay['input] {
-    input: ByteView['input],
-    cursor: Usize,
-    scratch: Array[U8, 1],
-    releases: Usize,
+struct Replay[origin input] {
+    input: ByteView[origin input],
+    cursor: int,
+    scratch: Array[u8, 1],
+    releases: int,
 }
 
-struct Loan['a] {
-    byte: &'a mut U8,
-    releases: &'a mut Usize,
+struct Loan[origin a] {
+    byte: mut[a] u8,
+    releases: mut[a] int,
 }
 
-impl['a] Loan['a] {
-    fn value(self: &Self) -> U8 { *self.byte }
-    fn released(self: &Self) -> Usize { *self.releases }
+impl[origin a] Loan[origin a] {
+    fn value(self: ref Self) -> u8 { deref self.byte }
+    fn released(self: ref Self) -> int { deref self.releases }
 }
 
-impl['a] Drop for Loan['a] {
-    fn drop(self: &mut Self) -> Unit {
-        *self.releases = *self.releases + 1
+impl[origin a] Drop for Loan[origin a] {
+    fn drop(self: mut Self) -> unit {
+        deref self.releases = deref self.releases + 1
     }
 }
 
-impl['input] Lender for Replay['input] {
-    type Item['a] = Loan['a] where Self: 'a
+impl[origin input] Lender for Replay[origin input] {
+    type Item[origin a] = Loan[origin a] where Self: origin a
 
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] {
+    fn next[origin a](self: mut[a] Self) -> Option[Self.Item[origin a]] {
         if self.cursor == self.input.len() { return None }
         self.scratch[0] = self.input[self.cursor]
         self.cursor = self.cursor + 1
-        Some(Loan { byte: &mut self.scratch[0], releases: &mut self.releases })
+        Some(Loan { byte: mut self.scratch[0], releases: mut self.releases })
     }
 }
 
-fn lending_selection() -> Bool {
-    let input: Array[U8, 4] = [3, 11, 5, 21]
+fn lending_selection() -> bool {
+    let input: Array[u8, 4] = [3, 11, 5, 21]
     var source = Replay { input: input.view(), cursor: 0, scratch: [0], releases: 0 }
-    var calls: Usize = 0
+    var calls: int = 0
     let selected = {
-        let minimum: U8 = 10
-        iter.find_lending(&mut source, fn[&minimum, &mut calls](item) {
+        let minimum: u8 = 10
+        iter.find_lending(mut source, fn[ref minimum, mut calls](item) {
             calls = calls + 1
             item.value() >= minimum
         }).unwrap()
     }
-    let first = selected.value() == 11 && selected.released() == 1 && calls == 2
-    *selected.byte = 99
+    let first = selected.value() == 11 and selected.released() == 1 and calls == 2
+    deref selected.byte = 99
     let changed = selected.value() == 99
     let _ = selected
 
-    let selected = iter.find_lending(&mut source, fn(item) { item.value() >= 20 }).unwrap()
-    let second = selected.value() == 21 && selected.released() == 3
+    let selected = iter.find_lending(mut source, fn(item) { item.value() >= 20 }).unwrap()
+    let second = selected.value() == 21 and selected.released() == 3
     let _ = selected
-    let exhausted = match iter.find_lending(&mut source, fn(_) { true }) {
+    let exhausted = match iter.find_lending(mut source, fn(_) { true }) {
         Some(_) => { false },
         Option.None => { true }
     }
-    first && changed && second && exhausted && source.releases == 4
+    first and changed and second and exhausted and source.releases == 4
 }
 
-struct Checked['a] {
-    bytes: ByteView['a],
-    check: fnptr(ByteView['a]) -> Bool,
+struct Checked[origin a] {
+    bytes: ByteView[origin a],
+    check: fnptr(ByteView[origin a]) -> bool,
 }
 
-impl['a] Checked['a] {
-    fn valid(self: &Self) -> Bool { self.check(self.bytes) }
+impl[origin a] Checked[origin a] {
+    fn valid(self: ref Self) -> bool { self.check(self.bytes) }
 }
 
-fn odd(bytes: ByteView) -> Bool { bytes[0] % 2 == 1 }
+fn odd(bytes: ByteView) -> bool { bytes[0] % 2 == 1 }
 
 struct Invalid {}
 
-struct SharedReplay['input] {
-    input: ByteView['input],
-    cursor: Usize,
-    scratch: Array[U8, 1],
+struct SharedReplay[origin input] {
+    input: ByteView[origin input],
+    cursor: int,
+    scratch: Array[u8, 1],
 }
 
-impl['input] Lender for SharedReplay['input] {
-    type Item['a] = Checked['a] where Self: 'a
+impl[origin input] Lender for SharedReplay[origin input] {
+    type Item[origin a] = Checked[origin a] where Self: origin a
 
-    fn next['a](self: &'a mut Self) -> Option[Self.Item['a]] {
+    fn next[origin a](self: mut[a] Self) -> Option[Self.Item[origin a]] {
         if self.cursor == self.input.len() { return None }
         self.scratch[0] = self.input[self.cursor]
         self.cursor = self.cursor + 1
@@ -258,35 +258,35 @@ impl['input] Lender for SharedReplay['input] {
     }
 }
 
-fn reject_with_item['s](source: &'s mut SharedReplay)
-    -> Result[Option[Checked['s]], (Invalid, Checked['s])] {
-    iter.try_find_lending(source, fn(_) -> Result[Bool, Invalid] { Err(Invalid {}) })
+fn reject_with_item[origin s](source: mut[s] SharedReplay)
+    -> Result[Option[Checked[origin s]], (Invalid, Checked[origin s])] {
+    iter.try_find_lending(source, fn(_) -> Result[bool, Invalid] { Err(Invalid {}) })
 }
 
-fn lending_refusal() -> Bool {
-    let input: Array[U8, 2] = [3, 11]
+fn lending_refusal() -> bool {
+    let input: Array[u8, 2] = [3, 11]
     var source = Replay { input: input.view(), cursor: 0, scratch: [0], releases: 0 }
-    let (cause, candidate) = match iter.try_find_lending(&mut source,
-        fn(item) -> Result[Bool, Invalid] {
+    let (cause, candidate) = match iter.try_find_lending(mut source,
+        fn(item) -> Result[bool, Invalid] {
             if item.value() > 10 { Err(Invalid {}) } else { Ok(false) }
         }) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
-    let retained = candidate.value() == 11 && candidate.released() == 1
+    let retained = candidate.value() == 11 and candidate.released() == 1
     let _ = cause
     let _ = candidate
     let exhausted = match source.next() {
         Some(_) => { false },
         Option.None => { true }
     }
-    retained && exhausted && source.releases == 2
+    retained and exhausted and source.releases == 2
 }
 
-fn borrowed_error() -> Bool {
-    let input: Array[U8, 2] = [8, 13]
+fn borrowed_error() -> bool {
+    let input: Array[u8, 2] = [8, 13]
     var source = SharedReplay { input: input.view(), cursor: 0, scratch: [0] }
-    let (cause, candidate) = match reject_with_item(&mut source) {
+    let (cause, candidate) = match reject_with_item(mut source) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
@@ -295,13 +295,13 @@ fn borrowed_error() -> Bool {
     let _ = candidate
     let retained = error[0] == 8
     # No later use of error: its plain shared-reference cleanup reads no scratch.
-    let next = iter.find_lending(&mut source, fn(item) { item.valid() }).unwrap()
-    let resumed = next.bytes[0] == 13 && next.valid()
-    retained && resumed
+    let next = iter.find_lending(mut source, fn(item) { item.valid() }).unwrap()
+    let resumed = next.bytes[0] == 13 and next.valid()
+    retained and resumed
 }
 
-pub fn check() -> Bool {
-    (borrowed_chain() && borrowed_adapter() && owned_chain() && refusal_and_remainder()
-        && owned_cleanup(false) && owned_cleanup(true) && copy_snapshot()
-        && lending_selection() && lending_refusal() && borrowed_error())
+pub fn check() -> bool {
+    (borrowed_chain() and borrowed_adapter() and owned_chain() and refusal_and_remainder()
+        and owned_cleanup(false) and owned_cleanup(true) and copy_snapshot()
+        and lending_selection() and lending_refusal() and borrowed_error())
 }

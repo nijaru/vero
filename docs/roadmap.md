@@ -24,13 +24,14 @@ Refine the surface in dependency order:
    cleanup and failure independently of spelling. Separate these invariants from
    chosen rules such as explicit call borrowing or capture defaults.
 2. Design bindings and reference values together with calls, patterns, captures,
-   receiver adjustment and result origins. The selected `*name` place-binding leaf
-   uses ordinary reference inputs; descriptor transport remains a plain binding.
+   receiver adjustment and result origins. The selected `ref name` / `mut name` place-binding leaves
+   use ordinary reference inputs; descriptor transport remains a plain binding.
    This is not default borrowing or a second parameter protocol.
 3. Review anonymous-function inference, declaration applications and opaque contracts
-   against that same model. Compare consumption inference and mutability-polymorphic
-   access on complete callers before selecting them; neither follows automatically
-   from place binding. Keep the existing explicit policies until replaced at core.
+   against that same model. Owning invocation inference now follows
+   checked capture demands, not capture upgrades or escape requirements. Keep
+   explicit consuming cleanup available for read-only guards. Mutability-polymorphic
+   access remains a separate design question; it does not follow from place binding.
 4. Review control, error composition and resource APIs with actual success/refusal/
    retry state. Distinguish source indentation from callback boundaries, error routing,
    destruction and external completion. A shorter type is not a substitute for a
@@ -86,7 +87,7 @@ Use substantial standard-library implementations for the next design pressure,
 not as a replacement implementation order. The [slice-algorithm specimen](specimens/stdlib/README.md)
 provides complete lower-bound and stable insertion-sort source, integer controls,
 and affine borrowed-record callers, sharing its algorithms with the text index.
-Its first executable algorithm slice is shared search: Usize, generic shared slices,
+Its first executable algorithm slice is shared search: int, generic shared slices,
 indexed borrowing and environment-free comparator values; sorting adds mutable
 slice references, disjoint split and initialized exchange. These are dependencies to deliver,
 not compiler support established by source review. The same specimen now supplies
@@ -115,7 +116,7 @@ The main dependency tracks are:
 3. Preserve qualified guarded recursive matching, contextual case patterns and
    expressions, and joint-irrefutable/early-exit declarations when adding constructor
    function values. Keep selected cleanup
-   order and actual retry loans intact. Fixed operator traits, `#[equal]`, advanced
+   order and actual retry loans intact. Fixed operator traits, `@equal`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
 Prioritize the CPU acquisition/call/cleanup track: extend generic resource
@@ -150,13 +151,13 @@ design](core-design.md) remains the eventual-meaning owner.
 | Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Broader recursive shapes beyond admitted matching |
-| `#[copy]`, `#[must_use]`, unused-value warning | Operator traits, compound assignment and closed `#[equal]`/`#[debug]` derivation |
+| `@copy`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed `@equal`/`@debug` derivation |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `opaque Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
-| Base value/reference matching, Bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases and early-exit declarations | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases and early-exit declarations | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
@@ -170,7 +171,7 @@ is coherent, rather than weakening that lifecycle for pipeline syntax.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
-In particular, Usize, generic slice referents, and indexed borrowing precede
+In particular, int, generic slice referents, and indexed borrowing precede
 exclusive lookup/splitting and ordinary mutable iteration. Section 4 qualifies the
 container/alias migration; it does not postpone prerequisites needed by section 3.
 
@@ -197,7 +198,7 @@ Completion claims neither optimality nor a soundness proof.
 Keep [examples/records](../examples/README.md) as the runnable baseline: retain
 owned input and offsets, lend key/value views, query without retaining a temporary
 search key, recover input, and re-parse after views end. Existing source uses the
-current compiler's owning headers, explicit reference APIs, and U64 counts. Migrate
+current compiler's owning headers, explicit reference APIs, and u64 counts. Migrate
 it with the compiler, not ahead of it.
 Keep independently specified output/error behavior unless a deliberately reviewed
 application change is required.
@@ -288,7 +289,7 @@ not a later specialized-body reinterpretation.
 
 Resolve representation and algorithm details against those contracts, not by
 implementing ambiguous source forms and treating the output as their meaning.
-In particular, direct explicit &mut argument reservation is a Vero extension that
+In particular, direct explicit mut argument reservation is a Vero extension that
 needs its own argument/cleanup analysis. Generic Drop must have a conservative
 usable-input contract before abstract callers or collections depend on it. Ordinary
 borrowed-resource destruction starts with the Pool/Lease design witness. Trace a
@@ -368,7 +369,7 @@ Complete partial initialized records and generic custom Drop with the value/refe
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no affine-field extraction through a Drop ancestor,
 and held-result checks against remaining cleanup. Preserve pre-arm match-head cleanup,
-pre-branch Bool-condition cleanup, and per-operand logical cleanup while completing
+pre-branch bool-condition cleanup, and per-operand logical cleanup while completing
 the remaining pattern-control forms. Freeze decisions before destruction and keep
 earlier outer call preparations outside each inner region. Preserve
 [Copy-only consuming patterns](design-witnesses.md#copy-bindings-under-custom-drop):
@@ -417,23 +418,22 @@ owns meaning; this sequence chooses implementation order, not another specificat
 
 | Earlier construct | Semantic migration |
 |---|---|
-| Unmarked affine `x: T` reads | Choose `x: &T`, a borrowed view by value, or genuine owned T from intent |
-| `mut x: T` | `x: &mut T`; use explicit dereference when replacing the referent |
+| Unmarked affine `x: T` reads | Choose `x: ref T`, a borrowed view by value, or genuine owned T from intent |
+| Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
 | General `move value` expression | Ordinary value position; acquisition is implicit. Current examples still spell it, so removal waits for their migration |
 | Automatic free-function reference adjustment | Explicit borrow/reborrow, not merely deletion of mode tokens |
-| Default read match | `match &value` or `match &mut value`; value match now acquires |
+| Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
-| U64 resident length/index/capacity | Usize; preserve fixed widths for file/wire/domain quantities |
+| u64 resident length/index/capacity | int; preserve fixed widths for file/wire/domain quantities |
 | Private direct-call authority facts | Ordinary interface guarantees; do not leak target-specific permissions |
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
 | Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
 | Copy-else-shared inferred capture | Shared structural-place captures; `[x]`/`[var x]` explicitly acquire whole-binding owned storage |
 | Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `consume fn` means consuming invocation only |
-| `mut fn` literal prefix | Plain `fn` infers shared/exclusive environment borrowing; bounds still publish `fn`/`mut fn` |
-| Body-inferred consuming invocation | Explicit `consume fn` or owned Env receiver; capture ownership and per-slot writability remain explicit |
+| Explicit-only consuming literals and `mut fn` literal prefixes | Plain `fn` infers shared/exclusive/owning environment access from checked capture demands; bounds still publish their invocation contract. Explicit `consume fn` forces owning cleanup even for a read-only body; capture ownership and slot writability remain explicit |
 | Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
 | Container `at`/`set` methods | Checked indexing and indexed assignment; preserve method-call effects explicitly when RHS-first replacement changes their order |
 
@@ -474,7 +474,7 @@ adapters, not just closures with fixed scalar signatures.
 
 Add tuples, named variant payloads, Array[T,N], bounded const expressions, fixed
 operator traits, indexing, and library-based for loops in their dependency order.
-`#[equal]` joins the fixed equality surface with its closed structural
+`@equal` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.
 Complete named-argument and explicit-slot pipe elaboration only with their
@@ -483,7 +483,7 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
 
 ## 4. Qualify useful resources, costs, and authoring
 
-Move Bytes/ByteView onto generic containers/slices and make resident sizes Usize.
+Move Bytes/ByteView onto generic containers/slices and make resident sizes int.
 Preserve byte/text distinctions, explicit conversions, empty no-allocation behavior,
 zero-sized element obligations, and allocation-refusal ownership. Prefer inline
 container metadata; measure allocation counts rather than claiming it zero-cost.
@@ -533,7 +533,7 @@ constrain a future adoption decision; they are not unresolved core source forms.
 
 Safe references need a documented operational memory model before aggressive
 aliasing assumptions or public unsafe APIs: provenance, initialization, alignment,
-interior mutation, and foreign access cannot be inferred from &mut spelling alone.
+interior mutation, and foreign access cannot be inferred from mut spelling alone.
 Keep solver/proof tools optional; source safety cannot rely on an unqualified solver.
 Before proposing verification interfaces, select a concrete property and state its
 assumptions, memory model, and trusted lowering/runtime boundary. Reuse authoritative

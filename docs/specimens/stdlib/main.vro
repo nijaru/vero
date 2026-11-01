@@ -5,15 +5,15 @@ import "slices.vro"
 import "records.vro"
 import "iteration.vro"
 
-fn integer_order(left: &I64, right: &I64) -> ops.Ordering {
-    if *left < *right { return ops.Ordering.Less }
-    if *left > *right { return ops.Ordering.Greater }
+fn integer_order(left: ref i64, right: ref i64) -> ops.Ordering {
+    if deref left < deref right { return ops.Ordering.Less }
+    if deref left > deref right { return ops.Ordering.Greater }
     ops.Ordering.Equal
 }
 
-fn equal(left: &Slice[I64], right: &Slice[I64]) -> Bool {
+fn equal(left: ref Slice[i64], right: ref Slice[i64]) -> bool {
     if left.len() != right.len() { return false }
-    var index: Usize = 0
+    var index: int = 0
     while index < left.len() {
         if left[index] != right[index] { return false }
         index = index + 1
@@ -21,59 +21,81 @@ fn equal(left: &Slice[I64], right: &Slice[I64]) -> Bool {
     true
 }
 
-fn integer_boundaries() -> Bool {
-    var comparisons: Usize = 0
-    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+fn integer_boundaries() -> bool {
+    var comparisons: int = 0
+    var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
-    var empty: Array[I64, 0] = []
-    slices.insertion_sort(empty.view_mut(), &mut compare)
-    let empty_position = slices.lower_bound(empty.view(), &1, &mut compare)
-    var singleton: Array[I64, 1] = [7]
-    slices.insertion_sort(singleton.view_mut(), &mut compare)
+    var empty: Array[i64, 0] = []
+    slices.insertion_sort(empty.view_mut(), mut compare)
+    let empty_position = slices.lower_bound(empty.view(), ref 1, mut compare)
+    var singleton: Array[i64, 1] = [7]
+    slices.insertion_sort(singleton.view_mut(), mut compare)
     let _ = compare
-    if comparisons != 0 || empty_position != 0 || singleton[0] != 7 { return false }
+    if comparisons != 0 or empty_position != 0 or singleton[0] != 7 { return false }
 
-    var values: Array[I64, 4] = [3, 1, 2, 1]
+    var values: Array[i64, 4] = [3, 1, 2, 1]
     slices.insertion_sort(values.view_mut(), integer_order)
-    let expected: Array[I64, 4] = [1, 1, 2, 3]
+    let expected: Array[i64, 4] = [1, 1, 2, 3]
     let bound = slices.lower_bound
     (equal(values.view(), expected.view())
-        && bound(values.view(), &0, integer_order) == 0
-        && bound(values.view(), &1, integer_order) == 0
-        && bound(values.view(), &2, integer_order) == 2
-        && bound(values.view(), &3, integer_order) == 3
-        && bound(values.view(), &4, integer_order) == 4
-        && bound(singleton.view(), &6, integer_order) == 0
-        && bound(singleton.view(), &7, integer_order) == 0
-        && bound(singleton.view(), &8, integer_order) == 1)
+        and bound(values.view(), ref 0, integer_order) == 0
+        and bound(values.view(), ref 1, integer_order) == 0
+        and bound(values.view(), ref 2, integer_order) == 2
+        and bound(values.view(), ref 3, integer_order) == 3
+        and bound(values.view(), ref 4, integer_order) == 4
+        and bound(singleton.view(), ref 6, integer_order) == 0
+        and bound(singleton.view(), ref 7, integer_order) == 0
+        and bound(singleton.view(), ref 8, integer_order) == 1)
 }
 
-fn sorted_and_reverse() -> Bool {
-    var comparisons: Usize = 0
-    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+fn signed_bounds() -> bool {
+    var values: Array[i64, 2] = [4, 9]
+    let invalid: Array[int, 3] = [-1, int.MIN, int.MAX]
+    for index in invalid {
+        if let Some(_) = values.get(index) { return false }
+        if let Some(_) = values.get_mut(index) { return false }
+    }
+    let negative_slice = match values.view().try_slice(-1, 0) {
+        Err(SliceError.Bounds) => { true },
+        _ => { false }
+    }
+    let empty: Array[i64, 0] = []
+    var index = empty.len() - 1
+    var visits: int = 0
+    while index >= 0 {
+        let _ = empty[index]
+        visits += 1
+        index -= 1
+    }
+    negative_slice and visits == 0 and index == -1 and values[0] == 4 and values[1] == 9
+}
+
+fn sorted_and_reverse() -> bool {
+    var comparisons: int = 0
+    var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
-    var ascending: Array[I64, 4] = [1, 2, 3, 4]
-    slices.insertion_sort(ascending.view_mut(), &mut compare)
+    var ascending: Array[i64, 4] = [1, 2, 3, 4]
+    slices.insertion_sort(ascending.view_mut(), mut compare)
     let _ = compare
     if comparisons != 3 { return false }
 
     comparisons = 0
-    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+    var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
-    var descending: Array[I64, 4] = [4, 3, 2, 1]
-    slices.insertion_sort(descending.view_mut(), &mut compare)
+    var descending: Array[i64, 4] = [4, 3, 2, 1]
+    slices.insertion_sort(descending.view_mut(), mut compare)
     let _ = compare
-    comparisons == 6 && equal(descending.view(), ascending.view())
+    comparisons == 6 and equal(descending.view(), ascending.view())
 }
 
-fn main() -> I64 {
-    if integer_boundaries() && sorted_and_reverse() && records.check() && iteration.check() {
+fn main() -> i64 {
+    if integer_boundaries() and signed_bounds() and sorted_and_reverse() and records.check() and iteration.check() {
         0
     } else {
         1

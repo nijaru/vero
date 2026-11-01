@@ -2,14 +2,14 @@
 
 import std.ops
 
-pub fn lower_bound['data, T, K, C](data: &'data Slice[T], key: &K, var compare: C)
-    -> Usize
-where C: mut fn(left: &T, right: &K) -> ops.Ordering {
-    var low: Usize = 0
+pub fn lower_bound[origin data, T, K, C](ref[data] data: Slice[T], ref key: K, var compare: C)
+    -> int
+where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
+    var low: int = 0
     var high = data.len()
     while low < high {
         let middle = low + (high - low) / 2
-        match compare(&data[middle], key) {
+        match compare(ref data[middle], ref key) {
             ops.Ordering.Less => { low = middle + 1 },
             ops.Ordering.Equal => { high = middle },
             ops.Ordering.Greater => { high = middle }
@@ -20,21 +20,21 @@ where C: mut fn(left: &T, right: &K) -> ops.Ordering {
 
 # The caller establishes 0 < slot < data.len(). Splitting, not index inequality,
 # supplies the disjoint references required by ordinary swap.
-fn exchange_previous[T](data: &mut Slice[T], slot: Usize) -> Unit {
+fn exchange_previous[T](mut data: Slice[T], slot: int) -> unit {
     let (left, right) = data.split_at_mut(slot)
-    swap(&mut left[slot - 1], &mut right[0])
+    swap(mut left[slot - 1], mut right[0])
 }
 
-pub fn try_insertion_sort['data, T, E, C](*data: &'data mut Slice[T], var compare: C)
-    -> Result[Unit, E]
-where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
-    var index: Usize = 1
+pub fn try_insertion_sort[origin data, T, E, C](mut[data] data: Slice[T], var compare: C)
+    -> Result[unit, E]
+where C: mut fn(left: ref T, right: ref T) -> Result[ops.Ordering, E] {
+    var index: int = 1
     while index < data.len() {
         var slot = index
         while slot > 0 {
-            match compare(&data[slot], &data[slot - 1])? {
+            match try compare(ref data[slot], ref data[slot - 1]) {
                 ops.Ordering.Less => {
-                    exchange_previous(&mut data, slot)
+                    exchange_previous(mut data, slot)
                     slot = slot - 1
                 },
                 ops.Ordering.Equal => { break },
@@ -46,10 +46,10 @@ where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
     Ok(())
 }
 
-pub fn insertion_sort[T, C](data: &mut Slice[T], compare: C) -> Unit
-where C: mut fn(left: &T, right: &T) -> ops.Ordering {
-    let adapt = fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
+pub fn insertion_sort[T, C](data: mut Slice[T], compare: C) -> unit
+where C: mut fn(left: ref T, right: ref T) -> ops.Ordering {
+    let adapt = fn[var compare](left: ref T, right: ref T) -> Result[ops.Ordering, never] {
         Ok(compare(left, right))
     }
-    try_insertion_sort(data, adapt)?
+    try try_insertion_sort(data, adapt)
 }

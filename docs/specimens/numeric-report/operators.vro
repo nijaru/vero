@@ -7,45 +7,45 @@ import std.io as stdio
 pub fn combine[L, R, O](left: L, right: R) -> O
 where L: ops.Add[R, Output = O] { left + right }
 
-pub fn observe[T, R](left: &T, right: &R) -> (Bool, Option[ops.Ordering])
+pub fn observe[T, R](left: ref T, right: ref R) -> (bool, Option[ops.Ordering])
 where T: ops.PartialOrder[R] {
     (ops.Equal[R].equal(left, right), ops.PartialOrder[R].partial_compare(left, right))
 }
 
-pub struct Number['counter] { pub value: U64, counter: &'counter mut Usize }
+pub struct Number[origin counter] { pub value: u64, counter: mut[counter] int }
 
-impl['counter] Number['counter] {
-    pub fn new(value: U64, counter: &'counter mut Usize) -> Self {
+impl[origin counter] Number[origin counter] {
+    pub fn new(value: u64, counter: mut[counter] int) -> Self {
         Self { value, counter }
     }
-    pub fn drop_count(self: &Self) -> Usize { *self.counter }
-    pub fn try_add_assign(self: &mut Self, right: U64) -> Result[Unit, NumericError] {
-        let next = self.value.try_add(right)?
+    pub fn drop_count(self: ref Self) -> int { deref self.counter }
+    pub fn try_add_assign(self: mut Self, right: u64) -> Result[unit, NumericError] {
+        let next = try self.value.try_add(right)
         self.value = next
         Ok(())
     }
 }
 
-impl['counter] Drop for Number['counter] {
-    fn drop(self: &mut Self) -> Unit { *self.counter = *self.counter + 1 }
+impl[origin counter] Drop for Number[origin counter] {
+    fn drop(self: mut Self) -> unit { deref self.counter = deref self.counter + 1 }
 }
 
 # Diagnostic policy deliberately omits the private borrowed counter.
-impl['counter] fmt.Debug for Number['counter] {
-    fn debug[W: stdio.Write](self: &Self, writer: &mut W) -> Result[Unit, W.Error] {
-        writer.write_all(b"Number { value: ")?
-        self.value.debug(&mut *writer)?
+impl[origin counter] fmt.Debug for Number[origin counter] {
+    fn debug[W: stdio.Write](self: ref Self, writer: mut W) -> Result[unit, W.Error] {
+        try writer.write_all(b"Number { value: ")
+        try self.value.debug(mut deref writer)
         writer.write_all(b" }")
     }
 }
 
-#[debug]
-pub struct Refused['counter] { pub number: Number['counter], pub error: NumericError }
+@debug
+pub struct Refused[origin counter] { pub number: Number[origin counter], pub error: NumericError }
 
-impl['counter] ops.Add[U64] for Number['counter] {
-    type Output = Result[Self, Refused['counter]]
+impl[origin counter] ops.Add[u64] for Number[origin counter] {
+    type Output = Result[Self, Refused[origin counter]]
 
-    fn add(var self: Self, right: U64) -> Self.Output {
+    fn add(var self: Self, right: u64) -> Self.Output {
         let sum = match self.value.try_add(right) {
             Ok(sum) => { sum },
             Err(error) => { return Err(Refused { number: self, error }) }
@@ -55,60 +55,60 @@ impl['counter] ops.Add[U64] for Number['counter] {
     }
 }
 
-impl['counter] ops.AddAssign[U64] for Number['counter] {
-    fn add_assign(self: &mut Self, right: U64) -> Unit { self.value += right }
+impl[origin counter] ops.AddAssign[u64] for Number[origin counter] {
+    fn add_assign(self: mut Self, right: u64) -> unit { self.value += right }
 }
 
-impl['left, 'right] ops.AddAssign[Number['right]] for Number['left] {
-    fn add_assign(self: &mut Self, right: Number['right]) -> Unit {
+impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[origin left] {
+    fn add_assign(self: mut Self, right: Number[origin right]) -> unit {
         self.value += right.value
     }
 }
 
-impl['a, 'b, 'left, 'right] ops.Add[&'b Number['right]] for &'a Number['left] {
-    type Output = Result[U64, NumericError]
+impl[origin a, origin b, origin left, origin right] ops.Add[ref[b] Number[origin right]] for ref[a] Number[origin left] {
+    type Output = Result[u64, NumericError]
 
-    fn add(self: Self, right: &'b Number['right]) -> Self.Output {
+    fn add(self: Self, right: ref[b] Number[origin right]) -> Self.Output {
         self.value.try_add(right.value)
     }
 }
 
-impl['left, 'right] ops.Equal[Number['right]] for Number['left] {
-    fn equal['a, 'b](self: &'a Self, right: &'b Number['right]) -> Bool {
+impl[origin left, origin right] ops.Equal[Number[origin right]] for Number[origin left] {
+    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] Number[origin right]) -> bool {
         self.value == right.value
     }
 }
 
-impl['counter] ops.Equal[U64] for Number['counter] {
-    fn equal['a, 'b](self: &'a Self, right: &'b U64) -> Bool { self.value == *right }
+impl[origin counter] ops.Equal[u64] for Number[origin counter] {
+    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] u64) -> bool { self.value == deref right }
 }
 
-impl['counter] ops.PartialOrder[U64] for Number['counter] {
-    fn partial_compare['a, 'b](self: &'a Self, right: &'b U64) -> Option[ops.Ordering] {
-        if self.value < *right { return Some(ops.Ordering.Less) }
-        if self.value > *right { return Some(ops.Ordering.Greater) }
+impl[origin counter] ops.PartialOrder[u64] for Number[origin counter] {
+    fn partial_compare[origin a, origin b](self: ref[a] Self, right: ref[b] u64) -> Option[ops.Ordering] {
+        if self.value < deref right { return Some(ops.Ordering.Less) }
+        if self.value > deref right { return Some(ops.Ordering.Greater) }
         Some(ops.Ordering.Equal)
     }
 }
 
-pub struct Band { low: U64, high: U64 }
+pub struct Band { low: u64, high: u64 }
 
 impl Band {
-    pub fn new(low: U64, high: U64) -> Option[Self] {
+    pub fn new(low: u64, high: u64) -> Option[Self] {
         if low > high { return None }
         Some(Self { low, high })
     }
 }
 
 impl ops.Equal for Band {
-    fn equal['a, 'b](self: &'a Self, right: &'b Self) -> Bool {
-        self.low == right.low && self.high == right.high
+    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] Self) -> bool {
+        self.low == right.low and self.high == right.high
     }
 }
 
 impl ops.PartialOrder for Band {
-    fn partial_compare['a, 'b](self: &'a Self, right: &'b Self) -> Option[ops.Ordering] {
-        if self.low == right.low && self.high == right.high {
+    fn partial_compare[origin a, origin b](self: ref[a] Self, right: ref[b] Self) -> Option[ops.Ordering] {
+        if self.low == right.low and self.high == right.high {
             return Some(ops.Ordering.Equal)
         }
         if self.high < right.low { return Some(ops.Ordering.Less) }

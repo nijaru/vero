@@ -5,16 +5,16 @@ import "calls.vro"
 import "../text-records/document.vro"
 import "operators.vro"
 
-pub fn accumulate[T, R](target: &mut T, right: R) -> Unit
-where T: ops.AddAssign[R] { *target += right }
+pub fn accumulate[T, R](target: mut T, right: R) -> unit
+where T: ops.AddAssign[R] { deref target += right }
 
-struct Counter { value: U64 }
-impl ops.AddAssign[U64] for Counter {
-    fn add_assign(self: &mut Self, right: U64) -> Unit { self.value += right }
+struct Counter { value: u64 }
+impl ops.AddAssign[u64] for Counter {
+    fn add_assign(self: mut Self, right: u64) -> unit { self.value += right }
 }
 
-fn primitives() -> Bool {
-    var bits: U8 = 10
+fn primitives() -> bool {
+    var bits: u8 = 10
     bits += 2
     bits -= 3
     bits *= 4
@@ -23,95 +23,95 @@ fn primitives() -> Bool {
     bits |= 8
     bits &= 11
     bits ^= 3
-    let count: U64 = 1
+    let count: u64 = 1
     bits <<= count
     bits >>= count
-    var fraction: F64 = 1.5
+    var fraction: f64 = 1.5
     fraction += 0.5
     fraction *= 2.0
     fraction /= 2.0
     fraction -= 0.5
-    bits == 9 && fraction == 1.5
+    bits == 9 and fraction == 1.5
 }
 
-fn places() -> Bool {
+fn places() -> bool {
     var trace = calls.Trace.new()
-    var values: Array[U64, 2] = [3, 9]
+    var values: Array[u64, 2] = [3, 9]
     values[trace.mark(1, 0)] += trace.mark(2, values[0])
-    let indexed = (values[0] == 6 && values[1] == 9
-        && document.equal(trace.view(), b"\x01\x02"))
+    let indexed = (values[0] == 6 and values[1] == 9
+        and document.equal(trace.view(), b"\x01\x02"))
 
-    var first: U64 = 7
-    var second: U64 = 9
-    var selected = &mut first
-    *selected += { selected = &mut second; *selected }
-    let rebound = first == 16 && *selected == 9
-    indexed && rebound
+    var first: u64 = 7
+    var second: u64 = 9
+    var selected = mut first
+    deref selected += { selected = mut second; deref selected }
+    let rebound = first == 16 and deref selected == 9
+    indexed and rebound
 }
 
-fn resources() -> Bool {
-    var left_drops: Usize = 0
-    var right_drops: Usize = 0
-    var number = operators.Number.new(19, &mut left_drops)
-    accumulate(&mut number, operators.Number.new(23, &mut right_drops))
-    let live = number.value == 42 && number.drop_count() == 0
-    let one: U64 = 1
+fn resources() -> bool {
+    var left_drops: int = 0
+    var right_drops: int = 0
+    var number = operators.Number.new(19, mut left_drops)
+    accumulate(mut number, operators.Number.new(23, mut right_drops))
+    let live = number.value == 42 and number.drop_count() == 0
+    let one: u64 = 1
     number += one
-    let changed = number.value == 43 && number.drop_count() == 0
+    let changed = number.value == 43 and number.drop_count() == 0
     let _ = number
 
-    var maximum_drops: Usize = 0
-    var maximum = operators.Number.new(U64.MAX, &mut maximum_drops)
+    var maximum_drops: int = 0
+    var maximum = operators.Number.new(u64.MAX, mut maximum_drops)
     let refused = match maximum.try_add_assign(one) {
         Err(NumericError.Overflow) => { true },
         _ => { false },
     }
-    let preserved = maximum.value == U64.MAX && maximum.drop_count() == 0
+    let preserved = maximum.value == u64.MAX and maximum.drop_count() == 0
     let _ = maximum
 
     var counter = Counter { value: 0 }
-    accumulate(&mut counter, one)
-    (live && changed && left_drops == 1 && right_drops == 1 && refused && preserved
-        && maximum_drops == 1 && counter.value == 1)
+    accumulate(mut counter, one)
+    (live and changed and left_drops == 1 and right_drops == 1 and refused and preserved
+        and maximum_drops == 1 and counter.value == 1)
 }
 
-struct OnDrop['target, 'counter, 'drops] {
-    target: &'target mut operators.Number['counter],
-    drops: &'drops mut Usize,
+struct OnDrop[origin target, origin counter, origin drops] {
+    target: mut[target] operators.Number[origin counter],
+    drops: mut[drops] int,
 }
 
-impl['target, 'counter, 'drops] Drop for OnDrop['target, 'counter, 'drops] {
-    fn drop(self: &mut Self) -> Unit {
+impl[origin target, origin counter, origin drops] Drop for OnDrop[origin target, origin counter, origin drops] {
+    fn drop(self: mut Self) -> unit {
         self.target.value += 1
-        *self.drops += 1
+        deref self.drops += 1
     }
 }
 
-fn interrupted(target: &mut operators.Number, token_drops: &mut Usize,
-    guard_drops: &mut Usize, trace: &mut calls.Trace) -> Result[Unit, NumericError] {
+fn interrupted(target: mut operators.Number, token_drops: mut int,
+    guard_drops: mut int, trace: mut calls.Trace) -> Result[unit, NumericError] {
     var guard = OnDrop { target, drops: guard_drops }
-    *guard.target += {
+    deref guard.target += {
         let token = trace.mark(1, operators.Number.new(7, token_drops))
-        let refused: Result[U64, NumericError] = Err(NumericError.Overflow)
-        trace.mark(2, refused)?
+        let refused: Result[u64, NumericError] = Err(NumericError.Overflow)
+        try trace.mark(2, refused)
     }
     Ok(())
 }
 
-fn abandoned() -> Bool {
-    var number_drops: Usize = 0
-    var token_drops: Usize = 0
-    var guard_drops: Usize = 0
+fn abandoned() -> bool {
+    var number_drops: int = 0
+    var token_drops: int = 0
+    var guard_drops: int = 0
     var trace = calls.Trace.new()
-    var number = operators.Number.new(42, &mut number_drops)
-    let refused = match interrupted(&mut number, &mut token_drops, &mut guard_drops, &mut trace) {
+    var number = operators.Number.new(42, mut number_drops)
+    let refused = match interrupted(mut number, mut token_drops, mut guard_drops, mut trace) {
         Err(NumericError.Overflow) => { true },
         _ => { false },
     }
-    let live = number.value == 43 && number.drop_count() == 0
+    let live = number.value == 43 and number.drop_count() == 0
     let _ = number
-    (refused && live && number_drops == 1 && token_drops == 1 && guard_drops == 1
-        && document.equal(trace.view(), b"\x01\x02"))
+    (refused and live and number_drops == 1 and token_drops == 1 and guard_drops == 1
+        and document.equal(trace.view(), b"\x01\x02"))
 }
 
-pub fn check() -> Bool { primitives() && places() && resources() && abandoned() }
+pub fn check() -> bool { primitives() and places() and resources() and abandoned() }

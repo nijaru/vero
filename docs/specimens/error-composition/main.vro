@@ -3,20 +3,20 @@
 import std.text
 import "../numeric-report/decimal.vro"
 
-struct Ticket['drops] { drops: &'drops mut Usize }
+struct Ticket[origin drops] { drops: mut[drops] int }
 
-impl['drops] Drop for Ticket['drops] {
-    fn drop(self: &mut Self) -> Unit { *self.drops = *self.drops + 1 }
+impl[origin drops] Drop for Ticket[origin drops] {
+    fn drop(self: mut Self) -> unit { deref self.drops = deref self.drops + 1 }
 }
 
 struct Input[T] { bytes: Bytes, state: T }
-struct Document[T] { source: text.Text, state: T, value: U64 }
-struct ReadError[T] { input: Input[T], code: I64 }
-struct LimitError[T] { document: Document[T], limit: U64 }
+struct Document[T] { source: text.Text, state: T, value: u64 }
+struct ReadError[T] { input: Input[T], code: i64 }
+struct LimitError[T] { document: Document[T], limit: u64 }
 struct Missing[T] { state: T }
 
-fn make_missing[T](state: T, built: &mut Usize) -> Missing[T] {
-    *built = *built + 1
+fn make_missing[T](state: T, built: mut int) -> Missing[T] {
+    deref built = deref built + 1
     Missing { state }
 }
 
@@ -36,23 +36,23 @@ enum LoadError[T, E] {
     Limit(LimitError[T]),
 }
 
-fn memory_reader[T](input: Input[T]) -> opaque[T] consume fn() -> Result[Input[T], Never] {
-    consume fn [input]() -> Result[Input[T], Never] { Ok(input) }
+fn memory_reader[T](input: Input[T]) -> opaque[T] consume fn() -> Result[Input[T], never] {
+    fn [input]() -> Result[Input[T], never] { Ok(input) }
 }
 
 fn refusing_reader[T](input: Input[T])
     -> opaque[T] consume fn() -> Result[Input[T], ReadError[T]] {
-    consume fn [input]() -> Result[Input[T], ReadError[T]] {
+    fn [input]() -> Result[Input[T], ReadError[T]] {
         Err(ReadError { input, code: 7 })
     }
 }
 
 fn read_infallible[T, F](read: F) -> Input[T]
-where F: consume fn() -> Result[Input[T], Never] {
-    read()?
+where F: consume fn() -> Result[Input[T], never] {
+    try read()
 }
 
-fn finish[T, E](input: Input[T], limit: U64) -> Result[Document[T], LoadError[T, E]] {
+fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T, E]] {
     let Input { bytes, state } = input
     let source = match text.Text.from_bytes(bytes) {
         Ok(source) => { source },
@@ -70,24 +70,24 @@ fn finish[T, E](input: Input[T], limit: U64) -> Result[Document[T], LoadError[T,
     validate(Document { source, state, value }, limit).map_err(.Limit)
 }
 
-fn validate[T](document: Document[T], limit: U64) -> Result[Document[T], LimitError[T]] {
+fn validate[T](document: Document[T], limit: u64) -> Result[Document[T], LimitError[T]] {
     if document.value > limit { return Err(LimitError { document, limit }) }
     Ok(document)
 }
 
-fn load[T, E, F](read: F, limit: U64) -> Result[Document[T], LoadError[T, E]]
+fn load[T, E, F](read: F, limit: u64) -> Result[Document[T], LoadError[T, E]]
 where F: consume fn() -> Result[Input[T], E] {
-    let input = read().map_err(.Read)?
+    let input = try read().map_err(.Read)
     finish(input, limit)
 }
 
-fn load_memory[T](input: Input[T], limit: U64) -> Result[Document[T], LoadError[T, Never]] {
+fn load_memory[T](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T, never]] {
     finish(read_infallible(memory_reader(input)), limit)
 }
 
-fn make_input['drops](data: ByteView, drops: &'drops mut Usize) -> Input[Ticket['drops]] {
+fn make_input[origin drops](data: ByteView, drops: mut[drops] int) -> Input[Ticket[origin drops]] {
     var bytes = Bytes.new()
-    var index: Usize = 0
+    var index: int = 0
     while index < data.len() {
         bytes.push(data[index])
         index = index + 1
@@ -95,41 +95,41 @@ fn make_input['drops](data: ByteView, drops: &'drops mut Usize) -> Input[Ticket[
     Input { bytes, state: Ticket { drops } }
 }
 
-fn success() -> Bool {
-    var drops: Usize = 0
-    let Ok(document) = load(memory_reader(make_input(b"42", &mut drops)), 42)
+fn success() -> bool {
+    var drops: int = 0
+    let Ok(document) = load(memory_reader(make_input(b"42", mut drops)), 42)
         else { return false }
-    let valid = document.value == 42 && document.source.as_bytes().len() == 2
+    let valid = document.value == 42 and document.source.as_bytes().len() == 2
     let _ = document
-    valid && drops == 1
+    valid and drops == 1
 }
 
-fn recover_read() -> Bool {
-    var drops: Usize = 0
-    let Err(.Read(ReadError { input, code })) = load(refusing_reader(make_input(b"8", &mut drops)), 100)
+fn recover_read() -> bool {
+    var drops: int = 0
+    let Err(.Read(ReadError { input, code })) = load(refusing_reader(make_input(b"8", mut drops)), 100)
         else { return false }
     if code != 7 { return false }
     let Ok(document) = load_memory(input, 100) else { return false }
     let value = document.value
     let _ = document
-    value == 8 && drops == 1
+    value == 8 and drops == 1
 }
 
-fn recover_utf8() -> Bool {
-    var drops: Usize = 0
-    let invalid: Array[U8, 1] = [255]
-    let Err(.Utf8 { input: var input, cause: _ }) = load_memory(make_input(invalid.view(), &mut drops), 100)
+fn recover_utf8() -> bool {
+    var drops: int = 0
+    let invalid: Array[u8, 1] = [255]
+    let Err(.Utf8 { input: var input, cause: _ }) = load_memory(make_input(invalid.view(), mut drops), 100)
         else { return false }
     input.bytes[0] = 49
     let Ok(document) = load_memory(input, 100) else { return false }
     let value = document.value
     let _ = document
-    value == 1 && drops == 1
+    value == 1 and drops == 1
 }
 
-fn recover_parse() -> Bool {
-    var drops: Usize = 0
-    let Err(.Parse { input: var input, cause }) = load_memory(make_input(b"4x", &mut drops), 100)
+fn recover_parse() -> bool {
+    var drops: int = 0
+    let Err(.Parse { input: var input, cause }) = load_memory(make_input(b"4x", mut drops), 100)
         else { return false }
     let .BadDigit(index) = cause else { return false }
     if index != 1 { return false }
@@ -137,102 +137,102 @@ fn recover_parse() -> Bool {
     let Ok(document) = load_memory(input, 100) else { return false }
     let value = document.value
     let _ = document
-    value == 42 && drops == 1
+    value == 42 and drops == 1
 }
 
-fn recover_limit() -> Bool {
-    var drops: Usize = 0
-    let Err(.Limit(LimitError { document, limit })) = load_memory(make_input(b"99", &mut drops), 42)
+fn recover_limit() -> bool {
+    var drops: int = 0
+    let Err(.Limit(LimitError { document, limit })) = load_memory(make_input(b"99", mut drops), 42)
         else { return false }
-    if document.value != 99 || limit != 42 { return false }
+    if document.value != 99 or limit != 42 { return false }
     let Ok(document) = validate(document, 100) else { return false }
     let value = document.value
     let _ = document
-    value == 99 && drops == 1
+    value == 99 and drops == 1
 }
 
-fn failed_head(drops: &mut Usize) -> Bool {
-    let answer: Result[Unit, Ticket] = Err(Ticket { drops: &mut *drops })
-    let Ok(()) = answer else { return *drops == 1 }
+fn failed_head(drops: mut int) -> bool {
+    let answer: Result[unit, Ticket] = Err(Ticket { drops: mut deref drops })
+    let Ok(()) = answer else { return deref drops == 1 }
     false
 }
 
-fn ignored_success(drops: &mut Usize) -> Bool {
-    let Some(_) = Some(Ticket { drops: &mut *drops }) else { return false }
-    *drops == 1
+fn ignored_success(drops: mut int) -> bool {
+    let Some(_) = Some(Ticket { drops: mut deref drops }) else { return false }
+    deref drops == 1
 }
 
-fn early_binding_controls() -> Bool {
-    var failed: Usize = 0
-    var ignored: Usize = 0
-    if !failed_head(&mut failed) || !ignored_success(&mut ignored) { return false }
+fn early_binding_controls() -> bool {
+    var failed: int = 0
+    var ignored: int = 0
+    if not failed_head(mut failed) or not ignored_success(mut ignored) { return false }
     var candidate = Some(7)
-    let Some(value) = &mut candidate else { return false }
-    *value = 8
-    let copied = *value
+    let Some(value) = mut candidate else { return false }
+    deref value = 8
+    let copied = deref value
     let _ = value
     let Some(value) = candidate else { return false }
-    if value != copied || value != 8 { return false }
+    if value != copied or value != 8 { return false }
     let outer = 9
-    let Some(outer): Option[I64] = .None else { return outer == 9 && failed == 1 && ignored == 1 }
+    let Some(outer): Option[i64] = .None else { return outer == 9 and failed == 1 and ignored == 1 }
     false
 }
 
-enum Mark[T = I64] { Item(T), Empty }
+enum Mark[T = i64] { Item(T), Empty }
 
-fn contextual_defaults() -> Bool {
-    let typed: Mark[U8] = .Item(7)
-    let empty: Mark[U8] = .Empty
-    let make: fnptr(U8) -> Mark[U8] = .Item
+fn contextual_defaults() -> bool {
+    let typed: Mark[u8] = .Item(7)
+    let empty: Mark[u8] = .Empty
+    let make: fnptr(u8) -> Mark[u8] = .Item
     let .Item(first) = typed else { return false }
     let .Empty = empty else { return false }
     let .Item(second) = make(9) else { return false }
     let qualified = Mark.Item(1)
     let .Item(defaulted) = qualified else { return false }
-    let integer: I64 = defaulted
-    first == 7 && second == 9 && integer == 1
+    let integer: i64 = defaulted
+    first == 7 and second == 9 and integer == 1
 }
 
-fn optional_adapter(deferred: Bool, present: Bool) -> Bool {
-    var item_drops: Usize = 0
-    var error_drops: Usize = 0
-    var built: Usize = 0
+fn optional_adapter(deferred: bool, present: bool) -> bool {
+    var item_drops: int = 0
+    var error_drops: int = 0
+    var built: int = 0
     let candidate = if present {
-        Some(make_input(b"42", &mut item_drops))
+        Some(make_input(b"42", mut item_drops))
     } else {
         .None
     }
-    let ticket = Ticket { drops: &mut error_drops }
+    let ticket = Ticket { drops: mut error_drops }
     let selected = if deferred {
-        require_with(candidate, consume fn [ticket, &mut built]() {
-            make_missing(ticket, &mut built)
+        require_with(candidate, consume fn [ticket, mut built]() {
+            make_missing(ticket, mut built)
         })
     } else {
-        candidate.ok_or(make_missing(ticket, &mut built))
+        candidate.ok_or(make_missing(ticket, mut built))
     }
-    if built != (if deferred && present { 0 } else { 1 }) { return false }
+    if built != (if deferred and present { 0 } else { 1 }) { return false }
     match selected {
         Ok(input) => {
-            let valid = (present && error_drops == 1 && *input.state.drops == 0
-                && input.bytes.len() == 2 && input.bytes[0] == 52 && input.bytes[1] == 50)
+            let valid = (present and error_drops == 1 and deref input.state.drops == 0
+                and input.bytes.len() == 2 and input.bytes[0] == 52 and input.bytes[1] == 50)
             let _ = input
-            valid && item_drops == 1
+            valid and item_drops == 1
         },
         Err(error) => {
-            let valid = !present && item_drops == 0 && *error.state.drops == 0
+            let valid = not present and item_drops == 0 and deref error.state.drops == 0
             let _ = error
-            valid && error_drops == 1
+            valid and error_drops == 1
         },
     }
 }
 
-fn main() -> I64 {
-    if (success() && recover_read() && recover_utf8() && recover_parse() && recover_limit()
-        && early_binding_controls() && contextual_defaults()
-        && optional_adapter(deferred: false, present: true)
-        && optional_adapter(deferred: false, present: false)
-        && optional_adapter(deferred: true, present: true)
-        && optional_adapter(deferred: true, present: false)) {
+fn main() -> i64 {
+    if (success() and recover_read() and recover_utf8() and recover_parse() and recover_limit()
+        and early_binding_controls() and contextual_defaults()
+        and optional_adapter(deferred: false, present: true)
+        and optional_adapter(deferred: false, present: false)
+        and optional_adapter(deferred: true, present: true)
+        and optional_adapter(deferred: true, present: false)) {
         0
     } else {
         1

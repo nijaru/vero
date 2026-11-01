@@ -45,7 +45,7 @@ exploit implementation knowledge without changing source acceptance.
 
 The former default-read/mut/take parameter modes, caller-dependent nonowning
 read protocol, private-body call privileges, default-read match, negative
-no-copy opt-out, callable-only opacity, and U64-for-all-addressable-sizes plan
+no-copy opt-out, callable-only opacity, and u64-for-all-addressable-sizes plan
 are superseded. They are not compatibility commitments. Their presence in the
 current compiler is migration work, not a reason to preserve them.
 
@@ -135,9 +135,16 @@ unrelated function. Performance claims require representative measurements.
 
 ## Numbers, representation, and trust
 
-Fixed-width data and target-addressable size are distinct: Usize/Isize describe
-native sizes/differences, while fixed-width integers describe portable quantities.
-Conversions are explicit and checked according to the selected policy. Define
+Fixed-width data and native arithmetic are distinct. Signed int serves ordinary
+collection lengths, capacities, positions and differences; uint serves explicitly
+unsigned native quantities. Fixed-width integers serve portable data and aggregates.
+Collection counts and object byte extents are bounded by int.MAX, including the
+logical count of zero-sized elements. This deliberately sacrifices the upper half
+of an unsigned native count domain for one ordinary index/difference type. Invalid
+indices still fail. Positive growth beyond count/layout limits must report refusal
+without first overflowing, preserving the actual uninserted owner; negative capacity
+requests violate a precondition. Conversions are explicit and checked according to
+the selected policy. Define
 integer overflow, shifts, evaluation order, floating rounding, and conversions
 independently of build mode. Relaxed numerical behavior must be explicit.
 

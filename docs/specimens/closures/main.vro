@@ -2,81 +2,81 @@
 
 import "scoped.vro"
 
-fn local_predicate() -> Bool {
-    let data: Array[U8, 4] = [3, 8, 13, 21]
-    let minimum: U8 = 10
-    let selected = fn(index: Usize) -> Bool { data[index] >= minimum }
-    !selected(1) && selected(2)
+fn local_predicate() -> bool {
+    let data: Array[u8, 4] = [3, 8, 13, 21]
+    let minimum: u8 = 10
+    let selected = fn(index: int) -> bool { data[index] >= minimum }
+    not selected(1) and selected(2)
 }
 
-fn above(limit: I64) -> opaque fn(value: I64) -> Bool {
+fn above(limit: i64) -> opaque fn(value: i64) -> bool {
     fn [limit](value) { value > limit }
 }
 
-fn returned_predicate() -> Bool {
+fn returned_predicate() -> bool {
     let selected = above(10)
-    !selected(9) && selected(11)
+    not selected(9) and selected(11)
 }
 
-fn counter(start: Usize, step: Usize) -> opaque mut fn() -> Usize {
-    fn [var count = start, step]() -> Usize {
+fn counter(start: int, step: int) -> opaque mut fn() -> int {
+    fn [var count = start, step]() -> int {
         count = count + step
         count
     }
 }
 
-fn twice[F](var callback: F) -> (Usize, Usize)
-where F: mut fn() -> Usize {
+fn twice[F](var callback: F) -> (int, int)
+where F: mut fn() -> int {
     (callback(), callback())
 }
 
-fn stateful_callbacks() -> Bool {
+fn stateful_callbacks() -> bool {
     var owned = counter(0, 1)
-    let (first, second) = twice(&mut owned)
+    let (first, second) = twice(mut owned)
     let third = owned()
 
-    var total: Usize = 0
-    let (fourth, fifth) = twice(fn [&mut total]() -> Usize {
+    var total: int = 0
+    let (fourth, fifth) = twice(fn [mut total]() -> int {
         total = total + 1
         total
     })
-    let increment = fn [](*slot: &mut Usize) -> Unit { slot = slot + 1 }
-    var parameter: Usize = 0
-    increment(slot: &mut parameter)
-    (first == 1 && second == 2 && third == 3
-        && fourth == 1 && fifth == 2 && total == 2 && parameter == 1)
+    let increment = fn [](mut slot: int) -> unit { slot = slot + 1 }
+    var parameter: int = 0
+    increment(slot: mut parameter)
+    (first == 1 and second == 2 and third == 3
+        and fourth == 1 and fifth == 2 and total == 2 and parameter == 1)
 }
 
-fn apply_twice[T, F](*target: &mut T, var action: F) -> Unit
-where F: mut fn(&mut T) -> Unit {
-    action(&mut target)
-    action(&mut target)
+fn apply_twice[T, F](mut target: T, var action: F) -> unit
+where F: mut fn(mut T) -> unit {
+    action(mut target)
+    action(mut target)
 }
 
-fn relay_target[T](*target: &mut T) -> &mut T { &mut target }
-fn install_target[T](*target: &mut T, value: T) -> T { replace(&mut target, value) }
+fn relay_target[T](mut target: T) -> mut T { mut target }
+fn install_target[T](mut target: T, value: T) -> T { replace(mut target, value) }
 
-fn place_bindings() -> Bool {
-    var count: Usize = 0
-    let bump: fnptr(&mut Usize) -> Unit = fn [](*count) { count += 1 }
-    apply_twice(&mut count, bump)
+fn place_bindings() -> bool {
+    var count: int = 0
+    let bump: fnptr(mut int) -> unit = fn [](mut count) { count += 1 }
+    apply_twice(mut count, bump)
 
-    var calls: Usize = 0
+    var calls: int = 0
     {
-        let tracked = fn [bump, &mut calls](*count: &mut Usize) -> Unit {
+        let tracked = fn [bump, mut calls](mut count: int) -> unit {
             calls += 1
-            bump(&mut count)
+            bump(mut count)
         }
-        apply_twice(&mut count, tracked)
+        apply_twice(mut count, tracked)
     }
     {
-        let *target = relay_target(&mut count)
-        bump(&mut target)
+        let mut target = relay_target(mut count)
+        bump(mut target)
     }
 
     var number = Some(3)
-    match &mut number {
-        Some(*item) => { item += 1 },
+    match mut number {
+        Some(mut item) => { item += 1 },
         Option.None => { return false },
     }
     let pattern_ok = match number {
@@ -84,110 +84,110 @@ fn place_bindings() -> Bool {
         Option.None => { false },
     }
     var limits = Limits { end: 7 }
-    let old = install_target(&mut limits, Limits { end: 9 })
-    count == 5 && calls == 2 && pattern_ok && old.end == 7 && limits.end == 9
+    let old = install_target(mut limits, Limits { end: 9 })
+    count == 5 and calls == 2 and pattern_ok and old.end == 7 and limits.end == 9
 }
 
-fn capture_initializers() -> Bool {
-    var sequence: Usize = 0
+fn capture_initializers() -> bool {
+    var sequence: int = 0
     let ordered = fn [
         first = { sequence = sequence * 10 + 1; sequence },
         second = { sequence = sequence * 10 + 2; sequence }
-    ]() -> (Usize, Usize) { (first, second) }
+    ]() -> (int, int) { (first, second) }
     let values = ordered()
 
-    let first: Usize = 7
-    let one: Usize = 1
-    let scoped = fn [first = one, second = first]() -> (Usize, Usize) {
+    let first: int = 7
+    let one: int = 1
+    let scoped = fn [first = one, second = first]() -> (int, int) {
         (first, second)
     }
     let names = scoped()
 
-    var constructions: Usize = 0
-    let inspect = for['call] fn[
+    var constructions: int = 0
+    let inspect = for[origin call] fn[
         ticket = { constructions += 1; constructions }
-    ](bytes: ByteView['call]) -> Bool {
-        ticket == 1 && bytes.len() != 0
+    ](bytes: ByteView[origin call]) -> bool {
+        ticket == 1 and bytes.len() != 0
     }
     let first_call = {
-        let input: Array[U8, 1] = [65]
+        let input: Array[u8, 1] = [65]
         inspect(input.view())
     }
     let second_call = {
-        let input: Array[U8, 2] = [66, 67]
+        let input: Array[u8, 2] = [66, 67]
         inspect(input.view())
     }
-    var references: Usize = 0
-    var borrowed: Usize = 0
+    var references: int = 0
+    var borrowed: int = 0
     {
-        var increment = fn [*value = { references += 1; &mut borrowed }]() -> Usize {
+        var increment = fn [mut value = { references += 1; mut borrowed }]() -> int {
             value += 1
             value
         }
         let first = increment()
         let second = increment()
-        if first != 1 || second != 2 { return false }
+        if first != 1 or second != 2 { return false }
     }
-    (sequence == 12 && values.0 == 1 && values.1 == 12
-        && names.0 == 1 && names.1 == 7 && first_call && second_call
-        && constructions == 1 && references == 1 && borrowed == 2)
+    (sequence == 12 and values.0 == 1 and values.1 == 12
+        and names.0 == 1 and names.1 == 7 and first_call and second_call
+        and constructions == 1 and references == 1 and borrowed == 2)
 }
 
-struct Guard['drops] {
-    value: I64,
-    drops: &'drops mut Usize,
+struct Guard[origin drops] {
+    value: i64,
+    drops: mut[drops] int,
 }
 
-impl['drops] Drop for Guard['drops] {
-    fn drop(self: &mut Self) -> Unit { *self.drops = *self.drops + 1 }
+impl[origin drops] Drop for Guard[origin drops] {
+    fn drop(self: mut Self) -> unit { deref self.drops = deref self.drops + 1 }
 }
 
-fn consuming_cleanup() -> Bool {
-    var drops: Usize = 0
-    let guard = Guard { value: 7, drops: &mut drops }
+fn consuming_cleanup() -> bool {
+    var drops: int = 0
+    let guard = Guard { value: 7, drops: mut drops }
     # The body only reads. Consuming invocation still destroys the environment.
-    let release = consume fn [guard]() -> I64 { guard.value }
+    let release = consume fn [guard]() -> i64 { guard.value }
     let value = release()
-    value == 7 && drops == 1
+    value == 7 and drops == 1
 }
 
 enum CompletionError[E] { Body(E), Completion }
 
-fn with_completion[U, E, F](body: F, completes: Bool) -> Result[U, CompletionError[E]]
+fn with_completion[U, E, F](body: F, completes: bool) -> Result[U, CompletionError[E]]
 where F: consume fn() -> Result[U, E] {
-    let value = body().map_err(CompletionError.Body)?
-    if !completes { return Err(CompletionError.Completion) }
+    let value = try body().map_err(CompletionError.Body)
+    if not completes { return Err(CompletionError.Completion) }
     Ok(value)
 }
 
-fn finish['drops](guard: Guard['drops], completes: Bool)
-    -> Result[Guard['drops], CompletionError[Bool]] {
-    with_completion(consume fn [guard]() -> Result[Guard['drops], Bool] {
+fn finish[origin drops](guard: Guard[origin drops], completes: bool)
+    -> Result[Guard[origin drops], CompletionError[bool]] {
+    with_completion(fn [guard]() -> Result[Guard[origin drops], bool] {
         Ok(guard)
     }, completes)
 }
 
-fn completion_ownership() -> Bool {
-    var failed_drops: Usize = 0
-    let failed = match finish(Guard { value: 7, drops: &mut failed_drops }, false) {
+fn completion_ownership() -> bool {
+    var failed_drops: int = 0
+    let failed = match finish(Guard { value: 7, drops: mut failed_drops }, false) {
         Err(CompletionError.Completion) => { true },
         _ => { return false },
     }
 
-    var success_drops: Usize = 0
-    let guard = match finish(Guard { value: 9, drops: &mut success_drops }, true) {
+    var success_drops: int = 0
+    let guard = match finish(Guard { value: 9, drops: mut success_drops }, true) {
         Ok(guard) => { guard },
         Err(_) => { return false },
     }
     let value = guard.value
     let _ = guard
-    failed && failed_drops == 1 && value == 9 && success_drops == 1
+    failed and failed_drops == 1 and value == 9 and success_drops == 1
 }
 
 fn admitted[F](data: Bytes, work: F)
-    -> opaque[F] consume fn(budget: Usize) -> Result[Usize, Env]
-where F: consume fn(Bytes) -> Usize {
-    fn [data, work](self: Env, budget: Usize) -> Result[Usize, Env] {
+    -> opaque[F] consume fn(budget: int) -> Result[int, Env]
+where F: consume fn(Bytes) -> int {
+    fn [data, work](self: Env, budget: int) -> Result[int, Env] {
         if data.len() > budget {
             Err(self)
         } else {
@@ -196,13 +196,13 @@ where F: consume fn(Bytes) -> Usize {
     }
 }
 
-fn admission_retry() -> Bool {
-    var drops: Usize = 0
-    let guard = Guard { value: 7, drops: &mut drops }
+fn admission_retry() -> bool {
+    var drops: int = 0
+    let guard = Guard { value: 7, drops: mut drops }
     var data = Bytes.new()
     data.push(65)
     data.push(66)
-    let pending = admitted(data, consume fn [guard](data: Bytes) -> Usize {
+    let pending = admitted(data, consume fn [guard](data: Bytes) -> int {
         let _ = guard.value
         data.len()
     })
@@ -211,7 +211,7 @@ fn admission_retry() -> Bool {
         Ok(_) => { return false },
     }
     match pending(2) {
-        Ok(count) => { count == 2 && drops == 1 },
+        Ok(count) => { count == 2 and drops == 1 },
         Err(_) => { false },
     }
 }
@@ -220,78 +220,78 @@ fn viewer(data: Bytes) -> opaque fn() -> ByteView {
     fn [data]() -> ByteView { data.view() }
 }
 
-fn peek[F](callback: &F) -> ByteView
+fn peek[F](callback: ref F) -> ByteView
 where F: fn() -> ByteView {
     callback()
 }
 
-fn labeled_viewer(data: Bytes) -> opaque fn(label: ByteView['static]) -> ByteView {
-    fn [data](label: ByteView['static]) -> ByteView {
+fn labeled_viewer(data: Bytes) -> opaque fn(label: ByteView[origin static]) -> ByteView {
+    fn [data](label: ByteView[origin static]) -> ByteView {
         let _ = label.len()
         data.view()
     }
 }
 
-fn peek_labeled[F](callback: &F, label: ByteView['static]) -> ByteView
-where F: fn(label: ByteView['static]) -> ByteView {
+fn peek_labeled[F](callback: ref F, label: ByteView[origin static]) -> ByteView
+where F: fn(label: ByteView[origin static]) -> ByteView {
     callback(label)
 }
 
-struct Limits { end: Usize }
+struct Limits { end: int }
 
 fn bounded_viewer(data: Bytes)
-    -> opaque for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
-    fn [data](limits: &Limits) -> ByteView {
+    -> opaque for[origin call] fn(self: ref[call] Env, limits: ref Limits) -> ByteView[origin call] {
+    fn [data](limits: ref Limits) -> ByteView {
         data.view().slice(0, limits.end)
     }
 }
 
-fn peek_bounded['view, F](callback: &'view F, limits: &Limits) -> ByteView['view]
-where F: for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
+fn peek_bounded[origin view, F](callback: ref[view] F, limits: ref Limits) -> ByteView[origin view]
+where F: for[origin call] fn(self: ref[call] Env, limits: ref Limits) -> ByteView[origin call] {
     callback(limits)
 }
 
-fn lending_counter(start: I64) -> opaque mut fn() -> &I64 {
-    fn [var start]() -> &I64 {
+fn lending_counter(start: i64) -> opaque mut fn() -> ref i64 {
+    fn [var start]() -> ref i64 {
         start = start + 1
-        &start
+        ref start
     }
 }
 
-fn tick[F](callback: &mut F) -> &I64
-where F: mut fn() -> &I64 {
+fn tick[F](callback: mut F) -> ref i64
+where F: mut fn() -> ref i64 {
     callback()
 }
 
-fn external_view['data](data: ByteView['data])
-    -> opaque['data] fn() -> ByteView['data] {
+fn external_view[origin data](data: ByteView[origin data])
+    -> opaque[origin data] fn() -> ByteView[origin data] {
     fn [data]() -> ByteView { data }
 }
 
-fn external_labeled['data](data: ByteView['data])
-    -> opaque['data] fn(label: ByteView['data]) -> ByteView['data] {
+fn external_labeled[origin data](data: ByteView[origin data])
+    -> opaque[origin data] fn(label: ByteView[origin data]) -> ByteView[origin data] {
     fn [data](label: ByteView) -> ByteView {
         let _ = label.len()
         data
     }
 }
 
-fn lending_callbacks() -> Bool {
+fn lending_callbacks() -> bool {
     var owned_data = Bytes.new()
     owned_data.push(65)
     owned_data.push(66)
     let owned_view_ok = {
         let source = viewer(owned_data)
-        let view = peek(&source)
-        view.len() == 2 && view[0] == 65 && view[1] == 66
+        let view = peek(ref source)
+        view.len() == 2 and view[0] == 65 and view[1] == 66
     }
 
     let labeled_ok = {
         var data = Bytes.new()
         data.push(70)
         let source = labeled_viewer(data)
-        let view = peek_labeled(&source, b"field")
-        view.len() == 1 && view[0] == 70
+        let view = peek_labeled(ref source, b"field")
+        view.len() == 1 and view[0] == 70
     }
 
     let bounded_ok = {
@@ -301,14 +301,14 @@ fn lending_callbacks() -> Bool {
         let source = bounded_viewer(data)
         let view = {
             let limits = Limits { end: 1 }
-            peek_bounded(&source, &limits)
+            peek_bounded(ref source, ref limits)
         }
-        view.len() == 1 && view[0] == 68
+        view.len() == 1 and view[0] == 68
     }
 
     var next = lending_counter(0)
-    let first = *tick(&mut next)
-    let second = *tick(&mut next)
+    let first = deref tick(mut next)
+    let second = deref tick(mut next)
 
     var backing = Bytes.new()
     backing.push(67)
@@ -320,17 +320,17 @@ fn lending_callbacks() -> Bool {
         let temporary = external_labeled(backing.view())
         temporary(b"field")
     }
-    (owned_view_ok && labeled_ok && bounded_ok && first == 1 && second == 2
-        && independent.len() == 1 && independent[0] == 67
-        && labeled_independent.len() == 1 && labeled_independent[0] == 67)
+    (owned_view_ok and labeled_ok and bounded_ok and first == 1 and second == 2
+        and independent.len() == 1 and independent[0] == 67
+        and labeled_independent.len() == 1 and labeled_independent[0] == 67)
 }
 
-fn main() -> I64 {
-    if (local_predicate() && returned_predicate() && stateful_callbacks()
-        && place_bindings() && capture_initializers()
-        && consuming_cleanup() && completion_ownership()
-        && admission_retry() && lending_callbacks()
-        && scoped.check()) {
+fn main() -> i64 {
+    if (local_predicate() and returned_predicate() and stateful_callbacks()
+        and place_bindings() and capture_initializers()
+        and consuming_cleanup() and completion_ownership()
+        and admission_retry() and lending_callbacks()
+        and scoped.check()) {
         0
     } else {
         1

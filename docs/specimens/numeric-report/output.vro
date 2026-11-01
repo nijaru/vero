@@ -4,11 +4,11 @@ import "../streaming-pipeline/io.vro"
 import "decimal.vro"
 import "totals.vro"
 
-pub struct Report { bytes: Array[U8, 52], length: Usize, cursor: Usize }
+pub struct Report { bytes: Array[u8, 52], length: int, cursor: int }
 
 impl Report {
-    fn append(self: &mut Self, input: ByteView) -> Unit {
-        var index: Usize = 0
+    fn append(self: mut Self, input: ByteView) -> unit {
+        var index: int = 0
         while index < input.len() {
             self.bytes[self.length] = input[index]
             self.length = self.length + 1
@@ -16,7 +16,7 @@ impl Report {
         }
     }
 
-    pub fn new(state: &totals.Totals) -> Self {
+    pub fn new(state: ref totals.Totals) -> Self {
         var report = Self { bytes: [0; 52], length: 0, cursor: 0 }
         report.append(b"count=")
         report.append(decimal.Digits.new(state.count).view())
@@ -26,12 +26,12 @@ impl Report {
         report
     }
 
-    pub fn len(self: &Self) -> Usize { self.length }
+    pub fn len(self: ref Self) -> int { self.length }
 
-    pub fn sent(self: &Self) -> Usize { self.cursor }
+    pub fn sent(self: ref Self) -> int { self.cursor }
 
-    pub fn send[W: io.Writer](self: &mut Self, writer: &mut W)
-        -> Result[Unit, io.WriteError] {
+    pub fn send[W: io.Writer](self: mut Self, writer: mut W)
+        -> Result[unit, io.WriteError] {
         match io.write_all(writer, self.bytes.view().slice(self.cursor, self.length)) {
             Ok(_) => {
                 self.cursor = self.length

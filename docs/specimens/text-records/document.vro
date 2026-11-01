@@ -4,11 +4,11 @@ import std.alloc
 import std.text
 
 pub enum SyntaxError {
-    EmptyKey(Usize),
-    BadKey(Usize),
-    CarriageReturn(Usize),
-    MissingSeparator(Usize),
-    MissingNewline(Usize),
+    EmptyKey(int),
+    BadKey(int),
+    CarriageReturn(int),
+    MissingSeparator(int),
+    MissingNewline(int),
 }
 
 pub enum Cause {
@@ -19,23 +19,23 @@ pub enum Cause {
 
 pub struct Rejected { pub bytes: Bytes, pub cause: Cause }
 
-struct Line { start: Usize, key_end: Usize, value_start: Usize, end: Usize }
+struct Line { start: int, key_end: int, value_start: int, end: int }
 
-fn key_byte(byte: U8) -> Bool {
-    ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
-        || (byte >= 48 && byte <= 57) || byte == 95)
+fn key_byte(byte: u8) -> bool {
+    ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+        or (byte >= 48 and byte <= 57) or byte == 95)
 }
 
 fn scan(input: TextView) -> Result[List[Line], Cause] {
     let bytes = input.as_bytes()
     var lines = List[Line].new()
-    var cursor: Usize = 0
+    var cursor: int = 0
 
     while cursor < bytes.len() {
         let start = cursor
-        var separator: Option[Usize] = None
+        var separator: Option[int] = None
 
-        while cursor < bytes.len() && bytes[cursor] != 10 {
+        while cursor < bytes.len() and bytes[cursor] != 10 {
             let byte = bytes[cursor]
             if byte == 13 { return Err(Cause.Syntax(SyntaxError.CarriageReturn(cursor))) }
             match separator {
@@ -44,7 +44,7 @@ fn scan(input: TextView) -> Result[List[Line], Cause] {
                         if cursor == start { return Err(Cause.Syntax(SyntaxError.EmptyKey(cursor))) }
                         separator = Some(cursor)
                     } else {
-                        if !key_byte(byte) { return Err(Cause.Syntax(SyntaxError.BadKey(cursor))) }
+                        if not key_byte(byte) { return Err(Cause.Syntax(SyntaxError.BadKey(cursor))) }
                     }
                 },
                 Some(_) => {}
@@ -68,9 +68,9 @@ fn scan(input: TextView) -> Result[List[Line], Cause] {
     Ok(lines)
 }
 
-pub fn equal(left: ByteView, right: ByteView) -> Bool {
+pub fn equal(left: ByteView, right: ByteView) -> bool {
     if left.len() != right.len() { return false }
-    var index: Usize = 0
+    var index: int = 0
     while index < left.len() {
         if left[index] != right[index] { return false }
         index = index + 1
@@ -78,8 +78,8 @@ pub fn equal(left: ByteView, right: ByteView) -> Bool {
     true
 }
 
-#[copy]
-pub struct RowView['doc] { pub key: TextView['doc], pub value: TextView['doc] }
+@copy
+pub struct RowView[origin doc] { pub key: TextView[origin doc], pub value: TextView[origin doc] }
 
 pub struct Document { source: text.Text, lines: List[Line] }
 
@@ -100,10 +100,10 @@ impl Document {
         Ok(Self { source, lines })
     }
 
-    pub fn find['doc, 'key](self: &'doc Self, key: TextView['key])
-        -> Option[TextView['doc]] {
+    pub fn find[origin doc, origin key](self: ref[doc] Self, key: TextView[origin key])
+        -> Option[TextView[origin doc]] {
         let input = self.source.as_bytes()
-        for line in &self.lines {
+        for line in ref self.lines {
             if equal(input.slice(line.start, line.key_end), key.as_bytes()) {
                 return Some(self.source.slice(line.value_start, line.end))
             }
@@ -111,26 +111,26 @@ impl Document {
         None
     }
 
-    pub fn rows['doc](self: &'doc Self) -> Rows['doc] {
+    pub fn rows[origin doc](self: ref[doc] Self) -> Rows[origin doc] {
         Rows { source: self.source.view(), lines: self.lines.view(), cursor: 0 }
     }
 
     pub fn into_bytes(self: Self) -> Bytes { self.source.into_bytes() }
 }
 
-pub fn lookup['doc, 'key](document: &'doc Document, key: TextView['key])
-    -> Option[TextView['doc]] {
+pub fn lookup[origin doc, origin key](document: ref[doc] Document, key: TextView[origin key])
+    -> Option[TextView[origin doc]] {
     document.find(key)
 }
 
-pub struct Rows['doc] { source: TextView['doc], lines: &'doc Slice[Line], cursor: Usize }
+pub struct Rows[origin doc] { source: TextView[origin doc], lines: ref[doc] Slice[Line], cursor: int }
 
-impl['doc] Iterator for Rows['doc] {
-    type Item = RowView['doc]
+impl[origin doc] Iterator for Rows[origin doc] {
+    type Item = RowView[origin doc]
 
-    fn next(self: &mut Self) -> Option[Self.Item] {
+    fn next(self: mut Self) -> Option[Self.Item] {
         if self.cursor == self.lines.len() { return None }
-        let line = &self.lines[self.cursor]
+        let line = ref self.lines[self.cursor]
         let row = RowView { key: self.source.slice(line.start, line.key_end),
             value: self.source.slice(line.value_start, line.end) }
         self.cursor = self.cursor + 1

@@ -1,20 +1,20 @@
 # Design-only source; see README.md. Not currently runnable.
 
-pub struct Elements['data, T] where T: 'data {
-    remaining: Option[&'data mut Slice[T]],
+pub struct Elements[origin data, T] where T: origin data {
+    remaining: Option[mut[data] Slice[T]],
 }
 
-impl['data, T] Elements['data, T] where T: 'data {
-    pub fn new(data: &'data mut Slice[T]) -> Self {
+impl[origin data, T] Elements[origin data, T] where T: origin data {
+    pub fn new(data: mut[data] Slice[T]) -> Self {
         Self { remaining: Some(data) }
     }
 }
 
-impl['data, T] Iterator for Elements['data, T] where T: 'data {
-    type Item = &'data mut T
+impl[origin data, T] Iterator for Elements[origin data, T] where T: origin data {
+    type Item = mut[data] T
 
-    fn next(self: &mut Self) -> Option[Self.Item] {
-        let rest = match replace(&mut self.remaining, None) {
+    fn next(self: mut Self) -> Option[Self.Item] {
+        let rest = match replace(mut self.remaining, None) {
             Some(rest) => { rest },
             Option.None => { return None }
         }

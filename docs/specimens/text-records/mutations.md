@@ -67,7 +67,7 @@ outcomes, not results from the current compiler.
 - Refuse Builder's preflight reservation. Owner, bytes and capacity remain unchanged.
   Native OOM injection is still required before claiming allocator-failure execution;
   an invalid range or simulated policy refusal is not that evidence.
-- Change U8 push to a potentially refusing operation after partial UTF-8 mutation,
+- Change u8 push to a potentially refusing operation after partial UTF-8 mutation,
   invoke an observing callback there, or expose mutable raw bytes. Each breaks the
   builder's stated normal-return invariant unless its contract/algorithm changes.
 - Return a Span from another builder or reuse stale offsets. It is merely current-
@@ -89,7 +89,7 @@ outcomes, not results from the current compiler.
   split and initialized exchange rather than moving out indexed affine elements.
 - Treat a comparator error as restoration. The prefix may already be reordered;
   preserve the actual remaining permutation and returned error. Comparator context
-  effects remain. Passing &mut compare preserves that environment; passing an owned
+  effects remain. Passing mut compare preserves that environment; passing an owned
   affine comparator transfers it and runs its cleanup on the callee's exit.
 - Collapse unordered into Equal because neither operand is less. This silently
   changes a partial relation and can hide NaNs. Use the explicit fallible adapter
@@ -97,10 +97,10 @@ outcomes, not results from the current compiler.
 - Require sorting to detect every unordered pair, including in a singleton. It only
   reports actual comparison failures. Validate the whole domain separately if that
   is an application requirement; do not fake the observation with an extra test.
-- Replace a named comparator pointer with an owned affine closure or &mut reference
+- Replace a named comparator pointer with an owned affine closure or mut reference
   to a nominal callable. Check state and exactly-once cleanup under the chosen
   ownership. The borrowed route must forward through generic callable bounds, not
-  just direct call syntax. Shared &compare cannot upgrade a mut-only target.
+  just direct call syntax. Shared ref compare cannot upgrade a mut-only target.
 - Make the comparator stateful or nontransitive. The loop still makes bounded
   progress for returning calls and preserves owners, but sorted/search meaning is
   not promised. Do not use purity/transitivity as backend assumptions.
@@ -108,7 +108,7 @@ outcomes, not results from the current compiler.
   the same data-origin result and comparison count; neither form borrows the local
   reference slot. Shared/exclusive getters borrow the sequence referent; using a
   continuing stored exclusive reference still retains its actual outer storage lease.
-- Keep a generic &RowView across index destruction. It still borrows metadata;
+- Keep a generic ref RowView across index destruction. It still borrows metadata;
   copy *selected first when the public Copy contract permits it. The copied view
   retains Document, so freeing Document instead must still reject.
 - Insert a ninth row or force metadata allocation refusal. Reject without publishing

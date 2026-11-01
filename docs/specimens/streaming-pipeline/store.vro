@@ -4,13 +4,13 @@ import std.alloc
 import "stream.vro"
 
 pub struct Row {
-    pub value: U8,
+    pub value: u8,
     pub payload: Bytes,
 }
 
-pub fn own(record: &stream.Record) -> Result[Row, alloc.AllocationError] {
+pub fn own(record: ref stream.Record) -> Result[Row, alloc.AllocationError] {
     var payload = Bytes.new()
-    payload.try_extend_from_slice(record.payload)?
+    try payload.try_extend_from_slice(record.payload)
 
     Ok(Row { value: record.value, payload })
 }
@@ -20,17 +20,20 @@ pub enum Cause { Allocation(alloc.AllocationError), Policy }
 pub struct Refused[T] { pub item: T, pub cause: Cause }
 
 pub trait Store[T] {
-    fn insert(self: &mut Self, item: T) -> Result[Unit, Refused[T]]
+    fn insert(self: mut Self, item: T) -> Result[unit, Refused[T]]
 }
 
-pub struct Bounded[T] { items: List[T], limit: Usize }
+pub struct Bounded[T] { items: List[T], limit: int }
 
 impl[T] Bounded[T] {
-    pub fn new(limit: Usize) -> Self { Self { items: List[T].new(), limit } }
+    pub fn new(limit: int) -> Self {
+        assert(limit >= 0)
+        Self { items: List[T].new(), limit }
+    }
 
-    pub fn items(self: &Self) -> &List[T] { &self.items }
+    pub fn items(self: ref Self) -> ref List[T] { ref self.items }
 
-    pub fn view_mut['s](self: &'s mut Self) -> &'s mut Slice[T] {
+    pub fn view_mut[origin s](self: mut[s] Self) -> mut[s] Slice[T] {
         self.items.view_mut()
     }
 
@@ -38,7 +41,7 @@ impl[T] Bounded[T] {
 }
 
 impl[T] Store[T] for Bounded[T] {
-    fn insert(self: &mut Self, item: T) -> Result[Unit, Refused[T]] {
+    fn insert(self: mut Self, item: T) -> Result[unit, Refused[T]] {
         if self.items.len() == self.limit {
             return Err(Refused { item, cause: Cause.Policy })
         }

@@ -25,8 +25,8 @@ fn load(input: ByteView) -> Option[document.Document] {
     }
 }
 
-fn parse_encounter_order() -> Bool {
-    let maximum: U64 = 18_446_744_073_709_551_615
+fn parse_encounter_order() -> bool {
+    let maximum: u64 = 18_446_744_073_709_551_615
     let max_ok = decimal.parse("18446744073709551615").unwrap() == maximum
     let zeros = decimal.parse("000000000000000000000001").unwrap() == 1
     let bad_after_max = match decimal.parse("18446744073709551615x") {
@@ -53,56 +53,57 @@ fn parse_encounter_order() -> Bool {
         Err(decimal.ParseError.BadDigit(0)) => { true },
         _ => { false }
     }
-    (max_ok && zeros && bad_after_max && overflow_first && multiplication
-        && non_ascii && empty && sign)
+    (max_ok and zeros and bad_after_max and overflow_first and multiplication
+        and non_ascii and empty and sign)
 }
 
-fn checked_numeric_rules() -> Bool {
-    let prefix: U64 = 2_305_843_009_213_693_952
+fn checked_numeric_rules() -> bool {
+    let prefix: u64 = 2_305_843_009_213_693_952
     let overflow = match prefix.try_mul(10) {
         Err(NumericError.Overflow) => { true },
         _ => { false }
     }
     let lost_bits = prefix.try_shl(3).unwrap().try_add(prefix.try_shl(1).unwrap()).unwrap()
-    let source_width = match U64.try_from(1 << 63) {
+    let one: i64 = 1
+    let source_width = match u64.try_from(one << 63) {
         Err(NumericError.OutOfRange) => { true },
         _ => { false }
     }
-    let explicit: U64 = 1 << 63
-    let narrow: fnptr(U64) -> Result[U8, NumericError] = U8.try_from
+    let explicit: u64 = 1 << 63
+    let narrow: fnptr(u64) -> Result[u8, NumericError] = u8.try_from
     let member_value = narrow(255).unwrap() == 255
-    let fixed_source = U8.try_from[U64](255).unwrap() == 255
+    let fixed_source = u8.try_from[u64](255).unwrap() == 255
     var state = totals.Totals { count: 18_446_744_073_709_551_615,
         sum: 18_446_744_073_709_551_615 }
     let count_first = match state.add(1) {
         Err(totals.AddError.Count(NumericError.Overflow)) => { true },
         _ => { false }
     }
-    (overflow && lost_bits == 4_611_686_018_427_387_904 && source_width
-        && explicit == 9_223_372_036_854_775_808 && member_value && fixed_source && count_first
-        && state.count == 18_446_744_073_709_551_615
-        && state.sum == 18_446_744_073_709_551_615)
+    (overflow and lost_bits == 4_611_686_018_427_387_904 and source_width
+        and explicit == 9_223_372_036_854_775_808 and member_value and fixed_source and count_first
+        and state.count == 18_446_744_073_709_551_615
+        and state.sum == 18_446_744_073_709_551_615)
 }
 
-fn concrete_and_generic() -> Bool {
+fn concrete_and_generic() -> bool {
     let doc = match load(b"left=19\nright=23\n") {
         Some(doc) => { doc },
         Option.None => { return false }
     }
-    let direct = totals.read(&doc).unwrap()
-    let generic = totals.read_via_fold(&doc).unwrap()
+    let direct = totals.read(ref doc).unwrap()
+    let generic = totals.read_via_fold(ref doc).unwrap()
     let _ = doc
-    (direct.count == 2 && direct.sum == 42
-        && generic.count == direct.count && generic.sum == direct.sum)
+    (direct.count == 2 and direct.sum == 42
+        and generic.count == direct.count and generic.sum == direct.sum)
 }
 
-fn add_watched['counter](state: &mut watch.Watched['counter, totals.Totals], item: U64)
-    -> Result[Unit, totals.AddError] { state.value.add(item) }
+fn add_watched[origin counter](state: mut watch.Watched[origin counter, totals.Totals], item: u64)
+    -> Result[unit, totals.AddError] { state.value.add(item) }
 
-fn fold_recovers_borrowing_state() -> Bool {
-    var drops: Usize = 0
+fn fold_recovers_borrowing_state() -> bool {
+    var drops: int = 0
     let state = watch.Watched.new(totals.Totals { count: 7,
-        sum: 18_446_744_073_709_551_615 }, &mut drops)
+        sum: 18_446_744_073_709_551_615 }, mut drops)
     let failure = match fold.run([1, 2].into_iter(), state, add_watched) {
         Err(failure) => { failure },
         Ok(_) => { return false }
@@ -114,174 +115,186 @@ fn fold_recovers_borrowing_state() -> Bool {
     }
     let tail = remaining.next().unwrap() == 2
     let ended = match remaining.next() { Option.None => { true }, Some(_) => { false } }
-    let held = (state.value.count == 7 && state.value.sum == 18_446_744_073_709_551_615
-        && state.drop_count() == 0)
+    let held = (state.value.count == 7 and state.value.sum == 18_446_744_073_709_551_615
+        and state.drop_count() == 0)
     let _ = remaining
     let _ = state
-    sum_failed && tail && ended && held && drops == 1
+    sum_failed and tail and ended and held and drops == 1
 }
 
-fn keep_failed['counter](state: &mut U64, item: watch.Watched['counter, U64])
-    -> Result[Unit, watch.Watched['counter, U64]] {
-    *state = *state + 1
+fn keep_failed[origin counter](state: mut u64, item: watch.Watched[origin counter, u64])
+    -> Result[unit, watch.Watched[origin counter, u64]] {
+    deref state = deref state + 1
     Err(item)
 }
 
-fn fold_returns_mutated_state() -> Bool {
-    var first_drops: Usize = 0
-    var second_drops: Usize = 0
-    let items = [watch.Watched.new(1, &mut first_drops),
-        watch.Watched.new(2, &mut second_drops)]
+fn fold_returns_mutated_state() -> bool {
+    var first_drops: int = 0
+    var second_drops: int = 0
+    let items = [watch.Watched.new(1, mut first_drops),
+        watch.Watched.new(2, mut second_drops)]
     let failure = match fold.run(items.into_iter(), 0, keep_failed) {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
     let fold.FoldError { remaining: var remaining, state, error } = failure
     let next = remaining.next().unwrap()
-    let held = (state == 1 && error.value == 1 && error.drop_count() == 0
-        && next.value == 2 && next.drop_count() == 0)
+    let held = (state == 1 and error.value == 1 and error.drop_count() == 0
+        and next.value == 2 and next.drop_count() == 0)
     let _ = remaining
     let _ = error
     let _ = next
-    held && first_drops == 1 && second_drops == 1
+    held and first_drops == 1 and second_drops == 1
 }
 
-fn wire_sizes() -> Bool {
+fn wire_sizes() -> bool {
     let all = decimal.take(b"abc", 3).unwrap()
     let bounds = match decimal.take(b"abc", 4) {
         Err(decimal.LimitError.Bounds) => { true },
         _ => { false }
     }
-    let source_not_destination = match U8.try_from(300) {
+    let source_not_destination = match u8.try_from(300) {
         Err(NumericError.OutOfRange) => { true },
         _ => { false }
     }
-    document.equal(all, b"abc") && bounds && source_not_destination
+    let maximum = match decimal.take(b"abc", u64.MAX) {
+        Err(decimal.LimitError.Representation(NumericError.OutOfRange)) => { true },
+        _ => { false }
+    }
+    let boundary: u64 = 2_147_483_648
+    let native_width = match decimal.take(b"abc", boundary) {
+        Err(decimal.LimitError.Representation(NumericError.OutOfRange)) => {
+            u64.from(int.MAX) < boundary
+        },
+        Err(decimal.LimitError.Bounds) => { u64.from(int.MAX) >= boundary },
+        _ => { false }
+    }
+    document.equal(all, b"abc") and bounds and source_not_destination and maximum and native_width
 }
 
-fn format_limits() -> Bool {
+fn format_limits() -> bool {
     let zero = decimal.Digits.new(0)
     let maximum = decimal.Digits.new(18_446_744_073_709_551_615)
     (document.equal(zero.view(), b"0")
-        && document.equal(maximum.view(), b"18446744073709551615")
-        && output.Report.new(&totals.Totals { count: 18_446_744_073_709_551_615,
+        and document.equal(maximum.view(), b"18446744073709551615")
+        and output.Report.new(ref totals.Totals { count: 18_446_744_073_709_551_615,
             sum: 18_446_744_073_709_551_615 }).len() == 52)
 }
 
-fn send_report(var report: output.Report) -> Bool {
-    var storage: Array[U8, 52] = [0; 52]
+fn send_report(var report: output.Report) -> bool {
+    var storage: Array[u8, 52] = [0; 52]
     var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(1), 1))
-    let first = match report.send(&mut buffered) {
+    let first = match report.send(mut buffered) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let refused = match first.kind { io.WriteKind.Refused => { true }, _ => { false } }
-    let partial = (refused && first.accepted == 2 && report.sent() == 2
-        && buffered.pending() == 1 && buffered.sink().written() == 1)
+    let partial = (refused and first.accepted == 2 and report.sent() == 2
+        and buffered.pending() == 1 and buffered.sink().written() == 1)
     var report = report
-    match report.send(&mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }
     let failure = match buffered.into_flushed() {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
     let io.FinishError { output: var buffered, error } = failure
     let downstream = match error { io.FlushError.Downstream => { true }, _ => { false } }
-    let ready = (downstream && report.len() == 15 && report.sent() == 15
-        && first.accepted == 2 && buffered.pending() == 0
-        && buffered.sink().written() == 15 && buffered.sink().flush_calls() == 1)
-    match report.send(&mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    let ready = (downstream and report.len() == 15 and report.sent() == 15
+        and first.accepted == 2 and buffered.pending() == 0
+        and buffered.sink().written() == 15 and buffered.sink().flush_calls() == 1)
+    match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }
     let no_implicit_flush = buffered.sink().flush_calls() == 1
     let sink = match buffered.into_flushed() {
         Ok(sink) => { sink },
         Err(_) => { return false }
     }
-    let finished = sink.written() == 15 && sink.flush_calls() == 2
+    let finished = sink.written() == 15 and sink.flush_calls() == 2
     let _ = sink
-    (partial && ready && no_implicit_flush && finished
-        && document.equal(storage.view().slice(0, 15), b"count=2\nsum=42\n"))
+    (partial and ready and no_implicit_flush and finished
+        and document.equal(storage.view().slice(0, 15), b"count=2\nsum=42\n"))
 }
 
-fn buffered_resume() -> Bool {
+fn buffered_resume() -> bool {
     let doc = match load(b"left=19\nright=23\n") {
         Some(doc) => { doc },
         Option.None => { return false }
     }
-    let state = totals.read(&doc).unwrap()
-    let report = output.Report.new(&state)
+    let state = totals.read(ref doc).unwrap()
+    let report = output.Report.new(ref state)
     let _ = state
     let _ = doc
     send_report(report)
 }
 
-fn operator_borrowed_report() -> Bool {
-    var left_drops: Usize = 0
-    var right_drops: Usize = 0
-    let left = operators.Number.new(19, &mut left_drops)
-    let right = operators.Number.new(23, &mut right_drops)
-    let sum: U64 = operators.combine(&left, &right).unwrap()
-    let qualified = ops.Add[_].add(&left, &right).unwrap() == sum
-    let limit: U64 = 20
-    let (equal, order) = operators.observe(&left, &limit)
+fn operator_borrowed_report() -> bool {
+    var left_drops: int = 0
+    var right_drops: int = 0
+    let left = operators.Number.new(19, mut left_drops)
+    let right = operators.Number.new(23, mut right_drops)
+    let sum: u64 = operators.combine(ref left, ref right).unwrap()
+    let qualified = ops.Add[_].add(ref left, ref right).unwrap() == sum
+    let limit: u64 = 20
+    let (equal, order) = operators.observe(ref left, ref limit)
     let less = match order { Some(ops.Ordering.Less) => { true }, _ => { false } }
-    let live = (!equal && less && left != right && left < limit
-        && left.drop_count() == 0 && right.drop_count() == 0)
+    let live = (not equal and less and left != right and left < limit
+        and left.drop_count() == 0 and right.drop_count() == 0)
     let state = totals.Totals { count: 2, sum }
-    let report = output.Report.new(&state)
+    let report = output.Report.new(ref state)
     let _ = state
     let _ = left
     let _ = right
-    qualified && live && left_drops == 1 && right_drops == 1 && send_report(report)
+    qualified and live and left_drops == 1 and right_drops == 1 and send_report(report)
 }
 
-fn operator_owned_recovery() -> Bool {
-    var drops: Usize = 0
-    let maximum: U64 = 18_446_744_073_709_551_615
-    let original = operators.Number.new(maximum, &mut drops)
-    var temporary_drops: Usize = 0
-    let borrowed = &original + &operators.Number.new(1, &mut temporary_drops)
+fn operator_owned_recovery() -> bool {
+    var drops: int = 0
+    let maximum: u64 = 18_446_744_073_709_551_615
+    let original = operators.Number.new(maximum, mut drops)
+    var temporary_drops: int = 0
+    let borrowed = ref original + ref operators.Number.new(1, mut temporary_drops)
     let pure = match borrowed { Err(NumericError.Overflow) => { true }, _ => { false } }
-    let temporary_ended = temporary_drops == 1 && original.drop_count() == 0
-    let one: U64 = 1
+    let temporary_ended = temporary_drops == 1 and original.drop_count() == 0
+    let one: u64 = 1
     let failure = match operators.combine(original, one) {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
-    let held = failure.number.value == maximum && failure.number.drop_count() == 0
+    let held = failure.number.value == maximum and failure.number.drop_count() == 0
     let operators.Refused { number, error } = failure
     let overflow = match error { NumericError.Overflow => { true }, _ => { false } }
-    let zero: U64 = 0
+    let zero: u64 = 0
     let number = operators.combine(number, zero).unwrap()
-    let same = number.value == maximum && number.drop_count() == 0
+    let same = number.value == maximum and number.drop_count() == 0
     let _ = number
 
-    var shifted_drops: Usize = 0
-    let source = operators.Number.new(19, &mut shifted_drops)
-    let offset: U64 = 23
+    var shifted_drops: int = 0
+    let source = operators.Number.new(19, mut shifted_drops)
+    let offset: u64 = 23
     let shifted = source + offset
     let number = shifted.unwrap()
-    let changed = number.value == 42 && number.drop_count() == 0
+    let changed = number.value == 42 and number.drop_count() == 0
     let _ = number
-    (pure && temporary_ended && held && overflow && same && changed
-        && drops == 1 && shifted_drops == 1)
+    (pure and temporary_ended and held and overflow and same and changed
+        and drops == 1 and shifted_drops == 1)
 }
 
-fn partial_operator_results() -> Bool {
+fn partial_operator_results() -> bool {
     let first = operators.Band.new(10, 20).unwrap()
     let overlap = operators.Band.new(15, 25).unwrap()
     let same = operators.Band.new(10, 20).unwrap()
-    let equal: fnptr(&operators.Band, &operators.Band) -> Bool = ops.Equal[operators.Band].equal
-    let unordered = (!(first < overlap) && !(first <= overlap)
-        && !(first > overlap) && !(first >= overlap))
-    let identities = (equal(&first, &same) && first == same && first != overlap
-        && first <= same && first >= same)
-    let small: U8 = 1
-    let count: U64 = 7
-    (unordered && identities && (small << count) == 128
-        && first < operators.Band.new(30, 40).unwrap()
-        && operators.Band.new(30, 40).unwrap() > first)
+    let equal: fnptr(ref operators.Band, ref operators.Band) -> bool = ops.Equal[operators.Band].equal
+    let unordered = (not (first < overlap) and not (first <= overlap)
+        and not (first > overlap) and not (first >= overlap))
+    let identities = (equal(ref first, ref same) and first == same and first != overlap
+        and first <= same and first >= same)
+    let small: u8 = 1
+    let count: u64 = 7
+    (unordered and identities and (small << count) == 128
+        and first < operators.Band.new(30, 40).unwrap()
+        and operators.Band.new(30, 40).unwrap() > first)
 }
 
-fn named_pipe_report() -> Bool {
+fn named_pipe_report() -> bool {
     var trace = calls.Trace.new()
     let pick: fnptr(left: totals.Totals, right: totals.Totals) -> totals.Totals = calls.keep_second
     let state = pick(right: trace.mark(2, totals.Totals { count: 2, sum: 42 }),
@@ -292,105 +305,105 @@ fn named_pipe_report() -> Bool {
     let relay = calls.Relay { forward: pick }
     let state = (totals.Totals { count: 0, sum: 99 } |> relay.forward(_, right: state))
     let order = document.equal(trace.view(), b"\x02\x01\x03\x04\x05\x06")
-    let report = &state |> output.Report.new(_)
+    let report = ref state |> output.Report.new(_)
     let _ = state
-    order && send_report(report)
+    order and send_report(report)
 }
 
 enum PipeError { Numeric(NumericError) }
 
-fn pipe_argument_slots() -> Bool {
+fn pipe_argument_slots() -> bool {
     var piped = totals.Totals { count: 0, sum: 40 }
     let result = (2
-        |> calls.choose(true)(&mut piped, _).map_err(PipeError.Numeric))
+        |> calls.choose(true)(mut piped, _).map_err(PipeError.Numeric))
     let piped_ok = match result { Ok(_) => { true }, Err(_) => { false } }
 
     var ordinary = totals.Totals { count: 0, sum: 40 }
-    let ordinary_ok = match calls.choose(true)(&mut ordinary, 2).map_err(PipeError.Numeric) {
+    let ordinary_ok = match calls.choose(true)(mut ordinary, 2).map_err(PipeError.Numeric) {
         Ok(_) => { true }, Err(_) => { false }
     }
     let marked = 42 |> calls.Trace.new().mark(7, _)
     let nested = (40 |> calls.keep_second(
         first: (2 |> calls.keep_second(0, _)), second: _))
     let nested_argument = 40 |> calls.keep_second(calls.keep_second(_, 1), 2)
-    let keep: fnptr(first: I64, second: I64) -> I64 = calls.keep_second
+    let keep: fnptr(first: i64, second: i64) -> i64 = calls.keep_second
     var trace = calls.Trace.new()
     let eager = (trace.mark(1, 9)
         |> (trace.mark(2, keep))(
             first: trace.mark(3, 0),
             second: calls.keep_second(_, trace.mark(4, 7))))
-    (piped_ok && ordinary_ok && piped.sum == 42 && ordinary.sum == 42
-        && marked == 42 && nested == 40 && nested_argument == 2 && eager == 7
-        && document.equal(trace.view(), b"\x01\x02\x03\x04"))
+    (piped_ok and ordinary_ok and piped.sum == 42 and ordinary.sum == 42
+        and marked == 42 and nested == 40 and nested_argument == 2 and eager == 7
+        and document.equal(trace.view(), b"\x01\x02\x03\x04"))
 }
 
-fn owned_named_arguments() -> Bool {
-    var first_drops: Usize = 0
-    var second_drops: Usize = 0
+fn owned_named_arguments() -> bool {
+    var first_drops: int = 0
+    var second_drops: int = 0
     var trace = calls.Trace.new()
     let kept = calls.keep_second(
-        second: trace.mark(2, operators.Number.new(23, &mut second_drops)),
-        first: trace.mark(1, operators.Number.new(19, &mut first_drops)))
-    let live = kept.value == 23 && kept.drop_count() == 0
+        second: trace.mark(2, operators.Number.new(23, mut second_drops)),
+        first: trace.mark(1, operators.Number.new(19, mut first_drops)))
+    let live = kept.value == 23 and kept.drop_count() == 0
     let _ = kept
-    (live && first_drops == 1 && second_drops == 1
-        && document.equal(trace.view(), b"\x02\x01"))
+    (live and first_drops == 1 and second_drops == 1
+        and document.equal(trace.view(), b"\x02\x01"))
 }
 
-fn pipe_reserved_input() -> Bool {
+fn pipe_reserved_input() -> bool {
     var trace = calls.Trace.new()
     var items = [totals.Totals { count: 0, sum: 42 }]
-    let result = (&mut items[trace.mark(1, 0)]
+    let result = (mut items[trace.mark(1, 0)]
         |> (trace.mark(2, calls.choose(items[0].count == 0)))(
             _, amount: trace.mark(3, items[0].sum)))
     let wrote = match result { Ok(_) => { true }, Err(_) => { false } }
-    let observed = (&mut items[trace.mark(4, 0)]
+    let observed = (mut items[trace.mark(4, 0)]
         |> (trace.mark(5, calls.expect_sum(items[0].sum)))(_))
-    (wrote && observed && items[0].sum == 84
-        && document.equal(trace.view(), b"\x01\x02\x03\x04\x05"))
+    (wrote and observed and items[0].sum == 84
+        and document.equal(trace.view(), b"\x01\x02\x03\x04\x05"))
 }
 
-fn abandoned_preparation() -> Bool {
+fn abandoned_preparation() -> bool {
     var state = totals.Totals { count: 0, sum: 42 }
-    var number_drops: Usize = 0
-    var guard_drops: Usize = 0
+    var number_drops: int = 0
+    var guard_drops: int = 0
     var trace = calls.Trace.new()
-    let error = calls.interrupted(&mut state, &mut number_drops, &mut guard_drops, &mut trace)
+    let error = calls.interrupted(mut state, mut number_drops, mut guard_drops, mut trace)
     let refused = match error { Err(NumericError.Overflow) => { true }, _ => { false } }
-    var held_drops: Usize = 0
-    var first_drops: Usize = 0
+    var held_drops: int = 0
+    var first_drops: int = 0
     var callable_trace = calls.Trace.new()
-    let error = calls.abandoned_callable(&mut held_drops, &mut first_drops, &mut callable_trace)
+    let error = calls.abandoned_callable(mut held_drops, mut first_drops, mut callable_trace)
     let abandoned = match error { Err(NumericError.Overflow) => { true }, _ => { false } }
-    (refused && state.count == 1 && state.sum == 42 && number_drops == 1
-        && guard_drops == 1 && document.equal(trace.view(), b"\x01\x02")
-        && abandoned && held_drops == 1 && first_drops == 1
-        && document.equal(callable_trace.view(), b"\x01\x02"))
+    (refused and state.count == 1 and state.sum == 42 and number_drops == 1
+        and guard_drops == 1 and document.equal(trace.view(), b"\x01\x02")
+        and abandoned and held_drops == 1 and first_drops == 1
+        and document.equal(callable_trace.view(), b"\x01\x02"))
 }
 
-fn consumed_environment() -> Bool {
-    var held_drops: Usize = 0
-    var first_drops: Usize = 0
-    var second_drops: Usize = 0
-    let held = operators.Number.new(7, &mut held_drops)
-    let release = for['a, 'b] consume fn[held](
-        first: operators.Number['a], second: operators.Number['b]) -> U64 {
+fn consumed_environment() -> bool {
+    var held_drops: int = 0
+    var first_drops: int = 0
+    var second_drops: int = 0
+    let held = operators.Number.new(7, mut held_drops)
+    let release = for[origin a, origin b] consume fn[held](
+        first: operators.Number[origin a], second: operators.Number[origin b]) -> u64 {
         first.value + second.value + held.value
     }
-    let value = release(second: operators.Number.new(23, &mut second_drops),
-        first: operators.Number.new(19, &mut first_drops))
-    value == 49 && held_drops == 1 && first_drops == 1 && second_drops == 1
+    let value = release(second: operators.Number.new(23, mut second_drops),
+        first: operators.Number.new(19, mut first_drops))
+    value == 49 and held_drops == 1 and first_drops == 1 and second_drops == 1
 }
 
-fn main() -> I64 {
-    if (parse_encounter_order() && checked_numeric_rules() && concrete_and_generic()
-        && fold_recovers_borrowing_state() && fold_returns_mutated_state()
-        && wire_sizes() && format_limits() && buffered_resume()
-        && operator_borrowed_report() && operator_owned_recovery()
-        && partial_operator_results() && updates.check() && debug.check()
-        && named_pipe_report() && pipe_argument_slots()
-        && owned_named_arguments()
-        && pipe_reserved_input() && abandoned_preparation() && consumed_environment()) {
+fn main() -> i64 {
+    if (parse_encounter_order() and checked_numeric_rules() and concrete_and_generic()
+        and fold_recovers_borrowing_state() and fold_returns_mutated_state()
+        and wire_sizes() and format_limits() and buffered_resume()
+        and operator_borrowed_report() and operator_owned_recovery()
+        and partial_operator_results() and updates.check() and debug.check()
+        and named_pipe_report() and pipe_argument_slots()
+        and owned_named_arguments()
+        and pipe_reserved_input() and abandoned_preparation() and consumed_environment()) {
         0
     } else { 1 }
 }

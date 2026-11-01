@@ -19,7 +19,7 @@ Start with [the driver](main.vro), then follow the implementations:
 | [io](io.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
 | [faults](faults.vro) | Adapter returning an accepted prefix and error in the same write |
 
-A packet is one U8 length followed by that many bytes. A valid message has exactly
+A packet is one u8 length followed by that many bytes. A valid message has exactly
 two payload bytes: kind and value. Kind 1 with value at least the configured minimum
 is selected. Payloads are borrowed during processing, then explicitly copied into
 owned row storage with Bytes.try_extend_from_slice; that allocation is not
@@ -78,15 +78,17 @@ refusal remains the ordinary `List.try_push` branch, preserving its actual rejec
 value and cause. The policy fixture tests ownership on refusal; it does **not** inject
 or qualify a native allocator failure. Memory's write allowance causes one short
 write followed by one zero-acceptance error, then permits retry. Flush failures are
-also one-shot. These faults belong to ordinary concrete implementations, not compiler
-flags or alternate semantic rules.
+also one-shot. Negative policy limits, allowances or failure counts violate
+constructor preconditions. These faults belong to ordinary concrete implementations,
+not compiler flags or alternate semantic rules.
 
 ## Completion policy
 
 This is a memory-writer library, not a fictional filesystem implementation.
 `Writer.write` counts acceptance from its current input, including buffering, with
-counts bounded by input length; nonempty zero progress is rejected. Implementations
-owe that ordinary API behavior. `drain` counts against the old pending bytes;
+counts in 0..input.len(); nonempty zero progress is rejected. Write_all validates
+the count on either result before arithmetic. Invalid progress is a programming
+contract violation, not recoverable I/O or a silently clamped count. `drain` counts against the old pending bytes;
 `Buffered.write` converts a drain failure to zero acceptance of its new input.
 A FlushError.Drain carries progress for that drain, not a new caller input.
 
@@ -95,7 +97,7 @@ returns the live Buffered owner, including only the unaccepted pending suffix.
 `with_buffer` returns both the successful value and sink after successful completion.
 On body failure it discards pending output without flush. On completion failure it
 destroys the held success and returns the live failed buffer. Its two propagation
-steps use ordinary map_err and ?: a body error leaves the parameter for cleanup,
+steps use ordinary map_err and try: a body error leaves the parameter for cleanup,
 while a completion error owns the failed buffer and leaves the held success for
 local cleanup. The outgoing error must survive that cleanup. Neither step needs
 an exception/transaction mechanism or implicit error conversion.
@@ -147,11 +149,11 @@ that destroying a wrapper releases all its loans. The core's [acquisition/retent
 argument](../../core-design.md#acquisition-retention-and-recovery) distinguishes
 borrowed-current-storage children from long children of detached owners. Its
 implementation must preserve those dependencies through unknown calls and complete
-cleanup, then justify the retry edge. Returning the accepted opaque Item['s] is a
+cleanup, then justify the retry edge. Returning the accepted opaque Item[origin s] is a
 distinct obligation; a count-only loop cannot cover it.
 
 The shorthand F/A bounds introduce independent invocation origins. For covariant
-Record with Bool output, and borrow-free Stats/Config with Unit output, public
+Record with bool output, and borrow-free Stats/Config with unit output, public
 origin-shortening adaptation must work through generic wrappers as through direct
 function values. Apparent signature similarity or an explicit adapter's success
 alone is insufficient. Opaque invariant family arguments keep their explicit indices.

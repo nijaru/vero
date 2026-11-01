@@ -27,9 +27,8 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 The counter initializes fresh `[var count = start]` beside immutable `step`.
 Its body establishes exclusive environment access; repeating a mut fn literal
 prefix is unnecessary. Changing step remains an error, even in an exclusive or
-consuming callback. The increment literal instead mutates only its explicit &mut
-parameter, so its empty environment remains shared-callable. Its `*slot` binding
-names that target directly; the input remains &mut Usize, with no argument autoborrowing.
+consuming callback. The increment literal instead mutates only its explicit mut parameter, so its empty environment remains shared-callable. Its `mut slot` binding
+names that target directly; the input remains mut int, with no argument autoborrowing.
 
 external_view and external_labeled deliberately write ByteView annotations without
 origin names. Their expected public bounds supply the fixed external-data origins;
@@ -41,7 +40,7 @@ Capture initializers execute when the literal is constructed, not when invoked.
 The driver checks their written order and enclosing-scope name resolution. Its
 explicit for-binder callback constructs one ticket, then inspects two separately
 scoped arrays; fresh invocation origins do not enter initializer scope.
-A computed reference initializer `[*value = expression]` likewise runs once, not
+A computed reference initializer `[mut value = expression]` likewise runs once, not
 once per call: its backing descriptor lends the same caller-owned counter on both
 invocations. The counter reaches 2 with one construction. This does not infer an
 exclusive capture from body use.
@@ -49,27 +48,29 @@ Ownership, partial moves and actual cleanup remain ordinary; see the
 [contract owner](../../core-design.md#contextual-closures-and-captures).
 
 admitted returns Err(self) to preserve the whole pending callback for retry.
-Only this case needs an owning receiver name; consuming_cleanup/finish use
-consume fn without introducing an unused self.
+Only this case needs an owning receiver name. Finish infers owning invocation
+from moving its captured guard. Consuming_cleanup explicitly uses consume fn
+because its body only reads the guard: immediate destruction is the chosen policy,
+not a stronger access demand.
 
 ## Explicit flat callback boundaries
 
 The [flat form](../../core-design.md#flat-callback-composition) replaces the two
-nested closure/call braces in scoped.nested with two `use consume fn` headers.
-Consuming invocation, captured owners/descriptors and callback parameters remain
-visible; the repeated callback infers exclusive borrowing. The flat form omits
+nested closure/call braces in scoped.nested with two `use fn` headers.
+Both callbacks infer owning invocation from moving the actual captured receipt;
+capture acquisition and borrowed-place parameters remain visible; the repeated callback infers exclusive borrowing. The flat form omits
 redundant local type annotations: the helpers and outer return interface supply the
 same parameter/result contracts as the explicitly annotated nested form. One `_`
 argument slot selects the receiving parameter; normal named/positional rules still
 apply, and the slot need not be last. Creation
 occurs at that argument's normal evaluation position, unlike input-first pipes.
 The remaining source is the callback body, not outer-function continuation code.
-Its return and ? target that callback; the different WorkError/OutputError types make
+Its return and try target that callback; the different WorkError/OutputError types make
 an accidental outer return observably wrong. To continue in the caller afterward,
 name the result of an explicitly nested block, as skipped/repeated do.
 
 Both forms place-bind writer and scratch from their reference inputs. The inner
-`[&mut writer]` explicitly constructs a child borrow of the writer target; it does
+`[mut writer]` explicitly constructs a child borrow of the writer target; it does
 not acquire the affine Buffered referent or borrow a hidden parameter-descriptor slot.
 A plain `[writer]` would instead attempt referent acquisition and reject. This is a
 real capture-construction change from forwarding the incoming descriptor, not merely
@@ -89,7 +90,7 @@ a consume callback passed to repeat, borrowing scratch in its returned value, or
 outer-loop break from the tail callback. A capture prepared before a later argument
 can conflict with that argument just as an explicitly placed literal would. Do not
 hoist it before the callable or all arguments, infer owned/exclusive captures from
-body use, or preserve outer return/? by introducing nonlocal control flow.
+body use, or preserve outer return/try by introducing nonlocal control flow.
 
 The completion Boolean selects a modeled completion result, not actual I/O.
 [The streaming pipeline](../streaming-pipeline/README.md) owns the writer/flush,

@@ -17,7 +17,7 @@ language, transaction effects or standard fold APIs.
 
 The existing qualified constructors still work. In totals.add, the public return
 Result selects AddError for `.Count`/`.Sum`; required's Result selects ReadError for
-`.Missing(name)` through ok_or and ?. The annotated parsing callback uses
+`.Missing(name)` through ok_or and try. The annotated parsing callback uses
 `.Parse { field, error }`, and the tail map_err can take `.Add` as an ordinary fixed
 constructor function value. No case spelling chooses a nominal type, invents an
 error union or changes which actual error owns state. These examples exercise
@@ -52,7 +52,7 @@ this is the caller's chosen sequencing, not a language-wide precedence rule.
 The required-field helper spells each external key once. Its static diagnostic name
 does not compete with the document when inferring the returned value view under
 the [accepted defaults](../../core-design.md#origin-syntax-and-inference).
-Ordinary ok_or explicitly converts absence to Missing(name), then ? propagates that
+Ordinary ok_or explicitly converts absence to Missing(name), then try propagates that
 Result. Constructing this small static-label error eagerly is intentional; no
 fallible formatting, allocation or affine input capture is hidden in it.
 
@@ -65,7 +65,7 @@ Errors retain no input. Source literal grammar is separate from this parser gram
 Totals deliberately remains affine by default. add computes count first, sum second,
 then replaces the scalar record only after both succeed. Failure preserves both
 fields; if both overflow, Count is first. This property follows the algorithm and
-absence of intervening fallible/user cleanup, not `?` or a general rollback rule.
+absence of intervening fallible/user cleanup, not `try` or a general rollback rule.
 
 The concrete loop is the normal read path. read_via_fold is a full behavior-preserving
 abstraction comparison, not a reason to standardize another helper. Neither requires
@@ -77,16 +77,16 @@ cleaned up on exit, not returned for continuation. Preserving that environment w
 require borrowing it or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.
-The elided &mut state origin in the callback bound is fresh per call; naming a
-for['s] binder there would add no relationship. The watched-state callback explicitly
-names its counter origin in Watched['counter,T]. Forming its function value can fix
+The elided mut state origin in the callback bound is fresh per call; naming a
+for[origin s] binder there would add no relationship. The watched-state callback explicitly
+names its counter origin in Watched[origin counter,T]. Forming its function value can fix
 that origin from S while preserving the independent fresh state borrow; keep_failed
 likewise fixes the item's/error's counter origin instead of pretending that it is
 fresh for every use of an invariant owned state.
 
-The checked-numeric case also materializes U8.try_from as a pointer with a U64
+The checked-numeric case also materializes u8.try_from as a pointer with a u64
 input and explicitly applies its source-type binder. Both use the same checked
-primitive interface; the desired U8 result does not choose the source width.
+primitive interface; the desired u8 result does not choose the source width.
 Generic code needs an operation bound or such a function value, not a body rechecked
 after substituting a convenient numeric primitive.
 
@@ -94,8 +94,8 @@ after substituting a convenient numeric primitive.
 
 Number is an affine cleanup witness, not a standard numeric type or hardware API:
 it owns an actual exclusive borrowed drop counter. Its borrowed addition combines
-two independently borrowed Numbers into Result[U64,NumericError], without acquiring
-or changing the owners. Its owning addition instead accepts a U64 offset and returns
+two independently borrowed Numbers into Result[u64,NumericError], without acquiring
+or changing the owners. Its owning addition instead accepts a u64 offset and returns
 Result[Number,Refused]. Overflow returns the actual unchanged Number in Refused;
 success installs the checked value and returns that owner. A writable self binding
 permits the field installation; it is not a different public acquisition mode.
@@ -108,23 +108,23 @@ numeric result; owned calls preserve their distinct resource-bearing failure.
 Operator syntax does not find a borrowed implementation to save an affine operand,
 choose another implementation from the desired result, or lift/propagate Result.
 The caller writes references, matches the selected result, and explicitly supplies
-a typed U64 offset. Default Rhs=Self supports homogeneous bounds; it does not change
-which already-typed right operand an operator has, including a U64 shift count for U8.
+a typed u64 offset. Default Rhs=Self supports homogeneous bounds; it does not change
+which already-typed right operand an operator has, including a u64 shift count for u8.
 The qualified Add[_] call deliberately opts out of that default to infer its Rhs.
 Multiple receiver-matching trait instances need qualification, not dot overload
 selection from a later argument.
 
 Number equality compares payloads, not counter identity. Its heterogeneous ordering
-against U64 publishes Equal[U64] as a requirement, so observe can call both methods
+against u64 publishes Equal[u64] as a requirement, so observe can call both methods
 through one PartialOrder bound with independent input origins. Reverse heterogeneous
 implementations are not implied. The qualified Add call and Band equality function
 value use explicit reference arguments; function-value Self comes from the receiver
-parameter, not an expected Bool result or private body.
+parameter, not an expected bool result or private body.
 
 Affine Band supplies a genuinely partial relation: identical closed intervals are
 Equal, disjoint intervals are ordered, and distinct overlapping intervals are
 unordered. All four ordered comparisons are false for overlap, not just `<`.
-Each invokes partial_compare once; <= is not `< || ==`, and > does not call a reverse
+Each invokes partial_compare once; <= is not `< or ==`, and > does not call a reverse
 implementation. The method may itself call other operations. Equality availability
 and agreement are different: the supertrait grants a method, not verified laws or
 permission for compiler rewrites. A key-only ranking inconsistent with an owner's
@@ -147,7 +147,7 @@ its actual counter and dies only on later disposal. Live observations use the
 held Number; parent counters are read only after possible retainers are disposed.
 A mutating generic interface can retain compatible RHS borrowing even when this
 particular implementation only reads its value. Number's existing owning +
-returns Result[Number,Refused]; += instead invokes an in-place Unit-returning
+returns Result[Number,Refused]; += instead invokes an in-place unit-returning
 operation. The fallible try_add_assign method explicitly reports Overflow and
 preserves its target through preflight checking. Totals.add keeps its original
 count/sum preflight rather than becoming two trapping or partially completed updates.
@@ -156,7 +156,7 @@ The computed index runs once before the RHS read, producing trace 1,2 and value 
 Rebinding an independent owned descriptor during RHS preparation does not retarget
 an already selected destination. This place-first order matches mutating calls,
 not plain replacement's RHS-first order. Temporary shared reads may finish before
-activation; writes, moves and retained conflicting loans may not. When RHS ? exits,
+activation; writes, moves and retained conflicting loans may not. When RHS try exits,
 the pending operation is canceled before crossed cleanup: an owned token dies once,
 the observing guard increments the still-live target from 42 to 43, and no compound
 implementation is invoked. These remain design-only outcomes, not parser, indexing,
@@ -165,7 +165,7 @@ operator lowering or native qualification.
 ## Diagnostic formatting is not the report encoder
 
 [debug.vro](debug.vro) compares a handwritten field formatter with the generated
-`#[debug]` implementation for Envelope[T], using the same actual affine Refused
+`@debug` implementation for Envelope[T], using the same actual affine Refused
 value and fixed memory sinks. Both must produce the same diagnostic bytes and keep
 its Number live until explicit disposal. Conditional T:Debug belongs to the generated
 impl, not to construction of every Envelope[T]. No Copy bound or error allocation
@@ -190,7 +190,7 @@ No implicit truncation or recursion budget hides a cost; explicit bounded sinks 
 refuse output. Arbitrary manual formatters remain ordinary effectful code.
 
 Bytes and ByteView are transparent aliases, so their normal Debug is numeric elements,
-just like List[U8]/&Slice[U8]. The explicit fmt.bytes adapter changes `[65, 255]` to
+just like List[u8]/ref Slice[u8]. The explicit fmt.bytes adapter changes `[65, 255]` to
 `b"A\xff"` without copying or treating invalid UTF-8 as text. It preserves actual
 view borrowing. Do not derive wire formats, change alias identity, display addresses
 for otherwise unsupported fields, or silently skip private fields. A marker opts into
@@ -226,7 +226,7 @@ and independent nested stage all use their explicitly selected calls. The last
 case records 1/2/3/4 for input, outer callable, outer earlier argument, and inner
 later argument. Splitting it into separate stages would change that order.
 
-A direct &mut place input may reserve before the RHS callable exists. Its selected
+A direct mut place input may reserve before the RHS callable exists. Its selected
 place is protected while factory/argument code makes temporary shared scalar reads;
 activation waits for both the callable and every argument. The second reserved-input
 call has no remaining arguments, but its opaque predicate factory still reads the
@@ -235,7 +235,7 @@ factory's stack. A stored descriptor, block result or previous call's returned
 reference is an actual value, not a transported reservation. Write an explicit
 reborrow when retaining an exclusive descriptor; pipe syntax does not insert one.
 
-Abandoning preparation with ? protects the actual numeric error, cancels abandoned
+Abandoning preparation with try protects the actual numeric error, cancels abandoned
 reservations, then performs ordinary cleanup. A local OnDrop guard can consequently
 increment the previously reserved target's count; its sum remains unchanged because
 commit never ran. A prepared Number still dies once. Abandoning a consuming callable
@@ -255,8 +255,8 @@ destroyed there.
 ## Output and resident sizes
 
 Digits owns an initialized twenty-byte array filled backward, including one iteration
-for zero. Its view borrows that owner. U64 remainder/division uses fixed-width data;
-only the bounded array cursor is Usize. U8.from(remainder) narrows a known 0–9 value,
+for zero. Its view borrows that owner. u64 remainder/division uses fixed-width data;
+only the bounded array cursor is int. u8.from(remainder) narrows a known 0–9 value,
 without retyping the source. Report copies digits and fixed ASCII labels into an
 inline 52-byte array: two twenty-digit values plus twelve label/newline bytes.
 Report construction needs no heap/String formatting or final text validation; the
@@ -270,12 +270,14 @@ or formatting again. Accepted buffering differs from physical output. Flush is a
 separate operation; a flush retry must not resubmit already accepted report bytes.
 Neither acceptance nor flush establishes durability.
 
-The independent take helper converts wire U64 to Usize only at a real slicing boundary,
-then checks bounds. Conversion failure precedes bounds checking. On a 32-bit target,
-U64 maximum is Representation(OutOfRange); on a 64-bit target it fits Usize but exceeds
-a three-byte input and is Bounds. The portable driver uses 3/4; no simulated narrow
-conversion qualifies a 32-bit target. Destination types do not select conversion
-source widths: `U8.try_from(300)` checks a default I64, not an invalid U8 literal.
+The independent take helper converts wire u64 to int only at a real slicing boundary,
+then checks bounds. Conversion failure precedes bounds checking. The u64 maximum
+is Representation(OutOfRange) on both native32 and native64. Wire value 2_147_483_648
+is a representation refusal on native32 but Bounds against three bytes on native64.
+The driver selects that expectation from int.MAX; source review or a simulated
+narrow conversion does not qualify native32 execution. Destination types do not
+select conversion source widths: `u8.try_from(300)` checks a default int, not an
+invalid u8 literal.
 
 ## Expected combined outcomes
 
@@ -284,19 +286,19 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 
 | Case | Expected | Distinct risk |
 |---|---|---|
-| `parse_encounter_order` | U64 maximum and long leading zeros succeed; MAX followed by `x` is BadDigit(20); MAX+1 followed by `x` is Overflow(19); a further decimal zero overflows at 20; `12é` fails at byte 2; empty/sign cases reject | Checked arithmetic, byte-first guards, leading zeros and explicit error precedence |
-| `checked_numeric_rules` | Multiply-by-ten overflows where shift/add loses bits and succeeds; conversion's source defaults I64 independently; explicitly typed U64 shift differs; count overflow precedes sum and changes neither | Count checks are not checked multiplication; source inference is not destination-driven; staged update atomicity |
+| `parse_encounter_order` | u64 maximum and long leading zeros succeed; MAX followed by `x` is BadDigit(20); MAX+1 followed by `x` is Overflow(19); a further decimal zero overflows at 20; `12é` fails at byte 2; empty/sign cases reject | Checked arithmetic, byte-first guards, leading zeros and explicit error precedence |
+| `checked_numeric_rules` | Multiply-by-ten overflows where shift/add loses bits and succeeds; an explicitly i64 source shift converts to OutOfRange independently of native width; explicitly typed u64 shift differs; count overflow precedes sum and changes neither | Count checks are not checked multiplication; source inference is not destination-driven; staged update atomicity |
 | `concrete_and_generic` | Both full readers return count 2/sum 42, usable after Document disposal | Frozen callback/helper abstraction and no retained input |
 | `fold_recovers_borrowing_state` | Sum overflow returns actual affine watched state with count 7/sum MAX and remainder 2; state is not destroyed until explicit disposal; counter then 1 | Actual borrowed state recovery, no unnecessary Copy/static bound, preflight update preservation |
 | `fold_returns_mutated_state` | Returned state is 1, failed owned item 1 is in the error, next owned item is 2; both live counters read through their carriers, parent counters only after all owners die | Generic fold is not rollback; failed item ownership and real retainer cleanup |
-| `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; U8.try_from(300) is OutOfRange | U64/Usize boundary and independent source inference |
-| `format_limits` | Zero is `0`; maximum is exactly twenty ASCII digits; maximum count/sum report is 52 bytes | Zero loop, endpoint/capacity reasoning, no whole-value narrowing to Usize |
+| `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; u64.MAX is representation refusal; 2^31 selects the native-width boundary; u8.try_from(300) is OutOfRange | u64/int boundary and independent source inference |
+| `format_limits` | Zero is `0`; maximum is exactly twenty ASCII digits; maximum count/sum report is 52 bytes | Zero loop, endpoint/capacity reasoning, no whole-value narrowing to int |
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |
 | `operator_owned_recovery` | Borrowed MAX plus temporary 1 returns pure Overflow after temporary cleanup; owning MAX+1 returns actual unchanged Number, retry zero succeeds; owned 19+23 returns 42; both surviving resources die once | Ordinary operand temporaries, distinct error ownership, initialized update and whole Drop-bearing transfer |
 | `debug.check` | Manual/generated output agrees; actual resource survives formatting; partial retry duplicates En; byte aliases retain numeric presentation; returned sink error retains its own Number | Closed shared derivation, exact typed errors, no hidden ownership/allocation/alias repair, diagnostic output distinct from resumable wire output |
 | `updates.check` | All primitive forms and typed shift counts; one indexed selection before RHS trace; affine generic target/RHS cleanup; explicit checked refusal; abandoned update permits observing guard cleanup | Independent in-place capability, no implicit Copy/reconstruction, place-first reservation and cancellation, no implicit recoverable overflow |
-| `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; U8 shifted by U64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
+| `partial_operator_results` | Non-Copy overlapping bands yield false for all four order tests; identical bands compare equal through syntax and a method value; disjoint temporary bands order correctly; u8 shifted by u64 gives 128 | Single method selection, shared comparison preparation, unordered is not equality, defaults do not force homogeneous operands |
 | `named_pipe_report` | Public left/right map to target first/second; trace 2,1 then pipe input/callable/argument 3,4,5 and value-slot mark with tag 6; callable field and qualified constructor preserve count 2/sum 42 through the same report retry | Written evaluation versus positional delivery, explicit receiver versus field, no hidden lifetime/ownership change |
 | `pipe_argument_slots` | Computed callable receives amount in position one; piped/nonpiped sums 42; temporary receiver returns 42; nested stage returns 40, nested argument 2; eager nested trace 1,2,3,4 returns 7 | Explicit target/parameter, ordinary error mapping, no API reordering or forced stage split |
 | `owned_named_arguments` | Written second/first prepares 2,1; actual second Number 23 survives the call; both counters 1 after disposal | Generic affine argument ownership and protected return, not a swapped delivery or cloned owner |

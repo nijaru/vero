@@ -6,29 +6,29 @@ pub enum ReadError { NoBuffer, TooLong, Truncated }
 
 pub enum ParseError { WrongLength }
 
-pub struct Record['a] {
-    pub kind: U8,
-    pub value: U8,
-    pub payload: ByteView['a],
+pub struct Record[origin a] {
+    pub kind: u8,
+    pub value: u8,
+    pub payload: ByteView[origin a],
 }
 
 pub trait Message {
-    fn decode(self: &Self) -> Result[Record, ParseError]
+    fn decode(self: ref Self) -> Result[Record, ParseError]
 }
 
 pub trait Source {
-    type Item['a]: Message where Self: 'a
+    type Item[origin a]: Message where Self: origin a
 
-    fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError]
+    fn next[origin a](self: mut[a] Self) -> Result[Option[Self.Item[origin a]], ReadError]
 }
 
-pub struct Frame['call, 'data] where 'data: 'call {
-    lease: buffers.Lease['call, ByteViewMut['data]],
-    length: Usize,
+pub struct Frame[origin call, origin data] where origin data: call {
+    lease: buffers.Lease[origin call, ByteViewMut[origin data]],
+    length: int,
 }
 
-impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
-    fn decode(self: &Self) -> Result[Record, ParseError] {
+impl[origin call, origin data] Message for Frame[origin call, origin data] where origin data: call {
+    fn decode(self: ref Self) -> Result[Record, ParseError] {
         let bytes = self.lease.get().view().slice(0, self.length)
         if bytes.len() != 2 { return Err(ParseError.WrongLength) }
 
@@ -36,30 +36,30 @@ impl['call, 'data] Message for Frame['call, 'data] where 'data: 'call {
     }
 }
 
-pub struct Framed['input, 'pool, 'data] where 'data: 'pool {
-    input: ByteView['input],
-    cursor: Usize,
-    pool: &'pool mut buffers.Pool[ByteViewMut['data]],
-    frames: Usize,
+pub struct Framed[origin input, origin pool, origin data] where origin data: pool {
+    input: ByteView[origin input],
+    cursor: int,
+    pool: mut[pool] buffers.Pool[ByteViewMut[origin data]],
+    frames: int,
 }
 
-impl['input, 'pool, 'data] Framed['input, 'pool, 'data] where 'data: 'pool {
-    pub fn new(input: ByteView['input], pool: &'pool mut buffers.Pool[ByteViewMut['data]])
+impl[origin input, origin pool, origin data] Framed[origin input, origin pool, origin data] where origin data: pool {
+    pub fn new(input: ByteView[origin input], pool: mut[pool] buffers.Pool[ByteViewMut[origin data]])
         -> Self {
         Self { input, cursor: 0, pool, frames: 0 }
     }
 
-    pub fn frames(self: &Self) -> Usize { self.frames }
+    pub fn frames(self: ref Self) -> int { self.frames }
 }
 
-impl['input, 'pool, 'data] Source for Framed['input, 'pool, 'data]
-where 'data: 'pool {
-    type Item['a] = Frame['a, 'data] where Self: 'a
+impl[origin input, origin pool, origin data] Source for Framed[origin input, origin pool, origin data]
+where origin data: pool {
+    type Item[origin a] = Frame[origin a, origin data] where Self: origin a
 
-    fn next['a](self: &'a mut Self) -> Result[Option[Self.Item['a]], ReadError] {
+    fn next[origin a](self: mut[a] Self) -> Result[Option[Self.Item[origin a]], ReadError] {
         if self.cursor == self.input.len() { return Ok(None) }
 
-        let length = Usize.from(self.input[self.cursor])
+        let length = int.from(self.input[self.cursor])
         self.cursor = self.cursor + 1
 
         var lease = match self.pool.checkout() {
@@ -70,9 +70,9 @@ where 'data: 'pool {
         if length > target.len() { return Err(ReadError.TooLong) }
         if length > self.input.len() - self.cursor { return Err(ReadError.Truncated) }
 
-        var index: Usize = 0
+        var index: int = 0
         while index < length {
-            (*target)[index] = self.input[self.cursor + index]
+            (deref target)[index] = self.input[self.cursor + index]
             index = index + 1
         }
 

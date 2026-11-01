@@ -43,7 +43,7 @@ fails the driver; main returns 0 only when all cases pass.
 | `recover_syntax` | Missing LF at 7 returns actual Bytes after successful UTF-8 validation; append LF and reload `ok` | Source-owner recovery after the offset parser fails |
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
-| `range_failures` | Interior empty range fails without mutation; its error survives another append; outside range fails Bounds; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
+| `range_failures` | Interior empty range fails without mutation; its error survives another append; outside or negative range fails Bounds before inspecting bytes; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
 | `indexed_query_keys` | Retain two rows across next/iterator cleanup; literal, borrowed and temporary-owner view keys all return first `a=first`; copied rows remain usable after key/index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
 | `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
 | `partial_ordering` | `[3,1,NaN]` fails after becoming `[1,3,NaN]`; exact NaN bits preserved; singleton NaN succeeds without comparison | Failure is not rollback; only observed incomparability rejects, not global validation |
@@ -85,7 +85,7 @@ candidate without manual bounds scaffolding. Direct indexing and shared/exclusiv
 getters preserve their incoming referent dependencies; access through continuing
 stored exclusive references still retains that actual storage lease. Copying a
 selected RowView inside Index.find removes the metadata-element loan, not the
-document loan. Retaining the generic `&RowView` itself would require the index
+document loan. Retaining the generic `ref RowView` itself would require the index
 to remain alive. Index.find accepts a Copy TextView just as Document.find does;
 literal queries need no owned Text solely to satisfy lookup. Its generic comparator
 borrows the local view descriptor without retaining that slot or the query data.
@@ -118,7 +118,7 @@ occurs in that interval. Normal public returns preserve UTF-8; a trap does not u
 or promise rollback. finish still performs real Text.from_bytes validation, returning
 actual rejected output on failure, rather than forging an unchecked Text.
 
-Span contains Copy Usize coordinates, not a borrow, owner identity, Unicode proof or
+Span contains Copy int coordinates, not a borrow, owner identity, Unicode proof or
 address. Append-only growth preserves old prefix bytes, not addresses. Foreign/stale
 coordinates are checked against the current buffer; valid coordinates may select
 unintended bytes. Scalar boundaries do not promise grapheme boundaries or normalization.
