@@ -18,14 +18,33 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
 | Flat callback composition | `scoped.nested`, `scoped.flat`, `scoped.check` | Both spellings return the actual receipt after writing AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the live failed buffer; unused affine consuming captures drop once; a mutating callback runs twice, and Copy evidence permits two consuming copies |
-| Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback even with static labels; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
+| Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `external_labeled`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback even with static labels; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
+
+## Authoring and refactoring
+
+The counter initializes fresh `[var count = start]` beside immutable `step`.
+Its body establishes exclusive environment access; repeating a mut fn literal
+prefix is unnecessary. Changing step remains an error, even in an exclusive or
+consuming callback. The increment literal instead mutates only its explicit &mut
+parameter, so its empty environment remains shared-callable.
+
+external_view and external_labeled deliberately write ByteView annotations without
+origin names. Their expected public bounds supply the fixed external-data origins;
+adding/removing those annotations must not tie results to callback metadata.
+bounded_viewer similarly states its mixed-input receiver relationship once in the
+public return bound, not again on the implementation literal.
+
+Capture initializers execute when the literal is constructed, not when invoked.
+The driver checks their written order and enclosing-scope name resolution.
+Ownership, partial moves and actual cleanup remain ordinary; see the
+[contract owner](../../core-design.md#contextual-closures-and-captures).
 
 ## Explicit flat callback boundaries
 
 The [flat form](../../core-design.md#flat-callback-composition) replaces the two
 nested closure/call braces in scoped.nested with two `use consume fn` headers.
-Both invocation modes, captured owners/descriptors, result/error types and callback
-parameters remain visible. One `_` argument slot selects the receiving parameter;
+Consuming invocation, captured owners/descriptors, result/error types and callback
+parameters remain visible; the repeated callback infers exclusive borrowing. One `_` argument slot selects the receiving parameter;
 normal named/positional rules still apply, and the slot need not be last. Creation
 occurs at that argument's normal evaluation position, unlike input-first pipes.
 The remaining source is the callback body, not outer-function continuation code.

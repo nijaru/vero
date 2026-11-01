@@ -10,7 +10,7 @@ fn integer_order(left: &I64, right: &I64) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn equal(left: Slice[I64], right: Slice[I64]) -> Bool {
+fn equal(left: &Slice[I64], right: &Slice[I64]) -> Bool {
     if left.len() != right.len() { return false }
     var index: Usize = 0
     while index < left.len() {
@@ -22,7 +22,7 @@ fn equal(left: Slice[I64], right: Slice[I64]) -> Bool {
 
 fn integer_boundaries() -> Bool {
     var comparisons: Usize = 0
-    var compare = mut fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
@@ -51,7 +51,7 @@ fn integer_boundaries() -> Bool {
 
 fn sorted_and_reverse() -> Bool {
     var comparisons: Usize = 0
-    var compare = mut fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
@@ -61,7 +61,7 @@ fn sorted_and_reverse() -> Bool {
     if comparisons != 3 { return false }
 
     comparisons = 0
-    var compare = mut fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
+    var compare = fn[&mut comparisons](left: &I64, right: &I64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }

@@ -52,32 +52,29 @@ Do not extrapolate its recovery to unknown T or Drop.
 
 ## Why the iterator owns a remainder
 
-Elements.next replaces its optional remainder with None, then consumes the ready
-old descriptor with into_split_at_mut(1), then consumes the one-element head with
-into_get_mut(0). Only the disjoint tail is reinstalled. The returned reference keeps
-the data origin and incoming ancestry, not the consumed head's local storage. This
-uses the ordinary consuming lookup from the core contract; it needs no extra
-primitive, annotation or suspended-value transport.
+Elements.next replaces its optional remainder with None, then reborrows the ready
+old sequence through split_at_mut(1). The head's get_mut(0) returns the element;
+only the disjoint tail is reinstalled. Both methods borrow sequence referents,
+not local reference slots, so no consuming getter or writable metadata binding is
+needed. The returned reference retains its data origin and incoming ancestry.
 
-Owned-descriptor indexing is a behavior-preserving alternative: borrow `&mut head[0]`
-and leave the suspended plain head to implicit cleanup. That cleanup does not read
-its element. Explicit drop(head), let _ = head, an identity call or packaging head
-would instead acquire it and must reject while the child is still needed. The
-consuming lookup avoids leaving that suspended binding for ordinary callers.
+Direct indexing `&mut head[0]` has the same element-origin relationship. The suspended
+plain head and old whole reference may undergo implicit cleanup, which does not read
+their referents. Explicit drop(head), let _ = head, an identity call or packaging
+head would acquire it and must reject while its child remains needed.
 
 | Whole library/caller choice | Consequence |
 |---|---|
-| Consuming split plus consuming lookup | Ordinary source Iterator; retains successive disjoint items without a remaining suspended head binding; one narrow checked region-split boundary |
-| Consuming split plus owned-descriptor indexing | Equivalent long element origin; suspended plain head must remain unacquired until its implicit cleanup |
-| Receiver-borrowing split/get_mut on the current remainder | Items retain the current receiver loan; suitable for lending, not this retaining Iterator caller |
-| Consuming split_first primitive | Also works; unnecessary here because split-at plus ordinary indexing expresses it |
+| Referent split plus get_mut or indexing | Ordinary source Iterator; retains successive disjoint items; one checked region-split boundary |
+| Split through a continuing stored exclusive reference | Retains that outer storage lease; cannot freely export a longer data origin |
+| Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-A shorter reborrow is explicit: window.view_mut().into_split_at_mut(mid). Consuming
-that child does not lengthen its data origin or erase its parent ancestry. There is
-no new source split syntax, transport exception, unsafe block, or restoration trait.
-The checked standard split is a trusted raw-region boundary, not an allocation;
-this source does not implement pointer formation or establish optimizer aliasing metadata.
+An explicit free-function reborrow is `helper(&mut *window)`; a dot call reborrows
+its referent automatically. Neither extends an incoming short origin. There is no
+new split syntax, transport exception, unsafe block or restoration trait. The checked
+standard split is a trusted raw-region boundary, not an allocation; this source does
+not implement pointer formation or establish optimizer aliasing metadata.
 
 ## Two meanings of extraction
 

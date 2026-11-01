@@ -52,7 +52,7 @@ provides complete lower-bound and stable insertion-sort source, integer controls
 and affine borrowed-record callers, sharing its algorithms with the text index.
 Its first executable algorithm slice is shared search: Usize, generic shared slices,
 indexed borrowing and environment-free comparator values; sorting adds mutable
-slices, consuming split and initialized exchange. These are dependencies to deliver,
+slice references, disjoint split and initialized exchange. These are dependencies to deliver,
 not compiler support established by source review. Continue with growable collections,
 iteration/adapters and a hash map. Audit full algorithms and callers against independent
 behavior and complexity expectations; missing allocation or indexing primitives are
@@ -129,8 +129,8 @@ is coherent, rather than weakening that lifecycle for pipeline syntax.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
-In particular, Usize, generic slices, and indexed borrowing precede consuming
-SliceMut lookup/splitting and ordinary mutable iteration. Section 4 qualifies the
+In particular, Usize, generic slice referents, and indexed borrowing precede
+exclusive lookup/splitting and ordinary mutable iteration. Section 4 qualifies the
 container/alias migration; it does not postpone prerequisites needed by section 3.
 
 Causal diagnostics and ordinary authoring checks accompany each affected slice.
@@ -229,11 +229,12 @@ material composition costs, not merely because an older compiler behaved differe
 [Design witnesses](design-witnesses.md) expose required relationships and negatives.
 The [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
 must preserve backing-data origins across Copy descriptor locals, wrappers, and
-function values. SliceMut.into_get_mut adds the corresponding consuming checked
-exclusive lookup, expressible by ordinary bounds checking and indexed borrowing.
-Keep Array/List receiver loans and SliceMut's continuing exclusive storage leases
-distinct: neither consuming lookup nor shared Slice signatures extend a temporary
-owner or erase an incoming storage lease. The
+function values. Shared/exclusive Slice[T] reference receivers borrow the sequence,
+not independent local reference slots; get_mut therefore composes without a
+consuming lookup API. Keep Array/List owner loans and actual stored-reference leases:
+ordinary slice methods neither extend a temporary owner nor erase incoming ancestry.
+Reference-only generics admit referent types without a Sized opt-out; written value
+positions publish their intrinsic layout requirements. The
 [pattern diagnostics](design-witnesses.md#pattern-binding-diagnostics) must surface
 constant-shadowing bindings and irrefutable conditional heads without changing
 pattern meaning or ordinary shadowing acceptance. The
@@ -390,7 +391,9 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
 | Copy-else-shared inferred capture | Shared structural-place captures; `[x]`/`[var x]` explicitly acquire whole-binding owned storage |
 | Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `consume fn` means consuming invocation only |
-| Body-inferred closure invocation | `fn` shared, `mut fn` exclusive, `consume fn` consuming, or explicit Env receiver |
+| `mut fn` literal prefix | Plain `fn` infers shared/exclusive environment borrowing; bounds still publish `fn`/`mut fn` |
+| Body-inferred consuming invocation | Explicit `consume fn` or owned Env receiver; capture ownership and per-slot writability remain explicit |
+| Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
 
 Migrate the standard library, examples, diagnostics, and tests with each change.
 Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old
@@ -402,7 +405,9 @@ a source/native change.
 
 Complete parameterized implementation bounds, coherent traits, ordinary associated
 types, and origin-indexed families with recursive finite layouts. Check
-bodies once with rigid parameters. Family well-formedness and higher-ranked bounds
+bodies once with rigid parameters. Complete omitted literal origins from independently
+expected callable interfaces before declaration defaults; annotations must preserve
+those fixed/fresh relationships. Family well-formedness and higher-ranked bounds
 must use the declared invocation domain, not force borrowed values to static.
 Separate source validity from the finite native instance closure reachable from
 actual compilation roots. Diagnose proved unbounded expansion separately from an
@@ -417,8 +422,8 @@ not merely because a construct is unimplemented.
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
 public dependency/variance properties, always-shared inferred structural-place
-captures, explicit whole-binding owned/writable/shared/exclusive entries, visible
-invocation access, first-order origin binders, full-domain interface adaptation,
+captures, explicit owned/writable/shared/exclusive entries and owned initializers, inferred
+borrowed literal receivers but explicit public/consuming access, first-order origin binders, full-domain interface adaptation,
 and no hidden heap promotion. Lower selected capture places from the checked
 program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
 not private callee-body precision. Receiver lending uses actual environment storage.

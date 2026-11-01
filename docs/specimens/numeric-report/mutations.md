@@ -81,7 +81,7 @@ These are design expectations, not compiler results.
   grant a narrower access envelope because its manual formatter ignores the counter.
   The marker discloses all its own fields; nested calls retain ordinary shared access.
   A suspended exclusive child can still prevent formatting the containing value.
-- Give Bytes/ByteView a byte-string presentation while List[U8]/Slice[U8] print
+- Give Bytes/ByteView a byte-string presentation while List[U8]/&Slice[U8] print
   numeric elements. They are aliases. fmt.bytes is the explicit borrowed adapter,
   not a type-policy exception, validation, copy or lifetime extension.
 - Change Write.Error into a universal code, reconstruct an owned error, flush on

@@ -470,7 +470,7 @@ recursive borrowed schemas remain restricted.
 Current types include Unit, Bool, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
 Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared and
 exclusive references, and the builtin error types below. Text is a shipped ordinary
-record, not a primitive. There is no delivered Usize/Isize, generic Slice/SliceMut,
+record, not a primitive. There is no delivered Usize/Isize, generic Slice[T] referents and their shared/exclusive references,
 Box, Option, array, tuple, or general function-value type. Never has no values.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
@@ -1207,7 +1207,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
 Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
-Slice/SliceMut and mutable List element access are not delivered. Current List.at
+Generic slice referents/references and mutable List element access are not delivered. Current List.at
 also supports read-only affine element projections; the accepted design instead
 reserves at for Copy reads and uses indexing/get/get_mut for element-place borrowing.
 That API change belongs to the container migration, not a compatibility alias.
@@ -1398,9 +1398,9 @@ proposal. The following are **not current compiler capabilities**:
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, single-declaration invocation access (prefix or explicit Env receiver), full-domain function values and general opaque returns remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred/owned explicit captures, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns remain |
 | Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Usize/Isize and generic byte/slice aliases, including consuming checked SliceMut.into_get_mut; fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

@@ -2,7 +2,7 @@
 
 import std.ops
 
-pub fn lower_bound['data, T, K, C](data: Slice['data, T], key: &K, var compare: C)
+pub fn lower_bound['data, T, K, C](data: &'data Slice[T], key: &K, var compare: C)
     -> Usize
 where C: mut fn(left: &T, right: &K) -> ops.Ordering {
     var low: Usize = 0
@@ -20,12 +20,12 @@ where C: mut fn(left: &T, right: &K) -> ops.Ordering {
 
 # The caller establishes 0 < slot < data.len(). Splitting, not index inequality,
 # supplies the disjoint references required by ordinary swap.
-fn exchange_previous[T](data: SliceMut[T], slot: Usize) -> Unit {
-    let (left, right) = data.into_split_at_mut(slot)
+fn exchange_previous[T](data: &mut Slice[T], slot: Usize) -> Unit {
+    let (left, right) = data.split_at_mut(slot)
     swap(&mut left[slot - 1], &mut right[0])
 }
 
-pub fn try_insertion_sort['data, T, E, C](var data: SliceMut['data, T], var compare: C)
+pub fn try_insertion_sort['data, T, E, C](data: &'data mut Slice[T], var compare: C)
     -> Result[Unit, E]
 where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
     var index: Usize = 1
@@ -34,7 +34,7 @@ where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
         while slot > 0 {
             match compare(&data[slot], &data[slot - 1])? {
                 ops.Ordering.Less => {
-                    exchange_previous(data.view_mut(), slot)
+                    exchange_previous(&mut *data, slot)
                     slot = slot - 1
                 },
                 ops.Ordering.Equal => { break },
@@ -46,9 +46,9 @@ where C: mut fn(left: &T, right: &T) -> Result[ops.Ordering, E] {
     Ok(())
 }
 
-pub fn insertion_sort[T, C](data: SliceMut[T], compare: C) -> Unit
+pub fn insertion_sort[T, C](data: &mut Slice[T], compare: C) -> Unit
 where C: mut fn(left: &T, right: &T) -> ops.Ordering {
-    let adapt = mut fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
+    let adapt = fn[var compare](left: &T, right: &T) -> Result[ops.Ordering, Never] {
         Ok(compare(left, right))
     }
     try_insertion_sort(data, adapt)?

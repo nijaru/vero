@@ -110,7 +110,7 @@ fn fallible_array() -> Bool {
     var drops: Array[Usize, 3] = [0; 3]
     var counters = cursor.Elements.new(drops.view_mut())
     let result = Array[watch.Watched['_, Usize], 3].try_from_fn(
-        mut fn [&mut counters](index: Usize) {
+        fn [&mut counters](index: Usize) {
             let item = watch.Watched.new(index, counters.next().unwrap())
             if index == 2 {
                 return Err(store.Refused { item, cause: store.Cause.Policy })
@@ -134,7 +134,7 @@ fn empty_factory() -> Bool {
     var drops: Usize = 0
     let saved = Some(watch.Watched.new(7, &mut drops))
     let empty = Array[watch.Watched['_, I64], 0].from_fn(
-        mut fn [var saved](_index: Usize) { replace(&mut saved, None).unwrap() })
+        fn [var saved](_index: Usize) { replace(&mut saved, None).unwrap() })
     let _ = empty
 
     drops == 1

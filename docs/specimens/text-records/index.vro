@@ -5,7 +5,7 @@ import std.ops
 import "document.vro"
 import "../stdlib/slices.vro"
 
-pub fn lookup['data, T, K, C](data: Slice['data, T], key: &K, var compare: C)
+pub fn lookup['data, T, K, C](data: &'data Slice[T], key: &K, var compare: C)
     -> Option[&'data T]
 where C: mut fn(left: &T, right: &K) -> ops.Ordering {
     let position = slices.lower_bound(data, key, &mut compare)

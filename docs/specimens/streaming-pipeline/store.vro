@@ -30,7 +30,7 @@ impl[T] Bounded[T] {
 
     pub fn items(self: &Self) -> &List[T] { &self.items }
 
-    pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T] {
+    pub fn view_mut['s](self: &'s mut Self) -> &'s mut Slice[T] {
         self.items.view_mut()
     }
 

@@ -99,7 +99,7 @@ fn repeat[F](var body: F) -> (Usize, Usize) where F: mut fn() -> Usize {
 fn repeated() -> Bool {
     var count: Usize = 0
     let pair = {
-        use mut fn [&mut count]() -> Usize = repeat(_)
+        use fn [&mut count]() -> Usize = repeat(_)
         count += 1
         count
     }

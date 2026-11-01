@@ -123,7 +123,7 @@ pub fn lookup['doc, 'key](document: &'doc Document, key: TextView['key])
     document.find(key)
 }
 
-pub struct Rows['doc] { source: TextView['doc], lines: Slice['doc, Line], cursor: Usize }
+pub struct Rows['doc] { source: TextView['doc], lines: &'doc Slice[Line], cursor: Usize }
 
 impl['doc] Iterator for Rows['doc] {
     type Item = RowView['doc]

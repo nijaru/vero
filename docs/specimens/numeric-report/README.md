@@ -190,7 +190,7 @@ No implicit truncation or recursion budget hides a cost; explicit bounded sinks 
 refuse output. Arbitrary manual formatters remain ordinary effectful code.
 
 Bytes and ByteView are transparent aliases, so their normal Debug is numeric elements,
-just like List[U8]/Slice[U8]. The explicit fmt.bytes adapter changes `[65, 255]` to
+just like List[U8]/&Slice[U8]. The explicit fmt.bytes adapter changes `[65, 255]` to
 `b"A\xff"` without copying or treating invalid UTF-8 as text. It preserves actual
 view borrowing. Do not derive wire formats, change alias identity, display addresses
 for otherwise unsupported fields, or silently skip private fields. A marker opts into

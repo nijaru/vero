@@ -1,11 +1,11 @@
 # Design-only source; see README.md. Not currently runnable.
 
 pub struct Elements['data, T] where T: 'data {
-    remaining: Option[SliceMut['data, T]],
+    remaining: Option[&'data mut Slice[T]],
 }
 
 impl['data, T] Elements['data, T] where T: 'data {
-    pub fn new(data: SliceMut['data, T]) -> Self {
+    pub fn new(data: &'data mut Slice[T]) -> Self {
         Self { remaining: Some(data) }
     }
 }
@@ -21,8 +21,8 @@ impl['data, T] Iterator for Elements['data, T] where T: 'data {
 
         if rest.len() == 0 { return None }
 
-        let (head, tail) = rest.into_split_at_mut(1)
-        let item = head.into_get_mut(0).unwrap()
+        let (head, tail) = rest.split_at_mut(1)
+        let item = head.get_mut(0).unwrap()
         self.remaining = Some(tail)
 
         Some(item)

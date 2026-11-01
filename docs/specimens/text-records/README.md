@@ -79,11 +79,11 @@ not rejected by a whole-domain validation pass.
 
 Generic lookup obtains the lower-bound position from the shared algorithm, then
 checks equality at that position. It returns a reference into metadata storage,
-independent of the query key/context. Shared Slice.get takes its Copy descriptor by value and returns a
-data-origin reference; it does not borrow the local descriptor slot. The final
-checked lookup therefore returns its actual candidate without manual bounds
-scaffolding. Direct indexing has the same data-origin relationship, while borrowed
-SliceMut getters retain their continuing exclusive-descriptor lease. Copying a
+independent of the query key/context. Slice.get borrows the sequence referent,
+not the local reference slot. The final checked lookup therefore returns its actual
+candidate without manual bounds scaffolding. Direct indexing and shared/exclusive
+getters preserve their incoming referent dependencies; access through continuing
+stored exclusive references still retains that actual storage lease. Copying a
 selected RowView inside Index.find removes the metadata-element loan, not the
 document loan. Retaining the generic `&RowView` itself would require the index
 to remain alive. Index.find accepts a Copy TextView just as Document.find does;

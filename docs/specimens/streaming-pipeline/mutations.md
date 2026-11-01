@@ -112,19 +112,24 @@ Copy. Explicit `[minimum]` instead creates a snapshot and accepts with true;
 explicit `[&minimum]` has the same borrowing behavior as inference. Body use or a
 specialized Copy type must not choose a different capture policy.
 
-### Infer stronger invocation or writable capture storage
+### Infer ownership or writable capture storage
 
 Without an explicit self receiver, fn cannot consume a captured non-Copy owner
 merely because its body needs to; write consume fn. With an explicit receiver, write
-`fn [value](self: Env)` for that owning contract. Do not combine a mut/consume prefix
-with explicit self. Neither form chooses access from body use.
+`fn [value](self: Env)` for that owning contract. Do not combine consume fn with
+explicit self. A plain fn infers only shared/exclusive environment access.
 
-Likewise fn [var count] cannot mutate count through shared invocation, and
-mut fn [count] cannot reassign an immutable slot. A repeated counter needs exclusive
-invocation and [var count]: use shorthand mut fn or `fn(self: &mut Env)`, not both.
-Owning invocation may also modify writable captured state before consumption; it
-is not the repeated-state protocol. No invocation access can turn a shared capture
-into ownership, and an expected callback cannot upgrade those decisions.
+fn [var count] may mutate count and therefore infers exclusive invocation.
+fn [count] still rejects reassigning its immutable slot, even under consuming
+invocation. An explicitly shared `fn [var count](self: &Env)` rejects the write;
+a shared callable bound rejects a body that inferred exclusive access. Mutating
+only an explicit &mut parameter must leave a literal shared-callable. No receiver
+can upgrade a shared capture or recover ownership through it.
+
+Rename state with [var count = start] and retain immutable configuration alongside
+it. Trying to overwrite that configuration must reject without making all captures
+mutable. Selecting a field in an initializer follows ordinary partial-move and
+custom-Drop rules; capture syntax must not bypass them.
 
 ### Substitute a narrower callback domain
 

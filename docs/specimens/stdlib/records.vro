@@ -47,7 +47,7 @@ pub fn check() -> Bool {
     # Fail on the second comparison, after the first initialized exchange.
     var calls: Usize = 0
     let error = {
-        var compare = mut fn[&mut calls](left, right) -> Result[ops.Ordering, CompareError] {
+        var compare = fn[&mut calls](left, right) -> Result[ops.Ordering, CompareError] {
             calls = calls + 1
             if calls == 2 { return Err(CompareError { call: calls }) }
             Ok(row_order(left, right))
@@ -66,8 +66,7 @@ pub fn check() -> Bool {
     slices.insertion_sort(rows.view_mut(), row_order)
     let selected = {
         let key: Array[U8, 1] = [97]
-        let view = key.view()
-        let position = slices.lower_bound(rows.view(), &view, row_key)
+        let position = slices.lower_bound(rows.view(), &key.view(), row_key)
         rows.get(position).unwrap()
     }
     let ordered = (selected.value.serial == 1 && selected.value.key[0] == 97

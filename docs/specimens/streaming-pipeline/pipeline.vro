@@ -102,7 +102,7 @@ impl[S: stream.Source] Processor[S] {
                 }
 
                 let audit = &mut self.audit
-                let account = mut fn [audit](
+                let account = fn [audit](
                     stats: &mut Stats, config: &Config, phase: Phase, value: U8,
                 ) -> Unit {
                     audit.calls = audit.calls + 1

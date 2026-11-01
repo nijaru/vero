@@ -106,9 +106,8 @@ outcomes, not results from the current compiler.
   not promised. Do not use purity/transitivity as backend assumptions.
 - Replace the final shared Slice.get with explicitly checked indexing. Preserve
   the same data-origin result and comparison count; neither form borrows the local
-  Copy descriptor slot. Substituting a borrowed SliceMut getter is different: its
-  result retains the continuing exclusive-descriptor lease, not a freely longer
-  data origin.
+  reference slot. Shared/exclusive getters borrow the sequence referent; using a
+  continuing stored exclusive reference still retains its actual outer storage lease.
 - Keep a generic &RowView across index destruction. It still borrows metadata;
   copy *selected first when the public Copy contract permits it. The copied view
   retains Document, so freeing Document instead must still reject.

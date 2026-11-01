@@ -107,8 +107,8 @@ can expose an accessible type, not confer new nominal ownership.
 Module declarations and import aliases share one namespace. Lexical lookup selects
 the nearest name, then checks its kind; a wrong-kind name does not trigger fallback.
 A fixed prelude supplies standard types, traits, functions, and Option/Result
-constructors by resolved identity. Its core entries are Copy/Drop, Array/Box/List,
-Slice/SliceMut, Bytes/ByteView/ByteViewMut, TextView/Utf8Error/SliceError/NumericError,
+constructors by resolved identity. Its core entries are Copy/Drop/Sized, Array/Box/List,
+Slice, Bytes/ByteView/ByteViewMut, TextView/Utf8Error/SliceError/NumericError,
 Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender, and drop/replace/swap. Fixed operator traits live in
 std.ops and remain accessible by qualification. The printing conveniences print,
 print_i64, print_u64, and print_usize are also prelude entries; other library names
@@ -362,8 +362,9 @@ Rust's source-`&mut` rule and needs Vero-specific qualification.
 
 ## 3. Borrow types, origins, and loans
 
-`&'a T` is shared access; `&'a mut T` exclusive access. `Slice['a, T]` and
-`SliceMut['a, T]` are contiguous borrowed descriptors with a Usize length.
+`&'a T` is shared access; `&'a mut T` exclusive access. Contiguous variable-length
+storage has referent type `Slice[T]`; its views are `&'a Slice[T]` and
+`&'a mut Slice[T]`, carrying a Usize length.
 References refer to initialized, aligned, valid storage under their permission
 contract. An empty slice supplies no element, addressable element permission,
 or proof that T is inhabited. Dropping a descriptor does not destroy its referent.
@@ -437,23 +438,26 @@ a. Origins are validity relationships, not owner identities or disjointness proo
 alone cannot make a local slot static. Type/origin arguments retain all declared,
 phantom, and alias-carried requirements even if they have no physical representation.
 
-Input well-formedness supplies its implied bounds. Outputs must follow from those
-bounds and declared assumptions; they do not add caller requirements inferred from
-a body. Nominal definitions and alias definitions explicitly bind field/type origins.
+Input well-formedness supplies its implied bounds. Output origin obligations must
+follow from those bounds and declared assumptions; they do not add caller
+requirements inferred from a body. Intrinsic layout-kind requirements are fixed
+separately by the written interface under section 6. Nominal definitions and alias definitions explicitly bind field/type origins.
 Locals may use `'_`.
 
 In function inputs and results, origin arguments may be omitted independently of
 required type/const arguments under [declaration-scoped applications](#declaration-scoped-applications).
 Thus `Watched[T]` infers its origin, while `Watched['data, T]` uses the named relation.
 An origin-only declaration can omit its entire argument list. Each omitted or `'_`
-input origin introduces a distinct invocation binder, not an extra explicit call
+input origin in a named interface introduces a distinct invocation binder, not an extra explicit call
 argument; it does not reuse a nearby named origin. Named origins refer to declared
 binders. These rules apply equally to ordinary records/enums, aliases and standard
 views; nominal fields and alias definitions cannot introduce unnamed origins.
 
-Resolve omitted and `'_` result origins from the symbolic interface, before checking
-the body or any call. In a written anonymous-function result type, an expected
-callable contract neither supplies omitted origins nor overrides these defaults.
+Resolve omitted and `'_` result origins from the symbolic interface, not returned
+provenance or private call-specific facts. Anonymous literals first complete omissions from an
+independently expected callable interface under section 7; the declaration defaults
+below apply where that context supplies no relationship. Explicit origins are never
+overwritten.
 
 First normalize candidate origins proved equivalent to `'static` by declared
 assumptions and input-implied well-formedness facts: proving an origin outlives
@@ -489,7 +493,8 @@ An outer origin is not a reference discovered inside a field, Box, or opaque fam
 Receivers and equivalent free parameters follow the same rules. Hidden captures are
 not candidates. A callable bound, opaque callable bound, or literal with an implicit
 shared/exclusive environment receiver uses that receiver's existing fresh invocation
-origin when explicit inputs contribute no nonstatic candidates. Static-only labels
+origin when explicit inputs contribute no nonstatic candidates and context has not
+already completed the literal's relationship. Static-only labels
 therefore do not displace environment lending. If any nonstatic explicit-input
 candidates exist, use the ordinary rules above, even when they diagnose or select a
 relation the body cannot satisfy. Do not retry with the environment. An owned
@@ -737,8 +742,8 @@ without destroying T. Normal Box destruction destroys T before deallocation.
 There is no user-defined dereference protocol or automatic owning extraction through
 Box. Zero-sized payload allocation may be elided, not logical ownership/cleanup.
 Their descriptors do not imply per-element boxing. The exact aliases are
-`type Bytes = List[U8]`, `type ByteView['a] = Slice['a, U8]`, and
-`type ByteViewMut['a] = SliceMut['a, U8]`.
+`type Bytes = List[U8]`, `type ByteView['a] = &'a Slice[U8]`, and
+`type ByteViewMut['a] = &'a mut Slice[U8]`.
 Their actual implementation migration must remove dedicated type-policy exceptions.
 `List[T].new()` returns an empty owner without allocating or requiring T:Copy;
 `Bytes.new()` is the same constructor through the alias. Layout, length, capacity,
@@ -757,10 +762,9 @@ current opaque handles already provide that cost model.
 | Operation | Intended contract |
 |---|---|
 | `List[T].new()` | Empty initialized owner, no allocation or element construction |
-| `len()` | O(1), Usize; Copy views by value, owners and affine views through a shared receiver |
+| `len()` | O(1), Usize; shared receiver of the owner or sequence referent |
 | `at(index)` | Copy T under T:Copy; trap on bounds |
-| `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference; owners and SliceMut lend through the receiver, shared Slice preserves its data origin |
-| `SliceMut.into_get_mut(index)` | Consume an exclusive view; optional element reference preserves its data origin and incoming ancestry |
+| `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference borrowing the owner or sequence referent |
 | `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
 | `slice(start,end)` / `try_slice(start,end)` | End-exclusive shared view; trap/typed failure, under the receiver contracts below |
 | `set(index,value)` | Bounds-checked initialized replacement; destroy old value |
@@ -779,50 +783,65 @@ into the gap unless the selected element was already last. Bounds failure traps
 before changing the container. An initialized replacement such as set destroys the
 displaced T instead; replace through an exclusive element reference returns it.
 
-Shared Slice operations take the Copy descriptor by value, not an unnecessary
-borrow of its metadata slot. Their exact receiver/result relationships are:
+Slice[T] is a variable-length contiguous referent, not an owned descriptor type.
+Its element type must be Sized. Shared and exclusive views are ordinary
+`&'data Slice[T]` and `&'data mut Slice[T]` references. Their inline descriptors
+carry an address and Usize length; they own no elements. Slice has one method
+interface, with ordinary reference receivers:
 
 ```vero
-impl['data, T] Slice['data, T] where T: 'data {
-    pub fn len(self: Self) -> Usize
-    pub fn at(self: Self, index: Usize) -> T where T: Copy
-    pub fn get(self: Self, index: Usize) -> Option[&'data T]
-    pub fn view(self: Self) -> Self
-    pub fn slice(self: Self, start: Usize, end: Usize) -> Self
-    pub fn try_slice(self: Self, start: Usize, end: Usize) -> Result[Self, SliceError]
+impl[T] Slice[T] {
+    pub fn len(self: &Self) -> Usize
+    pub fn at(self: &Self, index: Usize) -> T where T: Copy
+    pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
+    pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T] {
+        if index < self.len() { Some(&mut self[index]) } else { None }
+    }
+    pub fn set(self: &mut Self, index: Usize, value: T) -> Unit
+    pub fn view['s](self: &'s Self) -> &'s Self
+    pub fn view_mut['s](self: &'s mut Self) -> &'s mut Self
+    pub fn slice['s](self: &'s Self, start: Usize, end: Usize) -> &'s Self
+    pub fn try_slice['s](self: &'s Self, start: Usize, end: Usize)
+        -> Result[&'s Self, SliceError]
+    pub fn split_at_mut['s](self: &'s mut Self, mid: Usize)
+        -> (&'s mut Self, &'s mut Self)
 }
 ```
 
-Only at requires T:Copy; copying the shared descriptor copies no T and allocates
-nothing. get returns None when index >= len. Slicing requires start <= end <= len;
-try_slice returns SliceError.Bounds on failure, with no input borrowing. Empty
-slices are valid but provide no element permission. A shared Slice has no get_mut,
-view_mut, or set operation. ByteView is the same Slice API at U8, not a distinct
-lifetime policy. TextView's value receivers in section 10 follow the same rule.
+Only at requires T:Copy. get/get_mut return None when index >= len, without forming
+an element address. Slicing requires start <= end <= len; try_slice returns
+SliceError.Bounds on failure, with no input borrowing. Empty slices are valid but
+provide no element permission. Shared access cannot call exclusive methods.
+ByteView uses this same interface at U8, not a separate lifetime policy.
 
-Value receivers preserve the described data origin and every owner, storage, and
-referent dependency already carried by the descriptor; they add no loan of its local
-metadata slot. In particular, copying a short reborrow does not recover an ancestor's longer
-origin. A returned element reference or subslice may outlive intermediate shared
-descriptor bindings, not its backing owner or any real incoming lease. A helper
-can return data.get(index) or data.try_slice(start,end) with the same data origin
-as direct checked indexing/slicing, without T:Copy/static or manual bounds scaffolding.
-This is an origin equivalence, not a different call-evaluation rule: the receiver
-is copied before ordinary arguments run. If an index argument reassigns the source
-descriptor binding, get uses the prepared earlier descriptor; place indexing below
-instead reads that binding's current metadata after index effects. Neither form
-retargets an already returned reference.
-The [shared-view witnesses](design-witnesses.md#shared-view-results-and-descriptor-storage)
-include direct, wrapped, and function-value calls and the distinct backing-owner
-and exclusive-storage failures.
+Dot calls reborrow the sequence referent through the reference, not the reference
+variable's metadata slot. Thus an immutable binding holding an exclusive reference
+can call get_mut or split_at_mut; var is needed to replace the reference, not mutate
+its elements. Results can retain the incoming data origin when that referent loan
+permits it. Helper extraction needs neither a consuming getter nor a writable local:
 
-Array/List getters and borrowed views instead borrow their owning receiver.
-Their len signature is `len(self: &Self) -> Usize`; it does not consume an owner.
-SliceMut likewise lends through its continuing descriptor for get/get_mut, view/
-view_mut, and shared slice/try_slice. Their results use that receiver loan, not
-freely the longer external data origin; long-origin exclusive extraction uses the
-consuming lookup or split below. These are ordinary declared interfaces, not an
-implicit reference flattening or a private-body exception.
+```vero
+fn element_mut['data, T](data: &'data mut Slice[T], index: Usize)
+    -> Option[&'data mut T] {
+    data.get_mut(index)
+}
+```
+
+Reborrowing does not lengthen a short view or erase its incoming ancestry. In
+particular, access through `&'slot mut &'data mut Slice[T]` retains the actual
+continuing reference-storage lease; it cannot export a child freely for 'data.
+A shared path cannot exercise an embedded exclusive capability exclusively.
+Array/List methods still borrow the owning receiver's storage: view takes &'s Self
+and returns &'s Slice[T]; view_mut takes &'s mut Self and returns &'s mut Slice[T].
+TextView's value
+receivers in section 10 preserve their independently carried data origin.
+
+The [view witnesses](design-witnesses.md#shared-view-results-and-descriptor-storage)
+include direct, wrapped, and function-value calls and distinguish backing-owner
+loans from actual reference-storage leases. Indexing and getters agree about
+referent dependencies, not evaluation timing: method preparation reborrows its
+selected receiver before arguments run. Place indexing reads current metadata after
+index effects. Neither form retargets an already returned reference.
 
 Index syntax `container[index]` denotes a checked element place. Acquiring Copy
 T copies; use `&container[index]` or `&mut container[index]` for borrowing. It
@@ -833,91 +852,42 @@ stable while evaluating the index. This does not acquire or borrow the whole
 container's contents. After the index completes, require initialized storage and
 use that place's then-current contents for bounds checking and element-address
 formation. Do not retain an old List buffer pointer/length across index effects.
-The same rule reads a Slice/SliceMut descriptor from its place at this point, not
-an earlier snapshot. A non-place base instead produces an ordinary temporary owner
-in the existing full-expression region under section 8; indexing adds no cleanup
-boundary.
+The same rule reads a slice reference's current metadata at this point, not an
+earlier snapshot. A non-place base produces an ordinary temporary owner in the
+existing full-expression region under section 8; indexing adds no cleanup boundary.
 
 For plain assignment, prepare the RHS first, then evaluate that indexed destination
 in base-before-index order. Compound assignment instead resolves and reserves the
 place before its RHS under section 6, using the same base/index rules. An exit skips
-all unstarted later steps without rolling
-back completed effects. Existing loans still constrain mutation and final access.
-Indexing itself creates no reservation; an enclosing direct `&mut place` call
-argument keeps its ordinary eligibility. Initially indexing is for array/list/slice
-storage; no user-defined indexing protocol is silently introduced with different
-lifetimes. The [indexed-place witness](design-witnesses.md#indexed-place-evaluation-and-tuple-selectors)
+all unstarted later steps without rolling back completed effects. Existing loans
+still constrain mutation and final access. Indexing itself creates no reservation;
+an enclosing direct `&mut place` call argument keeps its ordinary eligibility.
+Initially indexing is for array/list/slice storage; no user-defined indexing protocol
+is introduced. The [indexed-place witness](design-witnesses.md#indexed-place-evaluation-and-tuple-selectors)
 distinguishes reads from assignment and checks state changes during index evaluation.
 
-Indexing an owned array/list borrows that owner's storage. Indexing through an owned
-Slice/SliceMut descriptor instead accesses its described external region: the result
-may use its data origin, preserving every incoming ancestor dependency, without
-borrowing the local descriptor slot merely to retain its metadata. An immutable
-SliceMut binding can grant exclusive element access; var is needed to replace the
-descriptor, not mutate its elements. A descriptor obtained through a receiver borrow
-still has that short data origin and ancestry. This does not lengthen a reborrow.
-Shared Slice.get preserves the same data origin as owned-descriptor indexing.
-Receiver-borrowing getters on Array/List and SliceMut retain their declared receiver
-origin; replacing direct SliceMut indexing with get_mut is not automatically an
-equivalent origin contract.
+Indexing an owned array/list borrows that owner's storage; indexing through a slice
+reference accesses its referent, preserving every incoming ancestor dependency.
+Neither direct indexing nor a getter adds a loan of an independent local reference
+slot merely to retain its metadata. Actual loans inherited through stored references
+remain. Element loans prevent conflicting replacement, movement, growth or
+destruction. Different dynamic indexes alone do not prove independence.
 
-Element loans prevent conflicting replacement, movement, growth, or destruction.
-Different dynamic indexes alone do not prove independence. The SliceMut interface
-keeps borrowing distinct from consuming lookup and split, under ordinary input
-well-formedness:
+split_at_mut requires mid <= len, otherwise traps before forming child addresses.
+It reborrows regions [0,mid) and [mid,len), jointly usable with invariant T and all
+incoming ancestry. It allocates nothing and neither clones, moves nor destroys any T.
+Empty endpoints are valid; zero-sized elements retain distinct logical positions
+even when numeric addresses coincide. Empty regions provide no element permission.
+The parent is suspended for conflicting use while children remain live; ordinary
+plain-reference cleanup need not dereference it. There is no separate consuming
+lookup or split API. Ordinary value arguments still transfer exclusive references;
+write `helper(&mut *data)` to retain a parent through a free-function call.
 
-```vero
-impl['data, T] SliceMut['data, T] where T: 'data {
-    pub fn len(self: &Self) -> Usize
-    pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
-    pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T]
-    pub fn into_get_mut(self: Self, index: Usize) -> Option[&'data mut T] {
-        if index < self.len() { Some(&mut self[index]) } else { None }
-    }
-    pub fn view['s](self: &'s Self) -> Slice['s, T]
-    pub fn view_mut['s](self: &'s mut Self) -> SliceMut['s, T]
-    pub fn slice['s](self: &'s Self, start: Usize, end: Usize) -> Slice['s, T]
-    pub fn try_slice['s](self: &'s Self, start: Usize, end: Usize)
-        -> Result[Slice['s, T], SliceError]
-    pub fn into_split_at_mut(self: Self, mid: Usize) -> (Self, Self)
-}
-```
-
-The borrowed getters and slicing operations use the same bounds/failure rules as
-shared Slice, but retain the actual continuing exclusive-descriptor lease. Obtaining
-a short shared view and then using its value-receiver methods preserves that lease;
-it does not turn stored exclusive access into independently copyable long-lived data.
-view_mut/get_mut require writable descriptor storage for their receiver borrow;
-direct owned-descriptor indexing may modify elements through an immutable binding.
-
-into_get_mut is the ordinary consuming checked lookup shown above, not another
-trusted primitive. Acquire the ready descriptor before evaluating index, as for
-other value-receiver calls; rebinding its former slot cannot retarget the lookup.
-For index < len, return the actual element reference with the descriptor's data
-origin and every incoming lease. Otherwise return None without forming an element
-address. Both branches consume the descriptor, including on an empty view or an
-index of Usize.MAX; callers keeping the view use receiver-borrowing get_mut instead.
-The operation is O(1), allocates and clones nothing, and moves or destroys no T.
-Implicit cleanup of the consumed plain descriptor does not dereference its elements.
-An immutable descriptor binding suffices. A short receiver-derived descriptor still
-has its short origin: consumption neither lengthens it nor erases storage ancestry.
-
-For into_split_at_mut, require mid <= len, otherwise trap before forming child
-addresses. Consume a ready descriptor and return regions [0,mid) and [mid,len),
-jointly usable with the same
-data origin, invariant T, and all incoming storage ancestry. No output borrows the
-consumed descriptor's former slot. The split allocates nothing and neither clones,
-moves nor destroys any T. Empty endpoints are valid; zero-sized elements remain
-distinct logical positions even when numeric addresses coincide. Empty regions provide no element permission.
-For a shorter receiver-bound split, compose view_mut().into_split_at_mut(mid);
-no separate borrowed split alias or privileged origin extension is required.
-
-This operation plus ordinary indexing suffices for a source mutable iterator: take
-its ready remainder out of Option with replace, consume-split one element, borrow
-that element through the owned head descriptor, and reinstall only the disjoint
-tail. The suspended head descriptor may undergo plain implicit cleanup; it must
-not be acquired again while its returned child remains needed. The continuing
-iterator never contains the old whole descriptor.
+A source mutable iterator takes its ready remainder out of Option with replace,
+splits off one element, borrows it through get_mut, and reinstalls only the disjoint
+tail. The suspended head and whole references may undergo plain implicit cleanup,
+but must not be acquired again while returned children remain needed. The continuing
+iterator never contains the old whole reference.
 
 PushError[T] is an ordinary public-field record `{ item: T, error: AllocationError }`
 without its own Drop. On success the prepared item belongs to exactly one list
@@ -942,7 +912,7 @@ A List also provides ordinary fallible bulk copying:
 
 ```vero
 impl[T] List[T] {
-    pub fn try_extend_from_slice['src](self: &mut Self, source: Slice['src, T])
+    pub fn try_extend_from_slice['src](self: &mut Self, source: &'src Slice[T])
         -> Result[Unit, AllocationError] where T: Copy
 }
 ```
@@ -1228,12 +1198,43 @@ cannot rescue an invalid match or body.
 
 ## 6. Generics, methods, and requirements
 
-Check every source declaration once under symbolic parameters and declared bounds,
+Check every source declaration once under symbolic parameters and published requirements,
 including unused declarations. Local acquisition, reference creation, captures,
 matching, and numeric selection are frozen checked operations. Substitution does
 not recheck source, infer stronger bounds, or repair an invalid body. Unknown owned
 T can be destroyed and transferred; it grants no arithmetic, Copy, equality, or
 member operations without the corresponding requirements.
+
+### Sized values and referent types
+
+Sized means a type has a fixed value layout at each concrete instantiation.
+References are Sized, including the address-and-length references to Slice[T];
+Slice[T] itself is referent-only. Bare slices cannot be owned parameters/results,
+inline fields, array/list elements or Box payloads. Empty slices do not make their
+referent type Sized. This baseline has no user-defined variable-size records.
+
+Type parameters do not have a universal implicit Sized bound. A reference-only
+helper `fn identity_ref[T](value: &T) -> &T` therefore accepts a slice referent
+without an opt-out annotation. Written value positions require Sized: an owned T
+parameter/result, a field of type T, or an argument to a constructor requiring
+Sized, such as Array/List/Box/Option/Result. These intrinsic layout requirements
+determine the declaration's parameter kinds from its whole written interface,
+including results, before body checking, and are published as Sized requirements.
+Thus `fn empty[T]() -> List[T]` already requires Sized T; its body needs no repeated
+bound. An unused T or one used only as a reference target remains unrestricted
+unless another declared requirement restricts it. A body-only need for
+Sized requires an explicit bound; specialization cannot supply it.
+
+Propagate these requirements through transparent aliases and public type
+applications. They are type-formation requirements, not proof of a result value,
+an outlives relationship or an arbitrary user-trait bound. Conditional method
+requirements stay within their declared domain: `where Self: Sized` can restrict
+one owning method without excluding slice implementations from the whole trait.
+Absent such a condition, an owning Self position restricts the trait's Self kind.
+An associated family returned by value publishes its Sized requirement over its
+entire admissible domain; a reference-only associated target need not be Sized.
+Copy implies Sized. A by-value opaque return is Sized without exposing its hidden
+representation or requiring unrelated captured type parameters to be Sized.
 
 ### Declaration-scoped applications
 
@@ -1817,21 +1818,34 @@ A closure is a concrete anonymous environment plus an ordinary call contract.
 Capture slots represent lexical bindings or inferred borrowed parts, not publicly
 projectable/destructurable record fields, including through an explicit environment
 receiver.
-Write `fn`, `mut fn`, or `consume fn`, an optional origin binder list, an optional
+Write `fn` or `consume fn`, an optional origin binder list, an optional
 capture list, parameters, optional result/domain annotations, then its body:
 `fn['call] [value](item: &'call T) -> R { ... }` illustrates the order.
 An explicit origin binder list is nonempty and contains only origins; it precedes
 the optional capture list. An empty `[]` is an exhaustive empty capture list.
-There are no type/const-generic literals or capture expressions/renamings.
-Contextual inference may supply wholly omitted parameter/result type annotations.
-Origin omissions within written types instead follow section 3's input-binding and
-result-elision rules. Context may first supply absent parameter types; result
-elision then uses that symbolic input interface, not the body. Origin binders scope
-over the call contract/body; captured origins remain fixed.
+There are no type/const-generic literals. Origin binders scope over the call
+contract/body; captured origins remain fixed.
+
+An independently available expected callable interface supplies omitted parameter/
+result types and omitted origins inside written types of an anonymous literal.
+Match the written type structure and preserve the expected interface's fresh
+invocation binders, fixed origins, complete domain and input/result correlations.
+Explicit origins are not overwritten; ordinary interface adaptation still applies.
+Only remaining omissions without contextual information use section 3's declaration
+defaults. Adding a type annotation that repeats the expected shape must not silently
+replace its origin relationships with new binders or a receiver default.
+
+Do not derive the expectation from the same body's returned provenance, invent
+outlives assumptions, or retry with another policy after a conflict. A literal has
+one checked contract, not a new instantiation per use. Named interfaces retain
+declaration-time elision; a body cannot strengthen them. For example a factory
+returning `impl['data] fn() -> ByteView['data]` may implement it with
+`fn [data]() -> ByteView { data }`: the written view type keeps the expected
+external-data relationship rather than borrowing the environment.
 
 An omitted capture list always shared-borrows the runtime places used from enclosing
 bindings, even for Copy reads. Infer borrow granularity, never ownership, value
-snapshots, exclusivity, slot writability, or invocation access. Resolve captures from
+snapshots, exclusive captures, or slot writability. Resolve captures from
 the checked source, not specialization, optimization, or escape requirements.
 
 Copy decides what ordinary acquisition does, not whether capture should be an
@@ -1871,14 +1885,18 @@ parameters are eligible outer bindings. Nested literals contribute the outer pla
 needed to construct their captures, not their own parameters/locals. An inner whole
 owned or exclusive entry cannot upgrade an implicitly shared outer capture.
 
-An explicit list names distinct whole runtime lexical bindings, is exhaustive, and
-is constructed left-to-right; there are no field-path entries. Do not prune unused
-owned captures or narrow an explicit whole-binding borrow based on the body:
+An explicit list is exhaustive, has distinct environment binding names, and is
+constructed left-to-right. Shorthand entries name whole runtime lexical bindings;
+owned initializers can select or construct a value. There are no field-path entries.
+Do not prune unused owned captures or narrow an explicit whole-binding borrow based
+on the body:
 
 | Entry | Environment storage |
 |---|---|
 | `[x]` | Acquire x into an immutable owned slot |
 | `[var x]` | Acquire x into a writable owned slot |
+| `[name = expression]` | Acquire the expression into an immutable owned slot |
+| `[var name = expression]` | Acquire the expression into a writable owned slot |
 | `[&x]` | Shared-borrow x's place |
 | `[&mut x]` | Exclusively borrow x's place |
 
@@ -1890,38 +1908,57 @@ of omitted-list inference. A scalar factory returning a snapshot therefore write
 `fn [limit](value: I64) -> Bool { value > limit }`; omitting the list borrows the dead
 parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
 
-Invocation and construction are independent. Declare invocation access once, using
-the same rule in literals, bounds, and opaque bounds. It is more than the minimum
-access required by the body: a consuming invocation destroys its remaining captures
-before returning control, even when the body only reads them. Shared/exclusive
-invocation borrows rather than consumes the environment. The body alone does not
-determine which cleanup contract is intended.
+Initializer expressions resolve in the enclosing lexical scope; new capture names
+are visible only in the callback body, not in another entry's initializer. Each
+expression executes once at the literal's ordinary construction position, even if
+the helper never calls it. Effects and `?` in an initializer belong to that enclosing
+scope. Acquisition, partial moves, custom-Drop restrictions, joint readiness and
+cleanup are ordinary; `[payload = packet.payload]` grants no whole-record extraction
+privilege. Repeated reads of a Copy source may initialize distinct names; repeating
+an affine transfer rejects. `[var count = start, settings]` expresses fresh mutable
+state beside immutable configuration without staging locals or granting mutation
+to every owned capture.
 
-| Form | Invocation access |
+Capture permissions and invocation access serve different purposes. A plain
+anonymous `fn` without explicit self infers the minimum shared or exclusive
+environment receiver needed by its checked operations. It does not infer ownership
+or consuming invocation. Bounds remain explicit: `F: fn(...)` promises shared
+invocation, `F: mut fn(...)` exclusive, and `F: consume fn(...)` consuming.
+Nominal call methods likewise keep their declared receivers.
+
+| Literal form | Invocation access |
 |---|---|
-| `fn(args)` without explicit self | Shared `&Env` |
-| `mut fn(args)` without explicit self | Exclusive `&mut Env` |
+| `fn(args)` without explicit self | Infer shared `&Env` or exclusive `&mut Env` |
 | `consume fn(args)` without explicit self | Own Env |
-| `fn(self: &Env, args)` | Shared, with an explicit receiver relationship |
-| `fn(self: &mut Env, args)` | Exclusive, with an explicit receiver relationship |
+| `fn(self: &Env, args)` | Explicitly require shared access |
+| `fn(self: &mut Env, args)` | Explicitly require exclusive access |
 | `fn(self: Env, args)` | Own Env |
 
-With an explicit receiver, write only `fn`; the distinguished first self parameter
-must have type Env, &Env, or &mut Env, with optional reference origins. Do not combine
-`mut fn` or `consume fn` with explicit self, even when the declarations would agree.
-Without explicit self the prefixes select the same receiver access. Shared/exclusive
-receivers supply only the no-nonstatic-explicit-candidate default in section 3;
-explicit self instead participates in ordinary input-origin selection. Adding an
-explicit receiver can therefore require naming a result relationship when other
-borrowed inputs exist. The body and expected contract never strengthen invocation
-access or change captures.
+Infer access to the captured environment, not whether the body contains a write.
+Mutating an explicit `&mut T` parameter alone requires no exclusive Env. Calling a
+declared exclusive operation on captured C, reborrowing through a captured exclusive
+reference, or lending an exclusive reference to captured storage does. Use declared
+callee contracts, not their implementations. A writable capture that is only read
+can still yield shared invocation. An immutable owned capture stays immutable under
+exclusive or consuming invocation; an owned exclusive reference can mutate its
+referent without making its own descriptor slot writable.
 
-Moving out an owned capture requires owning invocation. Mutating captured state
-requires exclusive or owning invocation plus the appropriate slot/referent access.
-An owning receiver still cannot extract ownership through a borrowed capture.
-`Self` remains the lexical implementing type. Env denotes the literal's concrete
-environment, the subject of a callable bound, or the hidden type of an opaque bound;
-it does not expose capture fields.
+A consuming call destroys remaining captures before returning even if its body only
+reads them. Write consume fn (or an owned explicit self) both for that cleanup
+choice and for extraction of affine owned captures; do not silently infer it from
+a move. Borrowed captures never grant owning extraction. An explicit receiver
+freezes the contract and rejects stronger body access. There is no mut fn literal
+prefix; its bound spelling is not a second literal syntax. Do not combine consume
+fn with explicit self.
+
+Borrowed receivers retain section 3's result-default rules when context has not
+already supplied the relationship. Explicit self participates in ordinary input
+selection. Inference never changes capture acquisition, grants writable permission,
+or repairs escape. A body edit can change a local inferred callback from shared to
+exclusive and therefore reject an immutable callback slot or a published shared
+bound; diagnose the captured operation causing that change. `Self` remains the
+lexical implementing type. Env denotes the concrete environment or the subject
+of a callable/opaque bound; it does not expose capture fields.
 
 Shared invocation can adapt to exclusive and either to consuming invocation when
 the complete domain, results, and cleanup permit it. In particular, consuming
@@ -1939,7 +1976,7 @@ fn viewer(data: Bytes) -> impl fn() -> ByteView {
 }
 ```
 
-The bound and literal independently apply the same receiver default. Use an explicit
+The bound supplies the literal's expected receiver/result relationship. Use an explicit
 reference receiver such as `fn(self: &Env) -> &I64` or
 `fn(self: &mut Env) -> &mut I64` for named or mixed-input relationships; `Env` remains
 available rather than compulsory for simple lenders. Callers still write
@@ -1948,11 +1985,11 @@ retained result loan and reference-wrapper storage lease. A consuming receiver m
 return external descriptors/owned captures, not storage it destroys.
 
 A captured shared view returning `ByteView['data]` instead publishes independence
-from the environment. Omitting that relationship may conservatively tie the result
-to the receiver even when the body merely copies external metadata. Neither body
-inspection nor Copy eligibility recovers the stronger contract for a caller.
-Adding a nonstatic-origin-bearing argument disables the fallback; keep a fixed
-relationship explicit when an API must survive that refactoring.
+from the environment. Without that written or contextual relationship, omission
+may conservatively tie the result to the receiver even when the body merely copies
+external metadata. Neither body inspection nor Copy eligibility recovers a stronger
+public contract. Adding a nonstatic-origin-bearing argument disables the fallback;
+keep a fixed relationship explicit in an API that must survive that refactoring.
 
 Higher-ranked contracts use `for['a] fn(...) -> ...`. For an explicit domain,
 parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.
@@ -1985,9 +2022,9 @@ report.send(writer)?
 Ok(())
 ```
 
-The header is the ordinary fn/mut fn/consume fn literal header without its opening
-body brace: invocation access remains written, captures and origin/type/domain
-annotations have their existing meanings, and omitted captures remain shared borrows.
+The header is the ordinary fn/consume fn literal header without its opening body
+brace: borrowed invocation access is inferred unless self is explicit. Capture,
+origin/type/domain annotations have their existing meanings, and omitted captures remain shared borrows.
 After the initializer's statement separator, every remaining statement/tail in this
 brace block belongs to that closure. The initializer expression's result becomes
 this block's tail result. Statements before use stay outside the closure. Nested
@@ -2001,7 +2038,7 @@ It is not a bound value, receiver placeholder, partial application or duplicatio
 request. Missing/multiple markers and markers under conditionals, blocks, lazy
 operands or function bodies reject; ordinary literals remain available for those
 construction scopes. Selected public parameter contracts provide ordinary contextual
-typing, not overload selection or inferred invocation access.
+typing, not overload selection or context-selected invocation access.
 
 This elaborates to the exact RHS expression with an ordinary closure literal in
 that slot and the following source as its braced body. Unlike a pipe, do not prepare
@@ -2694,12 +2731,12 @@ finite decimal with a decimal point or exponent, preserving negative zero; infin
 use inf/-inf and NaN uses NaN without a payload-preservation promise. Text/TextView
 use quoted UTF-8. Escape quote, backslash, LF/CR/tab/NUL and other ASCII control/DEL
 bytes; other valid UTF-8 is retained. A singleton tuple prints `(value,)`, other
-tuples `(values)`, and Array/List/Slice/SliceMut use `[values]`. References and Box
+tuples `(values)`, and Array/List/Slice use `[values]`. References and Box
 format the referent, never an address. No standard function-pointer/callable Debug
 implementation is implied.
 
 Transparent aliases cannot select another presentation: Bytes and ByteView are
-List[U8]/Slice[U8] and therefore print numeric elements. `std.fmt.bytes(view)` is an
+List[U8]/&Slice[U8] and therefore print numeric elements. `std.fmt.bytes(view)` is an
 ordinary borrowed-view adapter whose Debug prints `b"..."`, escaping nonprintable
 and non-ASCII bytes with lowercase two-digit hex. It retains that view's real loans.
 It does not validate bytes as text, copy storage, or change the aliased type's Debug.
@@ -2931,7 +2968,7 @@ Checking failures exit 1, invalid CLI usage 2, successful inspection 0.
 
 The declaration projection contains resolved parameter/result types and labels,
 explicit declaration arguments/defaults, implicit invocation binders, origin/domain
-requirements, associated members, conditional Copy/Debug/variance/inhabitation facts,
+requirements (including intrinsic Sized requirements), associated members, conditional Copy/Debug/variance/inhabitation facts,
 must-use, opaque exposed bounds/dependencies and callable contracts. Distinguish
 implicit invocation origins from explicit origin argument slots: printing a fresh
 name must not suggest a replacement declaration that adds a new caller argument.
@@ -2942,8 +2979,8 @@ naming inaccessible identities. Layout/ABI details appear only when actually pro
 
 A local node query additionally shows its inferred type, selected constructor/
 method/trait identity and applied arguments, parameter-slot mapping, and literal
-capture/invocation contracts where applicable. Captures are construction-time modes
-and source places, not a snapshot inferred merely because their type is Copy.
+capture/invocation contracts where applicable, including the captured operations
+requiring exclusive invocation. Captures are construction-time modes and source places or initializers, not a snapshot inferred merely because their type is Copy.
 Mark local implementation information as local rather than an exported guarantee.
 At a generic definition, report its frozen symbolic facts, not a favorable concrete
 caller's instantiation or a rechecked body. An imported opaque result still exposes

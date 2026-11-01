@@ -6,11 +6,11 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 
 ## Preserve the contract
 
-- Extract the iterator's head borrowing into a free function accepting an owned
-  SliceMut['data,T] and returning an explicitly data-origin reference. Use the same
-  checked split and bounds policy. Do not silently replace it with get_mut's shorter
-  receiver-borrowing interface or a borrow of an owned temporary array.
-- Replace head.into_get_mut(0).unwrap() with owned-descriptor indexing
+- Extract the iterator's head borrowing into a free function accepting
+  &'data mut Slice[T] and returning an explicitly data-origin reference. get_mut
+  and indexed borrowing must preserve that relationship; neither borrows an
+  independent local reference slot. A temporary backing array is different.
+- Replace head.get_mut(0).unwrap() with indexed borrowing
   `let item: &'data mut T = &mut head[0]` and plain implicit head cleanup. Preserve
   the element origin and incoming ancestry; acquiring head after that borrow is
   not equivalent to leaving it for cleanup.
@@ -35,14 +35,14 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 
 ## Reject for the intended reason
 
-- Replace the iterator's consuming split with a split through a short &mut receiver,
-  or return head.get_mut(0) for the long data origin. This attempts to export a
-  receiver/local-slot loan; longer-lived backing alone does not grant it.
+- Keep the remainder installed and split through a continuing
+  &'slot mut &'data mut Slice[T], then export a child for 'data. This attempts to
+  erase its actual reference-storage lease; longer-lived backing does not grant it.
 - In the owned-indexing alternative, explicitly acquire head after borrowing its
   element: use drop(head), let _ = head, an identity call or an owning capture before
-  returning item. Plain implicit cleanup does not acquire a suspended descriptor.
-  In the consuming-lookup form head is already transferred; reusing it is a separate
-  moved-value error, not this readiness control.
+  returning item. Plain implicit cleanup does not acquire a suspended reference.
+  Passing an exclusive reference by value to a free helper instead transfers it;
+  reusing that old binding is a separate moved-value error.
 - Keep the old whole remainder in self while returning an exclusive head, or
   reinstall that whole descriptor after splitting. Its overlapping capabilities
   are suspended; a local assignment cannot bypass uniform readiness.
@@ -74,8 +74,8 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - Abandon an owning iterator immediately, after one item, and at exhaustion. Replace
   T with a zero-sized Drop-bearing type: logical element count, not address inequality,
   determines yields and cleanup. A mutable borrowed iterator must destroy no T.
-- Consume a shorter reborrow with into_split_at_mut, then try to retain its result
-  beyond the parent receiver lease. Consumption must preserve that incoming ancestry.
+- Split a shorter reborrow with split_at_mut, then try to retain its result
+  beyond the parent receiver lease. Splitting must preserve that incoming ancestry.
 - Split at zero and len, and exhaust an empty iterator repeatedly. No element is
   fabricated. An out-of-bounds split traps; no normal-error rollback or unwinding
   cleanup is promised.

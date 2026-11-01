@@ -69,7 +69,7 @@ large-collection sorting policy. Heapsort remains a useful later pressure case.
 ## Borrowing, helper extraction, and primitive boundary
 
 `exchange_previous` is a complete ordinary helper, not an intrinsic. It consumes
-a short `data.view_mut()` descriptor, splits it at slot, then calls ordinary swap
+a short explicit `&mut *data` reborrow, splits its referent at slot, then calls ordinary swap
 on the left region's last element and right region's first. The sort establishes
 `0 < slot < len` before calling it; each operation still checks its own bounds.
 Dynamic index inequality alone grants no disjoint access. The split supplies it.
@@ -78,7 +78,7 @@ cleanup; no element reference is retained across the next comparison or exchange
 
 The boundary is the [existing container and split contract](../../core-design.md#4-nominal-data-and-ordinary-containers),
 [initialized swap](../../core-design.md#owned-record-field-transfers), and ordinary
-Usize arithmetic. Length/index address formation and consuming split require
+Usize arithmetic. Length/index address formation and disjoint splitting require
 trusted storage operations. Swap exchanges ready initialized T without cloning,
 allocation or T destruction and preserves embedded obligations. No new swap_at,
 raw pointer, unchecked hole or private-body privilege is introduced. Empty and
@@ -90,7 +90,9 @@ is passed by ordinary value: a named function copies, an affine closure transfer
 and `&mut compare` retains the caller's environment/state through ordinary
 [callable forwarding](../../core-design.md#receiver-adjustment-and-function-values).
 Only slots needing exclusive invocation are var. The wrapper owns its comparator
-in `[var compare]`; borrowed forwarding does not destroy the target environment.
+in `[var compare]`; the literal infers exclusive invocation from that declared
+callback operation. Immutable configuration captures would remain read-only.
+Borrowed forwarding does not destroy the target environment.
 Errors cannot hide a reference to a dead per-comparison element borrow or local
 callback environment. Ordinary cleanup checks still apply to E and captures.
 
@@ -129,10 +131,10 @@ a support gap, not a rejected ownership program. No checking time, native speed,
 cleanup execution or observed user-authoring success is established by this source.
 
 The first executable algorithm slice is the shared-search route: Usize lengths and
-arithmetic, Slice[T] descriptors and indexed shared borrowing, and environment-free
+arithmetic, &Slice[T] references and indexed shared borrowing, and environment-free
 function values with fresh invocation borrows. It needs the generic lower_bound
-body checked once and lowered from checked operations. Sorting then adds SliceMut,
-consuming split/tuple results and indexed exclusive exchange; the stateful/fallible
+body checked once and lowered from checked operations. Sorting then adds &mut Slice[T],
+disjoint split/tuple results and indexed exclusive exchange; the stateful/fallible
 callers additionally need closure forwarding and cleanup. Deliver these prerequisites
 in dependency-closed compiler increments, not a monomorphic U64 translation claimed
 as this specimen's execution. Array-based drivers need their separate array support.

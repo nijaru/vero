@@ -195,7 +195,7 @@ after the sink is destroyed, then drops exactly once on explicit disposal. No un
 error, implicit conversion or carrier-ending loan erasure is allowed. A failing UTF-8
 write may stop inside a scalar; success presentation and error atomicity are distinct.
 
-Aliases must agree: Bytes/List[U8] and ByteView/Slice[U8] print numeric elements.
+Aliases must agree: Bytes/List[U8] and ByteView/&Slice[U8] print numeric elements.
 The explicit fmt.bytes view adapter escapes 255 without copying or text validation,
 and retains real borrowing. Reject hidden pointer display, inferred redaction, private
 layout traversal, copying affine fields or narrow-body permission. The marker is not a
@@ -1083,10 +1083,18 @@ fresh invocation scopes: their inputs/results do not join the enclosing function
 candidate set. Erased static alias arguments do not supply an all-static fallback;
 retained input requirements may prove a surviving candidate static. If every actual
 candidate is static and there is no implicit borrowed receiver, use static. A pointer
-with no candidate still has no source. A noncapturing literal with a written,
-elided view result and a static-only input still chooses its implicit receiver;
-compatibility with a static-result function pointer needs a named static result or
-a wholly context-supplied result type, not favorable body inspection. A local
+with no candidate still has no source. Without contextual origin information, a
+noncapturing literal with an elided view result and a static-only input chooses its
+implicit receiver. An independently expected static-result pointer can instead
+complete the omitted origin inside a written view type; favorable body inspection
+cannot manufacture that expectation. Require this annotation-preserving case:
+
+```vero
+let get: fn(ByteView['static]) -> ByteView['static] =
+    fn [](data: ByteView['static]) -> ByteView { data }
+```
+
+The result retains static backing whether its type annotation is present or omitted. A local
 descriptor containing static data, or a local T satisfying T:static, does not make
 its outer storage reference static.
 
@@ -1103,23 +1111,23 @@ owned invocation have no receiver-origin fallback.
 
 ## Shared-view results and descriptor storage
 
-Shared Slice accessors preserve the described data origin, not the lifetime of a
-local Copy descriptor. Checked lookup must compose without manual bounds scaffolding
-or a Copy/static requirement on T:
+Slice accessors borrow the sequence referent, not an independent local reference
+slot. Checked lookup must compose without manual bounds scaffolding, a consuming
+lookup variant, or a Copy/static requirement on T:
 
 ```vero
-fn element['data, T](data: Slice['data, T], index: Usize) -> Option[&'data T] {
+fn element['data, T](data: &'data Slice[T], index: Usize) -> Option[&'data T] {
     data.get(index)
 }
 
-fn indirect_element['data, T](data: Slice['data, T], index: Usize)
+fn indirect_element['data, T](data: &'data Slice[T], index: Usize)
     -> Option[&'data T] {
-    let get: fn(Slice['data, T], Usize) -> Option[&'data T] = Slice['data, T].get
+    let get: fn(&'data Slice[T], Usize) -> Option[&'data T] = Slice[T].get
     get(data, index)
 }
 
-fn window['data, T](data: Slice['data, T], start: Usize, end: Usize)
-    -> Result[Slice['data, T], SliceError] {
+fn window['data, T](data: &'data Slice[T], start: Usize, end: Usize)
+    -> Result[&'data Slice[T], SliceError] {
     data.try_slice(start, end)
 }
 
@@ -1141,85 +1149,86 @@ fn shared_view_demo() -> (I64, I64) {
 }
 ```
 
-Expected: (7, 9). The descriptor bindings end before the returned references are
-read; owner remains alive. element and indirect_element have the same relationship,
-including the explicit value receiver in the function-pointer interface. Shared
-Slice.view/slice/try_slice and ByteView's identical alias operations preserve that
-relationship too. TextView.slice/try_slice/as_bytes likewise keep data origin across
-intermediate Copy descriptors. Repeat lookup with affine T such as Bytes: only
-Slice.at, which returns an owned copy of T, needs T:Copy.
+Expected: (7, 9). The reference bindings end before the element references are
+read; owner remains alive. Direct, qualified and function-value calls preserve the
+same data relationship. ByteView is the identical shared slice-reference alias.
+TextView.slice/try_slice/as_bytes likewise preserve independently carried data
+across intermediate descriptors. Repeat lookup with affine T such as Bytes:
+only at, which returns an owned copy of T, needs T:Copy.
 
-The safety controls distinguish descriptor storage from its actual backing:
+The safety controls distinguish reference storage from its actual backing:
 
-- Mutating, moving, or destroying owner while a returned reference/subslice is still
-  needed rejects. Copying metadata must not release the data loan or retarget a
-  reference after a descriptor binding is reassigned.
+- Mutating, moving or destroying owner while a returned reference/subslice is needed
+  rejects. Copying metadata cannot release its data loan or retarget a result.
 - Returning a reference/subslice of make_owner().view() past that full expression
-  rejects; the temporary backing owner is not extended. A literal byte/text view
-  instead has its specified actual static backing.
-- A shared Slice copied from a shared descriptor slot may preserve its independent
-  data origin. It must retain every incoming dependency already carried by that
-  descriptor, including any earlier exclusive-storage lease.
-- Starting from a short SliceMut.view() and then applying shared value-receiver
-  accessors preserves the short origin and real parent lease. It cannot restore
-  a longer origin merely because the resulting shared descriptor is Copy.
+  rejects; the temporary backing owner is not extended. Literal views retain their
+  specified static backing.
+- Copying a shared reference from a shared slot may preserve its independent data
+  origin. Access through continuing exclusive-reference storage instead retains
+  that actual storage lease. Copy never erases inherited ancestry.
+- Starting from a short reborrow and then obtaining shared references preserves the
+  short origin and real parent lease; shared access cannot recover a longer origin.
 - get(index >= len) returns None; try_slice rejects reversed/outside ranges with
-  nonborrowing Bounds. Selecting those failure alternatives leaves no successful
-  reference/subslice to retain the input. An empty successful slice grants no
-  element address or evidence that T is inhabited.
+  nonborrowing Bounds. Failure leaves no successful element/subslice loan. Empty
+  success grants no element permission or evidence that T is inhabited.
 
-SliceMut.get/get_mut and borrowed slicing intentionally remain receiver-bound.
-For example, the writable parameter slot below removes writability as an unrelated
-failure; the result still cannot escape that local descriptor's receiver loan:
+### Checked mutable lookup
+
+These wrappers use the accepted slice-reference interface, not current compiler
+support. An immutable parameter binding suffices:
 
 ```vero
-fn invalid_long_get['data, T](var data: SliceMut['data, T], index: Usize)
+fn element_mut['data, T](data: &'data mut Slice[T], index: Usize)
     -> Option[&'data mut T] {
     data.get_mut(index)
 }
-```
-
-Expected: reject for the storage lease, not a Copy bound, missing initialization,
-or immutable binding. Consuming into_get_mut supplies checked long-origin lookup
-without a hand-written bounds helper; it does not lengthen a borrowed exclusive-
-descriptor lease.
-
-### Consuming checked mutable lookup
-
-These wrappers use the accepted SliceMut library contract, not current compiler
-support:
-
-```vero
-fn element_mut['data, T](data: SliceMut['data, T], index: Usize)
+fn indirect_element_mut['data, T](data: &'data mut Slice[T], index: Usize)
     -> Option[&'data mut T] {
-    data.into_get_mut(index)
-}
-fn indirect_element_mut['data, T](data: SliceMut['data, T], index: Usize)
-    -> Option[&'data mut T] {
-    let get: fn(SliceMut['data, T], Usize) -> Option[&'data mut T]
-        = SliceMut['data, T].into_get_mut
+    let get: fn(&'data mut Slice[T], Usize) -> Option[&'data mut T]
+        = Slice[T].get_mut
     get(data, index)
 }
+fn invalid_stored_get['slot, 'data, T](data: &'slot mut &'data mut Slice[T])
+    -> Option[&'data mut T] {
+    data.get_mut(0)
+}
 ```
 
-Both wrappers must preserve the actual backing-data origin, including for affine T
-such as Bytes. The ordinary implementation is the bounds test plus owned-descriptor
-indexed borrowing in the core contract, not a privileged extraction operation.
+The first two wrappers preserve the actual referent origin for affine T too.
+The last rejects for its continuing storage lease, not an immutable local binding.
+A longer-lived backing does not eliminate the outer 'slot borrow.
 
-- An in-bounds result permits mutation after the helper's descriptor slot ends;
-  the backing owner stays borrowed until the actual reference and descendants end.
-  Moving, growing or destroying that backing while the reference is needed rejects.
-- Empty views, index == len, and Usize.MAX return None without forming an address or
-  destroying an element. The descriptor is consumed even on failure; using its old
-  binding still rejects. No successful element loan survives the None branch.
-- Passing window.view_mut() retains that short receiver lease. Returning its result
-  for window's longer data origin rejects; a consuming call cannot erase ancestry.
-- The immutable owned descriptor parameter needs neither var nor T:Copy/static.
-  Reusing receiver-borrowing get_mut above must still reject for the local slot lease.
-- Prepare the value receiver before an index expression rebinds its former source
-  slot. The lookup still uses the acquired descriptor, unlike place indexing's
-  specified observation of metadata after index effects. Other conflicting argument
-  effects remain subject to ordinary call acquisition and cleanup.
+- An in-bounds result permits mutation after the helper's local reference slot ends.
+  The backing owner remains borrowed through the actual reference and descendants;
+  moving, growing or destroying it while needed rejects.
+- Empty views, index == len and Usize.MAX return None without forming an element
+  address or destroying T. A dot call reborrows its receiver; after None, reuse the
+  parent. A free-function call still acquires its exclusive argument by value.
+- A short reference passed into either wrapper retains its short origin and every
+  incoming lease. Neither get_mut nor consuming an argument extends it.
+- Obtain two children at unrelated dynamic indexes and retain both: reject.
+  split_at_mut supplies checked disjoint regions instead; immutable reference
+  bindings can use it without writable metadata slots.
+- Prepare the method receiver before evaluating index effects. Place indexing reads
+  current metadata after those effects instead. Where ordinary borrowing permits
+  rebinding the source reference, an already prepared receiver/result is not retargeted.
+
+### Generic borrowing without a Sized opt-out
+
+`fn identity_ref[T](value: &T) -> &T { value }` must accept T = Slice[U8].
+Adding an owned T parameter/result or forming List[T] in the written interface
+publishes the intrinsic Sized requirement. In particular
+`fn empty[T]() -> List[T] { List[T].new() }` needs no redundant written bound.
+A reference-only body cannot assume Sized merely to create a local List[T]; name
+that requirement if the public interface does not entail it.
+
+Reject a bare owned Slice[T] parameter/result or inline field, not a shared or
+exclusive reference to it. A borrow-only trait may admit slice referents; a
+method-local Self:Sized condition must not restrict its other methods. A by-value
+associated item/family remains Sized throughout its declared domain. A by-value
+opaque result exposes Sized without imposing it on unrelated borrowed captures.
+These are layout-kind requirements, not permission to infer outlives or other
+trait assumptions from an output or a favorable body.
 
 ## Bulk copying and reservation
 
@@ -1360,14 +1369,13 @@ iterator and continue using its first two references; the backing owner must rem
 borrowed until those actual retainers end. Borrowed iterator cleanup destroys no
 referent element.
 
-The cursor consumes a ready SliceMut with into_split_at_mut, consumes the head via
-into_get_mut for its data origin, and reinstalls only the disjoint tail. Equivalent
-owned-descriptor indexing may instead leave the suspended head for plain implicit
-cleanup; acquiring that descriptor after borrowing its element must reject. Even
-with a writable head binding, returning head.get_mut(0) for the long data origin
-rejects: that method publishes a receiver-bound loan. An owned-descriptor free
-helper with the explicitly long output is an equivalent abstraction, not a private
-body privilege. Consuming a shorter reborrow preserves its incoming ancestry.
+The cursor takes its ready exclusive slice reference out of the remainder slot,
+uses split_at_mut and head.get_mut, and reinstalls only the disjoint tail.
+Equivalent indexing and a free helper with the explicitly long output preserve
+that data origin. Suspended plain references may undergo implicit cleanup;
+acquiring the head or old whole reference while its child is needed rejects.
+Splitting through continuing stored-reference access instead retains that actual
+storage lease. No method or free helper lengthens an incoming short reborrow.
 Checked separation includes empty endpoints and logical zero-sized elements;
 unequal dynamic indexes or numeric addresses are not the proof.
 
@@ -1479,14 +1487,14 @@ fn viewer(data: Bytes) -> impl fn() -> ByteView {
 }
 
 fn counter(start: Usize) -> impl mut fn() -> Usize {
-    mut fn [var start]() -> Usize {
+    fn [var start]() -> Usize {
         start = start + 1
         start
     }
 }
 
 fn lending_counter(start: I64) -> impl mut fn() -> &I64 {
-    mut fn [var start]() -> &I64 {
+    fn [var start]() -> &I64 {
         start = start + 1
         &start
     }
@@ -1536,7 +1544,8 @@ Expected: explicit scalar snapshot, owned unknown-T capture, actual-environment
 lending, and repeated writable capture all work without heap promotion. Dropping an
 uncalled once environment runs T's real cleanup. Consuming invocation cannot lend
 its destroyed buffer. Ownership construction and invocation access are independent:
-the body cannot infer a stronger receiver or upgrade a borrowed capture.
+a plain fn body infers shared/exclusive borrowing demand, but cannot infer consuming
+invocation, writable slots, or stronger captures.
 
 Expected demo result: (3, 42); borrowed_counter_demo returns (1, 2, 3).
 The latter fixes F to an exclusive reference at invoke_twice's boundary: callable
@@ -1553,18 +1562,28 @@ needed across the second exclusive call rejects. If a helper owns a local
 data must also reject:
 the reference-callable subject's environment is that local descriptor slot. Its
 lending result cannot shed the real outer lease merely because C lives longer. A nominal public inherent call
-method with the same receiver/result contract supplies the same bound. Prefix
-shorthand remains valid when self is omitted, but `mut fn(self: &mut Env)` and
-`consume fn(self: Env)` must reject as duplicate invocation-access declarations.
+method with the same receiver/result contract supplies the same bound. An explicit
+self freezes a literal's receiver; mut fn is a bound, not a literal prefix.
+`consume fn(self: Env)` rejects duplicate invocation-access declarations.
 
 Omitting above's capture list rejects a borrow of its dead parameter slot even though
 I64 is Copy. A local omitted-list predicate likewise blocks changing a still-needed
 threshold; explicit [threshold] instead snapshots it. [var x] permits writable owned
 storage even from an immutable source binding, but modification also requires
-exclusive or owning invocation. Declare that access with a prefix when self is
-omitted or with the explicit receiver, not both. Exclusive/owning invocation alone
+exclusive or owning invocation. A plain fn infers borrowed demand from checked
+capture accesses; consume fn explicitly selects ownership and cleanup. Exclusive/owning invocation alone
 cannot reassign immutable [x], and owning invocation cannot move out a borrowed
 capture. An explicit empty list rejects any free runtime capture.
+
+The standalone capture_initializers must observe sequence 12 and captured values
+(1,12), then (1,7) in its name-resolution control: a later initializer reads the
+enclosing first, not the new capture alias. Distinct names may copy the same source;
+repeating an affine transfer rejects. A field initializer follows ordinary partial
+move and custom-Drop restrictions. Initializer effects run even for a zero-call
+helper, at the selected argument's normal position; later arguments see those
+effects and ordinary capture loans. An initializer's failing ? targets the
+constructing scope, not the deferred callback. Refactoring acquisition into an
+earlier let is not effect-equivalent when intervening arguments have effects.
 
 A Copy environment lending through either receiver spelling borrows its actual
 slot, never a temporary snapshot. A named origin-generic function can supply a compatible pointer/
@@ -1584,8 +1603,9 @@ fresh scratch loan. These are memory-writer/modelled-completion cases, not OS re
 or native qualification.
 
 Use creates the literal at its selected argument position under ordinary callable/
-argument evaluation, not input-first pipe preparation. The explicit fn/mut fn/consume
-fn header keeps capture and invocation choices visible. The skip case never invokes
+argument evaluation, not input-first pipe preparation. The fn/consume fn header
+marks the callback boundary; captures expose acquisition and writable state,
+while borrowed receiver demand follows checked uses. The skip case never invokes
 the consuming body but destroys its captured receipt once; repeat invokes a mutating
 body twice and returns scalar snapshots 1,2. An empty-capture consuming callback is
 structurally Copy, and twice_owned explicitly uses that evidence for two invocations.
@@ -1604,9 +1624,9 @@ explicit enclosing block to resume caller code after helper completion.
 ### Receiver-result defaults and refactoring
 
 With no nonstatic expanded input candidates, shared/exclusive callables default omitted
-result origins to their existing fresh receiver origin. Apply this in literals,
-callable bounds and opaque callable bounds before body checking, including through
-written wrappers and transparent aliases. Do not infer private result fields. A
+result origins to their existing fresh receiver origin. Apply this in callable
+bounds, opaque bounds and literals without a contextual relationship, including
+through written wrappers and transparent aliases. Do not infer private result fields. A
 standalone function-pointer type has no environment and gets no such default.
 
 Qualify `viewer` and `lending_counter` through `&F`/`&mut F` helpers, not only direct
@@ -1617,25 +1637,27 @@ A consuming adaptation must likewise reject exporting that loan, even for a Copy
 environment; an explicit external-data result may permit the adaptation instead.
 
 A captured shared view explicitly returning `ByteView['data]` remains independent
-of callback metadata and can outlive it while its backing survives. An omitted
-result origin instead promises the conservative receiver relationship, not a
-body-derived claim that the data physically belongs to the environment. Captured
-origins never become fresh invocation candidates.
+of callback metadata and can outlive it while its backing survives. Without a
+contextual relationship, an omitted result origin promises the conservative receiver
+relationship, not body-derived provenance. Captured origins are never freshened.
 
-The expected contract can supply a wholly omitted literal result annotation, as in
-the standalone program's `external_view`. Adding a written `-> ByteView` there
-selects the receiver default instead of the factory's fixed data origin; reject
-compatibility rather than replacing that default from context. Writing
-`-> ByteView['data]` also preserves independence. Apply the same precedence through
-aliases. Context can supply missing types, not reinterpret written origin bindings
-or defaults.
+In the standalone external_view and external_labeled, both wholly omitted types and
+written ByteView annotations take their omitted origins from the expected callable
+interface. Adding annotations must preserve fixed 'data and label/result correlation.
+The bounded_viewer literal similarly receives its receiver/result relationship from
+the public factory bound despite an unrelated Limits borrow. Explicit conflicting
+origins still reject; context cannot overwrite them, narrow a fresh binder's domain,
+or make a captured data origin universal. Repeat through transparent aliases and a
+generic fresh `fn(item: &T) -> &T` forwarding contract. Keep distinct input binders
+distinct unless the public interface correlates them. No expected interface may be
+manufactured from the body's returned provenance.
 
 A scalar argument such as `end: Usize` or a static label does not disable the
 receiver default. The standalone labeled_viewer/peek_labeled pair must retain the
 actual owned buffer through the returned view, not infer static backing from the
-label. Adding `limits: &Limits` does disable it: ordinary selection now chooses that explicit input
-origin for an otherwise unannotated view result. An owned-buffer body generally
-rejects that contract. If several explicit inputs are ambiguous, reject rather than
+label. Without an expected relationship, adding `limits: &Limits` disables it:
+ordinary selection chooses that input origin for an otherwise unannotated view
+result. An owned-buffer body generally rejects that contract. If several explicit inputs are ambiguous, reject rather than
 retrying with the receiver. Preserve the intended relationship with an explicit
 receiver and named result origin, not a favorable body or same-type heuristic.
 The standalone `bounded_viewer`/`peek_bounded` pair writes that relationship and
