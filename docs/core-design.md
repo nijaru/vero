@@ -763,11 +763,11 @@ current opaque handles already provide that cost model.
 |---|---|
 | `List[T].new()` | Empty initialized owner, no allocation or element construction |
 | `len()` | O(1), Usize; shared receiver of the owner or sequence referent |
-| `at(index)` | Copy T under T:Copy; trap on bounds |
+| `container[index]` | Bounds-checked element place; value reads require T:Copy, borrowing does not |
 | `get(index)` / `get_mut(index)` | Optional shared/exclusive element reference borrowing the owner or sequence referent |
 | `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
 | `slice(start,end)` / `try_slice(start,end)` | End-exclusive shared view; trap/typed failure, under the receiver contracts below |
-| `set(index,value)` | Bounds-checked initialized replacement; destroy old value |
+| `container[index] = value` | Bounds-checked initialized replacement; destroy old value, with ordinary RHS-first evaluation |
 | `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
 | `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
 | `try_push(value)` | Result[Unit,PushError[T]], returning actual uninserted value on failure |
@@ -780,7 +780,7 @@ Array always owns N initialized elements; slices own no elements. remove and
 swap_remove return the selected T, allocate/clone nothing, and destroy no T inside
 the operation. remove shifts later owners in order; swap_remove moves the last owner
 into the gap unless the selected element was already last. Bounds failure traps
-before changing the container. An initialized replacement such as set destroys the
+before changing the container. Indexed initialized replacement destroys the
 displaced T instead; replace through an exclusive element reference returns it.
 
 Slice[T] is a variable-length contiguous referent, not an owned descriptor type.
@@ -792,12 +792,10 @@ interface, with ordinary reference receivers:
 ```vero
 impl[T] Slice[T] {
     pub fn len(self: &Self) -> Usize
-    pub fn at(self: &Self, index: Usize) -> T where T: Copy
     pub fn get['s](self: &'s Self, index: Usize) -> Option[&'s T]
     pub fn get_mut['s](self: &'s mut Self, index: Usize) -> Option[&'s mut T] {
         if index < self.len() { Some(&mut self[index]) } else { None }
     }
-    pub fn set(self: &mut Self, index: Usize, value: T) -> Unit
     pub fn view['s](self: &'s Self) -> &'s Self
     pub fn view_mut['s](self: &'s mut Self) -> &'s mut Self
     pub fn slice['s](self: &'s Self, start: Usize, end: Usize) -> &'s Self
@@ -808,7 +806,8 @@ impl[T] Slice[T] {
 }
 ```
 
-Only at requires T:Copy. get/get_mut return None when index >= len, without forming
+An indexed value read requires T:Copy; a borrowed element does not.
+get/get_mut return None when index >= len, without forming
 an element address. Slicing requires start <= end <= len; try_slice returns
 SliceError.Bounds on failure, with no input borrowing. Empty slices are valid but
 provide no element permission. Shared access cannot call exclusive methods.
@@ -833,8 +832,7 @@ continuing reference-storage lease; it cannot export a child freely for 'data.
 A shared path cannot exercise an embedded exclusive capability exclusively.
 Array/List methods still borrow the owning receiver's storage: view takes &'s Self
 and returns &'s Slice[T]; view_mut takes &'s mut Self and returns &'s mut Slice[T].
-TextView's value
-receivers in section 10 preserve their independently carried data origin.
+TextView's value receivers in section 10 preserve their independently carried data origin.
 
 The [view witnesses](design-witnesses.md#shared-view-results-and-descriptor-storage)
 include direct, wrapped, and function-value calls and distinguish backing-owner
@@ -1950,6 +1948,14 @@ a move. Borrowed captures never grant owning extraction. An explicit receiver
 freezes the contract and rejects stronger body access. There is no mut fn literal
 prefix; its bound spelling is not a second literal syntax. Do not combine consume
 fn with explicit self.
+
+Use consume fn for ordinary owning callbacks. An explicit owning self additionally
+binds the whole environment, for example to return Err(self) when admission refuses
+work and retry the same callback later. It names the same owner as the captured
+bindings, not another copy. Whole-environment acquisition requires every capture
+to be ready; moving an affine capture out prevents returning self until repaired.
+The [closure program](specimens/closures/README.md) exercises this ownership-preserving
+retry without reconstructing or exposing capture fields.
 
 Borrowed receivers retain section 3's result-default rules when context has not
 already supplied the relationship. Explicit self participates in ordinary input

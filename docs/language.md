@@ -1207,9 +1207,11 @@ original input may duplicate it. Structured native causes/writers are not delive
 | try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
 Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
-Generic slice referents/references and mutable List element access are not delivered. Current List.at
-also supports read-only affine element projections; the accepted design instead
-reserves at for Copy reads and uses indexing/get/get_mut for element-place borrowing.
+slice referents/references and mutable List element access are not delivered.
+Current List.at also supports read-only affine element projections. The accepted
+design uses checked indexing and indexed assignment rather than at/set methods;
+get/get_mut provide optional element references. Preserve evaluation effects when
+migrating calls: method preparation and RHS-first assignment have different orders.
 That API change belongs to the container migration, not a compatibility alias.
 List/Bytes empty construction allocates neither payload nor owner metadata; empty
 copy/append likewise need none. First nonempty insertion may allocate. Zero-sized List elements preserve

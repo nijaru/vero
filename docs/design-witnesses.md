@@ -1154,7 +1154,7 @@ read; owner remains alive. Direct, qualified and function-value calls preserve t
 same data relationship. ByteView is the identical shared slice-reference alias.
 TextView.slice/try_slice/as_bytes likewise preserve independently carried data
 across intermediate descriptors. Repeat lookup with affine T such as Bytes:
-only at, which returns an owned copy of T, needs T:Copy.
+only an indexed value read, which returns an owned copy of T, needs T:Copy.
 
 The safety controls distinguish reference storage from its actual backing:
 
@@ -1478,8 +1478,8 @@ fn above(limit: I64) -> impl fn(value: I64) -> Bool {
     fn [limit](value) { value > limit }
 }
 
-fn once[T](value: T) -> impl[T] fn(self: Env) -> T {
-    fn [value](self: Env) -> T { value }
+fn once[T](value: T) -> impl[T] consume fn() -> T {
+    consume fn [value]() -> T { value }
 }
 
 fn viewer(data: Bytes) -> impl fn() -> ByteView {
@@ -1506,13 +1506,13 @@ where F: mut fn() -> &I64 {
 }
 
 fn take[T, F](callback: F) -> T
-where F: fn(self: Env) -> T {
+where F: consume fn() -> T {
     callback()
 }
 
 fn forward_counter[T, C, O](counter: &mut C, once: O) -> (I64, T)
 where C: mut fn() -> &I64,
-      O: fn(self: Env) -> T {
+      O: consume fn() -> T {
     let first = *tick(&mut *counter)
     let second = *tick(&mut *counter)
     (first + second, take(once))
@@ -1590,6 +1590,21 @@ slot, never a temporary snapshot. A named origin-generic function can supply a c
 callback; an explicitly fixed-origin instance cannot become universal afterward.
 Omitted callable input origins are independent invocation binders, not captured
 origins or an implicit correlation. Keep published labels when abbreviating bounds.
+
+### Whole-environment retry
+
+The standalone admitted/admission_retry pair rejects a two-byte job at budget zero
+by returning its actual anonymous environment, then accepts the same job at budget
+two. It retains an affine captured work callback with a Drop guard across refusal.
+After success, the count is two and the guard's parent drop counter is one; do not
+read that parent while the pending environment still retains its exclusive loan.
+
+This case uses an explicit owning self because the body returns the whole callback.
+An ordinary consume fn needs no receiver binding when it only extracts captures or
+runs cleanup. Captured bindings and self refer to one owner: after transferring
+work or data, acquiring the incomplete self rejects. Refusal must not clone,
+rebuild a new literal type, invoke work, or discard its original captures.
+Returning the environment in Result does not require allocation.
 
 ### Flat callback composition
 
@@ -2279,8 +2294,8 @@ trace effects and destroy the prepared token once. The guard can then increment 
 still-live target from 42 to 43; the operator implementation never runs. Reject a
 Result-returning assignment-trait method and assignment used as a value expression.
 These outcomes require the ordinary call lifecycle, not a new operator privilege.
-The combined source remains uncompiled/unexecuted; an explicit at/set-method control
-cannot qualify indexed-place or compound-operator lowering.
+The combined source remains uncompiled/unexecuted; a legacy-compiler at/set-method
+control cannot qualify indexed-place or compound-operator lowering.
 
 Checked numeric errors have fixed variants, not interchangeable range labels.
 With `minimum: I8 = -128` and `one: U8 = 1`:

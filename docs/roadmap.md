@@ -394,6 +394,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | `mut fn` literal prefix | Plain `fn` infers shared/exclusive environment borrowing; bounds still publish `fn`/`mut fn` |
 | Body-inferred consuming invocation | Explicit `consume fn` or owned Env receiver; capture ownership and per-slot writability remain explicit |
 | Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
+| Container `at`/`set` methods | Checked indexing and indexed assignment; preserve method-call effects explicitly when RHS-first replacement changes their order |
 
 Migrate the standard library, examples, diagnostics, and tests with each change.
 Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old

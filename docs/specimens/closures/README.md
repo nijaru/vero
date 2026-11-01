@@ -17,6 +17,7 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
+| Admission/retry | `admitted`, `admission_retry` | Explicit self returns pending work intact rather than reconstructing captures |
 | Flat callback composition | `scoped.nested`, `scoped.flat`, `scoped.check` | Both spellings return the actual receipt after writing AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the live failed buffer; unused affine consuming captures drop once; a mutating callback runs twice, and Copy evidence permits two consuming copies |
 | Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `external_labeled`, `lending_callbacks` | Ordinary receiver-lending needs no explicit Env spelling; generic wrappers borrow the actual callback even with static labels; a named mixed-input relationship survives short-lived limits; external-data results survive destruction of callback metadata |
 
@@ -38,6 +39,10 @@ Capture initializers execute when the literal is constructed, not when invoked.
 The driver checks their written order and enclosing-scope name resolution.
 Ownership, partial moves and actual cleanup remain ordinary; see the
 [contract owner](../../core-design.md#contextual-closures-and-captures).
+
+admitted returns Err(self) to preserve the whole pending callback for retry.
+Only this case needs an owning receiver name; consuming_cleanup/finish use
+consume fn without introducing an unused self.
 
 ## Explicit flat callback boundaries
 

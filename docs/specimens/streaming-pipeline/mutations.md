@@ -115,9 +115,10 @@ specialized Copy type must not choose a different capture policy.
 ### Infer ownership or writable capture storage
 
 Without an explicit self receiver, fn cannot consume a captured non-Copy owner
-merely because its body needs to; write consume fn. With an explicit receiver, write
-`fn [value](self: Env)` for that owning contract. Do not combine consume fn with
-explicit self. A plain fn infers only shared/exclusive environment access.
+merely because its body needs to; write consume fn. Use an explicit owning self
+when the body needs the whole environment, such as returning it intact for retry;
+do not add an unused receiver binding. Do not combine consume fn with explicit self.
+A plain fn infers only shared/exclusive environment access.
 
 fn [var count] may mutate count and therefore infers exclusive invocation.
 fn [count] still rejects reassigning its immutable slot, even under consuming

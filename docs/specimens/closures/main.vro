@@ -116,6 +116,38 @@ fn completion_ownership() -> Bool {
     failed && failed_drops == 1 && value == 9 && success_drops == 1
 }
 
+fn admitted[F](data: Bytes, work: F)
+    -> impl[F] consume fn(budget: Usize) -> Result[Usize, Env]
+where F: consume fn(Bytes) -> Usize {
+    fn [data, work](self: Env, budget: Usize) -> Result[Usize, Env] {
+        if data.len() > budget {
+            Err(self)
+        } else {
+            Ok(work(data))
+        }
+    }
+}
+
+fn admission_retry() -> Bool {
+    var drops: Usize = 0
+    let guard = Guard { value: 7, drops: &mut drops }
+    var data = Bytes.new()
+    data.push(65)
+    data.push(66)
+    let pending = admitted(data, consume fn [guard](data: Bytes) -> Usize {
+        let _ = guard.value
+        data.len()
+    })
+    let pending = match pending(0) {
+        Err(pending) => { pending },
+        Ok(_) => { return false },
+    }
+    match pending(2) {
+        Ok(count) => { count == 2 && drops == 1 },
+        Err(_) => { false },
+    }
+}
+
 fn viewer(data: Bytes) -> impl fn() -> ByteView {
     fn [data]() -> ByteView { data.view() }
 }
@@ -227,7 +259,8 @@ fn lending_callbacks() -> Bool {
 
 fn main() -> I64 {
     if (local_predicate() && returned_predicate() && stateful_callbacks()
-        && capture_initializers() && consuming_cleanup() && completion_ownership() && lending_callbacks()
+        && capture_initializers() && consuming_cleanup() && completion_ownership()
+        && admission_retry() && lending_callbacks()
         && scoped.check()) {
         0
     } else {
