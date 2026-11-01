@@ -33,10 +33,8 @@ fn nested['drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt['drops]
 
 fn flat['drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt['drops], refuse: Bool)
     -> Result[io.Completed[Receipt['drops], W], io.OutputError[W, WorkError]] {
-    use consume fn [receipt, refuse](writer: &mut io.Buffered[W])
-        -> Result[Receipt['drops], WorkError] = io.with_buffer(output, _)
-    use consume fn [receipt, writer, refuse](scratch: &mut Array[U8, 2])
-        -> Result[Receipt['drops], WorkError] = with_scratch(_)
+    use consume fn[receipt, refuse](writer) = io.with_buffer(output, _)
+    use consume fn[receipt, writer, refuse](scratch) = with_scratch(_)
     scratch[0] = 65
     scratch[1] = 66
     io.write_all(&mut *writer, scratch.view().slice(0, 1)).map_err(.Write)?

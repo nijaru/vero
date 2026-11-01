@@ -36,12 +36,12 @@ enum LoadError[T, E] {
     Limit(LimitError[T]),
 }
 
-fn memory_reader[T](input: Input[T]) -> impl[T] consume fn() -> Result[Input[T], Never] {
+fn memory_reader[T](input: Input[T]) -> opaque[T] consume fn() -> Result[Input[T], Never] {
     consume fn [input]() -> Result[Input[T], Never] { Ok(input) }
 }
 
 fn refusing_reader[T](input: Input[T])
-    -> impl[T] consume fn() -> Result[Input[T], ReadError[T]] {
+    -> opaque[T] consume fn() -> Result[Input[T], ReadError[T]] {
     consume fn [input]() -> Result[Input[T], ReadError[T]] {
         Err(ReadError { input, code: 7 })
     }
@@ -183,7 +183,7 @@ enum Mark[T = I64] { Item(T), Empty }
 fn contextual_defaults() -> Bool {
     let typed: Mark[U8] = .Item(7)
     let empty: Mark[U8] = .Empty
-    let make: fn(U8) -> Mark[U8] = .Item
+    let make: fnptr(U8) -> Mark[U8] = .Item
     let .Item(first) = typed else { return false }
     let .Empty = empty else { return false }
     let .Item(second) = make(9) else { return false }

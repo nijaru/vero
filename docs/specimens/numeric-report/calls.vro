@@ -34,11 +34,11 @@ fn subtract_from(destination: &mut totals.Totals, amount: U64) -> Result[Unit, N
 }
 
 pub fn choose(use_add: Bool)
-    -> fn(destination: &mut totals.Totals, amount: U64) -> Result[Unit, NumericError] {
+    -> fnptr(destination: &mut totals.Totals, amount: U64) -> Result[Unit, NumericError] {
     if use_add { add_into } else { subtract_from }
 }
 
-pub fn expect_sum(value: U64) -> impl fn(destination: &mut totals.Totals) -> Bool {
+pub fn expect_sum(value: U64) -> opaque fn(destination: &mut totals.Totals) -> Bool {
     fn[value](destination: &mut totals.Totals) -> Bool { destination.sum == value }
 }
 
@@ -73,7 +73,7 @@ pub fn interrupted(target: &mut totals.Totals, number_drops: &mut Usize,
 pub fn abandoned_callable(held_drops: &mut Usize, first_drops: &mut Usize,
     trace: &mut Trace) -> Result[U64, NumericError] {
     let held = operators.Number.new(7, held_drops)
-    let release = consume fn['a, 'b] [held](
+    let release = for['a, 'b] consume fn[held](
         first: operators.Number['a], second: operators.Number['b]) -> U64 {
         first.value + second.value + held.value
     }

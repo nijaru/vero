@@ -36,7 +36,9 @@ bounded_viewer similarly states its mixed-input receiver relationship once in th
 public return bound, not again on the implementation literal.
 
 Capture initializers execute when the literal is constructed, not when invoked.
-The driver checks their written order and enclosing-scope name resolution.
+The driver checks their written order and enclosing-scope name resolution. Its
+explicit for-binder callback constructs one ticket, then inspects two separately
+scoped arrays; fresh invocation origins do not enter initializer scope.
 Ownership, partial moves and actual cleanup remain ordinary; see the
 [contract owner](../../core-design.md#contextual-closures-and-captures).
 
@@ -48,9 +50,12 @@ consume fn without introducing an unused self.
 
 The [flat form](../../core-design.md#flat-callback-composition) replaces the two
 nested closure/call braces in scoped.nested with two `use consume fn` headers.
-Consuming invocation, captured owners/descriptors, result/error types and callback
-parameters remain visible; the repeated callback infers exclusive borrowing. One `_` argument slot selects the receiving parameter;
-normal named/positional rules still apply, and the slot need not be last. Creation
+Consuming invocation, captured owners/descriptors and callback parameters remain
+visible; the repeated callback infers exclusive borrowing. The flat form omits
+redundant local type annotations: the helpers and outer return interface supply the
+same parameter/result contracts as the explicitly annotated nested form. One `_`
+argument slot selects the receiving parameter; normal named/positional rules still
+apply, and the slot need not be last. Creation
 occurs at that argument's normal evaluation position, unlike input-first pipes.
 The remaining source is the callback body, not outer-function continuation code.
 Its return and ? target that callback; the different WorkError/OutputError types make

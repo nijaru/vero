@@ -119,13 +119,13 @@ impl[S: stream.Source] Processor[S] {
                 }
 
                 process(
-                    &mut self.source,
-                    &mut self.stats,
-                    &self.config,
-                    account,
-                    select,
-                    target,
-                    output,
+                    source: &mut self.source,
+                    stats: &mut self.stats,
+                    config: &self.config,
+                    account: account,
+                    select: select,
+                    target: target,
+                    output: output,
                 )
             }
         )

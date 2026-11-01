@@ -168,7 +168,7 @@ fn lending_selection() -> Bool {
 
 struct Checked['a] {
     bytes: ByteView['a],
-    check: fn(ByteView['a]) -> Bool,
+    check: fnptr(ByteView['a]) -> Bool,
 }
 
 impl['a] Checked['a] {

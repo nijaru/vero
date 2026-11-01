@@ -34,7 +34,7 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 A scalar threshold factory is an ordinary explicit owning capture:
 
 ```vero
-fn at_least(minimum: U8) -> impl fn(value: U8) -> Bool {
+fn at_least(minimum: U8) -> opaque fn(value: U8) -> Bool {
     fn [minimum](value: U8) -> Bool { value >= minimum }
 }
 ```

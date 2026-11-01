@@ -69,7 +69,7 @@ fn checked_numeric_rules() -> Bool {
         _ => { false }
     }
     let explicit: U64 = 1 << 63
-    let narrow: fn(U64) -> Result[U8, NumericError] = U8.try_from
+    let narrow: fnptr(U64) -> Result[U8, NumericError] = U8.try_from
     let member_value = narrow(255).unwrap() == 255
     let fixed_source = U8.try_from[U64](255).unwrap() == 255
     var state = totals.Totals { count: 18_446_744_073_709_551_615,
@@ -269,7 +269,7 @@ fn partial_operator_results() -> Bool {
     let first = operators.Band.new(10, 20).unwrap()
     let overlap = operators.Band.new(15, 25).unwrap()
     let same = operators.Band.new(10, 20).unwrap()
-    let equal: fn(&operators.Band, &operators.Band) -> Bool = ops.Equal[operators.Band].equal
+    let equal: fnptr(&operators.Band, &operators.Band) -> Bool = ops.Equal[operators.Band].equal
     let unordered = (!(first < overlap) && !(first <= overlap)
         && !(first > overlap) && !(first >= overlap))
     let identities = (equal(&first, &same) && first == same && first != overlap
@@ -283,7 +283,7 @@ fn partial_operator_results() -> Bool {
 
 fn named_pipe_report() -> Bool {
     var trace = calls.Trace.new()
-    let pick: fn(left: totals.Totals, right: totals.Totals) -> totals.Totals = calls.keep_second
+    let pick: fnptr(left: totals.Totals, right: totals.Totals) -> totals.Totals = calls.keep_second
     let state = pick(right: trace.mark(2, totals.Totals { count: 2, sum: 42 }),
         left: trace.mark(1, totals.Totals { count: 0, sum: 7 }))
     let state = (trace.mark(3, totals.Totals { count: 0, sum: 99 })
@@ -313,7 +313,7 @@ fn pipe_argument_slots() -> Bool {
     let nested = (40 |> calls.keep_second(
         first: (2 |> calls.keep_second(0, _)), second: _))
     let nested_argument = 40 |> calls.keep_second(calls.keep_second(_, 1), 2)
-    let keep: fn(first: I64, second: I64) -> I64 = calls.keep_second
+    let keep: fnptr(first: I64, second: I64) -> I64 = calls.keep_second
     var trace = calls.Trace.new()
     let eager = (trace.mark(1, 9)
         |> (trace.mark(2, keep))(
@@ -373,7 +373,7 @@ fn consumed_environment() -> Bool {
     var first_drops: Usize = 0
     var second_drops: Usize = 0
     let held = operators.Number.new(7, &mut held_drops)
-    let release = consume fn['a, 'b] [held](
+    let release = for['a, 'b] consume fn[held](
         first: operators.Number['a], second: operators.Number['b]) -> U64 {
         first.value + second.value + held.value
     }

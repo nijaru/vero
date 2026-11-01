@@ -1761,16 +1761,17 @@ failure. A generic body's declared bound fixes its receiver adjustment before
 substitution; concrete instantiation does not redo lookup.
 
 A function value has the complete value/reference parameter and result contract.
-Function types may omit parameter names for positional-only use; a written public
-label is necessary for named invocation through that interface. Target-local
-parameter names do not change a function value's published labels. A
-function-pointer type can prefix its invocation contract with `for['a, ...]`; its
-result and parenthesized domain use the same callable rules.
-A standalone `fn(I64) -> Bool` type is an environment-free Copy function pointer;
-in a bound, `F: fn(I64) -> Bool` specifies shared-environment invocation. Standalone
-`mut fn`/`consume fn` erased value types do not exist; use a generic bound or an opaque
-concrete return. Explicit-Env receiver contracts likewise belong to callable
-literals, bounds, and opaque bounds, not standalone erased function-pointer types.
+Pointer types and callable bounds may omit parameter names for positional-only use;
+a written public label is necessary for named invocation through that interface.
+Target-local parameter names do not change a function value's published labels.
+Write `fnptr(I64) -> Bool` for an environment-free Copy function-pointer type and
+`F: fn(I64) -> Bool` for a shared-environment callable requirement. A callable bound
+can admit captured state; a pointer type cannot. The pointer's invocation contract
+may use the same `for[...]` binders and domains as other callable contracts.
+`fn(...)` is not a standalone value type. Exclusive/consuming erased callable value
+types do not exist; use a generic bound or an opaque concrete return. Explicit-Env
+receiver contracts likewise belong to literals and callable/opaque bounds, not
+fnptr types.
 Environment-free function pointers supply shared invocation; the ordinary access
 adaptation also admits compatible exclusive/consuming bounds. That changes environment
 access only, not parameter acquisition, result origins, or the declared failure policy.
@@ -1852,13 +1853,15 @@ A closure is a concrete anonymous environment plus an ordinary call contract.
 Capture slots represent lexical bindings or inferred borrowed parts, not publicly
 projectable/destructurable record fields, including through an explicit environment
 receiver.
-Write `fn` or `consume fn`, an optional origin binder list, an optional
-capture list, parameters, optional result/domain annotations, then its body:
-`fn['call] [value](item: &'call T) -> R { ... }` illustrates the order.
-An explicit origin binder list is nonempty and contains only origins; it precedes
-the optional capture list. An empty `[]` is an exhaustive empty capture list.
-There are no type/const-generic literals. Origin binders scope over the call
-contract/body; captured origins remain fixed.
+Write an optional `for[...]` invocation binder/domain, then `fn` or `consume fn`,
+an optional capture list, parameters, an optional result, and the body:
+`for['call] fn[value](item: &'call T) -> R { ... }` illustrates the order.
+The brackets immediately after fn always construct captures; `fn[]` explicitly
+captures nothing. The for-list binds only origins, not type/const parameters.
+Fresh invocation origins scope over the call contract and body, not capture
+initializers. Construction happens once in the enclosing scope; each invocation
+instantiates the call contract anew. An outer origin used by a capture initializer
+remains that fixed outer origin, even when the invocation binder shadows its name.
 
 An independently available expected callable interface supplies omitted parameter/
 result types and omitted origins inside written types of an anonymous literal.
@@ -1873,7 +1876,7 @@ Do not derive the expectation from the same body's returned provenance, invent
 outlives assumptions, or retry with another policy after a conflict. A literal has
 one checked contract, not a new instantiation per use. Named interfaces retain
 declaration-time elision; a body cannot strengthen them. For example a factory
-returning `impl['data] fn() -> ByteView['data]` may implement it with
+returning `opaque['data] fn() -> ByteView['data]` may implement it with
 `fn [data]() -> ByteView { data }`: the written view type keeps the expected
 external-data relationship rather than borrowing the environment.
 
@@ -2009,11 +2012,11 @@ may be copied for owning invocation; consume-callability is not a linear-use pro
 Receiver access does not override an immutable owned slot or a shared capture.
 
 A lending callable can use its ordinary shared/exclusive form when explicit inputs
-contribute no nonstatic candidates: `impl fn() -> ByteView` lends through the
-shared receiver, and `impl mut fn() -> &I64` through the exclusive receiver. For example:
+contribute no nonstatic candidates: `opaque fn() -> ByteView` lends through the
+shared receiver, and `opaque mut fn() -> &I64` through the exclusive receiver. For example:
 
 ```vero
-fn viewer(data: Bytes) -> impl fn() -> ByteView {
+fn viewer(data: Bytes) -> opaque fn() -> ByteView {
     fn [data]() -> ByteView { data.view() }
 }
 ```
@@ -2033,11 +2036,15 @@ external metadata. Neither body inspection nor Copy eligibility recovers a stron
 public contract. Adding a nonstatic-origin-bearing argument disables the fallback;
 keep a fixed relationship explicit in an API that must survive that refactoring.
 
-Higher-ranked contracts use `for['a] fn(...) -> ...`. For an explicit domain,
-parentheses delimit it: `F: (for['a] fn(S.Item['a]) -> Unit where S: 'a)`.
-The bound's where-clause belongs inside those parentheses, not to the enclosing
-function. Each omitted input origin in a pointer or callable contract is a distinct
-fresh invocation binder, including origins in borrowed nominal input types.
+Invocation binders and their admissible domain share one for-list:
+`F: for['a where S: 'a] fn(S.Item['a]) -> Unit`. The same prefix applies to a
+literal or fnptr type. Written binders are distinct origins; a where-clause follows
+them inside the brackets and uses ordinary comma-separated predicates. Its
+requirements belong to that invocation domain, not the enclosing function.
+A domain with no written origin binders uses `for[where T: Requirement]`; omitted
+input/receiver origins retain their ordinary meaning. Empty `for[]` diagnoses.
+Each omitted input origin in a pointer or callable contract is a distinct fresh
+invocation binder, including origins in borrowed nominal input types.
 An implicit shared/exclusive environment receiver has its own independent fresh
 origin; a pointer/owned receiver has none. Fixed written or captured origins are
 not freshened. Elided outputs use ordinary input-selection rules, not new binders.
@@ -2064,9 +2071,10 @@ report.send(writer)?
 Ok(())
 ```
 
-The header is the ordinary fn/consume fn literal header without its opening body
-brace: borrowed invocation access is inferred unless self is explicit. Capture,
-origin/type/domain annotations have their existing meanings, and omitted captures remain shared borrows.
+The header is the ordinary literal header, including an optional for-list, without
+its opening body brace. Borrowed invocation access is inferred unless self is
+explicit. Capture, origin/type/domain annotations have their existing meanings,
+and omitted captures remain shared borrows.
 After the initializer's statement separator, every remaining statement/tail in this
 brace block belongs to that closure. The initializer expression's result becomes
 this block's tail result. Statements before use stay outside the closure. Nested
@@ -2105,20 +2113,22 @@ is not a formatting-only or cleanup-neutral refactoring.
 
 ### Concrete opaque returns
 
-General return-position `impl Trait` hides one concrete type chosen by the callee,
-not only a callable. Callable spellings are bounds using the same mechanism.
-Opaque leaves may occur inside ordinary return constructors, including Result.
-`impl Trait + Other` is closed; `impl['saved, T, N] Trait + Other` lists permitted
-dependencies before the whole bound list. There are no argument-position opaque
-parameters or associated definitions of the form `type Item = impl Trait`.
-An equality in an opaque bound, such as `impl Iterator[Item = U8]`, uses section 6's
+Return-position `opaque Trait` hides one concrete type chosen by the callee,
+not only a callable. The opaque keyword identifies hidden type identity; impl
+introduces implementation declarations, not return types. Callable spellings are
+bounds using the same mechanism. Opaque leaves may occur inside ordinary return
+constructors, including Result. `opaque Trait + Other` is closed;
+`opaque['saved, T, N] Trait + Other` lists permitted dependencies before the whole
+bound list. There are no argument-position opaque parameters or associated
+definitions of the form `type Item = opaque Trait`.
+An equality in an opaque bound, such as `opaque Iterator[Item = U8]`, uses section 6's
 ordinary associated-equality rules; it constrains the exposed contract rather than
 defining another opaque type. Each opaque position has one hidden identity per
 declaration/instantiation; all producing paths agree. An absent Err/Never position
 contributes no alternate type. Different closure literals are not one type just because their methods match.
 Use an explicit enum for runtime alternatives; dynamic erasure is outside this baseline.
 
-`impl['saved, T] Trait` lists permitted dependencies, naming existing origins/type
+`opaque['saved, T] Trait` lists permitted dependencies, naming existing origins/type
 parameters rather than binding new ones. Origin entries permit retained borrowing;
 type entries permit retained owned families. An explicit &'a T capture needs its
 'a dependency and T:'a validity, not a redundant owned-T permission. Const parameters
@@ -2726,7 +2736,7 @@ pub trait Write {
 pub trait Debug {
     fn debug[W: io.Write](self: &Self, writer: &mut W) -> Result[Unit, W.Error]
 }
-pub fn bytes['data](view: ByteView['data]) -> impl['data] Debug
+pub fn bytes['data](view: ByteView['data]) -> opaque['data] Debug
 ```
 
 Write belongs to std.io; Debug and bytes belong to std.fmt; io denotes std.io.

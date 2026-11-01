@@ -9,7 +9,7 @@ fn local_predicate() -> Bool {
     !selected(1) && selected(2)
 }
 
-fn above(limit: I64) -> impl fn(value: I64) -> Bool {
+fn above(limit: I64) -> opaque fn(value: I64) -> Bool {
     fn [limit](value) { value > limit }
 }
 
@@ -18,7 +18,7 @@ fn returned_predicate() -> Bool {
     !selected(9) && selected(11)
 }
 
-fn counter(start: Usize, step: Usize) -> impl mut fn() -> Usize {
+fn counter(start: Usize, step: Usize) -> opaque mut fn() -> Usize {
     fn [var count = start, step]() -> Usize {
         count = count + step
         count
@@ -61,8 +61,24 @@ fn capture_initializers() -> Bool {
         (first, second)
     }
     let names = scoped()
-    sequence == 12 && values.0 == 1 && values.1 == 12
-        && names.0 == 1 && names.1 == 7
+
+    var constructions: Usize = 0
+    let inspect = for['call] fn[
+        ticket = { constructions += 1; constructions }
+    ](bytes: ByteView['call]) -> Bool {
+        ticket == 1 && bytes.len() != 0
+    }
+    let first_call = {
+        let input: Array[U8, 1] = [65]
+        inspect(input.view())
+    }
+    let second_call = {
+        let input: Array[U8, 2] = [66, 67]
+        inspect(input.view())
+    }
+    (sequence == 12 && values.0 == 1 && values.1 == 12
+        && names.0 == 1 && names.1 == 7 && first_call && second_call
+        && constructions == 1)
 }
 
 struct Guard['drops] {
@@ -117,7 +133,7 @@ fn completion_ownership() -> Bool {
 }
 
 fn admitted[F](data: Bytes, work: F)
-    -> impl[F] consume fn(budget: Usize) -> Result[Usize, Env]
+    -> opaque[F] consume fn(budget: Usize) -> Result[Usize, Env]
 where F: consume fn(Bytes) -> Usize {
     fn [data, work](self: Env, budget: Usize) -> Result[Usize, Env] {
         if data.len() > budget {
@@ -148,7 +164,7 @@ fn admission_retry() -> Bool {
     }
 }
 
-fn viewer(data: Bytes) -> impl fn() -> ByteView {
+fn viewer(data: Bytes) -> opaque fn() -> ByteView {
     fn [data]() -> ByteView { data.view() }
 }
 
@@ -157,7 +173,7 @@ where F: fn() -> ByteView {
     callback()
 }
 
-fn labeled_viewer(data: Bytes) -> impl fn(label: ByteView['static]) -> ByteView {
+fn labeled_viewer(data: Bytes) -> opaque fn(label: ByteView['static]) -> ByteView {
     fn [data](label: ByteView['static]) -> ByteView {
         let _ = label.len()
         data.view()
@@ -172,7 +188,7 @@ where F: fn(label: ByteView['static]) -> ByteView {
 struct Limits { end: Usize }
 
 fn bounded_viewer(data: Bytes)
-    -> impl for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
+    -> opaque for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
     fn [data](limits: &Limits) -> ByteView {
         data.view().slice(0, limits.end)
     }
@@ -183,7 +199,7 @@ where F: for['call] fn(self: &'call Env, limits: &Limits) -> ByteView['call] {
     callback(limits)
 }
 
-fn lending_counter(start: I64) -> impl mut fn() -> &I64 {
+fn lending_counter(start: I64) -> opaque mut fn() -> &I64 {
     fn [var start]() -> &I64 {
         start = start + 1
         &start
@@ -196,12 +212,12 @@ where F: mut fn() -> &I64 {
 }
 
 fn external_view['data](data: ByteView['data])
-    -> impl['data] fn() -> ByteView['data] {
+    -> opaque['data] fn() -> ByteView['data] {
     fn [data]() -> ByteView { data }
 }
 
 fn external_labeled['data](data: ByteView['data])
-    -> impl['data] fn(label: ByteView['data]) -> ByteView['data] {
+    -> opaque['data] fn(label: ByteView['data]) -> ByteView['data] {
     fn [data](label: ByteView) -> ByteView {
         let _ = label.len()
         data

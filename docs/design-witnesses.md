@@ -1090,7 +1090,7 @@ complete the omitted origin inside a written view type; favorable body inspectio
 cannot manufacture that expectation. Require this annotation-preserving case:
 
 ```vero
-let get: fn(ByteView['static]) -> ByteView['static] =
+let get: fnptr(ByteView['static]) -> ByteView['static] =
     fn [](data: ByteView['static]) -> ByteView { data }
 ```
 
@@ -1122,7 +1122,7 @@ fn element['data, T](data: &'data Slice[T], index: Usize) -> Option[&'data T] {
 
 fn indirect_element['data, T](data: &'data Slice[T], index: Usize)
     -> Option[&'data T] {
-    let get: fn(&'data Slice[T], Usize) -> Option[&'data T] = Slice[T].get
+    let get: fnptr(&'data Slice[T], Usize) -> Option[&'data T] = Slice[T].get
     get(data, index)
 }
 
@@ -1184,7 +1184,7 @@ fn element_mut['data, T](data: &'data mut Slice[T], index: Usize)
 }
 fn indirect_element_mut['data, T](data: &'data mut Slice[T], index: Usize)
     -> Option[&'data mut T] {
-    let get: fn(&'data mut Slice[T], Usize) -> Option[&'data mut T]
+    let get: fnptr(&'data mut Slice[T], Usize) -> Option[&'data mut T]
         = Slice[T].get_mut
     get(data, index)
 }
@@ -1454,7 +1454,7 @@ fn inference_demo() -> (I64, U8, U8) {
     let fixed = defaulted(7)
     let pending = defaulted[_](7)
     let byte: U8 = pending
-    let pointer: fn(U8) -> U8 = defaulted[_]
+    let pointer: fnptr(U8) -> U8 = defaulted[_]
     (fixed, byte, pointer(byte))
 }
 ```
@@ -1484,7 +1484,7 @@ may infer required arguments, but a named `fn bad(value: Packet) -> Unit` or
 `fn bad(value: Packet[_]) -> Unit` cannot outsource its required T to a body/caller.
 Origin elision keeps its separate rules; it is not another default type policy.
 
-`let pointer: fn(U8) -> U8 = defaulted` rejects the selected I64 default; writing
+`let pointer: fnptr(U8) -> U8 = defaulted` rejects the selected I64 default; writing
 `defaulted[_]` requests inference. For required-only identity, later uses may resolve
 `let pointer = identity`, but calling it at incompatible element types rejects:
 one value has one type/const instantiation, not fresh type parameters per invocation.
@@ -1502,26 +1502,26 @@ frontend/native qualification. The examples below isolate its contracts and
 additional adaptation risks.
 
 ```vero
-fn above(limit: I64) -> impl fn(value: I64) -> Bool {
+fn above(limit: I64) -> opaque fn(value: I64) -> Bool {
     fn [limit](value) { value > limit }
 }
 
-fn once[T](value: T) -> impl[T] consume fn() -> T {
+fn once[T](value: T) -> opaque[T] consume fn() -> T {
     consume fn [value]() -> T { value }
 }
 
-fn viewer(data: Bytes) -> impl fn() -> ByteView {
+fn viewer(data: Bytes) -> opaque fn() -> ByteView {
     fn [data]() -> ByteView { data.view() }
 }
 
-fn counter(start: Usize) -> impl mut fn() -> Usize {
+fn counter(start: Usize) -> opaque mut fn() -> Usize {
     fn [var start]() -> Usize {
         start = start + 1
         start
     }
 }
 
-fn lending_counter(start: I64) -> impl mut fn() -> &I64 {
+fn lending_counter(start: I64) -> opaque mut fn() -> &I64 {
     fn [var start]() -> &I64 {
         start = start + 1
         &start
@@ -1612,6 +1612,14 @@ helper, at the selected argument's normal position; later arguments see those
 effects and ordinary capture loans. An initializer's failing ? targets the
 constructing scope, not the deferred callback. Refactoring acquisition into an
 earlier let is not effect-equivalent when intervening arguments have effects.
+The explicit `for['call] fn[...]` case constructs its ticket once, then accepts
+views of two separately scoped arrays. It must not reconstruct the environment on
+each invocation or retain either input beyond its call. Fresh invocation origins
+are outside initializer scope; an initializer annotation using 'call rejects when
+no outer origin of that name exists. If an enclosing origin has the same spelling,
+the initializer resolves that outer identity while parameters/body resolve the
+fresh invocation identity. Invocation-domain predicates likewise remain local;
+they cannot become unconditional assumptions of the constructor or enclosing helper.
 
 A Copy environment lending through either receiver spelling borrows its actual
 slot, never a temporary snapshot. A named origin-generic function can supply a compatible pointer/
@@ -1828,7 +1836,7 @@ fn callback_demo() -> Bool {
     let probe = Probe { data: &number }
     let minimum: I64 = 3
     let closure = fn [minimum](value: &Probe) -> Bool { *value.data > minimum }
-    let named: fn(value: &Probe) -> Bool = positive
+    let named: fnptr(value: &Probe) -> Bool = positive
     let nominal = Above { minimum }
 
     (forward_predicate(&closure, &probe)
@@ -1843,7 +1851,10 @@ preserve acceptance; they need no access to Probe's private field. No wrapper
 object, heap promotion, Copy bound on F, or private-body knowledge is needed. The blanket implementation must establish its callable Self requirement;
 an overlapping manual implementation for Above rejects. Predicate names an ordinary
 trait, not a capturing function-pointer alias. Its fresh slot/data/environment
-origins and published labels retain the underlying callable contract.
+origins and published labels retain the underlying callable contract. In contrast,
+`let wrong: fnptr(I64) -> Bool = above(3)` rejects: a callable requirement does not
+erase a captured environment into a pointer. Use a generic field or explicit owning
+representation when the stored callback can carry state.
 
 Stateful free functions still require their state arguments. A named accounting
 function taking an extra Audit reference is not the pipeline's four-argument
@@ -1856,10 +1867,10 @@ the lending witness:
 
 ```vero
 trait Visit[S: PieceSource]
-where Self: (for['a] fn(item: &S.Item['a]) -> Unit where S: 'a) {}
+where Self: for['a where S: 'a] fn(item: &S.Item['a]) -> Unit {}
 
 impl[S: PieceSource, F] Visit[S] for F
-where F: (for['a] fn(item: &S.Item['a]) -> Unit where S: 'a) {}
+where F: for['a where S: 'a] fn(item: &S.Item['a]) -> Unit {}
 
 fn visit_one[S: PieceSource, V: Visit[S]](source: &mut S, visit: &V) -> Unit {
     if let Some(item) = source.next() {
