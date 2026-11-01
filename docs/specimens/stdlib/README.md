@@ -122,13 +122,22 @@ swaps. No borrowing is erased by moving a descriptor.
 
 ## Iterator adapters and lending selection
 
-`filter_map`, `map`, and `filter` own their iterator and callback, so adapters can
-be nested without staging borrowed temporaries. `find_map`, `try_find_map`, and
-`find` borrow the iterator and consume only through the selected/error item; the
-unconsumed remainder stays available. Passing &mut iterator to an owning adapter
-uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
-not a second borrowed constructor. Returned ordinary items do not gain a loan of
-local adapter/reference metadata.
+`filter_map`, `map`, `filter`, `find_map`, `try_find_map`, and `find` acquire their
+iterator and callback by value. Affine inputs transfer; Copy acquisition copies the
+value, not its referents. This gives owning pipelines one composition rule through
+their terminal selector, without staging a writable cursor solely for that call.
+Pass &mut iterator to advance the actual cursor while retaining it and its
+unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
+not a second constructor/consumer or implicit reborrowing. Returned ordinary items
+do not gain a loan of local adapter/reference metadata.
+
+An owned source and callback finish cleanup before their result is delivered,
+including when an actual item is returned in E. A borrowed source stays with its
+caller; only the helper's reference descriptor ends. Returning a selected item from
+an owning for-loop already needs this same protected-result cleanup. Unknown Drop
+retains its ordinary effects; neither mode makes items borrow-free or establishes
+that all backing loans ended. The lending selectors remain borrowed: their result
+may depend on the source's actual reusable storage, not a dying local source.
 
 There is one ordinary selection loop, in try_find_map. The infallible wrapper uses
 Result[Option[O],Never]; the lazy FilterMap.next delegates to it. Map and filter wrap
@@ -137,11 +146,18 @@ O selects its output contract without an extra runtime field, an unconstrained i
 parameter, or a new callable-output projection. Each adapter invokes its callback
 once per consumed input item, never to dispose of an unrequested tail or handle
 end-of-input. Iterator/callback cleanup retains its ordinary effects. Callback
-effects are not rolled back. Err returns the actual E and stops before another next call.
-Each next/selection can traverse an arbitrarily long rejected prefix; O(k) source/
-callback calls for k examined items is not constant-time filtering. Adapter storage
-is its iterator and callback plus constant control state; those values may themselves
-own allocations. No adapter allocation or cloning is introduced here.
+effects are not rolled back. Err returns the actual E and stops the selection loop.
+For k examined items, that loop invokes the callback k times and next at most k+1
+times; those user operations have their own costs. It requests no more items after
+choosing a result, but destructors still run ordinary user code. Ordinary array/list
+iterators destroy the remaining owners;
+with n such Drop-bearing owners, even an immediate match can require O(n) destruction.
+Custom cleanup may instead transfer resources into surviving storage, retaining
+their loans. Passing &mut I leaves source disposal with the caller. Moving from a
+borrowed call to an owned pipeline can therefore change cleanup timing relative to
+a later unwrap or error conversion; it is not a formatting-only refactor. Adapter
+storage is its iterator and callback plus constant control state; those values may
+themselves own allocations. No adapter allocation or cloning is introduced here.
 
 Filter/find inspect &I.Item, retaining affine candidates until the decision. For
 Item = &mut T this is genuinely &&mut T. Anonymous field predicates remain concise;
@@ -191,7 +207,9 @@ These are design obligations, not execution results:
 | `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Nested-reference callback adaptation, affine &mut items independent of metadata |
 | `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic &mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
 | `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
-| `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; all counters end at 1 | Owned error, held error plus continuing iterator, callback state and no retry after error |
+| `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
+| `owned_cleanup(false/true)` | Reject 2, return actual owner 7 on success/error; source hook and callback guard already report 1 while item count is 0; after disposal all item counts are 1 | Unknown iterator/callback cleanup must protect the outgoing owner on both paths |
+| `copy_snapshot` | Direct Copy input selects 0 without moving its original cursor; &mut input selects 0 and advances that cursor to 1 | Ordinary value acquisition, not forced transfer or implicit source borrowing |
 | `lending_selection` | Input `[3,11,5,21]` selects 11 then 21; observed prior releases are 1 then 3, mutation to 99 succeeds after local configuration ends, final releases 4 and exhaustion None | Non-Copy rejected-item cleanup, invariant accepted family, nonstatic source and short-lived predicate |
 | `lending_refusal` | Reject/drop 3, return actual loan 11 with cause and release count still 1; caller disposal increments it to 2 | Custom-Drop candidate is protected on error, not destroyed by the selector |
 | `borrowed_error` | Err returns cause and actual candidate 8; a copied shared error view survives candidate disposal. After its last use selection returns validated 13 | Source-loan retention, whole-candidate error recovery, an actually invariant family (shared data plus a validation-function input) |

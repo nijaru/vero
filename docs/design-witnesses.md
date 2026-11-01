@@ -1413,17 +1413,24 @@ coincident call origins do not establish an inverse bound or family covariance.
 ### Selection and lazy adapters
 
 The [complete iterable algorithms and callers](specimens/stdlib/README.md#iterator-adapters-and-lending-selection)
-combine lazy map/filter with first-match selection. Owning composition and explicit
-&mut I forwarding must use the same adapter constructor. Dispose local adapters,
-then use a selected &mut element and resume the retained cursor, keeping two disjoint
-results. A direct next through an immutable &mut I binding must not require a writable
-metadata slot merely because forwarding exists. Generic bodies still resolve under
-their written bounds before substitution.
+combine lazy map/filter with first-match selection. All ordinary adapters/selectors
+acquire iterator instances by value; &mut I forwarding retains the caller's cursor
+without a second API. A complete owning pipeline needs no writable temporary solely
+for its terminal selector. Dispose its adapters inside that selector, then use a
+selected &mut element and resume a retained cursor, keeping two disjoint results.
+A direct next through an immutable &mut I binding must not require a writable metadata
+slot merely because forwarding exists. Generic bodies still resolve under their
+written bounds before substitution.
 
-For owned custom-Drop items, return an actual selected owner or an actual owner in E;
-preserve unconsumed iterator state and callback effects on error. Rejected, retained,
-and unrequested tail owners each drop once; lazy tail disposal must not invoke map.
-Do not read a parent counter while any retaining owner could still borrow it.
+For custom-Drop items, return an actual selected owner or an actual owner in E.
+An owned source and callback must finish cleanup before delivery while protecting
+that value. The source's observing hook and callback guard each report one drop
+while the returned item's count is still zero, on success and error. Passing &mut I
+instead preserves the remainder: its source hook stays at zero until caller disposal,
+even while an error item survives and next yields another owner. Rejected, retained,
+and unrequested tail owners each drop once; tail disposal must not invoke map.
+Direct Copy Count input leaves the original position unchanged; &mut advances that
+same cursor. Do not read a parent counter while any retainer could still borrow it.
 
 The lending selector returns a non-Copy invariant family item after rejecting and
 completely cleaning earlier candidates. Its short-lived predicate/configuration can

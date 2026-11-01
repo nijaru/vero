@@ -1426,9 +1426,14 @@ impl[I: Iterator] IntoIterator for I {
 ```
 
 Forwarding preserves I.Item, independent of the wrapper's current receiver loan.
-An owning lazy adapter can therefore retain a cursor through an explicit &mut I
-argument without a second borrowed-adapter constructor. These implementations belong
-to the standard trait owner, not an orphan implementation in each consumer module.
+An ordinary adapter or selector can therefore acquire I by value and retain a
+caller's cursor through an explicit &mut I argument, without separate borrowed and
+consuming APIs. Direct Copy inputs copy the iterator value, not its referents;
+affine inputs transfer.
+Owned-source cleanup must protect the outgoing item, just as when returning an
+item from a for-loop that owns its iterator. This is not a borrow-free Item or
+harmless-Drop promise. These implementations belong to the standard trait owner,
+not an orphan implementation in each consumer module.
 
 Thus an ordinary Iterator works directly in for without a second user implementation.
 This is coherent library resolution, not implicit trait inheritance or a special

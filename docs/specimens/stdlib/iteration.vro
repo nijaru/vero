@@ -8,11 +8,9 @@ fn large(value: &I64) -> Bool { *value >= 4 }
 
 fn borrowed_chain() -> Bool {
     var data: Array[I64, 4] = [1, 4, 7, 10]
-    let selected = {
-        let elements = cursor.Elements.new(data.view_mut())
-        var candidates = iter.filter(elements, fn(item) { large(&**item) })
-        iter.find(&mut candidates, fn(item) { **item % 2 == 1 }).unwrap()
-    }
+    let selected = (cursor.Elements.new(data.view_mut())
+        |> iter.filter(_, fn(item) { large(&**item) })
+        |> iter.find(_, fn(item) { **item % 2 == 1 })).unwrap()
     *selected = 70
     let _ = selected
     data[0] == 1 && data[1] == 4 && data[2] == 70 && data[3] == 10
@@ -21,13 +19,13 @@ fn borrowed_chain() -> Bool {
 fn borrowed_adapter() -> Bool {
     var data: Array[I64, 3] = [1, 2, 3]
     var source = cursor.Elements.new(data.view_mut())
-    let first = {
-        var mapped = iter.map(&mut source, fn(item) {
+    let first = iter.find_map(
+        iter.map(&mut source, fn(item) {
             *item = *item + 10
             item
-        })
-        iter.find_map(&mut mapped, fn(item) { Some(item) }).unwrap()
-    }
+        }),
+        fn(item) { Some(item) },
+    ).unwrap()
     # The generic adapter's &mut I forwarding leaves the cursor, not its local
     # reference slot, as the continuing iterator. Both results remain usable.
     let reference = &mut source
@@ -53,18 +51,81 @@ fn owned_chain() -> Bool {
         watch.Watched.new(11, &mut d),
     ]
     var mapped: Usize = 0
-    let selected = {
-        let tagged = iter.map(owners.into_iter(), fn[&mut mapped](owner) {
+    let selected = (owners.into_iter()
+        |> iter.map(_, fn[&mut mapped](owner) {
             mapped = mapped + 1
             let key = owner.value * 10
             (key, owner)
         })
-        var candidates = iter.filter(tagged, fn(pair) { pair.0 >= 70 })
-        iter.find_map(&mut candidates, fn(pair) { Some(pair.1) }).unwrap()
-    }
+        |> iter.filter(_, fn(pair) { pair.0 >= 70 })
+        |> iter.find_map(_, fn(pair) { Some(pair.1) })).unwrap()
     let accepted = selected.value == 9 && selected.drop_count() == 0 && mapped == 2
     let _ = selected
     accepted && a == 1 && b == 1 && c == 1 && d == 1
+}
+
+struct Observed['drops, I] {
+    iterator: I,
+    drops: &'drops mut Usize,
+}
+
+impl['drops, I: Iterator] Iterator for Observed['drops, I] {
+    type Item = I.Item
+    fn next(self: &mut Self) -> Option[Self.Item] { self.iterator.next() }
+}
+
+impl['drops, I] Drop for Observed['drops, I] {
+    fn drop(self: &mut Self) -> Unit { *self.drops += 1 }
+}
+
+fn owned_cleanup(refuse: Bool) -> Bool {
+    var a: Usize = 0
+    var b: Usize = 0
+    var c: Usize = 0
+    var source_drops: Usize = 0
+    var callback_drops: Usize = 0
+    let owners: Array[watch.Watched[Usize], 3] = [
+        watch.Watched.new(2, &mut a),
+        watch.Watched.new(7, &mut b),
+        watch.Watched.new(9, &mut c),
+    ]
+    let source = Observed { iterator: owners.into_iter(), drops: &mut source_drops }
+    let guard = watch.Watched.new(0, &mut callback_drops)
+    let result = iter.try_find_map(source, fn[guard, refuse](item) {
+        let _ = &guard
+        if item.value == 2 { return Ok(None) }
+        if refuse { Err(item) } else { Ok(Some(item)) }
+    })
+    let (selected, rejected) = match result {
+        Ok(Some(item)) => { (item, false) },
+        Err(item) => { (item, true) },
+        Ok(Option.None) => { return false }
+    }
+    let retained = (rejected == refuse && selected.value == 7
+        && selected.drop_count() == 0 && source_drops == 1 && callback_drops == 1)
+    let _ = selected
+    retained && a == 1 && b == 1 && c == 1
+}
+
+#[copy]
+struct Count { cursor: Usize, end: Usize }
+
+impl Iterator for Count {
+    type Item = Usize
+    fn next(self: &mut Self) -> Option[Usize] {
+        if self.cursor == self.end { return None }
+        let value = self.cursor
+        self.cursor += 1
+        Some(value)
+    }
+}
+
+fn copy_snapshot() -> Bool {
+    var source = Count { cursor: 0, end: 2 }
+    let snapshot = iter.find_map(source, fn(item) { Some(item) }).unwrap()
+    let unchanged = source.cursor == 0
+    let current = iter.find_map(&mut source, fn(item) { Some(item) }).unwrap()
+    snapshot == 0 && unchanged && current == 0 && source.cursor == 1
 }
 
 struct Refused['counter] {
@@ -81,7 +142,8 @@ fn refusal_and_remainder() -> Bool {
         watch.Watched.new(7, &mut b),
         watch.Watched.new(9, &mut c),
     ]
-    var source = owners.into_iter()
+    var source_drops: Usize = 0
+    var source = Observed { iterator: owners.into_iter(), drops: &mut source_drops }
     var calls: Usize = 0
     let refused = match iter.try_find_map(&mut source, fn[&mut calls](item) {
         calls = calls + 1
@@ -99,11 +161,11 @@ fn refusal_and_remainder() -> Bool {
     }
     let accepted = (refused.item.value == 7 && refused.item.drop_count() == 0
         && refused.calls == 2 && calls == 2 && tail.value == 9
-        && tail.drop_count() == 0 && exhausted)
+        && tail.drop_count() == 0 && exhausted && *source.drops == 0)
     let _ = source
     let _ = refused
     let _ = tail
-    accepted && a == 1 && b == 1 && c == 1
+    accepted && source_drops == 1 && a == 1 && b == 1 && c == 1
 }
 
 struct Replay['input] {
@@ -240,5 +302,6 @@ fn borrowed_error() -> Bool {
 
 pub fn check() -> Bool {
     (borrowed_chain() && borrowed_adapter() && owned_chain() && refusal_and_remainder()
+        && owned_cleanup(false) && owned_cleanup(true) && copy_snapshot()
         && lending_selection() && lending_refusal() && borrowed_error())
 }

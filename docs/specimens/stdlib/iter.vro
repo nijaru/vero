@@ -1,6 +1,6 @@
 # Design-only source; see README.md. Not currently runnable.
 
-pub fn try_find_map[I: Iterator, F, O, E](iterator: &mut I, var map: F)
+pub fn try_find_map[I: Iterator, F, O, E](var iterator: I, var map: F)
     -> Result[Option[O], E]
 where F: mut fn(I.Item) -> Result[Option[O], E] {
     while let Some(item) = iterator.next() {
@@ -12,7 +12,7 @@ where F: mut fn(I.Item) -> Result[Option[O], E] {
     Ok(None)
 }
 
-pub fn find_map[I: Iterator, F, O](iterator: &mut I, map: F) -> Option[O]
+pub fn find_map[I: Iterator, F, O](iterator: I, map: F) -> Option[O]
 where F: mut fn(I.Item) -> Option[O] {
     try_find_map(iterator, fn[var map](item: I.Item) -> Result[Option[O], Never] {
         Ok(map(item))
@@ -55,7 +55,7 @@ where P: mut fn(&I.Item) -> Bool {
     })
 }
 
-pub fn find[I: Iterator, P](iterator: &mut I, predicate: P) -> Option[I.Item]
+pub fn find[I: Iterator, P](iterator: I, predicate: P) -> Option[I.Item]
 where P: mut fn(&I.Item) -> Bool {
     find_map(iterator, fn[var predicate](item: I.Item) -> Option[I.Item] {
         if predicate(&item) { Some(item) } else { None }
