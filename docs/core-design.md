@@ -115,7 +115,7 @@ adding an alternative interpretation beside it.
 |---|---|
 | Values and references | Ordinary values copy or move; `ref T` and `mut T` are compositional reference values, including when stored or returned |
 | Binding syntax | `let`/`var` control owned slots; `ref name`/`mut name` bind borrowed places; plain reference-typed bindings retain descriptor values |
-| Call adaptation | Ordinary arguments borrow explicitly; receiver adjustment, comparison borrowing, and immediate-call reservations have bounded rules |
+| Reference inspection | Known shared-reference and primitive-scalar inputs admit bounded safe-reference projection; owner borrowing and exclusive reborrowing stay explicit |
 | Capture construction | Omission shared-borrows inferred structural places; explicit entries select ownership, exclusive borrowing, snapshots, or writable state |
 | Invocation inference | A plain literal infers required shared, exclusive or owning environment access; explicit consume forces owning cleanup; capture acquisition stays independent |
 | Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
@@ -125,7 +125,7 @@ adding an alternative interpretation beside it.
 The [place-binding leaf](#place-binding-leaves) is one such design choice: a body
 can name the target without changing the reference input or adding a calling
 convention. First-class references remain necessary for storing, replacing, and
-transferring descriptors. Invocation inference, capture defaults, implicit conversion,
+transferring descriptors. Invocation inference, capture defaults, reference inspection,
 and parameter defaults are separate policies, not consequences of place binding.
 [Combined refinement](roadmap.md#cohesive-syntax-and-semantics-refinement) orders their
 review; [design witnesses](design-witnesses.md#cohesive-surface-refactors) own the
@@ -154,6 +154,7 @@ that default borrowing is unsafe or that explicit effects are always clearer.
 | Decision | Benefit and cost |
 |---|---|
 | Word-led ref/mut target bindings; first-class reference values | Readable access roles without repeated projection in mutation bodies. Descriptor transport stays explicit and uses the same checked input types; target annotations and descriptor annotations deliberately differ. The [Mojo argument/reference proposal](https://raw.githubusercontent.com/modular/modular/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) similarly distinguishes access from copy-in/out terminology, but Vero retains affine exclusive references and lexical cleanup, not Mojo's pointer/copyability or destruction policies. |
+| Bounded shared/scalar inspection; exact exclusive inputs | A named predicate can inspect an iterator's ref mut i64 item without reconstructing its layers. Preparation follows public types and preserves real leases; no owner autoborrow or new reference operator implementation is implied. [Rust's coercion sites](https://doc.rust-lang.org/reference/type-coercions.html) provide a bounded expected-type countermodel, not qualification of Vero's scalar rules. Unconstrained generic helpers can still need a selected primitive type. |
 | Lowercase primitives; native signed collection arithmetic | Primitive syntax is distinct from nominal naming conventions. One ordinary index/difference domain simplifies negative traversal, as with [Go's signed len/cap](https://pkg.go.dev/builtin#len), but loses the unsigned upper-half logical range, including zero-sized collections. Bounds checks and overflow-safe midpoint calculations remain necessary. |
 | Typed arithmetic and explicit conversion policy | A conversion never changes an already selected operation's width. Vero does not adopt [Go's exact constant-expression arithmetic](https://go.dev/blog/constants): that would require a coherent treatment of integer versus floating contexts and operator/helper refactors, not just a more permissive literal parser. Fixed-width data remains target-independent. |
 | Inferred invocation access, explicit capture construction | Moving an owned affine capture naturally requires owning invocation; an ordinary input move does not. Read-only guard cleanup still needs an explicit consuming choice. There is no inference-driven capture upgrade or automatic escape repair. |
@@ -335,9 +336,9 @@ consuming patterns, and explicit owning captures. No later use changes a transfe
 into borrowing. A generic caller without Copy evidence keeps its transfer plan
 under specialization, even if an eventual concrete type is Copy. One acquisition
 rule applies to bindings, arguments, fields, and results, rather than making direct
-and abstract calls use different read/transport contracts. Inspection pays explicit
-borrow spelling; bounded receiver elaboration and borrowed descriptors by value
-reduce routine ceremony without changing ownership.
+and abstract calls use different read/transport contracts. Borrowing a non-reference owner stays explicit. Known reference operands support
+bounded shared inspection and primitive-scalar use without spelling every layer;
+this preparation does not change ordinary ownership of the resulting input.
 
 Every acquisition requires the usable capabilities its type promises, including
 embedded owners and references. This applies equally to a local binding, literal
@@ -404,7 +405,9 @@ shared to exclusive access to satisfy the body.
 In a local declaration or pattern, first establish the leaf input after ordinary
 reference-matching adjustment. A ref leaf requires a shared reference, a mut leaf
 an exclusive reference; acquire it at the ordinary acquisition position and expose
-exactly one target layer. The initializer is not implicitly borrowed. A symbolic
+exactly one target layer. An expression initializer can use reference inspection
+against the leaf's selected input type; matching itself does not insert another
+conversion at a pattern leaf. The initializer is not implicitly owner-borrowed. A symbolic
 unknown T is not a reference just because a later specialization is one. Writing
 `let mut alias: T = item` cannot turn an owned item:T into a reference; write
 `let mut alias = mut item` when borrowing that place is intended.
@@ -509,29 +512,81 @@ optional field with None before consuming the ready old resource; neither operat
 permits borrowed holes. Direct overwrite is different: it destroys the old value,
 rather than acquiring it, under that value's actual cleanup requirements.
 
-### Read preparation
+### Reference inspection
 
-There is no separate nonowning read convention. A value argument copies or moves;
-a reference argument is an explicitly prepared descriptor. Physical by-address
-passing of an owned value does not turn it into a shared source borrow. Read-heavy
-APIs should use shared references or borrowed descriptors by value as appropriate.
-An existing shared reference can be passed directly to a shared-reference parameter;
-borrowing its binding instead adds a descriptor-storage layer. Ordinary inspectors
-should not require that layer without a reason: Copy views travel by value, while
-mut ref T expressly permits replacing a caller's reference, not modifying T. Keep
-reference types compositional; no distinct Ref constructor or automatic flattening
-is needed to erase this real storage distinction.
+There is no separate nonowning read parameter convention. Prepare an input under
+its selected public type, then acquire that prepared value by the ordinary
+Copy-or-Move rule. Physical by-address passing of an owned value does not borrow
+its source. Borrowing a non-reference owner still requires ref/mut; the following
+inspection rules accept existing safe-reference operands, not arbitrary owners.
 
-Ordinary arguments do not implicitly borrow, dereference through arbitrary shells,
-or reborrow an existing exclusive descriptor. `f(parent)` transfers that descriptor;
-`f(mut deref parent)` explicitly creates a child. Direct, generic, qualified, and
-function-value calls use the same rule. Neither an expected mut T parameter nor
-explicit type arguments turn an ordinary value argument into a reborrow. In
-particular, acquiring a concrete exclusive descriptor into identity[T] still
-transfers it. This keeps the ownership choice independent of inference order or
-whether a function was first materialized as a value. Method/closure receiver
-adjustment is bounded syntactic elaboration described in section 7, not general
-coercion.
+At an expected-type position, an independently determined destination admits:
+
+| Destination | Preparation from an existing reference operand |
+|---|---|
+| ref T | Stop at the nearest matching shared type or exclusive layer with T's referent structure. Copy a matching shared descriptor under ordinary rules, or form the corresponding shared view through the selected safe-reference path |
+| A particular bool or numeric primitive | Read and copy that primitive through safe-reference shells; no numeric conversion occurs |
+| mut T, another owned type, or an unresolved type | No inspection conversion; ordinary type inference and acquisition apply |
+
+Expected-type positions include arguments, annotated initializers, constructor
+fields, assignment RHSs, bool conditions, and function/block/branch results with
+independently available context. Apply their ordinary expected-type propagation; do not push
+context across a named callee's interface or retype an existing binding. An
+unannotated `let saved = parent` retains the descriptor type and copies or moves
+that descriptor; `let snapshot: i64 = parent` reads i64 only if the reference path
+actually reaches i64. There is no general copy-out conversion for a nominal Copy
+value, no implicit owner-to-reference conversion, and no numeric width conversion.
+
+Solve independently available public constraints first: the selected interface,
+explicit arguments, annotations, expected results and non-inspection constraints.
+Freeze every destination thereby determined. For targets still unresolved, collect
+unprojected fallback constraints from all supplying operands simultaneously: a
+value parameter uses its operand's ordinary type, and a shared ref T input uses
+its immediate referent when inferring T. Do not promote one operand's fallback into
+context that projects another operand. Conflicting fallbacks diagnose regardless
+of argument traversal order; bounds and permissions never trigger a deeper retry.
+For `observe[T](a: ref T, b: ref T)`, inputs ref int and ref ref int therefore conflict
+without independent T context; `observe[int]` admits their shared preparation.
+Function-value materialization preserves ordinary unresolved holes and later-use
+constraints; it neither freezes them early nor creates extra projection opportunities.
+
+Inspection does not search deeper referents to infer a type variable or satisfy a
+bound. `identity(parent)` with no independent scalar context transports a descriptor;
+`identity[i64](parent)`, or a genuinely independent i64 result context, selects a
+different public instantiation and can inspect an i64 target. An unknown generic T
+never becomes reference-shaped or primitive merely because a later specialization
+is one. T: Copy alone is not knowledge that T is a primitive. The same selected
+interface and operand form have the same preparation through direct, qualified,
+generic and function-value calls.
+
+Select the nearest matching type structure before checking origin adaptation,
+readiness or permissions. Expand transparent aliases, but follow only safe ref/mut
+shells, not Box, collections, nominal dereference, or private representation.
+Failure does not retry another layer, input type, trait implementation or acquisition
+policy. A shared reference to a reference is still a distinct type: a destination
+ref mut T can select descriptor storage, while ref T can inspect farther through it.
+
+Evaluate the operand once. Projection has the access and actual ancestry of the
+corresponding explicit dereference path, with ordinary shared-descriptor Copy reads,
+shared borrowing, or a primitive Copy read as appropriate. Shared paths clamp nested
+exclusives. A stored shared descriptor may carry independent data validity after
+its Copy read; retain its own inherited ancestry. An affine descriptor reached
+through continuing borrowed storage cannot be copied or detached: deriving through
+it retains that actual slot lease. Do not fabricate a lease on prepared metadata,
+erase an existing lease, or lengthen an origin to satisfy the destination. Reading
+a usable primitive target need not acquire its whole exclusive parent. A live
+conflicting child still prevents that read.
+
+A shared inspection does not transfer an exclusive descriptor. An expected mut T
+input still acquires that exact descriptor: f(parent) transports it and
+f(mut deref parent) explicitly creates a child. The expression mut parent still
+borrows parent's own place; it does not reinterpret the place from the callee's
+expected type. Target bindings name referents directly when that is the desired
+local role. Receiver adjustment remains section 7's additional bounded rule.
+Explicit ref/mut expressions must still be valid for their written place and kind;
+inspection cannot weaken their formation requirements. Inspection creates no
+backing storage owner, allocation, cleanup region or lifetime extension;
+all operand owners and outgoing loans obey their existing regions.
 
 ### Call preparation and exclusive activation
 
@@ -1661,8 +1716,8 @@ self-conversion blanket implementation:
 ```vero
 impl[origin d, I: Iterator] Iterator for mut[d] I {
     type Item = I.Item
-    fn next(self: mut Self) -> Option[Self.Item] {
-        Iterator.next(mut deref deref self)
+    fn next(mut self: Self) -> Option[Self.Item] {
+        self.next()
     }
 }
 impl[I: Iterator] IntoIterator for I {
@@ -1672,7 +1727,10 @@ impl[I: Iterator] IntoIterator for I {
 }
 ```
 
-Forwarding preserves I.Item, independent of the wrapper's current receiver loan.
+The target-bound self names the stored mut I descriptor. Dot lookup selects its
+already matching I receiver before borrowing the wrapper's metadata slot; it does
+not recursively select this forwarding implementation. Forwarding preserves
+I.Item, independent of the wrapper's current receiver loan.
 An ordinary adapter or selector can therefore acquire I by value and retain a
 caller's cursor through an explicit mut I argument, without separate borrowed and
 consuming APIs. Direct Copy inputs copy the iterator value, not its referents;
@@ -1839,8 +1897,10 @@ pub trait PartialOrder[Rhs = Self]: Equal[Rhs] {
 Unary minus calls Neg.neg; ~ calls BitNot.bit_not. All value methods acquire their
 operands once, left-to-right. Self may itself be a reference: an implementation for
 ref Owner acquires descriptors, not Owner. There is no implicit borrowing fallback from
-owner + other to ref owner + ref other, or automatic forwarding between those implementing
-types. Output is sized but otherwise unconstrained; it may be a borrowing owner or
+owner + other to ref owner + ref other, or automatic nominal forwarding between those implementing
+types. Primitive reference inspection selects the primitive input before these
+ordinary trait operations; it does not add a reference implementation. Output is
+sized but otherwise unconstrained; it may be a borrowing owner or
 an ordinary Result, with no success lifting or implicit error conversion.
 
 ### Compound assignment
@@ -1859,20 +1919,30 @@ Thus <<= uses ShlAssign.shl_assign, &= uses BitAndAssign.bit_and_assign, and so 
 These traits have no Output or owning-operator supertrait. They are independent
 capabilities: Add may return a Result or scalar rather than Self, and an in-place
 type need not provide Add at all. There is no automatic derivation, Copy requirement,
-reference-shell forwarding, or fallback to `place = place + right`. Implementations
+nominal-reference forwarding, or fallback to `place = place + right`. Implementations
 use ordinary mutation/replacement; elaboration never extracts an affine value from
 borrowed storage, inserts a clone, or installs a placeholder.
 
-Resolve the target's place/type once under ordinary place rules. `place += right`
+For a statically known numeric primitive behind safe-reference shells, first resolve
+the corresponding terminal place, exactly as with explicit dereferences. Shared
+clamping may reject mutation; it does not cause a retry at a descriptor slot.
+An immutable descriptor binding can therefore support parent += 1 without making
+its metadata writable. A nominal or symbolic target keeps its exact type; there is
+no generic AddAssign forwarding inferred from a later specialization.
+
+Resolve the target's place/type once under these rules. `place += right`
 then prepares exactly the call `ops.AddAssign[Rhs].add_assign(mut place, right)`:
 form the usual immediate-call reservation, evaluate/acquire right, check complete
 access, activate and invoke once. Here Rhs is the right operand's resolved type,
 not an alias named Rhs in user scope. Temporary shared RHS reads can finish before
 activation, including `x += x` for a primitive. Retained overlapping references,
 conflicting writes, moves, growth and cleanup still reject. References created while
-evaluating the place do not become reservations retroactively. For a target binding
-of reference type, the trait's Self is that reference type; write `deref target` to update
-its referent rather than inventing a writable descriptor slot or implicit dereference.
+evaluating the place do not become reservations retroactively. For a reference not
+subject to primitive inspection, Self remains that reference type. Explicit deref still selects a particular layer, including when a nominal
+reference implementation rather than its referent is intended. Plain assignment
+always replaces its written place: parent = mut other rebinds a writable descriptor;
+parent = 1 does not assign through it. Use deref parent = 1 or a target binding for
+plain referent replacement.
 
 Place effects precede RHS effects. Indexing uses its normal base/index/bounds rules;
 no old buffer address survives index effects. Once resolved, the destination does
@@ -1900,8 +1970,31 @@ context. Increment/decrement and logical compound assignments are not included.
 
 ### Operator selection and shared comparisons
 
-The same defaults and fixed-identity selection rules apply to value operators and
-compound assignment, with Self selected by the left value/place type.
+For a left operand statically known through safe-reference shells to a bool or
+numeric primitive, select that primitive's existing operation before trait lookup.
+Value arithmetic reads the primitive as with explicit dereferences; comparison
+prepares shared access to the terminal place, not an early snapshot. Compound
+assignment uses the terminal place as specified above. Primitive RHS contracts
+supply their ordinary expected scalar type. Before numeric literal defaults, a
+statically known primitive RHS, including its safe-reference terminal, may likewise
+type a numeric-literal left operand for homogeneous arithmetic or comparison.
+Thus both reference + 1 and 1 + reference use a known i64 target as i64; there is
+no width conversion or trait search. Conflicting primitive constraints diagnose.
+Shifts are different: their count retains its own resolved integer type and never
+types the left operand; absent other context, only that left literal defaults.
+This preparation is not a new implementation of Add or AddAssign for reference
+types. A qualified method or function value with the same selected
+primitive input contract uses the same inspection rule.
+
+Otherwise the left operand keeps its exact type, including nominal references and
+unknown generic types. No operator search follows arbitrary shells or a desired
+Output to find an implementation. An unconstrained generic `add[T](a: T, b: T)`
+therefore does not acquire reference Add implementations merely because inline
+primitive inspection is available. Passing known ref int operands can require
+`add[int]`, an independent int result context, or an explicitly borrowed helper
+contract; failure of a reference bound does not retry with int. The same defaults
+and fixed-identity selection rules then apply to value operators and compound
+assignment, with Self selected by that left value/place type.
 Rhs = Self is an ordinary declaration default: T:Add[Output=T] selects homogeneous
 addition, while heterogeneous bounds supply Rhs. An ordinary trait application
 such as ops.Add.add(left, right) selects that default; ops.Add[_].add(left, right)
@@ -1919,8 +2012,9 @@ not its result; its calls require the declared explicit arguments.
 Equal/PartialOrder prepare shared operand access without acquiring non-Copy owners.
 Their two method origins are fresh and independent per invocation, including from
 origins embedded in Self/Rhs; input well-formedness supplies only necessary outlives
-bounds. Public labels are self and right. Qualified ordinary calls still supply
-explicit references; comparison preparation is not general argument autoborrowing.
+bounds. Public labels are self and right. Qualified ordinary calls use the same
+expected shared-input inspection for existing references. Non-reference owners still require explicit ref; comparison borrowing
+is not general owner autoborrowing.
 
 | Comparison | Exactly one selected method call | True result |
 |---|---|---|
@@ -1998,11 +2092,11 @@ Dot invocation acquires an owning receiver, creates/copies an appropriate shared
 receiver descriptor, or explicitly elaborates an exclusive reborrow. It does not
 invent a writable descriptor slot or take an affine value out of borrowed storage.
 The adjustment is fixed before access checking and follows ordinary reservations.
-Field/method lookup may follow reference shells; ordinary arguments do not acquire
-that implicit-conversion privilege. A qualified call such as
-`Type.method(mut value, ...)` supplies the receiver as an ordinary explicit
-argument; it does not silently apply dot-receiver borrowing. This keeps qualified
-methods, free functions, and function values on the same argument rule.
+Field/method lookup may follow reference shells. Ordinary arguments use bounded
+[reference inspection](#reference-inspection), not the dot receiver's owner borrowing
+or exclusive reborrowing. A qualified call such as Type.method(mut value, ...)
+supplies its receiver as an ordinary argument. Qualified methods, free functions
+and function values therefore use the same selected-input preparation.
 
 When a reference and its referent both implement the same trait method, an already
 matching reference receiver is used before introducing a borrow of the reference's
@@ -2145,7 +2239,9 @@ ordinary acquisition rule still copies proved Copy values automatically.
 
 For each use, select its longest structural place path: a resolved binding followed
 by stored record/tuple fields and safe-reference dereferences, including reference
-shells traversed by ordinary field lookup. Stop before indexing, slicing, calls,
+shells traversed by ordinary field lookup or reference inspection. Inspection does
+not snapshot a primitive during capture construction: capture its required place
+shared and perform the read during invocation. Stop before indexing, slicing, calls,
 computed projections, variant-payload selection, or raw-pointer dereferences. Capture
 the preceding place; the remaining operation executes during invocation. Thus
 `context.stats.sum` captures that field, while `context.rows[index()]` captures
@@ -2203,7 +2299,9 @@ The alias initializer follows the same one-layer binding rule as parameters and
 patterns. Its prefix fixes reference kind; ordinary constraints infer its target
 without choosing permissions from body use. `[ref x]` and `[mut x]` construct and
 place-bind whole-binding borrows. Their initializer forms acquire a renamed or
-computed reference of that same kind without implicitly borrowing the expression.
+computed reference under that selected input kind, including ordinary shared
+inspection of an existing reference, without implicitly borrowing a non-reference
+owner.
 A plain `[reference]` still acquires a reference value, not a place alias. Capturing
 an existing alias by `[alias]` acquires its referent, so an affine target requires
 an explicit borrowed entry instead. All receiver-relative storage leases remain.
@@ -3172,7 +3270,8 @@ requiring Copy to duplicate the input.
 
 The marker is an argument slot, not a topic variable, receiver placeholder, or
 partial application. `x |> _.method()`, `x |> f(ref _)`, and `x |> _ + 1` reject;
-write an explicit borrow as the input when a reference is required. It names no
+write an explicit borrow as the input when borrowing a non-reference owner or
+creating an exclusive child is required. It names no
 runtime binding to borrow or capture. The delivered value may be stored or returned under the call's ordinary contract. A nested pipe binds markers
 only in its own RHS; its input is evaluated in the enclosing expression context.
 Thus `x |> f(_, y |> g(_))` has one marker per stage, and
@@ -3181,8 +3280,11 @@ A marker cannot capture an enclosing stage's input across a function boundary.
 Existing pattern wildcards and type/const inference holes keep their meanings.
 Outside a pipe or explicit use header, `f(_, a)` does not construct a function.
 
-Evaluate and prepare the input once, as the selected argument, before any RHS
-callable/receiver or other argument expression. Then evaluate the RHS in ordinary
+Resolve the receiving call's input contract and inspection path before evaluation.
+Evaluate and prepare the input once under that contract, before any RHS
+callable/receiver or other argument expression. Shared or scalar inspection happens
+at this input-preparation position, not by first transporting a descriptor and
+later inspecting a temporary slot. Then evaluate the RHS in ordinary
 order, supplying that prepared operand at the marker without reevaluation or a
 second acquisition. The input may therefore transfer a binding before another RHS
 expression reads it, even when its marked parameter is last. All other arguments
@@ -3194,8 +3296,10 @@ value exactly once; a transferred source binding is not restored. A permitted di
 borrow reservation remains only prepared, not a usable descriptor, and cancels as
 below. Once delivered, callee ownership applies and later failure cannot clean the
 input up a second time.
-Pipe chains associate left and introduce no cleanup region, implicit borrowing/reborrowing,
-cloning, heap allocation, Result lifting, or error conversion. This is a specified
+Pipe chains associate left and introduce no cleanup region or additional
+conversion policy. They use the receiving argument's ordinary reference inspection,
+not implicit owner borrowing, exclusive reborrowing, cloning, heap allocation,
+Result lifting or error conversion. This is a specified
 sequence, not a textual let that extends backing lifetimes.
 
 An outermost mut place input, ignoring parentheses, can reserve for its selected
@@ -3205,8 +3309,9 @@ Activate it with that call's other reservations only after its callable/receiver
 and all arguments complete. The selected call may precede later calls in the same
 stage; once it invokes, the input is an actual descriptor, not a reservation carried
 to those calls. A block, conditional, stored descriptor, or preceding call result
-does not become a reservation. Piping an existing mut value transfers it unless
-an explicit reborrow is written. If preparation exits before the selected call,
+does not become a reservation. Piping an existing mut value to an owning mut input
+transfers it unless an explicit reborrow is written; a known shared or primitive
+input instead uses ordinary inspection. If preparation exits before the selected call,
 cancel its reservation before crossed cleanup. A later RHS failure cannot cancel
 an already delivered descriptor or erase its surviving loans, including loans
 carried inside wrappers or published to continuing storage under public contracts.
@@ -3236,8 +3341,9 @@ define the positive and negative stage forms.
 ## 12. Checked representation and validation
 
 One checked semantic authority retains declaration identities, symbolic types and
-bounds, public type properties, explicit acquisitions/borrows, reserved versus active
-call operands, place and initialization state, actual loans, origin/domain proofs,
+bounds, public type properties, selected reference-inspection paths and prepared input
+types, acquisitions/borrows, reserved versus active call operands, place and
+initialization state, actual loans, origin/domain proofs,
 access-relative readiness proofs and retained derivatives, control edges, captures, cleanup
 operations, and resolved numeric/library operations.
 The same checked access contract drives call dependencies, retained cleanup loans,
@@ -3272,8 +3378,8 @@ value/reference matching, inclusive-range and alternative patterns, borrowed-bin
 pattern guards, the closed `@equal` marker, narrowed must-use propagation, a general
 unused-value warning, bounded field transfer, direct-call reservations, associated
 families, general return opacity, int sizes, uniform ready
-acquisition, ordinary borrowing-resource destruction, and ordinary library
-composition are chosen decisions. Public named access views and narrow
+acquisition, bounded shared/scalar reference inspection, ordinary borrowing-resource
+destruction, and ordinary library composition are chosen decisions. Public named access views and narrow
 hooks are excluded. The selected syntax and policies are binding here, not universal consequences of
 [safety or ownership](#0-semantic-invariants-and-design-choices). Algorithm selection
 and qualification remain implementation work. A concrete counterexample, ordinary

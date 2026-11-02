@@ -99,8 +99,13 @@ annotation was compiled.
   only a character-count difference. This corpus does not compare a Vero reborrowing
   alternative under the same reservation contract. Automatic reborrowing of an
   existing reference and borrowing an owner are separate policies; neither inherently
-  requires giving up direct-call reservations. Vero's chosen explicit rule remains
-  a design choice, not an external finding that implicit preparation is inferior.
+  requires giving up direct-call reservations. Vero now chooses bounded
+  [shared/scalar inspection](../docs/core-design.md#reference-inspection) while
+  retaining exact owning exclusive inputs and explicit owner borrowing. The
+  complete iterator caller removes nested shared-helper spelling without changing
+  item transport. This is a design correction motivated by that authoring cost,
+  not corpus execution of Vero's new preparation rules or proof that every implicit
+  reborrowing policy is equivalent.
 - **Linearity is not borrowing.** Granule and Linear Haskell both enforce single
   consumption (including list elements) and preserve the actual refused owner, yet
   neither supplies a reference type, stale-view invalidation, or destruction order.

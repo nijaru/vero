@@ -80,7 +80,7 @@ on the left region's last element and right region's first. The sort establishes
 Dynamic index inequality alone grants no disjoint access. The split supplies it.
 The parent access resumes after the helper's unit return and plain descriptor
 cleanup; no element reference is retained across the next comparison or exchange.
-The sort's `deref data` binding names the slice, not a replaceable descriptor slot; its
+The sort's `mut data` binding names the slice, not a replaceable descriptor slot; its
 public input is still mut Slice[T]. The wrapper keeps a plain data binding because
 it forwards that descriptor. [Place binding](../../core-design.md#place-binding-leaves)
 changes neither callable compatibility nor the reference's data/storage dependencies.
@@ -165,16 +165,22 @@ a later unwrap or error conversion; it is not a formatting-only refactor. Adapte
 storage is its iterator and callback plus constant control state; those values may
 themselves own allocations. No adapter allocation or cloning is introduced here.
 
-Filter/find inspect ref I.Item, retaining affine candidates until the decision. For
-Item = mut T this is genuinely ref mut T. Anonymous field predicates remain concise;
-the named large(ref i64) caller uses `fn(item) { large(ref deref deref item) }`. That adapter makes a
-short shared inspection, not an exclusive move or a recovered long data loan.
-A Borrow-target protocol would make anonymous predicates' target ambiguous; a
-canonical associated target would require overlapping identity/reference blankets
-or per-type boilerplate. A Copy-only duplicate excludes mutable references. None
-improves these complete callers enough to justify another protocol or implicit
-reference-flattening rule. The explicit named-helper adapter remains an authoring
-cost, not evidence of perfect ergonomics.
+Filter/find inspect ref I.Item, retaining affine candidates until the decision.
+For Item = mut T this is genuinely ref mut T, not a flattened associated item.
+The named large(ref i64) caller now writes `fn(item) { large(item) }` under bounded
+[reference inspection](../../core-design.md#reference-inspection); its odd predicate
+can likewise read `item % 2`. A known shared input selects a read-only projection;
+it does not acquire the affine item or recover a longer data loan. No Borrow-target
+protocol, overlapping identity/reference blanket, or Copy requirement is needed.
+
+The same rule permits primitive reads, known scalar arguments/results and compound
+updates without manually spelling every dereference. Plain descriptor bindings and
+ordinary exclusive inputs still transport reference values. Inference does not
+search a reference path to satisfy a generic bound: an unconstrained generic
+arithmetic helper may require an explicit primitive type or independently expected
+result. That is an acknowledged abstraction cost, not evidence that inspection
+changes generic ownership. Shared paths still reject compound writes, and actual
+exclusive-descriptor storage leases survive projection.
 
 `find_lending` and `try_find_lending` return L.Item[origin s] from one mut[s] L input,
 but require their predicate at fresh family origins over the full L: origin call domain.
@@ -210,7 +216,10 @@ These are design obligations, not execution results:
 
 | Caller in iteration.vro | Expected outcome | Distinct risk |
 |---|---|---|
-| `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Nested-reference callback adaptation, affine mut items independent of metadata |
+| `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both addition orders produce i64 5 and a referenced u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
+| `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
+| `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
+| `borrowed_chain` | Named inspection and odd selection retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]` | Bounded nested-reference inspection, affine mut items independent of metadata |
 | `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
 | `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
 | `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
@@ -268,7 +277,9 @@ The [roadmap](../../roadmap.md#design-priority-and-implementation-order) retains
 broader implementation priorities; this batch is not a global design gate.
 
 Iterator callers additionally require coherent traits, associated families,
-standard reference forwarding and location-sensitive retry checking. Returning the
+standard reference forwarding, bounded shared/scalar inspection and location-sensitive
+retry checking. The revised reference callers are design obligations, not newly
+checked compiler behavior. Returning the
 candidate on predicate error preserves resource recovery without a separate error-
 family protocol. The generic lending loop is still a qualification obligation.
 

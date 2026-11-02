@@ -30,6 +30,7 @@ reuse their outcomes rather than creating a parallel example or test quota.
 | Value versus place binding and call adaptation | [Closure program](specimens/closures/main.vro): place_bindings reaches count 5 and calls 2, borrowed Some payload 4, and returns affine Limits(7) while installing Limits(9). stateful_callbacks also invokes a place-bound literal by its published slot label | Direct, pointer and generic calls must keep the same reference input; a body alias cannot cause call-site autoborrowing or specialization-dependent binding |
 | Capture construction and invocation | The same program constructs one computed alias reference, invokes it twice, and changes the caller counter to 2; ordinary capture initializers still run once in written order | Alias construction must not move to invocation, infer a capture permission from body use, or make parameter mutation require exclusive environment access |
 | Generic algorithms and ownership | [Shared search and mutable sort](specimens/stdlib/README.md#complete-callers-and-expected-outcomes) retain duplicate-first lookup, stable serials, actual comparison error/permutation and exactly-once record cleanup | Place-bound slice access must admit unsized referents, preserve comparator ownership/domain and leave explicit descriptor forwarding available |
+| Reference inspection and scalar access | [Iterator caller](specimens/stdlib/iteration.vro) reads nested references through direct, pointer, generic and pipe inputs; keeps a snapshot at 4 while the target reaches 6; selects and writes original 7 as 70 | Projection must preserve reference transport, shared clamps, real slot leases, evaluation order and the selected generic interface |
 | Stored descriptors and independent items | [Row-store cursor](specimens/row-store/README.md) retains two disjoint mutable results after cursor disposal | Do not turn a stored descriptor into a borrowed-place alias, flatten its slot lease, or infer that ending metadata ends its data loans |
 | Callback control and external completion | [Nested and flat composition](specimens/closures/README.md#explicit-flat-callback-boundaries) both write AB and flush once on success; refusal discards pending A; completion failure returns the actual buffer and destroys the receipt once | A callback boundary governs return/try, a borrowed writer capture retains actual dependencies, and less indentation cannot select a different flush/recovery policy |
 | Public origins and abstraction | Closure bounded_viewer preserves the receiver relationship beyond short limits; external_view returns data beyond temporary callback metadata. [Lending selection](specimens/stdlib/README.md#iterator-adapters-and-lending-selection) retains its full fresh-family predicate domain | Local type omissions may use an independent expected contract, not private provenance, unconditional static, or family covariance |
@@ -92,6 +93,63 @@ rule if guard cleanup publishes the view. Consuming an alias-capturing environme
 still cannot extract an affine referent; lending through a borrowed environment must
 retain its actual receiver/storage lease. Rejection for unsupported syntax does not
 qualify these negative controls.
+
+### Reference-inspection controls
+
+The [inspection contract](core-design.md#reference-inspection) must distinguish
+shared preparation, primitive reads and exclusive descriptor ownership. The
+complete iterator program covers those successes without requiring Copy items.
+Its reference_inputs also requires both outer + 1 and 1 + outer to produce 5 as
+i64 before literal defaults; a referenced u8 shift count 9 still produces u64 512
+from a u64 left operand. Count type must not retarget the left primitive width.
+Its arithmetic_snapshot reads 4 before the RHS writes 7, producing 5. In contrast,
+`parent == { deref parent = 7; 7 }` retains shared comparison access and rejects
+the overlapping RHS write; do not repair it by snapshotting the comparison.
+
+Each negative function below is a separate module with its required helpers
+(bump or inspect_owner), rejecting for its stated contract rather than unsupported
+syntax:
+
+```vero
+fn write_shared(slot: ref mut i64) -> unit { slot += 1 }
+
+fn bump(mut value: i64) -> unit { value += 1 }
+fn reuse_moved(parent: mut i64) -> unit { bump(parent); bump(parent) }
+fn wrong_layer(var parent: mut i64) -> unit { bump(mut parent) }
+
+fn escape_slot[origin slot, origin data](value: ref[slot] mut[data] i64)
+    -> ref[data] i64 { value }
+
+fn inspect_owner(ref value: Bytes) -> unit { let _ = value.len() }
+fn owner_autoborrow(bytes: Bytes) -> unit { inspect_owner(bytes) }
+```
+
+Shared clamping rejects write_shared. The reuse_moved function transfers its
+exclusive descriptor at the first call. The wrong_layer function forms a valid
+borrow of writable descriptor storage, not the mut i64 required by bump. The
+escape_slot function cannot lengthen a projection through continuing affine-reference
+storage without origin slot: data. The owner_autoborrow function requires an explicit
+ref bytes operand, not a new inspection conversion.
+A stored shared descriptor differs: ref[slot] ref[data] i64 may supply an independent
+ref[data] i64 by ordinary Copy while preserving any ancestry that descriptor already
+carries. Scalar copy-out retains no new result loan, but cannot erase loans held by
+other live values or bypass observing cleanup.
+
+For `observe[T](a: ref T, b: ref T)`, supplying ref int and ref ref int without other
+context must reject conflicting simultaneous fallback constraints in either argument
+order. The `observe[int]` call and a function value with the same independently
+selected input contract are positive. Likewise `add[int](p,q)`, or an independently
+expected int result, can inspect known reference inputs; an otherwise unconstrained
+`add[T]` must not retry a failed reference Add bound using their primitive targets.
+
+The compound_target caller requires a=16 and b=9 after rebinding an independent local descriptor
+during RHS preparation. Repeat with a descriptor accessed through a continuing
+borrowed exclusive slot: replacing that slot during preparation rejects, because
+the actual traversed storage lease remains live. Abandoned preparations cancel only
+their reservations before ordinary cleanup; they do not undo effects or moves.
+Implicit scalar inspection in an omitted-list closure captures the required place
+shared at construction and reads it at invocation, rather than snapshotting its
+value or silently inferring exclusive capture access.
 
 ### Native counts and refusal boundaries
 

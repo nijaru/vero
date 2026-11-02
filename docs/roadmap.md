@@ -26,7 +26,11 @@ Refine the surface in dependency order:
 2. Design bindings and reference values together with calls, patterns, captures,
    receiver adjustment and result origins. The selected `ref name` / `mut name` place-binding leaves
    use ordinary reference inputs; descriptor transport remains a plain binding.
-   This is not default borrowing or a second parameter protocol.
+   Known shared and primitive inputs now admit bounded reference inspection, with
+   jointly resolved inference fallbacks and primitive literal context. Exclusive
+   descriptor inputs remain exact. Qualify direct, generic, pointer and piped
+   preparation, scalar reads versus comparison borrows, and real slot leases
+   together; this is not default borrowing or a second parameter protocol.
 3. Review anonymous-function inference, declaration applications and opaque contracts
    against that same model. Owning invocation inference now follows
    checked capture demands, not capture upgrades or escape requirements. Keep
@@ -422,7 +426,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
 | General `move value` expression | Ordinary value position; acquisition is implicit. Current examples still spell it, so removal waits for their migration |
-| Automatic free-function reference adjustment | Explicit borrow/reborrow, not merely deletion of mode tokens |
+| Earlier automatic free-function reference adjustment | Borrow non-reference owners and form exclusive children explicitly; use the accepted bounded inspection for existing references at known shared/scalar inputs, not the retired caller-dependent mode protocol |
 | Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |

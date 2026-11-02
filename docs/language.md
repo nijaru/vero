@@ -510,6 +510,10 @@ Free, qualified, and intrinsic arguments never implicitly borrow, dereference, o
 reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as needed.
 An `&mut T` input transfers an existing descriptor unless the caller creates a child;
 its written reference type does not request an automatic reborrow.
+The accepted [reference-inspection contract](core-design.md#reference-inspection)
+additionally prepares known shared and primitive inputs from existing references,
+including scalar operator targets. That inspection is not implemented here; these
+current explicit-argument rules still describe compiler behavior.
 Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
 argument (including parentheses) and for an exclusive dot-receiver adjustment.
 `set_to(&mut n,n+1)` can read n while its address is reserved. Writes, moves,
@@ -1395,7 +1399,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Indirect/callable targets and complete modular invocation contracts |
+| Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; indirect/callable targets and complete modular invocation contracts |
 | Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |

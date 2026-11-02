@@ -41,6 +41,11 @@ as currently executable. Research and old commits do not override these owners.
   combines checked parsing/totals, generic failure ownership, affine operator outputs,
   named/piped call preparation, explicit size conversions and resumable byte output.
   It is design-only, not compiler support.
+- **Design reference-heavy APIs:** [bounded reference inspection](core-design.md#reference-inspection)
+  keeps known shared/scalar use separate from reference transport. The
+  [iterator caller](specimens/stdlib/iteration.vro) and
+  [negative controls](design-witnesses.md#reference-inspection-controls) are
+  design-only; the [current reference](language.md#types-and-access) owns support.
 - **Audit standard-library algorithms:** [slice search/sort, iterator adapters and lending selection](specimens/stdlib/README.md)
   provide complete generic bodies, integer boundaries, and affine borrowed-record
   callers with comparison failure and cleanup. They are design-only, not compiler support.

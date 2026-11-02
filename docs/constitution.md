@@ -67,6 +67,10 @@ stabilizing it. Necessary advanced relationships remain explicit, not silently e
 Judge shorthand by where it applies, what behavior it can change, and how much context
 is needed to understand it. Explicitness is not an end in itself: infer routine,
 locally determined details while keeping consequential ownership and cost predictable.
+Known reference inputs should support ordinary inspection without manual layer
+choreography. Prepare the declared shared or primitive input without changing a
+reference-transport operation into borrowing, inventing owner autoborrowing, or
+erasing actual storage dependencies.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
 contracts matter more than spelling every internal step at each call. Evaluate those
 choices on complete tasks and realistic refactors, not isolated syntax examples.
