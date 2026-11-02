@@ -1716,9 +1716,12 @@ Bounds inside a higher-ranked contract retain that contract's domain and do not
 become unconditional outer assumptions. Default method bodies are checked once
 under the trait's assumptions, not by examining later implementations.
 
-Each trait implementation selects its ordinary associated types. Associated families
-may bind origins with an explicit admissible domain. Type-parameterized associated
-families and unrestricted higher-kinded types are outside the initial family subset.
+Each trait implementation selects its ordinary associated types. Named associated
+families may bind origins with an explicit admissible domain. Type-parameterized
+named families and unrestricted higher-kinded types are outside the initial subset.
+The compiler-generated families for [opaque method returns](#trait-method-return-families)
+are indexed by their method arguments; they do not add a user-defined type-constructor
+parameter or general higher-kinded inference.
 
 ```vero
 trait Iterator {
@@ -2568,13 +2571,58 @@ wrapper can expose a conditional structural Copy predicate when needed. Infer va
 from stored representation and
 public contracts, treating a distinguished self receiver as the environment,
 not an unrelated negative input that makes all lenders invariant. Hidden fields
-remain inaccessible. Opaque field/alias types and trait-requirement opaque returns
-are outside the first return-position subset.
+remain inaccessible. Opaque field/alias types and associated definitions of opaque
+types remain outside this return-position subset.
 
 Explicit dynamic erasure is a later library/interface boundary, not forbidden in
 principle. Borrowed erasure need not allocate; owned erased storage and dispatch
 are separate explicit choices. Dyn compatibility, object lifetime, associated-family
 exposure, and dispatch ABI must be specified before that feature is implemented.
+
+#### Trait method return families
+
+Trait requirements and default methods may use the same return-position opaque
+leaves. Each position denotes an anonymous associated result family, keyed by the
+selected implementation, trait/method identity, position and applied generic
+arguments. Repeated calls with the same arguments produce the same applied type,
+not a fresh hidden identity per invocation. Runtime configuration does not change
+that identity. The family inherits the method's published well-formedness
+requirements and admissible domain, including input-implied origin validity.
+
+An implementation repeats the corresponding opaque positions and supplies one
+checked concrete representation for each throughout that domain. Its opaque syntax
+defines the requirement's implementation family, not a second unrelated free-function
+opaque type. A concrete return annotation cannot reveal the hidden representation.
+All producing paths must agree, as for free functions. A default body is checked once
+under the trait's assumptions; inheriting it substitutes the selected implementation's
+arguments, not rechecks its source. An override supplies that implementation's own
+family. Recursive normalization cannot certify its own representation or bounds.
+
+Implementation headers may explicitly strengthen output bounds, including Copy,
+or reduce dependency permissions. They cannot widen permitted dependencies, narrow
+admitted domains, strengthen inputs or change the surrounding return shape.
+Unknown generic Self:Trait code receives only the trait requirement's guarantees.
+A publicly selected implementation can expose its explicit stronger output contract,
+not additional guarantees inferred from a favorable body. Inherited defaults do not
+publish extra bounds merely because their bodies satisfy them. Opaque Copy still
+requires an explicit published Copy bound. Unknown-Self result projections are
+invariant; when public implementation selection normalizes one to its opaque
+identity, that identity's published checked variance applies.
+
+Self can appear in the dependency list to permit its retained owned families.
+A borrowed ref[a] Self needs the origin a permission and Self:origin a validity,
+not an extra owned-Self permission. An opaque value result is Sized; a reference-only
+method does not thereby require Sized Self. These are the ordinary dependency and
+layout rules, not a trait-specific escape or capture policy.
+
+The [factory library and separate consumer](specimens/closures/README.md#trait-factories)
+return anonymous predicates, compose two producers in a generic default method and
+lend a predicate through a shared receiver. No named environment, erasure or allocation
+is required by the opacity mechanism. Anonymous results cannot be named to impose
+new downstream bounds or equations between method results. Use an ordinary named
+associated output when those relationships are part of the API. Naming such a result
+may require a nominal representation; this subset does not add associated-type
+opacity or return-type projection notation to remove that trade-off.
 
 ## 8. Cleanup and fallible completion
 

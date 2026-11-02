@@ -1,6 +1,7 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import "scoped.vro"
+import "factory_calls.vro"
 
 fn local_predicate() -> bool {
     let data: Array[u8, 4] = [3, 8, 13, 21]
@@ -353,7 +354,7 @@ fn main() -> i64 {
         and place_bindings() and capture_initializers() and capture_remainder()
         and consuming_cleanup() and completion_ownership()
         and admission_retry() and lending_callbacks()
-        and scoped.check()) {
+        and scoped.check() and factory_calls.check()) {
         0
     } else {
         1

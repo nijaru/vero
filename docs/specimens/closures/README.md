@@ -8,13 +8,15 @@ owns the meaning; [design witnesses](../../design-witnesses.md#closures-and-opaq
 owns the failure controls and required interactions.
 
 [main.vro](main.vro) combines the authoring groups with the nested/flat
-resource-composition comparison in [scoped.vro](scoped.vro).
+resource-composition comparison in [scoped.vro](scoped.vro), and the separate
+[factory library](factory.vro)/[consumer](factory_calls.vro).
 Once implemented, the required outcome is exit zero with no stdout or stderr.
 
 | Case | Source | Required observation |
 |---|---|---|
 | Local predicate | `local_predicate` | The omitted capture list borrows the array and threshold; index evaluation happens during invocation |
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
+| Trait factories | `factory.vro`, `factory_calls.vro` | Generic clients use anonymous outputs without Copy; inherited conjunction accepts only 4 and 5; repeated calls to one implementation share a type; explicit implementation Copy is visible without exposing private Copy |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and initialized affine exchange returns 7 while installing 9 |
 | Mixed capture construction | `capture_remainder` | Explicit initializer selects second.end before inferred address formation; later pointer rebinding changes first.end to 1 without retargeting the callback; its unused owned guard still drops once |
@@ -64,6 +66,41 @@ Only this case needs an owning receiver name. Finish infers owning invocation
 from moving its captured guard. Consuming_cleanup explicitly uses consume fn
 because its body only reads the guard: immediate destruction is the chosen policy,
 not a stronger access demand.
+
+## Trait factories
+
+[Predicate](factory.vro) has a reference-only interface and a default borrowed
+factory. Its `fn[self]` copies the shared input descriptor, not Self or the local
+parameter slot. Input well-formedness supplies Self:origin view. The returned
+predicate retains that actual borrow; neither its Sized environment nor the
+reference capture imposes Sized Self. The consumer disposes the first selector
+before changing its threshold from 4 to 8, then observes the new threshold.
+
+SelectorFactory's owning make method instead produces scalar snapshots. Its default
+both[G] composes two anonymous outputs using only their public shared-call bounds;
+no Copy proof is needed to borrow either captured callable. Threshold 4 combined
+with interval [2,6) accepts exactly 4 and 5. The default is checked once, not by
+examining either implementation's body. Its result family is indexed by G as well
+as the selected implementation. This does not expose general named type-indexed
+associated families.
+
+The separate consumer selects either of two interval callbacks with different
+runtime limits. Both calls use the same implementation and generic arguments, so
+the branch has one applied opaque type: observations at 5 and 9 are `(true,true)`
+or `(false,true)`. A threshold callback has a different identity despite the same
+call signature. Threshold's implementation explicitly promises Copy; public_copy
+uses it twice. Interval's private scalar captures do not expose opaque Copy, and
+a generic SelectorFactory client cannot assume Threshold's stronger promise.
+
+Anonymous outputs deliberately have no source member name for extra downstream
+bounds. A generic API that must require its producer's output to be Copy, or equate
+two producers' output types, should declare a named associated output. That may
+require a nominal callable representation. Ordinary factories and default-method
+composition need not pay that naming cost. The [contract](../../core-design.md#trait-method-return-families)
+keeps this bounded choice separate from associated-type opacity and erasure.
+
+These are specified outcomes and source-level relationships. No Vero frontend,
+cleanup execution, native layout or allocation behavior has been qualified.
 
 ## Explicit flat callback boundaries
 

@@ -163,7 +163,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
-| Return-position `opaque Trait` for returned predicates/adapters, including their actual dependency contracts | Broader opaque-return positions beyond those witnesses |
+| Return-position `opaque Trait` for returned predicates/adapters, including trait-method result families and actual dependency contracts | Opaque fields/aliases, associated-type opacity and return-type projection notation |
 | Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases and early-exit declarations | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
@@ -477,7 +477,12 @@ and no hidden heap promotion. Lower selected capture places from the checked
 program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
 not private callee-body precision. Receiver lending uses actual environment storage.
 General opaque returns and associated type equalities must support ordinary library
-adapters, not just closures with fixed scalar signatures.
+adapters, not just closures with fixed scalar signatures. Include the
+[trait factory library and imported consumer](specimens/closures/README.md#trait-factories):
+default-method result families retain method arguments/domains, explicit implementation
+output refinements remain public, and generic clients use only requirement guarantees.
+Named associated outputs remain available for extra downstream bounds; anonymous
+method outputs do not imply broader associated-type opacity.
 
 Add tuples, named variant payloads, Array[T,N], bounded const expressions, fixed
 operator traits, indexing, and library-based for loops in their dependency order.

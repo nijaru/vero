@@ -147,6 +147,15 @@ annotation was compiled.
   Haskell's generic helpers offer other local/interface boundaries; Bend's tested
   helpers explicitly supply quantities/types. None qualifies Vero's joint competing-
   default arbitration, default-unlocked contextual cases or reference-operand staging.
+- **Anonymous factory outputs.** Rust's [trait return-position impl Trait](https://doc.rust-lang.org/reference/types/impl-trait.html#return-position-impl-trait-in-traits-and-trait-implementations)
+  provides an anonymous associated result without mandatory boxing; the local Rust
+  at_least factory exercises only free-function opacity. Swift's nominal Selection
+  and OCaml's named abstract Source.item show useful explicit representations and
+  result names, not evidence that every factory needs one. Vero's
+  [trait factory witness](../docs/specimens/closures/README.md#trait-factories) removes
+  anonymous-return naming ceremony while preserving named outputs for extra bounds
+  and equations. The external sources do not qualify Vero's hidden identities,
+  dependency/domain checks or stronger implementation-bound visibility.
 - **Callable access declared once with `self`.** Rust cannot implement `Fn` on stable,
   so no port has a nominal callable protocol with declared receiver access.
 - **Deterministic cleanup order.** All 15 CLI programs pass the shared observations

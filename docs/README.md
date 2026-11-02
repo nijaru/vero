@@ -51,7 +51,7 @@ as currently executable. Research and old commits do not override these owners.
   provide complete generic bodies, integer boundaries, and affine borrowed-record
   callers with comparison failure and cleanup. They are design-only, not compiler support.
 - **Stress closure APIs:** [local, returned, stateful, consuming and lending callbacks](specimens/closures/README.md)
-  combine ordinary callable ownership and result relationships. This is design-only,
+  combine ordinary callable ownership, trait factory outputs and result relationships. This is design-only,
   not compiler support.
 - **Stress error composition:** [typed loading and owned recovery](specimens/error-composition/README.md)
   combines explicit error wrapping, infallible extraction and retry with actual

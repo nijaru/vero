@@ -1,0 +1,56 @@
+# Design-only consumer; see README.md. Not currently runnable.
+
+import "factory.vro"
+
+fn observations[P](selected: ref P, low: i64, high: i64) -> (bool, bool)
+where P: fn(value: i64) -> bool {
+    (selected(low), selected(high))
+}
+
+fn probe[F: factory.SelectorFactory](source: F, low: i64, high: i64) -> (bool, bool) {
+    let selected = factory.SelectorFactory.make(source)
+    observations(ref selected, low, high)
+}
+
+fn live_probe[P: factory.Predicate](source: ref P, low: i64, high: i64) -> (bool, bool) {
+    let selected = factory.Predicate.borrowed(source)
+    observations(ref selected, low, high)
+}
+
+fn same_implementation(first: bool) -> (bool, bool) {
+    let one = factory.SelectorFactory.make(factory.Interval { lower: 4, upper: 10 })
+    let two = factory.SelectorFactory.make(factory.Interval { lower: 8, upper: 10 })
+    let selected = if first { one } else { two }
+    observations(ref selected, 5, 9)
+}
+
+fn public_copy() -> bool {
+    let selected = factory.SelectorFactory.make(factory.Threshold { minimum: 4 })
+    let again = selected
+    selected(4) and again(4)
+}
+
+pub fn check() -> bool {
+    let (low, high) = probe(factory.Threshold { minimum: 4 }, 3, 4)
+    if low or not high { return false }
+    let (low, high) = probe(factory.Interval { lower: 4, upper: 8 }, 3, 7)
+    if low or not high { return false }
+
+    let combined = factory.SelectorFactory.both(
+        factory.Threshold { minimum: 4 }, factory.Interval { lower: 2, upper: 6 })
+    if combined(3) or not combined(4) or combined(6) { return false }
+    let (first, second) = same_implementation(true)
+    if not first or not second { return false }
+    let (first, second) = same_implementation(false)
+    if first or not second or not public_copy() { return false }
+
+    var threshold = factory.Threshold { minimum: 4 }
+    let (low, high) = live_probe(ref threshold, 3, 4)
+    if low or not high { return false }
+    let selected = factory.Predicate.borrowed(ref threshold)
+    let accepted = selected(4)
+    let _ = selected
+    threshold.minimum = 8
+    let updated = factory.Predicate.borrowed(ref threshold)
+    accepted and not updated(7) and updated(8)
+}

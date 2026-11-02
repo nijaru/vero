@@ -1977,6 +1977,65 @@ Result. Each position keeps one concrete hidden type; two closure literals do no
 unify by signature. Dependency permission, validity, Copy exposure, and variance are
 distinct. Fixed captured origins cannot turn into fresh invocation binders.
 
+### Trait factory boundaries
+
+The [factory library](specimens/closures/factory.vro) and
+[separate generic consumer](specimens/closures/factory_calls.vro) require anonymous
+trait-method outputs, not a concrete-return refinement or private body privilege.
+Probe threshold 4 at 3/4 and interval [4,8) at 3/7: both yield false/true. The
+inherited both[G] conjunction accepts 4 and 5, not 3 or 6. Its two captured outputs
+need no Copy bound. The inherited borrowed factory preserves a live shared Self
+reference; the caller may change the threshold to 8 after disposing the selector,
+then observe rejection at 7 and acceptance at 8. Predicate stays reference-only;
+SelectorFactory's owning Self positions impose its separate Sized requirement.
+
+Required controls:
+
+- Branching between two calls to the same implementation and applied arguments
+  accepts, even with different runtime limits. Mixing threshold and interval outputs
+  rejects distinct identities, not different call signatures. Different closure
+  literals on producing paths inside one implementation also reject.
+- The method-generic G indexes both's result family; changing G cannot be erased
+  merely because the visible call signature stays the same. Invocation-origin
+  arguments substitute normally, without fresh hidden identities per call.
+- Threshold explicitly publishes Copy on make; a selected concrete call may use it.
+  Moving an Interval output then reusing it rejects despite private scalar captures.
+  The same reuse in generic F:SelectorFactory rejects: the trait promises only fn.
+  An inherited default cannot acquire extra public Copy from its body.
+- Mutating or destroying the borrowed source while its selector is still needed
+  rejects for the retained loan. Escaping it beyond that source rejects. Copying its
+  shared input descriptor must neither borrow the dead parameter slot nor erase any
+  real inherited ancestry.
+- Widening an implementation's dependency permissions, requiring static in place of
+  its declared receiver domain, or adding a stronger input bound rejects. A hidden
+  non-Copy capture cannot satisfy an explicit Copy output promise. Narrower dependency
+  permissions and stronger checked published outputs may conform; generic clients
+  still use the requirement's contract. Unknown-Self projections stay invariant.
+- An implementation's corresponding opaque position belongs to the requirement's
+  family, not an unrelated free-function identity. Replacing it by a concrete return
+  annotation must not expose its representation. Recursive family normalization
+  cannot prove an otherwise unsupported hidden type or obligation.
+
+A named associated-output countermodel can state an extra result Copy bound:
+
+```vero
+trait NamedFactory {
+    type Output: fn(value: i64) -> bool
+    fn make(self: Self) -> Self.Output
+}
+fn fork[F: NamedFactory](factory: F) -> (F.Output, F.Output)
+where F.Output: Copy {
+    let selected = factory.make()
+    (selected, selected)
+}
+```
+
+It returns two owned copies under an explicit guarantee; an anonymous method output
+has no member to name for that additional bound. Retain that deliberate API choice without forcing a nominal wrapper on every
+ordinary factory or treating absent return-type projection notation as permission
+to inspect an implementation. These controls specify semantics, not execution or a
+soundness proof.
+
 ### Shared capture places and helper boundaries
 
 ```vero
