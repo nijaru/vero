@@ -119,8 +119,12 @@ or changing the owners. Its owning addition instead accepts a u64 offset and ret
 Result[Number,Refused]. Overflow returns the actual unchanged Number in Refused;
 success installs the checked value and returns that owner. A writable self binding
 permits the field installation; it is not a different public acquisition mode.
-Neither path copies the resource or allocates an error. Recovering the owner uses a
-consuming match, not an owning map_err capture that would acquire self on success too.
+The implementation headers inherit omitted types/results from the selected operator
+trait, not from these bodies. Drop's mut self place-binds its required reference;
+Add's var self keeps an owned writable slot. Partial ref annotations retain the
+trait's separate input origins. Neither path copies the resource or allocates an
+error. Recovering the owner uses a consuming match, not an owning map_err capture
+that would acquire self on success too.
 
 The same generic combine passes unknown L/R exactly once under Add[R,Output=O],
 without Copy or an assumption that Output is Self. Borrowed calls return a pure
@@ -191,14 +195,18 @@ value and fixed memory sinks. Both must produce the same diagnostic bytes and ke
 its Number live until explicit disposal. Conditional T:Debug belongs to the generated
 impl, not to construction of every Envelope[T]. No Copy bound or error allocation
 is added. Number's manual formatter deliberately omits its private counter; deriving
-Refused then follows the ordinary public Number formatter. This redaction changes
-presentation, not the whole shared-access permission required to call it.
+Refused then follows that public formatter. Redaction changes presentation, not the
+whole shared-access permission required to call it. Number names its method
+writer binder Out to extract Write.write_all into a local fnptr with fresh call/data
+origins, while inheriting the remaining header contract. This is one type instantiation,
+not one fixed invocation origin or body specialization.
 
 The minimal std.io.Write contract has an associated Error and write_all, not a
 flush/completion obligation or universal error type. Sink is an ordinary local
-adapter from the existing memory-writer protocol. The one-shot Refusing sink returns
-an actual owned Number as its error: destroying the sink does not dispose that returned
-owner. The example observes it through its own accessor and disposes it before reading
+adapter from the existing memory-writer protocol. Its local bytes binding does not
+rename Write's public input label: the named `sink.write_all(input: b"|")` still
+selects that slot. The one-shot Refusing sink returns an actual owned Number as its
+error: destroying the sink does not dispose that returned owner. The example observes it through its own accessor and disposes it before reading
 parent counters. Generic formatting forwards that exact Error under normal cleanup.
 
 With a two-byte allowance, the explicit manual baseline leaves En and reports two

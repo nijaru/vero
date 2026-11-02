@@ -215,12 +215,15 @@ without overloading logical-and tokens. Group record
 constructors in control-flow conditions/scrutinees when their braces would
 otherwise open the control-flow body.
 
-Named functions declare parameter and result types. Plain `name: T` and
+Named functions declare parameter and result types, except that a
+[trait implementation method](#implementation-method-signatures) may inherit parts
+of its already declared contract. Plain `name: T` and
 `var name: T` receive owned values. `ref name: T` and `mut name: T` receive shared
 and exclusive references to T and expose the target as name. A plain `name: ref T`
 or `name: mut T` instead binds the reference value itself. These are fixed binding
-forms, not body-selected parameter conventions. Parameter labels are the bound names.
-Each body is a local
+forms, not body-selected parameter conventions. Declaration labels are the bound
+names; trait implementation methods inherit public labels by parameter position,
+independently of body-local names. Each body is a local
 inference region: initializers, later uses, and declared interfaces can resolve
 holes, but cannot retype a binding, invent a default element/error type, or repair
 ownership. Only unconstrained numeric literals receive implicit fallback types;
@@ -1579,8 +1582,10 @@ context permits it; intervening positions cannot be skipped. Thus `identity(byte
 Named interfaces—parameters/results, fields, aliases and bounds—supply required
 type/const arguments explicitly; declared defaults may complete their suffix.
 They do not create local inference holes. Body uses cannot complete or change
-their application. Origin elision and binding retain their separate rules;
-elided input origins create no extra explicit vector positions.
+their application. Omitted implementation-method components instead come solely
+from the selected trait contract before body checking; written type/const
+applications still obey these named-interface rules. Origin elision and binding
+retain their separate rules; elided input origins create no extra explicit vector positions.
 
 Resolve each local inference region in these stages:
 
@@ -1872,6 +1877,52 @@ retains its real short inspection/storage lease. Neither error nor success resul
 may borrow a dead candidate-local slot. A stored lending adapter retains its
 actual adapter storage lease and is not a lifetime-neutral replacement for a free
 selector whose temporary predicate ends before the selected item.
+
+### Implementation method signatures
+
+A method in `impl Trait[Args] for Type` has one independently selected requirement.
+It may omit parameter types, its result annotation, or its whole method-binder list.
+Complete those parts from the substituted trait declaration, not body uses, actual
+callers or a choice among overloads. An omitted result is that requirement's result,
+not unit. Defaults, bounds, domains, input/result correlations and public labels
+remain the trait's contract. Free/inherent functions and trait declarations/default
+bodies still declare their interfaces; associated type/family definitions remain explicit.
+
+An omitted method-binder list introduces fresh rigid binders without adding the
+trait's binder names to body scope. Existing implementation/enclosing names keep
+ordinary lexical lookup. A written list names all declared method slots in position/
+kind order, with conforming bounds, defaults and domains modulo renaming; it need
+not name implicit invocation origins. This neither changes generic argument mapping
+nor lets a method body choose convenient type/const arguments or originate new bounds.
+
+Bindings use the ordinary parameter rules. A plain/var name binds the inherited
+value or descriptor; var permits slot replacement, not referent mutation. A ref/mut
+place-binding instead requires the inherited input to have that known reference
+shape and binds its target. It cannot turn a rigid unknown T into a reference.
+For a written annotation, account for that binding form, then check the resulting
+input against the requirement. Complete omitted origins from the expected interface,
+not fresh free-function/receiver defaults; preserve independent inputs and their
+correlations with results. Explicit origins must agree. The method's local names
+never change named-call labels, positional delivery or reverse-position cleanup.
+
+A written result contract may publish only the existing allowed refinements: stronger
+opaque bounds or reduced dependency permissions without stronger inputs, narrower
+domains or a different surrounding shape. An omitted result inherits the corresponding
+opaque family positions and permissions; producing paths still select one concrete
+representation per position. It publishes no extra Copy promise or narrower permission
+from a favorable body. Ordinary checked opaque variance remains published. Explicit
+`opaque Trait` is still closed: its absent dependency list is not an inference hole.
+Default bodies and overrides retain their ordinary family identities/checking rules.
+
+The [numeric library](specimens/numeric-report/operators.vro) combines owning/borrowed
+operators, a target-bound Drop receiver, and a formatter naming its writer binder for
+a local universal-origin function pointer while inheriting other header parts.
+The [factory](specimens/closures/factory.vro) keeps Threshold's explicit Copy result
+but inherits Interval's result without exposing private Copy. The source can retain
+full annotations for local visibility; changing a trait contract can change an
+inherited header even when its body still checks, and requires interface review.
+Header completion introduces no different evaluation, borrowing, cleanup or native
+layout mechanism.
 
 ### Specialization, operators, and interface identity
 
@@ -2262,9 +2313,10 @@ replace its origin relationships with new binders or a receiver default.
 
 Do not derive the expectation from the same body's returned provenance, invent
 outlives assumptions, or retry with another policy after a conflict. A literal has
-one checked contract, not a new instantiation per use. Named interfaces retain
-declaration-time elision; a body cannot strengthen them. For example a factory
-returning `opaque[origin data] fn() -> ByteView[origin data]` may implement it with
+one checked contract, not a new instantiation per use. Independently declared named
+interfaces retain declaration-time elision; implementation methods inherit omitted
+relationships from their trait instead. A body cannot invent stronger public bounds
+or alter dependency permissions. For example a factory returning `opaque[origin data] fn() -> ByteView[origin data]` may implement it with
 `fn [data]() -> ByteView { data }`: the written view type keeps the expected
 external-data relationship rather than borrowing the environment.
 
@@ -2595,9 +2647,9 @@ not a fresh hidden identity per invocation. Runtime configuration does not chang
 that identity. The family inherits the method's published well-formedness
 requirements and admissible domain, including input-implied origin validity.
 
-An implementation repeats the corresponding opaque positions and supplies one
-checked concrete representation for each throughout that domain. Its opaque syntax
-defines the requirement's implementation family, not a second unrelated free-function
+An implementation inherits or explicitly repeats the corresponding opaque positions
+and supplies one checked concrete representation for each throughout that domain.
+Its opaque syntax defines the requirement's implementation family, not a second unrelated free-function
 opaque type. A concrete return annotation cannot reveal the hidden representation.
 All producing paths must agree, as for free functions. A default body is checked once
 under the trait's assumptions; inheriting it substitutes the selected implementation's
@@ -3643,6 +3695,9 @@ not public contracts; show published derived facts without exposing those paths 
 naming inaccessible identities. Layout/ABI details appear only when actually promised.
 
 Report parameter binding kind separately from the input type and call contract.
+For implementation methods, distinguish inherited components from written annotations
+and local binding names from trait labels. Show resolved fresh method binders without
+suggesting that the trait's private binder spelling is a name in the body.
 For `ref name` or `mut name`, distinguish the normalized reference input from the
 written target-place type and
 permissions; do not print it as an owning T parameter or as argument autoborrowing.

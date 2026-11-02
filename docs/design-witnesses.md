@@ -2617,6 +2617,34 @@ stable binder kinds/scopes; a successful query must not add an explicit origin s
 or print a solver/loan-ID protocol as a proposed source repair. This specifies the
 unimplemented inspect command, not recorded execution evidence.
 
+## Inherited implementation contracts
+
+The [numeric operator/formatter library](specimens/numeric-report/operators.vro)
+inherits fixed trait contracts rather than discovering interfaces from its bodies.
+Keep its borrowed sum, actual-owner overflow recovery and exact drop counts. Drop's
+target-bound mut self and Add's owned var self have distinct ordinary bindings;
+partial Equal annotations retain independent input origins. Number.debug explicitly
+names Out for a local universal-origin fnptr but inherits the method's remaining
+types. One selected type instantiation must still accept distinct invocation borrows.
+
+The [sink](specimens/numeric-report/debug.vro) binds bytes locally while its named
+caller still uses the public input label. Keep its exact affine error and partial
+formatting behavior. The [frame/source](specimens/streaming-pipeline/stream.vro)
+retains the declared Record/item relationships and family domains with omitted
+results/binders; same-family lending must not become static or caller-specialized.
+The [factory consumer](specimens/closures/factory_calls.vro) still distinguishes
+Threshold's explicitly stronger Copy output from Interval's inherited opaque output,
+and uses the same default both/borrowed method contracts.
+
+Alpha-rename trait binders without changing body lookup or checked acceptance.
+With an omitted binder list, an outer same-spelled binder remains outer; without
+such a binder the name is unbound. An explicit list names method binders by position
+and kind. Repeating annotations must preserve expected origins; written type/const
+applications retain named-interface rules. Reject mismatched shapes, stronger input
+bounds/domains, hidden Copy assumptions, wrong public labels and missing required
+bodies for their actual reasons. A written closed opaque result is not an omitted
+result permission list. These specify contextual completion, not compiler execution.
+
 ## Scalar byte authoring
 
 The complete [decimal parser/formatter](specimens/numeric-report/decimal.vro) and

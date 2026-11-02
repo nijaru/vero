@@ -35,9 +35,11 @@ Refine the surface in dependency order:
    against that same model. Owning invocation inference now follows
    checked capture demands, not capture upgrades or escape requirements. Explicit
    capture overrides can keep a shared-inference remainder; local generic arguments
-   infer before jointly arbitrated fallback defaults. Preserve named interfaces,
-   one function-value instantiation and exact descriptor transport. Keep explicit
-   consuming cleanup available for read-only guards. Mutability-polymorphic
+   infer before jointly arbitrated fallback defaults. Trait implementation headers
+   may inherit components only from their selected declared requirement; qualify
+   binder alpha-renaming, labels, reference binding and opaque refinements together.
+   Preserve independently declared named interfaces, one function-value instantiation
+   and exact descriptor transport. Keep explicit consuming cleanup available for read-only guards. Mutability-polymorphic
    access remains a separate design question; it does not follow from place binding.
 4. Review control, error composition and resource APIs with actual success/refusal/
    retry state. Distinguish source indentation from callback boundaries, error routing,

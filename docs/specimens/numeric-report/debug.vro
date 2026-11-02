@@ -10,8 +10,8 @@ import "operators.vro"
 struct Sink[W: io.Writer] { writer: W }
 impl[W: io.Writer] stdio.Write for Sink[W] {
     type Error = io.WriteError
-    fn write_all(self: mut Self, input: ByteView) -> Result[unit, Self.Error] {
-        io.write_all(mut self.writer, input)
+    fn write_all(self, bytes) {
+        io.write_all(mut self.writer, bytes)
     }
 }
 
@@ -81,7 +81,7 @@ fn byte_aliases_and_explicit_presentation() -> bool {
     let length = {
         var sink = Sink { writer: io.Memory.new(storage.view_mut(), None, 0) }
         let Ok(()) = view.debug(mut sink) else { return false }
-        let Ok(()) = sink.write_all(b"|") else { return false }
+        let Ok(()) = sink.write_all(input: b"|") else { return false }
         let Ok(()) = fmt.bytes(view).debug(mut sink) else { return false }
         sink.writer.written()
     }
@@ -92,7 +92,7 @@ fn byte_aliases_and_explicit_presentation() -> bool {
 struct Refusing[T] { error: Option[T] }
 impl[T] stdio.Write for Refusing[T] {
     type Error = T
-    fn write_all(self: mut Self, input: ByteView) -> Result[unit, T] {
+    fn write_all(self, input) {
         if input.len() == 0 { return Ok(()) }
         Err(replace(mut self.error, None).unwrap())
     }

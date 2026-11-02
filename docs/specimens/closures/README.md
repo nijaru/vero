@@ -91,6 +91,11 @@ or `(false,true)`. A threshold callback has a different identity despite the sam
 call signature. Threshold's implementation explicitly promises Copy; public_copy
 uses it twice. Interval's private scalar captures do not expose opaque Copy, and
 a generic SelectorFactory client cannot assume Threshold's stronger promise.
+Implementation headers use [inherited method contracts](../../core-design.md#implementation-method-signatures):
+Threshold keeps its explicit Copy return refinement while omitting the known self
+type; Interval omits the result and inherits precisely the requirement's opaque
+permissions/bounds, not every property its private closure happens to satisfy.
+The complete trait/default declarations and imported consumer remain unchanged.
 
 Anonymous outputs deliberately have no source member name for extra downstream
 bounds. A generic API that must require its producer's output to be Copy, or equate

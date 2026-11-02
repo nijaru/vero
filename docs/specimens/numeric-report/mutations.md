@@ -93,6 +93,35 @@ These are design expectations, not compiler results.
 - Force a zero-progress writer: existing write_all must return NoProgress, not loop;
   this wrapper retains its unchanged cursor. Preserve the typed error, not a fallback.
 
+## Inherited implementation headers
+
+- Repeat every inherited parameter/result annotation. Keep the same checked input
+  acquisition, origins, labels, generic defaults and cleanup. Omitting the result
+  does not choose unit or infer a more convenient return from the body.
+- Remove Out's method-binder list from Number.debug but keep its local fnptr type.
+  Out is no longer a body name; do not import the trait's binder spelling instead.
+  Rename the declaration's writer binder independently of Out. Acceptance must not
+  change. An enclosing W remains that outer W, not an alias for a hidden method W.
+- Turn the universal fnptr call origin into a single fixed invocation borrow.
+  Taking one type instantiation does not make its invocation origins monomorphic;
+  fragment emission must remain callable through distinct short writer reborrows.
+- Complete an annotation's omitted origins using free-function defaults instead of
+  its trait requirement. This must not merge separate Equal input origins, detach
+  a decoded Record from its frame or lengthen a source item's call borrow.
+- Read Drop's mut self as an owned mutable value, or Add's var self as a target
+  borrow. They are different ordinary binding forms over the inherited input.
+  A rigid generic T cannot become a reference merely because a mut binding wants one.
+- Rename Sink's local bytes parameter and call `sink.write_all(bytes: ...)`.
+  Reject the label, not the implementation: Write still publishes input. Keep
+  positional delivery and reverse-position cleanup regardless of local names.
+- Remove Threshold.make's explicit opaque Copy return. Public_copy must then
+  reject reuse; the private closure being Copy is not a published promise. Adding
+  an explicit closed opaque annotation to a borrowed return must still forbid
+  retained nonstatic dependencies; only a wholly omitted result inherits permissions.
+- Omit a required method, add an unknown member, narrow its generic domain or add
+  stronger input bounds. Header inheritance supplies no default body or extra
+  proof. A free/inherent function or trait declaration still needs a complete interface.
+
 ## Shared diagnostic derivation
 
 - Infer a Debug requirement from every generic parameter rather than actual stored

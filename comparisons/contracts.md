@@ -129,6 +129,22 @@ annotation was compiled.
   boundary. Grounded finite vacant outputs are qualified separately; source-less
   recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
+- **Implementation method contracts.** The local Haskell Message/Frame instance
+  and Lean Selector/Threshold instance bind method arguments without restating
+  their declared types; the Rust lease Drop implementation restates its receiver.
+  [Haskell 2010 §4.3.2](https://www.haskell.org/onlinereport/haskell2010/haskellch4.html#x10-770004.3.2)
+  excludes instance signatures already given by the class;
+  [Lean instance fields](https://lean-lang.org/doc/reference/latest/Type-Classes/Instance-Declarations/)
+  have their class-field types, while
+  [Rust associated functions](https://doc.rust-lang.org/reference/items/associated-items.html#associated-functions-and-methods)
+  repeat conforming signatures. Vero selects contextual completion from a unique
+  trait requirement, retaining optional annotations for ownership visibility,
+  method-binder names and explicit opaque output refinements. Full headers provide
+  a useful edit-time conformance fence; all-or-nothing omission is simpler to read
+  but couples one local type name/refinement to unrelated repetition. Selective
+  completion needs contextual annotation checking with rigid method binders, not
+  body specialization or a new runtime protocol. These are source/contract comparisons, not new external execution or measured authoring wins;
+  their GC/borrowing/resource models are not interchangeable.
 - **Byte-value notation.** The local Rust parser uses fixed-u8 byte literals; the
   Go and Zig parsers use contextual quoted codepoints; the OCaml parser uses numeric
   byte codes. The primary contracts distinguish

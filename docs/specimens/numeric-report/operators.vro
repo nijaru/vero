@@ -27,15 +27,18 @@ impl[origin counter] Number[origin counter] {
 }
 
 impl[origin counter] Drop for Number[origin counter] {
-    fn drop(self: mut Self) -> unit { deref self.counter = deref self.counter + 1 }
+    fn drop(mut self) { deref self.counter = deref self.counter + 1 }
 }
 
 # Diagnostic policy deliberately omits the private borrowed counter.
 impl[origin counter] fmt.Debug for Number[origin counter] {
-    fn debug[W: stdio.Write](self: ref Self, writer: mut W) -> Result[unit, W.Error] {
-        try writer.write_all(b"Number { value: ")
+    fn debug[Out: stdio.Write](self: ref Self, writer) {
+        let emit: for[origin call, origin data where Out: origin call]
+            fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[unit, Out.Error]
+            = stdio.Write.write_all
+        try emit(mut deref writer, b"Number { value: ")
         try self.value.debug(mut deref writer)
-        writer.write_all(b" }")
+        emit(mut deref writer, b" }")
     }
 }
 
@@ -45,7 +48,7 @@ pub struct Refused[origin counter] { pub number: Number[origin counter], pub err
 impl[origin counter] ops.Add[u64] for Number[origin counter] {
     type Output = Result[Self, Refused[origin counter]]
 
-    fn add(var self: Self, right: u64) -> Self.Output {
+    fn add(var self, right) {
         let sum = match self.value.try_add(right) {
             Ok(sum) => { sum },
             Err(error) => { return Err(Refused { number: self, error }) }
@@ -56,11 +59,11 @@ impl[origin counter] ops.Add[u64] for Number[origin counter] {
 }
 
 impl[origin counter] ops.AddAssign[u64] for Number[origin counter] {
-    fn add_assign(self: mut Self, right: u64) -> unit { self.value += right }
+    fn add_assign(mut self, right) { self.value += right }
 }
 
 impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[origin left] {
-    fn add_assign(self: mut Self, right: Number[origin right]) -> unit {
+    fn add_assign(mut self, right) {
         self.value += right.value
     }
 }
@@ -68,23 +71,23 @@ impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[o
 impl[origin a, origin b, origin left, origin right] ops.Add[ref[b] Number[origin right]] for ref[a] Number[origin left] {
     type Output = Result[u64, NumericError]
 
-    fn add(self: Self, right: ref[b] Number[origin right]) -> Self.Output {
+    fn add(self, right) {
         self.value.try_add(right.value)
     }
 }
 
 impl[origin left, origin right] ops.Equal[Number[origin right]] for Number[origin left] {
-    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] Number[origin right]) -> bool {
+    fn equal(self: ref Self, right) {
         self.value == right.value
     }
 }
 
 impl[origin counter] ops.Equal[u64] for Number[origin counter] {
-    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] u64) -> bool { self.value == deref right }
+    fn equal(self: ref Self, right) { self.value == deref right }
 }
 
 impl[origin counter] ops.PartialOrder[u64] for Number[origin counter] {
-    fn partial_compare[origin a, origin b](self: ref[a] Self, right: ref[b] u64) -> Option[ops.Ordering] {
+    fn partial_compare(self, right) {
         if self.value < deref right { return Some(ops.Ordering.Less) }
         if self.value > deref right { return Some(ops.Ordering.Greater) }
         Some(ops.Ordering.Equal)
@@ -101,13 +104,13 @@ impl Band {
 }
 
 impl ops.Equal for Band {
-    fn equal[origin a, origin b](self: ref[a] Self, right: ref[b] Self) -> bool {
+    fn equal(self: ref Self, right: ref Self) {
         self.low == right.low and self.high == right.high
     }
 }
 
 impl ops.PartialOrder for Band {
-    fn partial_compare[origin a, origin b](self: ref[a] Self, right: ref[b] Self) -> Option[ops.Ordering] {
+    fn partial_compare(self, right) {
         if self.low == right.low and self.high == right.high {
             return Some(ops.Ordering.Equal)
         }

@@ -31,6 +31,10 @@ payload progress or mutates the borrowed input.
 Each selected value is also written as one output byte. A payload checksum is
 computed after both accounting calls, keeping the actual byte view needed across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.
+The concrete writer and frame/source implementations use
+[inherited method contracts](../../core-design.md#implementation-method-signatures).
+Their omitted results keep the same error/progress types and origin-indexed item
+families; no body inference chooses a more convenient owning or static result.
 
 The filter and processor use ordinary while-let with explicit Result propagation.
 A rejected item is cleaned up before the next source call; exhaustion falls through
