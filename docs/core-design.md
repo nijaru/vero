@@ -160,7 +160,7 @@ that default borrowing is unsafe or that explicit effects are always clearer.
 | Typed arithmetic and explicit conversion policy | A conversion never changes an already selected operation's width. Vero does not adopt [Go's exact constant-expression arithmetic](https://go.dev/blog/constants): that would require a coherent treatment of integer versus floating contexts and operator/helper refactors, not just a more permissive literal parser. Fixed-width data remains target-independent. |
 | Inferred invocation access, explicit capture overrides with shared remainder | Moving an owned affine capture naturally requires owning invocation; an ordinary input move does not. A final .. keeps read-only configuration inference beside an explicit mutable counter. Unlike [Rust's body-selected capture modes](https://doc.rust-lang.org/reference/types/closure.html#capture-modes), remainder inference never upgrades ownership or permission. Read-only guard cleanup still needs an explicit consuming choice; escape never selects capture acquisition. |
 | Ordinary constraints before generic fallback defaults | Unknown affine T forwards through an API with a concrete convenience default without underscores or Copy/static bounds. [C++ function-template deduction](https://eel.is/c++draft/temp.deduct.general#5) likewise uses defaults for undeduced arguments, but Vero keeps check-once bodies, no overload search and joint local fallback arbitration. Named interfaces still fix their defaults independently of bodies. |
-| Prefix try over ordinary Result | Visible propagation composes with public generic E, borrowed errors and actual refused owners. Compared with adding [Swift-style typed throwing signatures](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), this keeps one callable kind and carries E in the value type; Vero requires no universal error protocol, boxing or implicit error conversion. It still creates a real function/callback control boundary. |
+| Ordinary Result, prefix try and lexical catch | Propagation and local recovery compose with public generic E and actual refused owners. Compared with [Swift-style typed throwing signatures](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), E remains in the value type without another callable kind, universal error protocol or implicit conversion. Catch removes an unchanged success arm without eager capture; it has match-head cleanup, unlike successful try. A real function/callback still changes return and propagation destinations. |
 | Word Boolean operators, symbolic bit operations; closed @ markers | Logical operations no longer share punctuation with borrowing. Markers cannot run arbitrary code or silently turn into comments. These are closed grammar choices, not new macro or decorator systems. |
 
 Keep braces, expression blocks, exhaustive algebraic matching, let/var storage
@@ -1272,8 +1272,9 @@ A ref/mut leaf requires the corresponding reference input and binds its target;
 it does not recursively match a reference constructor or direct reference
 adjustment to peel further layers. `..` is
 record-pattern remainder, not a range expression; `|` in a pattern is not the
-bitwise operator. Declarations without an else and for loops require irrefutable
-patterns; declarations with else, match, if-let and while-let admit refutable patterns.
+bitwise operator. Declarations without an else, for loops and catch handlers require
+irrefutable patterns; declarations with else, match, if-let and while-let admit
+refutable patterns.
 
 A binding leaf that shadows a named value constant or const parameter emits a
 default-on warning: it binds a new local, never tests that constant's value. Resolve
@@ -1329,7 +1330,7 @@ its owned named leaves to immutable; the latter makes all of them writable and
 rejects place-binding leaves, whose permissions come from their reference input. Within a
 pattern, `var name` makes that leaf writable without creating another binding or
 acquisition: `let (var left, right) = pair` makes only left writable. Bare leaves in
-match arms, if-let, while-let and for patterns default to immutable. Thus write
+match arms, if-let, while-let, for and catch patterns default to immutable. Thus write
 `Some(var item)` in an arm or conditional pattern, `for var item in items` for a
 writable iteration binding, and `Record { item: var item, tag }` for mixed
 record bindings. There is no nested `let name` override or arbitrary subtree
@@ -1403,7 +1404,7 @@ repeated outer-owner move must satisfy ordinary initialization rules. Failed att
 clean only their guard temporaries, not pattern owners. Guarded arms do not contribute
 to exhaustiveness, so an unguarded arm or wildcard must cover every remaining case; a guarded arm is not a duplicate of the
 same unguarded pattern, and the unguarded arm remains reachable. Guards belong to
-`match` arms only, not `let`, `for`, `if let`, or `while let`. An or-pattern guard
+`match` arms only, not `let`, `for`, `if let`, `while let`, or catch. An or-pattern guard
 uses each attempted candidate's common binding names.
 
 ### Early-exit declarations
@@ -2663,7 +2664,8 @@ referent or a way to retain the referent's temporary owner.
 | Each attempted match guard | After freezing its bool, before retry or selected-binding acquisition |
 
 Control heads are the bool conditions of if/while; the scrutinees and pattern setup
-of match/if-let/while-let and declarations with else; and for-loop iterator setup. On a successful pattern,
+of match/if-let/while-let and declarations with else; the operand and selected-payload
+setup of catch; and for-loop iterator setup. On a successful pattern,
 acquire bindings and perform specified residual-component disposal before cleaning
 head auxiliaries. Those named bindings remain in their ordinary arm/iteration
 scope; a declaration with else instead puts successful bindings in its surrounding
@@ -2877,7 +2879,7 @@ try_from_trunc(-0.5) succeeds with zero. u8.try_from(255.5) is OutOfRange, not I
 Targets unable to preserve these contracts diagnose rather than relax them.
 
 Precedence, high to low: postfix calls/fields/index, prefix (including try), */%,
-+-, shifts, bitwise &, ^, |, comparisons, and, or, pipe. Comparisons do not chain. Formatting
++-, shifts, bitwise &, ^, |, comparisons, and, or, pipe, catch clauses. Comparisons do not chain. Formatting
 parenthesizes bitwise/comparison mixtures. Plain assignment is a statement with
 RHS-first preparation as in section 2; compound assignment uses section 6's
 place-first mutating-call contract. No result-location optimization may change
@@ -3056,6 +3058,71 @@ inferred error union, universal boxed error, or unwinding exception policy is
 introduced. Possible-error propagation targets the enclosing function/closure, not
 a loop or arbitrary block. There is no Option `try` or try-block syntax; convert
 absence explicitly with an ordinary adapter or match.
+
+### Lexical Result recovery
+
+`expression catch pattern => { body }` handles the actual returned Result[T,E].
+The pattern must be irrefutable for E under the definition's public type facts.
+Ordinary visibility, writable leaves, reference inputs and custom-Drop restrictions
+apply. There is no guard or implicit propagation of unselected errors; use an inner
+match for selective policies. The arrow separates record patterns from their body:
+
+```vero
+let source = Text.from_bytes(bytes) catch InvalidText { bytes, error } => {
+    return Err(.Utf8 { input: Input { bytes, state }, cause: error })
+}
+```
+
+Acquire one resolved Result with ordinary Copy-or-Move semantics. On Ok, protect
+its actual success payload. On Err, acquire pattern bindings and dispose ignored
+components. Finish head auxiliaries before continuing with success or entering the
+handler. Handler bindings then have ordinary block cleanup. Retained payloads must
+survive those effects with their real data and slot ancestry; no owner is extended,
+hook skipped or lease erased. A reference to an affine Result cannot authorize owned
+extraction. A ref/mut pattern leaf requires the corresponding reference payload,
+not implicit borrowing of an owned E.
+
+The handler is lexical, not a callback or capture. Outer owners are acquired only
+by their executed uses, so an error path can return state also needed on success.
+Return, try and loop exits target their ordinary enclosing function/closure/loop.
+Catch does not intercept exits inside its operand, including try within a block
+operand: it handles a returned value, not a throwing scope. Continuing recovery
+does not abandon an outer call; earlier prepared arguments and reservations remain.
+An exit abandoning that call instead uses ordinary cancellation and ordered cleanup.
+
+After head cleanup the success path forwards T; the handler supplies the other
+branch. Apply ordinary branch-result preparation and continuing-type inference,
+without success lifting, error conversion or invented empty types. An expected
+scalar cannot rescue a reference invalidated by head cleanup. A payload publicly
+proved uninhabited contributes no continuing edge, as in match. Thus a fixed Result[never,E]
+can recover to an integer; merely unknown T is not empty. Impossible written handlers
+remain source-checked. Ignoring E cannot resolve an otherwise unknown operand error
+type. Expected results participate in ordinary public generic inference, never
+private-body inspection or favorable specialization.
+
+A catch clause follows a complete pipe expression. Clauses associate left; a second
+clause handles the first one's returned value, which must itself be Result. To call,
+project, apply an operator to, or pipe the handled result onward, group the whole
+expression: `(result catch error => { fallback }) |> consume(_)`.
+`input |> parse(_) catch error => { fallback }` handles the whole first pipe.
+Pipe-marker paths cannot cross this control-flow boundary. Prefix try binds more
+tightly: `try operation() catch error => { ... }` first performs try rather than
+intercepting its propagation. There is no Option handler, try-block or error union.
+
+**Cleanup intentionally differs from successful try.** Try keeps its auxiliaries
+in the enclosing expression region; catch, like match, ends its head first. A view
+borrowing an unnamed operand owner cannot survive through catch to an outer consumer.
+An explicit bounded owning scope can preserve it, but changes its ownership region.
+Replacing try with a forwarding catch is not always lifetime/Drop preserving.
+Conversely, head cleanup can release a temporary guard before recovery needs its
+resource; it does not prove release of loans published into other holders.
+
+The [loader and handler controls](specimens/error-composition/README.md),
+[generic fold](specimens/numeric-report/fold.vro) and
+[retained completion policy](specimens/streaming-pipeline/retained.vro) exercise
+path-local ownership. Keep match for two-sided accounting and map_err for simple
+wrappers. This construct requires no additional allocation or dispatch; execution
+and cost remain unqualified.
 
 Option.as_ref/as_mut return Option[ref T]/Option[mut T] borrowed through their shared/
 exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;

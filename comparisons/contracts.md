@@ -147,6 +147,19 @@ annotation was compiled.
   Haskell's generic helpers offer other local/interface boundaries; Bend's tested
   helpers explicitly supply quantities/types. None qualifies Vero's joint competing-
   default arbitration, default-unlocked contextual cases or reference-operand staging.
+- **Lexical Result recovery.** Zig's [catch/try contract](https://ziglang.org/documentation/master/#catch)
+  and [processing source](zig/processing.zig) keep error-only recovery flat. Its error
+  sets are not arbitrary affine payloads, and explicit defer is not Vero head cleanup.
+  [OCaml's result binding/scoped fold](ocaml/pipeline.ml) and
+  [Koka's result/effect-polymorphic callbacks](koka/process.kk) are coherent alternatives
+  for sequencing and scoped release; their local routes do not qualify Vero borrowing.
+  [Swift typed throws](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md)
+  places the failure type on the callable instead of the returned value. Vero keeps
+  ordinary Result and adds a lexical, match-head branch—not an effect handler or a
+  proof that a returned resource is retryable. The
+  [loader and completion callers](../docs/specimens/error-composition/README.md)
+  establish a source-level reason to avoid eager owning capture, not execution,
+  measured authoring superiority or a new native qualification.
 - **Anonymous factory outputs.** Rust's [trait return-position impl Trait](https://doc.rust-lang.org/reference/types/impl-trait.html#return-position-impl-trait-in-traits-and-trait-implementations)
   provides an anonymous associated result without mandatory boxing; the local Rust
   at_least factory exercises only free-function opacity. Swift's nominal Selection

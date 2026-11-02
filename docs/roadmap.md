@@ -42,7 +42,10 @@ Refine the surface in dependency order:
 4. Review control, error composition and resource APIs with actual success/refusal/
    retry state. Distinguish source indentation from callback boundaries, error routing,
    destruction and external completion. A shorter type is not a substitute for a
-   clear recovery contract.
+   clear recovery contract. The selected lexical Result handler now uses ordinary
+   irrefutable patterns and match-head cleanup, not an exception scope or successful
+   try's temporary region. Qualify operand exits, earlier prepared arguments and
+   actual retained completion values together.
 5. Review numeric shorthand, defaults and other convenience against known public
    types and policies. In particular, any proposed conversion shorthand must specify
    whether it changes an already typed arithmetic operation, not merely its result.
@@ -164,7 +167,7 @@ design](core-design.md) remains the eventual-meaning owner.
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
 | Return-position `opaque Trait` for returned predicates/adapters, including trait-method result families and actual dependency contracts | Opaque fields/aliases, associated-type opacity and return-type projection notation |
-| Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases and early-exit declarations | Additional convenience syntax without a complete-program witness |
+| Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases, early-exit declarations and lexical Result recovery | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
@@ -507,6 +510,10 @@ allocation.
 Implement explicit writers and buffered/scoped completion APIs. Qualify nested
 acceptance accounting, repeated flush after an inner flush failure, success-value
 cleanup when finish fails, and target-correct released-versus-retryable handles.
+The separate [retained-result policy](specimens/streaming-pipeline/retained.vro)
+keeps U across repeated completion failure; retry never reruns the body. Qualify
+abandonment without flush as well as successful delivery. Do not change with_buffer's
+intentional destruction of U to make this alternative pass.
 Drop never certifies completion or durability. Keep ordinary print conveniences
 and a size-printing path; do not discard useful application ergonomics for purity.
 

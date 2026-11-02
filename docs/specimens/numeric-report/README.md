@@ -72,8 +72,11 @@ abstraction comparison, not a reason to standardize another helper. Neither requ
 Copy on its state, iterator or error. The general fold returns the actual remaining
 iterator, current state and callback error. Its failed item has already been acquired:
 it is not in the remainder, and survives only if retained by the callback/error.
-The callback may have changed state before error. Its environment is consumed and
-cleaned up on exit, not returned for continuation. Preserving that environment would
+The callback may have changed state before error. Its lexical catch transfers that
+post-step state, not a pre-step snapshot; return still targets fold.run. There is no
+callback introduced to package failure and no rollback. The existing
+fold_returns_mutated_state driver requires returned state 1. The callback environment
+is consumed and cleaned up on exit, not returned for continuation. Preserving that environment would
 require borrowing it or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.

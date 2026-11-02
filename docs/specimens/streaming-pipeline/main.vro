@@ -6,6 +6,7 @@ import "store.vro"
 import "io.vro"
 import "faults.vro"
 import "pipeline.vro"
+import "retained.vro"
 
 fn success() -> bool {
     let input: Array[u8, 9] = [2, 1, 10, 2, 0, 3, 2, 1, 20]
@@ -240,10 +241,49 @@ fn completion_failure_destroys_success() -> bool {
     failed and destroyed == 1 and bytes[0] == 9
 }
 
+fn retained_completion(abandon: bool) -> bool {
+    var destroyed: int = 0
+    var body_calls: int = 0
+    let guard = CompletionGuard { count: mut destroyed }
+    var bytes: Array[u8, 8] = [0; 8]
+    let sink = io.Memory.new(bytes.view_mut(), if abandon { Some(0) } else { None }, 2)
+    let Err(retained.RunError.Incomplete(pending)) = retained.run(io.Buffered.new(sink),
+        consume fn [guard, mut body_calls](writer) {
+            body_calls += 1
+            let one: Array[u8, 1] = [9]
+            try io.write_all(writer, one.view()).map_err(pipeline.Error.Write)
+            Ok(guard)
+        }
+    ) else { return false }
+    let held = body_calls == 1 and pending.value.count == 0
+    if abandon {
+        let buffered = (pending.failure.output.pending() == 1
+            and pending.failure.output.sink().written() == 0
+            and pending.failure.output.sink().flush_calls() == 0)
+        let _ = pending
+        return held and buffered and destroyed == 1 and bytes[0] == 0
+    }
+    let drained = (pending.failure.output.pending() == 0
+        and pending.failure.output.sink().written() == 1
+        and pending.failure.output.sink().flush_calls() == 1)
+
+    let Err(pending) = retained.retry(pending) else { return false }
+    let still_held = (pending.value.count == 0 and body_calls == 1
+        and pending.failure.output.pending() == 0
+        and pending.failure.output.sink().written() == 1
+        and pending.failure.output.sink().flush_calls() == 2)
+    let Ok(io.Completed { value, sink }) = retained.retry(pending) else { return false }
+    let finished = value.count == 0 and sink.written() == 1 and sink.flush_calls() == 3
+    let _ = value
+    let _ = sink
+    held and drained and still_held and finished and body_calls == 1 and destroyed == 1 and bytes[0] == 9
+}
+
 fn main() -> i64 {
     if (success() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
-        and completion_failure_destroys_success()) {
+        and completion_failure_destroys_success()
+        and retained_completion(abandon: false) and retained_completion(abandon: true)) {
         0
     } else {
         1

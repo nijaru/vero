@@ -54,8 +54,8 @@ as currently executable. Research and old commits do not override these owners.
   combine ordinary callable ownership, trait factory outputs and result relationships. This is design-only,
   not compiler support.
 - **Stress error composition:** [typed loading and owned recovery](specimens/error-composition/README.md)
-  combines explicit error wrapping, infallible extraction and retry with actual
-  input/state. This is design-only, not compiler support.
+  combines explicit error wrapping, lexical recovery, infallible extraction and retry
+  with actual input/state. Handler heads use ordinary match cleanup, not try's region. This is design-only, not compiler support.
 - **Compare language alternatives:** the [reference map](../comparisons/README.md#select-reference-models)
   connects complete programs, focused kernels and source/documentation-only models,
   including storage and GPU alternatives. [Contract review](../comparisons/contracts.md)

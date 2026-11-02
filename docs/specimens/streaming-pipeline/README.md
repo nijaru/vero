@@ -17,6 +17,7 @@ Start with [the driver](main.vro), then follow the implementations:
 | [pool](pool.vro) | Generic checkout, automatic return, explicit detachment |
 | [store](store.vro) | Owned row construction, generic fallible insertion, actual refused owner |
 | [io](io.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
+| [retained](retained.vro) | Application-level completion retry that keeps the actual successful value; not another standard API |
 | [faults](faults.vro) | Adapter returning an accepted prefix and error in the same write |
 
 A packet is one u8 length followed by that many bytes. A valid message has exactly
@@ -72,6 +73,8 @@ that native OOM behavior has been qualified.
 | `error_with_prefix_retry` | An Err accepts 10 in its own call; only 20 remains and is retried | Error progress must count even without an earlier successful write |
 | `empty_buffer_retries_flush` | Bytes already emitted; first downstream flush fails; retry calls flush again despite zero pending bytes | Drained does not mean flushed |
 | `completion_failure_destroys_success` | Byte 9 emitted; flush fails; held success guard destroyed exactly once | Protecting and then disposing success ownership across fallible completion |
+| `retained_completion(false)` | Body runs once; two failed flushes retain the same live guard; third flush succeeds, byte 9 emitted once; guard destroyed once after delivery | Completion-only retry across repeated failure, without body replay or loss of U |
+| `retained_completion(true)` | First drain refuses byte 9; abandoning Pending destroys the guard once and leaves output byte zero | Abandonment must not initiate drain/flush or emit a retained suffix |
 
 The bounded store has a deliberate policy refusal before insertion. Real allocation
 refusal remains the ordinary `List.try_push` branch, preserving its actual rejected
@@ -104,8 +107,20 @@ an exception/transaction mechanism or implicit error conversion.
 
 Retrying the returned buffer cannot recover the destroyed success value. An
 application requiring both completion retry and that actual value must choose an
-explicit retained-result policy, as in the [witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result),
-without rerunning the already-effectful body. No rollback, external release,
+explicit retained-result policy. [retained.vro](retained.vro) implements the
+[witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result)
+with an ordinary Pending owning both U and FinishError. Its lexical handler moves
+value into Pending only on failure; success moves it into Completed. Retry discards
+the old diagnostic and attempts only completion of the actual retained suffix. Old
+counts remain historical, not a mutable cumulative receipt.
+
+The caller distinguishes two policies rather than silently changing with_buffer.
+On repeated flush failure, Pending retains a live guard and empty buffer; reads go
+through that guard's own counter reference, never a suspended parent. Two retries
+produce flush counts 1/2/3 without replaying the body or byte 9. A separate zero-
+acceptance drain refusal leaves byte 9 pending; explicit abandonment destroys U and
+discards it. The sink would accept a later retry, so unexpected output would expose
+an erroneous flush-on-Drop. No rollback, external release,
 filesystem durability or automatic retry is implied. Standard buffer cleanup does
 not call flush; custom value/sink destructors retain their ordinary effects. This is intentionally
 not the core contract's owned-file `with_output` release policy.

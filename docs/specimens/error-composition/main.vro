@@ -2,6 +2,7 @@
 
 import std.text
 import "../numeric-report/decimal.vro"
+import "handlers.vro"
 
 struct Ticket[origin drops] { drops: mut[drops] int }
 
@@ -54,18 +55,11 @@ where F: consume fn() -> Result[Input[T], never] {
 
 fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T, E]] {
     let Input { bytes, state } = input
-    let source = match text.Text.from_bytes(bytes) {
-        Ok(source) => { source },
-        Err(invalid) => {
-            let text.InvalidText { bytes, error } = invalid
-            return Err(.Utf8 { input: Input { bytes, state }, cause: error })
-        },
+    let source = text.Text.from_bytes(bytes) catch text.InvalidText { bytes, error } => {
+        return Err(.Utf8 { input: Input { bytes, state }, cause: error })
     }
-    let value = match decimal.parse(source.view()) {
-        Ok(value) => { value },
-        Err(cause) => {
-            return Err(.Parse { input: Input { bytes: source.into_bytes(), state }, cause })
-        },
+    let value = decimal.parse(source.view()) catch cause => {
+        return Err(.Parse { input: Input { bytes: source.into_bytes(), state }, cause })
     }
     validate(Document { source, state, value }, limit).map_err(.Limit)
 }
@@ -183,14 +177,8 @@ fn offer[T = i64](value: T, accepts: bool) -> Result[T, T] {
 }
 
 fn round_trip[T](value: T) -> T {
-    let actual = match offer(value, false) {
-        Ok(value) => { value },
-        Err(value) => { value },
-    }
-    match offer(actual, true) {
-        Ok(value) => { value },
-        Err(value) => { value },
-    }
+    let actual = offer(value, false) catch refused => { refused }
+    offer(actual, true) catch refused => { refused }
 }
 
 fn generic_owner_recovery() -> bool {
@@ -262,6 +250,7 @@ fn optional_adapter(deferred: bool, present: bool) -> bool {
 fn main() -> i64 {
     if (success() and recover_read() and recover_utf8() and recover_parse() and recover_limit()
         and early_binding_controls() and contextual_defaults() and generic_owner_recovery()
+        and handlers.check()
         and optional_adapter(deferred: false, present: true)
         and optional_adapter(deferred: false, present: false)
         and optional_adapter(deferred: true, present: true)

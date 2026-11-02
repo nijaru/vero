@@ -2226,8 +2226,8 @@ Each path preserves actual affine state, and final disposal runs the ticket hook
 
 Constructor function values keep ordinary wrapping short: `map_err(LoadError.Read)`
 selects an operation's error variant without a capturing callback or new conversion
-rule. When an owner is needed on both outcomes, a consuming match keeps the actual
-owner available. Replacing it with an owning map_err capture must reject later use
+rule. When an owner is needed on both outcomes, a consuming match or lexical catch
+keeps the actual owner available until the selected path. Replacing it with an owning map_err capture must reject later use
 on success, not postpone capture acquisition until Err. Library-owned ingress can
 hide this branching behind an ordinary consuming API; callers need not reproduce
 its implementation. Error unions and type-directed conversions do not themselves
@@ -2283,6 +2283,56 @@ Qualify the following independent boundaries:
   backing owners needed by an outer call. The existing control-head witnesses still
   distinguish that behavior from a literal match expansion.
 
+### Lexical handler boundaries
+
+The [handler controls](specimens/error-composition/handlers.vro) require match-head
+cleanup on both outcomes, not the old experiment's ordinary-operand retention.
+head_cleanup(true/false) must yield 2/8. nested_head must retain the earlier outer
+argument until invocation: answer 1, both counters 1 afterward. Finishing a handler
+head must not cancel an earlier outer-call reservation or destroy its prepared owner.
+A continuing recovery that writes a place reserved by an earlier argument rejects;
+a return abandoning that call cancels the reservation before crossed cleanup.
+
+The [temporary Guard](#temporary-regions-and-control-heads) also distinguishes
+success payloads. `deref try temporary(mut count).checked()` can read before its
+ordinary expression ends. `temporary(mut count).checked() catch _ => { return Err(()) }`
+cannot retain its ref i64 through head cleanup, even when an outer scalar consumer
+would inspect it. Moving an actual owned payload or copying an independently valid
+external descriptor can survive; no metadata-slot or data lease may disappear.
+Cleanup that publishes a resource into continuing storage does not prove release.
+
+Required controls:
+
+- Preserve the actual arbitrary T/E, borrowed fields, Drop obligations and partial
+  progress without Copy/static bounds. The loader retains its original state on
+  exactly the chosen path. An eager owning map_err capture remains invalid.
+- The error pattern must cover E under public type facts. Reject a lone variant of
+  an inhabited multi-variant E or a pattern guard; an inner match expresses selective
+  recovery. Wrong reference inputs, inaccessible fields and forbidden custom-Drop
+  decomposition reject under ordinary pattern rules. Ignored components are
+  destroyed before head auxiliaries and handler code.
+- Handler return/try/continue/break keep ordinary lexical destinations, including
+  within an explicit use-fn callback. lexical_exits requires two loop attempts.
+  propagated returns Err(5), not fallback 9: try inside the operand exits before
+  catch selects a Result. Neither another catch nor a grouping block intercepts it.
+- Both possible continuing branch results must agree under ordinary result
+  preparation. A public Result[never,E] permits handler-only recovery to i64;
+  only_error requires 7. A fixed Result[Empty,E] with a publicly empty nominal
+  success type has the same property. Merely unknown T, a known Err tag or a
+  favorable specialization does not supply that proof. Source-check malformed
+  impossible handlers, and never infer an unresolved E as never because it is ignored.
+- Handle a whole piped Result with `input |> parse(_) catch error => { fallback }`.
+  To consume the recovered result, group it before the next pipe, operator, call or
+  projection. A second catch needs a returned Result; it is not a handler for exits
+  from the first body. Parentheses add no lifetime extension. Pipe markers cannot
+  cross a catch boundary, even if its operand is always evaluated.
+
+The generic [fold](specimens/numeric-report/fold.vro) returns the actual post-step
+state and remaining iterator. Its existing mutated-state case requires state 1 and
+failed item 1 in the error, leaving item 2 next; no retry or rollback is implicit.
+The buffered writer retains match for two-sided count validation/updates. These
+controls require semantics, not Vero parsing, execution or a soundness proof.
+
 ## Buffered completion and external state
 
 For an outer eight-byte buffer, inner acceptance of six followed by error leaves
@@ -2320,58 +2370,32 @@ no Copy/static bound or special error effect is needed.
 with_buffer intentionally destroys U on completion failure. Retrying its live buffer
 cannot recover U; rerunning the body would repeat input consumption, insertion,
 audit and output effects. If an application needs to preserve the actual value,
-ordinary owned records and consuming matches express that different policy. This
-module is rooted in docs/ and imports the specimen's [io module](specimens/streaming-pipeline/io.vro):
-
-```vero
-import "specimens/streaming-pipeline/io.vro"
-
-struct Pending[U, W: io.Writer] {
-    value: U,
-    failure: io.FinishError[W],
-}
-
-enum RunError[U, W: io.Writer, E] {
-    Body(E),
-    Incomplete(Pending[U, W]),
-}
-
-fn finish_held[U, W: io.Writer](value: U, output: io.Buffered[W])
-    -> Result[io.Completed[U, W], Pending[U, W]] {
-    match output.into_flushed() {
-        Ok(sink) => { Ok(io.Completed { value, sink }) },
-        Err(failure) => { Err(Pending { value, failure }) }
-    }
-}
-
-fn produce_held[U, W: io.Writer, E, F](var output: io.Buffered[W], body: F)
-    -> Result[io.Completed[U, W], RunError[U, W, E]]
-where F: for[origin w] consume fn(writer: mut[w] io.Buffered[W]) -> Result[U, E] {
-    let value = try body(mut output).map_err(RunError.Body)
-    finish_held(value, output).map_err(RunError.Incomplete)
-}
-
-fn retry_held[U, W: io.Writer](pending: Pending[U, W])
-    -> Result[io.Completed[U, W], Pending[U, W]] {
-    let Pending { value, failure } = pending
-    let io.FinishError { output, error: _ } = failure
-    finish_held(value, output)
-}
-```
+ordinary owned records express that different policy. The complete
+[retained-result library](specimens/streaming-pipeline/retained.vro) owns Pending,
+RunError, run and retry; the [existing driver](specimens/streaming-pipeline/main.vro)
+now exercises both repeated failure and abandonment. finish's lexical handler
+packages the actual value and failed buffer only on failure; a consuming match is
+an equivalent ownership choice. This is application policy, not another standard
+buffer API or a change to with_buffer.
 
 Expected: after one body invocation and a failed flush, Pending owns the actual U
 and failed buffer. Retry invokes no body, retransmits no accepted prefix, and retries
 flush even with zero pending bytes. Success returns that same U; another failure
 retains it again. Abandoning Pending destroys U then its failed buffer without
-initiating flush. If U observes a counter on Drop, that borrowing persists while
-Pending owns it; reading the parent counter early must reject. Track actual cleanup
+initiating flush. The complete caller requires one body call, two failed flushes
+then a third successful flush, and one emitted byte 9. Its guard stays live through
+both failures and is destroyed once after delivery. The abandonment path instead
+refuses the first drain with zero acceptance; dropping Pending must leave byte zero,
+although the sink would accept another write. That detects accidental emission on
+Drop rather than relying only on an internal counter. If U observes a counter on
+Drop, that borrowing persists while Pending owns it; reading the parent counter early must reject. Track actual cleanup
 and retained borrowing, not a universal release property.
 
-retry_held deliberately discards the previous diagnostic. A caller needing history
+retained.retry deliberately discards the previous diagnostic. A caller needing history
 must preserve it explicitly; old counts remain historical, not a mutable receipt.
 A map_err closure that owns value to package failure would consume it at callback
 construction even on success, so later use of that value in Completed must reject.
-The consuming match in finish_held transfers it into exactly the selected outcome.
+The lexical handler in retained.finish transfers it into exactly the selected outcome.
 Keep this application-level choice separate from the standard success-gating helper;
 a new standard retry helper requires real reuse, not another language mechanism.
 U/E remaining outside fresh origin w excludes that writer loan, not all dependencies on

@@ -3,7 +3,7 @@
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. It depends on accepted closures, inference-first generic
-defaults, constructor function values and Option.ok_or that the compiler does not
+defaults, lexical Result handlers, constructor function values and Option.ok_or that the compiler does not
 yet support. Contextual enum
 expressions/patterns, early-exit declarations and named-function infallible `try`
 extraction have support in the [current reference](../../language.md#expressions-control-flow-and-errors);
@@ -23,7 +23,8 @@ own the rejection and refactoring controls.
 | `recover_limit` | 99 exceeds limit 42 and returns the already parsed document; policy retry at limit 100 succeeds without rereading or reparsing |
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
 | `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; a default-unlocked case snapshots 7 while the qualified constructor retains a reference observing 8 |
-| `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default, retains its actual ticket on refusal/retry, then destroys it once |
+| `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
+| [Handler controls](handlers.vro) | Head cleanup yields 2/8 on error/success; nested cleanup retains an earlier argument owner; continue retries the enclosing loop; an operand's try propagates 5 past the handler; an empty success type permits recovery to 7 |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
 
 Each recovery retains the same affine state and completed progress through failure
@@ -41,9 +42,13 @@ and an Err arm returning false. `let Ok(document) = load(...) else { return fals
 keeps the acquired document in the following scope and destroys an unexpected error
 before else. This is deliberate disposal, not automatic propagation or a rule that
 affine errors cannot be dropped. The recovery drivers instead select the particular
-Err payload they need, then repair/retry its actual owner. `finish` keeps its consuming
-matches: its failure branches need the rejected input while its success path keeps
-state. No failure binder, hidden owning capture or reconstructed input is necessary.
+Err payload they need, then repair/retry its actual owner. In finish,
+[lexical handlers](../../core-design.md#lexical-result-recovery) replace only the
+unchanged success arms: UTF-8 failure owns the rejected bytes and parsing failure
+recovers source.into_bytes(), while success retains state for Document. Neither
+branch captures state before the outcome. An owning map_err callback would acquire
+it even on success; a consuming match remains an equally valid, more explicit
+spelling. Simple Read/Limit wrappers retain ordinary map_err.
 
 [Early-exit declarations](../../core-design.md#early-exit-declarations) use the existing
 control-head cleanup policy. Returning a view into an unnamed head-local owner still
@@ -72,7 +77,8 @@ its reference payload infers before fallback and observes the updated 8. Default
 cannot reopen that descriptor choice. Neither form invents an unresolved error/
 element type or bypasses alias/bound/privacy checks.
 
-round_trip forwards its rigid, unknown owned T through both calls to offer without
+round_trip forwards its rigid, unknown owned T through both calls to offer and their
+path-local handlers without
 underscores, Copy evidence or a static bound. The caller gets back the actual
 refused ticket, still live before deliberate disposal. A default is not a trait
 bound or permission to recheck the generic body with i64 substituted.
@@ -84,6 +90,30 @@ its callback already owns a ticket even when it is never invoked. The build coun
 measures construction effects; separate drop counters distinguish unused cleanup
 from destruction of an input/error retained by the caller. Observe each held ticket
 through its own reference, not through an inaccessible parent counter.
+
+## Handler regions and control
+
+[handlers.vro](handlers.vro) borrows a temporary Guard for its attempt. Both success
+and failure end that head before the next argument: the hook increments cleaned,
+so the error path recovers 1 and observe adds 1 (result 2); success forwards 7 and
+observe adds 1 (result 8). In nested_head, only the inner guard is destroyed before
+recovery. The earlier prepared outer guard reaches accept intact and is destroyed
+after that invocation. Finishing a nested head must not clean an outer call region.
+
+These are match-head regions, not successful try's ordinary expression region.
+Returning a view into an unnamed head-local owner rejects before either a handler or
+outer consumer can use it, even with a scalar expected result. An explicit owning
+scope can retain that owner; it is a deliberate region change, not automatic
+lifetime extension. Existing borrowed-storage leases and loans published by Drop
+remain real after the head ends.
+
+The handler's continue targets the enclosing loop and produces two attempts. In
+propagated, try inside the operand block returns Err(5) from the function before a
+Result reaches catch; the fallback 9 is never selected. Catch is not a throwing
+scope or callback. only_error uses public Result[never,i64], so no success edge
+constrains its recovered i64 result; ordinary unknown T would not grant that fact.
+Malformed unreachable handlers still diagnose, and ignoring an unresolved E does
+not infer never. Forwarding/typed wrappers must preserve these boundaries.
 
 Reader closures model memory and refusal, not an operating-system read. A general
 reader's E owns only what its API promises; `load` cannot fabricate lost input. The

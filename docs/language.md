@@ -1402,7 +1402,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; indirect/callable targets and complete modular invocation contracts |
-| Match | Tuple and multi/named-payload patterns; if-let/while-let/for forms |
+| Match/control | Tuple and multi/named-payload patterns; if-let/while-let/for forms; [lexical Result recovery](core-design.md#lexical-result-recovery) with match-head cleanup |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
