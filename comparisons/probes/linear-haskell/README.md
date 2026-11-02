@@ -35,19 +35,27 @@ Tally 1 20 1 2
 - Reusable scalar configuration (`Msg` fields, the minimum) via explicit `%'Many`
   and graded positions, while the resource itself stays linear.
 
-## What it cannot express
+## Boundaries and untested abstractions
 
-- No shared or exclusive reference type, so retained views, lease invalidation,
-  in-place recovery and the stale-view controls have no source form. A `Msg` copy
-  is data, not a loan, and cannot be invalidated.
-- Linearity constrains use, not destruction. `Slot` is reclaimed by the GC; there
-  is no destructor hook, ordering guarantee, or borrowed-resource publication.
+- This kernel has no shared/exclusive reference API or retained borrowed view. It
+  does not qualify lease invalidation, in-place recovery or stale-view controls.
+  A `Msg` copy is data, not a loan, and cannot be invalidated by ending a lease.
+- Linearity alone does not supply lexical destruction. `Slot` here is reclaimed by
+  the GC; the probe provides no destructor ordering or borrowed-resource publication.
+  An explicit linear resource protocol would be a separate comparison.
 - Per-element ownership survives only while the container's fields are linear
   (H98 data fields are linear by default). A `%'Many` field or an unrestricted
   container erases that guarantee.
-- There is no generic ownership abstraction over multiplicities without the
-  separate `linear-base` `Ur`/`Unrestricted` library, and no trait system
-  equivalent to Vero's `Drop` or associated families.
+- Multiplicity-polymorphic arrows and fields are built into GHC. The separate
+  `linear-base` library supplies useful abstractions such as `Ur`/`Unrestricted`,
+  not the underlying ability to write generic multiplicity-polymorphic functions.
+  GHC's [9.14.1 guide](https://downloads.haskell.org/ghc/9.14.1/docs/users_guide/exts/linear_types.html)
+  still calls this support incomplete and experimental, including unsupported
+  multiplicity multiplication (source rechecked 2026-11-02). This kernel does not
+  qualify a broader generic resource library.
+- Haskell classes and associated type families provide generic interfaces; they
+  are not absent. This probe does not establish Vero-style implicit `Drop` or
+  origin-indexed lending contracts from them.
 
 No performance, soundness, allocation-bound or Vero-execution claim follows. The
 control is a compile rejection, not a runtime check.
