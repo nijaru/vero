@@ -8,6 +8,7 @@ import "document.vro"
 import "builder.vro"
 import "index.vro"
 import "../stdlib/slices.vro"
+import "../streaming-pipeline/io.vro"
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
@@ -89,6 +90,71 @@ fn report_and_temporary_key() -> bool {
     (exact and document.equal(existing.as_bytes(), report.as_bytes())
         and document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
         and report.len() == 14 and report.count_scalars() == 12)
+}
+
+struct TextReport { text: text.Text, cursor: int }
+
+impl TextReport {
+    fn new(source: text.Text) -> Self { Self { text: source, cursor: 0 } }
+
+    fn send[W: io.Writer](self: mut Self, writer: mut W) -> Result[unit, io.WriteError] {
+        match io.write_all(writer, self.text.as_bytes().slice(self.cursor, self.text.len())) {
+            Ok(_) => {
+                self.cursor = self.text.len()
+                Ok(())
+            },
+            Err(error) => {
+                self.cursor = self.cursor + error.accepted
+                Err(error)
+            }
+        }
+    }
+}
+
+fn resumable_report() -> bool {
+    let doc = match load(b"name=é\n") {
+        Some(doc) => { doc },
+        Option.None => { return false }
+    }
+    let text = match render(ref doc) {
+        Ok(text) => { text },
+        Err(_) => { return false }
+    }
+    let _ = doc
+    var report = TextReport.new(text)
+    var storage: Array[u8, 14] = [0; 14]
+    var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(11), 1))
+    let first = match report.send(mut buffered) {
+        Err(error) => { error },
+        Ok(_) => { return false }
+    }
+    let refused = match first.kind { io.WriteKind.Refused => { true }, _ => { false } }
+    let partial = (refused and first.accepted == 12 and report.cursor == 12
+        and buffered.pending() == 1 and buffered.sink().written() == 11
+        and boundary_error(report.text.try_slice(report.cursor, report.text.len()), 12))
+
+    var report = report
+    match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    let accepted = (report.cursor == 14 and buffered.pending() == 1
+        and buffered.sink().written() == 13)
+    let failure = match buffered.into_flushed() {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let io.FinishError { output: var buffered, error } = failure
+    let downstream = match error { io.FlushError.Downstream => { true }, _ => { false } }
+    let ready = (downstream and first.accepted == 12 and buffered.pending() == 0
+        and buffered.sink().written() == 14 and buffered.sink().flush_calls() == 1)
+    match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }
+    let no_implicit_flush = buffered.sink().flush_calls() == 1
+    let sink = match buffered.into_flushed() {
+        Ok(sink) => { sink },
+        Err(_) => { return false }
+    }
+    let finished = sink.written() == 14 and sink.flush_calls() == 2
+    let _ = sink
+    (partial and accepted and ready and no_implicit_flush and finished
+        and document.equal(storage.view(), b"one=é\ntwo=é\n"))
 }
 
 fn recover_utf8() -> bool {
@@ -308,6 +374,7 @@ fn index_limit() -> bool {
 fn main() -> i64 {
     if (report_and_temporary_key() and recover_utf8() and recover_syntax()
         and utf8_precedes_grammar() and text_boundaries() and range_failures()
+        and resumable_report()
         and indexed_query_keys() and affine_ordering() and partial_ordering()
         and index_limit()) {
         0

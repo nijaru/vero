@@ -44,6 +44,7 @@ fails the driver; main returns 0 only when all cases pass.
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
 | `range_failures` | Interior empty range fails without mutation; its error survives another append; outside or negative range fails Bounds before inspecting bytes; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
+| `resumable_report` | After Document cleanup, first send accepts 12 report bytes while sink emitted 11 and buffer retains `C3`; Text slicing at cursor 12 fails Boundary; move report and resume byte suffix `A9 LF`; downstream flush fails after all 14 bytes; retry completion, yielding exact report once and two flush calls | Valid owned Text with an interior-scalar delivery cursor, retained old-buffer bytes, historical error, no rerendering or prefix replay |
 | `indexed_query_keys` | Retain two rows across next/iterator cleanup; literal, borrowed and temporary-owner view keys all return first `a=first`; copied rows remain usable after key/index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
 | `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
 | `partial_ordering` | `[3,1,NaN]` fails after becoming `[1,3,NaN]`; exact NaN bits preserved; singleton NaN succeeds without comparison | Failure is not rollback; only observed incomparability rejects, not global validation |
@@ -127,6 +128,39 @@ A builder method's normal error preserves its receiver. render's propagated erro
 do **not** return that local builder: ordinary cleanup destroys its accumulated output.
 Only a successful report or final InvalidText owns output bytes after that function.
 This is explicit application policy, not transaction semantics.
+
+## Resumable text delivery
+
+The private TextReport in [main.vro](main.vro) consumes render's actual owned Text
+and stores only that owner and a byte cursor, never a self-derived view. Rendering
+still uses Builder's checked self-range duplication and final validation. Sending
+starts after Document cleanup; no lookup, copy or formatting is repeated on retry.
+The [numeric report](../numeric-report/README.md#output-and-resident-sizes) uses the
+same delivery rule with inline ASCII storage rather than owned Text.
+
+The first send stops inside the second `é` of `one=é\ntwo=é\n`. The two-byte buffer
+has accepted through `C3` at index 11, but emitted only through `=` at index 10.
+Cursor 12 is therefore not a Text boundary: Text.try_slice returns Boundary(12).
+TextReport.send slices the byte view instead, submitting `A9 LF`. That suffix is not
+independently valid UTF-8; the complete unchanged Text owner remains valid. Rounding
+back duplicates `C3`, rounding forward loses `A9`, and decoding with replacement
+changes the report. No text-slicing or borrowing exception is needed.
+
+Resumption requires the same continuing logical output, including its pending bytes.
+The send API accepts a writer argument; its type does not enforce writer identity.
+Replacing the failed buffer would lose the accepted `C3`. After suffix acceptance,
+the sink has 13 bytes and the buffer retains LF. Completion drains it, then the first
+downstream flush fails. The returned buffer is still live with zero pending bytes;
+sending the now-complete report neither writes again nor retries flush. Only explicit
+completion retry performs the second flush. Neither stage promises durability.
+
+This is a resumable application encoding, not std.fmt.Debug or a new Display/format
+protocol. Diagnostic errors need not carry whole-format progress, and retrying a
+formatter may replay effects and accepted output. Keeping an immutable encoded owner
+and cursor solves this report's retry requirement without defining a generic
+formatting state machine. It does not remove Builder's final validation scan or
+establish that a standard self-range Text operation would be unnecessary for other
+workloads.
 
 See [mutations](mutations.md) and the bounded native evidence in
 [comparison findings](../../../comparisons/README.md). No source above adds compiler

@@ -272,7 +272,10 @@ count of **this submitted suffix**, retains the rest, and returns that same hist
 error. It can move and resume without retaining Document or Totals, rerunning parsing,
 or formatting again. Accepted buffering differs from physical output. Flush is a
 separate operation; a flush retry must not resubmit already accepted report bytes.
-Neither acceptance nor flush establishes durability.
+Neither acceptance nor flush establishes durability. Resumption requires the same
+continuing logical output, including retained buffered bytes; a fresh writer would
+receive only a suffix. The [text report refactor](../text-records/README.md#resumable-text-delivery)
+adds an interior-UTF-8 cursor: valid Text still needs byte slicing at that boundary.
 
 The independent take helper converts wire u64 to int only at a real slicing boundary,
 then checks bounds. Conversion failure precedes bounds checking. The u64 maximum

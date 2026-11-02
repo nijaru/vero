@@ -2484,6 +2484,14 @@ its borrowed receiver, but propagated render errors destroy the local builder un
 that error actually returns it. This does not require a new standard range-append
 operation, unchecked constructor, transaction effect or owner-identity range token.
 
+The same rendered Text then crosses the [byte-output boundary](specimens/text-records/README.md#resumable-text-delivery).
+Retain the owned text and byte cursor after acceptance stops inside a scalar, move
+both, and resume only its byte suffix against the continuing live buffered output.
+Text slicing at that cursor must fail Boundary; rounding or replacement is not an
+ownership repair. A subsequent downstream flush failure returns the actual buffer;
+retry completion without rerendering, replaying accepted bytes or treating empty
+pending storage as a successful flush. The whole Text remains valid throughout.
+
 The [bounded stable metadata index](specimens/text-records/README.md#stable-metadata-index)
 extends that same document with ordinary row iteration. Retain two document-backed
 rows across next/iterator cleanup, sort only their descriptors, and find the first

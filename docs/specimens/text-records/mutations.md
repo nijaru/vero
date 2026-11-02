@@ -76,6 +76,24 @@ outcomes, not results from the current compiler.
   but render drops its local output by ordinary cleanup. Returning partial output
   for retry would be a different, explicit owning error policy.
 
+## Resumable output
+
+- Replace TextReport.send's byte slice with Text.try_slice at the byte cursor. In
+  resumable_report cursor 12 is inside the second `é`, so this fails Boundary(12)
+  even though the whole owned Text remains valid. A ByteView suffix needs no UTF-8
+  validation and retains the actual owner only for the call.
+- Round that cursor backward/forward, decode the suffix with replacement, rerender,
+  or retry the whole report. These duplicate, omit or change bytes. Preserve the
+  accepted coordinate of the submitted suffix, not the sink's physical byte count.
+- Replace the buffer after refusal or pass the suffix to a fresh destination.
+  Accepted bytes include the old buffer's pending `C3`; the cursor alone cannot
+  recover it. Resume the continuing logical output, including its live buffers.
+- Retain the first WriteError while moving and resuming TextReport. Its accepted
+  count remains 12, not the eventual report length, and it holds no text loan.
+- Retry send after downstream flush failure. It succeeds with empty input but must
+  not retry flush. Explicit completion retry is still required even with no pending
+  bytes; it must not resubmit any report input or certify durability.
+
 ## Ordering and indexed lookup
 
 - Retain a RowView across another next call or iterator destruction. Its document

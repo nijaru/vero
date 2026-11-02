@@ -510,6 +510,9 @@ allocation.
 Implement explicit writers and buffered/scoped completion APIs. Qualify nested
 acceptance accounting, repeated flush after an inner flush failure, success-value
 cleanup when finish fails, and target-correct released-versus-retryable handles.
+The [text report](specimens/text-records/README.md#resumable-text-delivery) also
+requires retry at an interior-scalar byte cursor without Text slicing, replacement,
+rerendering or losing the continuing buffer's accepted bytes.
 The separate [retained-result policy](specimens/streaming-pipeline/retained.vro)
 keeps U across repeated completion failure; retry never reruns the body. Qualify
 abandonment without flush as well as successful delivery. Do not change with_buffer's

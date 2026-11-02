@@ -129,6 +129,19 @@ annotation was compiled.
   boundary. Grounded finite vacant outputs are qualified separately; source-less
   recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
+- **UTF-8 edits and resumable delivery.** Rust's
+  [String::extend_from_within](https://doc.rust-lang.org/1.87.0/src/alloc/string.rs.html)
+  checks old-range bounds and scalar boundaries before delegating to byte-vector
+  growth. This is a real countermodel to requiring a copied substring, not evidence
+  that Vero needs the same standard API: its one-shot builder instead pays one final
+  validation scan. The local Rust/Go/Swift writers all track byte slices, and
+  [Go's Writer contract](https://github.com/golang/go/blob/go1.25.0/src/io/io.go#L90-L101)
+  explicitly counts bytes, not scalars; it requires an error on a short write, unlike
+  the corpus's short-OK ProgressWriter. These contracts support byte-level progress,
+  not scalar-aligned retries. The [Vero text report](../docs/specimens/text-records/README.md#resumable-text-delivery)
+  combines retained owned Text, an interior-scalar cursor and separate flush retry.
+  The ASCII comparison workload does not execute that combined UTF-8 case or establish
+  Vero checking, allocator refusal, or a formatting-performance ranking.
 - **Direct-call reservation.** Rust rejects the free-call `&mut` case Vero accepts.
   There is no external support for the rule, only internal evidence (tests and the
   witness).

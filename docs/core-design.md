@@ -3221,6 +3221,14 @@ six of eight bytes and then fails, the outer retains two; the inner owns its pen
 accepted bytes. After write failure, retry only the unaccepted input suffix while the
 writer remains live. Repeated flush drains retained state and retries downstream
 flush even when the outer buffer is empty; it does not resubmit caller input.
+Resumption requires the continuing logical output, including its accepted pending
+bytes; passing the suffix to a fresh writer does not deliver the original message.
+A valid Text owner does not make byte progress a scalar boundary. Its delivery
+cursor may fall inside a UTF-8 sequence: retry through `as_bytes().slice(cursor, end)`,
+not Text slicing, scalar rounding or replacement decoding. The owner stays valid;
+the accepted prefix and unaccepted suffix need not separately be valid text. The
+[text report caller](specimens/text-records/README.md#resumable-text-delivery)
+combines this boundary with self-range construction and separate flush retry.
 
 Standard buffer Drop never initiates flush: discard pending bytes and destroy the
 underlying writer under its declared cleanup policy. Standard handles attempt release
