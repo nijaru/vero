@@ -17,6 +17,7 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and initialized affine exchange returns 7 while installing 9 |
+| Mixed capture construction | `capture_remainder` | Explicit initializer selects second.end before inferred address formation; later pointer rebinding changes first.end to 1 without retargeting the callback; its unused owned guard still drops once |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's captured guard; failed completion destroys the produced guard, while success returns that actual guard for later disposal; each guard drops once |
 | Admission/retry | `admitted`, `admission_retry` | Explicit self returns pending work intact rather than reconstructing captures |
 | Flat callback composition | `scoped.nested`, `scoped.flat`, `scoped.check` | Both spellings return the actual receipt after writing AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the live failed buffer; unused affine consuming captures drop once; a mutating callback runs twice, and Copy evidence permits two consuming copies |
@@ -44,6 +45,17 @@ A computed reference initializer `[mut value = expression]` likewise runs once, 
 once per call: its backing descriptor lends the same caller-owned counter on both
 invocations. The counter reaches 2 with one construction. This does not infer an
 exclusive capture from body use.
+A final `..` admits inferred shared captures alongside explicit entries. The
+[iterator caller](../stdlib/iteration.vro) explicitly borrows its mutable call counter
+while inferring only settings.minimum, so an unrelated field remains writable.
+Explicit names are already bound in the body and are not inferred again. Removing
+all overrides leaves valid `fn[..]`, with the same shared inference as an omitted list.
+
+capture_remainder constructs explicit entries first, then resolves the inferred
+pointer.end address. Its initializer changes the pointer to second; rebinding it to
+first afterward cannot retarget the callback. The guard is explicitly owned even
+though unused in the body: environment cleanup must still destroy it once. No
+inferred owned capture, initializer-scope alias or lifetime extension is involved.
 Ownership, partial moves and actual cleanup remain ordinary; see the
 [contract owner](../../core-design.md#contextual-closures-and-captures).
 

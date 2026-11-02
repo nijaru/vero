@@ -116,9 +116,10 @@ adding an alternative interpretation beside it.
 | Values and references | Ordinary values copy or move; `ref T` and `mut T` are compositional reference values, including when stored or returned |
 | Binding syntax | `let`/`var` control owned slots; `ref name`/`mut name` bind borrowed places; plain reference-typed bindings retain descriptor values |
 | Reference inspection | Known shared-reference and primitive-scalar inputs admit bounded safe-reference projection; owner borrowing and exclusive reborrowing stay explicit |
-| Capture construction | Omission shared-borrows inferred structural places; explicit entries select ownership, exclusive borrowing, snapshots, or writable state |
+| Capture construction | Omission or final .. shared-borrows inferred structural places; explicit entries select ownership, exclusive borrowing, snapshots, or writable state |
 | Invocation inference | A plain literal infers required shared, exclusive or owning environment access; explicit consume forces owning cleanup; capture acquisition stays independent |
 | Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
+| Generic completion | Local constraints precede joint declared fallback defaults; named interfaces fix their applications independently of bodies |
 | Destruction | Owners have specified lexical/temporary cleanup regions; last use of a borrow is not last-use destruction of its owner |
 | Failure and numerics | Result propagation preserves the error type; numeric conversions and arithmetic failure policies are explicit |
 
@@ -157,7 +158,8 @@ that default borrowing is unsafe or that explicit effects are always clearer.
 | Bounded shared/scalar inspection; exact exclusive inputs | A named predicate can inspect an iterator's ref mut i64 item without reconstructing its layers. Preparation follows public types and preserves real leases; no owner autoborrow or new reference operator implementation is implied. [Rust's coercion sites](https://doc.rust-lang.org/reference/type-coercions.html) provide a bounded expected-type countermodel, not qualification of Vero's scalar rules. Unconstrained generic helpers can still need a selected primitive type. |
 | Lowercase primitives; native signed collection arithmetic | Primitive syntax is distinct from nominal naming conventions. One ordinary index/difference domain simplifies negative traversal, as with [Go's signed len/cap](https://pkg.go.dev/builtin#len), but loses the unsigned upper-half logical range, including zero-sized collections. Bounds checks and overflow-safe midpoint calculations remain necessary. |
 | Typed arithmetic and explicit conversion policy | A conversion never changes an already selected operation's width. Vero does not adopt [Go's exact constant-expression arithmetic](https://go.dev/blog/constants): that would require a coherent treatment of integer versus floating contexts and operator/helper refactors, not just a more permissive literal parser. Fixed-width data remains target-independent. |
-| Inferred invocation access, explicit capture construction | Moving an owned affine capture naturally requires owning invocation; an ordinary input move does not. Read-only guard cleanup still needs an explicit consuming choice. There is no inference-driven capture upgrade or automatic escape repair. |
+| Inferred invocation access, explicit capture overrides with shared remainder | Moving an owned affine capture naturally requires owning invocation; an ordinary input move does not. A final .. keeps read-only configuration inference beside an explicit mutable counter. Unlike [Rust's body-selected capture modes](https://doc.rust-lang.org/reference/types/closure.html#capture-modes), remainder inference never upgrades ownership or permission. Read-only guard cleanup still needs an explicit consuming choice; escape never selects capture acquisition. |
+| Ordinary constraints before generic fallback defaults | Unknown affine T forwards through an API with a concrete convenience default without underscores or Copy/static bounds. [C++ function-template deduction](https://eel.is/c++draft/temp.deduct.general#5) likewise uses defaults for undeduced arguments, but Vero keeps check-once bodies, no overload search and joint local fallback arbitration. Named interfaces still fix their defaults independently of bodies. |
 | Prefix try over ordinary Result | Visible propagation composes with public generic E, borrowed errors and actual refused owners. Compared with adding [Swift-style typed throwing signatures](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), this keeps one callable kind and carries E in the value type; Vero requires no universal error protocol, boxing or implicit error conversion. It still creates a real function/callback control boundary. |
 | Word Boolean operators, symbolic bit operations; closed @ markers | Logical operations no longer share punctuation with borrowing. Markers cannot run arbitrary code or silently turn into comments. These are closed grammar choices, not new macro or decorator systems. |
 
@@ -1546,10 +1548,10 @@ independently for each declaration segment:
 - With no top-level origin arguments, map written arguments to type/const parameters
   in their relative declaration order. Infer all origins under that occurrence's
   context rules. `Watched[T]` therefore supplies T without repeating `origin _`.
-- With any top-level origin argument, including `origin _`, use the complete declaration-
-  ordered vector. Supply every origin position explicitly; use `origin _` for the ones
-  to infer. Do not skip individual origin positions or retry another mapping after
-  a kind, arity, bound, or body failure.
+- With any top-level origin argument, including `origin _`, map the written prefix
+  to the complete declaration-ordered vector. Use `origin _` for an intervening
+  origin to infer; do not skip positions or retry another mapping after a kind,
+  arity, bound, or body failure. Context rules below govern the unwritten suffix.
 
 An origin inside a type argument does not select the mixed vector: in
 `forward[ref[data] u8]`, the supplied argument is a type. Required type/const arguments
@@ -1557,37 +1559,67 @@ and defaults obey the same rules in both mappings. Omission does not infer origi
 in fields, alias definitions, implementation heads, or other origin-binding
 positions; those still name the relationship. It does not add reborrowing or change
 acquisition. `_` and `origin _` request type/const and origin inference respectively in
-applications where inference is permitted. Trailing
-declared type/const defaults use `= Type` / `= expression`, refer only to earlier
+applications where inference is permitted. Trailing declared type/const defaults use `= Type` / `= expression`, refer only to earlier
 binders, and must be trailing among their exposed parameters. There are no origin
 defaults or implementation-binder defaults.
 
-Distinguish an absent list from an explicit partial application:
+Value/local-inference applications infer first. This includes calls, constructors,
+local annotations and obtaining named function values. Written
+arguments fix their parameters; `_` and unwritten suffix parameters create inference
+holes. An absent list and empty `[]` both leave the type/const arguments to inference.
+In mixed-vector mode, an unwritten suffix can likewise infer origins where that
+context permits it; intervening positions cannot be skipped. Thus `identity(byte)`,
+`identity[](byte)` and `identity[_](byte)` all infer T as u8.
 
-- In value/local-inference contexts, no bracket list selects each declared type/
-  const default and creates holes for required type/const parameters. This includes
-  calls, constructors, local annotations, and obtaining named function values.
-- An explicit list supplies written arguments or inference requests. Every unwritten
-  type/const suffix argument must have a declared default; do not silently infer a
-  missing required argument. In mixed-vector mode, no unwritten suffix may contain
-  an origin. Empty `[]` selects the no-origin mapping: infer permitted origins, but
-  still require all nondefaulted type/const arguments. Thus an origin-only `borrow[]`
-  can infer its origins, while `identity[]` cannot infer its required T.
-- Explicit `_` requests type/const inference even when that parameter has a default.
-  An unresolved hole diagnoses; it does not fall back to the default. Conflicting
-  constraints never retry an application with another policy.
-- Named interfaces—parameters/results, fields, aliases, and bounds—supply required
-  type/const arguments explicitly; declared defaults may complete their suffix.
-  Body uses cannot fill an interface hole. Origin elision and binding retain their
-  separate rules; elided input origins create no extra explicit vector positions.
+Named interfaces—parameters/results, fields, aliases and bounds—supply required
+type/const arguments explicitly; declared defaults may complete their suffix.
+They do not create local inference holes. Body uses cannot complete or change
+their application. Origin elision and binding retain their separate rules;
+elided input origins create no extra explicit vector positions.
 
-Select defaults before solving local holes, substituting earlier arguments into
-those defaults. Later constraints may resolve a requested hole, not replace a
-selected default. Thus `fn f[T = i64](value: T) -> T` selects i64 for `f(byte)` and
-diagnoses a u8 argument, while `f[_](byte)` infers u8. This keeps default policy
-independent of inference order and later uses. A default depending on an earlier inferred argument
-keeps that dependency without turning its own parameter into a fresh inference hole.
-Kinds, all bounds, and otherwise unused arguments must resolve and validate.
+Resolve each local inference region in these stages:
+
+1. Saturate available public argument, annotation, expected-result and callable
+   constraints. Prepare independently determined inspection destinations; collect
+   unresolved operands' unprojected fallbacks simultaneously as specified under
+   [reference inspection](#reference-inspection).
+2. At a fallback boundary, collect declared defaults for every eligible unresolved
+   parameter before applying any of them. Install each declared fallback at most
+   once and solve those equations together, including dependencies on earlier
+   arguments. Defaults attached to the same unresolved inference root must agree;
+   traversal order cannot suppress a competing default.
+3. Propagate newly exposed public contracts, including contextual enum identities.
+   Newly exposed holes undergo ordinary inference and operand fallback before their
+   own default boundary. A still-unresolved dependency is not another choice of the
+   same fallback. Never reopen a determined argument to improve a bound, permission
+   or later default.
+4. Only after no generic fallback can expose further constraints, apply unconstrained
+   numeric literal defaults. Diagnose remaining holes and validate kinds, bounds,
+   literal ranges and otherwise unused arguments. Failure does not retry another type.
+
+A parameter is eligible for its default only while its inference root is unbound,
+including a numeric-constrained root. A rigid outer T, associated projection, or
+determined constructor such as Option[X] is not an unbound root: a default
+Option[i64] cannot merge into that constructor to fill X. An independently resolved
+U need not equal its unused default U=T. Defaults are fallback choices, not equations
+imposed on every application.
+
+Thus `fn f[T = i64](value: T) -> T` infers u8 for a typed byte and preserves the
+descriptor type for an otherwise unconstrained reference argument. An untyped
+integer can use i64 before numeric literal defaulting; `_` permits the same fallback,
+not a second inference policy. An independent i64 result or explicit `f[i64]`
+instead fixes a scalar input that can inspect a reference. Two calls imposing i64
+and u8 defaults on the same still-unbound local root reject together. Explicit
+arguments or independent constraints can fix that root before either default applies.
+
+A default may unlock a previously unavailable contextual case. With no independent
+result context and an outer parameter default Mark[i64], `keep(.Item(ref number))`
+can first obtain that public enum identity and then inspect the i64 payload. In
+`keep(Mark.Item(ref number))`, the qualified constructor already supplies its identity:
+payload inference retains the reference argument before fallback, so the result is
+Mark[ref i64], not a snapshot. An independent Mark[i64] result annotation instead
+fixes either payload path as scalar before operand fallback. Write explicit arguments
+or annotations when that ownership-relevant choice should be fixed.
 
 Obtaining a function value resolves one type/const instantiation using these same
 rules and the local inference region. A binding is not re-instantiated at each call;
@@ -1640,18 +1672,18 @@ a hidden body, or invent an empty error to discover an identity. If it remains
 undetermined, require qualification even when only one visible enum has that case.
 
 Select a member of the already applied contextual type, with its symbolic arguments
-and any explicitly requested inference holes. This creates no second nominal
-application or fresh default selection. A default already selected in that context
-remains fixed; ordinary constraints can resolve its requested holes, not override
-it. With `State[T = i64]`, an explicit `State[u8]` context therefore selects its u8
-case, while an unqualified `State.Case` application still follows section 6's normal
-declaration-default rules. Qualify the enum/application when choosing those arguments
-rather than receiving them from context. Alias requirements, visibility and case
+and remaining inference holes. This creates no second nominal application or fresh
+default selection. Ordinary constraints resolve its holes before eligible defaults;
+an already determined argument or applied fallback remains fixed. With `State[T = i64]`, an explicit `State[u8]` context therefore selects its u8
+case, while a separate `State.Case` application follows section 6's ordinary
+inference/fallback rules. Write enum arguments when fixing them rather than receiving
+or inferring their application. Alias requirements, visibility and case
 shape are checked just as for the corresponding applied qualified constructor.
 
 In a pattern, ordinary reference adjustment first identifies the enum being tested;
-binding leaves keep their usual owned/borrowed types. In an expression, no implicit
-borrow, dereference, success lifting or conversion makes a case fit its context.
+binding leaves keep their usual owned/borrowed types. Case naming adds no borrowing,
+inspection, success lifting or conversion of its own; payload arguments use their
+ordinary selected input contracts.
 A constructor function value requires a callable context with a determined nominal
 enum result, then fixes one constructor instantiation under the ordinary rules.
 Payload constraints may resolve type holes, but `.None` or `.try Ok(value)` cannot
@@ -1995,11 +2027,12 @@ primitive inspection is available. Passing known ref int operands can require
 contract; failure of a reference bound does not retry with int. The same defaults
 and fixed-identity selection rules then apply to value operators and compound
 assignment, with Self selected by that left value/place type.
-Rhs = Self is an ordinary declaration default: T:Add[Output=T] selects homogeneous
-addition, while heterogeneous bounds supply Rhs. An ordinary trait application
-such as ops.Add.add(left, right) selects that default; ops.Add[_].add(left, right)
-requests inference instead. Dot lookup uses an already selected trait instance;
-multiple receiver-matching instances need qualification, not overload selection
+Rhs = Self is an ordinary declaration default: the named interface T:Add[Output=T]
+selects homogeneous addition, while heterogeneous bounds supply Rhs. A qualified
+value application such as ops.Add.add(left, right) infers Rhs from ordinary input
+constraints before fallback; ops.Add[_] follows the same policy. This also applies
+to a value path rooted at type[Owner as Trait]. Dot lookup uses an already selected
+trait instance; multiple receiver-matching instances need qualification, not overload selection
 from another argument. Operator elaboration supplies the
 already constrained right operand's type explicitly, not that default. Primitive
 shifts therefore still accept any integer count type. Trait selection uses the fixed
@@ -2227,8 +2260,10 @@ returning `opaque[origin data] fn() -> ByteView[origin data]` may implement it w
 external-data relationship rather than borrowing the environment.
 
 An omitted capture list always shared-borrows the runtime places used from enclosing
-bindings, even for Copy reads. Infer borrow granularity, never ownership, value
-snapshots, exclusive captures, or slot writability. Resolve captures from
+bindings, even for Copy reads. A final `..` in an explicit list applies that same
+inference to remaining free places; it does not change the explicit entries. Infer
+borrow granularity, never ownership, value snapshots, exclusive captures, or slot
+writability. Resolve captures from
 the checked source, not specialization, optimization, or escape requirements.
 
 Copy decides what ordinary acquisition does, not whether capture should be an
@@ -2270,11 +2305,22 @@ parameters are eligible outer bindings. Nested literals contribute the outer pla
 needed to construct their captures, not their own parameters/locals. An inner whole
 owned or exclusive entry cannot upgrade an implicitly shared outer capture.
 
-An explicit list is exhaustive, has distinct environment binding names, and is
-constructed left-to-right. Shorthand entries name whole runtime lexical bindings;
-owned initializers can select or construct a value. There are no field-path entries.
-Do not prune unused owned captures or narrow an explicit whole-binding borrow based
-on the body:
+An explicit list without `..` is exhaustive. Its entries have distinct environment
+binding names and construct left-to-right. With a single final `..`, construct all
+explicit entries first, then the normalized inferred shared captures in their first
+contributing lexical-use order. Resolve those inferred addresses after the explicit
+initializer effects. `fn[..]` is valid and uses omitted-list shared inference;
+`fn[]` still captures nothing.
+
+Explicit entries bind their names in the body. Uses resolving to those bindings are
+not free outer uses and are not inferred again; ordinary parameter/local shadowing
+still applies. Thus `fn[mut calls, ..]` can update calls while inferring a shared
+settings.minimum capture, without listing settings or borrowing its unrelated fields.
+The remainder never upgrades an inferred capture to exclusive or owned access.
+
+Shorthand entries name whole runtime lexical bindings; owned initializers can select
+or construct a value. There are no field-path entries. Do not prune unused owned
+captures or narrow an explicit whole-binding borrow based on the body:
 
 | Entry | Environment storage |
 |---|---|
@@ -2310,8 +2356,11 @@ Initializer expressions resolve in the enclosing lexical scope; new capture name
 are visible only in the callback body, not in another entry's initializer. Each
 expression executes once at the literal's ordinary construction position, even if
 the helper never calls it. Effects and `try` in an initializer belong to that enclosing
-scope. Acquisition, partial moves, custom-Drop restrictions, joint readiness and
-cleanup are ordinary; `[payload = packet.payload]` grants no whole-record extraction
+scope. The remainder cannot repair an earlier move, borrow conflict or failed
+initializer. Early exit cleans completed captures and applicable initializer
+temporaries, never an unconstructed remainder.
+Acquisition, partial moves, custom-Drop restrictions, joint readiness and cleanup
+are ordinary; `[payload = packet.payload]` grants no whole-record extraction
 privilege. Repeated reads of a Copy source may initialize distinct names; repeating
 an affine transfer rejects. `[var count = start, settings]` expresses fresh mutable
 state beside immutable configuration without staging locals or granting mutation
@@ -3000,9 +3049,9 @@ declaration order; named arguments map without changing evaluation order. A vari
 path names its positional/named-payload constructor, or its value for an empty variant.
 Named record/payload literals use braces; positional constructor calls use parentheses.
 All fields must be accessible to obtain the constructor; aliases do not bypass that.
-Select defaults and resolve inferred type/const arguments under section 6 before
-obtaining a function value; expected types do not override a selected default.
-No type-generic first-class function remains. Standard Some/None/Ok/Err are the
+Resolve one type/const instantiation under section 6's local inference rules:
+expected callable constraints participate before eligible defaults. Materialization
+does not freeze unresolved holes early. No type-generic first-class function remains. Standard Some/None/Ok/Err are the
 corresponding prelude identities, not special error modes. A consuming map_err owns
 its Result and prepared callable, invokes the callback once only on Err, forwards
 Ok unchanged, and destroys unused captures on the other path. Callback construction

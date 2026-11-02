@@ -2,8 +2,9 @@
 
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
-optional-input conversion. It depends on accepted closures, constructor function
-values and Option.ok_or that the compiler does not yet support. Contextual enum
+optional-input conversion. It depends on accepted closures, inference-first generic
+defaults, constructor function values and Option.ok_or that the compiler does not
+yet support. Contextual enum
 expressions/patterns, early-exit declarations and named-function infallible `try`
 extraction have support in the [current reference](../../language.md#expressions-control-flow-and-errors);
 that constituent support does not qualify this combined callback program. This is
@@ -21,7 +22,8 @@ own the rejection and refactoring controls.
 | `recover_parse` | `4x` reports the digit error at byte 1 and returns its owner; replacing x with 2 permits retry to 42 |
 | `recover_limit` | 99 exceeds limit 42 and returns the already parsed document; policy retry at limit 100 succeeds without rereading or reparsing |
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
-| `contextual_defaults` | A contextual Mark[u8] fixes both value and constructor-pointer cases; the independently qualified Mark.Item application still selects its i64 default |
+| `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; a default-unlocked case snapshots 7 while the qualified constructor retains a reference observing 8 |
+| `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default, retains its actual ticket on refusal/retry, then destroys it once |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
 
 Each recovery retains the same affine state and completed progress through failure
@@ -57,9 +59,23 @@ actual error wrappers and constructor function values, not just adjacent annotat
 uses the already-applied function error type, and `.BadDigit(index)` tests cause's
 enum. An isolated `.Case` with no determined nominal context rejects even if its name
 is globally unique. For generic defaults, `.Item` selects a member of the already
-applied Mark[u8] context; it does not reapply Mark's i64 default. A bare qualified
-Mark.Item is a separate application and keeps the ordinary default rule. Neither
-form invents an unresolved error/element type or bypasses alias/bound/privacy checks.
+applied Mark[u8] context; it does not reapply Mark's i64 default. A qualified
+Mark.Item is a separate application: a typed byte infers u8 before fallback, while
+an otherwise unconstrained integer uses i64. Its checked application must record
+that default; a numeric value of one alone would not establish the selected width.
+No later i64 annotation supplies that context in the driver.
+
+The outer keep default exposes Mark[i64] for `.Item(ref number)`, so ordinary
+payload preparation snapshots 7 and permits the subsequent write to number. In
+`keep(Mark.Item(ref number))`, the constructor independently supplies Mark's identity;
+its reference payload infers before fallback and observes the updated 8. Defaults
+cannot reopen that descriptor choice. Neither form invents an unresolved error/
+element type or bypasses alias/bound/privacy checks.
+
+round_trip forwards its rigid, unknown owned T through both calls to offer without
+underscores, Copy evidence or a static bound. The caller gets back the actual
+refused ticket, still live before deliberate disposal. A default is not a trait
+bound or permission to recheck the generic body with i64 substituted.
 
 The optional-input comparison runs both branches of standard ok_or and local
 require_with. Neither imposes Copy or static bounds on its input/error. The

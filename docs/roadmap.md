@@ -33,8 +33,11 @@ Refine the surface in dependency order:
    together; this is not default borrowing or a second parameter protocol.
 3. Review anonymous-function inference, declaration applications and opaque contracts
    against that same model. Owning invocation inference now follows
-   checked capture demands, not capture upgrades or escape requirements. Keep
-   explicit consuming cleanup available for read-only guards. Mutability-polymorphic
+   checked capture demands, not capture upgrades or escape requirements. Explicit
+   capture overrides can keep a shared-inference remainder; local generic arguments
+   infer before jointly arbitrated fallback defaults. Preserve named interfaces,
+   one function-value instantiation and exact descriptor transport. Keep explicit
+   consuming cleanup available for read-only guards. Mutability-polymorphic
    access remains a separate design question; it does not follow from place binding.
 4. Review control, error composition and resource APIs with actual success/refusal/
    retry state. Distinguish source indentation from callback boundaries, error routing,
@@ -468,8 +471,8 @@ not merely because a construct is unimplemented.
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
 public dependency/variance properties, always-shared inferred structural-place
-captures, explicit owned/writable/shared/exclusive entries and owned initializers, inferred
-borrowed literal receivers but explicit public/consuming access, first-order origin binders, full-domain interface adaptation,
+captures, explicit owned/writable/shared/exclusive entries and owned initializers
+with an optional shared remainder, inferred borrowed literal receivers but explicit public/consuming access, first-order origin binders, full-domain interface adaptation,
 and no hidden heap promotion. Lower selected capture places from the checked
 program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
 not private callee-body precision. Receiver lending uses actual environment storage.

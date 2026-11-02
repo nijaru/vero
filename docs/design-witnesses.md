@@ -28,7 +28,8 @@ reuse their outcomes rather than creating a parallel example or test quota.
 | Connected contract | Program and required observation | Refactor risk |
 |---|---|---|
 | Value versus place binding and call adaptation | [Closure program](specimens/closures/main.vro): place_bindings reaches count 5 and calls 2, borrowed Some payload 4, and returns affine Limits(7) while installing Limits(9). stateful_callbacks also invokes a place-bound literal by its published slot label | Direct, pointer and generic calls must keep the same reference input; a body alias cannot cause call-site autoborrowing or specialization-dependent binding |
-| Capture construction and invocation | The same program constructs one computed alias reference, invokes it twice, and changes the caller counter to 2; ordinary capture initializers still run once in written order | Alias construction must not move to invocation, infer a capture permission from body use, or make parameter mutation require exclusive environment access |
+| Capture construction and invocation | The same program's computed alias counter reaches 2; mixed capture initializers select second.end=7 before inference, later pointer rebinding changes only first.end to 1, and an unused captured guard drops once | Explicit construction precedes inferred addresses; body names must not be captured twice, upgrade remainder permissions, or prune unused owners |
+| Generic fallback and actual owner recovery | [Error composition](specimens/error-composition/main.vro) forwards unknown affine T through a convenience default, recovers its actual ticket, then disposes it once; contextual cases separate a scalar snapshot from a retained reference | Defaults cannot override determined arguments, merge partial type shapes or change selection with traversal order; generic bodies remain symbolic |
 | Generic algorithms and ownership | [Shared search and mutable sort](specimens/stdlib/README.md#complete-callers-and-expected-outcomes) retain duplicate-first lookup, stable serials, actual comparison error/permutation and exactly-once record cleanup | Place-bound slice access must admit unsized referents, preserve comparator ownership/domain and leave explicit descriptor forwarding available |
 | Reference inspection and scalar access | [Iterator caller](specimens/stdlib/iteration.vro) reads nested references through direct, pointer, generic and pipe inputs; keeps a snapshot at 4 while the target reaches 6; selects and writes original 7 as 70 | Projection must preserve reference transport, shared clamps, real slot leases, evaluation order and the selected generic interface |
 | Stored descriptors and independent items | [Row-store cursor](specimens/row-store/README.md) retains two disjoint mutable results after cursor disposal | Do not turn a stored descriptor into a borrowed-place alias, flatten its slot lease, or infer that ending metadata ends its data loans |
@@ -1165,10 +1166,11 @@ fit the selected case; do not retry another enum or invent never. Borrowed patte
 retain ordinary reference adjustment, while expressions gain no reference coercion.
 
 Mark[T=i64] distinguishes receiving an already-applied Mark[u8] context from creating
-a new unqualified Mark.Item application. The former keeps u8 even for its constructor
-function value; the latter still selects i64. Existing selected defaults remain fixed,
-requested type holes may resolve, and a bare `.None` cannot choose a missing element
-type. The whole examples remain uncompiled/unexecuted.
+a separate qualified Mark.Item application. The former keeps u8 even for its
+constructor function value; the latter infers typed payloads before using an eligible
+default for an unresolved root. A default can expose a contextual case's identity,
+not reopen an already inferred reference payload. A bare `.None` still cannot
+choose a missing element type. The whole examples remain uncompiled/unexecuted.
 
 ## Origin inference and explicit dependencies
 
@@ -1614,47 +1616,104 @@ struct Packet[T, const N: int = 2] { pub data: Array[T, N] }
 
 fn inference_demo() -> (i64, u8, u8) {
     let fixed = defaulted(7)
-    let pending = defaulted[_](7)
+    let pending = defaulted[](7)
     let byte: u8 = pending
-    let pointer: fnptr(u8) -> u8 = defaulted[_]
+    let pointer: fnptr(u8) -> u8 = defaulted
     (fixed, byte, pointer(byte))
 }
 ```
 
-Expected: (7, 7, 7), with the declared result types. The later byte annotation
-resolves pending's one type; it does not retype a binding. The omitted defaulted
-application selects i64 independently of later uses. With `byte: u8`:
+Expected: (7, 7, 7), with one type per binding. The tuple result supplies the first
+i64 context; the later byte annotation and pointer contract supply u8 before any
+fallback. They resolve holes, not retype bindings. With `byte: u8`:
 
 | Application | Expected outcome |
 |---|---|
-| `defaulted(byte)` / `defaulted[](byte)` | Reject the u8/i64 conflict; do not replace the selected default |
-| `defaulted[_](byte)` / `defaulted[u8](byte)` | Accept with T = u8 |
-| `identity(byte)` | Infer the required T as u8 |
-| `identity[](byte)` | Reject a missing required argument in an explicit vector |
-| `policy(byte)` / `policy[u8](byte)` | Infer/supply T and select Basic |
-| `policy[_, Other](byte)` | Infer T, explicitly select Other |
-| `policy[u8, _](byte)` | Reject unresolved P; an explicit hole does not fall back to Basic |
+| `defaulted(byte)` / `defaulted[](byte)` / `defaulted[_](byte)` | Infer T = u8 before the unused i64 default |
+| `defaulted[u8](byte)` | Explicitly fix T = u8 |
+| `defaulted[i64](byte)` | Reject: a typed u8 does not implicitly convert to i64 |
+| `identity(byte)` / `identity[](byte)` | Infer the required T as u8 |
+| `policy(byte)` / `policy[u8](byte)` / `policy[u8, _](byte)` | Infer/supply T and fall back to Basic for P |
+| `policy[_, Other](byte)` | Infer T, explicitly fix Other |
 
-Defaults supply no facts to a symbolic body: `fn duplicate[T = i64](value: T)
--> (T, T) { (value, value) }` rejects without Copy evidence, even though the selected
-default would be Copy. Do not check a declaration under its default substitution.
+The complete [error-composition caller](specimens/error-composition/main.vro) forwards
+an arbitrary affine T through offer's i64 default, returns its actual refused owner
+and retries it. Its ticket is live on return and drops once after deliberate disposal.
+No Copy/static bound or explicit inference escape is permitted as a workaround.
+Conversely `fn duplicate[T = i64](value: T) -> (T, T) { (value, value) }` rejects
+without Copy evidence: a default supplies no facts to the symbolic body.
 
-For Packet, an absent constructor list infers T and selects N = 2. An explicit
-`Packet[_, _] { data: [byte; 4] }` infers both arguments; `Packet[u8]` with that
-same initializer rejects because the omitted suffix selected 2. Local annotations
-may infer required arguments, but a named `fn bad(value: Packet) -> unit` or
-`fn bad(value: Packet[_]) -> unit` cannot outsource its required T to a body/caller.
-Origin elision keeps its separate rules; it is not another default type policy.
+An absent, empty or partial Packet constructor infers T and N from its array field.
+Both `Packet { data: [byte; 4] }` and `Packet[u8] { data: [byte; 4] }` select N=4,
+not its unused default 2; `Packet[u8,2]` rejects that initializer. Local annotations
+may infer required arguments, but named `fn bad(value: Packet) -> unit` and
+`fn bad(value: Packet[_]) -> unit` cannot outsource their T to a body/caller.
+A default U=T constrains U only when U is otherwise unbound; a typed independent U
+does not acquire that equality. A selected dependency that remains unresolved
+diagnoses rather than repeatedly installing the same fallback.
 
-`let pointer: fnptr(u8) -> u8 = defaulted` rejects the selected i64 default; writing
-`defaulted[_]` requests inference. For required-only identity, later uses may resolve
-`let pointer = identity`, but calling it at incompatible element types rejects:
-one value has one type/const instantiation, not fresh type parameters per invocation.
+For a declaration with two origins followed by T, a value application containing
+only its first explicit origin may infer the unwritten suffix. Writing that first
+origin and then a type without an intervening `origin _` rejects the wrong kind;
+mapping cannot skip an interior origin. Named fields/aliases/implementation heads
+still cannot invent origin relationships.
+
+### Fallback arbitration and newly exposed context
+
+```vero
+fn wide[T = i64](value: T) -> T { value }
+fn narrow[T = u8](value: T) -> T { value }
+
+fn conflicting_defaults() -> unit {
+    let number = 1
+    let _ = wide(number)
+    let _ = narrow(number)
+}
+```
+
+Reject the incompatible i64/u8 defaults on one unresolved numeric root in either
+call order. The same pair with an independently annotated u64 number accepts:
+both defaults are unused. A single narrow(300) rejects the selected u8's range;
+it does not retry int. Generic defaults precede numeric literal defaults.
+
+```vero
+fn keep[T = Option[i64]](value: T) -> T { value }
+
+fn partial_shape() -> unit {
+    let saved = keep(Option.None)
+    let _ = saved
+}
+```
+
+Reject the unresolved element type. T is already the determined structure Option[X],
+not an unbound root; the whole default cannot act as a matching template to fill X.
+Likewise a rigid outer T or associated projection is not an inference hole, and an
+unconstrained Result error cannot become never merely to complete an application.
+
+The complete contextual_defaults driver also separates two staging paths.
+An outer keep default Mark[i64] unlocks `.Item(ref number)`: the selected payload
+contract snapshots 7, and writing number to 8 afterward is legal. In
+`keep(Mark.Item(ref number))`, the independently qualified constructor supplies
+its identity immediately and infers a reference payload before fallback; that
+descriptor observes 8 and must retain its real loan. Moving the write after this
+second construction while retaining its result must reject. Do not reopen its
+descriptor instantiation or apply a nominal default again. Without independent
+type context, the separate `Mark.Item(1)` must show T=i64 in its checked application;
+the numeric value alone does not establish fallback. An independent Mark[i64]
+annotation must make either constructor spelling use the same scalar input contract.
+A cached keep function value instead shares one E across its calls; it cannot
+preserve both independent instantiations merely because its source name is the same.
+
+Function-value contexts follow the same policy. Later uses can resolve
+`let pointer = defaulted` or required-only identity, but incompatible u8/u64 calls
+reject: one value has one type/const instantiation, not fresh parameters per call.
 An obtained pointer has no declaration binders to specialize with postfix brackets.
 A declaration-origin-generic borrowing function may still supply a compatible
-higher-ranked pointer; instantiating identity with a fixed reference type cannot
-manufacture that origin quantification. All these forms retain ordinary frozen
-Copy-or-Move argument acquisition and readiness.
+higher-ranked pointer; fixing identity to one reference type cannot manufacture
+that quantification. Exact Self comes from a method's receiver contract, never
+reverse normalization of Output. Qualified trait values infer their arguments
+before defaults, but dot lookup with multiple receiver-matching instances still
+requires qualification. All forms retain frozen Copy-or-Move acquisition and readiness.
 
 ## Closures and opaque adapters
 
@@ -1764,7 +1823,9 @@ exclusive or owning invocation. A plain fn infers invocation access from checked
 ownership when it must move an owned affine capture. Consume fn forces owning
 invocation and cleanup even when the body only reads its captures. Exclusive/owning invocation alone
 cannot reassign immutable [x], and owning invocation cannot move out a borrowed
-capture. An explicit empty list rejects any free runtime capture.
+capture. An explicit empty list rejects any free runtime capture. A single final `..`
+instead admits remaining shared structural free-place captures, including with no
+explicit entries. Removing the last override leaves valid `fn[..]`, not `fn[]`.
 
 The standalone capture_initializers must observe sequence 12 and captured values
 (1,12), then (1,7) in its name-resolution control: a later initializer reads the
@@ -1783,6 +1844,26 @@ no outer origin of that name exists. If an enclosing origin has the same spellin
 the initializer resolves that outer identity while parameters/body resolve the
 fresh invocation identity. Invocation-domain predicates likewise remain local;
 they cannot become unconditional assumptions of the constructor or enclosing helper.
+
+The mixed capture_remainder driver must form its inferred field address after the
+explicit pointer initializer, then keep observing second.end=7 after rebinding the
+owned pointer and changing first.end to 1. Its explicit unused guard must still drop
+once at environment cleanup. Through borrowed affine descriptor storage instead,
+the same attempt to replace that storage while the callback needs its child must
+reject for the retained slot lease, not merely because the paths look alike.
+
+The iterator borrowed_chain uses `fn[mut calls, ..]` to count three filter candidates and
+borrow only settings.minimum; changing settings.unrelated to 9 remains legal, and
+the accepted actual 7 is written to 70. The explicit calls binding must not also be
+inferred as a conflicting shared capture. Replacing it with an unlisted write under
+`fn[..]` rejects: the remainder never infers exclusive permission. Omitting the
+marker rejects unlisted free runtime uses. An explicit whole `[ref settings]` remains
+a whole borrow even if only minimum is read. Aliasing an owned data transfer to
+another name cannot make the moved outer data available to the remainder; reject
+at capture construction, without redirecting its use into the new owned slot.
+Reject a nonfinal or repeated `..`. Initializer failure cleans completed captures
+and applicable temporaries before leaving; no remainder is constructed or effect
+rolled back. Existing unused-owned and zero-invocation cleanup requirements remain.
 
 A Copy environment lending through either receiver spelling borrows its actual
 slot, never a temporary snapshot. A named origin-generic function can supply a compatible pointer/
@@ -2440,7 +2521,7 @@ hidden opaque environment as caller-accessible representation. A local closure q
 can show source captures/modes but must label them local, and neither view is a claim
 that a runtime object is ready. Text and JSON project the same checked facts, not
 independent inference. Check selector ambiguity, byte-span containment, no-node/error
-paths, selected defaults versus requested holes, erased alias requirements and
+paths, explicit/inferred/defaulted arguments and competing-fallback failures, erased alias requirements and
 stable binder kinds/scopes; a successful query must not add an explicit origin slot
 or print a solver/loan-ID protocol as a proposed source repair. This specifies the
 unimplemented inspect command, not recorded execution evidence.

@@ -110,7 +110,8 @@ choose another implementation from the desired result, or lift/propagate Result.
 The caller writes references, matches the selected result, and explicitly supplies
 a typed u64 offset. Default Rhs=Self supports homogeneous bounds; it does not change
 which already-typed right operand an operator has, including a u64 shift count for u8.
-The qualified Add[_] call deliberately opts out of that default to infer its Rhs.
+The qualified Add call infers Rhs from its typed argument before fallback; an
+explicit `_` would request the same policy, not opt into a separate mode.
 Multiple receiver-matching trait instances need qualification, not dot overload
 selection from a later argument.
 

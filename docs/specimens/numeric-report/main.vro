@@ -232,7 +232,7 @@ fn operator_borrowed_report() -> bool {
     let left = operators.Number.new(19, mut left_drops)
     let right = operators.Number.new(23, mut right_drops)
     let sum: u64 = operators.combine(ref left, ref right).unwrap()
-    let qualified = ops.Add[_].add(ref left, ref right).unwrap() == sum
+    let qualified = ops.Add.add(ref left, ref right).unwrap() == sum
     let limit: u64 = 20
     let (equal, order) = operators.observe(ref left, ref limit)
     let less = match order { Some(ops.Ordering.Less) => { true }, _ => { false } }

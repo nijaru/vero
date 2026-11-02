@@ -4,7 +4,7 @@ import "iter.vro"
 import "../row-store/cursor.vro"
 import "../row-store/watch.vro"
 
-fn large(ref value: i64) -> bool { value >= 4 }
+fn large(ref value: i64, minimum: i64) -> bool { value >= minimum }
 
 fn read_scalar(value: ref i64) -> i64 { value }
 
@@ -57,15 +57,24 @@ fn arithmetic_snapshot() -> bool {
     answer == 5 and count == 7
 }
 
+struct SelectionSettings { minimum: i64, unrelated: int }
+
 fn borrowed_chain() -> bool {
     var data: Array[i64, 4] = [1, 4, 7, 10]
+    var settings = SelectionSettings { minimum: 4, unrelated: 0 }
+    var calls: int = 0
+    let filtered = iter.filter(cursor.Elements.new(data.view_mut()),
+        fn[mut calls, ..](item) {
+            calls += 1
+            large(item, settings.minimum)
+        })
+    settings.unrelated = 9
     {
-        let mut selected = (cursor.Elements.new(data.view_mut())
-            |> iter.filter(_, fn(item) { large(item) })
-            |> iter.find(_, fn(item) { item % 2 == 1 })).unwrap()
+        let mut selected = iter.find(filtered, fn(item) { item % 2 == 1 }).unwrap()
         selected = 70
     }
-    data[0] == 1 and data[1] == 4 and data[2] == 70 and data[3] == 10
+    (calls == 3 and settings.unrelated == 9 and data[0] == 1
+        and data[1] == 4 and data[2] == 70 and data[3] == 10)
 }
 
 fn borrowed_adapter() -> bool {

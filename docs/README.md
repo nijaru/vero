@@ -22,7 +22,8 @@ as currently executable. Research and old commits do not override these owners.
 - **Review what inference means:** the [chosen checked-interface view](core-design.md#checked-interface-inspection)
   exposes resolved contracts without body privileges. The inspect command is not
   implemented yet; the [numeric example](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference)
-  specifies its required output.
+  specifies its required output. [Generic application rules](core-design.md#declaration-scoped-applications)
+  distinguish local inference/fallback from fixed named interfaces.
 - **Extract a helper or debug borrowing:** [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
   describe required behavior; the language reference describes today's limits.
 - **Understand cleanup and failures:** [current cleanup](language.md#cleanup-and-execution-limits)

@@ -178,7 +178,32 @@ fn early_binding_controls() -> bool {
     false
 }
 
+fn offer[T = i64](value: T, accepts: bool) -> Result[T, T] {
+    if accepts { Ok(value) } else { Err(value) }
+}
+
+fn round_trip[T](value: T) -> T {
+    let actual = match offer(value, false) {
+        Ok(value) => { value },
+        Err(value) => { value },
+    }
+    match offer(actual, true) {
+        Ok(value) => { value },
+        Err(value) => { value },
+    }
+}
+
+fn generic_owner_recovery() -> bool {
+    var drops: int = 0
+    let actual = round_trip(Ticket { drops: mut drops })
+    let live = actual.drops == 0
+    let _ = actual
+    live and drops == 1
+}
+
 enum Mark[T = i64] { Item(T), Empty }
+
+fn keep[E = Mark[i64]](value: E) -> E { value }
 
 fn contextual_defaults() -> bool {
     let typed: Mark[u8] = .Item(7)
@@ -189,8 +214,16 @@ fn contextual_defaults() -> bool {
     let .Item(second) = make(9) else { return false }
     let qualified = Mark.Item(1)
     let .Item(defaulted) = qualified else { return false }
-    let integer: i64 = defaulted
-    first == 7 and second == 9 and integer == 1
+    let byte: u8 = 11
+    let .Item(third) = Mark.Item(byte) else { return false }
+    var number: i64 = 7
+    let snapshot = keep(.Item(ref number))
+    number = 8
+    let descriptor = keep(Mark.Item(ref number))
+    let .Item(saved) = snapshot else { return false }
+    let .Item(reference) = descriptor else { return false }
+    (first == 7 and second == 9 and third == 11 and defaulted == 1
+        and saved == 7 and reference == 8)
 }
 
 fn optional_adapter(deferred: bool, present: bool) -> bool {
@@ -228,7 +261,7 @@ fn optional_adapter(deferred: bool, present: bool) -> bool {
 
 fn main() -> i64 {
     if (success() and recover_read() and recover_utf8() and recover_parse() and recover_limit()
-        and early_binding_controls() and contextual_defaults()
+        and early_binding_controls() and contextual_defaults() and generic_owner_recovery()
         and optional_adapter(deferred: false, present: true)
         and optional_adapter(deferred: false, present: false)
         and optional_adapter(deferred: true, present: true)

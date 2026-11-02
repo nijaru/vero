@@ -140,11 +140,13 @@ annotation was compiled.
   quality of Vero's direct-marker/general-warning split. The accepted rule no longer
   propagates must-use through aggregate fields; acknowledgement proves neither
   resource completion nor successful cleanup.
-- **Declared defaults and `_` inference.** Rust and Haskell infer; Bend's tested
-  kind-generic helpers explicitly supply quantities/types and use more type
-  annotations. Nothing external models Vero's policy of selecting declared defaults
-  before solving local holes, with `_` explicitly requesting inference instead.
-  Required arguments without defaults can still infer in local absent-list uses.
+- **Generic fallback arbitration.** [C++ function-template deduction](https://eel.is/c++draft/temp.deduct.general#5)
+  uses defaults for undeduced parameters, a substantive countermodel to eager
+  defaults. Vero now likewise infers local arguments before fallback, while keeping
+  check-once bodies and no overload search. Rust's surrounding hole inference and
+  Haskell's generic helpers offer other local/interface boundaries; Bend's tested
+  helpers explicitly supply quantities/types. None qualifies Vero's joint competing-
+  default arbitration, default-unlocked contextual cases or reference-operand staging.
 - **Callable access declared once with `self`.** Rust cannot implement `Fn` on stable,
   so no port has a nominal callable protocol with declared receiver access.
 - **Deterministic cleanup order.** All 15 CLI programs pass the shared observations
