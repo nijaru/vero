@@ -22,8 +22,8 @@ pub struct Rejected { pub bytes: Bytes, pub cause: Cause }
 struct Line { start: int, key_end: int, value_start: int, end: int }
 
 fn key_byte(byte: u8) -> bool {
-    ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
-        or (byte >= 48 and byte <= 57) or byte == 95)
+    ((byte >= b'A' and byte <= b'Z') or (byte >= b'a' and byte <= b'z')
+        or (byte >= b'0' and byte <= b'9') or byte == b'_')
 }
 
 fn scan(input: TextView) -> Result[List[Line], Cause] {
@@ -35,12 +35,12 @@ fn scan(input: TextView) -> Result[List[Line], Cause] {
         let start = cursor
         var separator: Option[int] = None
 
-        while cursor < bytes.len() and bytes[cursor] != 10 {
+        while cursor < bytes.len() and bytes[cursor] != b'\n' {
             let byte = bytes[cursor]
-            if byte == 13 { return Err(Cause.Syntax(SyntaxError.CarriageReturn(cursor))) }
+            if byte == b'\r' { return Err(Cause.Syntax(SyntaxError.CarriageReturn(cursor))) }
             match separator {
                 Option.None => {
-                    if byte == 61 {
+                    if byte == b'=' {
                         if cursor == start { return Err(Cause.Syntax(SyntaxError.EmptyKey(cursor))) }
                         separator = Some(cursor)
                     } else {

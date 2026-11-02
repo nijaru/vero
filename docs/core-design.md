@@ -271,7 +271,7 @@ print_i64, print_u64, and print_int are also prelude entries; other library name
 require imports. Prelude entries are
 shadowable; keywords and primitive type names are reserved. A module has no executable top-level statements, owner
 initializers, mutable globals, or source static-owner declarations. Only literal
-text/byte backing storage is implicitly static. Named constants are values, not
+text/byte-string backing storage is implicitly static. Named constants are values, not
 addressable static owner slots.
 
 The declaration forms are illustrated below; comments stand for member bodies:
@@ -1262,7 +1262,8 @@ Patterns are `_`, a binding name, a writable binding leaf `var name`, a
 [place-binding leaf](#place-binding-leaves) `ref name` or `mut name`, tuples,
 `Record { field, renamed: pattern, .. }`, qualified empty variants such as
 `Option.None`, positional variants such as `Enum.Pair(left, right)`, named variants
-such as `Enum.Named { item: pattern }`, bool literals, fixed integer literals,
+such as `Enum.Named { item: pattern }`, bool literals, integer literals (including
+[scalar byte literals](#scalar-byte-literals)),
 inclusive integer ranges `low..=high`, and alternatives `pattern | pattern`,
 recursively. A bare name binds; an empty variant pattern uses its qualified path
 or the contextual `.Case` form below. Prelude constructor calls such as Some(item)
@@ -1315,9 +1316,12 @@ participate in selecting the first successful candidate.
 
 An inclusive range pattern `low..=high` matches an integer scrutinee in the closed
 interval, using the scrutinee's fixed-width or size type. Both bounds are fixed
-integer literal patterns of that type, including a negated signed literal;
-`low > high` is an empty range. Ranges bind no names, admit no floating values, and
-have no open-ended forms. A size-typed integer match still requires a final
+integer literal patterns of that type, including a negated signed literal.
+A scalar byte literal has fixed type u8 in a pattern or range bound too, after
+ordinary reference-matching adjustment. It can constrain an unresolved local
+scrutinee to u8, not retype a selected int/u16 or rigid generic T. A numerical bound
+paired with a byte bound receives ordinary u8 context. `low > high` is an empty
+range. Ranges bind no names, admit no floating values, and have no open-ended forms. A size-typed integer match still requires a final
 wildcard/binding because its width is target-dependent. Ranges and alternatives
 participate in ordinary first-match selection and reference matching. An
 alternative pattern is irrefutable only when its alternatives jointly cover the
@@ -1640,9 +1644,10 @@ resolution; the checked operation is unambiguous before access checking.
 
 Generic binders may be types, origins, or explicit const parameters with an integer
 or bool primitive type, such as `const N: int`. Named module/local constants are
-explicitly typed numeric/bool values or static text/byte descriptors. Their expressions
-use literals, const parameters/named constants, parentheses, and primitive numeric/
-Boolean operators under section 9; text/byte constants use literals or other constants.
+explicitly typed numeric/bool values or static text/byte-string descriptors. Scalar
+byte constants are u8 numeric values, not descriptors. Their expressions use literals,
+const parameters/named constants, parentheses, and primitive numeric/Boolean operators
+under section 9; text/byte-string constants use literals or other constants.
 No calls, loops, user-defined operator methods, reflection, allocation, or effects
 execute during constant evaluation. Local constants cannot capture runtime locals.
 Const parameters cannot be floating, borrowed, or aggregate values. No const address
@@ -2788,6 +2793,8 @@ no implicit conversions or mixed-type primitive arithmetic. Unconstrained intege
 float literals default to int/f64 only after local constraints resolve. Contextually
 typed literals may select a floating format without first clipping to a machine
 integer; typed operands never change width or arithmetic policy retrospectively.
+[Scalar byte literals](#scalar-byte-literals) already have type u8; they do not
+participate in numeric-literal fallback or contextual width selection.
 
 Lengths, capacities and positions in one collection use int, with valid lengths
 in 0..int.MAX. Negative get/get_mut indexes return None; indexing traps. Slicing
@@ -2945,9 +2952,35 @@ not global grammar precedence or automatic rollback supplied by Result or try.
 
 Bytes and ByteView contain arbitrary bytes; Text owns valid UTF-8 behind private
 fields and TextView borrows valid UTF-8. Literal `"é"` is static TextView and
-`b"é"` static ByteView of its UTF-8 bytes, neither allocating. Escapes are newline,
-carriage return, tab, NUL, backslash, quote, and two-digit hexadecimal. Byte literals
-permit invalid UTF-8; decoded text literals do not. No normalization or lossy repair.
+`b"é"` static ByteView of its UTF-8 bytes, neither allocating. Text and byte-string
+escapes are newline, carriage return, tab, NUL, backslash, double quote, and two-digit
+hexadecimal. Byte strings permit invalid UTF-8; decoded text literals do not.
+No normalization or lossy repair.
+
+### Scalar byte literals
+
+`b'A'` denotes the u8 value 65, not a view, character type or contextually typed
+integer literal. The prefix and opening quote are adjacent. Its content is exactly
+one printable ASCII character (U+0020 through U+007E, except unescaped single quote
+or backslash), or one escape: `\n`, `\r`, `\t`, `\0`, `\\`, `\'`, `\"`, or
+`\xNN` with exactly two hexadecimal digits. Hexadecimal letters may be upper/lower
+case; escapes denote byte values 0..255 without UTF-8 validation. Empty/multiple
+contents, unescaped controls/newlines, non-ASCII source characters, unknown escapes,
+Unicode/octal escapes and suffixes diagnose. Thus `b'é'` rejects; `b'\xe9'` is byte
+233, whereas `b"é"` is the two-byte UTF-8 view C3 A9. Neither accepted form adds a
+Unicode character type. Plain `'A'` remains unsupported.
+
+The type stays u8 through bindings, generic inference, constants, patterns and
+arithmetic. `identity(b'0')` selects T = u8 even with a declared T = int fallback;
+`let wide: u16 = b'0'` diagnoses instead of widening or retyping the literal.
+Ordinary expressions can use `u16.from(b'0')`; this adds no conversion calls to
+bounded constant evaluation. Wider constants can use numerical spelling under their
+declared type. A byte value has ordinary Copy and temporary-borrow rules, not the
+static backing storage of a byte string. `b'\xff' + 1` is u8 arithmetic and traps;
+widen before adding when that is the intended operation. Byte literals select no
+special Debug presentation: an aliased Bytes still prints numeric elements.
+
+### Text storage and views
 
 Lengths and offsets use int and count bytes. `.count_scalars()` scans explicitly;
 grapheme segmentation/normalization are separate library work. `.as_bytes()` creates
@@ -3650,9 +3683,11 @@ allocation-reusing origin reset, nested higher-rank polymorphism, general associ
 type-level functions, range expressions, user-defined indexing,
 implicit conversions, casts, exceptions/unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, not, ~, deref,
-ref, mut and try; there is no unary plus. Strings have no unescaped newline, character literal,
-interpolation, or raw-string alternative in this baseline. Literal text/bytes and
-explicit library operations suffice. No source-level raw pointers, unsafe blocks,
+ref, mut and try; there is no unary plus. Text/byte strings have no unescaped newline,
+interpolation, or raw-string alternative. Single-quoted literals exist only as the
+fixed-u8 byte spelling in section 10; there is no plain `'A'` literal or Unicode
+scalar character type in this baseline. Literal text/bytes and explicit library
+operations suffice. No source-level raw pointers, unsafe blocks,
 extern declarations, async/yield, or threading/atomic primitives are included. These decisions bound the
 model; they do not claim coherent future designs are impossible. Codegen resource
 limits and incomplete checker precision must not masquerade as these scope decisions.

@@ -172,7 +172,7 @@ fn recover_utf8() -> bool {
         _ => { return false }
     }
 
-    bytes[5] = 97
+    bytes[5] = b'a'
     let offset = match error { Utf8Error.InvalidSequence(offset) => { offset } }
     let recovered = match document.Document.from_bytes(bytes) {
         Ok(document) => { document },
@@ -195,7 +195,7 @@ fn recover_syntax() -> bool {
         document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 7 },
         _ => { false }
     }
-    match bytes.try_push(10) {
+    match bytes.try_push(b'\n') {
         Ok(_) => {},
         Err(_) => { return false }
     }

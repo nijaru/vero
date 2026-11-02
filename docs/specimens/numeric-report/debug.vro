@@ -75,7 +75,7 @@ fn partial_output_is_not_a_resume_cursor() -> bool {
 }
 
 fn byte_aliases_and_explicit_presentation() -> bool {
-    let data: Array[u8, 2] = [65, 255]
+    let data: Array[u8, 2] = [b'A', b'\xff']
     let view: ByteView = data.view()
     var storage: Array[u8, 64] = [0; 64]
     let length = {

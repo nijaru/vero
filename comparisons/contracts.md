@@ -129,6 +129,19 @@ annotation was compiled.
   boundary. Grounded finite vacant outputs are qualified separately; source-less
   recursive proof cycles remain restricted. Neither external execution nor generic hook instantiation
   establishes support beyond the qualified subset.
+- **Byte-value notation.** The local Rust parser uses fixed-u8 byte literals; the
+  Go and Zig parsers use contextual quoted codepoints; the OCaml parser uses numeric
+  byte codes. The primary contracts distinguish
+  [Rust's fixed u8](https://doc.rust-lang.org/reference/expressions/literal-expr.html#byte-literal-expressions),
+  [Go's untyped rune constants](https://go.dev/ref/spec#Constants), and
+  [Zig 0.15.2's comptime_int codepoints](https://ziglang.org/documentation/0.15.2/#String-Literals-and-Unicode-Code-Point-Literals).
+  Contextual notation composes across more integer widths, but a non-ASCII codepoint
+  is not its UTF-8 bytes. Vero selects fixed-u8 `b'A'` for its existing byte parser
+  and formatter, retaining explicit widening and numerical wider constants. Typed
+  ASCII constants/helpers remain viable without new syntax, but named constants
+  are not literal range patterns; `b"A"[0]` is not a bounded const expression.
+  This source-level comparison supports visible encoding intent, not measured UX,
+  Vero execution, or a need for Unicode character types or a general constant evaluator.
 - **UTF-8 edits and resumable delivery.** Rust's
   [String::extend_from_within](https://doc.rust-lang.org/1.87.0/src/alloc/string.rs.html)
   checks old-range bounds and scalar boundaries before delegating to byte-vector

@@ -49,6 +49,9 @@ Refine the surface in dependency order:
 5. Review numeric shorthand, defaults and other convenience against known public
    types and policies. In particular, any proposed conversion shorthand must specify
    whether it changes an already typed arithmetic operation, not merely its result.
+   The selected scalar byte spelling b'A' has fixed u8 type, not a contextual
+   codepoint value; qualify consts, generic inference, integer patterns and explicit
+   widening through the decimal parser/formatter and UTF-8 document grammar.
    Do not add an overload, arbitrary evaluation or hidden sharing system to save
    routine argument spelling without a corresponding whole-program benefit.
 

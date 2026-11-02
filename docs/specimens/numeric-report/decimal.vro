@@ -15,8 +15,8 @@ pub fn parse(input: TextView) -> Result[u64, ParseError] {
 
     while index < bytes.len() {
         let byte = bytes[index]
-        if byte < 48 or byte > 57 { return Err(ParseError.BadDigit(index)) }
-        value = try advance(value, byte - 48).map_err(fn(_error: NumericError) -> ParseError {
+        if byte < b'0' or byte > b'9' { return Err(ParseError.BadDigit(index)) }
+        value = try advance(value, byte - b'0').map_err(fn(_error: NumericError) -> ParseError {
             ParseError.Overflow(index)
         })
         index = index + 1
@@ -34,7 +34,7 @@ impl Digits {
 
         loop {
             start = start - 1
-            bytes[start] = 48 + u8.from(value % 10)
+            bytes[start] = b'0' + u8.from(value % 10)
             value = value / 10
             if value == 0 { break }
         }

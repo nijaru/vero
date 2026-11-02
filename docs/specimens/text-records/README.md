@@ -20,8 +20,11 @@ the call's statement while its found value remains usable.
 The grammar permits empty input. Each nonempty row requires a nonempty ASCII
 alphanumeric/underscore key, the first `=`, a UTF-8 value and terminating LF. Values
 may be empty or contain `=`/NUL; CR is rejected anywhere in a row. No trimming,
-normalization or replacement decoding occurs. Duplicate keys keep input order;
-lookup returns the first. ASCII separators cannot fall inside a UTF-8 sequence.
+normalization or replacement decoding occurs. Grammar tests use fixed-u8
+[scalar byte literals](../../core-design.md#scalar-byte-literals) for ASCII letters,
+digits, `_`, `=`, LF and CR. They do not interpret non-ASCII characters as single
+bytes; ordinary offsets, limits and counts remain numbers. Duplicate keys keep
+input order; lookup returns the first. ASCII separators cannot fall inside a UTF-8 sequence.
 
 Validation of the whole input precedes grammar parsing, so a later invalid UTF-8
 sequence beats an earlier syntax error. During the single grammar pass, key/CR

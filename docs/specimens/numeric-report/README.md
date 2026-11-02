@@ -93,6 +93,23 @@ primitive interface; the desired u8 result does not choose the source width.
 Generic code needs an operation bound or such a function value, not a body rechecked
 after substituting a convenient numeric primitive.
 
+## Encoded bytes, not character arithmetic
+
+The [decimal library](decimal.vro) writes `b'0'`/`b'9'` for ASCII digit bytes.
+Radix 10, the twenty-byte capacity and resident cursors remain numbers. The spellings
+have fixed u8 type, so subtracting `b'0'` produces a u8 digit; advance explicitly
+widens only that digit to u64 before checked accumulation. Formatting narrows the
+known 0–9 remainder, then adds `b'0'` in u8. No Unicode digit acceptance, UTF-8
+validation or arithmetic-width change follows from these source edits.
+
+The byte_literals driver sends `b'9'` through a generic function with T = int
+fallback: inference still selects u8, then integer byte/range patterns match it.
+It compares escaped scalar byte values with an independently spelled byte string,
+checks u8 overflow at FF and explicitly widens before producing 256. The diagnostic
+fixture also uses `[b'A', b'\xff']` while expecting `[65, 255]`: a byte literal is a
+u8 value, not a character or a special Debug type. These use the accepted
+[scalar byte contract](../../core-design.md#scalar-byte-literals), not current compiler support.
+
 ## Fixed operator interfaces
 
 Number is an affine cleanup witness, not a standard numeric type or hardware API:
@@ -294,6 +311,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | Case | Expected | Distinct risk |
 |---|---|---|
 | `parse_encounter_order` | u64 maximum and long leading zeros succeed; MAX followed by `x` is BadDigit(20); MAX+1 followed by `x` is Overflow(19); a further decimal zero overflows at 20; `12é` fails at byte 2; empty/sign cases reject | Checked arithmetic, byte-first guards, leading zeros and explicit error precedence |
+| `byte_literals` | Generic T = int fallback preserves u8 for `b'9'`; mixed range bounds and borrowed local inference work; 00..FF range is exhaustive; escaped array matches `09` plus backslash, apostrophe, quote, NUL and FF; FF checked-add returns Overflow, explicit u16 widening gives 256 | Fixed byte type through consts/inference/reference matching, closed escapes, ordinary arithmetic and no character-type/Debug exception |
 | `checked_numeric_rules` | Multiply-by-ten overflows where shift/add loses bits and succeeds; an explicitly i64 source shift converts to OutOfRange independently of native width; explicitly typed u64 shift differs; count overflow precedes sum and changes neither | Count checks are not checked multiplication; source inference is not destination-driven; staged update atomicity |
 | `concrete_and_generic` | Both full readers return count 2/sum 42, usable after Document disposal | Frozen callback/helper abstraction and no retained input |
 | `fold_recovers_borrowing_state` | Sum overflow returns actual affine watched state with count 7/sum MAX and remainder 2; state is not destroyed until explicit disposal; counter then 1 | Actual borrowed state recovery, no unnecessary Copy/static bound, preflight update preservation |

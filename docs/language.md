@@ -1152,12 +1152,14 @@ without silently accepting LLVM poison/undefined arithmetic as source behavior.
 
 ## Bytes and builtins
 
-Text literals are static UTF-8 TextView; b-prefixed literals are static ByteView.
-Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,
+Double-quoted text literals are static UTF-8 TextView; `b"..."` literals are static
+ByteView. Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,
 and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byte
 literals are allowed. No locale, normalization, or replacement decoding is implied.
 Byte lengths/offsets are U64, not scalar/grapheme counts. `"é".len()` is 2;
 count_scalars scans explicitly. `.as_bytes()` is constant-time, preserving origin.
+The accepted [scalar byte spelling](core-design.md#scalar-byte-literals) `b'A'` is not
+implemented; it must not be confused with a supported byte-string view.
 
 TextView.validate scans a ByteView once, returns a same-storage view with the input
 origin or Utf8Error.InvalidSequence(offset), and allocates/copies nothing. The first
@@ -1407,7 +1409,7 @@ proposal. The following are **not current compiler capabilities**:
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families) remain |
-| Source/library | Tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
+| Source/library | Fixed-u8 scalar byte literals in expressions/constants/patterns; tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

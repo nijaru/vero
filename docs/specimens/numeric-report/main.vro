@@ -57,6 +57,33 @@ fn parse_encounter_order() -> bool {
         and non_ascii and empty and sign)
 }
 
+fn byte_identity[T = int](value: T) -> T { value }
+
+fn byte_literals() -> bool {
+    const ZERO: u8 = b'0'
+    let nine = byte_identity(b'9')
+    let bytes = [ZERO, nine, b'\\', b'\'', b'"', b'\0', b'\xff']
+    let pattern = match nine {
+        b'0'..=56 => { false },
+        b'9' => { true },
+        _ => { false }
+    }
+    let inferred_zero = 0
+    let borrowed_pattern = match ref inferred_zero {
+        b'\0' => { true },
+        _ => { false }
+    }
+    let complete = match b'\xff' {
+        b'\x00'..=b'\xff' => { true }
+    }
+    let overflow = match b'\xff'.try_add(1) {
+        Err(NumericError.Overflow) => { true },
+        Ok(_) => { false }
+    }
+    (pattern and borrowed_pattern and complete and overflow and u16.from(b'\xff') + 1 == 256
+        and document.equal(bytes.view(), b"09\\'\"\0\xff"))
+}
+
 fn checked_numeric_rules() -> bool {
     let prefix: u64 = 2_305_843_009_213_693_952
     let overflow = match prefix.try_mul(10) {
@@ -398,7 +425,7 @@ fn consumed_environment() -> bool {
 fn main() -> i64 {
     if (parse_encounter_order() and checked_numeric_rules() and concrete_and_generic()
         and fold_recovers_borrowing_state() and fold_returns_mutated_state()
-        and wire_sizes() and format_limits() and buffered_resume()
+        and wire_sizes() and byte_literals() and format_limits() and buffered_resume()
         and operator_borrowed_report() and operator_owned_recovery()
         and partial_operator_results() and updates.check() and debug.check()
         and named_pipe_report() and pipe_argument_slots()

@@ -29,6 +29,26 @@ These are design expectations, not compiler results.
 - Convert each whole u64 to int for formatting. That needlessly loses portable
   values on narrower targets. Only the bounded cursor/index needs resident size.
 
+## Scalar byte typing
+
+- Replace `b'0'` with numerical 48 under the same u8 context. Runtime meaning stays
+  the same, but the ASCII encoding becomes less visible. Replacing radix 10 or an
+  offset/capacity with a character-looking literal would obscure a number instead.
+- Send `b'9'` through byte_identity with its T = int default, materialize the
+  function with a u8 interface, or retain the result before another use. T remains
+  u8; a wider expected output conflicts rather than retyping this literal. Widen
+  explicitly in an ordinary expression; bounded const evaluation still admits no calls.
+- Match an int/u16 with `b'0'` or a byte-literal range. Reject the type mismatch, not
+  the pattern syntax or a supposedly out-of-range value. Use ordinary numerical
+  patterns for that wider type. An integer bound next to a byte bound is u8.
+- Use `b'é'`, empty/multiple contents, raw controls/newlines, a malformed hex escape,
+  Unicode/octal escapes or a suffix. Reject at the scalar byte literal; do not
+  select a codepoint, first UTF-8 byte, replacement or contextual integer type.
+  `b'\xe9'` remains one raw byte; `b"é"` is the different two-byte view.
+- Borrow `b'0'` into a retained static-origin result. It is an ordinary temporary
+  u8, not static descriptor backing. Existing temporary/loan rules must reject an
+  escape that would also fail for a numerically spelled u8 value.
+
 ## Generic extraction and failure ownership
 
 - Compare read with read_via_fold, a contextually typed closure forwarding add_field,

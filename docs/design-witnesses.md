@@ -2617,6 +2617,33 @@ stable binder kinds/scopes; a successful query must not add an explicit origin s
 or print a solver/loan-ID protocol as a proposed source repair. This specifies the
 unimplemented inspect command, not recorded execution evidence.
 
+## Scalar byte authoring
+
+The complete [decimal parser/formatter](specimens/numeric-report/decimal.vro) and
+[document grammar](specimens/text-records/document.vro) use byte-value spellings for
+encoded ASCII, not for radix, positions or capacities. Preserve their exact accepted
+input, error encounter order and report bytes; a literal refactor must not change
+widths, validation, allocation or ownership. Numerical spelling remains useful for
+non-encoding quantities and wider typed constants.
+
+The [byte_literals driver](specimens/numeric-report/main.vro) combines a u8 const,
+byte input through T = int fallback, mixed byte/numerical range bounds, a borrowed
+pattern constraining a still-unresolved local to u8, and complete 00..FF coverage.
+It checks escaped values against a byte-string fixture, u8 checked overflow, and
+explicit wider arithmetic. The Debug fixture retains numeric `[65, 255]` output
+when its input is `[b'A', b'\xff']`; notation does not create a new character type.
+
+Reject byte patterns against selected int/u16 or rigid generic T without retyping
+that input. Keep existing overlap/empty-range behavior and named-constant binding
+rules; equivalent numerical/byte spellings do not create distinct pattern values.
+A wider expected result cannot retarget a byte literal or its arithmetic. Conversion
+calls remain outside bounded const evaluation, and a borrowed byte value gains no
+static provenance. Invalid literal controls must diagnose their actual bad content:
+raw non-ASCII, controls/newlines, empty/multiple contents, malformed escapes or a
+suffix. In particular, reject raw `b'é'`, accept one byte `b'\xe9'`, and retain the
+distinct two-byte UTF-8 view `b"é"`. These are design obligations, not lexer/checker
+or native execution evidence.
+
 ## Numeric, layout, and authoring checks
 
 The [decimal aggregation/report program](specimens/numeric-report/README.md) combines
