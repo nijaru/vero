@@ -254,6 +254,78 @@ mod tests {
         );
     }
 
+    fn observe_twice<T>(item: &T, read: impl Fn(&T) -> u8) -> [u8; 2] {
+        [read(item), read(item)]
+    }
+
+    fn cache_and_keep<T: Clone>(
+        cache: &mut crate::store::Bounded<T>,
+        item: T,
+        report: impl FnOnce(Result<(), crate::store::Refused<T>>),
+    ) -> T {
+        use crate::store::Store;
+
+        report(cache.insert(item.clone()));
+        item
+    }
+
+    fn deferred_read<T>(item: T, read: impl Fn(&T) -> u8) -> impl Fn() -> u8 {
+        move || read(&item)
+    }
+
+    #[test]
+    fn generic_snapshot_fanout_and_deferred_reads() {
+        use crate::store::{Bounded, Cause};
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+
+        // Index is neither Copy nor Clone. Observation and repeated invocation
+        // of an owning reader do not require duplicating that owner.
+        let index = Index::parse(b"a=old\n".to_vec()).unwrap();
+        assert_eq!(
+            observe_twice(&index, |index| index.find(b"a").unwrap().value[0]),
+            [b'o', b'o']
+        );
+        let read = deferred_read(index, |index| index.find(b"a").unwrap().value[0]);
+        assert_eq!([read(), read()], [b'o', b'o']);
+        drop(read);
+
+        for limit in [0, 1] {
+            let snapshot = Rc::new(Index::parse(b"a=old\n".to_vec()).unwrap());
+            let weak = Rc::downgrade(&snapshot);
+            let mut cache = Bounded::new(limit);
+            let refused = RefCell::new(None);
+            let reports = Cell::new(0);
+            let for_job = cache_and_keep(&mut cache, snapshot, |result| {
+                reports.set(reports.get() + 1);
+                match result {
+                    Ok(()) => assert_eq!(limit, 1),
+                    Err(actual) => {
+                        assert_eq!(limit, 0);
+                        assert!(matches!(actual.cause, Cause::Policy));
+                        assert!(Rc::ptr_eq(&actual.item, &weak.upgrade().unwrap()));
+                        *refused.borrow_mut() = Some(actual.item);
+                    }
+                }
+            });
+            let job = deferred_read(for_job, |index| index.find(b"a").unwrap().value[0]);
+            assert_eq!(reports.get(), 1);
+            assert_eq!(cache.items().len(), limit);
+            for item in cache.items() {
+                assert!(Rc::ptr_eq(item, &weak.upgrade().unwrap()));
+            }
+            if let Some(item) = refused.borrow().as_ref() {
+                assert_eq!(item.find(b"a").unwrap().value, b"old");
+            }
+            drop(cache);
+            drop(refused.borrow_mut().take());
+            assert!(weak.upgrade().is_some());
+            assert_eq!([job(), job()], [b'o', b'o']);
+            drop(job);
+            assert!(weak.upgrade().is_none());
+        }
+    }
+
     #[test]
     fn invalid_bytes_precede_missing_delimiter_errors() {
         for (input, offset) in [(b"bad-".as_slice(), 3), (b"bad-\n", 3), (b"k=\0", 2)] {

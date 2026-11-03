@@ -68,8 +68,9 @@ annotation was compiled.
 
 ## Contracts the corpus supports
 
-- **Copyable-versus-owned split.** The full ports and focused affine kernels support
-  distinguishing reuse from transfer (Rust `Copy`, Mojo `Copyable`, Swift `~Copyable`,
+- **Duplicability and affine transfer.** Copyable values are owned too. The full ports
+  and focused affine kernels distinguish independent owning duplication from affine
+  transfer (Rust `Copy`, Mojo `Copyable`, Swift `~Copyable`,
   C++ deleted copy, ATS linear, Bend `Data`/`Type`). The 45-case CLI observations
   belong to full ports; Bend 2 supplies a focused selection/refusal kernel, not that
   full route. Its reuse marking plus single-owner values work without borrowing,
@@ -79,8 +80,9 @@ annotation was compiled.
   handle from a bounded store, including GC languages and Bend's kind-generic
   `Result`. In by-value models the return is a copy of the same value or handle, so
   identity is observable for pointer-shaped resources but exclusivity is not
-  implied. Preserving refused identity is cheap and not affinity-dependent; the
-  difficulty is only in the *type* of the refusal, not its value. The local
+  implied. Preserving refused identity does not require affinity; these programs
+  establish a library dataflow obligation, not identical duplication costs or native
+  allocator-refusal contracts. The local
   [Rust processor](rust/src/processing.rs) borrows source and target, leaving their
   progress/prefix caller-owned; [OCaml's mutable store](ocaml/store.ml) likewise keeps
   its accepted prefix in place, without static affinity or typed allocator refusal.
@@ -282,7 +284,8 @@ of that rejected input owner. The successful alternatives differ:
 |---|---|---|
 | Affine document plus selective copies | Copy escaping values while their old views are valid; end those views before replacing the document. An initialized replace can separately retain the whole old version. | Copies selected payloads; retaining one old owner alone does not provide independently owning views. |
 | Explicit shared immutable backing and owned ranges | Each range retains backing independently of the current document; replacement does not invalidate old ranges. | Explicit handle duplication, RC and full-backing retention; mutable recovery needs uniqueness, copying or typed refusal. This is a candidate library design, not an existing Vero API. |
-| Reusable managed data by default, affine resources separately | Ordinary data acquisition retains snapshots without per-use sharing operations. | Changes Vero's hook-free Copy/acquisition contract and generic duplication rules; native-resource release still needs a distinct policy. |
+| Opt-in reusable managed values | A selected shared-value type retains on ordinary owning acquisition; unrelated owners can remain affine. | Requires a public duplicability/cleanup contract beyond today's structural Copy, including a coherent recovery policy; does not require changing every generic domain. |
+| Reusable managed data by default, affine resources separately | Ordinary data acquisition retains snapshots without per-use sharing operations. | Changes default type/acquisition policy; whether unconstrained generic T also excludes affine resources is a separate choice. Native-resource release still needs a distinct policy. |
 | Region/version owner | Keep old and new version owners, querying ranges inside each owner's validity. | Coarse retention; independently escaping results must retain/transfer an owner or copy data. |
 
 The existing corpus does not choose among these defaults. Compare the same reload,
@@ -328,6 +331,68 @@ owned lookup results; it does not settle implicit duplication across generic cal
 containers and captures. Rust's explicit Rc operations do not simulate a managed-data
 default, and Swift's noncopyable index plus reusable slices is not such a default
 for every application type. That language-wide choice remains open.
+
+#### Snapshot acquisition through helpers and captures
+
+In the accepted design, owning a lookup result is not itself a missing capability.
+[Text.from_view](../docs/core-design.md#text-storage-and-views) already specifies
+an independent compact copy with fatal allocation; Text.new plus try_append provides
+the fallible copying path. The borrowed Document.find result is an API choice.
+Neither copied Text nor an independently owning shared handle must become Copy
+merely to support repeated read-only calls or an owned, repeatably invoked reader.
+
+The new generic composition controls in the same Rust/Swift test files separate
+observation from a genuine ownership fork. A borrowed observer reads twice; the
+Swift case uses an actual noncopyable Lease. Rust also moves a non-Clone Index into
+an owning closure and invokes that reader twice. A cache-and-keep helper, by contrast,
+must create a second owner: one goes to cache admission, the other becomes an explicit
+owned capture in a deferred reader. Acceptance and policy refusal are both exercised;
+refusal returns the actual shared snapshot. Releasing cache/refusal owners leaves the
+reader usable, and releasing its final owner ends the observed snapshot/version
+object lifetime. This is not a physical-storage measurement.
+
+| Generic model | Duplication and domain |
+|---|---|
+| Rust `cache_and_keep<T: Clone>` | Writes `item.clone()` at the ownership fork. Borrowed observation and the owning reader factory need no Clone bound. The concrete Rc clone shares the existing version. |
+| Swift ordinary `cacheAndKeep<T>` | T has the default Copyable requirement; its ordinary parameter permits implicit copying into admission while returning an owned value. This is not an unconstrained affine-resource domain or an explicitly consuming parameter. |
+| Swift `cacheAndKeepOwned<T>` | The same Copyable domain with a consuming parameter writes `copy item` at the fork. |
+| Swift `unprovedFanout<T: ~Copyable>` | Suppressing the Copyable requirement admits affine resources but cannot justify `copy item`. The negative control rejects even with a Copyable UInt8 call argument. |
+
+The consuming-parameter variant without `copy` was rejected during investigation.
+[SE-0377](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0377-parameter-ownership-modifiers.md#using-parameter-bindings-with-ownership-modifiers)
+disables implicit copying on explicitly borrowing/consuming parameter bindings;
+[SE-0427](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0427-noncopyable-generics.md#suppression-of-copyable)
+separately defines the generic Copyable default and its suppression. The native controls
+verify these distinctions on the recorded Swift toolchain. Swift's reader factory
+remains default-Copyable; it does not qualify Rust's broader unbounded-T capture path.
+Ordinary parameter policy, type duplicability and generic-domain defaults must not
+be conflated.
+[Bend's Data/Type split](probes/bend/README.md) is a different coherent countermodel;
+[Lean's reusable values](probes/lean/README.md) also show why reusability is not a
+guarantee of immutable contents. Neither route gains new execution qualification here.
+
+A retaining-acquisition proposal must revise the affected contracts together, not
+just annotate a wrapper with today's @copy. Current Copy requires Copy fields and
+no custom Drop; it provides no user retain hook. For an API promising logical-owner
+uniqueness, copying a managed handle from a named initialized place into an owning
+`try_unwrap(self: Self)` would retain another owner, not forcibly transfer the source's
+owner. In particular, the original may still be used after that call. Source last use
+and consume-callability do not promise forced transfer either. A coherent alternative
+could provide forced transfer, use a mutating extraction/exchange with a valid
+replacement state, or promise copying/COW recovery instead. This is a design dependency, not a contradiction in current Vero,
+which has no such retaining-Copy handle.
+
+Likewise, making mutable reserved containers implicitly COW cannot defer a newly
+fallible backing acquisition into already covered pushes. Persistent immutable data
+beside affine mutable storage is a viable alternative to changing that guarantee.
+Retaining acquisition also needs release/contained-loan and failure/cycle policies;
+the controls do not select them.
+
+The supported next comparison is explicit affine shared handles versus opt-in
+retaining acquisition and a managed-data default, with the same recovery and
+cache/callback refactors. Changing capture defaults or assuming every read needs a
+clone would bias that comparison. No new Vero sharing API, duplication protocol,
+forced-transfer syntax or default is adopted by these controls.
 
 ### Reusable static computation
 

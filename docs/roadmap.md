@@ -53,11 +53,15 @@ separates three concerns:
   owners on document reload and cached-result retention. Include failed reloads,
   old/new version use, eventual release, small slices retaining large backing, and
   mutable-owner recovery. The [native reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls)
-  distinguish compact selected copies, shared slices and whole versions; seven selected
-  bytes can retain an 8192-byte input. Evaluate an owned-snapshot candidate with explicit
-  compaction and unique-versus-copy recovery, including actual-owner refusal, before
-  choosing its retention policy. These controls do not choose a language-wide default.
-  No shared-data API or change to Copy/default acquisition is adopted yet.
+  distinguish compact selected copies, shared slices and whole versions. The accepted
+  Text APIs already specify independent owned copies. The
+  [generic acquisition/capture controls](../comparisons/contracts.md#snapshot-acquisition-through-helpers-and-captures)
+  separate repeated borrowing from an ownership fork and distinguish duplicability
+  from parameter/capture policy and generic-domain defaults. Compare explicit affine
+  shared handles, opt-in retaining acquisition and managed-data defaults with the same
+  compaction, actual-owner refusal and unique-versus-copy recovery. Retaining Copy
+  must account for source-owner release/extraction and reservation guarantees, not
+  merely change a marker. No shared-data API or default change is adopted yet.
 - **Static computation:** named decimal capacity and ordinary arithmetic suffice for
   the current formatter/report bounds. Keep the operator-only constant contract.
   Explicit closed-scalar const functions are a candidate when a consumer needs one

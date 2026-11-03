@@ -14,16 +14,19 @@ printf 'a=old\n' >/tmp/vero-records
 
 `build.sh` requires `swiftc`, uses Swift 6 mode with `-O` and warnings as errors,
 and rejects output paths inside this project. No packages or experimental flags
-are needed. `test.sh` builds focused controls with both `-Onone` and `-O`, then
-runs all 45 shared cases against both debug and optimized CLIs. Build products
-are temporary, not placed beside sources. Missing tools fail the scripts.
+are needed. `test.sh` builds focused controls and checks the unproved generic-copy
+rejection with both `-Onone` and `-O`, then runs all 45 shared cases against both
+CLI profiles. Build products are temporary, not placed beside sources. Missing
+tools fail the scripts.
 
 Verified 2026-11-03 UTC on macOS 26.7.2 arm64 with Apple Swift 6.4.2
 (`swiftlang-6.4.2.1.9`, driver 1.168.6), Python 3.15.2:
 
 - `comparisons/swift/test.sh`: focused controls pass in both profiles; each CLI
   profile passes 45/45 cases, including actual closed-stdout failure.
-- The changed focused controls pass Xcode `swift-format` 6.4.4 strict lint.
+- `controls/UnprovedFanout.swift` rejects for missing Copyable proof in both profiles,
+  even with a Copyable argument; the script checks the intended copy diagnostic.
+- The changed focused controls and negative control pass Xcode `swift-format` 6.4.4 strict lint.
   Other sources retain their earlier formatting; this is not a new whole-source lint run.
 
 Other Swift versions/platforms, native allocation failure, and performance are
@@ -83,6 +86,20 @@ They do not retain the old index's span array. This control does not observe the
 array storage's destruction, allocator calls, resident/peak memory or exact ARC release
 timing. The [comparative review](../contracts.md#native-reloadcache-controls)
 owns the design conclusions and the parser's rejected-input recovery gap.
+
+Generic composition controls separately borrow a noncopyable Lease for two reads
+and fork a shared snapshot between admission and a deferred reader. Both acceptance
+and policy refusal preserve the reader; refusal carries the actual snapshot object.
+After cache/refusal release, the reader still works twice. Explicitly releasing
+its final owner ends the Weak-observed snapshot object lifetime, not a measured
+backing-allocation lifetime.
+
+Ordinary `T` requires Copyable and permits implicit copying; explicitly consuming
+that same T requires `copy item` at the fork. Explicit owned captures avoid conflating
+this result with a change to capture defaults. The
+[acquisition comparison](../contracts.md#snapshot-acquisition-through-helpers-and-captures)
+owns the cross-language interpretation, including what the resource-capable
+`T: ~Copyable` control rejects.
 
 ## Focused controls and language observations
 

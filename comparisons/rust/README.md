@@ -76,6 +76,15 @@ resident/peak memory. The [comparative review](../contracts.md#native-reloadcach
 owns their design interpretation and the distinction between a diagnostic and
 returning rejected input bytes.
 
+The generic composition control adds a cache/callback fork, both accepted and
+refused, with a written `T: Clone` operation at that fork. Its observer borrows
+unknown T; its deferred-reader factory owns T without requiring Clone. A plain
+non-Clone Index can therefore be read repeatedly through an owning closure.
+Releasing cache/refusal owners leaves the reader usable; dropping the final reader
+ends the observed Rc version lifetime. See the
+[acquisition comparison](../contracts.md#snapshot-acquisition-through-helpers-and-captures)
+for the distinct implicit-copying alternatives.
+
 ## Returning-filter boundary and results
 
 Verified on **rustc 1.99.1 (58cf8f9c3 2026-10-13)**, LLVM 23.1.1,
@@ -89,7 +98,7 @@ unwinding; no target-specific tuning. Debug checks use rustc defaults with
 | Check | Result |
 |---|---|
 | Shared CLI cases, optimized and debug builds | **45/45 each**, including generated inputs |
-| Focused library tests, optimized and debug | **9/9 each** |
+| Focused library tests, optimized and debug | **10/10 each** |
 | rustfmt, library/CLI/test Clippy, `sh -n` | Passed |
 | Stable `controls/returning_filter.rs` | Expected **E0499** |
 | Stable `controls/live_frame.rs` | Expected **E0499** |

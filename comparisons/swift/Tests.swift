@@ -39,12 +39,45 @@ final class TrackedSink: ProgressWriter {
   }
 }
 
+func observeTwice<T: ~Copyable>(_ item: borrowing T, _ read: (borrowing T) -> UInt8) -> [UInt8] {
+  [read(item), read(item)]
+}
+
+func cacheAndKeep<T>(
+  _ item: T, _ cache: Bounded<T>,
+  _ report: (consuming Insertion<T>) -> Void
+) -> T {
+  report(cache.insert(item))
+  return item
+}
+
+func cacheAndKeepOwned<T>(
+  _ item: consuming T, _ cache: Bounded<T>,
+  _ report: (consuming Insertion<T>) -> Void
+) -> T {
+  report(cache.insert(copy item))
+  return item
+}
+
+func deferredRead<T>(
+  _ item: consuming T, _ read: @escaping (borrowing T) -> UInt8
+) -> () -> UInt8 {
+  { [item] in read(item) }
+}
+
+final class SnapshotValue {
+  let bytes: ArraySlice<UInt8>
+  init(_ bytes: ArraySlice<UInt8>) { self.bytes = bytes }
+}
+
 func leaseControls() throws {
   let backing = Scratch()
   let pool = Pool(backing)
   let lease = try pool.checkout()
   let old = lease.view(count: 4)
   let identity = ObjectIdentifier(lease.storage)
+  require(observeTwice(lease) { $0.view(count: 4)[0] } == [0, 0], "borrow affine input twice")
+  require(pool.checkouts == 1 && pool.returns == 0, "observation does not return the lease")
   do {
     let unexpected = try pool.checkout()
     release(consume unexpected)
@@ -183,6 +216,54 @@ func reloadControls() throws {
   require(current.find("a")!.value.elementsEqual("new".utf8), "cache release leaves current")
 }
 
+func snapshotCompositionControls() {
+  for limit in [0, 1] {
+    for ownedParameter in [false, true] {
+      let cache = Bounded<SnapshotValue>(limit: limit)
+      var refused: SnapshotValue?
+      weak var weakSnapshot: SnapshotValue?
+      var reports = 0
+      let forJob: SnapshotValue = {
+        let snapshot = SnapshotValue(Array("old".utf8)[...])
+        weakSnapshot = snapshot
+        let report: (consuming Insertion<SnapshotValue>) -> Void = { result in
+          reports += 1
+          switch consume result {
+          case .accepted:
+            require(limit == 1, "accepted when capacity exists")
+          case .refused(let actual, let cause):
+            require(limit == 0 && cause == "Policy", "policy refusal")
+            require(actual === weakSnapshot, "actual shared snapshot returned")
+            refused = actual
+          }
+        }
+        if ownedParameter {
+          return cacheAndKeepOwned(consume snapshot, cache, report)
+        }
+        return cacheAndKeep(consume snapshot, cache, report)
+      }()
+      var job: (() -> UInt8)? = deferredRead(consume forJob) { $0.bytes.first! }
+      require(reports == 1 && cache.count == limit, "one admission attempt")
+      // Bounded is not a Sequence; its callback borrows the stored elements.
+      // swift-format-ignore: ReplaceForEachWithForLoop
+      cache.forEach { stored in
+        require(stored === weakSnapshot, "cache holds the actual shared snapshot")
+      }
+      if let actual = refused {
+        require(actual.bytes.elementsEqual("old".utf8), "refused snapshot remains usable")
+      }
+      release(consume cache)
+      refused = nil
+      withExtendedLifetime(job) {
+        require(weakSnapshot != nil, "job retains snapshot after cache/refusal release")
+        require(job!() == 111 && job!() == 111, "deferred reader can run twice")
+      }
+      job = nil
+      require(weakSnapshot == nil, "last job release ends snapshot object lifetime")
+    }
+  }
+}
+
 @main
 struct Tests {
   static func main() throws {
@@ -190,6 +271,7 @@ struct Tests {
     progressControls()
     try completionControls()
     try reloadControls()
+    snapshotCompositionControls()
     print("Swift focused controls passed")
   }
 }
