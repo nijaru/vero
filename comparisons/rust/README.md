@@ -124,8 +124,13 @@ For Vero, the concrete design pressure is `next_selected` in the public streamin
 specimen: an opaque accepted-item return and rejected-item cleanup/retry must compose
 together, not merely pass an inline processing demo. Rust's successful helper,
 field-splitting and nominal-adapter paths also separate ordinary library refactors
-from that checker limitation. Writer progress is another independent contract:
-the shared retry cases plus the library's combined short-success/error-prefix and
-zero-progress tests exercise behavior no lifetime syntax can supply automatically.
+from that checker limitation. Writer progress is another independent contract.
+The writer tests now enumerate every single-attempt schedule for prefixes of one
+six-byte message, plus the first buffered drain, followed by repaired-sink retries
+and one downstream flush failure. They check exact bytes, cumulative error progress,
+zero-progress refusal and the distinction between old drain/new input coordinates.
+The earlier two selected schedules are included rather than kept as duplicate tests.
+See the [symbolic obligations and exact native bounds](../contracts.md#writer-progress-invariants-and-native-schedules)
+for the separate idealized Z3 model; no model is extracted from these Rust bodies.
 Vero's specimen remains design-only; these results do not qualify its compiler,
 prove soundness, or cover platform writers or native allocation exhaustion.

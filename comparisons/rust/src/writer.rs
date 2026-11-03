@@ -17,7 +17,9 @@ pub enum FlushError {
     Downstream,
 }
 
-/// Errors carry progress in this call's input, not in any previous input.
+/// Accepts an input prefix in order, including any prefix carried by an error.
+/// Counts must fit this call's input, not any previous input. Acceptance can mean
+/// owned buffering; it does not certify flush. write_all checks count bounds.
 pub trait Writer {
     fn write(&mut self, input: &[u8]) -> Result<usize, WriteError>;
     fn flush(&mut self) -> Result<(), FlushError>;
@@ -276,73 +278,208 @@ pub fn with_buffer<W: Writer, T, E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::VecDeque;
 
-    #[derive(Debug)]
-    struct Scripted {
-        call: usize,
-        bytes: Vec<u8>,
-        zero: bool,
+    #[derive(Clone, Copy, Debug)]
+    struct Step {
+        accepted: usize,
+        error: bool,
     }
-    impl Writer for Scripted {
-        fn write(&mut self, input: &[u8]) -> Result<usize, WriteError> {
-            self.call += 1;
-            if self.zero {
-                return Ok(0);
-            }
-            self.bytes.push(input[0]);
-            if self.call == 2 {
-                Err(WriteError {
-                    accepted: 1,
-                    kind: WriteKind::Refused,
-                })
-            } else {
-                Ok(1)
+
+    // All single-attempt schedules: positive short successes followed by an
+    // error (including a full accepted prefix), zero success, or full success.
+    fn schedules(remaining: usize) -> Vec<Vec<Step>> {
+        if remaining == 0 {
+            return vec![vec![]];
+        }
+        let mut result = vec![vec![Step {
+            accepted: 0,
+            error: false,
+        }]];
+        for accepted in 0..=remaining {
+            result.push(vec![Step {
+                accepted,
+                error: true,
+            }]);
+        }
+        for accepted in 1..=remaining {
+            for tail in schedules(remaining - accepted) {
+                let mut steps = vec![Step {
+                    accepted,
+                    error: false,
+                }];
+                steps.extend(tail);
+                result.push(steps);
             }
         }
-        fn flush(&mut self) -> Result<(), FlushError> {
+        result
+    }
+
+    fn expected_attempt(steps: &[Step]) -> Result<(), WriteError> {
+        let Some(last) = steps.last() else {
+            return Ok(());
+        };
+        if last.error || last.accepted == 0 {
+            Err(WriteError {
+                accepted: steps.iter().map(|step| step.accepted).sum(),
+                kind: if last.error {
+                    WriteKind::Refused
+                } else {
+                    WriteKind::NoProgress
+                },
+            })
+        } else {
             Ok(())
         }
     }
 
+    #[derive(Debug)]
+    struct Scheduled<'a> {
+        input: &'a [u8],
+        steps: VecDeque<Step>,
+        bytes: Vec<u8>,
+        calls: usize,
+        flushes: usize,
+    }
+
+    impl<'a> Scheduled<'a> {
+        fn new(input: &'a [u8], steps: &[Step]) -> Self {
+            Self {
+                input,
+                steps: steps.iter().copied().collect(),
+                bytes: vec![],
+                calls: 0,
+                flushes: 0,
+            }
+        }
+    }
+
+    impl Writer for Scheduled<'_> {
+        fn write(&mut self, input: &[u8]) -> Result<usize, WriteError> {
+            assert!(!input.is_empty(), "empty write_all must not call the sink");
+            assert_eq!(
+                input,
+                &self.input[self.bytes.len()..self.bytes.len() + input.len()],
+                "each offered slice must start at the actual unaccepted byte"
+            );
+            self.calls += 1;
+            // After the scripted attempt, a healthy sink permits exact retry.
+            let step = self.steps.pop_front().unwrap_or(Step {
+                accepted: input.len(),
+                error: false,
+            });
+            assert!(step.accepted <= input.len());
+            self.bytes.extend_from_slice(&input[..step.accepted]);
+            if step.error {
+                Err(WriteError {
+                    accepted: step.accepted,
+                    kind: WriteKind::Refused,
+                })
+            } else {
+                Ok(step.accepted)
+            }
+        }
+
+        fn flush(&mut self) -> Result<(), FlushError> {
+            self.flushes += 1;
+            if self.flushes == 1 {
+                Err(FlushError::Downstream)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    // Includes NUL, high bytes and every cut through a multibyte UTF-8 scalar.
+    const MESSAGE: [u8; 6] = [0, 255, 0xc3, 0xa9, b'\n', b'x'];
+
     #[test]
-    fn earlier_success_and_error_prefix_both_count() {
-        let sink = Scripted {
-            call: 0,
-            bytes: vec![],
-            zero: false,
-        };
-        let mut output = Buffered::new(sink);
-        write_all(&mut output, &[10, 20]).unwrap();
-        let failure = output.into_flushed().unwrap_err();
-        assert_eq!(
-            failure.error,
-            FlushError::Drain(WriteError {
-                accepted: 2,
-                kind: WriteKind::Refused,
-            })
-        );
-        assert!(failure.output.pending().is_empty());
-        let sink = failure.output.into_flushed().unwrap();
-        assert_eq!(sink.bytes, [10, 20]);
+    fn every_short_attempt_preserves_exact_retry_suffix() {
+        for len in 0..=MESSAGE.len() {
+            let input = &MESSAGE[..len];
+            for steps in schedules(len) {
+                let mut sink = Scheduled::new(input, &steps);
+                let result = write_all(&mut sink, input);
+                assert_eq!(result, expected_attempt(&steps));
+                assert_eq!(sink.calls, steps.len());
+                assert!(sink.steps.is_empty());
+                let cursor = match result {
+                    Ok(()) => input.len(),
+                    Err(error) => error.accepted,
+                };
+                assert_eq!(sink.bytes, input[..cursor]);
+                write_all(&mut sink, &input[cursor..]).unwrap();
+                assert_eq!(sink.bytes, input);
+            }
+        }
+    }
+
+    fn assert_prefix(output: &Buffered<Scheduled<'_>>, input: &[u8], cursor: usize) {
+        let accepted: Vec<_> = output
+            .sink()
+            .bytes
+            .iter()
+            .chain(output.pending())
+            .copied()
+            .collect();
+        assert_eq!(accepted, input[..cursor]);
     }
 
     #[test]
-    fn zero_progress_is_not_a_loop_and_new_input_is_not_accepted_on_drain_error() {
-        let sink = Scripted {
-            call: 0,
-            bytes: vec![],
-            zero: true,
-        };
-        let mut output = Buffered::new(sink);
-        write_all(&mut output, &[10, 20]).unwrap();
-        let error = output.write(&[30]).unwrap_err();
-        assert_eq!(
-            error,
-            WriteError {
-                accepted: 0,
-                kind: WriteKind::NoProgress
+    fn buffered_retries_preserve_prefix_pending_and_progress_coordinates() {
+        for len in 0..=MESSAGE.len() {
+            let input = &MESSAGE[..len];
+            // Enumerate the first pending-buffer drain, then repair the sink.
+            for steps in schedules(len.min(2)) {
+                let mut output = Buffered::new(Scheduled::new(input, &steps));
+                let result = write_all(&mut output, input);
+                let expected = if len > 2 {
+                    expected_attempt(&steps).map_err(|error| WriteError {
+                        accepted: 2, // Only the initial buffer, not its old drain.
+                        kind: error.kind,
+                    })
+                } else {
+                    Ok(())
+                };
+                assert_eq!(result, expected);
+                let cursor = match result {
+                    Ok(()) => input.len(),
+                    Err(error) => error.accepted,
+                };
+                assert_prefix(&output, input, cursor);
+                let calls = output.sink().calls;
+                assert_eq!(output.write(&[]), Ok(0));
+                assert_eq!(output.sink().calls, calls, "empty input must not drain");
+                assert_prefix(&output, input, cursor);
+                write_all(&mut output, &input[cursor..]).unwrap();
+                assert_prefix(&output, input, input.len());
+                loop {
+                    match output.into_flushed() {
+                        Ok(sink) => {
+                            assert_eq!(sink.bytes, input);
+                            assert!(sink.steps.is_empty());
+                            assert_eq!(sink.flushes, 2);
+                            break;
+                        }
+                        Err(failure) => {
+                            assert_prefix(&failure.output, input, input.len());
+                            match failure.error {
+                                FlushError::Drain(error) => {
+                                    assert!(len <= 2);
+                                    assert_eq!(Err(error), expected_attempt(&steps));
+                                }
+                                FlushError::Downstream => {
+                                    assert!(failure.output.pending().is_empty());
+                                    assert_eq!(failure.output.sink().flushes, 1);
+                                }
+                            }
+                            // Drain counts belong to this completion attempt,
+                            // not the caller's already-complete input cursor.
+                            output = failure.output;
+                        }
+                    }
+                }
             }
-        );
-        assert_eq!(output.pending(), [10, 20]);
+        }
     }
 }

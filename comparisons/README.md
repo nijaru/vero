@@ -32,6 +32,16 @@ and values whose accumulated sum exceeds U8. `--binary /absolute/program` checks
 existing build; `--case ID` narrows a debugging run, and `--list` lists cases without
 building. These are behavioral checks, not build-speed or runtime benchmarks.
 
+A separate writer-transition check requires the `z3` executable on PATH, but no
+Python solver package:
+
+```sh
+python3 -B comparisons/check_writer_progress.py
+```
+
+Its [scope and native schedule controls](contracts.md#writer-progress-invariants-and-native-schedules)
+are separate from the CLI corpus. It checks an idealized model, not compiled Vero.
+
 ## Common executable boundary
 
 Each implementation accepts these commands:

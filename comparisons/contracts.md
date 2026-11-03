@@ -253,6 +253,64 @@ annotation was compiled.
   lexical destruction; it never produces an observation that requires
   reverse-declaration order or a hook before field cleanup.
 
+## Writer progress invariants and native schedules
+
+Checked on 2026-11-03 with Z3 5.3.3 and the Rust route documented in
+[rust/README.md](rust/README.md). The
+[standalone checker](check_writer_progress.py) uses only Python's standard library
+and the installed Z3 CLI. It is separate from the 45-case runner and requires no
+change to Vero source syntax or ownership policy.
+
+For a fixed message, the central invariant is:
+
+```text
+downstream-accepted bytes ++ this buffer's pending bytes
+    = message prefix accepted from the caller
+```
+
+Downstream acceptance is logical: another buffer may still own those bytes. It is
+not device delivery, flush or durability. The input remains fixed and retries keep
+the same logical writer state. Primitive writes are assumed to accept exactly an
+in-order prefix and report a count within the offered slice. The model does not
+establish that an arbitrary Writer implementation honors this assumption.
+
+Eight SMT obligations check initialization, cumulative prefix/count arithmetic,
+strictly decreasing remaining bytes on continuing iterations, suffix selection,
+buffer acceptance, pending-prefix splitting, drain preservation and exact downstream
+bytes after complete acceptance and draining. Sequences contain arbitrary U8 values;
+lengths, positive capacities and the representable maximum are symbolic, not finite
+test bounds. Two independently checked sequence lemmas are reused explicitly; each
+obligation's premises must also be satisfiable. `unknown`, unexpected solver output
+or a missing solver fails the check. Z3 and the encoding remain trusted; this is not
+an independently checked proof certificate or a proof extracted from source code.
+
+Five false variants must admit counterexamples: restarting at byte zero, forgetting
+earlier successful progress on error, continuing on zero-count success, charging an
+old drain to new input, and treating full caller acceptance as completed draining.
+The rank obligation concerns continuing loop iterations **when calls return**. It
+proves neither that an individual I/O call returns nor that repeated retries
+ultimately succeed.
+
+The real [Rust writer tests](rust/src/writer.rs) provide a separate bounded connection
+to code. For each prefix of one six-byte canary message, they enumerate every valid
+single-attempt schedule: positive short successes ending in full success, an error
+with any bounded accepted prefix, or zero-count success. That gives 310 direct
+attempts; their retries use a repaired sink. Another 50 cases enumerate the first
+two-byte-buffer drain under those input lengths, then repair subsequent writes.
+They check the byte invariant, per-input progress coordinates, empty writes, actual
+retained suffixes and completion retry after one downstream flush failure. These
+replace the earlier two selected schedules while retaining their cumulative-error,
+full-acceptance-on-error and zero-progress protections.
+
+Disposable mutations of the native implementation were rejected for forgetting
+cumulative error progress, reporting old drain progress as new acceptance, and
+replaying the wrong input slice. Both debug and optimized Rust gates passed. These
+controls do not exhaust repeated failures across later drains/retries, nested buffers,
+other payloads/capacities, malformed primitive reports or machine-limit executions.
+They do not qualify Vero compilation, its text-owner/cursor workflow, cleanup/release,
+native allocator refusal, external I/O or backend correctness. The SMT model's
+unbounded local obligations do not remove those source-correspondence gaps.
+
 ## Storage, staging, and optimization review
 
 This review combines source/documentation analysis with the native reload/cache
