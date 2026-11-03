@@ -69,7 +69,7 @@ as currently executable. Research and old commits do not override these owners.
   whose expected behavior is independently specified. Compare syntax, semantics,
   source complexity, runtime costs, and compiler costs together. A current rejection
   may expose a checker limit rather than a language-design failure.
-- **Choose an implementation slice:** use the [roadmap's dependency guidance](roadmap.md#design-priority-and-implementation-order)
+- **Choose an implementation slice:** start with the [readiness and qualification focus](roadmap.md#readiness-and-qualification-focus)
   with the current reference and conformance evidence. Establish the required source
   behavior before choosing checker machinery; architecture describes the current
   implementation, not requirements to preserve.
@@ -85,7 +85,7 @@ and the design owns intended meaning. None is a second capability inventory.
 | What does the intended language mean? | [Core design](core-design.md) | Chosen scoped CPU language, including breaking contracts |
 | Which interactions must that design support? | [Design witnesses](design-witnesses.md) | Expected behavior, not execution evidence |
 | What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
-| What should be reviewed or implemented next? | [Roadmap](roadmap.md) | Design-first refinement alongside dependency-ordered compiler migration |
+| What should be reviewed or implemented next? | [Roadmap](roadmap.md) | Qualify existing programs through dependency-closed compiler slices; refine contracts for concrete problems |
 | How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
 | How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
 | What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |

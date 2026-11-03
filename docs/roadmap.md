@@ -8,11 +8,40 @@ delivered, or assign release dates.
 
 ## Design priority and implementation order
 
-Design refinement takes priority without pausing compiler implementation. Continue
-migration against accepted contracts; resolve concrete semantic conflicts and
-avoidable authoring friction at their contract owners before implementing the
-**affected behavior**. Independent implementation and qualification can continue;
-there is no project-wide design sign-off gate.
+The accepted baseline is the implementation target, not a claim that the language
+is fully validated or stable. Prioritize end-to-end qualification of existing
+programs over expanding the design-only specimen set. Resolve a concrete semantic
+conflict or material authoring cost at its contract owner before implementing the
+**affected behavior**; independent migration can continue. There is no project-wide
+design sign-off gate, and compiler limitations do not by themselves reopen a choice.
+
+### Readiness and qualification focus
+
+The owned-fold and lending-collection programs already have chosen acquisition,
+failure and cleanup policies. Their remaining unsupported forms are implementation
+dependencies, not evidence that another collection API must be designed first.
+The owned fold needs ordinary traits, associated types, callable values and loop
+control; the lending variant additionally needs origin-indexed result families and
+retained-candidate loans. Those dependencies must compose with generic destruction,
+not bypass it through special collection permissions.
+
+Use an existing required behavior to select a dependency-closed compiler slice.
+Name the exact source and observable success, rejection and cleanup outcomes;
+complete parsing, rigid definition checking, diagnostics, checked lowering and
+native execution together. A smaller executable caller can qualify its named route
+without qualifying the larger specimen from which the requirement came. The
+[implemented reference](language.md#accepted-core-work-not-yet-implemented) and
+[conformance catalog](conformance.md#coverage-and-evidence-navigation) own those
+boundaries, including remaining source-spelling differences.
+
+The material uncertainty is whether the accepted modular ownership contracts can
+be implemented with useful precision, diagnostics and cost across these programs.
+Source review and independent models cannot settle that. Preserve qualified finite
+routes, expose the next concrete missing relationship through a real caller, and
+measure the affected checker path rather than adding another hypothetical library.
+New design-only source is justified by a named unresolved contract or composition
+question needed for that work, not simply by an unimplemented feature. A hash map
+is not a prerequisite for qualifying the existing collection/recovery programs.
 
 ### Cohesive syntax and semantics refinement
 
@@ -102,8 +131,8 @@ prove usability or soundness. The current reference and conformance retain those
 boundaries. Keep the bounded CPU scope rather than adding specimens, language
 ports or process documents merely to grow the evaluation corpus.
 
-Use substantial standard-library implementations for the next design pressure,
-not as a replacement implementation order. The [slice-algorithm specimen](specimens/stdlib/README.md)
+Use the existing substantial standard-library implementations as qualification
+pressure, not as a reason to keep growing an unexecuted corpus. The [slice-algorithm specimen](specimens/stdlib/README.md)
 provides complete lower-bound and stable insertion-sort source, integer controls,
 and affine borrowed-record callers, sharing its algorithms with the text index.
 Its first executable algorithm slice is shared search: int, generic shared slices,
@@ -119,9 +148,10 @@ now composes affine list growth/refusal with the same owned fold, preserving pre
 uninserted item and tail. The separate
 [lending collection policy](specimens/streaming-pipeline/README.md#collection-recovery-policy)
 keeps the producer caller-owned: candidate errors retain its loan, independent-row
-errors do not. Qualify both recovery/allocation disciplines; continue with growable
-collections, consumer-required lending adapters, and a hash map rather than treating
-these bounded composition cases as the whole collection library.
+errors do not. Qualify both recovery/allocation disciplines before treating these
+source-only cases as delivered collection support. Broader growable collections,
+consumer-required lending adapters and a hash map remain later consumer-driven work,
+not the next default design exercise.
 Audit full algorithms and callers against independent
 behavior and complexity expectations; missing allocation or indexing primitives are
 not permission for unexplained helpers or a second ownership model.
