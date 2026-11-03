@@ -80,7 +80,14 @@ annotation was compiled.
   `Result`. In by-value models the return is a copy of the same value or handle, so
   identity is observable for pointer-shaped resources but exclusivity is not
   implied. Preserving refused identity is cheap and not affinity-dependent; the
-  difficulty is only in the *type* of the refusal, not its value.
+  difficulty is only in the *type* of the refusal, not its value. The local
+  [Rust processor](rust/src/processing.rs) borrows source and target, leaving their
+  progress/prefix caller-owned; [OCaml's mutable store](ocaml/store.ml) likewise keeps
+  its accepted prefix in place, without static affinity or typed allocator refusal.
+  Vero's [collection continuation](../docs/specimens/row-store/README.md#fallible-collection-and-continuation)
+  instead deliberately hands ownership to the existing fold and returns prefix,
+  actual failed item and tail together. It needs no new standard collect protocol;
+  a borrowed loop remains a simpler alternative when ownership stays with the caller.
 - **Progress separate from failure.** Go's `(n, err)`, Zig's tagged progress, Odin's
   progress record, Rust's error-prefix accumulation and Roc's threaded state all
   independently arrive at "never lose an accepted prefix; never count old pending

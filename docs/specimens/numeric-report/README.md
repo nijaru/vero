@@ -75,9 +75,10 @@ it is not in the remainder, and survives only if retained by the callback/error.
 The callback may have changed state before error. Its lexical catch transfers that
 post-step state, not a pre-step snapshot; return still targets fold.run. There is no
 callback introduced to package failure and no rollback. The existing
-fold_returns_mutated_state driver requires returned state 1. The callback environment
-is consumed and cleaned up on exit, not returned for continuation. Preserving that environment would
-require borrowing it or returning it explicitly. The read wrapper deliberately
+fold_returns_mutated_state driver requires returned state 1. The helper acquires F
+by value and cleans up that value on exit; mutable invocation does not destroy captures after
+each step. Owned callback state is not returned for continuation. Keeping it requires
+borrowing the callback or returning it explicitly. The read wrapper deliberately
 throws away the recovered iterator/state; its pure error keeps only static field
 names and numeric information. Other clients retain actual borrowing owners.
 The elided mut state origin in the callback bound is fresh per call; naming a
@@ -85,7 +86,10 @@ for[origin s] binder there would add no relationship. The watched-state callback
 names its counter origin in Watched[origin counter,T]. Forming its function value can fix
 that origin from S while preserving the independent fresh state borrow; keep_failed
 likewise fixes the item's/error's counter origin instead of pretending that it is
-fresh for every use of an invariant owned state.
+fresh for every use of an invariant owned state. The
+[row-store collection case](../row-store/README.md#fallible-collection-and-continuation)
+reuses this same fold for affine list insertion, refusal and continuation; it adds
+neither a standard collect protocol nor another fold implementation.
 
 The checked-numeric case also materializes u8.try_from as a pointer with a u64
 input and explicitly applies its source-type binder. Both use the same checked

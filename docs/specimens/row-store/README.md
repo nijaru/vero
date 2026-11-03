@@ -15,7 +15,8 @@ owned payloads, not the streaming protocol's two-byte decoded records.
   counter. Its hook increments the counter, then normal field cleanup destroys T.
   No Copy/static bound, shared mutable cell, global counter, or hidden clone is used.
 - [main.vro](main.vro) inserts rows, retains independent mutable elements, extracts
-  actual owners, abandons an iterator, and handles a fallible array factory.
+  actual owners, abandons an iterator, handles a fallible array factory, and composes
+  the existing [generic fold](../numeric-report/fold.vro) with fallible insertion.
 
 Bounded.view_mut lends initialized elements without exposing a mutable List that
 could bypass the insertion limit. Bounded.into_items consumes that policy wrapper
@@ -36,6 +37,8 @@ return 0 only when all cases succeed.
 | `owned_prefix` | First two owned elements remain live after tail disposal; unyielded elements belong only to that tail; all three counters end at 1 | Unknown Item moves into independent owners; dropping the iterator destroys only unyielded elements |
 | `occupied_slots` | Indexed slot becomes None; selected owner stays live; other two are destroyed with the array; each counter ends at 1 | Explicit vacancy is initialized state, not a borrowed hole or implicit affine indexed move |
 | `fallible_array` | Factory creates items 0/1, refuses actual item 2; prefix cleans up before error delivery; refused item has drop count 0 until disposal; final counters `[1,1,1]` | Repeated factory calls with retained disjoint items, protected non-Copy error, partial construction cleanup |
+| `fallible_collection(false)` | Prefix row 10, refused row 20 and iterator tail 30 remain live in the owned fold error; abandoning it ends all three counters at 1 | Joint ownership of partial collection/error/remainder, no implicit rollback or lost tail |
+| `fallible_collection(true)` | Transfer the existing List out of its policy wrapper, change refused row/payload to 21, reserve two slots, insert it and resume the tail once; final rows/payloads 10/21/30 have live counters 0, then all 1 after disposal | Actual refused owner, no accepted-prefix replay, generic named step, reservation and continuation without cloning |
 | `empty_factory` | No element factory invocation; captured owner is acquired and destroyed once; counter 1 | Zero length does not erase callable acquisition/environment cleanup |
 
 Reading a parent counter while Watched still retains its exclusive descriptor is
@@ -49,6 +52,35 @@ both returned owners end. Intermediate cleanup timing is a contract obligation,
 not a parent-counter observation secretly justified by this helper's implementation.
 A destroyed wrapper may publish borrowing in general; this particular hook does not.
 Do not extrapolate its recovery to unknown T or Drop.
+
+## Fallible collection and continuation
+
+The generic insert function forwards unknown T into any Store[T]; fold.run fixes
+its T and store type once while preserving fresh invocation borrows. The first
+bounded insertion grows the actual List. Its limit then rejects row 20 before any
+allocation attempt for that item, returning its owner rather than a replacement row.
+The fold error owns the accepted collection, failed item through Refused, and iterator
+already advanced past that item. No Copy/static bound or new collect API is needed.
+
+Abandoning the whole error disposes those three partitions once. Continuation instead
+consumes Bounded.into_items, transferring the original List rather than constructing
+another collection or cloning its rows. It edits the actual refused row, then
+try_reserve(2) at length one covers both that retry and the single remaining row. Relocation may copy
+inline owner metadata, but runs no element Drop. Temporary inspection references
+end before reservation/growth. Unexpected row construction, initial insertion or
+retry reservation refusal fails the fixture; this is not native OOM injection.
+
+The second fold uses a List step whose parameter/result types follow from its known
+state and item. The original named step has no captured state to recover. General
+callback state follows the [fold's ownership policy](../numeric-report/README.md#input-and-aggregation),
+not an automatic continuation guarantee. Parent counters are read only after all
+returned retainers end, never inferred from the helper body or numeric row labels.
+
+A borrowed iterator/target loop returning only Refused would be simpler when both
+remain caller-owned. This case deliberately hands ownership to the existing fold
+and then recovers it; its error bundle is not mandatory collection syntax. Returning
+only the cause, rebuilding an empty List or restarting the original input would
+discard recovery state or replay already accepted work.
 
 ## Why the iterator owns a remainder
 

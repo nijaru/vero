@@ -32,6 +32,12 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - Change remove to swap_remove only where the caller permits the changed order.
   Test a last-element/one-element removal: the selected owner must not be moved or
   destroyed twice. No allocation or element destructor runs inside either removal.
+- Move fallible insertion between a named generic step and a local closure. Fix
+  the item/store types once while keeping the mutable state borrow fresh per call.
+  The item's captured counter origin is not a new invocation binder.
+- Choose a borrowed iterator/target loop when they remain caller-owned. It can return
+  only Refused; that changes ownership handoff, not the obligation to preserve actual
+  items and cursor progress. An owned error bundle is not a language requirement.
 
 ## Reject for the intended reason
 
@@ -49,7 +55,9 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - Derive two mutable children from unrelated dynamic indexes and infer separation
   merely from index inequality or shared origin names. Use the checked region split.
 - Move/destroy/reallocate the row backing while first or second remains needed.
-  Iterator disposal alone does not end the retained element loans.
+  Iterator disposal alone does not end the retained element loans. Keep an element
+  reference across try_reserve/try_push: even already-covered capacity does not
+  waive the declared exclusive receiver access.
 - Acquire slots[index] as an affine Option/element without initialized replacement.
   Constant indexing is not a source owned-record edge and does not authorize a hole.
 - Read a parent destruction counter before its Watched retainer ends. Reading through
@@ -62,6 +70,22 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   construct an empty affine array without that repeat expression or a hidden clone.
 
 ## Failure and cleanup pressure
+
+- Refuse collection insertion after the accepted prefix. The current item is already
+  absent from the remaining iterator: preserve it in Refused alongside the actual
+  post-step state and tail. Drop the whole error or detach all three for continuation;
+  do not reconstruct them from numeric row values.
+- Retry by consuming the bounded wrapper into its existing List, mutate the refused
+  row/payload, reserve for both it and the remaining tail, insert it once, then resume
+  only that tail. Successful reservation covers the two fixture pushes without further
+  allocation; relocation invokes no element destructor. Rebuilding an empty list,
+  skipping the refused owner or restarting the input changes the result or cleanup.
+- Refuse initial list growth or retry reservation. Policy refusal and allocator
+  refusal are distinct; the normal fixture requires Policy and treats unexpected
+  allocation refusal as failure. Simulated allocator cases do not qualify native OOM.
+- Replace the capture-free initial step with a stateful callback. FoldError does not
+  return F: preserve continuing callback state by borrowing it or choosing an explicit
+  owning return policy, not by silently reconstructing that callback on retry.
 
 - Refuse the array factory at its first, middle or last index. Destroy only the
   initialized prefix, in index order, before error delivery; preserve the actual

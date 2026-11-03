@@ -1,6 +1,7 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.alloc
+import "../numeric-report/fold.vro"
 import "../streaming-pipeline/store.vro"
 import "cursor.vro"
 import "watch.vro"
@@ -13,6 +14,62 @@ fn row(value: u8) -> Result[store.Row, alloc.AllocationError] {
     }
 
     Ok(store.Row { value, payload })
+}
+
+fn insert[T, S: store.Store[T]](state: mut S, item: T) -> Result[unit, store.Refused[T]] {
+    state.insert(item)
+}
+
+fn fallible_collection(retry: bool) -> bool {
+    let first = match row(10) { Ok(item) => { item }, Err(_) => { return false } }
+    let second = match row(20) { Ok(item) => { item }, Err(_) => { return false } }
+    let third = match row(30) { Ok(item) => { item }, Err(_) => { return false } }
+    var first_drops: int = 0
+    var second_drops: int = 0
+    var third_drops: int = 0
+    let owners = [watch.Watched.new(first, mut first_drops),
+        watch.Watched.new(second, mut second_drops),
+        watch.Watched.new(third, mut third_drops)]
+    let failure = match fold.run(owners.into_iter(), store.Bounded.new(1), insert) {
+        Err(failure) => { failure },
+        Ok(_) => { return false }
+    }
+    let held = (failure.state.items().len() == 1
+        and failure.state.items().get(0).unwrap().value.value == 10
+        and failure.state.items().get(0).unwrap().drop_count() == 0
+        and failure.error.item.value.value == 20 and failure.error.item.drop_count() == 0)
+    if not retry {
+        let policy = match ref failure.error.cause { store.Cause.Policy => { true }, _ => { false } }
+        let _ = failure
+        return held and policy and first_drops == 1 and second_drops == 1 and third_drops == 1
+    }
+
+    let fold.FoldError { remaining, state, error } = failure
+    let store.Refused { item: var item, cause } = error
+    let policy = match cause { store.Cause.Policy => { true }, _ => { false } }
+    if not policy { return false }
+    var items = state.into_items()
+    item.value.value = 21
+    item.value.payload[0] = 21
+    if let Err(_) = items.try_reserve(2) { return false }
+    if let Err(_) = items.try_push(item) { return false }
+    var resumed: int = 0
+    let items = match fold.run(remaining, items, fn[mut resumed](state, item) {
+        resumed += 1
+        state.try_push(item)
+    }) {
+        Ok(items) => { items },
+        Err(_) => { return false }
+    }
+    var valid = held and resumed == 1 and items.len() == 3
+    for index in 0..items.len() {
+        let item = items.get(index).unwrap()
+        let expected = if index == 0 { 10 } else if index == 1 { 21 } else { 30 }
+        valid = (valid and item.value.value == expected and item.value.payload.len() == 1
+            and item.value.payload[0] == expected and item.drop_count() == 0)
+    }
+    let _ = items
+    valid and first_drops == 1 and second_drops == 1 and third_drops == 1
 }
 
 fn retained_rows() -> bool {
@@ -142,7 +199,8 @@ fn empty_factory() -> bool {
 
 fn main() -> i64 {
     if (retained_rows() and retained_after_iterator_cleanup() and owned_prefix()
-        and occupied_slots() and fallible_array() and empty_factory()) {
+        and occupied_slots() and fallible_array() and empty_factory()
+        and fallible_collection(false) and fallible_collection(true)) {
         0
     } else {
         1

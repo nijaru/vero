@@ -2210,6 +2210,21 @@ At N=0, no element factory call occurs, but acquisition and cleanup of an owning
 capture still occur once. A zero-sized Drop-bearing T likewise has logical yield/
 destruction counts even when no distinct element addresses can be observed.
 
+The [owned collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
+uses the same generic fold with a named insertion step. Accept row 10, refuse actual
+row 20 under the bounded policy, and return prefix/error/tail 30 as jointly owned
+parts. Abandonment destroys all three once. Alternatively transfer the actual List,
+edit the refused row/payload to 21, reserve two places and retry it before resuming
+only the remaining iterator. Require final order 10/21/30, one resumed step and live
+per-owner counters 0 until disposal, then all parent counters 1. Temporary inspection
+references must end before growth. Do not infer which parent counter is free from
+numeric tags or a private helper body.
+
+This deliberate owned handoff is not mandatory collection syntax. Borrowing source
+and target can leave them caller-owned while returning just the refusal. A general
+stateful step also needs an explicit continuation policy: this fold returns I/S/E,
+not its owned F. Policy refusal is not allocator injection or evidence of execution.
+
 Reserve must cover all promised insertions, including metadata and zero-sized
 logical elements. A native injected allocator refusal, not only capacity overflow,
 is necessary before declaring the native OOM path qualified.

@@ -113,8 +113,12 @@ not compiler support established by source review. The same specimen now supplie
 complete lazy iterator adapters and borrowing selection, including affine refusal
 and lending results that outlive temporary query configuration. These additionally
 need coherent traits, standard reference forwarding, callable bounds and location-
-sensitive cleanup; source review does not deliver them. Continue with growable
-collections, lending-adapter composition where consumers require it, and a hash map.
+sensitive cleanup; source review does not deliver them. The
+[row-store collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
+now composes affine list growth/refusal with the same owned fold, preserving prefix,
+uninserted item and tail. Qualify that recovery and allocation discipline; continue
+with growable collections, consumer-required lending adapters, and a hash map rather
+than treating this bounded composition case as the whole collection library.
 Audit full algorithms and callers against independent
 behavior and complexity expectations; missing allocation or indexing primitives are
 not permission for unexplained helpers or a second ownership model.
