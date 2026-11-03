@@ -1602,6 +1602,34 @@ borrow. Reject source reuse/destruction before the selected item/error's last us
 local-slot escape, family shorten/widen, and unconditional/static domain shortcuts.
 The existing PieceSource case separately requires its associated Piece bound.
 
+### Lending conversion and collection
+
+The [collection recovery caller](specimens/streaming-pipeline/README.md#collection-recovery-policy)
+borrows its producer rather than returning an owned source beside a source-borrowing
+candidate. Decode/copy failure carries the actual Item[origin s] and cause. Preserve
+that invariant family, source loan and candidate through insertion-environment cleanup;
+no Copy/static bound, local-slot view or reconstructed frame qualifies this outcome.
+Lexical recovery must not eagerly acquire an item still borrowed by decode success.
+
+On the malformed second frame, require WrongLength, one inserted prefix row 10,
+callback guard count 1 and insertion calls 1 while the candidate survives. Do not
+inspect/reenter the whole source until disposing that candidate. Then continue only
+the tail, yielding owned rows 10/30 with frame counts 2 before and 3 after continuation.
+
+On insertion refusal instead, consume Insert and recover actual independent row 20.
+No candidate payload remains; source access is permitted while the row survives.
+Edit it to 21, transfer the existing List out of its policy wrapper, reserve two
+outer places, insert it and continue to row 30. Require values/payloads 10/21/30 even
+after recycled scratch is overwritten. The callback takes a closed owned Row, not
+a fresh lending-family input; its generic E retains only what that callback promises.
+No rollback or implicit recovery of owned F is required.
+
+Outer reservation does not cover later payload-copy allocation. Inject that native
+refusal before claiming Own qualification: preserve the current candidate and target
+prefix, and retry copying the same frame or explicitly abandon it. Deterministic
+Parse/Policy paths and reference schedules do not qualify this branch. Read errors
+carry no candidate and no protocol retry promise, even when source access is ready.
+
 ## Generic inference and declared defaults
 
 ```vero

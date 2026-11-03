@@ -80,7 +80,10 @@ A borrowed iterator/target loop returning only Refused would be simpler when bot
 remain caller-owned. This case deliberately hands ownership to the existing fold
 and then recovers it; its error bundle is not mandatory collection syntax. Returning
 only the cause, rebuilding an empty List or restarting the original input would
-discard recovery state or replay already accepted work.
+discard recovery state or replay already accepted work. For an origin-indexed stream,
+see the [borrowed-source collection policy](../streaming-pipeline/README.md#collection-recovery-policy):
+a source-borrowing candidate cannot be packaged beside a moved source as this fixed-
+Item iterator's remainder can.
 
 ## Why the iterator owns a remainder
 

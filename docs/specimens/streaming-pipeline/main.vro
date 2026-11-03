@@ -7,6 +7,86 @@ import "io.vro"
 import "faults.vro"
 import "pipeline.vro"
 import "retained.vro"
+import "collection.vro"
+import "../row-store/watch.vro"
+
+fn collection_refusal() -> bool {
+    let input: Array[u8, 9] = [2, 1, 10, 2, 1, 20, 2, 1, 30]
+    var scratch: Array[u8, 4] = [0; 4]
+    var buffers = pool.Pool.new(scratch.view_mut())
+    var source = stream.Framed.new(input.view(), mut buffers)
+    var rows = store.Bounded[store.Row].new(1)
+    var refused = match collection.run(mut source, fn[mut rows](row) { rows.insert(row) }) {
+        Err(collection.Error.Insert(error)) => {
+            let store.Refused { item, cause } = error
+            let policy = match cause { store.Cause.Policy => { true }, _ => { false } }
+            if not policy { return false }
+            item
+        },
+        _ => { return false }
+    }
+    let before = source.frames()
+    refused.value = 21
+    refused.payload[1] = 21
+    var items = rows.into_items()
+    if let Err(_) = items.try_reserve(2) { return false }
+    if let Err(_) = items.try_push(refused) { return false }
+    if let Err(_) = collection.run(mut source, fn[mut items](row) { items.try_push(row) }) {
+        return false
+    }
+    let frames = source.frames()
+    let _ = source
+    var lease = buffers.checkout().unwrap()
+    (deref lease.get_mut())[0] = 99
+    (deref lease.get_mut())[1] = 99
+    let _ = lease
+    let _ = buffers
+    (before == 2 and frames == 3 and items.len() == 3
+        and items.get(0).unwrap().value == 10 and items.get(0).unwrap().payload[1] == 10
+        and items.get(1).unwrap().value == 21 and items.get(1).unwrap().payload[1] == 21
+        and items.get(2).unwrap().value == 30 and items.get(2).unwrap().payload[1] == 30
+        and scratch[0] == 99 and scratch[1] == 99)
+}
+
+fn collection_candidate() -> bool {
+    let input: Array[u8, 8] = [2, 1, 10, 1, 1, 2, 1, 30]
+    var scratch: Array[u8, 4] = [0; 4]
+    var buffers = pool.Pool.new(scratch.view_mut())
+    var source = stream.Framed.new(input.view(), mut buffers)
+    var rows = List[store.Row].new()
+    var calls: int = 0
+    var callback_drops: int = 0
+    let guard = watch.Watched.new((), mut callback_drops)
+    let item = match collection.run(mut source, fn[guard, mut rows, mut calls](row) {
+        let _ = ref guard
+        calls += 1
+        rows.try_push(row)
+    }) {
+        Err(collection.Error.Parse { item, cause: stream.ParseError.WrongLength }) => { item },
+        _ => { return false }
+    }
+    let retained = match item.decode() {
+        Err(stream.ParseError.WrongLength) => { true },
+        _ => { false }
+    }
+    let held = (retained and callback_drops == 1 and calls == 1 and rows.len() == 1
+        and rows.get(0).unwrap().payload[1] == 10)
+    let _ = item
+    let before = source.frames()
+    if let Err(_) = collection.run(mut source, fn[mut rows](row) { rows.try_push(row) }) {
+        return false
+    }
+    let frames = source.frames()
+    let _ = source
+    var lease = buffers.checkout().unwrap()
+    (deref lease.get_mut())[0] = 99
+    (deref lease.get_mut())[1] = 99
+    let _ = lease
+    let _ = buffers
+    (held and before == 2 and frames == 3 and rows.len() == 2
+        and rows.get(0).unwrap().payload[1] == 10 and rows.get(1).unwrap().payload[1] == 30
+        and scratch[0] == 99 and scratch[1] == 99)
+}
 
 fn success() -> bool {
     let input: Array[u8, 9] = [2, 1, 10, 2, 0, 3, 2, 1, 20]
@@ -283,7 +363,8 @@ fn main() -> i64 {
     if (success() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
         and completion_failure_destroys_success()
-        and retained_completion(abandon: false) and retained_completion(abandon: true)) {
+        and retained_completion(abandon: false) and retained_completion(abandon: true)
+        and collection_refusal() and collection_candidate()) {
         0
     } else {
         1

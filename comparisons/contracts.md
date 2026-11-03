@@ -88,6 +88,16 @@ annotation was compiled.
   instead deliberately hands ownership to the existing fold and returns prefix,
   actual failed item and tail together. It needs no new standard collect protocol;
   a borrowed loop remains a simpler alternative when ownership stays with the caller.
+- **Candidate escape is a recovery policy.** The local
+  [Rust Source](rust/src/source.rs) ties each frame family to its current borrow.
+  [OCaml's selector](ocaml/pipeline.ml) explicitly disarms release on accepted-item
+  transfer, whereas its scoped fold and [Koka's process-item](koka/process.kk) release
+  the candidate on exit. A scoped/terminal handler remains simpler when nothing must
+  escape. Vero's [lending collection](../docs/specimens/streaming-pipeline/README.md#collection-recovery-policy)
+  chooses another application policy: parse/copy errors retain the candidate, but
+  insertion sees only an independent owned row. Its actual E, not a fictitious
+  source-plus-frame bundle, determines recovery after insertion failure. These source
+  comparisons do not execute that new Vero route or qualify native allocator refusal.
 - **Progress separate from failure.** Go's `(n, err)`, Zig's tagged progress, Odin's
   progress record, Rust's error-prefix accumulation and Roc's threaded state all
   independently arrive at "never lose an accepted prefix; never count old pending

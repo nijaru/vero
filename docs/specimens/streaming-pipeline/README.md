@@ -17,6 +17,7 @@ Start with [the driver](main.vro), then follow the implementations:
 | [pool](pool.vro) | Generic checkout, automatic return, explicit detachment |
 | [store](store.vro) | Owned row construction, generic fallible insertion, actual refused owner |
 | [io](io.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
+| [collection](collection.vro) | Borrowed-source collection with current-candidate errors and an owned-row insertion callback; a separate application recovery policy |
 | [retained](retained.vro) | Application-level completion retry that keeps the actual successful value; not another standard API |
 | [faults](faults.vro) | Adapter returning an accepted prefix and error in the same write |
 
@@ -72,6 +73,8 @@ that native OOM behavior has been qualified.
 | `success` | Three frames, two rows, sum 30, checksum 32, audit calls 4, output `[10,20]`, one flush; two later checkouts preserve a sentinel; backing storage usable after pool disposal | Rejected-frame cleanup, generic accepted-item return, repeated callback access, genuine buffer recycling |
 | `refused_item` | Policy refusal returns the actual row 20 with payload `[1,20]`; first row retained, audit calls 3, no output emitted | Non-Copy refusal recovery; pending byte 10 is discarded on body failure |
 | `borrowed_refusal` | Zero-capacity policy returns the actual borrowed lease; mutation through it survives its later return to the pool | Generic refusal must not require Copy/static or erase borrowed cleanup |
+| `collection_refusal` | Insert row 10, return actual independent row 20 on Policy refusal, edit it to 21 and continue from frame three into the same List; final rows/payloads 10/21/30 survive scratch overwrite | Consuming an Insert error leaves no candidate payload; source becomes available while actual E/row survives, without replay or replacement collection |
+| `collection_candidate` | Malformed frame two remains in Parse error; callback guard has dropped once and only row 10 was inserted; dispose candidate, resume frame three, retain independent rows 10/30 | Candidate protection through callback cleanup, source loan survives error delivery, explicit abandonment before producer reuse |
 | `parse_error_returns_buffer` | WrongLength, no stored rows/output; pool can be checked out afterward | Error propagation through a borrowed decode and lexical lease cleanup |
 | `partial_write_retry` | First drain emits 10 and returns a live buffer containing only 20; retry emits 20 once | Prefix acceptance must not cause resubmission or loss |
 | `error_with_prefix_retry` | An Err accepts 10 in its own call; only 20 remains and is retried | Error progress must count even without an earlier successful write |
@@ -88,6 +91,50 @@ write followed by one zero-acceptance error, then permits retry. Flush failures 
 also one-shot. Negative policy limits, allowances or failure counts violate
 constructor preconditions. These faults belong to ordinary concrete implementations,
 not compiler flags or alternate semantic rules.
+
+## Collection recovery policy
+
+[collection.run](collection.vro) borrows the caller's Source and acquires an insertion
+callable by value. It decodes each frame, explicitly copies its payload into an owned
+Row, then passes only that Row to the callable. It is not process with a different
+error alias: it performs no selection, accounting or output. Processor.run keeps its
+existing terminal policy.
+
+The collection error distinguishes the stage that still owns the current work:
+
+| Error | Current work retained | Caller recovery boundary |
+|---|---|---|
+| Read(cause) | No acquired candidate | No generic retry promise; Framed may already have consumed the length header |
+| Parse { item, cause } | Actual opaque S.Item[origin s] | Inspect or discard the current candidate; its actual source/storage loans remain |
+| Own { item, cause } | Actual candidate, no partial owned row | Retry copying that candidate without calling next again, or discard it |
+| Insert(error) | Exactly what the fixed E retains | The concrete Refused[Row] carries an independent row; arbitrary E need not |
+
+The collector does not return an owned Source beside its source-borrowing item.
+Keeping source and target caller-owned avoids that self-reference. Consuming Insert
+and extracting E leaves no candidate payload, but does not erase actual E dependencies
+or loans published by cleanup. Retry still needs actual source acquisition, not merely
+expiry of a type origin. The callable receives no frame or decoded view, so it does
+not need the fresh-family predicate relationship required by lending selection.
+Each invocation borrows its environment; the acquired F value cleans up on exit,
+not after each row. Continuing callback state must be borrowed or returned explicitly.
+No target changes, destructor effects or consumed input are rolled back.
+
+Lexical catch constructs candidate errors only on the executed error path. An eager
+map_err closure owning item would acquire it even on decode success, when the
+successful Record can still borrow that item. On copy failure, Record's last use
+has ended; its plain shared-view cleanup does not observe the candidate. Ordinary
+acquisition permits returning the whole item, not a view of a dying local slot.
+
+The refusal driver removes the bounded insertion policy with into_items, not by
+reconstructing its accepted prefix. try_reserve(2) covers the two outer List pushes,
+**not** the separate payload-copy allocation for the final frame. The candidate driver
+abandons its malformed packet, rather than repairing or rereading it. Both overwrite
+the recycled buffer through a fresh lease after source cleanup, requiring unchanged
+owned payloads. Direct scratch observations follow disposal of that lease and pool.
+The deterministic Parse and Policy paths do not exercise Own's native allocator
+refusal; that branch still needs injected native allocation failure and checking of
+actual candidate/prefix preservation. A scoped handler or terminal error remains
+simpler when no candidate needs to escape.
 
 ## Completion policy
 

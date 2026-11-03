@@ -116,9 +116,12 @@ need coherent traits, standard reference forwarding, callable bounds and locatio
 sensitive cleanup; source review does not deliver them. The
 [row-store collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
 now composes affine list growth/refusal with the same owned fold, preserving prefix,
-uninserted item and tail. Qualify that recovery and allocation discipline; continue
-with growable collections, consumer-required lending adapters, and a hash map rather
-than treating this bounded composition case as the whole collection library.
+uninserted item and tail. The separate
+[lending collection policy](specimens/streaming-pipeline/README.md#collection-recovery-policy)
+keeps the producer caller-owned: candidate errors retain its loan, independent-row
+errors do not. Qualify both recovery/allocation disciplines; continue with growable
+collections, consumer-required lending adapters, and a hash map rather than treating
+these bounded composition cases as the whole collection library.
 Audit full algorithms and callers against independent
 behavior and complexity expectations; missing allocation or indexing primitives are
 not permission for unexplained helpers or a second ownership model.

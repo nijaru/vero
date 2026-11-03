@@ -51,6 +51,13 @@ lambda adapter. These signatures are not textually identical; their public
 origin-adaptation proof must cover every admitted invocation. Repeating this change
 for opaque invariant family arguments is not generally valid.
 
+The collection helper's insertion step may instead borrow a continuing callable.
+Keep its actual state rather than reconstructing it after failure. For equivalent
+observations, dispose that original environment at the same logical boundary;
+ending its borrowed descriptor alone does not destroy it. Its input is the
+independent owned Row, not the source's fresh family item; do not add a universal
+family binder or Copy/static bound merely to admit this callback.
+
 ## Mutations that must reject
 
 ### Retain a frame across the next reusable-buffer borrow
@@ -60,6 +67,19 @@ ending it. The first lease still retains the receiver/storage loan. Runtime inde
 only one checkout actually succeeding, or a declared common origin cannot prove
 permission for that second whole-source borrow. Explicitly dispose the first item
 before borrowing again to recover the original streaming behavior.
+
+### Erase a retained collection candidate
+
+Read, move or reenter the whole source while a returned Parse/Own candidate still
+needs it. Its presence in an error does not end its actual loan. Returning an owned
+source beside that candidate would acquire the suspended source, not manufacture a
+safe self-referential bundle. Disposing only the cause does not dispose the item.
+After consuming Insert and extracting its actual E, conversely, do not invent a
+candidate loan absent from that variant; preserve only dependencies really in E.
+
+Replace the lexical decode handler with map_err and an owning item capture. Capture
+acquisition happens before the result is selected; the successful Record may still
+borrow item. Delaying callback invocation cannot repair that eager move.
 
 ### Move a lease while a derived view remains needed
 
@@ -145,6 +165,18 @@ well-formedness constraints, not just the printed input/output shapes or one cal
 - Truncate input after the length prefix, or supply length 5 for the four-byte scratch
   buffer. Early ReadError must return the checked-out buffer. Input progress already
   made is not rolled back; these errors do not promise that retry resumes a packet.
+- For collection, refuse the payload copy before calling insertion. Keep the actual
+  current candidate and existing target prefix. Retry copying that frame without
+  another next call, or abandon it; no partial row or input replay is implied. Native
+  allocator injection remains required, not a deterministic parse-error substitute.
+- Keep a malformed collection candidate across insertion-environment cleanup. The
+  guard counter is 1, insertion calls 1 and prefix row 10 remains; inspect WrongLength,
+  then explicitly dispose the candidate before continuing to row 30. The body has not
+  silently skipped, repaired or reread the failing frame.
+- Refuse insertion with actual row 20, consume Insert and keep that row while reading
+  source progress. Remove the policy wrapper, edit actual row/payload to 21, insert it
+  before resuming the tail, and overwrite recycled scratch without changing any owned
+  payload. Outer-list reservation does not prepay later per-row payload copies.
 - Set the store limit to zero for an independently borrowed Lease, as borrowed_refusal
   does. Recover and use the actual lease, then destroy the refusal/store before trying
   the pool again. A nonstatic owner must not become Copy or static to cross refusal.
