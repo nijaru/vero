@@ -1,5 +1,6 @@
 use super::literals::{Literal, Value};
 use crate::{
+    ast::NumberKind,
     ir::{FloatType, IntegerType, Ty},
     source::{Diagnostic, Result, Span},
 };
@@ -73,7 +74,7 @@ impl Numbers {
     }
 
     fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
-        let floating = value.floating;
+        let kind = value.kind;
         match self.literals.entry(site) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(LiteralState::Source(value));
@@ -86,14 +87,26 @@ impl Numbers {
             }
         }
         let ty = self.variable(site);
-        if floating && !self.floating(&ty) {
+        if kind == NumberKind::Float && !self.floating(&ty) {
             return Err(Diagnostic::new(
                 site,
                 "T001",
                 "floating literal requires a floating type",
             ));
         }
-        Ok(ty)
+        if kind == NumberKind::Byte {
+            let byte = Ty::Integer(IntegerType::U8);
+            if !self.equate(&ty, &byte) {
+                return Err(Diagnostic::new(
+                    site,
+                    "T001",
+                    "scalar byte literal has type U8",
+                ));
+            }
+            Ok(byte)
+        } else {
+            Ok(ty)
+        }
     }
 
     pub fn integer_pattern(&mut self, bound: &crate::ast::IntegerBound) -> Result<(Ty, i128)> {

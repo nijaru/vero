@@ -32,6 +32,8 @@ mod borrowed_lease_slots;
 mod borrowed_lease_wrapped_optional;
 #[path = "semantics/branching.rs"]
 mod branching;
+#[path = "semantics/byte_literals.rs"]
+mod byte_literals;
 #[path = "semantics/checking.rs"]
 mod checking;
 #[path = "semantics/collections.rs"]

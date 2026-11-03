@@ -340,9 +340,16 @@ impl Expr {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumberKind {
+    Integer,
+    Float,
+    Byte,
+}
+
 #[derive(Clone, Debug)]
 pub struct NumberLiteral {
-    pub floating: bool,
+    pub kind: NumberKind,
     pub digits: String,
     pub radix: u32,
 }

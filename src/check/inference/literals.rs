@@ -8,7 +8,7 @@ pub(super) struct Literal {
     digits: String,
     radix: u32,
     negative: bool,
-    pub floating: bool,
+    pub kind: ast::NumberKind,
 }
 
 #[derive(Clone, Copy)]
@@ -23,12 +23,15 @@ impl Literal {
             digits: source.digits.chars().filter(|&ch| ch != '_').collect(),
             radix: source.radix,
             negative,
-            floating: source.floating,
+            kind: source.kind,
         }
     }
 
     pub fn mathematical_integer(&self) -> Option<i128> {
-        assert!(!self.floating, "integer-selected mathematical literal");
+        assert!(
+            self.kind != ast::NumberKind::Float,
+            "integer-selected mathematical literal"
+        );
         let magnitude = self.digits.chars().try_fold(0_u64, |n, digit| {
             n.checked_mul(u64::from(self.radix))?.checked_add(u64::from(
                 digit.to_digit(self.radix).expect("validated digit"),
@@ -172,7 +175,7 @@ mod tests {
                     digits,
                     radix,
                     negative: false,
-                    floating: false,
+                    kind: ast::NumberKind::Integer,
                 };
                 for negative in [false, true] {
                     literal.negative = negative;

@@ -37,6 +37,7 @@ impl Elaborator<'_> {
     ) -> Result<Ty> {
         if operator == Unary::Neg
             && let ast::ExprKind::Number(literal) = &syntax.kind
+            && literal.kind != ast::NumberKind::Byte
         {
             if matches!(expected, Some(Ty::Integer(kind)) if !kind.signed()) {
                 return Err(Diagnostic::new(

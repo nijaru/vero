@@ -170,6 +170,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Ident(_)
         | Kind::Origin(_)
         | Kind::Int(_)
+        | Kind::Byte(_)
         | Kind::Float(_)
         | Kind::Bytes(_)
         | Kind::Text(_)

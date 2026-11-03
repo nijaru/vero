@@ -1,0 +1,78 @@
+fn identity[T](value: T) -> T { value }
+
+fn decimal(input: ByteView) -> Result[U8, U8] {
+    var value: U8 = 0
+    var index: U64 = 0
+    while index < input.len() {
+        let byte = input.at(index)
+        match byte {
+            b'0'..=b'9' => {},
+            _ => { return Err(byte) }
+        }
+        value = value * 10 + (byte - b'0')
+        index = index + 1
+    }
+    Ok(value)
+}
+
+fn outcome(value: Result[U8, U8]) -> I64 {
+    match value {
+        Ok(value) => { I64.from(value) },
+        Err(byte) => { I64.from(byte) }
+    }
+}
+
+fn classify(value: &U8) -> U8 {
+    match value {
+        b'0'..=b'9' => { 1 },
+        b'A'..=b'Z' => { 2 },
+        b'\0'..=b'\xff' => { 0 }
+    }
+}
+
+struct Owned { bytes: Bytes }
+impl Drop for Owned {
+    fn drop(self: &mut Owned) -> Unit {
+        let _ = print_i64(I64.from(self.bytes.at(0)))
+    }
+}
+
+fn choose[T](byte: U8, left: T, right: T) -> T {
+    match byte {
+        b'A' => { left },
+        _ => { right }
+    }
+}
+
+fn owned(byte: U8) -> Owned {
+    var data = bytes()
+    data.push(byte)
+    Owned { bytes: data }
+}
+
+fn main() -> Result[I64, IoError] {
+    print_i64(outcome(decimal(b"65")))?
+    print_i64(outcome(decimal(b"255")))?
+    print_i64(outcome(decimal(b"7x")))?
+    var failures = 0
+    var index = 0
+    while index < 256 {
+        let byte = U8.from(index)
+        let expected = if index >= 48 && index <= 57 { 1 } else {
+            if index >= 65 && index <= 90 { 2 } else { 0 }
+        }
+        if classify(&byte) != expected { failures = failures + 1 }
+        index = index + 1
+    }
+    print_i64(failures)?
+    print_i64(I64.from(identity(b'\xe9')))?
+    print_i64(I64.from(b"é".len()))?
+    let kept = choose(b'A', owned(b'\xff'), owned(b'A'))
+    print_i64(I64.from(kept.bytes.at(0)))?
+    let _ = kept
+    let b'\0'..=b'\xff' = b'\x7f'
+    print_i64(I64.from(~b'\xff'))?
+    print_i64(I64.from(b'\xff'.wrapping_add(2)))?
+    print_i64(I64.from(U16.from(b'\xff') + 1))?
+    Ok(0)
+}

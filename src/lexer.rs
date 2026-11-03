@@ -6,6 +6,7 @@ pub(crate) enum Kind<'a> {
     Origin(&'a str),
     Int(&'a str),
     Float(&'a str),
+    Byte(u8),
     Bytes(Vec<u8>),
     Text(Vec<u8>),
     Fn,
@@ -121,6 +122,8 @@ fn scan<'a>(
         }
         let kind = if attribute {
             lexer.attribute()?
+        } else if byte == b'b' && text.as_bytes().get(lexer.offset + 1) == Some(&b'\'') {
+            Kind::Byte(lexer.byte()?)
         } else if byte == b'b' && text.as_bytes().get(lexer.offset + 1) == Some(&b'"') {
             lexer.offset += 1;
             Kind::Bytes(lexer.string()?)
@@ -455,6 +458,97 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn byte(&mut self) -> Result<u8> {
+        let start = self.offset;
+        self.offset += 2; // b'
+        let Some(ch) = self.text[self.offset..].chars().next() else {
+            return Err(self.error(start, self.offset, "unterminated scalar byte literal"));
+        };
+        self.offset += ch.len_utf8();
+        let value = match ch {
+            '\\' => {
+                let Some(escape) = self.text[self.offset..].chars().next() else {
+                    return Err(self.error(start, self.offset, "unterminated scalar byte escape"));
+                };
+                self.offset += escape.len_utf8();
+                match escape {
+                    'n' => b'\n',
+                    'r' => b'\r',
+                    't' => b'\t',
+                    '0' => 0,
+                    '\\' => b'\\',
+                    '\'' => b'\'',
+                    '"' => b'"',
+                    'x' => {
+                        let mut value = 0;
+                        for _ in 0..2 {
+                            let Some(digit) = self.text[self.offset..].chars().next() else {
+                                return Err(self.error(
+                                    start,
+                                    self.offset,
+                                    "hex escape requires two hexadecimal digits",
+                                ));
+                            };
+                            self.offset += digit.len_utf8();
+                            let Some(digit) = digit.to_digit(16) else {
+                                return Err(self.error(
+                                    start,
+                                    self.offset,
+                                    "hex escape requires two hexadecimal digits",
+                                ));
+                            };
+                            value = value * 16 + digit as u8;
+                        }
+                        value
+                    }
+                    _ => {
+                        return Err(self.error(
+                            start,
+                            self.offset,
+                            "unsupported scalar byte escape",
+                        ));
+                    }
+                }
+            }
+            ' '..='~' if ch != '\'' => ch as u8,
+            _ => {
+                return Err(self.error(
+                    start,
+                    self.offset,
+                    "scalar byte literal requires one printable ASCII character or escape",
+                ));
+            }
+        };
+        if !self.take(b'\'') {
+            return Err(self.error(
+                start,
+                self.offset,
+                "scalar byte literal must contain exactly one byte and a closing apostrophe",
+            ));
+        }
+        if self
+            .text
+            .as_bytes()
+            .get(self.offset)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            while self
+                .text
+                .as_bytes()
+                .get(self.offset)
+                .is_some_and(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+            {
+                self.offset += 1;
+            }
+            return Err(self.error(
+                start,
+                self.offset,
+                "scalar byte literals do not accept suffixes",
+            ));
+        }
+        Ok(value)
+    }
+
     fn string(&mut self) -> Result<Vec<u8>> {
         let start = self.offset;
         self.offset += 1;
@@ -632,6 +726,89 @@ mod tests {
                 error.span.start < error.span.end && error.span.end <= text.len(),
                 "{text}: {error:?}"
             );
+        }
+    }
+
+    #[test]
+    fn scalar_bytes_accept_printable_ascii_escapes_and_every_hex_value() {
+        let mut cases = vec![
+            (r"b'\n'".to_string(), b'\n'),
+            (r"b'\r'".to_string(), b'\r'),
+            (r"b'\t'".to_string(), b'\t'),
+            (r"b'\0'".to_string(), 0),
+            (r"b'\\'".to_string(), b'\\'),
+            (r"b'\''".to_string(), b'\''),
+            (r#"b'\"'"#.to_string(), b'"'),
+        ];
+        for byte in b' '..=b'~' {
+            if !matches!(byte, b'\'' | b'\\') {
+                cases.push((format!("b'{}'", char::from(byte)), byte));
+            }
+        }
+        for byte in 0..=u8::MAX {
+            cases.push((format!("b'\\x{byte:02x}'"), byte));
+            cases.push((format!("b'\\x{byte:02X}'"), byte));
+        }
+        for (source, value) in cases {
+            let tokens = lex(&source, 7).unwrap();
+            assert_eq!(tokens.len(), 2, "{source}");
+            assert_eq!(tokens[0].kind, Kind::Byte(value), "{source}");
+            assert_eq!(
+                tokens[0].span,
+                Span {
+                    source: 7,
+                    start: 0,
+                    end: source.len()
+                }
+            );
+        }
+        let tokens = lex("b'\\xe9' b\"é\" 'data byte", 0).unwrap();
+        assert_eq!(tokens[0].kind, Kind::Byte(233));
+        assert_eq!(tokens[1].kind, Kind::Bytes(vec![0xc3, 0xa9]));
+        assert_eq!(tokens[2].kind, Kind::Origin("data"));
+        assert_eq!(tokens[3].kind, Kind::Ident("byte"));
+    }
+
+    #[test]
+    fn malformed_scalar_bytes_reject_without_splitting_utf8_spans() {
+        let mut cases = [
+            "b'",
+            "b''",
+            "b'ab'",
+            "b'é'",
+            "b'\\",
+            "b'\\q'",
+            "b'\\u{41}'",
+            "b'\\101'",
+            "b'\\x'",
+            "b'\\x0'",
+            "b'\\xGG'",
+            "b'\\x000'",
+            "b'\\xé0'",
+            "b'\\x0é'",
+            "b'\\é'",
+            "b'a'u8",
+            "b'a'0",
+            "b'a'_",
+            "b'a",
+            "b'\\n",
+            "b'\\x00",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect::<Vec<_>>();
+        for byte in 0..=0x7f {
+            if !(b' '..=b'~').contains(&byte) {
+                cases.push(format!("b'{}'", char::from(byte)));
+            }
+        }
+        for source in cases {
+            let error = lex(&source, 3).unwrap_err();
+            assert_eq!(error.code, "lex", "{source:?}");
+            assert_eq!(error.span.source, 3);
+            assert!(error.span.start < error.span.end, "{error:?}");
+            assert!(source.is_char_boundary(error.span.start), "{error:?}");
+            assert!(source.is_char_boundary(error.span.end), "{error:?}");
         }
     }
 

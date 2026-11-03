@@ -112,7 +112,10 @@ It compares escaped scalar byte values with an independently spelled byte string
 checks u8 overflow at FF and explicitly widens before producing 256. The diagnostic
 fixture also uses `[b'A', b'\xff']` while expecting `[65, 255]`: a byte literal is a
 u8 value, not a character or a special Debug type. These use the accepted
-[scalar byte contract](../../core-design.md#scalar-byte-literals), not current compiler support.
+[scalar byte contract](../../core-design.md#scalar-byte-literals). The compiler now
+supports byte expressions and integer patterns under its
+[current numeric rules](../../language.md#numbers-and-conversions); that does not
+execute this driver or deliver its const, fallback-default, array and Debug dependencies.
 
 ## Fixed operator interfaces
 

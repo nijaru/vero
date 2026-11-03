@@ -788,7 +788,7 @@ impl<'a> Parser<'a> {
                 span: token.span,
             });
         }
-        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
+        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus | Kind::Byte(_)) {
             let integer = self.integer_pattern()?;
             return Ok(BindingPattern {
                 span: integer.span(),
@@ -1186,6 +1186,11 @@ impl<'a> Parser<'a> {
                 };
                 return Ok(number(digits, floating, token.span));
             }
+            Kind::Byte(value) => {
+                let value = *value;
+                let token = self.bump();
+                return Ok(byte_number(value, token.span));
+            }
             Kind::Bytes(_) | Kind::Text(_) => {
                 let token = self.bump();
                 let kind = match token.kind {
@@ -1370,14 +1375,18 @@ impl<'a> Parser<'a> {
     fn integer_bound(&mut self) -> Result<IntegerBound> {
         let minus = self.eat(&Kind::Minus);
         let token = self.bump();
-        let Kind::Int(text) = token.kind else {
-            return Err(Diagnostic::new(
-                token.span,
-                "parse",
-                "expected an integer literal pattern bound",
-            ));
+        let expression = match token.kind {
+            Kind::Int(text) => number(text, false, token.span),
+            Kind::Byte(value) if minus.is_none() => byte_number(value, token.span),
+            _ => {
+                return Err(Diagnostic::new(
+                    token.span,
+                    "parse",
+                    "expected an integer literal or scalar byte pattern bound",
+                ));
+            }
         };
-        let ExprKind::Number(literal) = number(text, false, token.span).kind else {
+        let ExprKind::Number(literal) = expression.kind else {
             unreachable!("integer literal")
         };
         Ok(IntegerBound {
@@ -1454,7 +1463,7 @@ impl<'a> Parser<'a> {
             pattern.span = start.join(self.expect(&Kind::RParen, "')' after grouped pattern")?);
             return Ok(pattern);
         }
-        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus) {
+        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus | Kind::Byte(_)) {
             let integer = self.integer_pattern()?;
             return Ok(Pattern {
                 span: integer.span(),
@@ -1561,6 +1570,17 @@ impl<'a> Parser<'a> {
     }
 }
 
+fn byte_number(value: u8, span: Span) -> Expr {
+    Expr {
+        kind: ExprKind::Number(NumberLiteral {
+            kind: NumberKind::Byte,
+            digits: value.to_string(),
+            radix: 10,
+        }),
+        span,
+    }
+}
+
 fn is_path(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Name(_) => true,
@@ -1579,7 +1599,11 @@ fn number(text: &str, floating: bool, span: Span) -> Expr {
     };
     Expr {
         kind: ExprKind::Number(NumberLiteral {
-            floating,
+            kind: if floating {
+                NumberKind::Float
+            } else {
+                NumberKind::Integer
+            },
             digits: digits.into(),
             radix,
         }),

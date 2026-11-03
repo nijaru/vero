@@ -18,7 +18,9 @@ impl FunctionChecker<'_> {
         syntax: &ast::Expr,
         span: Span,
     ) -> Result<Expr> {
-        if operator == Unary::Neg && matches!(syntax.kind, ast::ExprKind::Number(_)) {
+        if operator == Unary::Neg
+            && matches!(&syntax.kind, ast::ExprKind::Number(literal) if literal.kind != ast::NumberKind::Byte)
+        {
             return Ok(self.numeric_literal(span));
         }
         let (wanted, _) = self.typing.operands(span).clone();

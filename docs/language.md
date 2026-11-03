@@ -1100,6 +1100,18 @@ including negative zero, diagnose. Local constraints are solved before integer I
 and floating F64 defaults. Later uses may infer U8, for example, but cannot give one
 binding different types. Integer literals may select a float without a runtime cast.
 
+Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type U8 in
+expressions and integer patterns, including range bounds. They accept exactly one
+printable ASCII character or a supported escape; the
+[byte spelling contract](core-design.md#scalar-byte-literals) defines the complete
+grammar and invalid forms. They do not widen, select a float, or retype a rigid
+parameter. Byte patterns can constrain an unresolved local to U8 after ordinary
+reference adjustment, but cannot change an already selected integer type. Ordinary
+numeric range bounds can share that U8 context. `b'\xff' + 1` is checked U8
+arithmetic; widen explicitly before adding to produce 256. A borrowed scalar literal
+has ordinary temporary storage, not a byte string's static backing. Named constants
+and generic defaults remain unimplemented, including their byte-literal witnesses.
+
 | Primitive operation | Current contract in all build modes |
 |---|---|
 | +, -, *, signed unary - | Exact result or overflow trap |
@@ -1412,7 +1424,7 @@ proposal. The following are **not current compiler capabilities**:
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Fixed-u8 scalar byte literals in expressions/constants/patterns; tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
+| Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
