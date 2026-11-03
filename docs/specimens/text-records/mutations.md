@@ -21,21 +21,21 @@ outcomes, not results from the current compiler.
 - Replace offsets with stored views into the Document's own owned Text. This is an
   architectural change to an excluded self-referential representation, not a harmless
   refactor. Separate owner/view scopes or keep the numeric offsets.
-- Compare the existing Text/from_view/append route with Builder. Count the temporary
-  owner, copied substring and final validation scan explicitly. Existing fatal copy/
-  growth conveniences are not magically the same recoverable interface as Builder.
+- Compare render's repeated use of the original document view with render_existing's
+  copied output substring. The latter pays for an unnecessary owner and second copy
+  and uses fatal conveniences. Text.try_append preserves validated text without a
+  final validation scan; prefix scalar counting still performs its requested scans.
 - Substitute an ordinary generic reserve-and-copy helper for try_extend_from_slice.
   Preserve Copy, full preflight refusal, old prefix and real embedded loans. Do not
   add a trusted private-body borrowing postcondition or snapshot an overlapping input.
-- Replace duplication's index loop with a growing-end loop. It is not equivalent:
-  the intended input is the old fixed range, not the newly appended suffix.
 
 ## Reject for the intended reason
 
 - Append a Text-backed view to that same Text, including a copied view descriptor.
   It remains borrowed at exclusive receiver activation; reservations do not make
-  the source independent. Create an explicit independent owner or use checked offsets
-  with the private Bytes builder instead.
+  the source independent. Reuse an independent original source when available, or
+  make a separate fallible Text copy before destination append. Offsets alone do
+  not authorize a self-view across growth.
 - Move, consume or mutate Document while a found view or copied descendant is still
   needed. Backing address stability and iterator/view-wrapper disposal do not erase
   the actual loan.
@@ -64,17 +64,23 @@ outcomes, not results from the current compiler.
 - Refuse offset-list insertion after some valid rows, including a later malformed
   row. Under this one-pass algorithm allocation can win before later syntax; a
   global syntax-first policy requires another pass or storage strategy.
-- Refuse Builder's preflight reservation. Owner, bytes and capacity remain unchanged.
-  Native OOM injection is still required before claiming allocator-failure execution;
-  an invalid range or simulated policy refusal is not that evidence.
-- Change u8 push to a potentially refusing operation after partial UTF-8 mutation,
-  invoke an observing callback there, or expose mutable raw bytes. Each breaks the
-  builder's stated normal-return invariant unless its contract/algorithm changes.
-- Return a Span from another builder or reuse stale offsets. It is merely current-
-  buffer coordinates: check bounds/boundaries again, and do not infer owner identity.
-- Propagate a builder error from render. The method preserved its borrowed receiver,
-  but render drops its local output by ordinary cleanup. Returning partial output
-  for retry would be a different, explicit owning error policy.
+- Refuse Text.try_append's complete preflight. Owner, bytes and capacity remain
+  unchanged; empty input needs no allocation. Test int/layout-limit refusal before
+  overflowing arithmetic. Native OOM injection is still required before claiming
+  allocator-failure execution; a simulated refusal is not that evidence.
+- Allocate again after inserting a partial UTF-8 suffix, allow a recoverable exit
+  there, or observe an invalid Text. That violates the append contract. Known-valid
+  fragments do not require scanning the existing prefix again.
+- Use another Text's coordinates or stale offsets. They select the current input
+  under bounds/boundary checks, not an owner-identity or Unicode/grapheme proof.
+- Retain an observed prefix beyond its invocation in continuing callback state,
+  a stored closure or delayed Drop. The fresh input origin cannot escape into fixed P;
+  invocation-local guards may still inspect it before returning. Explicit independent
+  Text copies or scalar counts are different.
+- Refuse growth after the first observer call. Its counters remain changed, no
+  later observer runs, and the renderer drops its local output and acquired callback
+  normally. A method preserved its receiver; the caller did not return it in an error.
+  Returning partial output/state for retry would require an explicit owning policy.
 
 ## Resumable output
 

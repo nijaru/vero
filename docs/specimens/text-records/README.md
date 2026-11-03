@@ -1,7 +1,7 @@
 # Owned text, borrowed queries, and report edits
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro),
-[document.vro](document.vro), [builder.vro](builder.vro), and [index.vro](index.vro) with the
+[document.vro](document.vro) and [index.vro](index.vro) with the
 [chosen text contract](../../core-design.md#10-bytes-and-validated-text).
 This is a separate UTF-8 workload, not a change to the runnable records example or
 the comparison corpus's ASCII protocol.
@@ -41,12 +41,12 @@ fails the driver; main returns 0 only when all cases pass.
 
 | Case | Expected | Distinct risk |
 |---|---|---|
-| `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins through a function value; exact encoding; copied output has no document loan |
+| `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; two observed prefixes have `(6 bytes, 5 scalars)` and `(13, 11)`; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins, continuing validated Text inspection, nonretaining higher-ranked observer, copied output with no document loan |
 | `recover_utf8` | Invalid byte at 5 returns actual Bytes; hold pure Utf8Error while replacing that byte; reload finds `a` | No replacement decoding, hidden owner reconstruction or error-to-input loan |
 | `recover_syntax` | Missing LF at 7 returns actual Bytes after successful UTF-8 validation; append LF and reload `ok` | Source-owner recovery after the offset parser fails |
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
-| `range_failures` | Interior empty range fails without mutation; its error survives another append; outside or negative range fails Bounds before inspecting bytes; empty boundary succeeds; whole old range duplicates once to `éxéx` | Nonborrowing errors, fixed old endpoint, no live source view across growth |
+| `range_failures` | Interior empty slice fails; its error survives fallible append; outside/negative slices fail Bounds; empty boundary and empty append succeed; explicit independent Text copy then append produces `éxéx` | Nonborrowing errors across continuing growth, ordinary overlap exclusion, visible temporary/copy cost when a range really is output-derived |
 | `resumable_report` | After Document cleanup, first send accepts 12 report bytes while sink emitted 11 and buffer retains `C3`; Text slicing at cursor 12 fails Boundary; move report and resume byte suffix `A9 LF`; downstream flush fails after all 14 bytes; retry completion, yielding exact report once and two flush calls | Valid owned Text with an interior-scalar delivery cursor, retained old-buffer bytes, historical error, no rerendering or prefix replay |
 | `indexed_query_keys` | Retain two rows across next/iterator cleanup; literal, borrowed and temporary-owner view keys all return first `a=first`; copied rows remain usable after key/index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
 | `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
@@ -55,7 +55,7 @@ fails the driver; main returns 0 only when all cases pass.
 
 Input-copy helpers in the driver are explicit fixture setup. Temporary-key creation
 uses the fatal Text.from_view convenience; it is not credited with recoverable OOM.
-The render path uses a static key and the builder's fallible growth. Native allocator
+The render path uses a static key and Text.try_append's fallible growth. Native allocator
 failure injection and all Vero execution remain unqualified.
 
 ## Stable metadata index
@@ -102,41 +102,41 @@ changing the lookup strategy is not equivalent for unrestricted documents.
 
 | Library/caller | Benefit | Cost or limitation |
 |---|---|---|
-| Existing Text.append plus explicit Text.from_view of its own substring | Simple valid Text throughout, no final validation scan | Temporary substring owner and two copies of its bytes; provided growth/copy conveniences are fatal on refusal |
-| New Text.try_append_range plus fallible ingress | Can avoid the temporary and final scan | Adds standard operations/contracts; range append alone does not make ingress recoverable |
-| Application Builder over private Bytes | Existing ownership/reservation/validation rules; no temporary substring owner; fallible method growth | One explicit final validation scan; source maintains its between-call invariant |
+| Original document view plus Text.try_append | Recoverable growth, valid Text between edits, constant-time borrowed prefix views; no temporary substring or final validation | The independent source must remain available; scalar counting still scans explicitly |
+| Text.append plus explicit Text.from_view of its own substring | Valid Text throughout; works when only the output range is available | Temporary substring owner and two copies; these conveniences remain fatal on refusal |
+| Private Bytes plus validation | Ordinary byte construction is useful for one-shot publication | Every TextView publication validates; observing growing prefixes repeats scans and finish validates again |
 
-Choose the third for this one-shot report. It does not establish universal superiority
-or justify a new standard range-append operation yet. Initial ingress copies validated
-segments through Bytes.try_extend_from_slice, which preflights the complete addition
-and copies without callbacks or further allocation. Driver fixture ingress uses the
-same API. This is a standard reservation-and-Copy loop, not new borrowing permission.
-Self-range duplicate remains different: check bounds, start boundary, then end boundary;
-reserve before mutation, copy each old byte into a scalar before push, and use the
-saved old endpoint. There is no destination-backed view held across those pushes.
-The bulk API does not remove that algorithm or fixed-buffer output loops.
+Use the first route here. The second value is still available from Document; deriving
+it from output introduced an unnecessary self-range problem. Only Text.try_append is
+added to the standard contract. This does not justify Text.try_append_range or a
+trusted application text constructor. The former one-shot Bytes builder is retired:
+continuing inspection should use Text's existing validity abstraction, not maintain
+an application invariant and then ask validation to rediscover it at every preview.
 
-The private buffer can temporarily end in an incomplete sequence while copying `é`.
-It is Bytes, not an exposed Text value. No recoverable exit or observing callback
-occurs in that interval. Normal public returns preserve UTF-8; a trap does not unwind
-or promise rollback. finish still performs real Text.from_bytes validation, returning
-actual rejected output on failure, rather than forging an unchecked Text.
+render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
+observer, then appends further text. The driver retains only the totals: two calls, 19 bytes
+and 16 scalars. A fresh higher-ranked prefix origin prevents the callback's fixed
+state from retaining those views, including in a delayed callback/destructor.
+Invocation cleanup ends before the next edit. render supplies a no-op observer for
+the ordinary complete-report path; no formatting framework or streaming state machine
+is introduced. Unit does not promise an arbitrary observer is pure or allocation-free.
 
-Span contains Copy int coordinates, not a borrow, owner identity, Unicode proof or
-address. Append-only growth preserves old prefix bytes, not addresses. Foreign/stale
-coordinates are checked against the current buffer; valid coordinates may select
-unintended bytes. Scalar boundaries do not promise grapheme boundaries or normalization.
+A later allocation refusal preserves earlier observer effects. It destroys the
+renderer's local output and acquired observer normally; the error does not return
+partial output or owned callback state. This is explicit application policy, not a
+transaction or completion guarantee. Traps retain the separate no-unwind contract.
 
-A builder method's normal error preserves its receiver. render's propagated errors
-do **not** return that local builder: ordinary cleanup destroys its accumulated output.
-Only a successful report or final InvalidText owns output bytes after that function.
-This is explicit application policy, not transaction semantics.
+For a genuinely output-derived range, range_failures uses an explicit independent
+Text.new()/try_append copy before destination append. This route is fallible too,
+but still pays for the temporary and two copies. Its source view ends before the
+exclusive destination call. Copy descriptors or scalar offsets do not grant an
+aliasing exception, owner identity, grapheme boundary or normalization.
 
 ## Resumable text delivery
 
 The private TextReport in [main.vro](main.vro) consumes render's actual owned Text
 and stores only that owner and a byte cursor, never a self-derived view. Rendering
-still uses Builder's checked self-range duplication and final validation. Sending
+reuses the document view through fallible validated Text appends. Sending
 starts after Document cleanup; no lookup, copy or formatting is repeated on retry.
 The [numeric report](../numeric-report/README.md#output-and-resident-sizes) uses the
 same delivery rule with inline ASCII storage rather than owned Text.
@@ -161,9 +161,8 @@ This is a resumable application encoding, not std.fmt.Debug or a new Display/for
 protocol. Diagnostic errors need not carry whole-format progress, and retrying a
 formatter may replay effects and accepted output. Keeping an immutable encoded owner
 and cursor solves this report's retry requirement without defining a generic
-formatting state machine. It does not remove Builder's final validation scan or
-establish that a standard self-range Text operation would be unnecessary for other
-workloads.
+formatting state machine. It does not establish writer identity or that a standard
+self-range Text operation would be unnecessary for other workloads.
 
 See [mutations](mutations.md) and the bounded native evidence in
 [comparison findings](../../../comparisons/README.md). No source above adds compiler

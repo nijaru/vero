@@ -1277,6 +1277,9 @@ consuming complete destructuring recovers them. It is not a view into self-owned
 storage. Source and destination of append must not overlap; a live same-Text view
 rejects rather than being secretly copied. Explicit Text.from_view can create an
 independent source. Append does not revalidate existing text.
+The accepted [Text.try_append contract](core-design.md#text-storage-and-views) adds
+recoverable, complete-preflight growth; it is not implemented. The current append
+and from_view conveniences do not provide that typed refusal policy.
 
 ## Cleanup and execution limits
 
@@ -1410,7 +1413,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Fixed-u8 scalar byte literals in expressions/constants/patterns; tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

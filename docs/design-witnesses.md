@@ -1419,14 +1419,14 @@ exclusive-storage lease; Copy is not permission to detach that lease.
   elements whose logical count can overflow without payload allocation.
 - Append from a destination-backed view: reject the overlapping arguments, rather
   than snapshotting or treating metadata Copy as independent data. Scalar-offset
-  self-duplication remains a separate checked algorithm.
+  copying requires a separate checked algorithm or explicit independent owner.
 - A shared slice of affine Bytes cannot use this copying API. Moving an owned
   iterator's elements is a different ordinary operation, not a reason to weaken
   the Copy bound or clone them implicitly.
 
-The text builder, driver ingress, and pipeline row copy use this API; fixed-buffer output and the
-builder's self-range loop remain explicit. Replacing incremental try_push growth
-with one preflight reservation can change allocation/refusal timing; claim the
+Driver ingress and pipeline row copy use this API; fixed-buffer output remains
+explicit. Text's validated append has its own UTF-8-preserving contract. Replacing
+incremental try_push growth with one preflight reservation can change allocation/refusal timing; claim the
 specified success/state guarantees, not identical allocator traces. A failure tag
 is not a new borrowing-effect annotation for arbitrary generic wrappers.
 
@@ -2473,16 +2473,22 @@ input/view, not an inferred enclosing document coordinate. This program validate
 UTF-8 before grammar, then allocates rows as encountered: a global syntax-before-
 allocation guarantee is not implied by Result or by the ordinary parser interface.
 
-The report compares ordinary Text/from_view/append with an application Bytes builder.
-The former explicitly copies its self-derived substring and uses fatal growth/copy
-conveniences. The latter reserves before mutation, keeps no source view across push,
-and duplicates only the fixed old byte range. Empty interior-codepoint ranges still
-fail Boundary after bounds checking; errors remain pure while the builder changes.
-Temporary incomplete encoding is private Bytes, never published Text; final validation
-scans explicitly and returns the actual output owner. A method's refusal preserves
-its borrowed receiver, but propagated render errors destroy the local builder unless
-that error actually returns it. This does not require a new standard range-append
-operation, unchecked constructor, transaction effect or owner-identity range token.
+The renderer uses fallible Text.try_append and reuses the independent document view
+for both copies. Observe valid growing prefixes through a higher-ranked callback:
+`one=é` has 6 bytes/5 scalars, then `one=é\ntwo=é` has 13/11; retain totals 19/16 and
+two calls, not those borrowed views. The no-op observer keeps ordinary rendering.
+A callback may retain independent copies or counts, not an invocation prefix in
+continuing state or delayed cleanup. Invocation-local guards still clean before
+mutation resumes. Prefix views need no revalidation; requested scalar counts scan.
+
+Empty interior-codepoint slices still fail Boundary after bounds checking; selected
+pure errors survive append. The output-derived range control uses an explicit
+independent fallible Text copy, then appends from it after the original source view
+ends. It retains the temporary/two-copy cost without needing a standard range append.
+On append refusal, receiver contents/capacity are unchanged. On later render failure,
+earlier observer effects remain but local output/acquired callback clean normally;
+partial output is not returned. No final InvalidText branch, unchecked constructor,
+temporary-invalid Text exception, transaction or owner-identity token is required.
 
 The same rendered Text then crosses the [byte-output boundary](specimens/text-records/README.md#resumable-text-delivery).
 Retain the owned text and byte cursor after acceptance stops inside a scalar, move

@@ -161,9 +161,18 @@ annotation was compiled.
 - **UTF-8 edits and resumable delivery.** Rust's
   [String::extend_from_within](https://doc.rust-lang.org/1.87.0/src/alloc/string.rs.html)
   checks old-range bounds and scalar boundaries before delegating to byte-vector
-  growth. This is a real countermodel to requiring a copied substring, not evidence
-  that Vero needs the same standard API: its one-shot builder instead pays one final
-  validation scan. The local Rust/Go/Swift writers all track byte slices, and
+  growth. This is a real countermodel to requiring a copied substring when a range
+  is genuinely output-derived. Vero's renderer still has its original document view,
+  so source reuse removes that dependency instead. Text.try_append supports typed
+  refusal and continuing validated-prefix inspection without a final validation scan.
+  [Go 1.25's strings.Builder](https://github.com/golang/go/blob/go1.25.0/src/strings/builder.go)
+  can expose an immutable string alias without scanning/copying; its writes accept
+  arbitrary bytes, the retained backing relies on GC, and allocation is not a typed
+  refusal. The local Swift record slices similarly retain COW backing rather than
+  impose Vero's owner loan. Neither warrants silently retaining Vero prefix views
+  across mutation or adding a checked self-range operation without an actual need.
+  These are source/contract comparisons, not a measured speedup. The local
+  Rust/Go/Swift writers all track byte slices, and
   [Go's Writer contract](https://github.com/golang/go/blob/go1.25.0/src/io/io.go#L90-L101)
   explicitly counts bytes, not scalars; it requires an error on a short write, unlike
   the corpus's short-OK ProgressWriter. These contracts support byte-level progress,

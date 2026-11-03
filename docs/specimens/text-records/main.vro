@@ -5,7 +5,6 @@ import std.text
 import std.ops
 import "../row-store/watch.vro"
 import "document.vro"
-import "builder.vro"
 import "index.vro"
 import "../stdlib/slices.vro"
 import "../streaming-pipeline/io.vro"
@@ -30,22 +29,29 @@ fn load(input: ByteView) -> Option[document.Document] {
 enum RenderError {
     Missing,
     Allocation(alloc.AllocationError),
-    Edit(builder.Error),
-    Invalid(text.InvalidText),
 }
 
-fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
+fn render_with[P](doc: ref document.Document, var observe: P) -> Result[text.Text, RenderError]
+where P: for[origin prefix] mut fn(TextView[origin prefix]) -> unit {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
     }
-    var output = builder.Builder.new()
-    let _ = try output.append("one=").map_err(RenderError.Allocation)
-    let span = try output.append(value).map_err(RenderError.Allocation)
-    let _ = try output.append("\ntwo=").map_err(RenderError.Allocation)
-    let _ = try output.duplicate(span.start, span.end).map_err(RenderError.Edit)
-    let _ = try output.append("\n").map_err(RenderError.Allocation)
-    output.finish().map_err(RenderError.Invalid)
+    var output = text.Text.new()
+    try output.try_append("one=").map_err(RenderError.Allocation)
+    try output.try_append(value).map_err(RenderError.Allocation)
+    observe(output.view())
+    try output.try_append("\ntwo=").map_err(RenderError.Allocation)
+    try output.try_append(value).map_err(RenderError.Allocation)
+    observe(output.view())
+    try output.try_append("\n").map_err(RenderError.Allocation)
+    Ok(output)
+}
+
+fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
+    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> unit {
+        let _ = prefix
+    })
 }
 
 fn render_existing(doc: ref document.Document) -> Option[text.Text] {
@@ -77,7 +83,15 @@ fn report_and_temporary_key() -> bool {
         and data.find("other").unwrap().count_scalars() == 2)
     let _ = found
 
-    let report = match render(ref data) {
+    var calls: int = 0
+    var byte_sum: int = 0
+    var scalar_sum: int = 0
+    let report = match render_with(ref data,
+        for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix]) -> unit {
+            calls += 1
+            byte_sum += prefix.len()
+            scalar_sum += prefix.count_scalars()
+        }) {
         Ok(report) => { report },
         Err(_) => { return false }
     }
@@ -87,7 +101,8 @@ fn report_and_temporary_key() -> bool {
     }
     let _ = data
 
-    (exact and document.equal(existing.as_bytes(), report.as_bytes())
+    (exact and calls == 2 and byte_sum == 19 and scalar_sum == 16
+        and document.equal(existing.as_bytes(), report.as_bytes())
         and document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
         and report.len() == 14 and report.count_scalars() == 12)
 }
@@ -241,36 +256,35 @@ fn text_boundaries() -> bool {
 }
 
 fn range_failures() -> bool {
-    var output = builder.Builder.new()
-    if let Err(_) = output.append("é") { return false }
-    let error = match output.duplicate(1, 1) {
+    var output = text.Text.new()
+    if let Err(_) = output.try_append("é") { return false }
+    let error = match output.try_slice(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let unchanged = output.len() == 2
-    if let Err(_) = output.append("x") { return false }
+    if let Err(_) = output.try_append("x") { return false }
     let pure = match error {
-        builder.Error.Boundary(offset) => { offset == 1 },
+        SliceError.Boundary(offset) => { offset == 1 },
         _ => { false }
     }
-    let bounds = match output.duplicate(0, 99) {
-        Err(builder.Error.Bounds) => { output.len() == 3 },
+    let bounds = match output.try_slice(0, 99) {
+        Err(SliceError.Bounds) => { output.len() == 3 },
         _ => { false }
     }
-    let negative = match output.duplicate(int.MIN, 0) {
-        Err(builder.Error.Bounds) => { output.len() == 3 },
+    let negative = match output.try_slice(int.MIN, 0) {
+        Err(SliceError.Bounds) => { output.len() == 3 },
         _ => { false }
     }
-    let empty = match output.duplicate(2, 2) {
-        Ok(span) => { span.start == 3 and span.end == 3 },
-        Err(_) => { return false }
+    let empty = output.slice(2, 2).len() == 0
+    if let Err(_) = output.try_append("") { return false }
+    var copied = text.Text.new()
+    {
+        let part = output.slice(0, 3)
+        if let Err(_) = copied.try_append(part) { return false }
     }
-    if let Err(_) = output.duplicate(0, 3) { return false }
-    let result = match output.finish() {
-        Ok(result) => { result },
-        Err(_) => { return false }
-    }
-    unchanged and pure and bounds and negative and empty and document.equal(result.as_bytes(), b"éxéx")
+    if let Err(_) = output.try_append(copied.view()) { return false }
+    unchanged and pure and bounds and negative and empty and document.equal(output.as_bytes(), b"éxéx")
 }
 
 fn indexed_query_keys() -> bool {

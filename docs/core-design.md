@@ -3040,7 +3040,7 @@ a constant-time shared descriptor without validation or copying. Validated text
 never exposes raw mutable bytes through a safe API. A scalar boundary need not be
 a grapheme boundary; concatenation can change grapheme segmentation. Text and
 InvalidText belong to std.text; TextView/Utf8Error/SliceError use the standard
-prelude identities. The relevant interfaces are:
+prelude identities. Here alloc denotes std.alloc. The relevant interfaces are:
 
 ```vero
 pub enum Utf8Error { InvalidSequence(int) }
@@ -3067,6 +3067,7 @@ impl Text {
     pub fn from_bytes(bytes: Bytes) -> Result[Self, InvalidText]
     pub fn from_view(part: TextView) -> Self
     pub fn append(self: mut Self, part: TextView) -> unit
+    pub fn try_append(self: mut Self, part: TextView) -> Result[unit, alloc.AllocationError]
     pub fn into_bytes(self: Self) -> Bytes
 }
 ```
@@ -3088,8 +3089,14 @@ U+10FFFF. Text.from_bytes(bytes) transfers the owner after validation or returns
 InvalidText owning the rejected bytes and error. No copy is required on either branch.
 Text.into_bytes() transfers storage. Text.from_view is an explicit copying,
 fatal-allocation convenience; append(part) likewise may grow fatally. These are not
-silently fallible operations. Appending validated text preserves UTF-8 without
-rescanning existing contents.
+silently fallible operations. Text.try_append(part) preflights the complete addition
+under the ordinary int/layout/allocation limits before inserting any bytes. Refusal
+preserves owner, contents and capacity; success preserves the old prefix and appends
+exactly part's bytes. Empty input succeeds without allocation. After copying begins,
+no further allocation, user callback or recoverable failure occurs. Both append
+forms preserve validated UTF-8 without revalidating either old text or the known-valid
+input. Allocation may still relocate/copy existing storage. Argument effects and
+later cleanup are not rolled back by a method's refusal.
 
 Slicing checks 0 <= start <= end <= length first. Text also checks start then end UTF-8
 boundaries, even for an empty slice; the end-of-view position is a boundary. `.slice`
@@ -3099,14 +3106,20 @@ input. A borrowed append source may not conflict with mutable destination storag
 merely because its descriptor is Copy. An explicit independent Text.from_view copy
 can end that overlap before invocation; the copy remains alive through append.
 
-This is an argument-access rule, not a requirement that every self-derived edit
-allocate an intermediate substring. The [one-shot report builder](specimens/text-records/README.md)
-uses private Bytes, checked old-buffer coordinates and one explicit final validation.
-Temporary incomplete encoding there is Bytes, not exposed Text; the builder's
-between-call validity and refusal guarantees follow its ordinary library algorithm,
-not a language transaction or temporary-validity exception. Offset records carry no
-owner identity or access permission. This example adds neither Text.try_append_range
-nor an unchecked text constructor; it does not erase input loans or allocation costs.
+The [report renderer](specimens/text-records/README.md#whole-report-alternatives)
+reuses its independent document-backed value instead of deriving the second copy
+from its output. Fallible Text growth also permits ordinary borrowed-prefix inspection
+between edits, without a private Bytes protocol or a final validation scan. A fresh
+higher-ranked callback origin prevents retaining that prefix across the next mutation;
+normal callback effects survive later refusal, while the renderer drops its local
+output on error. The callback is not promised pure, allocation-free or terminating.
+
+When a range really is output-derived, an explicit independent Text.new() followed
+by try_append can copy it before destination append, ending the overlap. It costs a temporary owner and
+two copies of the substring; scalar offsets alone grant no permission or owner identity.
+Private Bytes construction followed by real validation remains a different library
+choice, not a temporary-invalid-Text exception. This example needs no standard
+Text.try_append_range, unchecked constructor, implicit snapshot or formatting protocol.
 
 ## 11. Errors, hosted entry, and I/O
 
