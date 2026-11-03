@@ -2478,8 +2478,8 @@ for both copies. Observe valid growing prefixes through a higher-ranked callback
 `one=é` has 6 bytes/5 scalars, then `one=é\ntwo=é` has 13/11; retain totals 19/16 and
 two calls, not those borrowed views. The no-op observer keeps ordinary rendering.
 A callback may retain independent copies or counts, not an invocation prefix in
-continuing state or delayed cleanup. Invocation-local guards still clean before
-mutation resumes. Prefix views need no revalidation; requested scalar counts scan.
+continuing state, fixed error E or delayed cleanup. Invocation-local guards still
+clean before mutation resumes. Prefix views need no revalidation; requested scalar counts scan.
 
 Empty interior-codepoint slices still fail Boundary after bounds checking; selected
 pure errors survive append. The output-derived range control uses an explicit
@@ -2487,8 +2487,18 @@ independent fallible Text copy, then appends from it after the original source v
 ends. It retains the temporary/two-copy cost without needing a standard range append.
 On append refusal, receiver contents/capacity are unchanged. On later render failure,
 earlier observer effects remain but local output/acquired callback clean normally;
-partial output is not returned. No final InvalidText branch, unchecked constructor,
-temporary-invalid Text exception, transaction or owner-identity token is required.
+partial output is not returned. A fallible observer returns its actual E through
+RenderError.Observe. Transfer a watched error from an Option capture with initialized
+replace: its separate observer guard drops while that error survives, then the error
+drops once. Missing name invokes nothing but still destroys both captured owners.
+The default E=never eliminates only Observe, not Missing/Allocation.
+
+The preview writer accepts the first snapshot's 6 bytes and 5 of the next snapshot's
+13 before refusal: retain accepted=5, physical total=11 and no flush, not a report
+cursor. Earlier bytes remain even though local Text was destroyed. Raw output may
+end inside a scalar; writer availability does not certify valid text or resumability.
+No final InvalidText branch, unchecked constructor, temporary-invalid Text exception,
+transaction or owner-identity token is required.
 
 The same rendered Text then crosses the [byte-output boundary](specimens/text-records/README.md#resumable-text-delivery).
 Retain the owned text and byte cursor after acceptance stops inside a scalar, move

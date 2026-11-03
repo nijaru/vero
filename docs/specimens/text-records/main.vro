@@ -26,13 +26,14 @@ fn load(input: ByteView) -> Option[document.Document] {
     }
 }
 
-enum RenderError {
+enum RenderError[E = never] {
     Missing,
     Allocation(alloc.AllocationError),
+    Observe(E),
 }
 
-fn render_with[P](doc: ref document.Document, var observe: P) -> Result[text.Text, RenderError]
-where P: for[origin prefix] mut fn(TextView[origin prefix]) -> unit {
+fn render_with[P, E](doc: ref document.Document, var observe: P) -> Result[text.Text, RenderError[E]]
+where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[unit, E] {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
@@ -40,17 +41,18 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> unit {
     var output = text.Text.new()
     try output.try_append("one=").map_err(RenderError.Allocation)
     try output.try_append(value).map_err(RenderError.Allocation)
-    observe(output.view())
+    try observe(output.view()).map_err(RenderError.Observe)
     try output.try_append("\ntwo=").map_err(RenderError.Allocation)
     try output.try_append(value).map_err(RenderError.Allocation)
-    observe(output.view())
+    try observe(output.view()).map_err(RenderError.Observe)
     try output.try_append("\n").map_err(RenderError.Allocation)
     Ok(output)
 }
 
 fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
-    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> unit {
+    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> Result[unit, never] {
         let _ = prefix
+        Ok(())
     })
 }
 
@@ -87,10 +89,12 @@ fn report_and_temporary_key() -> bool {
     var byte_sum: int = 0
     var scalar_sum: int = 0
     let report = match render_with(ref data,
-        for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix]) -> unit {
+        for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix])
+            -> Result[unit, never] {
             calls += 1
             byte_sum += prefix.len()
             scalar_sum += prefix.count_scalars()
+            Ok(())
         }) {
         Ok(report) => { report },
         Err(_) => { return false }
@@ -105,6 +109,70 @@ fn report_and_temporary_key() -> bool {
         and document.equal(existing.as_bytes(), report.as_bytes())
         and document.equal(report.as_bytes(), b"one=é\ntwo=é\n")
         and report.len() == 14 and report.count_scalars() == 12)
+}
+
+fn fallible_preview() -> bool {
+    let data = match load(b"name=é\n") {
+        Some(data) => { data },
+        Option.None => { return false }
+    }
+    var storage: Array[u8, 19] = [0; 19]
+    var calls: int = 0
+    let length = {
+        var writer = io.Memory.new(storage.view_mut(), Some(11), 0)
+        let error = match render_with(ref data,
+            for[origin prefix] fn[mut writer, mut calls](prefix: TextView[origin prefix])
+                -> Result[unit, io.WriteError] {
+                calls += 1
+                io.write_all(mut writer, prefix.as_bytes())
+            }) {
+            Err(RenderError.Observe(error)) => { error },
+            _ => { return false }
+        }
+        let refused = match error.kind { io.WriteKind.Refused => { true }, _ => { false } }
+        if not (refused and error.accepted == 5 and calls == 2 and writer.written() == 11) {
+            return false
+        }
+        # A pure historical error does not retain the writer; no renderer is resumed.
+        if let Err(_) = io.write_all(mut writer, b"|") { return false }
+        if error.accepted != 5 or writer.flush_calls() != 0 { return false }
+        writer.written()
+    }
+    let _ = data
+    length == 12 and document.equal(storage.view().slice(0, length), b"one=éone=\xc3|")
+}
+
+fn observer_ownership() -> bool {
+    for missing in [false, true] {
+        let data = match load(if missing { b"other=x\n" } else { b"name=é\n" }) {
+            Some(data) => { data },
+            Option.None => { return false }
+        }
+        var observer_drops: int = 0
+        var error_drops: int = 0
+        let guard = watch.Watched.new((), mut observer_drops)
+        let saved = Some(watch.Watched.new(9, mut error_drops))
+        let outcome = render_with(ref data,
+            for[origin prefix] fn[guard, var saved](prefix: TextView[origin prefix]) {
+                assert(guard.drop_count() == 0)
+                let _ = prefix
+                Err(replace(mut saved, None).unwrap())
+            })
+        let _ = data
+        if missing {
+            let absent = match outcome { Err(RenderError.Missing) => { true }, _ => { false } }
+            if not (absent and observer_drops == 1 and error_drops == 1) { return false }
+        } else {
+            let error = match outcome {
+                Err(RenderError.Observe(error)) => { error },
+                _ => { return false }
+            }
+            let live = error.value == 9 and error.drop_count() == 0 and observer_drops == 1
+            let _ = error
+            if not (live and error_drops == 1) { return false }
+        }
+    }
+    true
 }
 
 struct TextReport { text: text.Text, cursor: int }
@@ -388,7 +456,7 @@ fn index_limit() -> bool {
 fn main() -> i64 {
     if (report_and_temporary_key() and recover_utf8() and recover_syntax()
         and utf8_precedes_grammar() and text_boundaries() and range_failures()
-        and resumable_report()
+        and resumable_report() and fallible_preview() and observer_ownership()
         and indexed_query_keys() and affine_ordering() and partial_ordering()
         and index_limit()) {
         0

@@ -210,7 +210,13 @@ annotation was compiled.
   proof that a returned resource is retryable. The
   [loader and completion callers](../docs/specimens/error-composition/README.md)
   establish a source-level reason to avoid eager owning capture, not execution,
-  measured authoring superiority or a new native qualification.
+  measured authoring superiority or a new native qualification. The
+  [fallible text observer](../docs/specimens/text-records/README.md#fallible-observers-and-cleanup)
+  likewise composes ordinary Result callbacks, wrapping actual E rather than routing
+  closure failure to an outer lexical handler. OCaml's scoped fold explicitly binds
+  the callback result; Koka separately forwards effect rows and scopes release with
+  on-exit. Neither route requires Vero to infer error unions or treat failed preview
+  bytes as a resumable report; this is a source-contract comparison only.
 - **Anonymous factory outputs.** Rust's [trait return-position impl Trait](https://doc.rust-lang.org/reference/types/impl-trait.html#return-position-impl-trait-in-traits-and-trait-implementations)
   provides an anonymous associated result without mandatory boxing; the local Rust
   at_least factory exercises only free-function opacity. Swift's nominal Selection

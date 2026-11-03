@@ -3110,13 +3110,16 @@ The [report renderer](specimens/text-records/README.md#whole-report-alternatives
 reuses its independent document-backed value instead of deriving the second copy
 from its output. Fallible Text growth also permits ordinary borrowed-prefix inspection
 between edits, without a private Bytes protocol or a final validation scan. A fresh
-higher-ranked callback origin prevents retaining that prefix across the next mutation;
-normal callback effects survive later refusal, while the renderer drops its local
-output on error. The callback is not promised pure, allocation-free or terminating.
+higher-ranked callback origin prevents retaining that prefix in fixed callback state
+or error E. Ordinary Result callbacks wrap and protect the actual E before cleanup;
+later refusal does not roll back effects, while local output and the remaining
+observer are destroyed. E may own detached captures, not a loan into destroyed local storage.
+The callback is not promised pure, allocation-free or terminating.
 
 When a range really is output-derived, an explicit independent Text.new() followed
-by try_append can copy it before destination append, ending the overlap. It costs a temporary owner and
-two copies of the substring; scalar offsets alone grant no permission or owner identity.
+by try_append can copy it before destination append, ending the overlap. It costs a
+temporary owner and two copies of the substring; scalar offsets alone grant no
+permission or owner identity.
 Private Bytes construction followed by real validation remains a different library
 choice, not a temporary-invalid-Text exception. This example needs no standard
 Text.try_append_range, unchecked constructor, implicit snapshot or formatting protocol.

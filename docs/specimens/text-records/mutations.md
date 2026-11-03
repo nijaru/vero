@@ -47,6 +47,14 @@ outcomes, not results from the current compiler.
 - Capture the sole source Text into an owning map_err callback to construct Rejected,
   then use it on success. Callback construction has already acquired it on both paths;
   keep the consuming match in Document.from_bytes.
+- Return the fresh prefix in an observer error, or borrow continuing callback-owned
+  storage into fixed E. Higher-ranked input and receiver leases cannot be erased by
+  wrapping the view in Err. A detached owned capture is different.
+- Treat RenderError[never] as wholly uninhabited and extract render with try in a
+  plain-returning function. Missing and Allocation still require a Result destination.
+- Dereference writer inside the `[mut writer]` capture. That name binds the Memory
+  target place; pass `mut writer`, not `mut deref writer`. A plain descriptor binding
+  would be a different interface.
 - Keep an unrefined validation Result that may contain a successful input view, mutate
   the input owner, then inspect that result. Selecting Err is what exposes the pure,
   nonborrowing Utf8Error payload; an unknown tag does not erase the success loan.
@@ -81,8 +89,22 @@ outcomes, not results from the current compiler.
   later observer runs, and the renderer drops its local output and acquired callback
   normally. A method preserved its receiver; the caller did not return it in an error.
   Returning partial output/state for retry would require an explicit owning policy.
+- Fail an observer: protect the actual E before cleanup, stop before later appends/
+  invocations, and preserve earlier external effects. Do not reconstruct an equal-
+  looking error or destroy its resource with the remaining callback. A never-invoked
+  callback still owns and destroys its captures. Mutable invocation is not consuming
+  invocation or capture destruction.
+- Keep a unit callback and try an inhabited write error inside it. Propagation targets
+  that callback, not render_with; use a Result callback rather than an external flag
+  that lets rendering continue after the failed preview.
 
 ## Resumable output
+
+- Interpret fallible_preview's accepted=5 as a whole-render cursor, or restart the
+  renderer after refusal. The sink already holds the first 6-byte snapshot plus 5
+  bytes of the second; restart replays effects and may fill the destination. That
+  renderer returned no Text owner to resume. Its raw `|` control proves availability,
+  not UTF-8 repair, a validated transcript or successful completion.
 
 - Replace TextReport.send's byte slice with Text.try_slice at the byte cursor. In
   resumable_report cursor 12 is inside the second `é`, so this fails Boundary(12)

@@ -47,6 +47,8 @@ fails the driver; main returns 0 only when all cases pass.
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
 | `range_failures` | Interior empty slice fails; its error survives fallible append; outside/negative slices fail Bounds; empty boundary and empty append succeed; explicit independent Text copy then append produces `éxéx` | Nonborrowing errors across continuing growth, ordinary overlap exclusion, visible temporary/copy cost when a range really is output-derived |
+| `fallible_preview` | First preview accepts 6 bytes; second accepts 5 before refusal, total 11; historical error permits a raw `|` readiness control, no flush | Per-callback error coordinates are not a render cursor; partial external bytes survive local Text cleanup |
+| `observer_ownership` | First callback emits the actual watched error; observer guard drops once while error remains live; missing name invokes no callback and drops both captured owners | Protected generic E, initialized capture detachment, cleanup on invoked and never-invoked paths |
 | `resumable_report` | After Document cleanup, first send accepts 12 report bytes while sink emitted 11 and buffer retains `C3`; Text slicing at cursor 12 fails Boundary; move report and resume byte suffix `A9 LF`; downstream flush fails after all 14 bytes; retry completion, yielding exact report once and two flush calls | Valid owned Text with an interior-scalar delivery cursor, retained old-buffer bytes, historical error, no rerendering or prefix replay |
 | `indexed_query_keys` | Retain two rows across next/iterator cleanup; literal, borrowed and temporary-owner view keys all return first `a=first`; copied rows remain usable after key/index destruction; absent `b` stays absent | Document data versus iterator/index slots and query-key origins; stability preserves duplicate-first policy |
 | `affine_ordering` | Three affine watched owners become key/serial `(1,1),(1,2),(2,0)`; generic lookup retains the array, not its temporary scalar key; no element Drop during sorting, all parent counters 1 after array cleanup | Generic comparison without Copy, disjoint initialized exchange, actual cleanup rather than inferred supplier identity |
@@ -116,14 +118,15 @@ an application invariant and then ask validation to rediscover it at every previ
 render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
 observer, then appends further text. The driver retains only the totals: two calls, 19 bytes
 and 16 scalars. A fresh higher-ranked prefix origin prevents the callback's fixed
-state from retaining those views, including in a delayed callback/destructor.
+state or error E from retaining those views, including in delayed cleanup.
 Invocation cleanup ends before the next edit. render supplies a no-op observer for
 the ordinary complete-report path; no formatting framework or streaming state machine
-is introduced. Unit does not promise an arbitrary observer is pure or allocation-free.
+is introduced.
 
-A later allocation refusal preserves earlier observer effects. It destroys the
-renderer's local output and acquired observer normally; the error does not return
-partial output or owned callback state. This is explicit application policy, not a
+A later allocation refusal preserves earlier observer effects. A callback failure
+returns its actual E in RenderError.Observe before local output and remaining observer
+cleanup. E may own transferred captures, but neither local Text nor the remaining
+callback environment is returned. This is explicit application policy, not a
 transaction or completion guarantee. Traps retain the separate no-unwind contract.
 
 For a genuinely output-derived range, range_failures uses an explicit independent
@@ -131,6 +134,31 @@ Text.new()/try_append copy before destination append. This route is fallible too
 but still pays for the temporary and two copies. Its source view ends before the
 exclusive destination call. Copy descriptors or scalar offsets do not grant an
 aliasing exception, owner identity, grapheme boundary or normalization.
+
+## Fallible observers and cleanup
+
+render_with accepts `Result[unit, E]` callbacks rather than requiring failures to be
+hidden in external flags. The no-op/counting clients explicitly choose never;
+`RenderError[E = never]` keeps their ordinary render result spelling. That default
+rules out only Observe's payload, not Missing or Allocation. Ordinary constraints
+select a fallible callback's E before defaults; no error union or implicit conversion
+is inferred. Neither never nor unit promises purity, allocation freedom or termination.
+
+fallible_preview writes two complete prefix snapshots, not incremental report chunks.
+The second call submits 13 bytes and accepts 5 before refusal, after the first call's
+6: its error still says 5 while the sink has 11. The final newline is never appended.
+The raw output ends inside a scalar; the later `|` merely checks writer availability,
+not UTF-8 repair, completion or retry. Restarting the renderer would replay effects;
+there is no retained encoded owner/cursor with which to resume it.
+
+observer_ownership detaches a preconstructed Watched from its owned Option capture
+with `replace(mut saved, None)`. The actual error remains live while the separate
+captured guard drops; discarding that error later increments its own counter once. On missing name,
+construction still acquired both captures, so both drop without invocation. Mutable
+invocation borrows the environment; helper exit destroys its remaining owned state.
+This uses ordinary detachment/result/cleanup rules, not a private-body permission.
+An error may retain independent captured loans, but not borrow the fresh prefix or
+callback-owned storage that the renderer is about to destroy.
 
 ## Resumable text delivery
 
