@@ -100,7 +100,7 @@ after substituting a convenient numeric primitive.
 ## Encoded bytes, not character arithmetic
 
 The [decimal library](decimal.vro) writes `b'0'`/`b'9'` for ASCII digit bytes.
-Radix 10, the twenty-byte capacity and resident cursors remain numbers. The spellings
+Radix 10, the twenty-byte `decimal.CAPACITY` and resident cursors remain numbers. The spellings
 have fixed u8 type, so subtracting `b'0'` produces a u8 digit; advance explicitly
 widens only that digit to u64 before checked accumulation. Formatting narrows the
 known 0–9 remainder, then adds `b'0'` in u8. No Unicode digit acceptance, UTF-8
@@ -294,7 +294,12 @@ Digits owns an initialized twenty-byte array filled backward, including one iter
 for zero. Its view borrows that owner. u64 remainder/division uses fixed-width data;
 only the bounded array cursor is int. u8.from(remainder) narrows a known 0–9 value,
 without retyping the source. Report copies digits and fixed ASCII labels into an
-inline 52-byte array: two twenty-digit values plus twelve label/newline bytes.
+inline 52-byte array: its named capacity is `2 * decimal.CAPACITY + 12`, two
+twenty-digit values plus twelve label/newline bytes. The digit formatter and report
+builder share one named twenty-byte bound; ordinary constant arithmetic derives the
+report bound.
+No compile-time function evaluation is required, and named constants/array lengths
+remain design-only until their compiler migration.
 Report construction needs no heap/String formatting or final text validation; the
 selected writer retains its own allocation/completion policy. These are bounded
 source operations, not measured Vero allocation/layout claims.

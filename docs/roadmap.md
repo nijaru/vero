@@ -34,14 +34,41 @@ without qualifying the larger specimen from which the requirement came. The
 [conformance catalog](conformance.md#coverage-and-evidence-navigation) own those
 boundaries, including remaining source-spelling differences.
 
-The material uncertainty is whether the accepted modular ownership contracts can
-be implemented with useful precision, diagnostics and cost across these programs.
-Source review and independent models cannot settle that. Preserve qualified finite
-routes, expose the next concrete missing relationship through a real caller, and
-measure the affected checker path rather than adding another hypothetical library.
-New design-only source is justified by a named unresolved contract or composition
-question needed for that work, not simply by an unimplemented feature. A hash map
-is not a prerequisite for qualifying the existing collection/recovery programs.
+Qualification must establish useful precision, diagnostics and cost across these
+programs; it does not establish that their selected ownership/API model is the best
+fit for every application. Review a coherent alternative when a concrete workflow
+suggests a material benefit, without requiring an unsafety counterexample first.
+Preserve qualified finite routes while measuring the affected checker path. New
+design-only source needs a named contract, composition or comparative question,
+not simply an unimplemented feature. A hash map is not a prerequisite for qualifying
+the existing collection/recovery programs.
+
+### Storage and staging questions
+
+The [source/research comparison](../comparisons/contracts.md#storage-staging-and-optimization-review)
+separates three concerns:
+
+- **Persistent data:** compare affine owners with selected copies, explicit shared
+  immutable backing/owned ranges, reusable managed data by default, and region/version
+  owners on document reload and cached-result retention. Include failed reloads,
+  old/new version use, eventual release, small slices retaining large backing, and
+  mutable-owner recovery. The scratch-buffer corpus does not choose this default.
+  No shared-data API or change to Copy/default acquisition is adopted yet.
+- **Static computation:** named decimal capacity and ordinary arithmetic suffice for
+  the current formatter/report bounds. Keep the operator-only constant contract.
+  Explicit closed-scalar const functions are a candidate when a consumer needs one
+  reusable computation at runtime and in static layout, not merely a named number.
+  Eligibility, executed-path failures, cycles, limits and body dependencies must be
+  specified before adoption; symbolic f(N) equality is a separate commitment.
+- **Optimization:** [effect and hosted-storage contracts](core-design.md#optimization-effects-and-hosted-storage)
+  distinguish source permission from private optimization facts, physical reclamation
+  from observable destruction, and contingent OOM from deterministic refusal.
+  Qualify allocation elimination/materialization and callback cleanup before claiming
+  that an optimization preserves those contracts. Read-only access is not purity.
+
+Resolve a concrete conflict before implementing the affected behavior, not before
+all independent CPU work. These comparisons are neither a declaration that the
+baseline is frozen nor a reason to design a universal memory/effect/staging system.
 
 ### Cohesive syntax and semantics refinement
 

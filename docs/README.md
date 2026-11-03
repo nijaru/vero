@@ -63,6 +63,11 @@ as currently executable. Research and old commits do not override these owners.
   implementations and refactorings, not just surface examples or whether another
   language reproduces Vero's choices; external execution does not establish Vero
   pipeline support or a performance ranking.
+- **Review storage and optimization:** [effects and hosted storage](core-design.md#optimization-effects-and-hosted-storage)
+  distinguish physical allocation from source ownership, failure and cleanup. The
+  [comparative review](../comparisons/contracts.md#storage-staging-and-optimization-review)
+  examines persistent data and static computation without adopting a managed-data default
+  or const-function syntax.
 - **Evaluate a design change:** start with the [goals and trade-offs](constitution.md#decision-priorities),
   the [semantic invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices),
   the affected core contract, and a complete program or refactor

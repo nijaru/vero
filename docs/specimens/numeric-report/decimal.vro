@@ -25,12 +25,14 @@ pub fn parse(input: TextView) -> Result[u64, ParseError] {
     Ok(value)
 }
 
-pub struct Digits { bytes: Array[u8, 20], start: int }
+pub const CAPACITY: int = 20
+
+pub struct Digits { bytes: Array[u8, CAPACITY], start: int }
 
 impl Digits {
     pub fn new(var value: u64) -> Self {
-        var bytes: Array[u8, 20] = [0; 20]
-        var start: int = 20
+        var bytes: Array[u8, CAPACITY] = [0; CAPACITY]
+        var start: int = CAPACITY
 
         loop {
             start = start - 1
@@ -42,7 +44,7 @@ impl Digits {
         Self { bytes, start }
     }
 
-    pub fn view(self: ref Self) -> ByteView { self.bytes.view().slice(self.start, 20) }
+    pub fn view(self: ref Self) -> ByteView { self.bytes.view().slice(self.start, CAPACITY) }
 }
 
 pub enum LimitError { Representation(NumericError), Bounds }

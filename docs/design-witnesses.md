@@ -1427,8 +1427,13 @@ exclusive-storage lease; Copy is not permission to detach that lease.
 Driver ingress and pipeline row copy use this API; fixed-buffer output remains
 explicit. Text's validated append has its own UTF-8-preserving contract. Replacing
 incremental try_push growth with one preflight reservation can change allocation/refusal timing; claim the
-specified success/state guarantees, not identical allocator traces. A failure tag
-is not a new borrowing-effect annotation for arbitrary generic wrappers.
+specified success/state guarantees, not identical allocator traces. Under
+[hosted-storage optimization](core-design.md#optimization-effects-and-hosted-storage),
+observe success after reservation, then perform covered insertions: escaping or
+materializing the owner must not introduce a new backing refusal inside those pushes.
+Count/layout refusal retains its meaning even if storage is virtualized; contingent
+OOM counts are not a fixed trace. A failure tag is not a new borrowing-effect
+annotation for arbitrary generic wrappers.
 
 ## Continuing slots and origin adaptation
 
@@ -2237,6 +2242,10 @@ retained; observing through the held element's shared receiver is distinct.
 At N=0, no element factory call occurs, but acquisition and cleanup of an owning
 capture still occur once. A zero-sized Drop-bearing T likewise has logical yield/
 destruction counts even when no distinct element addresses can be observed.
+Apply these same callback, selected-error and cleanup checks when backing storage
+is eliminated or initialization is fused: storage optimization cannot run a later
+observable factory after the first Err, change prefix/environment cleanup order,
+or lose the actual E. Absence of memory writes alone does not prove safe speculation.
 
 The [owned collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
 uses the same generic fold with a named insertion step. Accept row 10, refuse actual

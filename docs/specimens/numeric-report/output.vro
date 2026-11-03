@@ -4,7 +4,9 @@ import "../streaming-pipeline/io.vro"
 import "decimal.vro"
 import "totals.vro"
 
-pub struct Report { bytes: Array[u8, 52], length: int, cursor: int }
+const CAPACITY: int = 2 * decimal.CAPACITY + 12
+
+pub struct Report { bytes: Array[u8, CAPACITY], length: int, cursor: int }
 
 impl Report {
     fn append(self: mut Self, input: ByteView) -> unit {
@@ -17,7 +19,7 @@ impl Report {
     }
 
     pub fn new(state: ref totals.Totals) -> Self {
-        var report = Self { bytes: [0; 52], length: 0, cursor: 0 }
+        var report = Self { bytes: [0; CAPACITY], length: 0, cursor: 0 }
         report.append(b"count=")
         report.append(decimal.Digits.new(state.count).view())
         report.append(b"\nsum=")

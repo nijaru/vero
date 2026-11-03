@@ -251,6 +251,80 @@ annotation was compiled.
   lexical destruction; it never produces an observation that requires
   reverse-declaration order or a hook before field cleanup.
 
+## Storage, staging, and optimization review
+
+The following source/documentation review was made on 2026-11-03. It adds no port
+execution, allocation measurements or performance ranking. It asks different questions
+from the borrowed-buffer corpus rather than requiring every alternative to reproduce
+Vero's selected lifetime contract.
+
+### Persistent data and document reload
+
+The [Vero document](../docs/specimens/text-records/document.vro) returns borrowed
+views; the [Swift records](swift/Sources/Records.swift) returns ArraySlice values
+that retain COW backing. Swift's [ArraySlice source documentation](https://raw.githubusercontent.com/swiftlang/swift/main/stdlib/public/core/ArraySlice.swift)
+explicitly warns that a small retained slice keeps the whole backing allocation alive.
+The [Lean kernel](probes/lean/Kernel.lean) separately demonstrates old array snapshots
+and shared mutable cells: reusable values do not by themselves imply deep immutability.
+[Perceus (PLDI 2021)](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/06/perceus-pldi21.pdf)
+provides a substantive RC/reuse model for mostly immutable data; its garbage-free
+result is scoped to cycle-free programs, not arbitrary shared mutable graphs.
+
+A distinguishing workflow retains two selected values, attempts a typed document
+reload, uses old results and the new document independently, then releases old
+retainers. Parse refusal returns the actual incoming bytes and leaves the current
+document and cached values unchanged. The successful alternatives differ:
+
+| Alternative | Successful replacement and retention | Cost or changed guarantee |
+|---|---|---|
+| Affine document plus selective copies | Copy escaping values while their old views are valid; end those views before replacing the document. An initialized replace can separately retain the whole old version. | Copies selected payloads; retaining one old owner alone does not provide independently owning views. |
+| Explicit shared immutable backing and owned ranges | Each range retains backing independently of the current document; replacement does not invalidate old ranges. | Explicit handle duplication, RC and full-backing retention; mutable recovery needs uniqueness, copying or typed refusal. This is a candidate library design, not an existing Vero API. |
+| Reusable managed data by default, affine resources separately | Ordinary data acquisition retains snapshots without per-use sharing operations. | Changes Vero's hook-free Copy/acquisition contract and generic duplication rules; native-resource release still needs a distinct policy. |
+| Region/version owner | Keep old and new version owners, querying ranges inside each owner's validity. | Coarse retention; independently escaping results must retain/transfer an owner or copy data. |
+
+The existing corpus does not choose among these defaults. Compare the same reload,
+refusal, callback/cache and release flow, including small slices of large inputs,
+retained bytes and editing burden. Do not count failure to provide Vero-style static
+view invalidation as proof that snapshot semantics are worse, or treat persistent
+snapshots as a substitute for exclusive scratch reuse and explicit completion.
+
+### Reusable static computation
+
+[Rust's const-function contract](https://doc.rust-lang.org/reference/const_eval.html#const-functions)
+separates explicit eligibility from ordinary runtime calls. Julia's
+[value-specialization discussion](https://docs.julialang.org/en/v1/manual/performance-tips/#man-performance-value-type)
+shows both the utility and code/compilation costs of specializing on values. Neither
+establishes that Vero needs unrestricted staging or source generation.
+
+For the current decimal/report program, one named bound 20 and ordinary arithmetic
+`2 * 20 + 12` remove capacity duplication without an evaluator for user functions.
+An explicit, closed-scalar const-function capability remains a candidate when a
+consumer needs the same computation at runtime and in static layout. Its design
+would need whole-body eligibility independent of actual arguments, path-sensitive
+execution, distinct constant-dependency cycles and function recursion, target
+numeric rules, evaluation limits and transitive body invalidation. Symbolic f(N)
+normalization is a separate commitment, not implied by closed-call evaluation.
+The operator-only constant subset remains the accepted contract; no const-fn syntax
+or eligibility inferred from ordinary private bodies is adopted by this review.
+
+### Optimization and allocation observability
+
+[MLIR's effects/speculation rationale](https://mlir.llvm.org/docs/Rationale/SideEffectsAndSpeculation/)
+separates memory effects from undefined behavior and nontermination. Vero's defined
+traps must also remain explicit: absence of writes does not authorize speculation
+or checked-arithmetic reassociation. Its callback and destruction protocols constrain
+fusion and parallel execution even when storage can disappear.
+
+[Rust's GlobalAlloc contract](https://doc.rust-lang.org/std/alloc/trait.GlobalAlloc.html#the-global_allocator-attribute)
+explicitly permits allocation elision and warns against relying on allocation counts
+or failures. Vero's adopted [hosted-storage policy](../docs/core-design.md#optimization-effects-and-hosted-storage)
+allows changed contingent OOM outcomes when physical storage needs change, while
+preserving deterministic validation, actual ownership and reservation/publication
+boundaries. Remaining necessary backing requests cannot simply be assumed infallible.
+This does not authorize skipping user destruction, moving an allocation failure into
+a covered push, or treating future custom allocator effects as unobservable. Native
+qualification of those transformations remains separate from this contract review.
+
 ## Per-implementation verdict
 
 | Implementation | Best evidence for | Cannot test |

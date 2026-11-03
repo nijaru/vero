@@ -448,7 +448,7 @@ normalized borrowed receiver kind, not owning-Self or private capture-field priv
 ### Copy and must-use
 
 Scalars, shared references, shared slices/views, and function pointers are Copy.
-Exclusive descriptors and heap-owning List/Box containers are not. Tuples and arrays
+Exclusive descriptors and owning List/Box containers are not. Tuples and arrays
 are Copy when their elements are Copy. User nominal structs/enums are affine by
 default.
 `@copy` publishes a conditional structural Copy promise: each stored field and
@@ -1021,14 +1021,18 @@ length but not invoked. Zero-length arrays create no elements. Factory-environme
 cleanup remains real, including at zero length; on failure it follows prefix cleanup
 while protecting E. Array moves, borrowing, indexing, and cleanup use the same rules
 as other owned data; no heap allocation is implied by the type. Array/list element
-cleanup runs in increasing current logical-index order, before owner deallocation.
+cleanup runs in increasing current logical-index order, before relinquishing the
+owner's storage ownership.
 
 `List[T]` owns contiguous initialized elements; `Box[T]` owns one indirect value.
 `Box[T].new(value)` is the fatal-allocation convenience; `.try_new(value)` returns
 Result[Box[T],(T,AllocationError)] and the actual uninserted T on refusal without
 allocating the error. `.as_ref()` / `.as_mut()` borrow its initialized T through the
-receiver; `.into_inner()` consumes the Box, transfers T, and releases its allocation
-without destroying T. Normal Box destruction destroys T before deallocation.
+receiver; `.into_inner()` consumes the Box, transfers T, and relinquishes its storage
+ownership without destroying T. Normal Box destruction destroys T before relinquishing
+that storage ownership. Neither operation promises a distinct allocator call or immediate
+physical reclamation; [hosted storage optimization](#optimization-effects-and-hosted-storage)
+preserves logical ownership and observable destruction.
 There is no user-defined dereference protocol or automatic owning extraction through
 Box. Zero-sized payload allocation may be elided, not logical ownership/cleanup.
 Their descriptors do not imply per-element boxing. The exact aliases are
@@ -3643,6 +3647,51 @@ interior-mutable cells. A cell's shared-mutation permission cannot erase exclusi
 uniqueness or synchronization obligations. Do not assume a source mut automatically
 justifies every LLVM noalias annotation, especially during reservation or through
 foreign calls. Pinned/raw/MMIO/foreign semantics must be reviewed before their use.
+
+### Optimization effects and hosted storage
+
+Access and dependency facts do not by themselves establish purity, termination or
+safe speculation. Optimization must account for memory reads/writes, I/O, allocation
+and refusal, publication, control exits, defined traps, possible nontermination and
+observable destruction, including that of generic inputs and callable environments.
+These are obligations on transformations of the checked program, not a new source
+effect-row language or stronger call permission inferred from a private body.
+
+A read-only comparison can print; an unused checked addition can trap. In signed
+arithmetic, `(MAX + 1) - 1` traps whereas `MAX + (1 - 1)` need not. Fusion,
+reassociation and parallel execution require evidence for their actual operations,
+not mathematical laws inferred from an operator name or the absence of writes.
+In particular, Array.try_from_fn still selects the first failing index, invokes no
+later factories, and destroys the actual initialized prefix and acquired environment
+in their specified order. Eliminating array storage does not eliminate that protocol.
+
+Hosted allocation operations request storage under their value, layout, capacity
+and failure contracts; they do not promise one allocator invocation or a physical
+heap location per source owner. Backing storage may be eliminated, stack-placed or
+combined only when the implementation preserves those contracts, source-valid
+borrowing and observable destruction on the resulting source execution. Relinquishing
+one owner's storage need not immediately return coallocated bytes while another
+owner remains live. This is physical storage management, not implicit shared source
+ownership or an extension of any value's usable lifetime.
+
+Changing physical storage needs can change contingent hosted OutOfMemory outcomes,
+including those of other allocations through changed memory pressure. There is no
+promise of identical OOM outcomes against a hypothetical unoptimized execution.
+Deterministic count/layout refusals and negative-input traps retain their specified
+meaning; discarding an error result does not make a trapping precondition optional.
+Arguments, callbacks, actual returned owners and cleanup follow the selected source
+execution, not every counterfactual OOM branch.
+
+A backing acquisition that remains necessary is not assumed infallible. Preserve
+its typed refusal and preflight/publication boundary. A successful reservation must
+honor covered insertions without a newly fallible backing acquisition, including
+when an owner escapes or virtual storage is materialized. A transformation cannot
+replace recoverable refusal with a later fatal allocation. Stack placement needs a
+bounded/provisioned strategy or fallible check/fallback rather than substituting
+fatal stack exhaustion for backing refusal. OS termination and platform faults are
+outside the recoverable allocator-refusal guarantee, not a way to satisfy it.
+Future custom allocator calls need a separate observability contract; these
+permissions concern the hosted default.
 
 ### Combined design reviews before dependent implementation
 
