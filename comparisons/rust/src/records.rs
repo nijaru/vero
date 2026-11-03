@@ -145,6 +145,115 @@ mod tests {
         assert_eq!(Index::parse(bytes).unwrap().entry(0).value, b"nld");
     }
 
+    fn large_document() -> Vec<u8> {
+        let mut input = b"a=old\nb=keep\npadding=".to_vec();
+        input.resize(8191, b'x');
+        input.push(b'\n');
+        input
+    }
+
+    #[test]
+    fn copied_cache_survives_failed_reload_and_old_document_release() {
+        let mut current = Index::parse(large_document()).unwrap();
+        let cached = [
+            current.find(b"a").unwrap().value.to_vec(),
+            current.find(b"b").unwrap().value.to_vec(),
+        ];
+        assert_eq!(cached.iter().map(Vec::len).sum::<usize>(), 7);
+
+        // Parse before publication. The existing parser returns only the cause,
+        // not the malformed input owner.
+        assert_eq!(
+            Index::parse(b"a=broken".to_vec())
+                .map(|next| std::mem::replace(&mut current, next))
+                .unwrap_err(),
+            ParseError {
+                reason: "missing newline",
+                offset: 8,
+            }
+        );
+        assert_eq!(current.find(b"a").unwrap().value, b"old");
+        assert_eq!(cached[1], b"keep");
+
+        let old = Index::parse(b"a=new\nb=fresh\n".to_vec())
+            .map(|next| std::mem::replace(&mut current, next))
+            .unwrap();
+        // Recover and release the old input; the cache holds only seven copied
+        // payload bytes, not this 8 KiB document or its index.
+        assert_eq!(old.into_bytes().len(), 8192);
+        assert_eq!(cached[0], b"old");
+        assert_eq!(cached[1], b"keep");
+        assert_eq!(current.find(b"a").unwrap().value, b"new");
+        assert_eq!(current.find(b"b").unwrap().value, b"fresh");
+        drop(cached);
+        assert_eq!(current.find(b"a").unwrap().value, b"new");
+    }
+
+    #[test]
+    fn retained_versions_survive_reload_and_release_after_last_cache_owner() {
+        use std::rc::Rc;
+
+        let mut current = Rc::new(Index::parse(large_document()).unwrap());
+        let old_version = Rc::downgrade(&current);
+        let first = Rc::clone(&current);
+        let second = Rc::clone(&current);
+
+        assert_eq!(
+            Index::parse(b"a=broken".to_vec())
+                .map(Rc::new)
+                .map(|next| std::mem::replace(&mut current, next))
+                .unwrap_err(),
+            ParseError {
+                reason: "missing newline",
+                offset: 8,
+            }
+        );
+        assert_eq!(current.find(b"a").unwrap().value, b"old");
+        assert_eq!(first.find(b"a").unwrap().value, b"old");
+        assert_eq!(second.find(b"b").unwrap().value, b"keep");
+
+        let old = Index::parse(b"a=new\nb=fresh\n".to_vec())
+            .map(Rc::new)
+            .map(|next| std::mem::replace(&mut current, next))
+            .unwrap();
+        drop(old);
+        assert!(old_version.upgrade().is_some());
+        assert_eq!(first.find(b"a").unwrap().value, b"old");
+        assert_eq!(second.find(b"b").unwrap().value, b"keep");
+        assert_eq!(current.find(b"a").unwrap().value, b"new");
+        assert_eq!(current.find(b"b").unwrap().value, b"fresh");
+
+        drop(first);
+        assert!(old_version.upgrade().is_some());
+        assert_eq!(second.input.len(), 8192);
+        assert_eq!(second.find(b"b").unwrap().value, b"keep");
+        drop(second);
+        assert!(old_version.upgrade().is_none());
+        assert_eq!(current.find(b"a").unwrap().value, b"new");
+    }
+
+    #[test]
+    fn shared_version_recovery_refuses_actual_owner_until_unique() {
+        use std::rc::Rc;
+
+        let input = b"a=old\n".to_vec();
+        let address = input.as_ptr();
+        let version = Rc::new(Index::parse(input).unwrap());
+        let cached = Rc::clone(&version);
+        let actual = Rc::try_unwrap(version).unwrap_err();
+        assert!(Rc::ptr_eq(&actual, &cached));
+        assert_eq!(cached.find(b"a").unwrap().value, b"old");
+
+        drop(cached);
+        let mut input = Rc::try_unwrap(actual).unwrap().into_bytes();
+        assert_eq!(input.as_ptr(), address);
+        input[2] = b'n';
+        assert_eq!(
+            Index::parse(input).unwrap().find(b"a").unwrap().value,
+            b"nld"
+        );
+    }
+
     #[test]
     fn invalid_bytes_precede_missing_delimiter_errors() {
         for (input, offset) in [(b"bad-".as_slice(), 3), (b"bad-\n", 3), (b"k=\0", 2)] {

@@ -52,7 +52,11 @@ separates three concerns:
   immutable backing/owned ranges, reusable managed data by default, and region/version
   owners on document reload and cached-result retention. Include failed reloads,
   old/new version use, eventual release, small slices retaining large backing, and
-  mutable-owner recovery. The scratch-buffer corpus does not choose this default.
+  mutable-owner recovery. The [native reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls)
+  distinguish compact selected copies, shared slices and whole versions; seven selected
+  bytes can retain an 8192-byte input. Evaluate an owned-snapshot candidate with explicit
+  compaction and unique-versus-copy recovery, including actual-owner refusal, before
+  choosing its retention policy. These controls do not choose a language-wide default.
   No shared-data API or change to Copy/default acquisition is adopted yet.
 - **Static computation:** named decimal capacity and ordinary arithmetic suffice for
   the current formatter/report bounds. Keep the operator-only constant contract.

@@ -18,12 +18,13 @@ are needed. `test.sh` builds focused controls with both `-Onone` and `-O`, then
 runs all 45 shared cases against both debug and optimized CLIs. Build products
 are temporary, not placed beside sources. Missing tools fail the scripts.
 
-Verified 2026-10-16 UTC on macOS 26.6.2 arm64 with Apple Swift 6.4
-(`swiftlang-6.4.0.34.1`, driver 1.168.6), Python 3.15.0:
+Verified 2026-11-03 UTC on macOS 26.7.2 arm64 with Apple Swift 6.4.2
+(`swiftlang-6.4.2.1.9`, driver 1.168.6), Python 3.15.2:
 
 - `comparisons/swift/test.sh`: focused controls pass in both profiles; each CLI
   profile passes 45/45 cases, including actual closed-stdout failure.
-- Sources formatted with the Xcode toolchain's `swift-format`.
+- The changed focused controls pass Xcode `swift-format` 6.4.4 strict lint.
+  Other sources retain their earlier formatting; this is not a new whole-source lint run.
 
 Other Swift versions/platforms, native allocation failure, and performance are
 not qualified. The conditional POSIX imports are not a Linux test result.
@@ -67,6 +68,21 @@ the lifetime control uses `withExtendedLifetime` while observing the held output
 not an assumption that lexical scope keeps classes alive. `Buffered` and writers
 remain reference types: the noncopyable handle does not prevent caller-retained
 aliases or supply exclusive sink ownership.
+
+## Reload and retained snapshots
+
+`reloadControls` keeps two value slices from an 8192-byte document, rejects a malformed
+replacement before publication, then installs a new document while both old slices
+remain usable. Nested live-buffer comparisons verify that the slices initially share
+the recovered old input's backing. Mutation and reparsing of that input leave the
+cached values unchanged through COW. Releasing one cache leaves the other usable;
+clearing both leaves the new document intact.
+
+The two slices contain seven selected bytes but can retain the full old backing.
+They do not retain the old index's span array. This control does not observe the
+array storage's destruction, allocator calls, resident/peak memory or exact ARC release
+timing. The [comparative review](../contracts.md#native-reloadcache-controls)
+owns the design conclusions and the parser's rejected-input recovery gap.
 
 ## Focused controls and language observations
 

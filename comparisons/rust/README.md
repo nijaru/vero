@@ -59,10 +59,29 @@ metadata and indexing. Each retained row allocates and explicitly copies its pay
 neither simulates nor qualifies native OOM. CLI/index allocations retain ordinary
 Rust allocation behavior. These are application comparisons, not performance results.
 
+## Reload and retained snapshots
+
+The records tests compare caching two copied values with retaining two Rc owners
+of an old index. Both parse a replacement before publishing it, preserve current/cache
+state on syntax refusal, and keep old results independent of a successful replacement.
+A Weak probe observes the old version remaining live until its last strong owner is
+dropped. Another control checks that failed `Rc::try_unwrap` returns the actual
+shared owner; uniqueness then permits recovery and mutation of the original input
+allocation.
+
+The Rc control retains the entire index, not only an immutable byte range. The copied
+cache retains seven selected payload bytes rather than the 8192-byte old input.
+These are logical payload/liveness observations, not allocation counts or measured
+resident/peak memory. The [comparative review](../contracts.md#native-reloadcache-controls)
+owns their design interpretation and the distinction between a diagnostic and
+returning rejected input bytes.
+
 ## Returning-filter boundary and results
 
 Verified on **rustc 1.99.1 (58cf8f9c3 2026-10-13)**, LLVM 23.1.1,
-`aarch64-apple-darwin`; rustfmt 1.10.0-stable, Clippy 0.1.99, Python 3.15.0.
+`aarch64-apple-darwin`; rustfmt 1.10.0-stable, Clippy 0.1.99, Python 3.15.2.
+Stable gates and the reload/cache controls were rechecked on 2026-11-03. The opt-in
+Polonius results below are retained earlier evidence, not a rerun of that route.
 Builds use `--edition=2024 -C opt-level=2 -D warnings`, ordinary safe indexing and
 unwinding; no target-specific tuning. Debug checks use rustc defaults with
 `--edition=2024 -D warnings`.
@@ -70,7 +89,7 @@ unwinding; no target-specific tuning. Debug checks use rustc defaults with
 | Check | Result |
 |---|---|
 | Shared CLI cases, optimized and debug builds | **45/45 each**, including generated inputs |
-| Focused library tests, optimized and debug | **6/6 each** |
+| Focused library tests, optimized and debug | **9/9 each** |
 | rustfmt, library/CLI/test Clippy, `sh -n` | Passed |
 | Stable `controls/returning_filter.rs` | Expected **E0499** |
 | Stable `controls/live_frame.rs` | Expected **E0499** |

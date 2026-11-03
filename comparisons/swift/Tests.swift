@@ -132,12 +132,64 @@ func completionControls() throws {
   require(memory.output.isEmpty && memory.flushes == 0, "body failure does not flush")
 }
 
+func reloadControls() throws {
+  var input = Array("a=old\nb=keep\npadding=".utf8)
+  input.append(contentsOf: repeatElement(120, count: 8191 - input.count))
+  input.append(10)
+  var current = try Records(consume input)
+  var first: ArraySlice<UInt8>? = current.find("a")!.value
+  var second: ArraySlice<UInt8>? = current.find("b")!.value
+  require(first!.count + second!.count == 7, "selected payload size")
+
+  do {
+    let next = try Records(Array("a=broken".utf8))
+    current = consume next
+    preconditionFailure("malformed reload should fail")
+  } catch let error as ParseFailure {
+    // The parser returns this diagnostic, not the rejected input array.
+    require(error.reason == "missing newline" && error.offset == 8, "reload diagnostic")
+  }
+  require(current.find("a")!.value.elementsEqual("old".utf8), "failed reload keeps current")
+  require(first!.elementsEqual("old".utf8), "failed reload keeps first cache")
+  require(second!.elementsEqual("keep".utf8), "failed reload keeps second cache")
+
+  let next = try Records(Array("a=new\nb=fresh\n".utf8))
+  var oldBytes = current.intoBytes()
+  current = consume next
+  require(oldBytes.count == 8192, "old input size")
+  // Compare addresses only while both buffers are alive. These slices retain
+  // the recovered array's backing, not separate seven-byte payload copies.
+  oldBytes.withUnsafeBufferPointer { whole in
+    first!.withUnsafeBufferPointer { part in
+      require(part.baseAddress == whole.baseAddress!.advanced(by: 2), "first shares backing")
+    }
+    second!.withUnsafeBufferPointer { part in
+      require(part.baseAddress == whole.baseAddress!.advanced(by: 8), "second shares backing")
+    }
+  }
+
+  oldBytes[2] = 110
+  let edited = try Records(consume oldBytes)
+  require(edited.find("a")!.value.elementsEqual("nld".utf8), "recovered input can be edited")
+  release(consume edited)
+  require(first!.elementsEqual("old".utf8), "COW preserves old first cache")
+  require(second!.elementsEqual("keep".utf8), "old second cache survives")
+  require(current.find("a")!.value.elementsEqual("new".utf8), "new version is independent")
+  require(current.find("b")!.value.elementsEqual("fresh".utf8), "new second value")
+
+  first = nil
+  require(second!.elementsEqual("keep".utf8), "one cache survives releasing the other")
+  second = nil
+  require(current.find("a")!.value.elementsEqual("new".utf8), "cache release leaves current")
+}
+
 @main
 struct Tests {
   static func main() throws {
     try leaseControls()
     progressControls()
     try completionControls()
+    try reloadControls()
     print("Swift focused controls passed")
   }
 }

@@ -142,8 +142,9 @@ A permitted syntax or reviewer preference is not comparative evidence.
 
 The [storage, staging and optimization review](contracts.md#storage-staging-and-optimization-review)
 uses the existing Swift/Lean/Koka/Rust routes alongside Perceus and compiler documentation.
-It compares persistent document snapshots and static computation as well as buffer reuse;
-its source reasoning and research references are not new execution or cost measurements.
+It compares persistent document snapshots and static computation as well as buffer reuse,
+with separately identified [native reload/cache controls](contracts.md#native-reloadcache-controls).
+Source-only research references are not execution evidence; the controls are not cost measurements.
 
 Additional primary-source routes are documentation/source review, not locally
 executed comparisons:

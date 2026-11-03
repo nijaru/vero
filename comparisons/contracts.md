@@ -253,10 +253,10 @@ annotation was compiled.
 
 ## Storage, staging, and optimization review
 
-The following source/documentation review was made on 2026-11-03. It adds no port
-execution, allocation measurements or performance ranking. It asks different questions
-from the borrowed-buffer corpus rather than requiring every alternative to reproduce
-Vero's selected lifetime contract.
+This review combines source/documentation analysis with the native reload/cache
+controls identified below, checked on 2026-11-03. It adds no allocation measurements
+or performance ranking. It asks different questions from the borrowed-buffer corpus
+rather than requiring every alternative to reproduce Vero's selected lifetime contract.
 
 ### Persistent data and document reload
 
@@ -272,8 +272,11 @@ result is scoped to cycle-free programs, not arbitrary shared mutable graphs.
 
 A distinguishing workflow retains two selected values, attempts a typed document
 reload, uses old results and the new document independently, then releases old
-retainers. Parse refusal returns the actual incoming bytes and leaves the current
-document and cached values unchanged. The successful alternatives differ:
+retainers. The intended Vero refusal returns the actual incoming bytes and leaves
+the current document and cached values unchanged. These are separate guarantees:
+the existing Rust and Swift parsers return only a diagnostic after consuming malformed
+input. Their native controls qualify preservation of current/cache state, not recovery
+of that rejected input owner. The successful alternatives differ:
 
 | Alternative | Successful replacement and retention | Cost or changed guarantee |
 |---|---|---|
@@ -287,6 +290,44 @@ refusal, callback/cache and release flow, including small slices of large inputs
 retained bytes and editing burden. Do not count failure to provide Vero-style static
 view invalidation as proof that snapshot semantics are worse, or treat persistent
 snapshots as a substitute for exclusive scratch reuse and explicit completion.
+
+#### Native reload/cache controls
+
+The existing [Rust records tests](rust/src/records.rs) and
+[Swift focused controls](swift/Tests.swift) use an 8192-byte old document containing
+values `old` and `keep`, plus a large unselected padding field. Both reject
+`a=broken` at byte 8 before publishing a replacement, keep the old lookup/cache
+results, then install `a=new\nb=fresh\n` and use old/new values independently.
+Per-project [Rust](rust/README.md#reload-and-retained-snapshots) and
+[Swift](swift/README.md#reload-and-retained-snapshots) pages own tool versions,
+commands and qualification.
+
+| Control | Retention and recovery observation |
+|---|---|
+| Rust copied values | Two explicit value copies retain seven selected payload bytes after the old input/index is released. Releasing that cache leaves the current document intact. |
+| Rust `Rc<Index>` versions | Two cache owners re-query the same old version. One remaining owner retains all 8192 input bytes and the index metadata; a Weak probe stops upgrading after the last strong owner is dropped. This is a whole-version control, not a minimal owned-range implementation. |
+| Swift `ArraySlice<UInt8>` values | Live-buffer address comparisons establish shared input backing before mutation. Consuming the old index and mutating/reparsing its recovered array preserve the cached values through COW. Releasing one cache leaves the other usable. The slices retain backing, not the index's span array. |
+
+A separate Rust control attempts `Rc::try_unwrap` while a cache owner remains:
+refusal returns the actual shared owner; after the cache is dropped, extraction
+recovers the original byte allocation and permits mutation. Swift instead permits
+mutation while old snapshots survive, with COW semantics and its ordinary allocation
+policy. Neither route qualifies native OOM recovery. Swift cache clearing is not a
+measurement of physical reclamation or a promise of lexical ARC lifetime.
+
+Seven versus 8192 counts logical selected/input payload, not resident memory,
+allocator calls, capacities, control blocks, metadata size or peak memory. Weak
+observes logical version liveness, not when the allocator returns pages to the OS.
+These controls show why retention granularity and mutable recovery deserve explicit
+API contracts independently of the language's acquisition default.
+
+The next owned-snapshot candidate should be evaluated with a compact-copy boundary
+as well as retaining ranges, including refusal that preserves the actual snapshot.
+No compaction API is adopted here. This workflow establishes a benefit for independently
+owned lookup results; it does not settle implicit duplication across generic calls,
+containers and captures. Rust's explicit Rc operations do not simulate a managed-data
+default, and Swift's noncopyable index plus reusable slices is not such a default
+for every application type. That language-wide choice remains open.
 
 ### Reusable static computation
 
