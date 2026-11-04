@@ -164,9 +164,16 @@ fn retained_diagnostic_copies_outlive_recovery_without_retaining_the_carrier_slo
 }
 
 fn message_sources(text: bool) -> (String, String) {
-    let mut helper = include_str!("../fixtures/borrowed_lease_diagnostics/messages.vro").to_owned();
-    let mut main =
-        include_str!("../fixtures/borrowed_lease_diagnostics/messages_main.vro").to_owned();
+    view_sources(
+        text,
+        include_str!("../fixtures/borrowed_lease_diagnostics/messages.vro"),
+        include_str!("../fixtures/borrowed_lease_diagnostics/messages_main.vro"),
+    )
+}
+
+fn view_sources(text: bool, helper: &str, main: &str) -> (String, String) {
+    let mut helper = helper.to_owned();
+    let mut main = main.to_owned();
     if text {
         helper = helper
             .replace("ByteView", "TextView")
@@ -176,6 +183,16 @@ fn message_sources(text: bool) -> (String, String) {
                 "message:message.view()",
                 "message:(TextView.validate(message.view()) catch _=>{return Ok(5)})",
             )
+            .replace(
+                "let message_view=message.view()",
+                "let message_view=TextView.validate(message.view()) catch _=>{return Ok(5)}",
+            )
+            .replace(
+                "let fallback_view=fallback.view()",
+                "let fallback_view=TextView.validate(fallback.view()) catch _=>{return Ok(6)}",
+            )
+            .replace("print_view(saved)", "print_view(saved.as_bytes())")
+            .replace("ByteView", "TextView")
             .replace("message.push(33)", "message.push(255)");
     }
     (helper, main)
@@ -333,6 +350,165 @@ fn main()->Result[I64,IoError]{{
             view("first")
         );
         reject_at(&acquisition, "first,second", "first");
+    }
+}
+
+#[test]
+fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
+    for text in [false, true] {
+        let (helper, main) = view_sources(
+            text,
+            include_str!("../fixtures/borrowed_lease_diagnostics/indirect.vro"),
+            include_str!("../fixtures/borrowed_lease_diagnostics/indirect_main.vro"),
+        );
+        let directory = Directory::new();
+        directory.write("pool.vro", POOL);
+        directory.write("messages.vro", &helper);
+        let file = directory.write("main.vro", &main);
+        let binary = directory.build_file(&file, "indirect");
+        let mut expected = b"m\n7\n7\n9\n24\nm".to_vec();
+        expected.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            &expected.repeat(2),
+            b"",
+        );
+        let original = message_program(&helper, &main);
+        let mutation = if text {
+            "message.push(255)"
+        } else {
+            "message.push(33)"
+        };
+        let observed = if text { "saved.as_bytes()" } else { "saved" };
+        let conflict = original.replace(mutation, &format!("{mutation};print_view({observed})?"));
+        reject_at(&conflict, mutation, mutation);
+
+        let retained = original
+            .replace("let actual=recover(outcome)", "let note=match &outcome{Ok(_)=>{&diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
+            .replace("diagnostic.code=42", "diagnostic.code=42;print_i64(note.code)?");
+        reject_at(&retained, "diagnostic.code=42", "diagnostic.code");
+
+        let declaration = if text {
+            "let message_view=TextView.validate(message.view()) catch _=>{return Ok(5)}"
+        } else {
+            "let message_view=message.view()"
+        };
+        let outside = original
+            .replace(declaration, "let message_view=outside")
+            .replace(
+                "var message=bytes();message.push(109)",
+                &format!(
+                    "var message=bytes();message.push(109)\n    {}",
+                    declaration.replace("message_view", "outside")
+                ),
+            )
+            .replace(
+                mutation,
+                &format!(
+                    "{mutation};print_view({})?",
+                    if text {
+                        "outside.as_bytes()"
+                    } else {
+                        "outside"
+                    }
+                ),
+            );
+        reject_at(&outside, mutation, mutation);
+    }
+}
+
+#[test]
+fn indirect_metadata_keeps_opaque_suppliers_and_acquisition_loans_distinct() {
+    let helper = include_str!("../fixtures/borrowed_lease_diagnostics/indirect.vro");
+    let source = format!(
+        r#"{helper}
+fn exercise(good:Bool)->Result[I64,IoError]{{
+    var message=bytes();message.push(109)
+    var first_data=bytes();first_data.push(97);var second_data=bytes();second_data.push(98)
+    var diagnostic=Diagnostic{{code:41,message:message.view()}}
+    let first=Diagnostic{{code:7,message:first_data.view()}}
+    let second=Diagnostic{{code:9,message:second_data.view()}}
+    let outcome=attempt(good,&diagnostic,&first,&second)
+    let actual=recover(outcome)
+    diagnostic.code=42
+    message.push(33)
+    print_view(actual.message)?;print_view(message.view())?;print_view(b"\n")?
+    Ok(0)
+}}
+fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}
+"#
+    );
+    let directory = Directory::new();
+    let file = directory.write("main.vro", &source);
+    let binary = directory.build_file(&file, "same-referent");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"am!\nam!\n",
+        b"",
+    );
+    let aliases = source.replace("&first,&second", "&diagnostic,&diagnostic");
+    reject_at(&aliases, "diagnostic.code=42", "diagnostic.code");
+
+    let acquisition = format!(
+        r#"{helper}
+fn main()->Result[I64,IoError]{{
+    var first=bytes();first.push(109);let second=bytes()
+    let diagnostic=Diagnostic{{code:41,message:first.view()}}
+    let _=attempt(false,&diagnostic,first,second)
+    Ok(0)
+}}"#
+    );
+    reject_at(&acquisition, "first,second", "first");
+
+    let shared_data = format!(
+        r#"{helper}
+fn main()->Result[I64,IoError]{{
+    var message=bytes();message.push(109)
+    let view=message.view()
+    var diagnostic=Diagnostic{{code:41,message:view}}
+    let actual=recover(attempt(false,&diagnostic,view,view))
+    diagnostic.code=42
+    print_view(actual)?;message.push(33)
+    Ok(0)
+}}"#
+    );
+    vero::check_source(&shared_data).unwrap();
+    let conflict = shared_data.replace("message.push(33)", "message.push(33);print_view(actual)?");
+    reject_at(&conflict, "message.push(33)", "message.push(33)");
+}
+
+#[test]
+fn indirect_optional_message_fields_preserve_present_and_absent_data() {
+    for text in [false, true] {
+        let (helper, main) = view_sources(
+            text,
+            include_str!("../fixtures/borrowed_lease_diagnostics/indirect_optional.vro"),
+            include_str!("../fixtures/borrowed_lease_diagnostics/indirect_optional_main.vro"),
+        );
+        let directory = Directory::new();
+        directory.write("pool.vro", POOL);
+        directory.write("messages.vro", &helper);
+        let file = directory.write("main.vro", &main);
+        let binary = directory.build_file(&file, "optional");
+        let mut suffix = b"7\n7\n9\n24\nm".to_vec();
+        suffix.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
+        let mut expected = Vec::new();
+        for head in [b"m\n", b"m\n", b"m\n", b"n\n"] {
+            expected.extend_from_slice(head);
+            expected.extend_from_slice(&suffix);
+        }
+        expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
+        let mutation = if text {
+            "message.push(255)"
+        } else {
+            "message.push(33)"
+        };
+        let observed = if text { "saved.as_bytes()" } else { "saved" };
+        let conflict = message_program(&helper, &main)
+            .replace(mutation, &format!("{mutation};print_view({observed})?"));
+        reject_at(&conflict, mutation, mutation);
     }
 }
 

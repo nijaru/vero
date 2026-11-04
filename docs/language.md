@@ -328,15 +328,21 @@ the carrier without borrowing the carrier's descriptor storage. A relay of
 alternative contains no diagnostic.
 
 Builtin `ByteView` and `TextView` values also contribute no opaque owner, while
-retaining their actual backing loans. An owned diagnostic record can contain a
-borrowed message view and accompany the rejected Ts without an extra shared
-reference to the diagnostic record. Recovery or complete disposal releases the
-message loan unless T or another holder retains it. A copied message view may
-outlive its carrier, and still blocks backing mutation through its last use.
-This includes validated text views; ending a carrier does not invalidate a surviving
-view's UTF-8 guarantee. Interfaces with no opaque owners use ordinary reference
-analysis rather than expanding finite owner cases, even with an unused generic
-parameter.
+retaining their actual backing loans. Metadata records/sums can contain these views
+and further Shared references to the same closed metadata. An affine diagnostic
+record with a borrowed message can accompany the rejected Ts by value or through
+`&'slot Diagnostic['data]`; no nominal Copy promise is needed. Copying its stored
+message preserves the message's data origin, not a loan of the diagnostic's slot.
+The copy can outlive the diagnostic and any intermediate Shared descriptor slots,
+including when read through an optional metadata field.
+
+Recovery or complete disposal ends only the invocation/carrier's metadata loans.
+T, a copied message, or another holder may still retain the actual backing.
+A surviving message view blocks backing mutation through its last use.
+This includes validated text views; ending a carrier or diagnostic does not
+invalidate a surviving view's UTF-8 guarantee. Interfaces with no opaque owners
+use ordinary reference analysis rather than expanding finite owner cases, even
+with an unused generic parameter.
 
 The same rule covers top-level controls such as `good:&Bool` and `good:&Decision`
 for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
@@ -355,11 +361,11 @@ outside holders. Concrete reference-bearing forwarding entries and call-produced
 sums with plain reference payloads also retain their result provenance; this does
 not qualify general hook-bearing concrete producer summaries. Expansion uses the
 existing alternative-work budget. Calls with no modeled returning owner image reject rather than invent
-an empty result. Exclusive references, reference-bearing or opaque metadata
-referents, enclosing shell hooks, recursive or unbounded structural inventories,
-and partial survival within an opaque List remain outside this route. Callable or
-trait-based extractors need separate qualification: borrow-free and cleanup-free
-alone do not establish plain metadata. An actual opaque T may still contain those
+an empty result. Exclusive metadata ports, metadata referents containing Exclusive
+descriptors, opaque values, resources or Drop hooks, enclosing shell hooks, recursive
+or unbounded structural inventories, and partial survival within an opaque List
+remain outside this route. Callable or trait-based extractors need separate
+qualification: borrow-free and cleanup-free alone do not establish plain metadata. An actual opaque T may still contain those
 resources and hooks.
 
 Two already-optional owned inputs can use the same result type without unpacking

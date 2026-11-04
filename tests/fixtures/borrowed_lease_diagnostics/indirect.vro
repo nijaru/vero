@@ -1,0 +1,8 @@
+pub struct Diagnostic['data] { pub code:I64, pub message:ByteView['data] }
+pub struct Rejected['slot,'data,T] { pub item:T, pub state:T, pub diagnostic:&'slot Diagnostic['data] }
+pub fn attempt['slot,'data,T](good:Bool,diagnostic:&'slot Diagnostic['data],item:T,state:T)->Result[T,Rejected['slot,'data,T]]{
+    if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
+}
+pub fn recover['slot,'data,T](input:Result[T,Rejected['slot,'data,T]])->T{
+    input catch Rejected{item,state,diagnostic}=>{let _=state;let _=diagnostic.message.at(0);item}
+}

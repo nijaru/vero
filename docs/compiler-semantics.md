@@ -367,16 +367,21 @@ result/storage joining. An empty image set is an explicit implementation-limit
 error, not an empty ready graph. Declaration-supplier-less output paths still carry
 checked family vacancy certificates, including in written impossible arms.
 
-`closed_metadata` recognizes plain scalar/record/sum data without cleanup or
-borrowing. Its explicit type grammar excludes callable/extractor capabilities;
-new operations or producer requirements must revisit this closure.
-`shared_metadata` recognizes Shared references to that data and builtin ByteView/
-TextView descriptors. Each contributes one empty owner case, not a T supplier;
-builtin views expose known byte/text data, not an extractor for concealed T.
-A reference's referent may be affine. These ports can occur in input and result
-shells, including owned diagnostic records with borrowed message fields. Coarse
-inventory failure can select this qualified Owned route without treating
-references as empty in the earlier Preserved/Consumed classifiers.
+`closed_metadata` selects the plain scalar/record/sum branch of one explicit
+metadata grammar, without cleanup or borrowing. `shared_metadata` admits builtin
+ByteView/TextView descriptors and Shared references whose referents follow that
+grammar extended with shared views and further Shared references. Every visited
+type is checked for cleanup: a cleanup-free pointer cannot hide a hooked or owning
+referent. Exclusive descriptors, opaque stored values, resources and hooks are
+excluded, as are callable/extractor capabilities; new operations or producer
+requirements must revisit the closure.
+
+Each such descriptor contributes one empty owner case, not a T supplier; builtin
+views expose known byte/text data, not an extractor for concealed T. A reference's
+referent may be affine. Ports can occur in input and result shells, including
+borrowed or owned diagnostic records with borrowed message fields. Coarse inventory
+failure can select this qualified Owned route without treating references as empty
+in the earlier Preserved/Consumed classifiers.
 
 Before reading descriptors, `owner_image` projects each captured operand's presence
 into its selected source case. Inactive fields retain absent declaration entries,
@@ -401,8 +406,10 @@ descriptors in `active_values` through actual discarded-owner cleanup and retent
 validation, including descriptors acquired inside owned shells. It then releases
 those invocation-only holds; ordinary post-call reachability pruning retires
 unrooted descriptors without destroying referents or erasing original and outside
-holders. Anonymous referent owners retain their full-expression region.
-Reference-bearing or opaque metadata referents and exclusive ports do not qualify.
+holders. Known Shared referents contribute their nested descriptor inputs through
+the ordinary schema. Copying a stored message keeps its actual backing and data
+origin, not a new loan of the diagnostic or intermediate descriptor slot.
+Anonymous referent owners retain their full-expression region.
 
 Fresh symbolic parameter/referent storage and plain reference-bearing call results
 install public sum-shell alternatives in Current through `seed_sum_shapes`. Result

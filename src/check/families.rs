@@ -48,14 +48,19 @@ pub(super) enum FiniteEffects {
 // grammar explicit: borrow-free/cleanup-free alone would also admit a future
 // environment-free callable. Producer/trait requirements need qualification too.
 pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
-    if program.needs_drop(ty) {
-        return false;
-    }
+    metadata(program, ty, false)
+}
+
+fn metadata(program: &CheckedProgram, ty: &Ty, allow_shared: bool) -> bool {
     let mut pending = vec![ty.clone()];
     let mut visited = BTreeSet::new();
     while let Some(ty) = pending.pop() {
         if !visited.insert(ty.clone()) {
             continue;
+        }
+        // A Shared pointer is cleanup-free even when its referent is not.
+        if program.needs_drop(&ty) {
+            return false;
         }
         match &ty {
             Ty::Unit
@@ -78,6 +83,12 @@ pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
                         .filter_map(|tag| program.payload_type(&ty, tag)),
                 );
             }
+            Ty::ByteView(_) | Ty::TextView(_) if allow_shared => {}
+            Ty::Reference {
+                access: crate::ir::loans::Access::Shared,
+                referent,
+                ..
+            } if allow_shared => pending.push(*referent.clone()),
             Ty::NumericVariable(_)
             | Ty::TypeVariable(_)
             | Ty::Parameter(_)
@@ -91,8 +102,8 @@ pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
     true
 }
 
-// A Shared descriptor to known data supplies no opaque owner or writable slot.
-// Builtin views expose byte/text data, not an extraction operation on unknown T.
+// Shared metadata can contain other Shared descriptors to the same closed
+// grammar. Builtin views expose byte/text data, not an extraction of unknown T.
 // Every descriptor still participates in acquisition, retention and ordinary ports.
 pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
     match ty {
@@ -101,7 +112,7 @@ pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             access: crate::ir::loans::Access::Shared,
             referent,
             ..
-        } => closed_metadata(program, referent),
+        } => metadata(program, referent, true),
         _ => false,
     }
 }

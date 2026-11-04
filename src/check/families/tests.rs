@@ -320,6 +320,13 @@ fn shared_metadata_ports_keep_effectful_reference_routes_outside_owned_images() 
 struct Decision{allow:Bool}
 struct View['a]{allow:&'a Bool}
 struct Message['a]{data:ByteView['a]}
+struct Indirect['a,'b]{data:Result[&'a Message['b],I64]}
+struct Writer['a]{data:&'a mut Bool}
+struct Resource['a]{data:&'a Bytes}
+struct Owner['a,T]{data:&'a T}
+struct Hooked{code:I64}
+impl Drop for Hooked{fn drop(self:&mut Hooked)->Unit{}}
+struct HookView['a]{data:&'a Hooked}
 fn known_only[T](view:ByteView)->ByteView{view}
 fn byte_view['a,T](view:ByteView['a],first:T,second:T)->Result[T,ByteView['a]]{let _=first;let _=second;Err(view)}
 fn text_view['a,T](view:TextView['a],first:T,second:T)->Result[T,TextView['a]]{let _=first;let _=second;Err(view)}
@@ -330,6 +337,12 @@ fn discard[T](_control:&Decision,first:T,second:T)->Unit{}
 fn mutable[T](_control:&mut Bool,first:T,second:T)->T{let _=second;first}
 fn observed_owner[T](_control:&T,first:T,second:T)->T{let _=second;first}
 fn referenced_data['a,T](_control:&View['a],first:T,second:T)->T{let _=second;first}
+fn referenced_message['a,T](_control:&Message['a],first:T,second:T)->T{let _=second;first}
+fn indirect_message['a,'b,T](_control:&Indirect['a,'b],first:T,second:T)->T{let _=second;first}
+fn nested_mutable['a,T](_control:&Writer['a],first:T,second:T)->T{let _=second;first}
+fn nested_resource['a,T](_control:&Resource['a],first:T,second:T)->T{let _=second;first}
+fn nested_owner['a,T](_control:&Owner['a,T],first:T,second:T)->T{let _=second;first}
+fn nested_hook['a,T](_control:&HookView['a],first:T,second:T)->T{let _=second;first}
 fn returned_control['a,T](control:&'a Bool,first:T,second:T)->Result[T,&'a Bool]{let _=first;let _=second;Err(control)}
 fn main()->I64{0}
 "#,
@@ -346,6 +359,9 @@ fn main()->I64{0}
                 | "byte_view"
                 | "text_view"
                 | "message_record"
+                | "referenced_data"
+                | "referenced_message"
+                | "indirect_message"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
         } else {

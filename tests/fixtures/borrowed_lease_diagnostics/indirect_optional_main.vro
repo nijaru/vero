@@ -1,0 +1,40 @@
+import "pool.vro"
+import "messages.vro"
+
+struct Held['data,T] { actual:T, message:ByteView['data] }
+fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{
+    var x=7;var y=9
+    var message=bytes();message.push(109)
+    var fallback=bytes();fallback.push(110)
+    let fallback_view=fallback.view()
+    {
+        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        {
+            let left=a.checkout() catch _=>{return Ok(1)}
+            let right=b.checkout() catch _=>{return Ok(2)}
+            let Held{actual,message:saved}={
+                let message_view=message.view()
+                var diagnostic=messages.Diagnostic{code:41,message:if present{Ok(&message_view)}else{Err(0)}}
+                let outcome=messages.attempt(good,&diagnostic,left,right)
+                let saved=match &outcome{
+                    Ok(_)=>{message_view},
+                    Err(rejected)=>{match rejected.diagnostic.message{Ok(view)=>{*view},Err(_)=>{fallback_view}}}
+                }
+                let actual=messages.recover(outcome)
+                diagnostic.code=42
+                Held{actual,message:saved}
+            }
+            print_view(saved)?;print_view(b"\n")?
+            message.push(33)
+            print_i64(**actual.get())?
+        }
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(**lease.get())?}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(**lease.get())?}
+    }
+    x=11;y=13;print_i64(x+y)?;print_view(message.view())?;print_view(b"\n")?
+    Ok(0)
+}
+fn main()->Result[I64,IoError]{
+    let _=exercise(true,true)?;let _=exercise(true,false)?
+    let _=exercise(false,true)?;exercise(false,false)
+}
