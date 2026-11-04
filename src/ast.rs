@@ -393,12 +393,19 @@ pub enum ExprKind {
     Match {
         value: Box<Expr>,
         arms: Vec<Arm>,
+        style: MatchStyle,
     },
     Loop {
         label: Option<OriginExpr>,
         body: Block,
     },
     Block(Block),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchStyle {
+    Arms,
+    Catch,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

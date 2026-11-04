@@ -3226,8 +3226,10 @@ The [loader and handler controls](specimens/error-composition/README.md),
 [generic fold](specimens/numeric-report/fold.vro) and
 [retained completion policy](specimens/streaming-pipeline/retained.vro) exercise
 path-local ownership. Keep match for two-sided accounting and map_err for simple
-wrappers. This construct requires no additional allocation or dispatch; execution
-and cost remain unqualified.
+wrappers. This construct requires no additional allocation or dispatch.
+[Conformance](conformance.md#coverage-and-evidence-navigation) identifies qualified
+current-source routes; those do not qualify the complete loader/fold/completion
+specimens or establish runtime costs.
 
 Option.as_ref/as_mut return Option[ref T]/Option[mut T] borrowed through their shared/
 exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;

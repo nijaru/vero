@@ -612,7 +612,7 @@ impl Resolver {
                     self.block(body)?;
                 }
             }
-            ExprKind::Match { value, arms } => {
+            ExprKind::Match { value, arms, .. } => {
                 self.expression(value)?;
                 for arm in arms {
                     self.scopes.push(BTreeMap::new());

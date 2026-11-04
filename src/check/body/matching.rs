@@ -86,16 +86,23 @@ impl FunctionChecker<'_> {
     pub(super) fn matching(
         &mut self,
         syntax: &ast::Expr,
-        arms: &[ast::Arm],
         expected: Option<&Ty>,
         required: bool,
-        span: Span,
     ) -> Result<Expr> {
+        let ast::ExprKind::Match {
+            value: syntax_value,
+            arms,
+            ..
+        } = &syntax.kind
+        else {
+            unreachable!("match syntax")
+        };
+        let span = syntax.span;
         let warnings = self.warnings.len();
         let values = self.active_values.len();
         let result_region = self.cleanup_regions.len() - 1;
         self.cleanup_regions.push();
-        let mut value = self.expr(syntax, None)?;
+        let mut value = self.expr(syntax_value, None)?;
         let structural = arms
             .iter()
             .flat_map(|arm| self.typing.match_candidates(arm.pattern.span))

@@ -295,8 +295,20 @@ impl Plan {
                     self.block(block, tokens);
                 }
             }
-            ExprKind::Match { value, arms, .. } => {
+            ExprKind::Match { value, arms, style } => {
                 self.expr(value, tokens);
+                if *style == crate::ast::MatchStyle::Catch {
+                    let PatternKind::Constructor {
+                        payload: Some(pattern),
+                        ..
+                    } = &arms[1].pattern.kind
+                    else {
+                        unreachable!("catch error pattern")
+                    };
+                    self.pattern(pattern, tokens);
+                    self.block(&arms[1].body, tokens);
+                    return;
+                }
                 let open = tokens.first_brace(Span {
                     start: value.span.end,
                     ..expression.span

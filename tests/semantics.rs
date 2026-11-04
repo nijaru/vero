@@ -158,6 +158,8 @@ mod reservations;
 mod resources_example;
 #[path = "semantics/result_envelopes.rs"]
 mod result_envelopes;
+#[path = "semantics/result_recovery.rs"]
+mod result_recovery;
 #[path = "semantics/slicing.rs"]
 mod slicing;
 #[path = "semantics/static_views.rs"]

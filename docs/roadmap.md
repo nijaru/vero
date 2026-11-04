@@ -111,7 +111,10 @@ Refine the surface in dependency order:
    clear recovery contract. The selected lexical Result handler now uses ordinary
    irrefutable patterns and match-head cleanup, not an exception scope or successful
    try's temporary region. Qualify operand exits, earlier prepared arguments and
-   actual retained completion values together. Text.try_append keeps recoverable
+   actual retained completion values together. Current subset catch has
+   [native ownership and control-flow evidence](conformance.md#coverage-and-evidence-navigation),
+   not qualification of prefix try, pipes or the complete retained-completion
+   specimen. Text.try_append keeps recoverable
    growth under the existing valid-Text abstraction; qualify borrowed-prefix inspection,
    pure errors, later refusal and source reuse without adding self-range permission.
    Fallible observers preserve actual generic errors and capture cleanup; distinguish

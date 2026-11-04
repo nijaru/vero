@@ -27,8 +27,8 @@ specifies current behavior; it is not the future design or a compiler-internals 
 
 Parsing and formatting enforce a source-nesting implementation budget: at most 32
 active recursive grammar entries and 32 nodes along a constructed syntax-tree
-branch. The two counts differ from delimiter depth. This also bounds flat operator
-and suffix chains before recursive checking or tree destruction. Excess reports
+branch. The two counts differ from delimiter depth. This also bounds flat operator,
+suffix and catch chains before recursive checking or tree destruction. Excess reports
 T010 rather than changing language meaning; shallow wide programs do not spend
 depth per sibling. These guards do not establish arbitrary-stack safety for every
 compiler phase.
@@ -1069,6 +1069,38 @@ not supply an empty-error proof. Ordinary inference must determine the operand's
 error type; `?` never invents Never to make extraction apply. A proved-empty error
 needs no conversion or error-return destination, but acquisition, borrowing and
 cleanup still apply under the [extraction rule](core-design.md#11-errors-hosted-entry-and-io).
+
+`result catch pattern => { body }` recovers lexically from an owned Result. It
+forwards the actual Ok payload; on Err it binds the actual error with an
+irrefutable pattern under public type facts. Names, `_`, `var` leaves, records,
+constructors and full-domain integer patterns use the ordinary pattern rules.
+Guards and or-patterns are not allowed. A known Ok value or private producer body
+does not excuse a selective error pattern. A reference is not an owning Result;
+explicitly dereferencing a Copy Result uses ordinary acquisition, while affine
+extraction from borrowed storage rejects.
+
+```vero
+fn recover[T](value: Result[T, T]) -> T {
+    value catch error => { error }
+}
+```
+
+Like match, catch disposes ignored error components and ends its head auxiliaries
+before entering the handler or forwarding success. It cannot extend an unnamed
+owner to keep a returned view alive. Earlier prepared outer arguments and
+reservations remain until their ordinary call or abandonment. The handler is not
+a callback: it acquires outer owners only along its executed path. Return, `?`,
+break and continue retain their enclosing targets, including exits inside the
+operand; catch handles a returned value, not a throwing scope.
+
+Continuing branches use ordinary result inference. Publicly empty success permits
+recovery to a different type; an unknown success type is not assumed empty.
+Expected results and continuing handlers may fill source type holes, but ignoring
+an unresolved error does not infer Never. Impossible written handlers are still
+checked. Catch clauses associate left and bind after binary operators. Group the
+whole recovery before a later call, projection or operator. Prefix `try` and
+argument-slot pipes remain migration work; propagation currently uses postfix `?`.
+
 No implicit success lifting, From conversion, error union, or boxed error is
 implemented. Affine Results cannot be taken from shared storage. Result and other
 directly marked nominal values, including transparent aliases, require handling,
@@ -1419,7 +1451,7 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; indirect/callable targets and complete modular invocation contracts |
-| Match/control | Tuple and multi/named-payload patterns; if-let/while-let/for forms; [lexical Result recovery](core-design.md#lexical-result-recovery) with match-head cleanup |
+| Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |

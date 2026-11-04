@@ -1709,6 +1709,15 @@ remain outside too. The right-operand path joins the skipped path after its own
 cleanup, retaining actual publication and loans. Noncontinuing evaluation emits its
 crossed cleanup and retires region bookkeeping without duplicate destruction.
 
+Lexical Result recovery shares the match checking and native IR path, rather
+than introducing a callback or exception scope. Parsing records the catch source
+form alongside success-forwarding and error-pattern arms; formatting visits only
+the written operand, pattern and handler. Typing requires an owning Result shape,
+uses public coverage for error irrefutability, and retains ordinary success hints
+without assuming unknown components empty. Match acquisition and cleanup then
+protect the selected payload before finishing the head. Propagation keeps its
+separate surrounding-expression region.
+
 Lexical resolution assigns fresh IDs to sequential same-block declarations,
 resolving each initializer before introducing its names. Shadowing changes name
 lookup, not storage identity, initialization, loans, or cleanup registration.
@@ -2090,10 +2099,11 @@ not an enum tag; interval comparisons use the selected signedness. Lowering eval
 that root once, then projects its inspection address. Constructor payloads use that
 address, while a whole-binding catchall acquires the original value with all reference layers intact. Failed
 tests transfer and destroy nothing. Borrowed payloads address variant storage,
-not an arm-local descriptor slot. A fresh scrutinee stays in the surrounding
-expression region; its payload may be borrowed through invocation, but cannot
-be stored beyond that full expression. Pattern-owned or copied slots end at
-the arm boundary.
+not an arm-local descriptor slot. Selection protects the acquired bindings,
+disposes ignored components and ends remaining head auxiliaries before the body. This ends only the head region,
+not earlier prepared outer operands. A borrowed payload cannot keep a head-local
+owner alive; independently valid descriptors retain their actual external origins.
+Pattern-owned or copied slots end at the arm boundary unless transferred out.
 
 Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
 Origin coercions preserve representation, and layout erases origins only after

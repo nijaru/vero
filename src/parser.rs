@@ -16,6 +16,31 @@ pub(crate) fn parse_tokens(tokens: Vec<Token<'_>>) -> Result<Module> {
     .module()
 }
 
+fn reject_catch_alternatives(pattern: &BindingPattern) -> Result<()> {
+    match &pattern.kind {
+        BindingPatternKind::Alternatives(_) => {
+            return Err(Diagnostic::new(
+                pattern.span,
+                "parse",
+                "or-patterns are not allowed in catch handlers",
+            ));
+        }
+        BindingPatternKind::Record(record) => {
+            for field in &record.fields {
+                if let RecordPatternField::Field { pattern, .. } = field {
+                    reject_catch_alternatives(pattern)?;
+                }
+            }
+        }
+        BindingPatternKind::Constructor {
+            payload: Some(payload),
+            ..
+        } => reject_catch_alternatives(payload)?,
+        _ => {}
+    }
+    Ok(())
+}
+
 struct Parser<'a> {
     tokens: std::vec::IntoIter<Token<'a>>,
     nesting: usize,
@@ -1171,7 +1196,85 @@ impl<'a> Parser<'a> {
                 kind: ExprKind::Binary(op, Box::new(left), Box::new(right)),
             };
         }
+        if min_bp == 0 {
+            while let Some(keyword) = self.eat(&Kind::Catch) {
+                left = self.catch_expr(left, keyword)?;
+                nesting::check(nesting::Node::Expr(&left))?;
+            }
+        }
         Ok(left)
+    }
+
+    fn catch_expr(&mut self, value: Expr, keyword: Span) -> Result<Expr> {
+        self.newlines();
+        let pattern = self.binding_pattern()?;
+        reject_catch_alternatives(&pattern)?;
+        self.newlines();
+        let arrow = self.expect(&Kind::FatArrow, "'=>' after catch pattern")?;
+        self.newlines();
+        let body = self.block()?;
+        let span = value.span.join(body.span);
+        // These reserved-token subspans give generated nodes distinct identities
+        // in the span-keyed flow/type tables, without colliding with user syntax.
+        let binding_span = Span {
+            end: keyword.start + 1,
+            ..keyword
+        };
+        let body_span = Span {
+            start: keyword.start + 1,
+            end: keyword.end - 1,
+            ..keyword
+        };
+        let use_span = Span {
+            start: keyword.start + 2,
+            end: keyword.start + 3,
+            ..keyword
+        };
+        let name = "$catch_success".to_owned();
+        Ok(Expr {
+            span,
+            kind: ExprKind::Match {
+                value: Box::new(value),
+                style: MatchStyle::Catch,
+                arms: vec![
+                    Arm {
+                        pattern: Pattern {
+                            span: keyword,
+                            kind: PatternKind::Constructor {
+                                path: ConstructorPath::Contextual("Ok".into()),
+                                payload: Some(BindingPattern {
+                                    span: binding_span,
+                                    kind: BindingPatternKind::Name {
+                                        name: name.clone(),
+                                        mutable: false,
+                                    },
+                                }),
+                            },
+                        },
+                        guard: None,
+                        body: Block {
+                            span: body_span,
+                            statements: vec![],
+                            tail: Some(Box::new(Expr {
+                                span: use_span,
+                                kind: ExprKind::Name(name),
+                            })),
+                        },
+                    },
+                    Arm {
+                        pattern: Pattern {
+                            span: arrow,
+                            kind: PatternKind::Constructor {
+                                path: ConstructorPath::Contextual("Err".into()),
+                                payload: Some(pattern),
+                            },
+                        },
+                        guard: None,
+                        body,
+                    },
+                ],
+            },
+        })
     }
 
     fn prefix(&mut self, records: bool, multiline: bool) -> Result<Expr> {
@@ -1368,6 +1471,7 @@ impl<'a> Parser<'a> {
             kind: ExprKind::Match {
                 value: Box::new(value),
                 arms,
+                style: MatchStyle::Arms,
             },
         })
     }

@@ -108,7 +108,7 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                         push(Node::Block(block));
                     }
                 }
-                ExprKind::Match { value, arms } => {
+                ExprKind::Match { value, arms, .. } => {
                     push(Node::Expr(value));
                     for arm in arms {
                         push(Node::Pattern(&arm.pattern));

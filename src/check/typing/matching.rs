@@ -127,14 +127,32 @@ impl Elaborator<'_> {
 
     pub(super) fn matching(
         &mut self,
-        value: &ast::Expr,
-        arms: &[ast::Arm],
+        syntax: &ast::Expr,
         expected: Option<&Ty>,
         required: bool,
-        span: Span,
         admitted: bool,
     ) -> Result<Ty> {
+        let ast::ExprKind::Match { value, arms, style } = &syntax.kind else {
+            unreachable!("match syntax")
+        };
+        let span = syntax.span;
         let mut value_ty = self.expr(value, None, true, admitted)?;
+        if *style == ast::MatchStyle::Catch {
+            if matches!(value_ty, Ty::TypeVariable(_)) {
+                let shape = Ty::Result(
+                    Box::new(self.components.variable(TypeVariable::Result(span, false))),
+                    Box::new(self.components.variable(TypeVariable::Result(span, true))),
+                );
+                self.defer_match(value_ty, shape.clone(), span);
+                value_ty = shape;
+            } else if !matches!(value_ty, Ty::Result(..)) {
+                return Err(Diagnostic::new(
+                    value.span,
+                    "T001",
+                    "catch requires a Result value",
+                ));
+            }
+        }
         let scrutinee_ty = value_ty.clone();
         let structural = arms
             .iter()
@@ -587,8 +605,21 @@ impl Elaborator<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T004",
-                "match must handle every case",
+                if *style == ast::MatchStyle::Catch {
+                    "catch pattern must cover every error case"
+                } else {
+                    "match must handle every case"
+                },
             ));
+        }
+        if *style == ast::MatchStyle::Catch
+            && let Ty::Result(ok, _) = &value_ty
+            && let Some(context) = expected.or_else(|| (ty != Ty::Never).then_some(&ty))
+        {
+            // Forwarding success is a public result producer even while a
+            // source type hole prevents deciding whether that case returns.
+            // A nonreturning handler is not evidence that T itself is empty.
+            self.defer_hint(*ok.clone(), context.clone(), span);
         }
         Ok(if uncertain {
             let deferred = self.deferred(span);

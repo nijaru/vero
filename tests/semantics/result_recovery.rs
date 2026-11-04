@@ -1,0 +1,186 @@
+use crate::support::{Directory, expect};
+use std::process::Command;
+use vero::check_source;
+
+#[test]
+fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
+    let source = include_str!("../fixtures/result_recovery/control.vro");
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    let directory = Directory::new();
+    let binary = directory.build(&formatted, "catch-control");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"120\n9\n130\n91\n91\n10\n22\n22\n22\n34\n23\n",
+        b"",
+    );
+}
+
+#[test]
+fn catch_chains_apply_the_parser_budget_incrementally() {
+    let source = format!("fn main()->I64{{r{} }}", " catch _=>{r}".repeat(5000));
+    let error = check_source(&source)
+        .err()
+        .expect("deep catch chain must reject");
+    assert_eq!(error.code, "T010", "{error:?}");
+    // Source after the rejected clause was never recursively constructed.
+    assert!(error.span.end < 1000, "{error:?}");
+}
+
+#[test]
+fn native_catch_finishes_heads_but_preserves_payloads_outer_owners_and_reservations() {
+    let source = include_str!("../fixtures/result_recovery/ownership.vro");
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    check_source(&formatted).unwrap();
+    let directory = Directory::new();
+    let binary = directory.build(source, "catch-ownership");
+    expect(&Command::new(binary).output().unwrap(), 0,
+        b"10\n10\n20\n900\n21\n30\n21\n901\n149\n150\n150\n154\n151\n151\n40\n41\n41\n101\n65\n102\n102\n66\n71\n72\n1000\n70\n72\n110\n6\n8\n", b"");
+}
+
+#[test]
+fn catch_uses_public_inhabitation_and_ordinary_branch_inference() {
+    for source in [
+        "fn f(r:Result[Never,I64])->I64{r catch error=>{error}}",
+        "fn f[T](r:Result[T,Never])->T{r catch _=>{true}}",
+        "fn f(r:Result[I64,U8])->I64{r catch b'\\0'..=b'\\xff'=>{0}}",
+        "enum One[T]{Only(T),Dead(Never)};fn f[T](r:Result[T,One[T]])->T{r catch One.Only(error)=>{error}}",
+        "fn f()->I64{Err(7) catch error=>{error}}",
+        "fn f()->Never{Err(7) catch _=>{loop{}}}",
+        "fn f()->I64{let n=Err(7) catch error=>{error};n}",
+        "fn f(r:Result[I64,I64])->I64{(r catch error=>{error+1})+1}",
+        "fn f(r:Result[Result[I64,I64],I64])->I64{r catch error=>{Ok(error)} catch error=>{error}}",
+    ] {
+        check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .unwrap_or_else(|error| panic!("{error:?}: {source}"));
+    }
+}
+
+#[test]
+fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction() {
+    for (source, code, message) in [
+        (
+            "fn f(r:Result[I64,Bool])->I64{r catch true=>{0}}",
+            "T004",
+            "every error case",
+        ),
+        (
+            "fn f()->I64{let r:Result[I64,Bool]=Ok(7);r catch true=>{0}}",
+            "T004",
+            "every error case",
+        ),
+        (
+            "fn f(r:Result[I64,U8])->I64{r catch b'0'..=b'9'=>{0}}",
+            "T004",
+            "every error case",
+        ),
+        (
+            "fn f[T](r:Result[T,I64])->I64{r catch error=>{error}}",
+            "T001",
+            "expected",
+        ),
+        ("fn f()->I64{Ok(7) catch _=>{0}}", "T001", "infer"),
+        (
+            "fn f(r:Result[I64,Never])->I64{r catch _=>{missing}}",
+            "N002",
+            "unknown",
+        ),
+        (
+            "enum Option[T]{Some(T),None};fn f(r:Option[I64])->I64{r catch _=>{0}}",
+            "T001",
+            "requires a Result",
+        ),
+        (
+            "fn f(r:&Result[I64,I64])->I64{r catch error=>{error}}",
+            "T001",
+            "requires a Result",
+        ),
+        (
+            "fn f(r:&Result[Bytes,Bytes])->Bytes{(*r) catch error=>{error}}",
+            "B001",
+            "borrowed",
+        ),
+        (
+            "fn f(r:Result[I64,I64])->I64{r catch _ if true=>{0}}",
+            "parse",
+            "'=>'",
+        ),
+        (
+            "fn f(r:Result[I64,Bool])->I64{r catch (true|false)=>{0}}",
+            "parse",
+            "or-patterns",
+        ),
+        (
+            "enum Wrapped{Value(Bool)};fn f(r:Result[I64,Wrapped])->I64{r catch Wrapped.Value((true|false))=>{0}}",
+            "parse",
+            "or-patterns",
+        ),
+        (
+            "fn f(r:Result[I64,I64])->I64{r catch error=>{error}+1}",
+            "parse",
+            "newline",
+        ),
+        (
+            "struct E{input:Bytes};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(r:Result[Bytes,E])->Bytes{r catch E{input}=>{input}}",
+            "B001",
+            "custom Drop",
+        ),
+        (
+            "fn f()->Unit{let result=Err(7) catch _=>{loop{}}}",
+            "T001",
+            "infer",
+        ),
+    ] {
+        let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted: {source}"));
+        assert_eq!(error.code, code, "{error:?}: {source}");
+        assert!(error.message.contains(message), "{error:?}: {source}");
+    }
+}
+
+#[test]
+fn catch_does_not_extend_head_owners_to_preserve_forwarded_views() {
+    let prefix =
+        "struct Holder{n:I64};impl Holder{fn read(self:&Holder)->Result[&I64,Never]{Ok(&self.n)}}";
+    check_source(&format!(
+        "{prefix}\nfn main()->I64{{*((Holder{{n:1}}).read()?)}}"
+    ))
+    .unwrap_or_else(|error| {
+        panic!("ordinary extraction should keep its expression region: {error:?}")
+    });
+    let error = check_source(&format!(
+        "{prefix}\nfn main()->I64{{*((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
+    ))
+    .err()
+    .expect("catch must destroy the unnamed owner before forwarding its view");
+    assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
+}
+
+#[test]
+fn native_catch_forwards_success_and_recovers_actual_error_without_a_callback() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn choose(good:Bool)->Result[I64,I64]{if good{Ok(10)}else{Err(20)}}
+fn recover[T](value:Result[T,T])->T{value catch error=>{error}}
+fn main()->Result[I64,IoError]{
+    print_i64(choose(true) catch error=>{error+1})?;
+    print_i64(choose(false) catch error=>{error+1})?;
+    var payload=bytes();payload.push(65);
+    let actual=recover[Bytes](Err(payload));
+    print_i64(I64.from(actual.at(0)))?;
+    Ok(0)
+}
+"#,
+        "result-recovery",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"10\n21\n65\n",
+        b"",
+    );
+}

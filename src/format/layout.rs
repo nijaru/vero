@@ -234,6 +234,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::If
         | Kind::Else
         | Kind::Match
+        | Kind::Catch
         | Kind::Where => Class::Keyword,
     }
 }

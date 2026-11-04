@@ -948,9 +948,7 @@ impl Elaborator<'_> {
                     Ty::Never
                 }
             }
-            ast::ExprKind::Match { value, arms } => {
-                self.matching(value, arms, expected, required, span, admitted)?
-            }
+            ast::ExprKind::Match { .. } => self.matching(syntax, expected, required, admitted)?,
             ast::ExprKind::Loop { body, .. } => {
                 self.loop_type(span, None, body, expected, required, admitted)?
             }
