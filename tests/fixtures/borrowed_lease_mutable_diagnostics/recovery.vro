@@ -1,0 +1,33 @@
+pub enum Phase { Fresh(I64), Advanced(I64) }
+pub struct Diagnostic { pub code: I64, pub phase: Phase }
+pub struct Control['diag] { pub diagnostic: &'diag mut Diagnostic }
+pub struct Rejected['diag,T] {
+    pub item: T,
+    pub state: T,
+    pub diagnostic: &'diag mut Diagnostic
+}
+
+pub fn attempt['diag,T](
+    good: Bool, diagnostic: &'diag mut Diagnostic, item: T, state: T
+) -> Result[T,Rejected['diag,T]] {
+    diagnostic.code = diagnostic.code + 1
+    diagnostic.phase = Phase.Advanced(1)
+    if good { let _ = state; Ok(item) }
+    else { Err(Rejected { item, state, diagnostic }) }
+}
+
+pub fn stage['diag,T](
+    good: Bool, control: Control['diag], item: T, state: T
+) -> Result[T,Rejected['diag,T]] {
+    let Control { diagnostic } = control
+    attempt(good, diagnostic, item, state)
+}
+
+pub fn recover['diag,T](input: Result[T,Rejected['diag,T]]) -> T {
+    input catch Rejected { item, state, diagnostic } => {
+        let _ = state
+        diagnostic.code = diagnostic.code + 10
+        diagnostic.phase = Phase.Advanced(11)
+        item
+    }
+}

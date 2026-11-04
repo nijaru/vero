@@ -537,6 +537,7 @@ impl FunctionChecker<'_> {
         if let Some(storage) = slot {
             // Loading descriptor bits is a storage read even when subsequent
             // referent access is checked independently or only resolved.
+            self.available(storage, span)?;
             self.conflict(storage, false, span)?;
         }
         self.require_descriptor_data(

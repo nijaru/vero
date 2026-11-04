@@ -220,7 +220,12 @@ now preserves whole-owner fates across one-owner success and two-owner refusal
 products, including a subsequent generic recovery helper, shared closed-data
 controls and borrowed diagnostics carried in refusal envelopes, including owned
 or borrowed diagnostic records with borrowed byte/text messages. Copied message
-data can outlive local diagnostic and intermediate descriptor storage. Recovery
+data can outlive local diagnostic and intermediate descriptor storage. Exclusive
+plain-data diagnostics now compose through the same helpers, with scalar/enum
+writes, explicit parent reborrowing and jointly usable known results beside T.
+Writable borrowing metadata remains outside this extension. Implicit reference
+field access validates the descriptor slot before using its referent, so transferred
+bindings remain moved rather than gaining access through surviving data. Recovery
 releases metadata loans independently of surviving opaque owners, while outside
 holders and republished resource loans remain protected. Its exact bounds and negative
 controls live in the

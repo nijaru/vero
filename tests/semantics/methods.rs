@@ -37,7 +37,7 @@ impl Counter {
         "var c=Counter.new(1);c.inspect()",
         "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",
         "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
-        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(p);p.inspect()",
+        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(&mut *p);p.inspect()",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
@@ -60,6 +60,10 @@ impl Counter {
             "B004",
         ),
         ("var c=Counter.new(1);let r=&c;r.bump(1);0", "B004"),
+        (
+            "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(p);p.inspect()",
+            "B001",
+        ),
         ("var c=Counter.new(1);let p=c.peek();c.add(1);*p", "B002"),
         ("var c=Counter.new(1);Counter.get()", "T001"),
         ("let c=Counter.new(1);c.new(2);0", "T001"),

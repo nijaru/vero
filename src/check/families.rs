@@ -103,9 +103,10 @@ fn metadata(program: &CheckedProgram, ty: &Ty, allow_shared: bool) -> bool {
 }
 
 // Shared metadata can contain other Shared descriptors to the same closed
-// grammar. Builtin views expose byte/text data, not an extraction of unknown T.
-// Every descriptor still participates in acquisition, retention and ordinary ports.
-pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
+// grammar. Exclusive metadata must be plain data: writes can change values and
+// tags, but cannot publish descriptors or extract unknown T. Builtin views expose
+// only byte/text data. All descriptors still use ordinary acquisition and effects.
+pub(super) fn metadata_descriptor(program: &CheckedProgram, ty: &Ty) -> bool {
     match ty {
         Ty::ByteView(_) | Ty::TextView(_) => true,
         Ty::Reference {
@@ -113,6 +114,11 @@ pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             referent,
             ..
         } => metadata(program, referent, true),
+        Ty::Reference {
+            access: crate::ir::loans::Access::Exclusive,
+            referent,
+            ..
+        } => closed_metadata(program, referent),
         _ => false,
     }
 }

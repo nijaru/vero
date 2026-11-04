@@ -185,6 +185,21 @@ impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
 }
 
 #[test]
+fn implicit_reference_field_access_validates_the_descriptor_slot() {
+    for access in ["original.code", "{ original.code = 2; 0 }"] {
+        let source = format!(
+            "struct Value{{code:I64}}\nfn main()->I64{{var data=Value{{code:1}};let original=&mut data;let moved=original;let _=moved.code;{access}}}"
+        );
+        let error = vero::check_source(&source)
+            .err()
+            .expect("field projection read a moved descriptor");
+        assert_eq!(error.code, "B001", "{error:?}");
+        assert!(error.message.contains("original was moved"), "{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "original.code");
+    }
+}
+
+#[test]
 fn inferred_acquisition_never_repairs_invalid_ownership_or_authority() {
     let declarations = r#"
 struct Item { n: I64 }

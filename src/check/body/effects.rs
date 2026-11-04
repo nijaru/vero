@@ -181,7 +181,7 @@ impl FunctionChecker<'_> {
         let signature = header.signature;
         let exact_families = planned.is_some();
         // The closed Owned grammar has only whole, unconstrained T operations
-        // and known Shared metadata ports: T cannot expose a known descriptor.
+        // and closed metadata ports: T cannot expose a known descriptor.
         // Exact slot/disposition plans alone do not establish this source fact.
         let closed_metadata_sources = exact_families
             && matches!(

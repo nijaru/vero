@@ -351,6 +351,16 @@ Only invocation-local descriptors end with the call: passing a shared copy does
 not end its original holder. Borrowing a control from an owned argument still
 prevents conflicting acquisition of that owner.
 
+Exclusive references to closed plain metadata also add no opaque owner, including
+fields in owned input/result shells. The referent must contain no descriptors,
+opaque values, resources or hooks; an affine scalar/enum diagnostic needs no Copy
+promise. Ordinary scalar and tag writes still occur and invalidate prior presence
+observations. An `&mut Diagnostic` can update a counter while transferring resource
+owners, then end independently of the returned T. This is not purity or a writable
+descriptor-storage summary: `&mut Diagnostic` with a borrowed message does not
+qualify. Passing a named exclusive descriptor transfers it; use `&mut *parent` to
+create a child when the parent must remain usable after recovery.
+
 This route transports each opaque T intact and checks actual discarded-owner cleanup
 with all survivors held. It supports the imported two-pool lease program, nested
 record envelopes, and a result retaining both originals or disposing both. Both
@@ -361,12 +371,13 @@ outside holders. Concrete reference-bearing forwarding entries and call-produced
 sums with plain reference payloads also retain their result provenance; this does
 not qualify general hook-bearing concrete producer summaries. Expansion uses the
 existing alternative-work budget. Calls with no modeled returning owner image reject rather than invent
-an empty result. Exclusive metadata ports, metadata referents containing Exclusive
-descriptors, opaque values, resources or Drop hooks, enclosing shell hooks, recursive
-or unbounded structural inventories, and partial survival within an opaque List
+an empty result. Metadata referents containing opaque values, resources or Drop
+hooks remain outside, as do Exclusive descriptors beneath Shared referents and any
+descriptors beneath Exclusive referents. Enclosing shell hooks, recursive or
+unbounded structural inventories, and partial survival within an opaque List also
 remain outside this route. Callable or trait-based extractors need separate
-qualification: borrow-free and cleanup-free alone do not establish plain metadata. An actual opaque T may still contain those
-resources and hooks.
+qualification: borrow-free and cleanup-free alone do not establish plain metadata.
+An actual opaque T may still contain those resources and hooks.
 
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
@@ -840,6 +851,9 @@ destruction while live. Inherited storage dependencies survive later shared copi
 Whole `replace`/`swap` transport is different: a displaced owned descriptor keeps
 its data origin. Lending from an owned local descriptor adds no guard on that local
 slot; moving or rebinding it does not retarget existing children.
+Implicit field and receiver access still loads the reference descriptor's storage.
+A moved exclusive descriptor cannot be reused even when its referent remains alive
+or a transferred descendant has ended.
 Moving an aggregate preserves embedded obligations. Copies and reborrows keep
 their captured validity and storage dependencies when the supplying descriptor is
 rebound; references still observe their referent's current contents. When an

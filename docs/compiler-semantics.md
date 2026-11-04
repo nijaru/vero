@@ -368,20 +368,26 @@ error, not an empty ready graph. Declaration-supplier-less output paths still ca
 checked family vacancy certificates, including in written impossible arms.
 
 `closed_metadata` selects the plain scalar/record/sum branch of one explicit
-metadata grammar, without cleanup or borrowing. `shared_metadata` admits builtin
+metadata grammar, without cleanup or borrowing. `metadata_descriptor` admits builtin
 ByteView/TextView descriptors and Shared references whose referents follow that
-grammar extended with shared views and further Shared references. Every visited
-type is checked for cleanup: a cleanup-free pointer cannot hide a hooked or owning
-referent. Exclusive descriptors, opaque stored values, resources and hooks are
-excluded, as are callable/extractor capabilities; new operations or producer
-requirements must revisit the closure.
+grammar extended with shared views and further Shared references. It also admits
+Exclusive references to strict `closed_metadata`: their referents have no descriptor
+slots to replace or concealed T to extract. Every visited type is checked for
+cleanup: a cleanup-free pointer cannot hide a hooked or owning referent. Exclusive
+descriptors beneath Shared referents, any descriptors beneath Exclusive referents,
+opaque stored values, resources and hooks remain excluded, as do callable/extractor
+capabilities; new operations or producer requirements must revisit the closure.
 
 Each such descriptor contributes one empty owner case, not a T supplier; builtin
 views expose known byte/text data, not an extractor for concealed T. A reference's
 referent may be affine. Ports can occur in input and result shells, including
 borrowed or owned diagnostic records with borrowed message fields. Coarse inventory
 failure can select this qualified Owned route without treating references as empty
-in the earlier Preserved/Consumed classifiers.
+in the earlier Preserved/Consumed classifiers. Known Exclusive inputs still use
+ordinary mutable effects: `mutation_shapes` records their actual referent targets,
+and call effects invalidate vacancies and widen presence after stores. Scalar/tag
+writes are not suppressed by the exact opaque-family image. No continuing descriptor
+slot image is needed for these strictly borrow-free Exclusive referents.
 
 Before reading descriptors, `owner_image` projects each captured operand's presence
 into its selected source case. Inactive fields retain absent declaration entries,
@@ -789,6 +795,10 @@ Exclusive descriptors are affine but need no destructor. Owning or taking one
 authorizes exclusive referent access even through an immutable binding; a shared
 read grants only shared access. Moving a descriptor preserves its obligations.
 Replacing its slot never retargets surviving copies or children.
+`body/references.rs::dereference_storage` checks descriptor-slot availability before
+loading its current roles or querying the referent, including address-only implicit
+field and receiver projections. A moved slot rejects B001 even if its old referent
+remains alive; missing descriptor roles are not treated as an empty ready referent.
 
 ## Loans and storage contents
 

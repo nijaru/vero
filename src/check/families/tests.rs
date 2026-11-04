@@ -254,6 +254,12 @@ fn main()->I64{0}
             } else if matches!(
                 signature.name.as_str(),
                 "shell_two_inputs"
+                    | "shell_borrowed_control"
+                    | "nested_reference"
+                    | "choice_reference"
+                    | "optional_inputs_reference"
+                    | "optional_choice_reference"
+                    | "optional_reference"
                     | "shell_reference"
                     | "optional_inputs_alternate_reference"
                     | "optional_choice_alternate_reference"
@@ -314,10 +320,11 @@ fn main()->I64{0}
 }
 
 #[test]
-fn shared_metadata_ports_keep_effectful_reference_routes_outside_owned_images() {
+fn metadata_ports_keep_effectful_reference_routes_outside_owned_images() {
     let program = crate::check_source(
         r#"
 struct Decision{allow:Bool}
+struct Control['a]{value:&'a mut Decision}
 struct View['a]{allow:&'a Bool}
 struct Message['a]{data:ByteView['a]}
 struct Indirect['a,'b]{data:Result[&'a Message['b],I64]}
@@ -335,6 +342,14 @@ fn scalar[T](first:T,_control:&Bool,second:T)->T{let _=second;first}
 fn affine_record[T](_control:&Decision,first:T,second:T)->Result[T,I64]{let _=second;Ok(first)}
 fn discard[T](_control:&Decision,first:T,second:T)->Unit{}
 fn mutable[T](_control:&mut Bool,first:T,second:T)->T{let _=second;first}
+fn mutable_affine[T](_control:&mut Decision,first:T,second:T)->T{let _=second;first}
+fn mutable_shell['a,T](_control:Control['a],first:T,second:T)->T{let _=second;first}
+fn known_mutable(_control:&mut Decision)->Unit{}
+fn writable_view['a,T](_control:&mut View['a],first:T,second:T)->T{let _=second;first}
+fn writable_message['a,T](_control:&mut Message['a],first:T,second:T)->T{let _=second;first}
+fn writable_owner[T](_control:&mut T,first:T,second:T)->T{let _=second;first}
+fn writable_resource[T](_control:&mut Bytes,first:T,second:T)->T{let _=second;first}
+fn writable_hook[T](_control:&mut Hooked,first:T,second:T)->T{let _=second;first}
 fn observed_owner[T](_control:&T,first:T,second:T)->T{let _=second;first}
 fn referenced_data['a,T](_control:&View['a],first:T,second:T)->T{let _=second;first}
 fn referenced_message['a,T](_control:&Message['a],first:T,second:T)->T{let _=second;first}
@@ -353,6 +368,9 @@ fn main()->I64{0}
         let expected = if matches!(
             signature.name.as_str(),
             "scalar"
+                | "mutable"
+                | "mutable_affine"
+                | "mutable_shell"
                 | "affine_record"
                 | "discard"
                 | "returned_control"

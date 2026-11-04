@@ -51,7 +51,7 @@ impl FunctionChecker<'_> {
             }]);
         }
         if crate::check::families::closed_metadata(self.program, ty)
-            || crate::check::families::shared_metadata(self.program, ty)
+            || crate::check::families::metadata_descriptor(self.program, ty)
         {
             return Ok(vec![Case::default()]);
         }
@@ -316,7 +316,7 @@ impl FunctionChecker<'_> {
                     .replace(path, &Borrowing::default());
             }
         }
-        // Known shared metadata uses the ordinary declared-origin suppliers,
+        // Known metadata uses the ordinary declared-origin suppliers and writes,
         // independently of the selected opaque owners and only in this case's
         // present result ports. Build it before cleanup so the complete result
         // remains held; the checked family image must not run T effects again.
