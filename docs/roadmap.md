@@ -218,8 +218,9 @@ publication, retained-result validity, and ordinary helper composition from a
 concrete missing public fact and its program. The imported two-pool recovery route
 now preserves whole-owner fates across one-owner success and two-owner refusal
 products, including a subsequent generic recovery helper, shared closed-data
-controls and borrowed diagnostics carried in refusal envelopes. Recovery releases
-metadata loans independently of surviving opaque owners, while outside holders
+controls and borrowed diagnostics carried in refusal envelopes, including owned
+diagnostic records with borrowed byte/text messages. Recovery releases metadata
+loans independently of surviving opaque owners, while outside holders
 and republished resource loans remain protected. Its exact bounds and negative
 controls live in the
 [evidence catalog](conformance.md#coverage-and-evidence-navigation).

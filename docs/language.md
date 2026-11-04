@@ -327,6 +327,17 @@ the carrier without borrowing the carrier's descriptor storage. A relay of
 `Result[T,&'diag Diagnostic]` preserves the same distinction even when its incoming
 alternative contains no diagnostic.
 
+Builtin `ByteView` and `TextView` values also contribute no opaque owner, while
+retaining their actual backing loans. An owned diagnostic record can contain a
+borrowed message view and accompany the rejected Ts without an extra shared
+reference to the diagnostic record. Recovery or complete disposal releases the
+message loan unless T or another holder retains it. A copied message view may
+outlive its carrier, and still blocks backing mutation through its last use.
+This includes validated text views; ending a carrier does not invalidate a surviving
+view's UTF-8 guarantee. Interfaces with no opaque owners use ordinary reference
+analysis rather than expanding finite owner cases, even with an unused generic
+parameter.
+
 The same rule covers top-level controls such as `good:&Bool` and `good:&Decision`
 for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
 still undergo ordinary acquisition and remain held through discarded-owner cleanup.

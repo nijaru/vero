@@ -91,11 +91,19 @@ pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
     true
 }
 
-// A shared view of closed metadata supplies no opaque owner or writable slot.
-// Its descriptor still participates in acquisition, retention and ordinary ports.
+// A Shared descriptor to known data supplies no opaque owner or writable slot.
+// Builtin views expose byte/text data, not an extraction operation on unknown T.
+// Every descriptor still participates in acquisition, retention and ordinary ports.
 pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
-    matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
-        if closed_metadata(program, referent))
+    match ty {
+        Ty::ByteView(_) | Ty::TextView(_) => true,
+        Ty::Reference {
+            access: crate::ir::loans::Access::Shared,
+            referent,
+            ..
+        } => closed_metadata(program, referent),
+        _ => false,
+    }
 }
 
 #[derive(Clone, Debug)]

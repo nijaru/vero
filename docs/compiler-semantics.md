@@ -350,9 +350,12 @@ and the ordinary native callee still performs cleanup. These whole-sum routes do
 infer private current tags.
 
 `FiniteEffects::Owned` extends finite dispositions to hook-free owned sum/product
-schemas with at most two coexistent opaque owners. The classifier counts products
-by addition and alternatives by maximum, retaining rigid parameter identities rather
-than flattening all variant paths into coexistent owners. `effects/finite/owned.rs`
+schemas with at most two coexistent opaque owners. At least one source or result
+case must contain an opaque owner; an unused or phantom generic parameter alone
+does not select this route. Known-only descriptor interfaces keep ordinary symbolic
+call analysis instead of expanding unrelated metadata alternatives. The classifier
+counts products by addition and alternatives by maximum, retaining rigid parameter
+identities rather than flattening all variant paths into coexistent owners. `effects/finite/owned.rs`
 expands source and destination cases under the existing alternative-work budget,
 charging incompatible candidate pairs as well as returning images.
 Each case enumerates color-preserving injections of whole sources into mandatory
@@ -366,10 +369,12 @@ checked family vacancy certificates, including in written impossible arms.
 
 `closed_metadata` recognizes plain scalar/record/sum data without cleanup or
 borrowing. Its explicit type grammar excludes callable/extractor capabilities;
-new operations or producer requirements must revisit this closure. A Shared
-reference to such data is `shared_metadata`: it contributes one empty owner case,
-not the referent's fields or any T supplier. The referent may be affine. These
-ports can occur in input and result shells, not just top-level controls. Coarse
+new operations or producer requirements must revisit this closure.
+`shared_metadata` recognizes Shared references to that data and builtin ByteView/
+TextView descriptors. Each contributes one empty owner case, not a T supplier;
+builtin views expose known byte/text data, not an extractor for concealed T.
+A reference's referent may be affine. These ports can occur in input and result
+shells, including owned diagnostic records with borrowed message fields. Coarse
 inventory failure can select this qualified Owned route without treating
 references as empty in the earlier Preserved/Consumed classifiers.
 

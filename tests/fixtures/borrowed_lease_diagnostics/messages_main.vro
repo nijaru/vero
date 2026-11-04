@@ -1,0 +1,23 @@
+import "pool.vro"
+import "messages.vro"
+fn exercise(good:Bool)->Result[I64,IoError]{
+    var x=7;var y=9
+    var message=bytes();message.push(109)
+    {
+        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        {
+            let left=a.checkout() catch _=>{return Ok(1)}
+            let right=b.checkout() catch _=>{return Ok(2)}
+            let diagnostic=messages.Diagnostic{code:41,message:message.view()}
+            let outcome=messages.attempt(good,diagnostic,left,right)
+            let actual=messages.recover(outcome)
+            message.push(33)
+            print_i64(**actual.get())?
+        }
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(**lease.get())?}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(**lease.get())?}
+    }
+    x=11;y=13;print_i64(x+y)?;print_view(message.view())?;print_view(b"\n")?
+    Ok(0)
+}
+fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}

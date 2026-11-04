@@ -162,3 +162,193 @@ fn retained_diagnostic_copies_outlive_recovery_without_retaining_the_carrier_slo
     );
     reject_at(&conflict, "diagnostic.code = 42", "diagnostic.code");
 }
+
+fn message_sources(text: bool) -> (String, String) {
+    let mut helper = include_str!("../fixtures/borrowed_lease_diagnostics/messages.vro").to_owned();
+    let mut main =
+        include_str!("../fixtures/borrowed_lease_diagnostics/messages_main.vro").to_owned();
+    if text {
+        helper = helper
+            .replace("ByteView", "TextView")
+            .replace(".at(0)", ".count_scalars()");
+        main = main
+            .replace(
+                "message:message.view()",
+                "message:(TextView.validate(message.view()) catch _=>{return Ok(5)})",
+            )
+            .replace("message.push(33)", "message.push(255)");
+    }
+    (helper, main)
+}
+
+fn message_program(helper: &str, main: &str) -> String {
+    format!(
+        "{POOL}\n{helper}\n{}",
+        main.replace("import \"pool.vro\"\nimport \"messages.vro\"\n", "")
+            .replace("pool.", "")
+            .replace("messages.", "")
+    )
+}
+
+#[test]
+fn imported_message_views_compose_with_recovery_and_complete_disposal() {
+    for text in [false, true] {
+        let (helper, main) = message_sources(text);
+        let directory = Directory::new();
+        directory.write("pool.vro", POOL);
+        directory.write("messages.vro", &helper);
+        vero::check_source(&message_program(&helper, &main)).unwrap();
+        let conflict = message_program(&helper, &main).replace(
+            "            let actual=recover(outcome)",
+            "            message.push(44)\n            let actual=recover(outcome)",
+        );
+        reject_at(&conflict, "message.push(44)", "message.push(44)");
+        for (name, attempt, recover) in [
+            ("direct", "attempt", "recover"),
+            ("nested", "stage", "finish"),
+            ("discard", "package", "abandon"),
+        ] {
+            let mut main = main
+                .replace(
+                    "messages.attempt(good,diagnostic,left,right)",
+                    &format!("messages.{attempt}(good,diagnostic,left,right)"),
+                )
+                .replace(
+                    "let actual=messages.recover(outcome)",
+                    &if name == "discard" {
+                        "messages.abandon(outcome)".to_owned()
+                    } else {
+                        format!("let actual=messages.{recover}(outcome)")
+                    },
+                );
+            if name == "discard" {
+                main = main.replace("            print_i64(**actual.get())?\n", "");
+            }
+            assert!(
+                main.contains(&format!("messages.{attempt}(good,diagnostic,left,right)"))
+                    && main.contains(&format!("messages.{recover}(outcome)"))
+            );
+            let file = directory.write("main.vro", main);
+            let binary = directory.build_file(&file, name);
+            let mut expected = if name == "discard" {
+                b"7\n9\n24\nm".to_vec()
+            } else {
+                b"7\n7\n9\n24\nm".to_vec()
+            };
+            expected.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
+            expected = expected.repeat(2);
+            expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
+        }
+    }
+}
+
+#[test]
+fn copied_message_views_outlive_carriers_and_retain_their_backing() {
+    for text in [false, true] {
+        let (helper, main) = message_sources(text);
+        let fallback = if text {
+            "(TextView.validate(message.view()) catch _=>{return Ok(5)})"
+        } else {
+            "message.view()"
+        };
+        let observed = if text { "saved.as_bytes()" } else { "saved" };
+        let main = main.replace("            let actual=messages.recover(outcome)", &format!("            let saved=match &outcome{{Ok(_)=>{{{fallback}}},Err(rejected)=>{{rejected.diagnostic.message}}}}\n            let actual=messages.recover(outcome)\n            print_view({observed})?;print_view(b\"\\n\")?"));
+        let directory = Directory::new();
+        directory.write("pool.vro", POOL);
+        directory.write("messages.vro", &helper);
+        let file = directory.write("main.vro", &main);
+        let binary = directory.build_file(&file, "copied");
+        let mut expected = b"m\n7\n7\n9\n24\nm".to_vec();
+        expected.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            &expected.repeat(2),
+            b"",
+        );
+        let mutation = if text {
+            "message.push(255)"
+        } else {
+            "message.push(33)"
+        };
+        let conflict = message_program(&helper, &main)
+            .replace(mutation, &format!("{mutation};print_view({observed})?"));
+        reject_at(&conflict, mutation, mutation);
+    }
+}
+
+#[test]
+fn known_message_ports_do_not_become_opaque_view_suppliers_or_erase_acquisition_loans() {
+    for text in [false, true] {
+        let (helper, _) = message_sources(text);
+        let view = |owner: &str| {
+            if text {
+                format!("(TextView.validate({owner}.view()) catch _=>{{return Ok(1)}})")
+            } else {
+                format!("{owner}.view()")
+            }
+        };
+        let observed = if text { "actual.as_bytes()" } else { "actual" };
+        let source = format!(
+            r#"{helper}
+fn exercise(good:Bool)->Result[I64,IoError]{{
+    var message=bytes();message.push(109)
+    var first=bytes();first.push(97);var second=bytes();second.push(98)
+    let message_view={}
+    let first_view={};let second_view={}
+    let diagnostic=Diagnostic{{code:41,message:message_view}}
+    let outcome=attempt(good,diagnostic,first_view,second_view)
+    let actual=recover(outcome)
+    message.push(33)
+    print_view({observed})?;print_view(message.view())?;print_view(b"\n")?
+    Ok(0)
+}}
+fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}"#,
+            view("message"),
+            view("first"),
+            view("second")
+        );
+        let directory = Directory::new();
+        let file = directory.write("main.vro", &source);
+        let binary = directory.build_file(&file, "same-type");
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"am!\nam!\n",
+            b"",
+        );
+        let aliases = source.replace(
+            "diagnostic,first_view,second_view",
+            "diagnostic,message_view,message_view",
+        );
+        reject_at(&aliases, "message.push(33)", "message.push(33)");
+        let acquisition = format!(
+            r#"{helper}
+fn main()->Result[I64,IoError]{{
+    var first=bytes();first.push(109);let second=bytes()
+    let diagnostic=Diagnostic{{code:41,message:{}}}
+    let _=attempt(false,diagnostic,first,second)
+    Ok(0)
+}}"#,
+            view("first")
+        );
+        reject_at(&acquisition, "first,second", "first");
+    }
+}
+
+#[test]
+fn known_only_message_batches_do_not_expand_opaque_owner_cases() {
+    // Known Shared ports need ordinary reference analysis, not a Cartesian
+    // product of source/result tags for an interface with no opaque owners.
+    let fields = (0..10)
+        .map(|index| format!("f{index}:Result[ByteView['a],I64]"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source = format!(
+        "struct Batch['a]{{{fields}}}
+fn relay['a,T](batch:Batch['a])->Batch['a]{{batch}}
+fn forward['a](batch:Batch['a])->Batch['a]{{relay['a,I64](batch)}}
+fn main()->I64{{0}}"
+    );
+    vero::check_source(&source).unwrap();
+}

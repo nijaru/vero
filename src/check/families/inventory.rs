@@ -382,8 +382,12 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
         .try_fold(0usize, |count, parameter| {
             count.checked_add(shape(program, &parameter.ty, &mut memo)?)
         });
-    inputs.is_some_and(|count| count <= 2)
-        && shape(program, &signature.result, &mut memo).is_some_and(|count| count <= 2)
+    let output = shape(program, &signature.result, &mut memo);
+    // A phantom/unused type parameter does not make known descriptor ports an
+    // opaque-owner operation. Leave those to ordinary symbolic call analysis,
+    // rather than expanding an unrelated product of metadata alternatives.
+    matches!((inputs, output), (Some(inputs), Some(output))
+        if inputs <= 2 && output <= 2 && (inputs != 0 || output != 0))
 }
 
 // One of at most two whole operands can survive in one payload, or every

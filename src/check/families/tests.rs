@@ -319,6 +319,11 @@ fn shared_metadata_ports_keep_effectful_reference_routes_outside_owned_images() 
         r#"
 struct Decision{allow:Bool}
 struct View['a]{allow:&'a Bool}
+struct Message['a]{data:ByteView['a]}
+fn known_only[T](view:ByteView)->ByteView{view}
+fn byte_view['a,T](view:ByteView['a],first:T,second:T)->Result[T,ByteView['a]]{let _=first;let _=second;Err(view)}
+fn text_view['a,T](view:TextView['a],first:T,second:T)->Result[T,TextView['a]]{let _=first;let _=second;Err(view)}
+fn message_record['a,T](view:Message['a],first:T,second:T)->Result[T,Message['a]]{let _=first;let _=second;Err(view)}
 fn scalar[T](first:T,_control:&Bool,second:T)->T{let _=second;first}
 fn affine_record[T](_control:&Decision,first:T,second:T)->Result[T,I64]{let _=second;Ok(first)}
 fn discard[T](_control:&Decision,first:T,second:T)->Unit{}
@@ -334,7 +339,13 @@ fn main()->I64{0}
     for (function, signature) in program.signatures.iter().enumerate() {
         let expected = if matches!(
             signature.name.as_str(),
-            "scalar" | "affine_record" | "discard" | "returned_control"
+            "scalar"
+                | "affine_record"
+                | "discard"
+                | "returned_control"
+                | "byte_view"
+                | "text_view"
+                | "message_record"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
         } else {
