@@ -311,6 +311,42 @@ fn main()->I64{0}
 }
 
 #[test]
+fn shared_metadata_controls_keep_other_reference_ports_outside_owned_images() {
+    let program = crate::check_source(
+        r#"
+struct Decision{allow:Bool}
+struct View['a]{allow:&'a Bool}
+fn scalar[T](first:T,_control:&Bool,second:T)->T{let _=second;first}
+fn affine_record[T](_control:&Decision,first:T,second:T)->Result[T,I64]{let _=second;Ok(first)}
+fn discard[T](_control:&Decision,first:T,second:T)->Unit{}
+fn mutable[T](_control:&mut Bool,first:T,second:T)->T{let _=second;first}
+fn observed_owner[T](_control:&T,first:T,second:T)->T{let _=second;first}
+fn referenced_data['a,T](_control:&View['a],first:T,second:T)->T{let _=second;first}
+fn returned_control['a,T](control:&'a Bool,first:T,second:T)->Result[T,&'a Bool]{let _=first;let _=second;Err(control)}
+fn main()->I64{0}
+"#,
+    )
+    .unwrap();
+    let suppliers = Suppliers::new(&program);
+    for (function, signature) in program.signatures.iter().enumerate() {
+        let expected = if matches!(
+            signature.name.as_str(),
+            "scalar" | "affine_record" | "discard"
+        ) {
+            OpaqueEffects::Finite(FiniteEffects::Owned)
+        } else {
+            OpaqueEffects::General
+        };
+        assert_eq!(
+            suppliers.opaque_effects(function),
+            expected,
+            "{}",
+            signature.name
+        );
+    }
+}
+
+#[test]
 fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
     let program = crate::check_source(
         r#"

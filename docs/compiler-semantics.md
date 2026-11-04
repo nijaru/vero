@@ -364,6 +364,20 @@ result/storage joining. An empty image set is an explicit implementation-limit
 error, not an empty ready graph. Declaration-supplier-less output paths still carry
 checked family vacancy certificates, including in written impossible arms.
 
+A top-level shared reference to closed, borrow-free, cleanup-free metadata is a
+`closed_observer`: it contributes one empty owner case, not the referent's fields
+or any T supplier. The referent may be affine. Coarse inventory failure can select
+this qualified Owned route without treating references as empty in the earlier
+Preserved/Consumed classifiers. Ordinary acquisition still checks the descriptor
+and all other operands. Since this call's prepared holders end before effects run,
+`owner_image` holds acquired observer positions in `active_values` alongside
+survivors through actual discarded-owner cleanup and retention validation. It then
+releases those invocation-only holds; ordinary post-call reachability pruning
+retires unrooted descriptors without destroying referents or erasing original and
+outside holders. Anonymous referent owners retain their full-expression region.
+Observer fields, outputs, reference-bearing referents and exclusive controls do not
+qualify through this extension.
+
 Fresh symbolic parameter/referent storage and plain reference-bearing call results
 install public sum-shell alternatives in Current through `seed_sum_shapes`. Result
 seeding excludes opaque families and transitive hooks: their coupled images must

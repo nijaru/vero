@@ -249,6 +249,13 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
     if signature.parameters.types.is_empty() {
         return OpaqueEffects::General;
     }
+    let owned_or_general = || {
+        if closed_owned(program, function) {
+            OpaqueEffects::Finite(super::FiniteEffects::Owned)
+        } else {
+            OpaqueEffects::General
+        }
+    };
     let mut memo = BTreeMap::new();
     // A borrowed whole-value slot contributes its OLD contents to the input
     // inventory and its continuing contents to the output inventory. The
@@ -276,12 +283,12 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
             ))
         },
     ) else {
-        return OpaqueEffects::General;
+        return owned_or_general();
     };
     let Some(output) = inventory(program, &signature.result, &mut memo, None)
         .and_then(|output| output.product(continuing))
     else {
-        return OpaqueEffects::General;
+        return owned_or_general();
     };
     // Closed operations cannot supply more affine T values than were passed.
     // If results plus continuing slots need at least the maximum incoming count
@@ -311,16 +318,15 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         OpaqueEffects::Finite(optional)
     } else if let Some(slot) = optional_whole_slot(program, function) {
         OpaqueEffects::Finite(slot)
-    } else if closed_owned(program, function) {
-        OpaqueEffects::Finite(super::FiniteEffects::Owned)
     } else {
-        OpaqueEffects::General
+        owned_or_general()
     }
 }
 
 // Unlike the coarse per-color bounds, this qualification retains sum/product
-// structure. A shell hook or another capability-bearing input would need its
-// own effects; only opaque leaves are allowed to hide such behavior here.
+// structure. Shared closed-data controls have no owners or writes; other
+// capabilities and shell hooks need their own effects. Only opaque leaves may
+// hide such behavior here.
 fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
     fn shape(
         program: &CheckedProgram,
@@ -374,7 +380,11 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
         .params
         .iter()
         .try_fold(0usize, |count, parameter| {
-            count.checked_add(shape(program, &parameter.ty, &mut memo)?)
+            if super::closed_observer(program, &parameter.ty) {
+                Some(count)
+            } else {
+                count.checked_add(shape(program, &parameter.ty, &mut memo)?)
+            }
         });
     inputs.is_some_and(|count| count <= 2)
         && shape(program, &signature.result, &mut memo).is_some_and(|count| count <= 2)

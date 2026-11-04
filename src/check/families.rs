@@ -44,6 +44,13 @@ pub(super) enum FiniteEffects {
     },
 }
 
+// A shared view of closed metadata supplies no opaque owner or writable slot.
+// The descriptor still participates in acquisition and invocation lifetime checks.
+pub(super) fn closed_observer(program: &CheckedProgram, ty: &Ty) -> bool {
+    matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
+        if !program.needs_drop(referent) && !program.contains_borrow(referent))
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Transport {
     pub parameter: TypeParameter,

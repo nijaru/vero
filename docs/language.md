@@ -316,6 +316,16 @@ separate: three written T paths in this result represent at most two simultaneou
 owners. Distinct rigid type parameters remain distinct even when instantiated with
 the same resource type. Cleanup-free, borrow-free metadata adds no owner.
 
+Top-level shared controls may also refer to such closed metadata: `good:&Bool`, or
+`good:&Decision` for `struct Decision{allow:Bool}`, preserve the same owner fates.
+The referent need not be Copy. These references still undergo ordinary acquisition
+and remain held through discarded-owner cleanup. Only the acquired argument
+descriptor ends with the call: the control may be mutated while the outcome lives
+if no remaining loan protects it, but passing a shared copy does not end its
+original holder. Borrowing a control from an owned argument still prevents conflicting
+acquisition of that owner. Reference-bearing referents, exclusive controls and
+observer outputs remain outside this extension.
+
 This route transports each opaque T intact and checks actual discarded-owner cleanup
 with all survivors held. It supports the imported two-pool lease program, nested
 record envelopes, and a result retaining both originals or disposing both. Both

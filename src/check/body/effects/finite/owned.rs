@@ -113,7 +113,11 @@ impl FunctionChecker<'_> {
         // an argument, not an extra runtime record or an opaque owner.
         let mut sources = vec![Case::default()];
         for (index, parameter) in header.signature.params.iter().enumerate() {
-            let cases = self.owner_cases(&parameter.ty, span)?;
+            let cases = if crate::check::families::closed_observer(self.program, &parameter.ty) {
+                vec![Case::default()]
+            } else {
+                self.owner_cases(&parameter.ty, span)?
+            };
             let cases = cases
                 .into_iter()
                 .map(|case| case.prefixed(Component::Field(index)))
@@ -301,6 +305,15 @@ impl FunctionChecker<'_> {
         }
         let held = self.active_values.len();
         self.active_values.extend(result.positions().cloned());
+        // Invocation owns the control descriptor, not its referent. This call's
+        // prepared holders have ended, so retain its acquired read through real
+        // discarded-owner cleanup, without adding it to any T supplier/image.
+        for (parameter, value) in header.signature.params.iter().zip(values) {
+            if crate::check::families::closed_observer(self.program, &parameter.ty) {
+                self.active_values
+                    .extend(value.borrowing.positions().cloned());
+            }
+        }
         let cleanup = (|| {
             for &index in order {
                 let (argument, path) = argument_path(&source.owners[index].0);

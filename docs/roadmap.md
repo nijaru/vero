@@ -217,8 +217,10 @@ Prioritize the CPU acquisition/call/cleanup track: extend generic resource
 publication, retained-result validity, and ordinary helper composition from a
 concrete missing public fact and its program. The imported two-pool recovery route
 now preserves whole-owner fates across one-owner success and two-owner refusal
-products, including a subsequent generic recovery helper; its exact bounds and
-negative controls live in the [evidence catalog](conformance.md#coverage-and-evidence-navigation).
+products, including a subsequent generic recovery helper and shared closed-data
+controls whose acquired descriptors end independently of the owned outcome. Its
+exact bounds and negative controls live in the
+[evidence catalog](conformance.md#coverage-and-evidence-navigation).
 This does not complete general resource-bearing envelopes or the larger retained
 completion specimens. The later
 [parallel/device compatibility checks](design-witnesses.md#parallel-and-device-boundary-compatibility)
