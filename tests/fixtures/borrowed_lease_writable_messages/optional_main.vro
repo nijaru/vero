@@ -1,0 +1,27 @@
+import "pool.vro"
+import "optional_recovery.vro"
+fn exercise['data](seed:ByteView['data])->Result[I64,IoError] {
+    let _=seed.len()
+    var diagnostic=optional_recovery.Diagnostic['data]{code:0,message:Err(0)}
+    var x=7;var y=9
+    {
+        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        {
+            let left=a.checkout() catch _=>{return Ok(1)}
+            let right=b.checkout() catch _=>{return Ok(2)}
+            let actual=optional_recovery.finish(&mut diagnostic,left,right)
+            diagnostic.code=diagnostic.code+100
+            print_i64(**actual.get())?
+        }
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(**lease.get())?}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(**lease.get())?}
+    }
+    x=11;y=13;print_i64(x+y)?
+    let saved=match &diagnostic.message{Ok(view)=>{*view},Err(_)=>{b"?"}}
+    print_view(saved)?;print_view(b"\n")?
+    Ok(0)
+}
+fn main()->Result[I64,IoError] {
+    var source=bytes();source.push(65)
+    exercise(source.view())
+}

@@ -351,15 +351,18 @@ Only invocation-local descriptors end with the call: passing a shared copy does
 not end its original holder. Borrowing a control from an owned argument still
 prevents conflicting acquisition of that owner.
 
-Exclusive references to closed plain metadata also add no opaque owner, including
-fields in owned input/result shells. The referent must contain no descriptors,
-opaque values, resources or hooks; an affine scalar/enum diagnostic needs no Copy
-promise. Ordinary scalar and tag writes still occur and invalidate prior presence
-observations. An `&mut Diagnostic` can update a counter while transferring resource
-owners, then end independently of the returned T. This is not purity or a writable
-descriptor-storage summary: `&mut Diagnostic` with a borrowed message does not
-qualify. Passing a named exclusive descriptor transfers it; use `&mut *parent` to
-create a child when the parent must remain usable after recovery.
+Exclusive references to the same closed metadata also add no opaque owner,
+including fields in owned input/result shells. Their referents may contain Shared
+message views or further Shared references, but no Exclusive descriptors, opaque
+values, resources or hooks. An affine diagnostic needs no Copy promise. Ordinary
+scalar/tag writes and Shared-descriptor slot replacement still occur; they invalidate
+prior presence observations and retain every eligible old/new supplier. A helper's
+private replacement does not prove that the old message backing is released, nor
+that an initially absent field stays absent. An `&mut Diagnostic` can update its
+counter and borrowed message while transferring resource owners, then end
+independently of the returned T. Passing a named exclusive descriptor transfers
+it; use `&mut *parent` to create a child when the parent must remain usable after
+recovery.
 
 This route transports each opaque T intact and checks actual discarded-owner cleanup
 with all survivors held. It supports the imported two-pool lease program, nested
@@ -372,8 +375,8 @@ sums with plain reference payloads also retain their result provenance; this doe
 not qualify general hook-bearing concrete producer summaries. Expansion uses the
 existing alternative-work budget. Calls with no modeled returning owner image reject rather than invent
 an empty result. Metadata referents containing opaque values, resources or Drop
-hooks remain outside, as do Exclusive descriptors beneath Shared referents and any
-descriptors beneath Exclusive referents. Enclosing shell hooks, recursive or
+hooks remain outside, as do Exclusive descriptors beneath either Shared or
+Exclusive referents. Enclosing shell hooks, recursive or
 unbounded structural inventories, and partial survival within an opaque List also
 remain outside this route. Callable or trait-based extractors need separate
 qualification: borrow-free and cleanup-free alone do not establish plain metadata.

@@ -369,12 +369,10 @@ checked family vacancy certificates, including in written impossible arms.
 
 `closed_metadata` selects the plain scalar/record/sum branch of one explicit
 metadata grammar, without cleanup or borrowing. `metadata_descriptor` admits builtin
-ByteView/TextView descriptors and Shared references whose referents follow that
-grammar extended with shared views and further Shared references. It also admits
-Exclusive references to strict `closed_metadata`: their referents have no descriptor
-slots to replace or concealed T to extract. Every visited type is checked for
-cleanup: a cleanup-free pointer cannot hide a hooked or owning referent. Exclusive
-descriptors beneath Shared referents, any descriptors beneath Exclusive referents,
+ByteView/TextView descriptors and Shared or Exclusive references whose referents
+follow that grammar extended with shared views and further Shared references.
+Every visited type is checked for cleanup: a cleanup-free pointer cannot hide a
+hooked or owning referent. Exclusive descriptors beneath either root access,
 opaque stored values, resources and hooks remain excluded, as do callable/extractor
 capabilities; new operations or producer requirements must revisit the closure.
 
@@ -386,8 +384,14 @@ failure can select this qualified Owned route without treating references as emp
 in the earlier Preserved/Consumed classifiers. Known Exclusive inputs still use
 ordinary mutable effects: `mutation_shapes` records their actual referent targets,
 and call effects invalidate vacancies and widen presence after stores. Scalar/tag
-writes are not suppressed by the exact opaque-family image. No continuing descriptor
-slot image is needed for these strictly borrow-free Exclusive referents.
+writes are not suppressed by the exact opaque-family image. Ordinary known-slot
+stores also run with a planned `FamilyImage`, accounting for Shared descriptor
+replacement below an Exclusive root. They freeze candidate sources before updates,
+retain old values and overlapping destinations weakly, and preserve ordinary DATA,
+validity and storage-retention checks. Crossing a Shared edge makes its descendants
+readonly. The Owned plan needs no separate opaque continuing-slot image because
+its grammar excludes stored opaque T; an empty planned slot list does not suppress
+known stores.
 
 Before reading descriptors, `owner_image` projects each captured operand's presence
 into its selected source case. Inactive fields retain absent declaration entries,
@@ -398,13 +402,16 @@ Result loan sites use declaration-port ordinals, so filtering inactive fields ne
 assigns one issuance identity to different nested ports across cases.
 
 Only this closed Owned grammar establishes that unconstrained T cannot supply a
-known metadata descriptor by exposing its concealed contents. Common result
-provenance uses that source-accounting fact rather than inventing unknown metadata
-from a live opaque graph. It preserves real candidates, conditional DATA, validity,
+known metadata descriptor by exposing its concealed contents. Common result and
+known-slot provenance use that source-accounting fact rather than inventing unknown
+metadata from a live opaque graph, including when a previously absent slot can
+become populated. It preserves real candidates, conditional DATA, validity,
 loans and contextual alias checks; it does not establish absence, static storage or
 blanket disjointness. A possible result image with no incoming diagnostic supplier
 need not be declared impossible. Exact family/slot disposition plans alone do not
-establish this closure.
+establish this closure. Actual T cleanup can still publish its own hidden descriptors
+through its retained storage, such as a lease returning a view to its pool; actual
+cleanup accounts for that channel separately.
 
 Ordinary acquisition still checks every operand. Since prepared holders end before
 effects run, `owner_image` holds the complete result and all active known input

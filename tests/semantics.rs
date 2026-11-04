@@ -38,6 +38,8 @@ mod borrowed_lease_recovery;
 mod borrowed_lease_slots;
 #[path = "semantics/borrowed_lease_wrapped_optional.rs"]
 mod borrowed_lease_wrapped_optional;
+#[path = "semantics/borrowed_lease_writable_messages.rs"]
+mod borrowed_lease_writable_messages;
 #[path = "semantics/branching.rs"]
 mod branching;
 #[path = "semantics/byte_literals.rs"]

@@ -347,6 +347,7 @@ fn mutable_shell['a,T](_control:Control['a],first:T,second:T)->T{let _=second;fi
 fn known_mutable(_control:&mut Decision)->Unit{}
 fn writable_view['a,T](_control:&mut View['a],first:T,second:T)->T{let _=second;first}
 fn writable_message['a,T](_control:&mut Message['a],first:T,second:T)->T{let _=second;first}
+fn writable_writer['a,T](_control:&mut Writer['a],first:T,second:T)->T{let _=second;first}
 fn writable_owner[T](_control:&mut T,first:T,second:T)->T{let _=second;first}
 fn writable_resource[T](_control:&mut Bytes,first:T,second:T)->T{let _=second;first}
 fn writable_hook[T](_control:&mut Hooked,first:T,second:T)->T{let _=second;first}
@@ -371,6 +372,8 @@ fn main()->I64{0}
                 | "mutable"
                 | "mutable_affine"
                 | "mutable_shell"
+                | "writable_view"
+                | "writable_message"
                 | "affine_record"
                 | "discard"
                 | "returned_control"

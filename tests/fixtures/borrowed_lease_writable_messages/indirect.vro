@@ -1,0 +1,37 @@
+struct Message['slot,'data] { view:&'slot ByteView['data] }
+struct Diagnostic['message,'slot,'data] {
+    code:I64, note:&'message Message['slot,'data], other:&'message Message['slot,'data]
+}
+fn rotate['message,'slot,'data,T](diagnostic:&mut Diagnostic['message,'slot,'data],item:T,state:T)->T {
+    let prior=diagnostic.note
+    diagnostic.note=diagnostic.other
+    diagnostic.other=prior
+    diagnostic.code=diagnostic.code+1
+    let _=state
+    item
+}
+fn exercise(which:Bool)->Result[I64,IoError] {
+    var before=bytes();before.push(65)
+    var after=bytes();after.push(66)
+    var first=bytes();first.push(67)
+    var second=bytes();second.push(68)
+    let saved={
+        let before_view=before.view();let after_view=after.view()
+        let first_view=first.view();let second_view=second.view()
+        let old=Message{view:&before_view};let replacement=Message{view:&after_view}
+        let left=Message{view:&first_view};let right=Message{view:&second_view}
+        var a=Diagnostic{code:0,note:&old,other:&replacement}
+        var b=Diagnostic{code:0,note:&replacement,other:&old}
+        let selected=if which{&mut a}else{&mut b}
+        let actual=rotate(selected,&left,&right)
+        a.code=a.code+100;b.code=b.code+100
+        print_view(*actual.view)?;print_view(b"\n")?
+        first.push(33);second.push(33)
+        print_i64(a.code+b.code)?
+        if which{*a.note.view}else{*b.note.view}
+    }
+    print_view(saved)?;print_view(b"\n")?
+    before.push(33);after.push(33)
+    Ok(0)
+}
+fn main()->Result[I64,IoError]{let _=exercise(true)?;exercise(false)}

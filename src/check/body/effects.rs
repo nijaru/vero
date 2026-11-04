@@ -182,7 +182,8 @@ impl FunctionChecker<'_> {
         let exact_families = planned.is_some();
         // The closed Owned grammar has only whole, unconstrained T operations
         // and closed metadata ports: T cannot expose a known descriptor.
-        // Exact slot/disposition plans alone do not establish this source fact.
+        // This closes known result/slot sources, not publication through T's own
+        // capabilities during actual cleanup. Other exact plans lack this fact.
         let closed_metadata_sources = exact_families
             && matches!(
                 self.suppliers.opaque_effects(id),
@@ -520,7 +521,7 @@ impl FunctionChecker<'_> {
             let preserved_sources = store.candidates.preserved();
             let genuine_constant = constant && store.candidates.supply.is_none();
             let opaque = store.candidates.provenance(
-                family_sources_absent,
+                family_sources_absent || closed_metadata_sources,
                 genuine_constant,
                 if store.access == Access::Exclusive {
                     conditional.and(&transport)
