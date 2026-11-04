@@ -16,16 +16,6 @@ use crate::{
 };
 use plan::Plan;
 
-pub(super) struct Planned {
-    pub result: Borrowing,
-    pub slots: Vec<(Place, crate::ir::Ty, Borrowing)>,
-    pub outgoing: Vec<super::super::capabilities::Outgoing>,
-    pub images: Vec<(
-        crate::ir::capabilities::Position,
-        crate::ir::capabilities::Position,
-    )>,
-}
-
 impl FunctionChecker<'_> {
     pub(super) fn disposition_effects(
         &mut self,

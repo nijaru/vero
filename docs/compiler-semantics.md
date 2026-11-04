@@ -364,19 +364,40 @@ result/storage joining. An empty image set is an explicit implementation-limit
 error, not an empty ready graph. Declaration-supplier-less output paths still carry
 checked family vacancy certificates, including in written impossible arms.
 
-A top-level shared reference to closed, borrow-free, cleanup-free metadata is a
-`closed_observer`: it contributes one empty owner case, not the referent's fields
-or any T supplier. The referent may be affine. Coarse inventory failure can select
-this qualified Owned route without treating references as empty in the earlier
-Preserved/Consumed classifiers. Ordinary acquisition still checks the descriptor
-and all other operands. Since this call's prepared holders end before effects run,
-`owner_image` holds acquired observer positions in `active_values` alongside
-survivors through actual discarded-owner cleanup and retention validation. It then
-releases those invocation-only holds; ordinary post-call reachability pruning
-retires unrooted descriptors without destroying referents or erasing original and
-outside holders. Anonymous referent owners retain their full-expression region.
-Observer fields, outputs, reference-bearing referents and exclusive controls do not
-qualify through this extension.
+`closed_metadata` recognizes plain scalar/record/sum data without cleanup or
+borrowing. Its explicit type grammar excludes callable/extractor capabilities;
+new operations or producer requirements must revisit this closure. A Shared
+reference to such data is `shared_metadata`: it contributes one empty owner case,
+not the referent's fields or any T supplier. The referent may be affine. These
+ports can occur in input and result shells, not just top-level controls. Coarse
+inventory failure can select this qualified Owned route without treating
+references as empty in the earlier Preserved/Consumed classifiers.
+
+Before reading descriptors, `owner_image` projects each captured operand's presence
+into its selected source case. Inactive fields retain absent declaration entries,
+not stale positions already retired from Current. After whole-family transport,
+a common `FamilyImage` lets ordinary call logic build the present known result
+ports from declared origins and candidate parents without repeating opaque effects.
+Result loan sites use declaration-port ordinals, so filtering inactive fields never
+assigns one issuance identity to different nested ports across cases.
+
+Only this closed Owned grammar establishes that unconstrained T cannot supply a
+known metadata descriptor by exposing its concealed contents. Common result
+provenance uses that source-accounting fact rather than inventing unknown metadata
+from a live opaque graph. It preserves real candidates, conditional DATA, validity,
+loans and contextual alias checks; it does not establish absence, static storage or
+blanket disjointness. A possible result image with no incoming diagnostic supplier
+need not be declared impossible. Exact family/slot disposition plans alone do not
+establish this closure.
+
+Ordinary acquisition still checks every operand. Since prepared holders end before
+effects run, `owner_image` holds the complete result and all active known input
+descriptors in `active_values` through actual discarded-owner cleanup and retention
+validation, including descriptors acquired inside owned shells. It then releases
+those invocation-only holds; ordinary post-call reachability pruning retires
+unrooted descriptors without destroying referents or erasing original and outside
+holders. Anonymous referent owners retain their full-expression region.
+Reference-bearing or opaque metadata referents and exclusive ports do not qualify.
 
 Fresh symbolic parameter/referent storage and plain reference-bearing call results
 install public sum-shell alternatives in Current through `seed_sum_shapes`. Result

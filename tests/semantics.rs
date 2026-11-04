@@ -20,6 +20,8 @@ mod borrowed_lease_choices;
 mod borrowed_lease_collections;
 #[path = "semantics/borrowed_lease_controls.rs"]
 mod borrowed_lease_controls;
+#[path = "semantics/borrowed_lease_diagnostics.rs"]
+mod borrowed_lease_diagnostics;
 #[path = "semantics/borrowed_lease_lending.rs"]
 mod borrowed_lease_lending;
 #[path = "semantics/borrowed_lease_optional.rs"]

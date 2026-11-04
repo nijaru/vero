@@ -1,7 +1,7 @@
 //! Construct one coupled family image before executing any actual cleanup.
-use super::super::FamilyTransport;
+use super::super::{FamilyImage, FamilyTransport};
 use super::{
-    FunctionChecker, Planned, empty_optional,
+    FunctionChecker, empty_optional,
     plan::{Case, Source},
 };
 use crate::{
@@ -15,7 +15,7 @@ use crate::{
 use std::collections::BTreeSet;
 
 pub(super) struct Image {
-    pub planned: Planned,
+    pub planned: FamilyImage,
     pub provisional: Vec<(crate::ir::Place, Borrowing)>,
     pub held: Vec<Position>,
 }
@@ -30,7 +30,7 @@ impl FunctionChecker<'_> {
         assignment: &[Option<usize>],
         site: &CallSite,
     ) -> Result<Image> {
-        let mut planned = Planned {
+        let mut planned = FamilyImage {
             result: case.graph.clone(),
             slots: vec![],
             outgoing: vec![],

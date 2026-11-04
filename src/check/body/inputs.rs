@@ -81,7 +81,7 @@ impl Candidates {
 
     pub fn provenance(
         &self,
-        family_sources_absent: bool,
+        families_cannot_supply: bool,
         constant: bool,
         qualification: crate::check::authority::proof::Proof,
     ) -> super::capabilities::Opaque {
@@ -94,9 +94,11 @@ impl Candidates {
         }
         if constant {
             Opaque::None
-        } else if family_sources_absent {
-            // No captured DATA source is not an absence promise after a call.
-            // Any newly present data must still satisfy the checked boundary.
+        } else if families_cannot_supply {
+            // Absent graphs, or a closed interface that cannot expose their
+            // contents, provide no hidden source of this known descriptor.
+            // That is not absence or DATA: any newly present value must still
+            // satisfy the checked boundary with its real validity and loans.
             Opaque::external(qualification)
         } else {
             Opaque::Unknown

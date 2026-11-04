@@ -342,7 +342,7 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
             memo.insert(ty.clone(), count);
             return count;
         }
-        if !program.needs_drop(ty) && !program.contains_borrow(ty) {
+        if super::closed_metadata(program, ty) || super::shared_metadata(program, ty) {
             memo.insert(ty.clone(), Some(0));
             return Some(0);
         }
@@ -380,11 +380,7 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
         .params
         .iter()
         .try_fold(0usize, |count, parameter| {
-            if super::closed_observer(program, &parameter.ty) {
-                Some(count)
-            } else {
-                count.checked_add(shape(program, &parameter.ty, &mut memo)?)
-            }
+            count.checked_add(shape(program, &parameter.ty, &mut memo)?)
         });
     inputs.is_some_and(|count| count <= 2)
         && shape(program, &signature.result, &mut memo).is_some_and(|count| count <= 2)

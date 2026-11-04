@@ -300,12 +300,13 @@ contain different numbers of opaque owners, up to two coexistent owners at each
 boundary. For example:
 
 ```vero
-struct Rejected[T]{item:T,state:T}
-fn attempt[T](good:Bool,item:T,state:T)->Result[T,Rejected[T]]{
-    if good{let _=state;Ok(item)}else{Err(Rejected{item,state})}
+struct Diagnostic{code:I64}
+struct Rejected['diag,T]{item:T,state:T,diagnostic:&'diag Diagnostic}
+fn attempt['diag,T](good:Bool,diagnostic:&'diag Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
+    if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
-fn recover[T](input:Result[T,Rejected[T]])->T{
-    input catch Rejected{item,state}=>{let _=state;item}
+fn recover['diag,T](input:Result[T,Rejected['diag,T]])->T{
+    input catch Rejected{item,state,diagnostic}=>{let _=state;let _=diagnostic.code;item}
 }
 ```
 
@@ -314,17 +315,24 @@ position on refusal. Recovery retains one present whole T and destroys the other
 it does not promise which original survives. Source and result alternatives stay
 separate: three written T paths in this result represent at most two simultaneous
 owners. Distinct rigid type parameters remain distinct even when instantiated with
-the same resource type. Cleanup-free, borrow-free metadata adds no owner.
+the same resource type. Closed plain metadata—scalars and cleanup-free, borrow-free
+record/sum combinations of them—adds no owner.
 
-Top-level shared controls may also refer to such closed metadata: `good:&Bool`, or
-`good:&Decision` for `struct Decision{allow:Bool}`, preserve the same owner fates.
-The referent need not be Copy. These references still undergo ordinary acquisition
-and remain held through discarded-owner cleanup. Only the acquired argument
-descriptor ends with the call: the control may be mutated while the outcome lives
-if no remaining loan protects it, but passing a shared copy does not end its
-original holder. Borrowing a control from an owned argument still prevents conflicting
-acquisition of that owner. Reference-bearing referents, exclusive controls and
-observer outputs remain outside this extension.
+Shared references to this metadata also add no owner, including fields in input
+and result envelopes. They use ordinary declared origins and reference suppliers,
+not the opaque T suppliers. An unrefined outcome above retains the diagnostic loan;
+after recovery the diagnostic may be mutated while the returned T lives, unless T
+or another holder independently retains it. A copied diagnostic view can outlive
+the carrier without borrowing the carrier's descriptor storage. A relay of
+`Result[T,&'diag Diagnostic]` preserves the same distinction even when its incoming
+alternative contains no diagnostic.
+
+The same rule covers top-level controls such as `good:&Bool` and `good:&Decision`
+for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
+still undergo ordinary acquisition and remain held through discarded-owner cleanup.
+Only invocation-local descriptors end with the call: passing a shared copy does
+not end its original holder. Borrowing a control from an owned argument still
+prevents conflicting acquisition of that owner.
 
 This route transports each opaque T intact and checks actual discarded-owner cleanup
 with all survivors held. It supports the imported two-pool lease program, nested
@@ -336,9 +344,12 @@ outside holders. Concrete reference-bearing forwarding entries and call-produced
 sums with plain reference payloads also retain their result provenance; this does
 not qualify general hook-bearing concrete producer summaries. Expansion uses the
 existing alternative-work budget. Calls with no modeled returning owner image reject rather than invent
-an empty result. Reference-bearing shell fields, enclosing shell hooks, recursive or
-unbounded structural inventories, and partial survival within an opaque List remain
-outside this route. An actual opaque T may still contain those resources and hooks.
+an empty result. Exclusive references, reference-bearing or opaque metadata
+referents, enclosing shell hooks, recursive or unbounded structural inventories,
+and partial survival within an opaque List remain outside this route. Callable or
+trait-based extractors need separate qualification: borrow-free and cleanup-free
+alone do not establish plain metadata. An actual opaque T may still contain those
+resources and hooks.
 
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:

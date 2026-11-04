@@ -44,11 +44,58 @@ pub(super) enum FiniteEffects {
     },
 }
 
+// Plain data has no extraction operation or hidden descriptor channel. Keep this
+// grammar explicit: borrow-free/cleanup-free alone would also admit a future
+// environment-free callable. Producer/trait requirements need qualification too.
+pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
+    if program.needs_drop(ty) {
+        return false;
+    }
+    let mut pending = vec![ty.clone()];
+    let mut visited = BTreeSet::new();
+    while let Some(ty) = pending.pop() {
+        if !visited.insert(ty.clone()) {
+            continue;
+        }
+        match &ty {
+            Ty::Unit
+            | Ty::Never
+            | Ty::Integer(_)
+            | Ty::Float(_)
+            | Ty::Bool
+            | Ty::BuiltinEnum(_) => {}
+            Ty::Record(id, _) => {
+                pending.extend(
+                    (0..program.records[*id].fields.len())
+                        .map(|field| program.field_type(&ty, field)),
+                );
+            }
+            Ty::Enum(..) | Ty::Result(..) => {
+                pending.extend(
+                    program
+                        .variant_tags(&ty)
+                        .into_iter()
+                        .filter_map(|tag| program.payload_type(&ty, tag)),
+                );
+            }
+            Ty::NumericVariable(_)
+            | Ty::TypeVariable(_)
+            | Ty::Parameter(_)
+            | Ty::Bytes
+            | Ty::ByteView(_)
+            | Ty::TextView(_)
+            | Ty::Reference { .. }
+            | Ty::List(_) => return false,
+        }
+    }
+    true
+}
+
 // A shared view of closed metadata supplies no opaque owner or writable slot.
-// The descriptor still participates in acquisition and invocation lifetime checks.
-pub(super) fn closed_observer(program: &CheckedProgram, ty: &Ty) -> bool {
+// Its descriptor still participates in acquisition, retention and ordinary ports.
+pub(super) fn shared_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
     matches!(ty, Ty::Reference { access: crate::ir::loans::Access::Shared, referent, .. }
-        if !program.needs_drop(referent) && !program.contains_borrow(referent))
+        if closed_metadata(program, referent))
 }
 
 #[derive(Clone, Debug)]

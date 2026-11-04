@@ -20,6 +20,18 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
+// A checked whole-family image leaves ordinary descriptor ports to the common
+// call logic. It must not transport or destroy those opaque owners a second time.
+struct FamilyImage {
+    result: Borrowing,
+    slots: Vec<(Place, Ty, Borrowing)>,
+    outgoing: Vec<super::capabilities::Outgoing>,
+    images: Vec<(
+        crate::ir::capabilities::Position,
+        crate::ir::capabilities::Position,
+    )>,
+}
+
 struct FamilyTransport {
     graph: Borrowing,
     outgoing: Vec<super::capabilities::Outgoing>,
@@ -161,13 +173,21 @@ impl FunctionChecker<'_> {
         header: &CallHeader<'_>,
         inputs: &[super::inputs::Input],
         site: &crate::ir::capabilities::CallSite,
-        planned: Option<disposition::Planned>,
+        planned: Option<FamilyImage>,
         transports: Vec<transport::Transport>,
     ) -> Result<Borrowing> {
         let span = site.span();
         let id = header.function;
         let signature = header.signature;
         let exact_families = planned.is_some();
+        // The closed Owned grammar has only whole, unconstrained T operations
+        // and known Shared metadata ports: T cannot expose a known descriptor.
+        // Exact slot/disposition plans alone do not establish this source fact.
+        let closed_metadata_sources = exact_families
+            && matches!(
+                self.suppliers.opaque_effects(id),
+                OpaqueEffects::Finite(crate::check::families::FiniteEffects::Owned)
+            );
         let opaque_effects = if exact_families {
             OpaqueEffects::Preserved
         } else {
@@ -386,7 +406,12 @@ impl FunctionChecker<'_> {
             }
         }
         let mut output = vec![];
-        for (path, leaf) in self.program.borrow_leaves(&signature.result) {
+        for (index, (path, leaf)) in self
+            .program
+            .borrow_leaves(&signature.result)
+            .into_iter()
+            .enumerate()
+        {
             if exact_families && !family_result.may_contain(&path) {
                 continue;
             }
@@ -413,10 +438,11 @@ impl FunctionChecker<'_> {
                 &signature.bounds,
                 &leaf,
                 site,
-                stored.len() + output.len(),
+                inputs.len() + index,
                 None,
             );
             output.push((
+                index,
                 path,
                 leaf.borrow().expect("result descriptor").1,
                 header.origin(leaf.borrow().expect("result descriptor").0),
@@ -660,7 +686,9 @@ impl FunctionChecker<'_> {
             }
         }
         let mut result = family_result;
-        for (index, (path, access, origin, candidates)) in output.into_iter().enumerate() {
+        // A declaration port keeps its issuance identity across selected cases;
+        // filtering inactive fields must not renumber another field's loan.
+        for (index, path, access, origin, candidates) in output {
             let port = Port::Result(path.clone());
             let minimum = port.exclusive_minimum(access);
             let supplied = candidates.supply.is_some();
@@ -686,7 +714,7 @@ impl FunctionChecker<'_> {
             let candidate_derivation = candidates.derived();
             let genuine_constant = constant && candidates.supply.is_none();
             let opaque = candidates.provenance(
-                family_sources_absent,
+                family_sources_absent || closed_metadata_sources,
                 genuine_constant,
                 if access == Access::Exclusive {
                     conditional.and(&transport)

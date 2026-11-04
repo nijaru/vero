@@ -254,6 +254,9 @@ fn main()->I64{0}
             } else if matches!(
                 signature.name.as_str(),
                 "shell_two_inputs"
+                    | "shell_reference"
+                    | "optional_inputs_alternate_reference"
+                    | "optional_choice_alternate_reference"
                     | "shell_optional_input"
                     | "shell_two_fields"
                     | "other_family"
@@ -311,7 +314,7 @@ fn main()->I64{0}
 }
 
 #[test]
-fn shared_metadata_controls_keep_other_reference_ports_outside_owned_images() {
+fn shared_metadata_ports_keep_effectful_reference_routes_outside_owned_images() {
     let program = crate::check_source(
         r#"
 struct Decision{allow:Bool}
@@ -331,7 +334,7 @@ fn main()->I64{0}
     for (function, signature) in program.signatures.iter().enumerate() {
         let expected = if matches!(
             signature.name.as_str(),
-            "scalar" | "affine_record" | "discard"
+            "scalar" | "affine_record" | "discard" | "returned_control"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
         } else {

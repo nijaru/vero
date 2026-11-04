@@ -50,7 +50,9 @@ impl FunctionChecker<'_> {
                 ..Case::default()
             }]);
         }
-        if !self.program.needs_drop(ty) && !self.program.contains_borrow(ty) {
+        if crate::check::families::closed_metadata(self.program, ty)
+            || crate::check::families::shared_metadata(self.program, ty)
+        {
             return Ok(vec![Case::default()]);
         }
         match ty {
@@ -113,11 +115,7 @@ impl FunctionChecker<'_> {
         // an argument, not an extra runtime record or an opaque owner.
         let mut sources = vec![Case::default()];
         for (index, parameter) in header.signature.params.iter().enumerate() {
-            let cases = if crate::check::families::closed_observer(self.program, &parameter.ty) {
-                vec![Case::default()]
-            } else {
-                self.owner_cases(&parameter.ty, span)?
-            };
+            let cases = self.owner_cases(&parameter.ty, span)?;
             let cases = cases
                 .into_iter()
                 .map(|case| case.prefixed(Component::Field(index)))
@@ -264,29 +262,44 @@ impl FunctionChecker<'_> {
             vacancies,
         } = image;
         let span = site.span();
+        // Project the captured operands into the same typed source world as
+        // Current before reading descriptors. Inactive variants may already
+        // have retired their roles; the original unrefined graph is not a
+        // second source of live DATA.
+        let mut inputs = vec![];
+        for (argument, (parameter, value)) in header.signature.params.iter().zip(values).enumerate()
+        {
+            let mut borrowing = value.borrowing.clone();
+            for (path, tag) in &source.tags {
+                let (selected, path) = argument_path(path);
+                if selected == argument {
+                    borrowing.presence.select(path, *tag);
+                }
+            }
+            inputs.extend(self.input_descriptors(
+                argument,
+                Passing::Take,
+                &parameter.ty,
+                Operand {
+                    borrowing: &borrowing,
+                    ..*value
+                },
+            ));
+        }
         let mut result = vacancies.clone();
         for (path, tag) in &destination.tags {
             result.presence.select(path, *tag);
         }
         for ((destination, parameter), selected) in destination.owners.iter().zip(assignment) {
             let (argument, path) = argument_path(&source.owners[*selected].0);
-            let input = Incoming::new(argument, path.to_vec());
-            let inputs = self.input_descriptors(
-                argument,
-                Passing::Take,
-                &header.signature.params[argument].ty,
-                values[argument],
-            );
-            let inputs = inputs
-                .into_iter()
-                .filter(|candidate| candidate.source == input)
-                .collect::<Vec<_>>();
-            let exposed = inputs
+            let incoming = Incoming::new(argument, path.to_vec());
+            let input = inputs
                 .iter()
-                .flat_map(|input| input.positions.iter().cloned())
-                .collect();
+                .find(|input| input.source == incoming)
+                .expect("typed opaque owner source");
+            let exposed = input.positions.clone();
             let transferred = self.family_transport(
-                &inputs,
+                std::slice::from_ref(input),
                 &Ty::Parameter(*parameter),
                 header.function,
                 Port::Result(destination.clone()),
@@ -303,17 +316,34 @@ impl FunctionChecker<'_> {
                     .replace(path, &Borrowing::default());
             }
         }
+        // Known shared metadata uses the ordinary declared-origin suppliers,
+        // independently of the selected opaque owners and only in this case's
+        // present result ports. Build it before cleanup so the complete result
+        // remains held; the checked family image must not run T effects again.
+        let result = self.function_effects_inputs(
+            header,
+            &inputs,
+            site,
+            Some(super::super::FamilyImage {
+                result,
+                slots: vec![],
+                outgoing: vec![],
+                images: vec![],
+            }),
+            vec![],
+        )?;
         let held = self.active_values.len();
         self.active_values.extend(result.positions().cloned());
-        // Invocation owns the control descriptor, not its referent. This call's
-        // prepared holders have ended, so retain its acquired read through real
-        // discarded-owner cleanup, without adding it to any T supplier/image.
-        for (parameter, value) in header.signature.params.iter().zip(values) {
-            if crate::check::families::closed_observer(self.program, &parameter.ty) {
-                self.active_values
-                    .extend(value.borrowing.positions().cloned());
-            }
-        }
+        // The acquired metadata descriptors remain held through real cleanup,
+        // even when supplied inside an owned shell. They own no referent and
+        // never become extra T suppliers. Post-call reachability retires only
+        // invocation-local descriptors, not their referents or outside holders.
+        self.active_values.extend(
+            inputs
+                .iter()
+                .filter(|input| input.family_graph.is_none() && !input.inactive)
+                .flat_map(|input| input.positions.iter().cloned()),
+        );
         let cleanup = (|| {
             for &index in order {
                 let (argument, path) = argument_path(&source.owners[index].0);
