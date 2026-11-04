@@ -1,0 +1,22 @@
+pub struct Rejected[T] { pub item: T, pub state: T }
+pub fn attempt[T](good: Bool, item: T, state: T) -> Result[T, Rejected[T]] {
+    let current = (if good { Ok(item) } else { Err(item) }) catch item => {
+        return Err(Rejected { item, state })
+    }
+    let _ = state
+    Ok(current)
+}
+pub fn recover[T](input: Result[T, Rejected[T]]) -> T {
+    input catch Rejected { item, state } => { let _ = state; item }
+}
+pub fn package[T](keep: Bool, item: T, state: T) -> Result[Rejected[T], I64] {
+    if keep { Ok(Rejected { item, state }) } else { let _ = item; let _ = state; Err(0) }
+}
+pub struct Envelope[T] { pub value: Result[T, Rejected[T]], pub marker: I64 }
+pub fn stage[T](good: Bool, item: T, state: T) -> Envelope[T] {
+    Envelope { value: attempt(good, item, state), marker: 1 }
+}
+pub fn finish[T](envelope: Envelope[T]) -> T {
+    let Envelope { value, marker: _ } = envelope
+    recover(value)
+}

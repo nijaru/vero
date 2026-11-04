@@ -313,7 +313,7 @@ or destroy all originals before returning the other variant. The other payload m
 be absent or known borrow-free with `needs_drop` false; both Result and nominal
 enums qualify. Affinity alone does not imply borrowing or cleanup: a nominal empty
 error such as `Unavailable.Empty` need not be Copy. Cleanup-bearing alternates,
-including Bytes and custom-Drop owners, remain outside this finite classifier.
+including Bytes and custom-Drop owners, remain outside this direct-optional route.
 Exactly two operands of that same optional sum type can also return either whole
 original sum, including an already-absent entry, or destroy both before returning
 the absent variant. These shells carry no capabilities beyond their direct T payload.
@@ -346,8 +346,35 @@ that subtree in the captured whole sum, preserving the original outer presence.
 Retention does not run the sum's root hook; disposal runs its ordinary hook and
 post-hook fields, and returned sums retain their ordinary eventual cleanup. Concrete
 Copy inputs dispose or return only their acquired copy. The callee's private choice is not inferred, fields do not choose independently,
-and the ordinary native callee still performs cleanup. This adds no general correlated
-discriminant observation to Current.
+and the ordinary native callee still performs cleanup. These whole-sum routes do not
+infer private current tags.
+
+`FiniteEffects::Owned` extends finite dispositions to hook-free owned sum/product
+schemas with at most two coexistent opaque owners. The classifier counts products
+by addition and alternatives by maximum, retaining rigid parameter identities rather
+than flattening all variant paths into coexistent owners. `effects/finite/owned.rs`
+expands source and destination cases under the existing alternative-work budget,
+charging incompatible candidate pairs as well as returning images.
+Each case enumerates color-preserving injections of whole sources into mandatory
+result paths. Survivors are evacuated without destruction; `cleanup_owned_part`
+keeps each discarded leaf's actual type, original temporary-root entitlement and
+full cleanup observation path. Both possible two-owner disposal orders are checked.
+Held survivors, cleanup retention and ordinary readiness precede synchronized
+result/storage joining. An empty image set is an explicit implementation-limit
+error, not an empty ready graph. Declaration-supplier-less output paths still carry
+checked family vacancy certificates, including in written impossible arms.
+
+Fresh symbolic parameter/referent storage and plain reference-bearing call results
+install public sum-shell alternatives in Current through `seed_sum_shapes`. Result
+seeding excludes opaque families and transitive hooks: their coupled images must
+not be factored into independent shell choices. General hook-bearing concrete
+producer summaries remain outside this plain-result extension. The declaration schema
+stops at opaque T and does not split coexistent Element members. Existing known
+tags remain respected. A source case restricts incompatible descriptor observations
+to their typed absent worlds before removing inactive storage, retaining external
+publication correlations. Cases count opaque owners independently of descriptor
+population: an empty List or inactive inner variant is not an absent T. No source
+body is rescanned, and native lowering still executes the original checked callee.
 
 A continuing-slot finite interface has one exclusive reference to a two-variant
 Result or nominal enum with one direct rigid T payload and an absent or known

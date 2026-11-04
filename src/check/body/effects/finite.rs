@@ -1,4 +1,5 @@
 //! Complete whole-value survivor/disposal images for closed finite interfaces.
+mod owned;
 use super::super::{FunctionChecker, cleanup::Owner, inputs::Operand};
 use crate::{
     check::{call_header::CallHeader, families::FiniteEffects},
@@ -49,6 +50,7 @@ impl FunctionChecker<'_> {
         site: &CallSite,
     ) -> Result<Borrowing> {
         let (owners, retained, discarded, sum_path) = match effects {
+            FiniteEffects::Owned => return self.owned_effects(header, values, site),
             FiniteEffects::Choice([left, right]) => ([Some(left), Some(right)], None, None, vec![]),
             FiniteEffects::Optional {
                 inputs,

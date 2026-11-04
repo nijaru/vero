@@ -28,6 +28,9 @@ pub(super) enum OpaqueEffects {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FiniteEffects {
+    // Hook-free owned sums/products with at most two coexistent opaque owners.
+    // Cases are expanded under the caller's ordinary alternative-work budget.
+    Owned,
     Choice([usize; 2]),
     Optional {
         inputs: [Option<usize>; 2],

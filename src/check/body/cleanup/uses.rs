@@ -20,6 +20,7 @@ enum Destruction<'a> {
     Cleanup {
         owner: &'a Owner,
         exit: Span,
+        base: Vec<Component>,
     },
     Replacement {
         assignment: Span,
@@ -41,10 +42,10 @@ impl Destruction<'_> {
                 scope: (*scope).clone(),
                 path,
             },
-            Self::Cleanup { owner, exit } => CallSite::Cleanup {
+            Self::Cleanup { owner, exit, base } => CallSite::Cleanup {
                 exit: *exit,
                 owner: (*owner).clone(),
-                path,
+                path: base.iter().cloned().chain(path).collect(),
             },
             Self::Disposal { site, source, .. } => CallSite::Disposal {
                 site: (*site).clone().into(),
@@ -134,7 +135,32 @@ impl FunctionChecker<'_> {
                 fields: vec![],
             },
             &ty,
-            Destruction::Cleanup { owner, exit },
+            Destruction::Cleanup {
+                owner,
+                exit,
+                base: vec![],
+            },
+        )
+    }
+
+    // A hook-free acquired envelope may be evacuated into whole opaque
+    // survivors and discarded subowners. Each discarded part retains the
+    // original root entitlement and a distinct cleanup observation path.
+    pub(in crate::check::body) fn cleanup_owned_part(
+        &mut self,
+        owner: &Owner,
+        place: &Place,
+        ty: &Ty,
+        exit: Span,
+    ) -> Result<()> {
+        self.destruction_of_initialized(
+            place,
+            ty,
+            Destruction::Cleanup {
+                owner,
+                exit,
+                base: place.fields.clone(),
+            },
         )
     }
 

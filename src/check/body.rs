@@ -259,6 +259,11 @@ impl<'a> FunctionChecker<'a> {
                 borrowing.insert(component.clone(), [loan]);
                 borrowing.locate(&component, [position]);
             }
+            checker.capabilities.seed_sum_shapes(
+                program,
+                &parameter.ty,
+                &checker.states[&id].borrowing,
+            );
         }
         checker
     }

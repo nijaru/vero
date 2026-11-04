@@ -292,7 +292,11 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
             .all(|(parameter, count)| output.minimum.get(parameter).copied().unwrap_or(0) >= *count)
     }) {
         OpaqueEffects::Preserved
-    } else if output.maximum.is_some_and(|counts| counts.is_empty()) {
+    } else if output
+        .maximum
+        .as_ref()
+        .is_some_and(|counts| counts.is_empty())
+    {
         // No affine occurrence can survive in results or continuing slots,
         // including when the incoming population has no finite maximum.
         // Each original whole value is disposed, even if generic code moved it
@@ -307,9 +311,73 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         OpaqueEffects::Finite(optional)
     } else if let Some(slot) = optional_whole_slot(program, function) {
         OpaqueEffects::Finite(slot)
+    } else if closed_owned(program, function) {
+        OpaqueEffects::Finite(super::FiniteEffects::Owned)
     } else {
         OpaqueEffects::General
     }
+}
+
+// Unlike the coarse per-color bounds, this qualification retains sum/product
+// structure. A shell hook or another capability-bearing input would need its
+// own effects; only opaque leaves are allowed to hide such behavior here.
+fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
+    fn shape(
+        program: &CheckedProgram,
+        ty: &Ty,
+        memo: &mut BTreeMap<Ty, Option<usize>>,
+    ) -> Option<usize> {
+        if let Some(count) = memo.get(ty) {
+            return *count;
+        }
+        memo.insert(ty.clone(), None);
+        if matches!(ty, Ty::Parameter(_)) {
+            let count = (!program.copyable(ty)).then_some(1);
+            memo.insert(ty.clone(), count);
+            return count;
+        }
+        if !program.needs_drop(ty) && !program.contains_borrow(ty) {
+            memo.insert(ty.clone(), Some(0));
+            return Some(0);
+        }
+        if program.destructor(ty).is_some() {
+            return None;
+        }
+        let count = match ty {
+            Ty::Record(id, _) => {
+                (0..program.records[*id].fields.len()).try_fold(0usize, |count, field| {
+                    count.checked_add(shape(program, &program.field_type(ty, field), memo)?)
+                })
+            }
+            Ty::Enum(..) | Ty::Result(..) => {
+                program
+                    .variant_tags(ty)
+                    .into_iter()
+                    .try_fold(0usize, |count, tag| {
+                        let next = match program.payload_type(ty, tag) {
+                            Some(payload) if program.inhabited(&payload) => {
+                                shape(program, &payload, memo)?
+                            }
+                            _ => 0,
+                        };
+                        Some(count.max(next))
+                    })
+            }
+            _ => None,
+        };
+        memo.insert(ty.clone(), count);
+        count
+    }
+    let signature = &program.signatures[function];
+    let mut memo = BTreeMap::new();
+    let inputs = signature
+        .params
+        .iter()
+        .try_fold(0usize, |count, parameter| {
+            count.checked_add(shape(program, &parameter.ty, &mut memo)?)
+        });
+    inputs.is_some_and(|count| count <= 2)
+        && shape(program, &signature.result, &mut memo).is_some_and(|count| count <= 2)
 }
 
 // One of at most two whole operands can survive in one payload, or every

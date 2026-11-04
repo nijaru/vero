@@ -215,7 +215,12 @@ The main dependency tracks are:
 
 Prioritize the CPU acquisition/call/cleanup track: extend generic resource
 publication, retained-result validity, and ordinary helper composition from a
-concrete missing public fact and its program. The later
+concrete missing public fact and its program. The imported two-pool recovery route
+now preserves whole-owner fates across one-owner success and two-owner refusal
+products, including a subsequent generic recovery helper; its exact bounds and
+negative controls live in the [evidence catalog](conformance.md#coverage-and-evidence-navigation).
+This does not complete general resource-bearing envelopes or the larger retained
+completion specimens. The later
 [parallel/device compatibility checks](design-witnesses.md#parallel-and-device-boundary-compatibility)
 identify no required CPU-core rewrite; GPU implementation is not a prerequisite for
 this work. Revisit an affected core contract immediately if a concrete boundary

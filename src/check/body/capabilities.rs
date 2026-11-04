@@ -534,6 +534,61 @@ impl Frame {
         });
     }
 
+    // Fresh symbolic storage has unknown tags, not simultaneous payloads.
+    // Give its descriptor observations shared typed alternatives at seeding;
+    // later tag selection can restrict these worlds just like a concrete join.
+    // Element routes summarize coexistent members and must never be split.
+    pub fn seed_sum_shapes(
+        &mut self,
+        program: &crate::ir::CheckedProgram,
+        ty: &crate::ir::Ty,
+        graph: &crate::ir::borrowing::Borrowing,
+    ) {
+        let mut sums = BTreeSet::new();
+        // Walk the declaration schema, not hidden components of an actual T.
+        // Those internal choices already travel with the whole opaque graph.
+        for (path, _) in program.borrow_leaves(ty) {
+            for (index, component) in path.iter().enumerate() {
+                if *component == crate::ir::borrowing::Component::Element {
+                    break;
+                }
+                if matches!(component, crate::ir::borrowing::Component::Variant(_)) {
+                    sums.insert(path[..index].to_vec());
+                }
+            }
+        }
+        for path in sums {
+            let ty = program.component_type(ty, &path);
+            let tags = program
+                .variant_tags(&ty)
+                .into_iter()
+                .filter(|tag| {
+                    program
+                        .payload_type(&ty, *tag)
+                        .is_none_or(|payload| program.inhabited(&payload))
+                        && graph.presence.may_contain(
+                            &path
+                                .iter()
+                                .cloned()
+                                .chain([tag.component()])
+                                .collect::<Vec<_>>(),
+                        )
+                })
+                .collect::<Vec<_>>();
+            let branches = tags.iter().map(|_| &self.values).collect::<Vec<_>>();
+            if branches.is_empty() {
+                continue;
+            }
+            self.values = current::Current::join(&branches, |branch, position| {
+                graph.components().any(|(component, _)| {
+                    component.starts_with(&path)
+                        && matches!(component.get(path.len()), Some(crate::ir::borrowing::Component::Variant(tag)) if *tag != tags[branch].number())
+                        && graph.positions_at(component).any(|source| source == position)
+                })
+            });
+        }
+    }
+
     pub fn seed_inactive(&mut self, position: Position, mut value: Value) {
         assert!(value.supply.is_absent(), "verified inactive schema role");
         value.derived = Proof::yes();

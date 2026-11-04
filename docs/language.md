@@ -295,6 +295,41 @@ loans still prevent conflicting access. Multiple owned inputs, alternates with b
 or cleanup, and shell hooks do not qualify for this constructor route; it does not
 extend the optional-input or continuing-slot cases below.
 
+Hook-free owned sums and record products also compose when their alternatives
+contain different numbers of opaque owners, up to two coexistent owners at each
+boundary. For example:
+
+```vero
+struct Rejected[T]{item:T,state:T}
+fn attempt[T](good:Bool,item:T,state:T)->Result[T,Rejected[T]]{
+    if good{let _=state;Ok(item)}else{Err(Rejected{item,state})}
+}
+fn recover[T](input:Result[T,Rejected[T]])->T{
+    input catch Rejected{item,state}=>{let _=state;item}
+}
+```
+
+The public result permits either original T on success and both originals in either
+position on refusal. Recovery retains one present whole T and destroys the others;
+it does not promise which original survives. Source and result alternatives stay
+separate: three written T paths in this result represent at most two simultaneous
+owners. Distinct rigid type parameters remain distinct even when instantiated with
+the same resource type. Cleanup-free, borrow-free metadata adds no owner.
+
+This route transports each opaque T intact and checks actual discarded-owner cleanup
+with all survivors held. It supports the imported two-pool lease program, nested
+record envelopes, and a result retaining both originals or disposing both. Both
+possible pools remain suspended while an unrefined same-family result lives; lease
+cleanup republishes its actual backing rather than ending that backing loan. Empty
+Lists, inactive inner variants and acquired Copy values do not erase ownership or
+outside holders. Concrete reference-bearing forwarding entries and call-produced
+sums with plain reference payloads also retain their result provenance; this does
+not qualify general hook-bearing concrete producer summaries. Expansion uses the
+existing alternative-work budget. Calls with no modeled returning owner image reject rather than invent
+an empty result. Reference-bearing shell fields, enclosing shell hooks, recursive or
+unbounded structural inventories, and partial survival within an opaque List remain
+outside this route. An actual opaque T may still contain those resources and hooks.
+
 Two already-optional owned inputs can use the same result type without unpacking
 their payloads first:
 

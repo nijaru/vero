@@ -251,6 +251,20 @@ fn main()->I64{0}
                     retained: 1,
                     discarded: 0,
                 })
+            } else if matches!(
+                signature.name.as_str(),
+                "shell_two_inputs"
+                    | "shell_optional_input"
+                    | "shell_two_fields"
+                    | "other_family"
+                    | "error_result"
+                    | "optional_single_input"
+                    | "optional_inputs_mixed"
+                    | "optional_inputs_three_variants"
+                    | "optional_choice_nested"
+                    | "optional_choice_three_variants"
+            ) {
+                OpaqueEffects::Finite(FiniteEffects::Owned)
             } else {
                 OpaqueEffects::General
             },

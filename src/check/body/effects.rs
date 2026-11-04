@@ -774,6 +774,19 @@ impl FunctionChecker<'_> {
             self.capabilities
                 .transport_values(&transport.inputs, &transport.outputs);
         }
+        // Plain symbolic reference results have no whole-family or hook image
+        // carrying their shell choices. Seed those public alternatives, without
+        // factoring apart the coupled graphs of opaque or hook-bearing results.
+        if !self.program.has_drop_hook(&header.signature.result)
+            && !self
+                .program
+                .borrow_leaves(&header.signature.result)
+                .iter()
+                .any(|(_, leaf)| matches!(leaf.ty(), Ty::Parameter(_)))
+        {
+            self.capabilities
+                .seed_sum_shapes(self.program, &header.signature.result, &result);
+        }
         // Revoke old absence before installing effects. The new whole-family
         // vacancy is checked value evidence, not a private post-call tag.
         self.invalidate_vacancies(&shape_writes);

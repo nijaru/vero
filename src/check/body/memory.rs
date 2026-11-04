@@ -245,6 +245,8 @@ impl FunctionChecker<'_> {
             contents.locate(&path, [position]);
         }
         contents.presence.complete(self.program, &referent);
+        self.capabilities
+            .seed_sum_shapes(self.program, &referent, &contents);
         self.incoming_contents.insert(incoming.clone(), contents);
     }
 
