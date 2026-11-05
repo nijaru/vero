@@ -1,0 +1,20 @@
+pub struct Diagnostic['data] { pub code:I64, pub message:ByteView['data] }
+impl ['data] Drop for Diagnostic['data] {
+    fn drop(self:&mut Diagnostic['data])->Unit {
+        let _=print_view(self.message)
+        let _=print_view(b"\n")
+    }
+}
+pub struct Rejected['diag,'data,T] { pub item:T,pub state:T,pub diagnostic:&'diag mut Diagnostic['data] }
+pub fn attempt['diag,'data,T](good:Bool,diagnostic:&'diag mut Diagnostic['data],replacement:ByteView['data],item:T,state:T)->Result[T,Rejected['diag,'data,T]] {
+    diagnostic.code=diagnostic.code+1
+    diagnostic.message=replacement
+    if good {let _=state;Ok(item)} else {Err(Rejected{item,state,diagnostic})}
+}
+pub fn recover['diag,'data,T](input:Result[T,Rejected['diag,'data,T]])->T {
+    input catch Rejected{item,state,diagnostic}=>{
+        let _=state
+        diagnostic.code=diagnostic.code+10
+        item
+    }
+}

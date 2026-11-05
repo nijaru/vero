@@ -34,6 +34,8 @@ mod borrowed_lease_optional_choices;
 mod borrowed_lease_optional_inputs;
 #[path = "semantics/borrowed_lease_recovery.rs"]
 mod borrowed_lease_recovery;
+#[path = "semantics/borrowed_lease_resource_diagnostics.rs"]
+mod borrowed_lease_resource_diagnostics;
 #[path = "semantics/borrowed_lease_slots.rs"]
 mod borrowed_lease_slots;
 #[path = "semantics/borrowed_lease_wrapped_optional.rs"]

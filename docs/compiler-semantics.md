@@ -370,14 +370,19 @@ result/storage joining. An empty image set is an explicit implementation-limit
 error, not an empty ready graph. Declaration-supplier-less output paths still carry
 checked family vacancy certificates, including in written impossible arms.
 
-`owner_metadata` recognizes one explicit cleanup-free grammar of scalars,
-records/sums, builtin ByteView/TextView descriptors and recursively Shared references.
-An Exclusive reference may occur at the root, with its referent following the
-Shared-only grammar.
-Every visited type is checked for cleanup: a cleanup-free pointer cannot hide a
-hooked or owning referent. Exclusive descriptors beneath either root access,
-opaque stored values, resources and hooks remain excluded, as do callable/extractor
-capabilities; new operations or producer requirements must revisit the closure.
+`owner_metadata` recognizes one explicit grammar of scalars, records/sums,
+builtin ByteView/TextView descriptors and recursively Shared references. An
+Exclusive reference may occur at the root, with its referent following the
+Shared-only grammar. Traversal tracks whether a node is owned by the port:
+record/sum edges preserve that fact, while admitted reference edges clear it. Owned nodes
+must be cleanup-free; borrowed nominal referents may have Drop. Disposing their
+descriptor does not destroy the referent or erase its eventual observing cleanup.
+An Exclusive borrower can nevertheless replace initialized referent contents and
+destroy the displaced value; ordinary known-slot effects still account for that
+access. No harmless-hook or private-body analysis is used. Exclusive descendants,
+opaque stored values, Bytes/List and other owning primitives, owned hooked shells,
+and callable/extractor capabilities remain excluded. New operations or producer
+requirements must revisit the closure.
 
 Each such subtree contributes one empty owner case, not a T supplier; builtin
 views expose known byte/text data, not an extractor for concealed T. A reference's

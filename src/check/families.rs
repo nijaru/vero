@@ -47,26 +47,27 @@ pub(super) enum FiniteEffects {
 // These known subtrees contain no opaque owners and need no owner-case product.
 // Their Shared descriptor presence and suppliers stay in ordinary effect analysis.
 // An Exclusive root may replace known Shared slots, but descendants must remain
-// Shared-only: no resources, hooks, opaque values, or extraction operations. Keep
-// the grammar explicit; cleanup-free alone could admit a future callable, and
-// producer/trait requirements would need separate qualification.
+// Shared-only, without opaque values, owning primitives or extraction operations.
+// Only owned nodes must be cleanup-free: a reference does not acquire or destroy
+// its referent. Borrowed nominal hooks keep their ordinary observation/loan duties.
+// Keep the grammar explicit; cleanup-free alone could admit a future callable,
+// and producer/trait requirements would need separate qualification.
 pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
-    let ty = match ty {
+    let (ty, owned) = match ty {
         Ty::Reference {
             access: crate::ir::loans::Access::Exclusive,
             referent,
             ..
-        } => referent.as_ref(),
-        _ => ty,
+        } => (referent.as_ref(), false),
+        _ => (ty, true),
     };
-    let mut pending = vec![ty.clone()];
+    let mut pending = vec![(ty.clone(), owned)];
     let mut visited = BTreeSet::new();
-    while let Some(ty) = pending.pop() {
-        if !visited.insert(ty.clone()) {
+    while let Some((ty, owned)) = pending.pop() {
+        if !visited.insert((ty.clone(), owned)) {
             continue;
         }
-        // A Shared pointer is cleanup-free even when its referent is not.
-        if program.needs_drop(&ty) {
+        if owned && program.needs_drop(&ty) {
             return false;
         }
         match &ty {
@@ -79,7 +80,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             Ty::Record(id, _) => {
                 pending.extend(
                     (0..program.records[*id].fields.len())
-                        .map(|field| program.field_type(&ty, field)),
+                        .map(|field| (program.field_type(&ty, field), owned)),
                 );
             }
             Ty::Enum(..) | Ty::Result(..) => {
@@ -87,7 +88,8 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
                     program
                         .variant_tags(&ty)
                         .into_iter()
-                        .filter_map(|tag| program.payload_type(&ty, tag)),
+                        .filter_map(|tag| program.payload_type(&ty, tag))
+                        .map(|payload| (payload, owned)),
                 );
             }
             Ty::ByteView(_) | Ty::TextView(_) => {}
@@ -95,7 +97,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
                 access: crate::ir::loans::Access::Shared,
                 referent,
                 ..
-            } => pending.push(*referent.clone()),
+            } => pending.push((*referent.clone(), false)),
             Ty::NumericVariable(_)
             | Ty::TypeVariable(_)
             | Ty::Parameter(_)

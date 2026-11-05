@@ -229,10 +229,12 @@ transition across named helper boundaries. Shared-only metadata subtrees retain
 ordinary guarded presence without Cartesian expansion of their optional fields.
 Swapped Shared fields and conditional diagnostic targets preserve message backing
 independently of matching opaque owner types;
-copied data can outlive intermediate descriptor storage. Exclusive descendants,
-opaque/resource/hooked referents and extractor capabilities remain outside this
-extension. Implicit reference field access validates the descriptor slot before
-using its referent, so transferred bindings remain moved rather than gaining
+copied data can outlive intermediate descriptor storage. Borrowed nominal observing
+guards also compose through recovery and initialized referent replacement: their
+own later Drop and copied message dependencies remain live independently of T.
+Exclusive descendants, opaque or owning-primitive referents, owned hooked shells
+and extractor capabilities remain outside this extension. Implicit reference field
+access validates the descriptor slot before using its referent, so transferred bindings remain moved rather than gaining
 access through surviving data. Recovery
 releases metadata loans independently of surviving opaque owners, while outside
 holders and republished resource loans remain protected. Its exact bounds and negative

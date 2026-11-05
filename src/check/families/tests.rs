@@ -320,7 +320,7 @@ fn main()->I64{0}
 }
 
 #[test]
-fn metadata_ports_keep_effectful_reference_routes_outside_owned_images() {
+fn metadata_ports_separate_borrowed_hooks_from_owning_and_extractive_routes() {
     let program = crate::check_source(
         r#"
 struct Decision{allow:Bool}
@@ -334,6 +334,17 @@ struct Owner['a,T]{data:&'a T}
 struct Hooked{code:I64}
 impl Drop for Hooked{fn drop(self:&mut Hooked)->Unit{}}
 struct HookView['a]{data:&'a Hooked}
+struct HookWriter['a]{data:&'a mut Bool}
+impl['a] Drop for HookWriter['a]{fn drop(self:&mut HookWriter['a])->Unit{}}
+struct HookOwner[T]{data:T}
+impl[T] Drop for HookOwner[T]{fn drop(self:&mut HookOwner[T])->Unit{}}
+fn owned_hook[T](_control:Hooked,first:T,second:T)->T{let _=second;first}
+fn owned_hook_shell[T](_control:Result[Hooked,I64],first:T,second:T)->T{let _=second;first}
+fn shared_hook[T](_control:&Hooked,first:T,second:T)->T{let _=second;first}
+fn shared_hook_shell['a,T](_control:HookView['a],first:T,second:T)->T{let _=second;first}
+fn hooked_writer['a,T](_control:&mut HookWriter['a],first:T,second:T)->T{let _=second;first}
+fn hooked_owner[T](_control:&mut HookOwner[T],first:T,second:T)->T{let _=second;first}
+fn hooked_resource[T](_control:&mut HookOwner[Bytes],first:T,second:T)->T{let _=second;first}
 fn known_only[T](view:ByteView)->ByteView{view}
 fn byte_view['a,T](view:ByteView['a],first:T,second:T)->Result[T,ByteView['a]]{let _=first;let _=second;Err(view)}
 fn text_view['a,T](view:TextView['a],first:T,second:T)->Result[T,TextView['a]]{let _=first;let _=second;Err(view)}
@@ -374,6 +385,10 @@ fn main()->I64{0}
                 | "mutable_shell"
                 | "writable_view"
                 | "writable_message"
+                | "writable_hook"
+                | "shared_hook"
+                | "shared_hook_shell"
+                | "nested_hook"
                 | "affine_record"
                 | "discard"
                 | "returned_control"
@@ -385,6 +400,9 @@ fn main()->I64{0}
                 | "indirect_message"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
+        } else if signature.name == "drop" && !signature.parameters.types.is_empty() {
+            // HookOwner's borrowed Self must retain its only unsupplied T slot.
+            OpaqueEffects::Preserved
         } else {
             OpaqueEffects::General
         };
