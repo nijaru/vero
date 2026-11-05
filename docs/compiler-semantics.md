@@ -357,7 +357,10 @@ call analysis instead of expanding unrelated metadata alternatives. The classifi
 counts products by addition and alternatives by maximum, retaining rigid parameter
 identities rather than flattening all variant paths into coexistent owners. `effects/finite/owned.rs`
 expands source and destination cases under the existing alternative-work budget,
-charging incompatible candidate pairs as well as returning images.
+charging incompatible candidate pairs as well as returning images. Entire Shared-only
+metadata subtrees contribute one empty case; their ordinary guarded descriptor
+presence does not multiply the opaque-owner source/result product. Owner-bearing
+and Exclusive-bearing sum/product shells still select their public cases.
 Each case enumerates color-preserving injections of whole sources into mandatory
 result paths. Survivors are evacuated without destruction; `cleanup_owned_part`
 keeps each discarded leaf's actual type, original temporary-root entitlement and
@@ -367,16 +370,16 @@ result/storage joining. An empty image set is an explicit implementation-limit
 error, not an empty ready graph. Declaration-supplier-less output paths still carry
 checked family vacancy certificates, including in written impossible arms.
 
-`closed_metadata` selects the plain scalar/record/sum branch of one explicit
-metadata grammar, without cleanup or borrowing. `metadata_descriptor` admits builtin
-ByteView/TextView descriptors and Shared or Exclusive references whose referents
-follow that grammar extended with shared views and further Shared references.
+`owner_metadata` recognizes one explicit cleanup-free grammar of scalars,
+records/sums, builtin ByteView/TextView descriptors and recursively Shared references.
+An Exclusive reference may occur at the root, with its referent following the
+Shared-only grammar.
 Every visited type is checked for cleanup: a cleanup-free pointer cannot hide a
 hooked or owning referent. Exclusive descriptors beneath either root access,
 opaque stored values, resources and hooks remain excluded, as do callable/extractor
 capabilities; new operations or producer requirements must revisit the closure.
 
-Each such descriptor contributes one empty owner case, not a T supplier; builtin
+Each such subtree contributes one empty owner case, not a T supplier; builtin
 views expose known byte/text data, not an extractor for concealed T. A reference's
 referent may be affine. Ports can occur in input and result shells, including
 borrowed or owned diagnostic records with borrowed message fields. Coarse inventory
@@ -396,10 +399,15 @@ known stores.
 Before reading descriptors, `owner_image` projects each captured operand's presence
 into its selected source case. Inactive fields retain absent declaration entries,
 not stale positions already retired from Current. After whole-family transport,
-a common `FamilyImage` lets ordinary call logic build the present known result
-ports from declared origins and candidate parents without repeating opaque effects.
-Result loan sites use declaration-port ordinals, so filtering inactive fields never
-assigns one issuance identity to different nested ports across cases.
+a common `FamilyImage` accumulates the selected opaque outgoing descriptors and
+images while ordinary call logic builds known result ports from declared origins
+and candidate parents. One invocation transition publishes all sibling results,
+including known metadata with no incoming supplier. Installing opaque results
+first would incorrectly treat them as old outside holders during metadata
+publication. This joint-result guarantee does not restore authority to old inputs
+or outside holders. Opaque effects are not repeated. Result loan sites use
+declaration-port ordinals, so filtering inactive fields never assigns one issuance
+identity to different nested ports across cases.
 
 Only this closed Owned grammar establishes that unconstrained T cannot supply a
 known metadata descriptor by exposing its concealed contents. Common result and

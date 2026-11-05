@@ -44,14 +44,21 @@ pub(super) enum FiniteEffects {
     },
 }
 
-// Plain data has no extraction operation or hidden descriptor channel. Keep this
-// grammar explicit: borrow-free/cleanup-free alone would also admit a future
-// environment-free callable. Producer/trait requirements need qualification too.
-pub(super) fn closed_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
-    metadata(program, ty, false)
-}
-
-fn metadata(program: &CheckedProgram, ty: &Ty, allow_shared: bool) -> bool {
+// These known subtrees contain no opaque owners and need no owner-case product.
+// Their Shared descriptor presence and suppliers stay in ordinary effect analysis.
+// An Exclusive root may replace known Shared slots, but descendants must remain
+// Shared-only: no resources, hooks, opaque values, or extraction operations. Keep
+// the grammar explicit; cleanup-free alone could admit a future callable, and
+// producer/trait requirements would need separate qualification.
+pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
+    let ty = match ty {
+        Ty::Reference {
+            access: crate::ir::loans::Access::Exclusive,
+            referent,
+            ..
+        } => referent.as_ref(),
+        _ => ty,
+    };
     let mut pending = vec![ty.clone()];
     let mut visited = BTreeSet::new();
     while let Some(ty) = pending.pop() {
@@ -83,39 +90,21 @@ fn metadata(program: &CheckedProgram, ty: &Ty, allow_shared: bool) -> bool {
                         .filter_map(|tag| program.payload_type(&ty, tag)),
                 );
             }
-            Ty::ByteView(_) | Ty::TextView(_) if allow_shared => {}
+            Ty::ByteView(_) | Ty::TextView(_) => {}
             Ty::Reference {
                 access: crate::ir::loans::Access::Shared,
                 referent,
                 ..
-            } if allow_shared => pending.push(*referent.clone()),
+            } => pending.push(*referent.clone()),
             Ty::NumericVariable(_)
             | Ty::TypeVariable(_)
             | Ty::Parameter(_)
             | Ty::Bytes
-            | Ty::ByteView(_)
-            | Ty::TextView(_)
             | Ty::Reference { .. }
             | Ty::List(_) => return false,
         }
     }
     true
-}
-
-// Metadata referents may contain Shared descriptors to the same closed grammar,
-// but no Exclusive descendants, resources, hooks, or opaque values. An Exclusive
-// root may replace those Shared slots; ordinary effects account for every known
-// supplier. Neither root access exposes an extraction route from unknown T.
-pub(super) fn metadata_descriptor(program: &CheckedProgram, ty: &Ty) -> bool {
-    match ty {
-        Ty::ByteView(_) | Ty::TextView(_) => true,
-        Ty::Reference {
-            access: crate::ir::loans::Access::Shared | crate::ir::loans::Access::Exclusive,
-            referent,
-            ..
-        } => metadata(program, referent, true),
-        _ => false,
-    }
 }
 
 #[derive(Clone, Debug)]

@@ -512,6 +512,165 @@ fn indirect_optional_message_fields_preserve_present_and_absent_data() {
     }
 }
 
+fn joint_message_sources(text: bool) -> (String, String) {
+    let mut helper = include_str!("../fixtures/borrowed_lease_diagnostics/joint.vro").to_owned();
+    let mut main = include_str!("../fixtures/borrowed_lease_diagnostics/joint_main.vro").to_owned();
+    if text {
+        helper = helper.replace("ByteView", "TextView");
+        for (name, literal) in [("first", "N"), ("second", "M")] {
+            helper = helper.replace(
+                &format!("let {name} = b\"{literal}\""),
+                &format!("let {name} = TextView.validate(b\"{literal}\") catch _ => {{ return Err(Rejected {{ item, state, metadata }}) }}"),
+            );
+        }
+        main = main
+            .replace("ByteView", "TextView")
+            .replace("seed.len()", "seed.count_scalars()")
+            .replace("print_view(view)", "print_view(view.as_bytes())")
+            .replace(
+                "exercise(seed.view(),",
+                "exercise(TextView.validate(seed.view()) catch _ => { return Ok(5) },",
+            );
+    }
+    (helper, main)
+}
+
+#[test]
+fn joint_owner_and_sourceless_message_results_preserve_the_call_boundary() {
+    for text in [false, true] {
+        let (helper, main) = joint_message_sources(text);
+        let directory = Directory::new();
+        directory.write("joint.vro", helper);
+        let file = directory.write("main.vro", main);
+        let binary = directory.build_file(&file, "joint");
+        expect(
+            &Command::new(binary).output().unwrap(),
+            0,
+            b"17\n18\n10\n17\n29\nNM18\n30\n",
+            b"",
+        );
+    }
+}
+
+#[test]
+fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() {
+    for text in [false, true] {
+        let (helper, main) = joint_message_sources(text);
+        let source = format!(
+            "{helper}\n{}",
+            main.replace("import \"joint.vro\"\n", "")
+                .replace("joint.", "")
+        );
+        vero::check_source(&source).unwrap();
+        let conflict = source.replace(
+            "    match outcome {",
+            "    *parent = 99\n    match outcome {",
+        );
+        reject_at(&conflict, "*parent = 99", "*parent");
+
+        // Even a producer that installs literals can retain either old supplier
+        // under its public type. The caller may not use its private body.
+        let view = if text {
+            "TextView.validate(seed.view()) catch _ => { return Ok(6) }"
+        } else {
+            "seed.view()"
+        };
+        for (first, second) in [
+            (format!("Ok({view})"), "Err(0)".to_owned()),
+            ("Err(0)".to_owned(), format!("Ok({view})")),
+        ] {
+            let backing = format!(
+                "{helper}\nfn main()->Result[I64,IoError]{{
+    var x=1;var y=2
+    var seed=bytes();seed.push(65)
+    let outcome=forward(false,Batch{{first:{first},second:{second}}},&mut x,&mut y)
+    seed.push(67)
+    let _=outcome
+    Ok(0)
+}}"
+            );
+            vero::check_source(&backing.replace("    seed.push(67)\n", "")).unwrap();
+            reject_at(&backing, "seed.push(67)", "seed.push(67)");
+        }
+    }
+}
+
+#[test]
+fn collapsed_message_tags_preserve_independent_cleanup_publication() {
+    let helper = include_str!("../fixtures/borrowed_lease_diagnostics/joint.vro");
+    let source = format!(
+        r#"{POOL}
+{helper}
+fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{{
+    var first=bytes();first.push(97)
+    var second=bytes();second.push(98)
+    {{
+        var a=Pool.new(first.view());var b=Pool.new(second.view())
+        {{
+            let left=a.checkout() catch _=>{{return Ok(1)}}
+            let right=b.checkout() catch _=>{{return Ok(2)}}
+            let metadata=Batch{{
+                first:if present{{Ok(first.view())}}else{{Err(0)}},
+                second:if present{{Ok(second.view())}}else{{Err(0)}}
+            }}
+            let outcome=attempt(good,metadata,left,right)
+            match outcome{{
+                Ok(item)=>{{print_view(*item.get())?}},
+                Err(Rejected{{item,state,metadata}})=>{{
+                    let _=metadata
+                    print_view(*item.get())?;print_view(*state.get())?
+                }}
+            }}
+        }}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_view(*lease.get())?}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_view(*lease.get())?}}
+    }}
+    first.push(33);second.push(33)
+    print_view(first.view())?;print_view(second.view())?;print_view(b"\n")?
+    Ok(0)
+}}
+fn main()->Result[I64,IoError]{{
+    let _=exercise(true,true)?;let _=exercise(true,false)?
+    let _=exercise(false,true)?;exercise(false,false)
+}}
+"#
+    );
+    let directory = Directory::new();
+    let binary = directory.build(&source, "published-views");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"aaba!b!\naaba!b!\nababa!b!\nababa!b!\n",
+        b"",
+    );
+    for operation in ["first.push(67)", "second.push(67)"] {
+        let conflict = source.replace(
+            "        {let lease=a.checkout()",
+            &format!("        {operation}\n        {{let lease=a.checkout()"),
+        );
+        reject_at(&conflict, operation, operation);
+    }
+}
+
+#[test]
+fn shared_message_batches_with_opaque_owners_do_not_expand_metadata_case_products() {
+    let fields = (0..10)
+        .map(|index| format!("f{index}:Result[ByteView['a],I64]"))
+        .collect::<Vec<_>>()
+        .join(",");
+    let source = format!(
+        "struct Batch['a]{{{fields}}}
+struct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}
+fn attempt['a,T](ok:Bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{
+ if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}
+}}
+fn forward['a](meta:Batch['a],left:&'a mut I64,right:&'a mut I64)->Result[&'a mut I64,Rejected['a,&'a mut I64]]{{
+ attempt(false,meta,left,right)
+}}"
+    );
+    vero::check_source(&source).unwrap();
+}
+
 #[test]
 fn known_only_message_batches_do_not_expand_opaque_owner_cases() {
     // Known Shared ports need ordinary reference analysis, not a Cartesian

@@ -224,8 +224,11 @@ data can outlive local diagnostic and intermediate descriptor storage. Exclusive
 diagnostics now compose through the same helpers, with scalar/enum writes,
 Shared-message slot replacement, explicit parent reborrowing and jointly usable
 known results beside T. Previously absent message slots use the same closed-source
-accounting as known results. Swapped Shared fields and conditional diagnostic
-targets preserve message backing independently of matching opaque owner types;
+accounting as known results. Mixed opaque/known results publish in one invocation
+transition across named helper boundaries. Shared-only metadata subtrees retain
+ordinary guarded presence without Cartesian expansion of their optional fields.
+Swapped Shared fields and conditional diagnostic targets preserve message backing
+independently of matching opaque owner types;
 copied data can outlive intermediate descriptor storage. Exclusive descendants,
 opaque/resource/hooked referents and extractor capabilities remain outside this
 extension. Implicit reference field access validates the descriptor slot before

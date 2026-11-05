@@ -45,7 +45,8 @@ A required block or immediately associated else may start on the next line.
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. `#[equal]` and `#[debug]` belong to the accepted design, not current support. Current
+order. The accepted design instead uses @-prefixed attributes, including `@equal`
+and `@debug`; those spellings and derivations are not current support. Current
 checking implements the accepted shallow must-use rule and the general unused-value
 warning: an unused inhabited non-Unit, non-Never expression statement reports W001,
 and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
@@ -342,7 +343,11 @@ A surviving message view blocks backing mutation through its last use.
 This includes validated text views; ending a carrier or diagnostic does not
 invalidate a surviving view's UTF-8 guarantee. Interfaces with no opaque owners
 use ordinary reference analysis rather than expanding finite owner cases, even
-with an unused generic parameter.
+with an unused generic parameter. Alongside opaque owners, Shared-only metadata
+subtrees also use ordinary guarded presence rather than multiplying owner cases
+for every optional message field. Joint results remain usable across named helper
+boundaries, including metadata supplied from static literals when all incoming
+message fields are absent; this does not release old suppliers or parent loans.
 
 The same rule covers top-level controls such as `good:&Bool` and `good:&Decision`
 for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
@@ -559,8 +564,9 @@ recursive borrowed schemas remain restricted.
 Current types include Unit, Bool, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
 Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared and
 exclusive references, and the builtin error types below. Text is a shipped ordinary
-record, not a primitive. There is no delivered Usize/Isize, generic Slice[T] referents and their shared/exclusive references,
-Box, Option, array, tuple, or general function-value type. Never has no values.
+record, not a primitive. Target-sized int/uint, generic Slice[T] referents and their
+shared/exclusive references, Box, Option, arrays, tuples, and general function-value
+types are not implemented. Never has no values.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
 default, including empty and scalar-only records. `#[copy]` publishes a conditional
@@ -1542,12 +1548,12 @@ proposal. The following are **not current compiler capabilities**:
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; indirect/callable targets and complete modular invocation contracts |
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
-| Attributes | `#[equal]` structural equality and `#[debug]` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning |
+| Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Usize/Isize and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Native int/uint (ordinary counts and indexes use int) and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

@@ -342,7 +342,7 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
             memo.insert(ty.clone(), count);
             return count;
         }
-        if super::closed_metadata(program, ty) || super::metadata_descriptor(program, ty) {
+        if super::owner_metadata(program, ty) {
             memo.insert(ty.clone(), Some(0));
             return Some(0);
         }

@@ -1,0 +1,39 @@
+import "joint.vro"
+
+fn exercise['data](seed: ByteView['data], good: Bool) -> Result[I64, IoError] {
+    let _ = seed.len()
+    var x = 7
+    var y = 9
+    let parent = &mut x
+    let other = &mut y
+    let metadata: joint.Batch['data] = joint.Batch { first: Err(0), second: Err(0) }
+    let outcome = joint.forward(good, metadata, &mut *parent, &mut *other)
+    match outcome {
+        Ok(item) => {
+            *item = *item + 10
+            print_i64(*item)?
+        },
+        Err(joint.Rejected { item, state, metadata }) => {
+            *item = *item + 10
+            *state = *state + 20
+            print_i64(*item)?
+            print_i64(*state)?
+            match metadata.first { Ok(view) => { print_view(view)? }, Err(_) => {} }
+            match metadata.second { Ok(view) => { print_view(view)? }, Err(_) => {} }
+        }
+    }
+    *parent = *parent + 1
+    *other = *other + 1
+    print_i64(*parent)?
+    print_i64(*other)?
+    Ok(0)
+}
+
+fn main() -> Result[I64, IoError] {
+    var seed = bytes()
+    seed.push(65)
+    let _ = exercise(seed.view(), true)?
+    let _ = exercise(seed.view(), false)?
+    seed.push(66)
+    Ok(0)
+}

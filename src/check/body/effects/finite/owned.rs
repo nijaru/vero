@@ -50,9 +50,7 @@ impl FunctionChecker<'_> {
                 ..Case::default()
             }]);
         }
-        if crate::check::families::closed_metadata(self.program, ty)
-            || crate::check::families::metadata_descriptor(self.program, ty)
-        {
+        if crate::check::families::owner_metadata(self.program, ty) {
             return Ok(vec![Case::default()]);
         }
         match ty {
@@ -287,6 +285,8 @@ impl FunctionChecker<'_> {
             ));
         }
         let mut result = vacancies.clone();
+        let mut outgoing = vec![];
+        let mut images = vec![];
         for (path, tag) in &destination.tags {
             result.presence.select(path, *tag);
         }
@@ -297,7 +297,6 @@ impl FunctionChecker<'_> {
                 .iter()
                 .find(|input| input.source == incoming)
                 .expect("typed opaque owner source");
-            let exposed = input.positions.clone();
             let transferred = self.family_transport(
                 std::slice::from_ref(input),
                 &Ty::Parameter(*parameter),
@@ -306,8 +305,8 @@ impl FunctionChecker<'_> {
                 site,
                 &BTreeSet::new(),
             )?;
-            self.capabilities
-                .invoke(&exposed, transferred.outgoing, transferred.images);
+            outgoing.extend(transferred.outgoing);
+            images.extend(transferred.images);
             result.replace(destination, &transferred.graph);
             if self.temporary_contents.contains_key(&values[argument].span) {
                 // The envelope has no hook; evacuating this whole leaf is not
@@ -316,10 +315,12 @@ impl FunctionChecker<'_> {
                     .replace(path, &Borrowing::default());
             }
         }
-        // Known metadata uses the ordinary declared-origin suppliers and writes,
-        // independently of the selected opaque owners and only in this case's
-        // present result ports. Build it before cleanup so the complete result
-        // remains held; the checked family image must not run T effects again.
+        // Publish opaque owners and known metadata in one invocation transition:
+        // they are sibling results, including metadata without an input supplier.
+        // Installing owners first would make them old outside holders when the
+        // metadata arrives, losing the producer's joint-result guarantee. Ordinary
+        // suppliers/writes still apply; hold the complete result through cleanup
+        // without running the selected T effects again.
         let result = self.function_effects_inputs(
             header,
             &inputs,
@@ -327,8 +328,8 @@ impl FunctionChecker<'_> {
             Some(super::super::FamilyImage {
                 result,
                 slots: vec![],
-                outgoing: vec![],
-                images: vec![],
+                outgoing,
+                images,
             }),
             vec![],
         )?;

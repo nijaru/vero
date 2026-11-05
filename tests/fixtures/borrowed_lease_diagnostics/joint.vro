@@ -1,0 +1,36 @@
+pub struct Batch['data] {
+    pub first: Result[ByteView['data], I64],
+    pub second: Result[ByteView['data], I64]
+}
+pub struct Rejected['data, T] {
+    pub item: T,
+    pub state: T,
+    pub metadata: Batch['data]
+}
+pub fn empty['data, 'loan](
+    good: Bool, left: &'loan mut I64, right: &'loan mut I64
+) -> Result[&'loan mut I64, Rejected['data, &'loan mut I64]] {
+    let metadata: Batch['data] = Batch { first: Err(0), second: Err(0) }
+    attempt(good, metadata, left, right)
+}
+
+pub fn forward['data, 'loan](
+    good: Bool, metadata: Batch['data], left: &'loan mut I64, right: &'loan mut I64
+) -> Result[&'loan mut I64, Rejected['data, &'loan mut I64]] {
+    attempt(good, metadata, left, right)
+}
+
+pub fn attempt['data, T](
+    good: Bool, metadata: Batch['data], item: T, state: T
+) -> Result[T, Rejected['data, T]] {
+    if good {
+        let _ = state
+        let _ = metadata
+        Ok(item)
+    } else {
+        let first = b"N"
+        let second = b"M"
+        let _ = metadata
+        Err(Rejected { item, state, metadata: Batch { first: Ok(first), second: Ok(second) } })
+    }
+}
