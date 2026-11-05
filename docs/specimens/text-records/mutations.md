@@ -38,7 +38,10 @@ outcomes, not results from the current compiler.
   not authorize a self-view across growth.
 - Move, consume or mutate Document while a found view or copied descendant is still
   needed. Backing address stability and iterator/view-wrapper disposal do not erase
-  the actual loan.
+  the actual loan. In reload_with_copied_cache, replace the independent Text copies
+  with borrowed lookup views and keep using them after replacement: reject the
+  exclusive acquisition by replace(mut current, next). Constructing next does not
+  make the borrowed current owner ready or silently copy the retained data.
 - Return the temporary key's view under the document output origin. The interface
   admits short keys and supplies no key-outlives-document requirement.
 - Return a view into owned input rejected by the loader after disposing that owner.

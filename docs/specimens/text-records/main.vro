@@ -289,6 +289,68 @@ fn recover_syntax() -> bool {
     missing and document.equal(recovered.find("name").unwrap().as_bytes(), b"ok")
 }
 
+fn reload_with_copied_cache() -> bool {
+    var input = match copy(b"a=old\nb=keep\npad=") {
+        Ok(input) => { input },
+        Err(_) => { return false }
+    }
+    while input.len() < 8191 {
+        if let Err(_) = input.try_push(b'x') { return false }
+    }
+    if let Err(_) = input.try_push(b'\n') { return false }
+    var current = match document.Document.from_bytes(input) {
+        Ok(current) => { current },
+        Err(_) => { return false }
+    }
+
+    var first = text.Text.new()
+    if let Err(_) = first.try_append(current.find("a").unwrap()) { return false }
+    var second = text.Text.new()
+    if let Err(_) = second.try_append(current.find("b").unwrap()) { return false }
+    if first.len() + second.len() != 7 { return false }
+
+    let incoming = match copy(b"a=broken") {
+        Ok(incoming) => { incoming },
+        Err(_) => { return false }
+    }
+    let rejected = match document.Document.from_bytes(incoming) {
+        Err(rejected) => { rejected },
+        Ok(_) => { return false }
+    }
+    let document.Rejected { bytes: var refused, cause } = rejected
+    let missing = match cause {
+        document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 8 },
+        _ => { false }
+    }
+    if not (missing and document.equal(refused.view(), b"a=broken")
+        and document.equal(current.find("a").unwrap().as_bytes(), b"old")
+        and document.equal(current.find("b").unwrap().as_bytes(), b"keep")
+        and document.equal(first.as_bytes(), b"old")
+        and document.equal(second.as_bytes(), b"keep")) { return false }
+    refused[2] = b'B'
+
+    let next = match load(b"a=new\nb=fresh\n") {
+        Some(next) => { next },
+        Option.None => { return false }
+    }
+    let old = replace(mut current, next)
+    var recovered = old.into_bytes()
+    let old_size = recovered.len() == 8192
+    recovered[2] = b'X'
+    let _ = recovered
+
+    let independent = (document.equal(first.as_bytes(), b"old")
+        and document.equal(second.as_bytes(), b"keep")
+        and document.equal(current.find("a").unwrap().as_bytes(), b"new")
+        and document.equal(current.find("b").unwrap().as_bytes(), b"fresh"))
+    let _ = first
+    let remaining = document.equal(second.as_bytes(), b"keep")
+    let _ = second
+    (old_size and independent and remaining
+        and document.equal(current.find("a").unwrap().as_bytes(), b"new")
+        and document.equal(refused.view(), b"a=Broken"))
+}
+
 fn utf8_precedes_grammar() -> bool {
     let raw = match copy(b"bad key=x\nname=\xFF\n") {
         Ok(raw) => { raw },
@@ -458,7 +520,7 @@ fn main() -> i64 {
         and utf8_precedes_grammar() and text_boundaries() and range_failures()
         and resumable_report() and fallible_preview() and observer_ownership()
         and indexed_query_keys() and affine_ordering() and partial_ordering()
-        and index_limit()) {
+        and index_limit() and reload_with_copied_cache()) {
         0
     } else {
         1

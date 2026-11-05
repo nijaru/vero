@@ -44,6 +44,7 @@ fails the driver; main returns 0 only when all cases pass.
 | `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; two observed prefixes have `(6 bytes, 5 scalars)` and `(13, 11)`; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins, continuing validated Text inspection, nonretaining higher-ranked observer, copied output with no document loan |
 | `recover_utf8` | Invalid byte at 5 returns actual Bytes; hold pure Utf8Error while replacing that byte; reload finds `a` | No replacement decoding, hidden owner reconstruction or error-to-input loan |
 | `recover_syntax` | Missing LF at 7 returns actual Bytes after successful UTF-8 validation; append LF and reload `ok` | Source-owner recovery after the offset parser fails |
+| `reload_with_copied_cache` | Two fallible Text copies retain `old` and `keep` (7 payload bytes). Failed reload returns actual `a=broken` bytes with MissingNewline(8), leaving current/cache values unchanged. Successful replacement installs `new`/`fresh`; the old 8192-byte input is recovered, mutated and disposed before both caches are read. Disposing the first cache leaves the second and current document usable | Parse before publication, actual refused-owner recovery, independent copies rather than retained document views, separate cache lifetimes; no physical-memory measurement |
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
 | `text_boundaries` | Empty slice at 1 and end at 1 fail Boundary(1); reversed/outside ranges fail Bounds; empty slice at end succeeds | Byte indexes, bounds-before-boundaries, empty ranges do not bypass validation |
 | `range_failures` | Interior empty slice fails; its error survives fallible append; outside/negative slices fail Bounds; empty boundary and empty append succeed; explicit independent Text copy then append produces `éxéx` | Nonborrowing errors across continuing growth, ordinary overlap exclusion, visible temporary/copy cost when a range really is output-derived |
@@ -59,6 +60,21 @@ Input-copy helpers in the driver are explicit fixture setup. Temporary-key creat
 uses the fatal Text.from_view convenience; it is not credited with recoverable OOM.
 The render path uses a static key and Text.try_append's fallible growth. Native allocator
 failure injection and all Vero execution remain unqualified.
+
+## Document reload and retained copies
+
+reload_with_copied_cache anchors the [storage comparison](../../../comparisons/contracts.md#persistent-data-and-document-reload)
+in the same Document API. It uses Text.new plus try_append for independent selected
+copies, parses each replacement before publishing it, and consumes the old Document
+only after successful replacement. The copied values survive mutation and disposal
+of its recovered input. They are not copied TextView descriptors or implicitly
+retaining handles. The malformed input owner is separately recovered and mutated.
+
+Seven selected bytes versus an 8192-byte old input describe logical payloads, not
+capacities, allocator calls or resident memory. This caller adopts no shared-handle,
+COW or managed-data default and does not claim that copying is always preferable.
+It is design-only source; the Rust/Swift controls in the comparison have their own
+recorded native routes.
 
 ## Stable metadata index
 

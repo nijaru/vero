@@ -2643,9 +2643,27 @@ The following forms reject before any insertion guess or hidden closure construc
 - `f(_, value)` outside a stage: no implicit partial application. Existing pattern
   wildcards and type/const inference holes are not pipe markers.
 
-Input-first evaluation is consequential. `owner |> save(inspect(ref owner), _)` must
-reject if input preparation transfers owner before inspection; a last-parameter
-slot does not delay that transfer. A copied descriptor preserves its actual loans.
+Input-first evaluation is consequential. This direct-call control must accept:
+
+```vero
+fn inspect_owner(ref owner: Bytes) -> bool { owner.len() > 0 }
+fn save(pre: bool, owner: Bytes) -> bool { pre and owner.len() > 0 }
+fn direct(owner: Bytes) -> bool { save(inspect_owner(ref owner), owner) }
+```
+
+With the same declarations, this separate negative module must reject the inspection
+of the already-transferred owner, not the reference input or ordinary owning call:
+
+```vero
+fn inspect_owner(ref owner: Bytes) -> bool { owner.len() > 0 }
+fn save(pre: bool, owner: Bytes) -> bool { pre and owner.len() > 0 }
+fn piped(owner: Bytes) -> bool { owner |> save(inspect_owner(ref owner), _) }
+```
+
+The direct call finishes its temporary inspection before acquiring the last argument.
+The pipe prepares that argument first; its last-parameter slot does not delay the
+transfer. These spellings are not behavior-preserving refactors when another RHS
+operand uses the input. A copied descriptor likewise preserves its actual loans.
 For `mut buf |> append(_, buf.len())`, allow a temporary shared read before the
 selected call activates, but reject a conflicting write or shared loan surviving
 activation. A stored or returned exclusive descriptor is active, not a new reservation.

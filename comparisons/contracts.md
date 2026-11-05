@@ -332,8 +332,11 @@ result is scoped to cycle-free programs, not arbitrary shared mutable graphs.
 
 A distinguishing workflow retains two selected values, attempts a typed document
 reload, uses old results and the new document independently, then releases old
-retainers. The intended Vero refusal returns the actual incoming bytes and leaves
-the current document and cached values unchanged. These are separate guarantees:
+retainers. Vero's design-only [reload_with_copied_cache caller](../docs/specimens/text-records/README.md#document-reload-and-retained-copies)
+anchors the selective-copy route: refusal returns the actual incoming bytes without
+publishing a replacement; success permits mutation and disposal of the old input
+before either cached copy ends. This source has not been compiler-checked or run.
+These are separate guarantees:
 the existing Rust and Swift parsers return only a diagnostic after consuming malformed
 input. Their native controls qualify preservation of current/cache state, not recovery
 of that rejected input owner. The successful alternatives differ:
