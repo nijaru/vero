@@ -71,7 +71,7 @@
   Git retains superseded decisions; do not recreate an archive/task/memory stack.
 - Keep repository docs self-contained for public readers: contracts, usage,
   reproducible evidence, and necessary rationale belong here. Personal workflow,
-  session records, private research, and publication authorization do not. Use shared
-  knowledge-discovery rules when private intent or prior research matters; it is
-  evidence, not another specification. Do not link public docs to private stores.
+  session records, private research, and publication authorization do not. Private
+  research is evidence, not another specification. Do not link public docs to
+  private stores.
   Documentation alignment does not imply a release, publication, or version bump.
