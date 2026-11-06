@@ -35,8 +35,73 @@ opens them; no destructor hook runs.
   quantity. The rejected `Fail` holds the actual affine owner, and the retry that
   follows is an ordinary second offer of that same value.
 
-The kernel uses no IO, parallelism, proofs, or arrays, so it says nothing about
-those parts of Bend 2.
+The selection kernel uses no IO, parallelism, proofs, or arrays. The separate
+laws probe below exercises frontend proof checking, not independent kernel validation.
+
+## Laws/proofs workflow
+
+On 2026-11-06, Bend **2.0.37** on macOS arm64 accepted
+[laws/PROOF.bend](laws/PROOF.bend), filling three declarations in
+[laws/LAWS.bend](laws/LAWS.bend) about the existing `refusal.bend` program:
+
+- Zero capacity returns the input in `Fail`, for every admitted quantity, type
+  and value.
+- Nonzero capacity returns the input in `Done`, with the same generic domain.
+- Refusal followed by retry produces `U32.add(id, 100)`, for every id. This is
+  Bend's fixed-width operation, not unbounded addition or Vero's trapping policy.
+
+All three proof bodies use definitional reflexivity (`{==}`). They are not an
+induction, automated proof-search, or proof-maintenance benchmark. The generic
+claims concern Bend values; they do not establish native handle identity or
+Vero's borrowing and Drop behavior.
+
+From this directory, with the pinned binary on PATH:
+
+```sh
+BEND_NO_TELEMETRY=1 bend laws/PROOF.bend --check-only
+# ALL PROOFS CHECK
+# Use --verdict for mathematical validity.
+```
+
+Export with `-o PATH.bendtt` also succeeded; inspection found the three quantified
+statements and their proof bodies. This exercises translation, not its correctness.
+
+That second output line matters. **Independent `--verdict` validation was not run.**
+There was no cached BendTT kernel or available Lean 4.34.0 toolchain. In this
+release, a cache miss builds that kernel with exactly Lean 4.34.0, or an existing
+kernel can be selected through `BENDTT`. Neither setup nor installation was
+performed. Even a successful verdict would not prove source-to-BendTT translation
+or native backend correctness. See the pinned
+[verdict implementation](https://github.com/bendlang/bend/blob/4ff8545f19b09b7d2b8ca2303668100eac8efd66/bend2/safe.ts)
+and [guide](https://github.com/bendlang/bend/blob/4ff8545f19b09b7d2b8ca2303668100eac8efd66/guide/GUIDE.md).
+
+### Executed editing controls
+
+Disposable copies kept the laws and proofs fixed unless the control explicitly
+changed a proof or entry point. These are observations of 2.0.37, not promises
+about later releases:
+
+| Change | Observed result |
+|---|---|
+| Return `Done` instead of `Fail` at zero capacity | Proof gate exits 1; diagnostic distinguishes `Done{item}` from `Fail{item}` |
+| Retry with zero capacity instead of one | Proof gate exits 1; diagnostic distinguishes `id` from `U32.add(id, 100)` |
+| Run that broken retry application instead of its proof gate | Exits 0 and prints `7`, rather than the original `107` |
+| Extract the zero-capacity result into a generic helper | Same three laws and unchanged proof bodies pass, exit 0 |
+| Leave laws unfilled or a proof body as `?TODO` | Exits 1 as incomplete |
+| Replace a proof with `?refusal_goal` | Exits 1 with the expected goal, local context, definition and source span |
+| Omit the laws import from entry `PROOF.bend` while sibling `LAWS.bend` exists | Exits 1: `PROOF.bend must import ./LAWS.bend` |
+| Check entry `CHECK.bend` with no laws import, while sibling laws exist | Exits 0 with `ALL PROOFS CHECK`; those laws are outside its checked graph |
+| Add an unused `@unsafe` identity function to the imported implementation | Proof gate exits 1; the ordinary application still exits 0 and prints `107` |
+
+The gate must name the intended entry and import graph: ordinary execution does
+not discover sibling laws automatically. The filename safeguard is not protection
+against deleting or weakening the specification. Bind acceptance to the intended
+claims and audit their dependencies. Goal diagnostics help repair proofs, but do
+not show that the claims capture all intended behavior.
+
+This supplies a small authoring/refactoring observation, not a comparative
+human/agent usability study, independent mathematical validation, or a proof of
+Vero's checker, lowering, runtime or resource semantics.
 
 ## What the port cannot express
 
@@ -50,14 +115,15 @@ those parts of Bend 2.
   only reusable `Data` is reference counted. There is no user Drop, so returning a
   pooled resource from its lease has no Bend equivalent; resources use explicit
   affine handles and effects instead.
-- **No traits and no inference.** Generic code is parameterized by explicit kind
+- **No traits; limited inference.** Generic code is parameterized by explicit kind
   quantity, and each call restates quantity and type (`offer(&1, Slot, 0n, s)`).
   A `Type` value used from a plain pattern field rejects; reusable use needs a `+`
   binder or pattern field. Every literal needs an argument-compatible annotation.
 - **Match restrictions.** A `match` scrutinizes a parameter or field, not a local
   binder or computed value; branching on a comparison needs a named helper.
-  Termination is mandatory and mutual recursion is disallowed, so the pipeline's
-  outer read loop would need explicit fuel.
+  Proof-eligible definitions require checked termination and disallow unrestricted
+  mutual recursion, so a proof-eligible outer read loop needs explicit fuel.
+  `@unsafe` definitions can run without that check, but disqualify the proof graph.
 - **Representation.** Numbers are `Nat`, `U32` and `F32`; there is no `U64`, `I64`
   or `F64`. Strings are character lists and arrays are power-of-two sized. IO is a
   monad with affine opaque handles; the CLI's byte-level parsing and JSON
@@ -71,6 +137,7 @@ local binder: give it its own def`), and an unannotated constructor
 (`an annotated term (cannot infer)`). These are the language's intended rules, not
 compiler bugs or evidence about Vero.
 
-No performance, parallelism, proof, allocation-bound or soundness claim follows.
-Bend 2's README targets (C-speed, GPU scaling, checker speed) were not measured, and
-this kernel does not exercise `!` parallel calls, `LAWS.bend`, or the GPU route.
+No performance, parallelism, allocation-bound or whole-system soundness claim follows.
+Bend 2's README targets (C-speed, GPU scaling, checker speed) were not measured.
+The selection kernel does not exercise `!` parallel calls or the GPU route; the
+separate laws probe has only the frontend-checking evidence described above.
