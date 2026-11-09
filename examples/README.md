@@ -24,7 +24,7 @@ Replace `hello.vro` with another file to run it.
 | [hello.vro](basics/hello.vro) | Printing, output errors and successful process exit | `Hello, Vero!` |
 | [functions.vro](basics/functions.vro) | Function arguments/results, `var`, arithmetic and `while` | `42`, `0`, `1`, `2` |
 | [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
-| [search.vro](basics/search.vro) | Lower-bound search using int arithmetic, a comparator function pointer and explicit List size/index conversions | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
+| [search.vro](basics/search.vro) | Lower-bound search using native int sizes/indexes and a comparator function pointer | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
 | [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
 | [borrowing.vro](basics/borrowing.vro) | A borrowed record with inferred helper origins; consuming metadata does not copy the bytes | `AB`, `AB` |
 | [generics.vro](basics/generics.vro) | One borrowed-record API for different types; select a type without repeating origin arguments | `42`, `65` |
@@ -35,7 +35,7 @@ exit zero with no stderr. Output failures propagate `IoError` instead.
 
 In `collections.vro`, `total(&values)` borrows the list, so the caller can still
 use it. `append(values)` transfers ownership and returns the grown list; the old
-`values` binding cannot be used afterward. Lengths/indexes currently use U64.
+`values` binding cannot be used afterward. Lengths and indexes use native int.
 In `borrowing.vro`, the record declares that its view depends on external data,
 but its ordinary helper signatures need no origin arguments. `view` borrows the
 metadata; `into_view` consumes it. Neither duplicates or takes ownership of the
@@ -195,8 +195,8 @@ and exits zero. A missing key prints nothing and exits 3.
 Each record is key=value terminated by LF. Keys contain nonempty ASCII letters,
 digits, or underscores; values contain printable ASCII and may be empty or contain
 additional equals signs. Empty input is valid; blank records and CRLF are not.
-Input is at most 1 MiB. Current argument indexes/read limits, lengths, and offsets
-are U64; print_u64 prints them without conversion to I64.
+Input is at most 1 MiB. Argument indexes/read limits, lengths, and offsets use
+native int; print_int prints them without conversion to I64.
 
 main.vro prints count and one key per line, then exits zero. Both commands report
 malformed input with reason and zero-based byte offset, then exit 2:

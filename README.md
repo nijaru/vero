@@ -56,11 +56,10 @@ limit
 ```
 
 Reads are bounded to 1 MiB. Malformed input reports a typed parse error with a byte
-offset. Current collection counts, offsets, argument indexes, and read limits use U64.
-The pending redesign uses signed int for ordinary native sizes and indexes.
-print_u64/print_i64 print decimal plus LF and flush on success; errors can follow
-partial output. [The example guide](examples/README.md)
-owns the format, query behavior, and statuses.
+offset. Collection counts, offsets, argument indexes, and read limits use native int.
+print_int and the fixed-width print_u64/print_i64 printers emit decimal plus LF
+and flush on success; errors can follow partial output.
+[The example guide](examples/README.md) owns the format, query behavior, and statuses.
 
 The [ownership walkthrough](docs/learn.md) explains values, borrowing, and cleanup
 with a small runnable program. [Documentation](docs/README.md) separates learning,

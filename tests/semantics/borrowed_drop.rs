@@ -45,7 +45,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
     let error=vero::check_source(&format!("{empty}\nfn main()->I64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
     assert_eq!(error.code, "B002");
     // A scalar result does not release a temporary receiver's cleanup loans.
-    let method = "impl['a] Read['a]{fn size(self:&Read['a])->U64{self.view.len()}}\nfn add(a:U64,b:U64)->U64{a+b}";
+    let method = "impl['a] Read['a]{fn size(self:&Read['a])->int{self.view.len()}}\nfn add(a:int,b:int)->int{a+b}";
     let error=vero::check_source(&format!("{SHARED}\n{method}\nfn main()->I64{{let data=bytes();I64.from(add(Read{{view:data.view()}}.size(),{{let taken=move data;0}}))}}")).err().unwrap();
     assert_eq!(error.code, "B002");
 }

@@ -2,8 +2,8 @@
 //! this file is not a compiler-crate module and has no source-language entry point.
 //!
 //! LLVM sees only opaque pointers and signless 64-bit integers. Collection
-//! counts/offsets, I/O limits and argument indexes are unsigned; status, layout
-//! parameters and Context.argc are signed. Decimal output has distinct i64/u64
+//! counts/offsets, I/O limits, argument indexes, status, layout parameters and
+//! Context.argc use signed native integers. Decimal output has distinct i64/u64
 //! entry points. Context is stack-owned by
 //! native main; argv and its C strings remain borrowed until main returns. Main
 //! calls k_rt_init before source execution to establish the process signal policy. Bytes
@@ -63,7 +63,7 @@ fn trap(code: i64) -> ! {
 /// # Safety
 /// location/len lend readable static diagnostic bytes through termination.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_trap(code: i64, location: *const c_void, len: u64) -> ! {
+pub unsafe extern "C" fn k_rt_trap(code: i64, location: *const c_void, len: i64) -> ! {
     // SAFETY: generated code supplies a static location literal.
     report_trap(code, unsafe { view(location, len) })
 }
@@ -78,6 +78,7 @@ fn report_trap(code: i64, location: &[u8]) -> ! {
         8 => "negative wrapping shift or rotation count",
         9 => "integer conversion outside the destination range",
         10 => "text slice boundary invalid",
+        11 => "negative capacity request",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {
@@ -101,7 +102,7 @@ fn report_trap(code: i64, location: &[u8]) -> ! {
 /// data/len lend a live readable byte slice through this call. Generated code
 /// supplies a constant qualified type/variant label, not a runtime object.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: u64) {
+pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: i64) {
     // SAFETY: the generated caller lends its static label through this call.
     let name = unsafe { view(data, len) };
     if ignore_sigpipe().is_ok() {
@@ -112,12 +113,12 @@ pub unsafe extern "C" fn k_rt_entry_error(data: *const c_void, len: u64) {
     }
 }
 
-fn length(len: usize) -> u64 {
-    // The standalone runtime only supports hosted-64 targets.
-    len as u64
+fn length(len: usize) -> i64 {
+    // Every source count, including zero-sized elements, must fit native int.
+    i64::try_from(len).unwrap_or_else(|_| trap(6))
 }
 
-fn index(len: usize, value: u64, location: &[u8]) -> usize {
+fn index(len: usize, value: i64, location: &[u8]) -> usize {
     let index = usize::try_from(value).unwrap_or_else(|_| report_trap(2, location));
     if index >= len {
         report_trap(2, location);
@@ -128,7 +129,7 @@ fn index(len: usize, value: u64, location: &[u8]) -> usize {
 /// # Safety
 /// For nonzero len, data points to that many readable bytes in one allocation,
 /// alive and not mutated for the returned borrow. Zero-length views may be null.
-unsafe fn view<'a>(data: *const c_void, len: u64) -> &'a [u8] {
+unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
     let len = usize::try_from(len).unwrap_or_else(|_| trap(6));
     if len > isize::MAX as usize {
         trap(6);
@@ -144,19 +145,18 @@ unsafe fn view<'a>(data: *const c_void, len: u64) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len) }
 }
 
-fn read_file(path: &[u8], limit: u64) -> Result<Vec<u8>, IoError> {
+fn read_file(path: &[u8], limit: i64) -> Result<Vec<u8>, IoError> {
     // Validate addressable storage for the detection byte before opening. The
     // cap bounds accepted bytes, not Vec capacity or peak allocation.
-    let detection_limit = limit.checked_add(1).ok_or(IoError::TooLarge)?;
-    let detection_size = usize::try_from(detection_limit).map_err(|_| IoError::TooLarge)?;
+    let limit = usize::try_from(limit).map_err(|_| IoError::TooLarge)?;
+    let detection_size = limit.checked_add(1).ok_or(IoError::TooLarge)?;
     if detection_size > isize::MAX as usize {
         return Err(IoError::TooLarge);
     }
-    let limit = usize::try_from(limit).map_err(|_| IoError::TooLarge)?;
     let file = std::fs::File::open(std::path::Path::new(OsStr::from_bytes(path)))
         .map_err(|_| IoError::Open)?;
     let mut bytes = Vec::new();
-    file.take(detection_limit)
+    file.take(detection_size as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| IoError::Read)?;
     if bytes.len() > limit {
@@ -215,7 +215,7 @@ fn stdout() -> Result<std::fs::File, IoError> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_argument(
     ctx: *const c_void,
-    argument_index: u64,
+    argument_index: i64,
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() || ctx.is_null() {
@@ -225,8 +225,10 @@ pub unsafe extern "C" fn k_rt_argument(
     unsafe { out.write(ptr::null_mut()) };
     // SAFETY: ctx is a live, properly aligned Context borrowed from native main.
     let ctx = unsafe { &*ctx.cast::<Context>() };
-    let argc = u64::try_from(ctx.argc).unwrap_or_else(|_| trap(6));
-    if argument_index >= argc {
+    if ctx.argc < 0 {
+        trap(6);
+    }
+    if argument_index < 0 || argument_index >= ctx.argc {
         return IoError::Argument.status();
     }
     let argument_index = usize::try_from(argument_index).unwrap_or_else(|_| trap(6));
@@ -252,8 +254,8 @@ pub unsafe extern "C" fn k_rt_argument(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_read_file(
     data: *const c_void,
-    len: u64,
-    limit: u64,
+    len: i64,
+    limit: i64,
     out: *mut *mut c_void,
 ) -> i64 {
     if out.is_null() {
@@ -277,7 +279,7 @@ pub unsafe extern "C" fn k_rt_read_file(
 /// data/len describe a live read-only byte view, borrowed through this call.
 /// Null is permitted only for len 0.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: u64) -> i64 {
+pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: i64) -> i64 {
     // SAFETY: the caller lends the readable view through the write and flush.
     let bytes = unsafe { view(data, len) };
     let result = (|| {
@@ -335,8 +337,18 @@ unsafe fn bytes_mut(slot: &mut *mut c_void) -> &mut Vec<u8> {
 /// No view or other loan into its storage may remain live across this call.
 /// Returns 0 on success, 1 on allocator refusal, or 2 on capacity overflow.
 /// Failure preserves the owner and contents; success reserves additional bytes.
+/// Negative additional counts trap; location/len lend static diagnostic bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_try_reserve(handle: *mut *mut c_void, additional: u64) -> i64 {
+pub unsafe extern "C" fn k_rt_bytes_try_reserve(
+    handle: *mut *mut c_void,
+    additional: i64,
+    location: *const c_void,
+    len: i64,
+) -> i64 {
+    if additional < 0 {
+        // SAFETY: the checked caller supplies a static diagnostic literal.
+        report_trap(11, unsafe { view(location, len) });
+    }
     // SAFETY: the caller lends its initialized owner slot exclusively.
     let slot = unsafe { &mut *handle };
     if additional == 0 {
@@ -389,7 +401,7 @@ pub unsafe extern "C" fn k_rt_bytes_try_reserve(handle: *mut *mut c_void, additi
 /// data/len lend a live readable ByteView; empty views may have null data.
 /// Explicitly copies bytes into a new owner; empty copies do not allocate.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: u64) -> *mut c_void {
+pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: i64) -> *mut c_void {
     // SAFETY: the caller lends the readable bytes for this nonretaining copy.
     let bytes = unsafe { view(data, len) }.to_vec();
     bytes_owner(bytes)
@@ -398,13 +410,15 @@ pub unsafe extern "C" fn k_rt_bytes_copy(data: *const c_void, len: u64) -> *mut 
 /// # Safety
 /// handle points to the exclusively lent writable slot of a live Bytes owner.
 /// data/len lend readable bytes disjoint from that owner and its allocation,
-/// even if growth is unnecessary.
-/// No other loan into the destination remains live during mutation/growth.
+/// even if growth is unnecessary. location/location_len lend static diagnostic
+/// bytes. No other loan into the destination remains live during mutation/growth.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_append(
     handle: *mut *mut c_void,
     data: *const c_void,
-    len: u64,
+    len: i64,
+    location: *const c_void,
+    location_len: i64,
 ) {
     // SAFETY: the compiler proves exclusive destination access and nonaliasing
     // input. Extending may reallocate only the destination; neither UTF-8 source
@@ -414,7 +428,15 @@ pub unsafe extern "C" fn k_rt_bytes_append(
         return;
     }
     // SAFETY: handle is the exclusively borrowed initialized owner slot.
-    let bytes = unsafe { bytes_mut(&mut *handle) };
+    let slot = unsafe { &mut *handle };
+    // Both counts fit int and are nonnegative. Check the combined byte extent
+    // before growing, rather than letting Vec panic across the C boundary.
+    if unsafe { k_rt_bytes_len(*slot) }.checked_add(len).is_none() {
+        // SAFETY: the checked caller supplies a static diagnostic literal.
+        report_trap(1, unsafe { view(location, location_len) });
+    }
+    // SAFETY: the checked count fits the object extent, and slot is exclusive.
+    let bytes = unsafe { bytes_mut(slot) };
     bytes.extend_from_slice(source);
 }
 
@@ -434,7 +456,7 @@ pub unsafe extern "C" fn k_rt_bytes_drop(handle: *mut c_void) {
 /// A zero-length view may have a null data pointer.
 /// Returns len on success or the first invalid sequence's starting byte offset.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_text_validate(data: *const c_void, len: u64) -> u64 {
+pub unsafe extern "C" fn k_rt_text_validate(data: *const c_void, len: i64) -> i64 {
     // SAFETY: the caller lends the readable byte allocation. Validation creates
     // no owner; the compiler retains its loan when constructing the TextView.
     match std::str::from_utf8(unsafe { view(data, len) }) {
@@ -447,7 +469,7 @@ pub unsafe extern "C" fn k_rt_text_validate(data: *const c_void, len: u64) -> u6
 /// data/len describe a live, readable, valid UTF-8 TextView throughout this call.
 /// A zero-length view may have a null data pointer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_text_count_scalars(data: *const c_void, len: u64) -> u64 {
+pub unsafe extern "C" fn k_rt_text_count_scalars(data: *const c_void, len: i64) -> i64 {
     // SAFETY: the caller lends the byte allocation and its TextView invariant.
     // Only checked literals, successful validation, and validity-preserving operations produce it;
     // counting must not revalidate an already validated descriptor.
@@ -458,7 +480,7 @@ pub unsafe extern "C" fn k_rt_text_count_scalars(data: *const c_void, len: u64) 
 /// # Safety
 /// handle is a live Bytes handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> u64 {
+pub unsafe extern "C" fn k_rt_bytes_len(handle: *const c_void) -> i64 {
     if handle.is_null() {
         return 0;
     }
@@ -490,7 +512,7 @@ pub unsafe extern "C" fn k_rt_bytes_push(
     handle: *mut *mut c_void,
     value: u8,
     location: *const c_void,
-    len: u64,
+    len: i64,
 ) {
     // SAFETY: the checked caller supplies a static diagnostic literal.
     let location = unsafe { view(location, len) };
@@ -509,10 +531,10 @@ pub unsafe extern "C" fn k_rt_bytes_push(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_bytes_set(
     handle: *mut c_void,
-    at: u64,
+    at: i64,
     value: u8,
     location: *const c_void,
-    len: u64,
+    len: i64,
 ) {
     // SAFETY: the checked caller supplies a static diagnostic literal.
     let location = unsafe { view(location, len) };
@@ -526,8 +548,8 @@ pub unsafe extern "C" fn k_rt_bytes_set(
 
 /// Internal slice status: 0 success, 1 invalid bounds.
 #[unsafe(no_mangle)]
-pub extern "C" fn k_rt_slice_status(len: u64, start: u64, end: u64) -> i64 {
-    i64::from(end < start || end > len)
+pub extern "C" fn k_rt_slice_status(len: i64, start: i64, end: i64) -> i64 {
+    i64::from(start < 0 || end < start || end > len)
 }
 
 /// # Safety
@@ -537,9 +559,9 @@ pub extern "C" fn k_rt_slice_status(len: u64, start: u64, end: u64) -> i64 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_text_slice_status(
     data: *const c_void,
-    len: u64,
-    start: u64,
-    end: u64,
+    len: i64,
+    start: i64,
+    end: i64,
 ) -> i64 {
     if k_rt_slice_status(len, start, end) != 0 {
         return 1;
@@ -606,7 +628,7 @@ impl RawList {
     }
 
     fn reserve_one(&mut self, location: &[u8]) {
-        if self.len == usize::MAX {
+        if self.len == i64::MAX as usize {
             report_trap(1, location);
         }
         let size = self.element.size();
@@ -714,7 +736,7 @@ pub unsafe extern "C" fn k_rt_list_push(
     drop_element: Option<DropElement>,
     value: *const c_void,
     location: *const c_void,
-    len: u64,
+    len: i64,
 ) {
     // SAFETY: the checked caller supplies a static diagnostic literal.
     let location = unsafe { view(location, len) };
@@ -737,9 +759,9 @@ pub unsafe extern "C" fn k_rt_list_push(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn k_rt_list_at(
     handle: *const c_void,
-    at: u64,
+    at: i64,
     location: *const c_void,
-    len: u64,
+    len: i64,
 ) -> *const c_void {
     // SAFETY: the checked caller supplies a static diagnostic literal.
     let location = unsafe { view(location, len) };
@@ -753,7 +775,7 @@ pub unsafe extern "C" fn k_rt_list_at(
 /// # Safety
 /// handle is a live list handle, shared-borrowed through this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> u64 {
+pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> i64 {
     if handle.is_null() {
         return 0;
     }
@@ -857,7 +879,7 @@ mod tests {
             assert_eq!(k_rt_bytes_len(bytes), 0);
             assert_eq!(k_rt_list_len(list), 0);
             assert_eq!(k_rt_bytes_len(copy), 0);
-            k_rt_bytes_append(&mut bytes, ptr::null(), 0);
+            k_rt_bytes_append(&mut bytes, ptr::null(), 0, ptr::null(), 0);
             assert_eq!(view(k_rt_bytes_data(bytes), 0), &[]);
             k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
@@ -872,17 +894,32 @@ mod tests {
         let before = ALLOCATIONS.with(Cell::get);
         // SAFETY: empty is a unique initialized owner slot with no live views.
         unsafe {
-            assert_eq!(k_rt_bytes_try_reserve(&mut empty, 0), 0);
-            assert_eq!(k_rt_bytes_try_reserve(&mut empty, u64::MAX), 2);
+            assert_eq!(k_rt_bytes_try_reserve(&mut empty, 0, ptr::null(), 0), 0);
         }
         assert_eq!(ALLOCATIONS.with(Cell::get), before);
+        // int.MAX is a valid empty byte capacity, not a count overflow. Refuse
+        // its payload allocation deliberately instead of asking the OS for it.
+        // SAFETY: the empty owner slot is still exclusive and has no live views.
+        unsafe {
+            assert_eq!(
+                refuse_allocation(0, || k_rt_bytes_try_reserve(
+                    &mut empty,
+                    i64::MAX,
+                    ptr::null(),
+                    0
+                )),
+                1
+            );
+        }
+        assert_eq!(ALLOCATIONS.with(Cell::get), before + 1);
         assert!(empty.is_null());
         // Fail each allocation independently: payload first, owner metadata next.
         for after in [0, 1] {
             let releases = DEALLOCATIONS.with(Cell::get);
             // SAFETY: the exclusive empty owner slot remains live on failure.
-            let status =
-                refuse_allocation(after, || unsafe { k_rt_bytes_try_reserve(&mut empty, 8) });
+            let status = refuse_allocation(after, || unsafe {
+                k_rt_bytes_try_reserve(&mut empty, 8, ptr::null(), 0)
+            });
             assert_eq!(status, 1);
             assert!(empty.is_null());
             assert_eq!(DEALLOCATIONS.with(Cell::get) - releases, after);
@@ -895,9 +932,14 @@ mod tests {
         unsafe {
             let data = k_rt_bytes_data(bytes);
             let capacity = (&*bytes.cast::<Vec<u8>>()).capacity();
-            let status = refuse_allocation(0, || k_rt_bytes_try_reserve(&mut bytes, 4096));
+            let status = refuse_allocation(0, || {
+                k_rt_bytes_try_reserve(&mut bytes, 4096, ptr::null(), 0)
+            });
             assert_eq!(status, 1);
-            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, isize::MAX as u64), 2);
+            assert_eq!(
+                k_rt_bytes_try_reserve(&mut bytes, i64::MAX, ptr::null(), 0),
+                2
+            );
             assert_eq!(bytes, owner);
             assert_eq!(k_rt_bytes_data(bytes), data);
             assert_eq!((&*bytes.cast::<Vec<u8>>()).capacity(), capacity);
@@ -918,12 +960,12 @@ mod tests {
         // live across reservation/push, and destruction consumes the owner once.
         unsafe {
             for _ in 0..count {
-                assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 1), 0);
+                assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 1, ptr::null(), 0), 0);
                 k_rt_bytes_push(&mut bytes, 65, ptr::null(), 0);
             }
-            assert_eq!(k_rt_bytes_len(bytes), count as u64);
+            assert_eq!(k_rt_bytes_len(bytes), count as i64);
             assert!(
-                view(k_rt_bytes_data(bytes), count as u64)
+                view(k_rt_bytes_data(bytes), count as i64)
                     .iter()
                     .all(|byte| *byte == 65)
             );
@@ -937,12 +979,12 @@ mod tests {
         let mut bytes = k_rt_bytes_new();
         // SAFETY: bytes is an exclusively owned slot, with no outstanding views.
         unsafe {
-            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8), 0);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8, ptr::null(), 0), 0);
             assert_eq!(k_rt_bytes_len(bytes), 0);
             assert!(!bytes.is_null());
             let owner = bytes;
             let before = ALLOCATIONS.with(Cell::get);
-            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8), 0);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 8, ptr::null(), 0), 0);
             for byte in 0..8 {
                 k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
             }
@@ -950,7 +992,7 @@ mod tests {
             assert_eq!(bytes, owner);
             assert_eq!(k_rt_bytes_len(bytes), 8);
             assert_eq!(view(k_rt_bytes_data(bytes), 8), &[0, 1, 2, 3, 4, 5, 6, 7]);
-            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 32), 0);
+            assert_eq!(k_rt_bytes_try_reserve(&mut bytes, 32, ptr::null(), 0), 0);
             let before = ALLOCATIONS.with(Cell::get);
             for byte in 8..40 {
                 k_rt_bytes_push(&mut bytes, byte, ptr::null(), 0);
@@ -1023,7 +1065,7 @@ mod tests {
                 let slot = k_rt_list_at(list, ordinal, ptr::null(), 0);
                 assert_eq!(slot.addr() % align_of::<Item>(), 0);
                 let item = &*slot.cast::<Item>();
-                assert_eq!(item.ordinal, ordinal as i64);
+                assert_eq!(item.ordinal, ordinal);
                 assert_eq!(
                     view(k_rt_bytes_data(item.bytes), k_rt_bytes_len(item.bytes)),
                     &[ordinal as u8]
@@ -1082,7 +1124,7 @@ mod tests {
                     ptr::null(),
                     0,
                 );
-                let stored_inner = k_rt_list_at(outer, ordinal as u64, ptr::null(), 0)
+                let stored_inner = k_rt_list_at(outer, ordinal, ptr::null(), 0)
                     .cast::<*mut c_void>()
                     .read();
                 assert_eq!(stored_inner, inner);
@@ -1126,7 +1168,7 @@ mod tests {
             for at in 0..18 {
                 assert_eq!(
                     k_rt_list_at(list, at, ptr::null(), 0).cast::<i64>().read(),
-                    at as i64 - 9
+                    at - 9
                 );
             }
             k_rt_list_drop(list);
@@ -1176,7 +1218,7 @@ mod tests {
         assert_eq!(DROPS.load(Ordering::Relaxed), 65);
 
         // Unit has no bytes or destructor. Populate a valid logical count
-        // directly to exercise the unsigned boundary without 2^63 pushes.
+        // directly to exercise the native boundary without int.MAX pushes.
         // SAFETY: every zero-byte Unit slot is initialized, alignment is 128,
         // and no loans or callback effects exist across this final push/drop.
         unsafe {
@@ -1191,7 +1233,7 @@ mod tests {
                 ptr::null(),
                 0,
             );
-            let high = 1_u64 << 63;
+            let high = i64::MAX - 1;
             (*list.cast::<RawList>()).len = high as usize;
             assert_eq!(k_rt_list_len(list), high);
             assert_eq!(k_rt_list_at(list, high - 1, ptr::null(), 0).addr() % 128, 0);
@@ -1228,10 +1270,10 @@ mod tests {
             let mut copy = k_rt_bytes_copy(data, 3);
             k_rt_bytes_set(bytes, 0, 7, ptr::null(), 0);
             assert_eq!(view(k_rt_bytes_data(copy), 3), &[0, 128, 255]);
-            k_rt_bytes_append(&mut copy, k_rt_bytes_data(bytes), 3);
+            k_rt_bytes_append(&mut copy, k_rt_bytes_data(bytes), 3, ptr::null(), 0);
             assert_eq!(k_rt_bytes_len(copy), 6);
             assert_eq!(view(k_rt_bytes_data(copy), 6), &[0, 128, 255, 7, 128, 255]);
-            k_rt_bytes_append(&mut copy, ptr::null(), 0);
+            k_rt_bytes_append(&mut copy, ptr::null(), 0, ptr::null(), 0);
             assert_eq!(k_rt_bytes_len(copy), 6);
             k_rt_bytes_drop(copy);
             k_rt_bytes_drop(bytes);
@@ -1247,7 +1289,9 @@ mod tests {
             (3, 3, 3, 0),
             (3, 2, 1, 1),
             (3, 0, 4, 1),
-            (3, u64::MAX, u64::MAX, 1),
+            (3, -1, -1, 1),
+            (3, 0, -1, 1),
+            (3, i64::MIN, i64::MIN, 1),
         ] {
             assert_eq!(k_rt_slice_status(len, start, end), expected);
         }
@@ -1263,7 +1307,9 @@ mod tests {
             (4, 6, 2),
             (2, 8, 1),
             (4, 2, 1),
-            (u64::MAX, u64::MAX, 1),
+            (-1, -1, 1),
+            (0, -1, 1),
+            (i64::MIN, i64::MIN, 1),
         ] {
             // SAFETY: the static string lends its live valid UTF-8 allocation.
             assert_eq!(
@@ -1298,7 +1344,7 @@ mod tests {
                 assert_ne!(copied.as_ptr(), expected.as_ptr().cast::<u8>());
                 k_rt_bytes_drop(out);
             }
-            for index in [2, 1 << 63, u64::MAX] {
+            for index in [2, i64::MAX, -1, i64::MIN] {
                 let mut out = ptr::dangling_mut::<c_void>();
                 assert_eq!(
                     k_rt_argument(ptr::from_ref(&ctx).cast(), index, &mut out),
@@ -1353,7 +1399,7 @@ mod tests {
             let mut out = ptr::null_mut();
             // The largest addressable detection bound still permits a small
             // read; accepting a cap does not allocate the cap's size upfront.
-            for limit in [3, i64::MAX as u64 - 1] {
+            for limit in [3, i64::MAX - 1] {
                 assert_eq!(
                     k_rt_read_file(
                         path_bytes.as_ptr().cast(),
@@ -1369,7 +1415,7 @@ mod tests {
                 );
                 k_rt_bytes_drop(out);
             }
-            for limit in [0, 2, i64::MAX as u64, 1 << 63, u64::MAX] {
+            for limit in [0, 2, i64::MAX, -1, i64::MIN] {
                 out = ptr::dangling_mut::<c_void>();
                 assert_eq!(
                     k_rt_read_file(
@@ -1398,9 +1444,9 @@ mod tests {
             for (path, limit, status) in [
                 (path_bytes, 10, 2),
                 (b"invalid\0path".as_slice(), 10, 2),
-                (path_bytes, i64::MAX as u64, 4),
-                (path_bytes, 1 << 63, 4),
-                (path_bytes, u64::MAX, 4),
+                (path_bytes, i64::MAX, 4),
+                (path_bytes, -1, 4),
+                (path_bytes, i64::MIN, 4),
                 (dir.0.as_os_str().as_bytes(), 10, 3),
             ] {
                 out = ptr::dangling_mut::<c_void>();
@@ -1453,7 +1499,7 @@ mod tests {
         unsafe {
             match mode.as_str() {
                 "index" => {
-                    k_rt_bytes_set(k_rt_bytes_new(), u64::MAX, 0, ptr::null(), 0);
+                    k_rt_bytes_set(k_rt_bytes_new(), -1, 0, ptr::null(), 0);
                 }
                 "list_index" => {
                     k_rt_list_at(k_rt_list_new(), 0, ptr::null(), 0);
@@ -1466,7 +1512,7 @@ mod tests {
                 }
                 "overflow" => {
                     let mut list = Box::new(RawList::new(ptr::null_mut(), 0, 1, None));
-                    list.len = usize::MAX;
+                    list.len = i64::MAX as usize;
                     let mut handle = Box::into_raw(list).cast();
                     let location = b"huge.vro:4:9";
                     k_rt_list_push(
@@ -1477,7 +1523,17 @@ mod tests {
                         None,
                         ptr::null(),
                         location.as_ptr().cast(),
-                        location.len() as u64,
+                        location.len() as i64,
+                    );
+                }
+                "negative_capacity" => {
+                    let mut bytes = k_rt_bytes_new();
+                    let location = b"negative.vro:2:5";
+                    k_rt_bytes_try_reserve(
+                        &mut bytes,
+                        -1,
+                        location.as_ptr().cast(),
+                        length(location.len()),
                     );
                 }
                 "entry_trap" => trap(5),
@@ -1533,13 +1589,14 @@ mod tests {
             ("alignment", "invalid internal ABI"),
             ("overflow", "integer arithmetic overflow or zero divisor"),
             ("entry_trap", "exit status outside 0..255"),
+            ("negative_capacity", "negative capacity request"),
         ] {
             let result = probe(mode);
             assert_eq!(result.status.code(), Some(70), "{mode}: {result:?}");
-            let site = if mode == "overflow" {
-                "  at huge.vro:4:9\n"
-            } else {
-                ""
+            let site = match mode {
+                "overflow" => "  at huge.vro:4:9\n",
+                "negative_capacity" => "  at negative.vro:2:5\n",
+                _ => "",
             };
             assert_eq!(
                 result.stderr,

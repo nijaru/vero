@@ -20,7 +20,7 @@ fn main()->Result[I64,IoError]{
     print_i64(*h.nested(&value))?
     print_i64(*h.borrow[](&value))?
     let view:h.ViewAlias[]=h.ViewAlias[]{data:b"AB"}
-    print_u64(view.data.len())?
+    print_int(view.data.len())?
     {
         let token=holder.echo[_](h.Token{value:91})
         print_i64(token.value)?

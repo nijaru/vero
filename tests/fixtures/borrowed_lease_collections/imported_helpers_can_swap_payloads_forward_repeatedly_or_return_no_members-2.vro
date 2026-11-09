@@ -15,7 +15,7 @@ fn main()->Result[I64,IoError]{
                 items=helpers.relay(items)
                 items=helpers.relay(items)
                 if round==0{print_i64(**items.at(0).get())?;print_i64(**items.at(1).get())?}
-                else{print_u64(items.len())?}
+                else{print_int(items.len())?}
             }
             {
                 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}

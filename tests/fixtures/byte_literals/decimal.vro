@@ -2,7 +2,7 @@ fn identity[T](value: T) -> T { value }
 
 fn decimal(input: ByteView) -> Result[U8, U8] {
     var value: U8 = 0
-    var index: U64 = 0
+    var index: int = 0
     while index < input.len() {
         let byte = input.at(index)
         match byte {

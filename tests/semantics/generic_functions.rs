@@ -74,7 +74,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_u64(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
         ),
         (
             "B004",

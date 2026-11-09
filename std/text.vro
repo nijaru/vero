@@ -1,14 +1,17 @@
 pub struct Text {
     data: Bytes
 }
+
 pub struct InvalidText {
     pub bytes: Bytes,
     pub error: Utf8Error
 }
+
 impl Text {
     pub fn new() -> Text {
         Text {data: bytes()}
     }
+
     pub fn from_bytes(data: Bytes) -> Result[Text, InvalidText] {
         match TextView.validate(data.view()) {
             Ok(valid) => {
@@ -20,32 +23,41 @@ impl Text {
             }
         }
     }
+
     pub fn from_view(part: TextView) -> Text {
         Text {data: _text_copy(part)}
     }
+
     pub fn into_bytes(self: Text) -> Bytes {
         let Text {data} = move self
         data
     }
-    pub fn len(self: &Text) -> U64 {
+
+    pub fn len(self: &Text) -> int {
         self.data.len()
     }
-    pub fn count_scalars(self: &Text) -> U64 {
+
+    pub fn count_scalars(self: &Text) -> int {
         self.view().count_scalars()
     }
+
     pub fn view['a](self: &'a Text) -> TextView['a] {
         _text_view(&self.data)
     }
+
     pub fn as_bytes['a](self: &'a Text) -> ByteView['a] {
         self.data.view()
     }
-    pub fn slice['a](self: &'a Text, start: U64, end: U64) -> TextView['a] {
+
+    pub fn slice['a](self: &'a Text, start: int, end: int) -> TextView['a] {
         self.view().slice(start, end)
     }
-    pub fn try_slice['a](self: &'a Text, start: U64, end: U64)
+
+    pub fn try_slice['a](self: &'a Text, start: int, end: int)
     -> Result[TextView['a], SliceError] {
         self.view().try_slice(start, end)
     }
+
     pub fn append(self: &mut Text, part: TextView) -> Unit {
         _text_append(&mut self.data, part)
     }

@@ -18,7 +18,7 @@ fn main() -> I64 {
     let view = extract(Tagged { value: data.view() })
     let _ = print_view(view)
     data.push(66)
-    let _ = print_u64(data.len())
+    let _ = print_int(data.len())
     let Single.Value(n) | Single.Value(n) = Single.Value(6)
     let _ = print_i64(n)
     0

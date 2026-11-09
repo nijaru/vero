@@ -2,7 +2,7 @@
 type Octet=U8
 struct Sample{low:Octet,high:U8}
 fn marked(value:U8,tag:I64)->U8{let _=print_i64(tag);value}
-fn index()->U64{let _=print_i64(2);0}
+fn index()->int{let _=print_i64(2);0}
 fn returned(view:ByteView)->Result[Octet,IoError]{Ok(view.at(0))}
 fn main()->Result[I64,IoError]{
     var b=bytes()

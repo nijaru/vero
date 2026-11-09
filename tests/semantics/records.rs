@@ -178,7 +178,7 @@ fn main() -> Result[I64, IoError] {
     var recovered = index.into_bytes()
     append(&mut recovered, b"extra=yes\n")
     match rows.parse(recovered) {
-        Ok(updated) => { print_u64(updated.count())? },
+        Ok(updated) => { print_int(updated.count())? },
         Err(error) => { return Ok(2) }
     }
     Ok(0)
@@ -211,7 +211,7 @@ fn record_views_cannot_outlive_or_be_used_after_consuming_the_index() {
         ),
         (
             "moved-index",
-            "let recovered = index.into_bytes()\nprint_u64(index.count())?\nOk(0)",
+            "let recovered = index.into_bytes()\nprint_int(index.count())?\nOk(0)",
             "B001",
         ),
     ] {

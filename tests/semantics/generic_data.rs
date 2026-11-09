@@ -151,7 +151,7 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_u64(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
     ] {
         let error = check_source(source)

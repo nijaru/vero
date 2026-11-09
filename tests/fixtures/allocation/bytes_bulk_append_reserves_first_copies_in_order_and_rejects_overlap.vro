@@ -11,17 +11,17 @@ fn main()->I64{
         Err(error)=>{return 1}
     }
     match print_view(target.view()){Ok(unit)=>{},Err(error)=>{return 2}}
-    match print_u64(target.len()){Ok(unit)=>{},Err(error)=>{return 3}}
+    match print_int(target.len()){Ok(unit)=>{},Err(error)=>{return 3}}
     var empty=bytes()
     match empty.try_extend_from_slice(b""){
         Ok(unit)=>{},
         Err(error)=>{return 4}
     }
-    match print_u64(empty.len()){Ok(unit)=>{},Err(error)=>{return 5}}
+    match print_int(empty.len()){Ok(unit)=>{},Err(error)=>{return 5}}
     let source=b"XY"
     var other=bytes()
     match other.try_extend_from_slice(source){Ok(unit)=>{},Err(error)=>{return 6}}
     match print_view(source){Ok(unit)=>{},Err(error)=>{return 7}}
-    match print_u64(other.len()){Ok(unit)=>{},Err(error)=>{return 8}}
+    match print_int(other.len()){Ok(unit)=>{},Err(error)=>{return 8}}
     0
 }

@@ -17,8 +17,8 @@ pub fn scoped(row:&Row,label:View['static])->View{row.bytes.slice(0,label.len())
 pub fn forward[T](input:&T)->&T{input}
 pub fn direct(input:Borrow['_])->&'_ I64{input}
 pub fn ignore(input:&I64,n:Ignored)->&I64{input}
-pub fn prefix(input:View,end:U64)->View{input.slice(0,end)}
-pub fn bounded['data](input:View['data],end:&U64)->View['data]{input.slice(0,*end)}
+pub fn prefix(input:View,end:int)->View{input.slice(0,end)}
+pub fn bounded['data](input:View['data],end:&int)->View['data]{input.slice(0,*end)}
 pub fn wrap(input:View)->Result[View,Bool]{Ok(input)}
 pub fn reborrow(input:&mut I64)->&mut I64{input}
 pub fn labeled(input:View,label:View['static])->View{input.slice(0,label.len())}

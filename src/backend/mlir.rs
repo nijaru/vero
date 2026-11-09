@@ -1551,7 +1551,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::ByteAt => {
                 let index = self.load(&args[1]);
                 let (data, length) = self.descriptor(&args[0]);
-                // Check the complete U64 index before computing any address.
+                // An unsigned comparison rejects negative native indexes too,
+                // because every valid length fits int.MAX. Check before any address.
                 let invalid = self.cmp("uge", &index, &length);
                 self.trap_if(&invalid, 2);
                 let address = self.op(format!(
@@ -1576,20 +1577,33 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.materialize(ty, &handle)
             }
             Builtin::AppendTextBytes => {
+                let (site, length) = self.location();
                 let (data, len) = self.descriptor(&args[1]);
                 self.rt(
                     "k_rt_bytes_append",
-                    &[(&args[0].ptr, PTR), (&data, PTR), (&len, "i64")],
+                    &[
+                        (&args[0].ptr, PTR),
+                        (&data, PTR),
+                        (&len, "i64"),
+                        (&site, PTR),
+                        (&length, "i64"),
+                    ],
                     None,
                 );
                 self.unit()
             }
             Builtin::TryReserveBytes => {
+                let (site, length) = self.location();
                 let additional = self.load(&args[1]);
                 let status = self
                     .rt(
                         "k_rt_bytes_try_reserve",
-                        &[(&args[0].ptr, PTR), (&additional, "i64")],
+                        &[
+                            (&args[0].ptr, PTR),
+                            (&additional, "i64"),
+                            (&site, PTR),
+                            (&length, "i64"),
+                        ],
                         Some("i64"),
                     )
                     .unwrap();
@@ -1790,8 +1804,8 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_trap(i64, !llvm.ptr, i64)
   llvm.func @k_rt_bytes_new() -> !llvm.ptr
   llvm.func @k_rt_bytes_copy(!llvm.ptr, i64) -> !llvm.ptr
-  llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64)
-  llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64) -> i64
+  llvm.func @k_rt_bytes_append(!llvm.ptr, !llvm.ptr, i64, !llvm.ptr, i64)
+  llvm.func @k_rt_bytes_try_reserve(!llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_bytes_drop(!llvm.ptr)
   llvm.func @k_rt_bytes_len(!llvm.ptr) -> i64
   llvm.func @k_rt_text_validate(!llvm.ptr, i64) -> i64

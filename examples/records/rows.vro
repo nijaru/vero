@@ -1,36 +1,43 @@
 #[copy]
 struct Row {
-    key_start: U64
-    key_end: U64
-    value_end: U64
+    key_start: int
+    key_end: int
+    value_end: int
 }
+
 pub struct Index {
     bytes: Bytes
     rows: List[Row]
 }
+
 #[copy]
 pub struct Entry[T] {
     pub key: T
     pub value: T
 }
+
 #[copy]
 pub enum Lookup[T] {
     Found(T)
     Missing
 }
+
 #[copy]
 pub enum ParseError {
-    InvalidByte(U64)
-    MissingEquals(U64)
-    MissingNewline(U64)
+    InvalidByte(int)
+    MissingEquals(int)
+    MissingNewline(int)
 }
+
 fn paired[T](key: T, value: T) -> Entry[T] {
     Entry[T] {key: key, value: value}
 }
+
 fn same_bytes(left: ByteView, right: ByteView) -> Bool {
     if left.len() != right.len() {
         return false
     }
+
     var cursor = 0
     while cursor < left.len() {
         if left.at(cursor) != right.at(cursor) {
@@ -40,17 +47,20 @@ fn same_bytes(left: ByteView, right: ByteView) -> Bool {
     }
     true
 }
+
 impl Index {
-    pub fn count(self: &Index) -> U64 {
+    pub fn count(self: &Index) -> int {
         self.rows.len()
     }
-    pub fn entry(self: &Index, row: U64) -> Entry[ByteView] {
+
+    pub fn entry(self: &Index, row: int) -> Entry[ByteView] {
         let info = self.rows.at(row)
         paired(
             self.bytes.slice(info.key_start, info.key_end),
             self.bytes.slice(info.key_end + 1, info.value_end)
         )
     }
+
     pub fn find['a](self: &'a Index, key: ByteView) -> Lookup[Entry[ByteView['a]]] {
         var row = 0
         while row < self.count() {
@@ -62,15 +72,18 @@ impl Index {
         }
         Lookup.Missing
     }
+
     pub fn into_bytes(self: Index) -> Bytes {
         let Index {bytes, rows} = self
         bytes
     }
 }
+
 fn key_byte(byte: U8) -> Bool {
     ((byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122)
         || (byte >= 48 && byte <= 57) || byte == 95)
 }
+
 pub fn parse(input: Bytes) -> Result[Index, ParseError] {
     var rows = list()
     var start = 0

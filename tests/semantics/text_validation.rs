@@ -123,8 +123,8 @@ fn main()->Result[I64,Utf8Error]{{
         raw.push(65)
         match error{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(I64.from(offset))}}}}
     }}}}
-    let explicit:Utf8Error=Failure.InvalidSequence(18446744073709551615)
-    match explicit{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(if offset==18446744073709551615{{1}}else{{0}})}}}}
+    let explicit:Utf8Error=Failure.InvalidSequence(9223372036854775807)
+    match explicit{{Utf8Error.InvalidSequence(offset)=>{{let _=print_i64(if offset==9223372036854775807{{1}}else{{0}})}}}}
     early()
 }}
 "#

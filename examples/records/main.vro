@@ -1,11 +1,13 @@
 import "rows.vro"
 import "report.vro"
+
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?
     let input = read_file(path.view(), 1048576)?
+
     match rows.parse(move input) {
         Ok(index) => {
-            print_u64(index.count())?
+            print_int(index.count())?
             var row = 0
             while row < index.count() {
                 print_view(index.entry(row).key)?

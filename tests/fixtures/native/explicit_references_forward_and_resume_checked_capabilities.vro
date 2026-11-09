@@ -6,7 +6,7 @@ fn field(row: &Row) -> &Bytes { &row.data }
 fn left(row: &mut Row) -> &mut I64 { &mut row.left }
 fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
 where 'a: 'out, 'b: 'out { if first { a } else { b } }
-fn prefix(view: ByteView, end: I64) -> ByteView { view.slice(0, U64.from(end)) }
+fn prefix(view: ByteView, end: int) -> ByteView { view.slice(0, end) }
 fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &**parent }
 fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut **parent }
 fn snapshot(value: &I64, ignored: I64) -> I64 { *value }

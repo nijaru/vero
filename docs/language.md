@@ -605,9 +605,9 @@ the caller's descriptor slot. A descriptor does not own or destroy its referent.
 The retired `mut`, `move`, and `move mut` parameter prefixes reject.
 
 ```vero
-fn size(input: &Bytes) -> U64 { input.len() }
+fn size(input: &Bytes) -> int { input.len() }
 fn append(input: &mut Bytes, byte: U8) -> Unit { input.push(byte) }
-fn consume(input: Bytes) -> U64 { input.len() }
+fn consume(input: Bytes) -> int { input.len() }
 fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
 
@@ -1307,11 +1307,11 @@ Integer destinations offer from (trapping representability), try_from (typed ran
 error), wrapping_from, and saturating_from for integer sources. Negative-to-unsigned
 behavior follows the selected policy. Destination types do not choose source width:
 `U8.try_from(300)` converts a default int literal rather than rejecting a U8 literal.
-Bool and references are not numeric inputs. Current resident lengths/indexes/limits
-are still U64; negative/signed inputs require explicit conversion. Their migration
-to int is unfinished. [search.vro](../examples/basics/search.vro) uses native int
-arithmetic with explicit conversions at the current List index/length boundary;
-it is not the generic borrowed-slice search specimen.
+Bool and references are not numeric inputs. Collection/text lengths, counts, indexes,
+offsets, capacity requests, argument indexes and file limits use int, with no implicit
+conversion to or from fixed-width integers. [search.vro](../examples/basics/search.vro)
+composes native int arithmetic, List indexing and a comparator function pointer
+without boundary conversions; it is not the generic borrowed-slice search specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit
@@ -1347,29 +1347,29 @@ Double-quoted text literals are static UTF-8 TextView; `b"..."` literals are sta
 ByteView. Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,
 and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byte
 literals are allowed. No locale, normalization, or replacement decoding is implied.
-Byte lengths/offsets are U64, not scalar/grapheme counts. `"é".len()` is 2;
+Byte lengths/offsets are int, not scalar/grapheme counts. `"é".len()` is 2;
 count_scalars scans explicitly. `.as_bytes()` is constant-time, preserving origin.
 Scalar byte literals such as `b'A'` have type U8, unlike byte-string views.
 
 TextView.validate scans a ByteView once, returns a same-storage view with the input
-origin or Utf8Error.InvalidSequence(offset), and allocates/copies nothing. The first
-invalid sequence's start includes truncated-final-sequence failures. Reject overlong
-encodings, surrogates, and values above U+10FFFF. Success retains the source loan;
+origin or Utf8Error.InvalidSequence(offset), and allocates/copies nothing. The int
+offset locates the first invalid sequence's start, including truncated-final-sequence
+failures. Reject overlong encodings, surrogates, and values above U+10FFFF. Success retains the source loan;
 errors retain no input. Already validated text is not silently rescanned. Alias
 origin constraints cannot turn nonstatic input into a static view.
 
-Slices are end-exclusive. Bounds `start <= end <= len` are checked first with full
-U64 values. Text then checks UTF-8 boundaries at start before end, including empty
-slices; end-of-view is a boundary. `.slice` traps; `.try_slice` returns SliceError.Bounds
-or Boundary(offset). No new view is formed on error and no intermediate text scan,
-allocation, or borrow erasure occurs.
+Slices are end-exclusive. Native int bounds `0 <= start <= end <= len` are checked
+before forming a subview address. Text then checks UTF-8 boundaries at start before
+end, including empty slices; end-of-view is a boundary. `.slice` traps; `.try_slice`
+returns SliceError.Bounds or Boundary(offset), with an int offset. No new view is
+formed on error and no intermediate text scan, allocation, or borrow erasure occurs.
 
 | Free operation | Current result |
 |---|---|
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
-| argument(index) | Result[Bytes,IoError], U64 index, executable at zero |
-| read_file(path,limit) | Result[Bytes,IoError], byte-view path/U64 limit |
+| argument(index) | Result[Bytes,IoError], int index, executable at zero |
+| read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[Unit,IoError], exact bytes then flush |
 | print_i64(value) | Result[Unit,IoError], signed decimal plus LF then flush |
 | print_u64(value) | Result[Unit,IoError], U64 decimal plus LF then flush |
@@ -1384,8 +1384,9 @@ unqualified `print` exact-byte convenience is not implemented; the compiler expo
 `print_view` and the typed decimal printers listed above.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Argument/path bytes are
-preserved on Unix. Limits detect an excess byte rather than silently truncate. If
-limit+1 overflows U64 or is unaddressable, read_file reports TooLarge before opening.
+preserved on Unix. A negative or out-of-range argument index returns Argument.
+File limits detect an excess byte rather than silently truncate. A negative limit,
+or limit+1 exceeding int.MAX or addressable storage, returns TooLarge before opening.
 An empty file succeeds with zero limit. The cap bounds accepted bytes, not peak memory.
 Printing success is exact output/flushing, not atomicity: failure can follow a prefix
 or a failed flush after all bytes were written. No progress count exists; retrying the
@@ -1393,16 +1394,16 @@ original input may duplicate it. Structured native causes/writers are not delive
 
 | Method | Current receiver/result |
 |---|---|
-| len() | Bytes/ByteView/TextView/List -> U64 |
+| len() | Bytes/ByteView/TextView/List -> int |
 | as_bytes() | TextView -> same-origin ByteView |
-| count_scalars() | TextView -> scanned U64 count |
-| at(index) | Bytes/ByteView -> U8 |
+| count_scalars() | TextView -> scanned int count |
+| at(index) | Bytes/ByteView, int index -> U8 |
 | at(index) | List -> Copy item or read-only affine element place for projections/read calls |
 | view() | Bytes -> borrowed ByteView |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
-| try_reserve(additional) | Mutable Bytes only -> Result[Unit,alloc.AllocationError] |
+| try_reserve(additional) | Mutable Bytes only, int additional count -> Result[Unit,alloc.AllocationError] |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[Unit,alloc.AllocationError] |
 | try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
@@ -1414,15 +1415,20 @@ get/get_mut provide optional element references. Preserve evaluation effects whe
 migrating calls: method preparation and RHS-first assignment have different orders.
 That API change belongs to the container migration, not a compatibility alias.
 List/Bytes empty construction allocates neither payload nor owner metadata; empty
-copy/append likewise need none. First nonempty insertion may allocate. Zero-sized List elements preserve
-logical U64 counts and cleanup independently of payload bytes. Nonzero storage must
-fit the target's addressable allocation limits.
+copy/append likewise need none. First nonempty insertion may allocate. All logical
+counts and object byte extents are bounded by int.MAX, including zero-sized List
+elements whose counts and cleanup are independent of payload bytes. Nonzero storage
+must also fit the target's allocation layout. Negative or out-of-range at/set indexes
+trap before element address formation or mutation.
 
 Bytes.try_reserve is ordinary checked std.alloc source over a private runtime primitive.
 Fallible incremental growth is amortized; no exact capacity or growth factor is promised.
-OutOfMemory/CapacityOverflow refusal preserves owner/content/capacity. Success changes
-no length and guarantees room for the requested additional byte insertions without
-another allocation, including metadata. Zero reservation allocates nothing but still
+Negative additional counts violate a precondition and trap, including try_reserve;
+they are not CapacityOverflow refusal. Positive requests beyond the remaining count
+or layout limit return CapacityOverflow before allocation. OutOfMemory/CapacityOverflow
+refusal preserves owner/content/capacity. Success changes no length and guarantees
+room for the requested additional byte insertions without another allocation,
+including metadata. Zero reservation allocates nothing but still
 requires exclusive receiver access. OS process termination is not recoverable refusal.
 
 Bytes.try_extend_from_slice reserves the complete addition, then copies source bytes in
@@ -1459,7 +1465,7 @@ raw writable bytes and keeps UTF-8 valid through checked operations.
 | Text.from_bytes(bytes) | Acquire/validate once; Result[Text,InvalidText], no byte copy |
 | Text.from_view(view) | Explicit allocating copy |
 | text.into_bytes() | Consume Text and transfer its storage |
-| len()/count_scalars() | U64 byte length / explicit scalar scan |
+| len()/count_scalars() | int byte length / explicit int scalar scan |
 | view()/as_bytes() | Borrowed TextView/ByteView through explicit reference receiver |
 | slice()/try_slice() | Same text bounds/boundary rules |
 | append(part) | Copy valid view bytes into writable Text, possibly growing |
@@ -1605,7 +1611,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Migrating collection counts/indexes to the implemented native int and adding generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

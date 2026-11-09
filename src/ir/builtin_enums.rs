@@ -95,7 +95,7 @@ impl BuiltinVariant {
     pub fn payload(self) -> Option<super::Ty> {
         match self {
             Self::InvalidSequence | Self::Boundary => {
-                Some(super::Ty::Integer(super::IntegerType::U64))
+                Some(super::Ty::Integer(super::IntegerType::Int))
             }
             _ => None,
         }

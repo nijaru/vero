@@ -4,19 +4,19 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
-fn io_numeric_signatures_require_explicit_signed_conversion() {
+fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
     for body in [
-        "let index:U64=18446744073709551615;let _=argument(index)",
-        "let limit:U64=18446744073709551615;let _=read_file(b\"missing\",limit)",
+        "let index:int=-1;let _=argument(index)",
+        "let limit:int=-1;let _=read_file(b\"missing\",limit)",
         "let _=print_u64(18446744073709551615)",
-        "let source:I64=-1;let _=argument(U64.from(source))",
-        "let source:I64=-1;let _=read_file(b\"missing\",U64.from(source))",
+        "let source:I64=-1;let _=argument(int.from(source))",
+        "let source:I64=-1;let _=read_file(b\"missing\",int.from(source))",
     ] {
         vero::check_source(&format!("fn main()->Unit{{{body};()}}")).unwrap();
     }
     for body in [
-        "let _=argument(-1)",
-        "let _=read_file(b\"missing\",-1)",
+        "let index:U64=1;let _=argument(index)",
+        "let limit:U64=1;let _=read_file(b\"missing\",limit)",
         "let source:I64=1;let _=argument(source)",
         "let source:I64=1;let _=read_file(b\"missing\",source)",
         "let source:I64=1;let _=print_u64(source)",
@@ -30,15 +30,15 @@ fn io_numeric_signatures_require_explicit_signed_conversion() {
 }
 
 #[test]
-fn native_high_io_bounds_and_unsigned_decimal_output() {
+fn native_size_io_bounds_and_fixed_width_output() {
     let directory = Directory::new();
     let binary = directory.build(
-        include_str!("../fixtures/io/native_high_io_bounds_and_unsigned_decimal_output.vro"),
+        include_str!("../fixtures/io/native_size_io_bounds_and_fixed_width_output.vro"),
         "io-bounds",
     );
     for (argument, expected) in [
-        ("", b"9223372036854775808\n18446744073709551615\n-1\n0\n-9223372036854775808\n9223372036854775807\n".as_slice()),
-        ("x", b"9223372036854775807\n18446744073709551614\n-1\n0\n-9223372036854775808\n9223372036854775807\n".as_slice()),
+        ("", b"9223372036854775807\n-1\n-1\n0\n18446744073709551615\n-9223372036854775808\n9223372036854775807\n".as_slice()),
+        ("x", b"9223372036854775807\n-2\n-1\n0\n18446744073709551615\n-9223372036854775808\n9223372036854775807\n".as_slice()),
     ] {
         expect(&Command::new(&binary).arg(argument).output().unwrap(), 0, expected, b"");
     }
@@ -57,32 +57,38 @@ fn native_high_io_bounds_and_unsigned_decimal_output() {
 }
 
 #[test]
-fn native_negative_dynamic_io_inputs_fail_checked_conversion() {
+fn native_negative_dynamic_io_counts_return_typed_errors() {
     let directory = Directory::new();
-    for operation in ["argument(index)", "read_file(b\"missing\",index)"] {
+    let empty = directory.write("empty.txt", "");
+    for (operation, negative) in [
+        ("argument(index)".to_owned(), b"argument".as_slice()),
+        (
+            format!("read_file(b\"{}\",index)", empty.display()),
+            b"limit".as_slice(),
+        ),
+    ] {
         let binary = directory.build(
             &format!(
                 r#"
-fn checked(n:I64)->Result[Unit,NumericError]{{
-    let index=U64.try_from(n)?
-    let _={operation}
+fn checked(index:int)->Result[Unit,IoError]{{
+    let _={operation}?
     Ok(())
 }}
 fn main()->Result[I64,IoError]{{
-    let n=I64.from(argument(1)?.len())-1
-    match checked(n){{Ok(_)=>{{print_view(b"accepted")?}},Err(error)=>{{
+    let index=argument(1)?.len()-1
+    match checked(index){{Ok(_)=>{{print_view(b"accepted")?}},Err(error)=>{{
         match error{{
-            NumericError.OutOfRange=>{{print_view(b"negative")?}},
-            NumericError.Overflow=>{{return Ok(99)}},NumericError.ZeroDivisor=>{{return Ok(99)}},
-            NumericError.InvalidShift=>{{return Ok(99)}},NumericError.Inexact=>{{return Ok(99)}}
+            IoError.Argument=>{{print_view(b"argument")?}},
+            IoError.TooLarge=>{{print_view(b"limit")?}},
+            _=>{{return Err(error)}}
         }}
     }}}}
     Ok(0)
 }}"#
             ),
-            "io-conversion",
+            "io-native-count",
         );
-        for (argument, expected) in [("", b"negative".as_slice()), ("x", b"accepted".as_slice())] {
+        for (argument, expected) in [("", negative), ("x", b"accepted".as_slice())] {
             expect(
                 &Command::new(&binary).arg(argument).output().unwrap(),
                 0,

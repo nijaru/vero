@@ -160,7 +160,7 @@ struct Parts['a]{read:Read['a],view:ByteView['a]}
         ),
     ] {
         let source = format!(
-            "{types}\nfn example()->U64{{let owner=bytes();let parts=Parts{{read:Read{{owner:&owner}},view:owner.view()}};{body}}}"
+            "{types}\nfn example()->int{{let owner=bytes();let parts=Parts{{read:Read{{owner:&owner}},view:owner.view()}};{body}}}"
         );
         if valid {
             check_source(&source).unwrap();

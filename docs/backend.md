@@ -91,9 +91,9 @@ is introduced.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
 for owned results. Signless LLVM i64 carries collection lengths, offsets,
-argument indexes, and file limits as Rust u64 without narrowing or signed
-reinterpretation. `k_rt_argument(ctx, index: u64, out)` and
-`k_rt_read_file(data, len: u64, limit: u64, out)` return signed i64 statuses.
+argument indexes, and file limits as Rust i64, implementing source int on the
+hosted64 target. `k_rt_argument(ctx, index: i64, out)` and
+`k_rt_read_file(data, len: i64, limit: i64, out)` return signed i64 statuses.
 `k_rt_print_i64(value: i64)` and `k_rt_print_u64(value: u64)` likewise return
 i64 statuses; both print exact decimal plus LF and flush on success. A Write
 failure can follow partial output or a failed flush; statuses do not report
@@ -101,22 +101,23 @@ progress and do not make resubmission safe. Byte writes pass LLVM
 i8 values to Rust u8 parameters; byte reads retain that width until an explicit
 numeric conversion. Status codes, layout parameters, and the context's native
 argc retain signed contracts.
-Nonzero list allocations are bounded by addressable size; zero-sized lists
-preserve full unsigned logical counts without allocating payload storage. Status zero means success; statuses 1–5 map to `IoError`
-variants Argument, Open, Read, TooLarge, and Write. A stack context carries
-borrowed native argument pointers through source calls; there is no mutable
+Object byte extents and every logical list count are bounded by int.MAX;
+zero-sized lists obey the same count limit without allocating payload storage.
+Status zero means success; statuses 1–5 map to `IoError` variants Argument, Open,
+Read, TooLarge, and Write. A stack context carries borrowed native argument pointers
+through source calls; there is no mutable
 global argument store. Only requested arguments are copied.
 
-ByteView and TextView share the internal pointer/U64-length descriptor layout,
+ByteView and TextView share the internal pointer/int-length descriptor layout,
 but remain distinct checked types. Text literals are UTF-8-checked during lexing;
 byte literals admit arbitrary hexadecimal byte escapes. Both lower to static
 global data without allocation. `.as_bytes()` constructs a borrowed descriptor;
 `.count_scalars()` scans a valid TextView through the scalar runtime ABI without
 revalidating it. `TextView.validate` scans a ByteView through
-`k_rt_text_validate(data, len) -> U64`: the runtime returns len for valid input,
+`k_rt_text_validate(data, len) -> i64`: the runtime returns len for valid input,
 or the first invalid sequence's start offset (strictly below len). Native
 lowering constructs a same-storage TextView only on success; failure constructs
-`Utf8Error.InvalidSequence(offset)`. Utf8Error uses a tag and U64 payload;
+`Utf8Error.InvalidSequence(offset)`. Utf8Error uses a tag and int payload;
 payload-free I/O and numeric error enums retain their scalar-tag layouts.
 The checker retains the source loan through the successful Result component.
 No allocation, byte copying, or redundant success-path validation is introduced.
@@ -126,10 +127,10 @@ Slice lowering uses scalar status functions before computing a subview pointer.
 `k_rt_text_slice_status(data, len, start, end)` first checks bounds, then reads at
 most one byte at each nonterminal endpoint of valid text. Its status is 0 for
 success, 1 for bounds, 2 for a start-boundary failure, or 3 for an end-boundary
-failure. `.try_slice` maps failures to SliceError, carrying the offending U64
-endpoint for Boundary. `.slice` traps instead. SliceError has a tag and space
-for the Boundary payload even when Bounds is active. No subview pointer or TextView is
-constructed on a failure edge.
+failure. Negative endpoints are bounds failures. `.try_slice` maps failures to
+SliceError, carrying the offending int endpoint for Boundary. `.slice` traps
+instead. SliceError has a tag and space for the Boundary payload even when Bounds
+is active. No subview pointer or TextView is constructed on a failure edge.
 
 Owning Text and InvalidText are ordinary checked records from the embedded
 `std/text.vro`, using the existing opaque Bytes handle and generated field
@@ -138,13 +139,16 @@ the handle without a new owner object or byte copy. Only the embedded defining
 module may use the private checked view/copy/append operations. The view operation
 lends referenced Bytes storage under the library's UTF-8 invariant; it does not
 retain the reference descriptor's slot. Explicit copy and append lower to
-`k_rt_bytes_copy(data, len)` and `k_rt_bytes_append(handle, data, len)`. Append
-requires exclusive destination access and a nonaliasing live source. Allocation
-remains the hosted fatal convenience; neither helper revalidates text.
+`k_rt_bytes_copy(data, len)` and `k_rt_bytes_append(handle, data, len, site, site_len)`.
+Append requires exclusive destination access and a nonaliasing live source. It checks
+the combined int byte extent before growth and reports overflow at the embedded
+source site. Allocation remains the hosted fatal convenience; neither helper
+revalidates text.
 
 `Bytes.try_reserve` is checked source from `std.alloc`. Its private primitive
-lowers to `k_rt_bytes_try_reserve(owner_slot, additional: U64) -> I64`:
-0 is success, 1 is allocator refusal, and 2 is capacity overflow. The library
+lowers to `k_rt_bytes_try_reserve(owner_slot, additional: i64, site, site_len) -> i64`:
+negative additional counts trap at the embedded source site; 0 is success, 1 is
+allocator refusal, and 2 is positive count/layout overflow. The library
 constructs `Result[Unit, alloc.AllocationError]`; generated code does not inspect
 Rust allocator objects. Reservation covers both payload and owner metadata,
 publishes only after both succeed, and preserves the prior owner/capacity/contents
@@ -168,7 +172,9 @@ a global store. Empty lists have no elements or callback obligation; the first
 insertion registers that metadata. The entry context outlives all generated owners. Push
 transfers an initialized value without cloning. Indexed affine elements remain borrowed;
 they are not boxed individually or independently destroyed. Byte indexing lowers
-into an unsigned bounds check and native byte load. Immutable byte parameters
+into an unsigned bounds check and native byte load. Since every valid length fits
+int.MAX, that comparison rejects negative int indexes as well as high positive ones
+before computing an element address. Immutable byte parameters
 retain a descriptor snapshot while available; mutable storage is read afresh.
 
 Lowering explicitly tracks initialized owner slots and temporary ownership.
@@ -258,10 +264,11 @@ initialized owners; traps, allocator abort, and process termination have no
 cleanup guarantee. Infallible growth/copy/append still aborts on allocation
 failure; explicit Bytes reservation returns a typed allocation error.
 
-File reads check `limit + 1` for U64 overflow and addressable storage before
-opening, returning TooLarge on failure. They detect a byte beyond the cap,
-which bounds accepted bytes rather than peak allocation. Argument access compares
-the full U64 index with validated native argc before computing an argv address.
+File reads reject negative limits and check `limit + 1` against int.MAX and
+addressable storage before opening, returning TooLarge on failure. They detect a
+byte beyond the cap, which bounds accepted bytes rather than peak allocation.
+Argument access rejects negative or at-least-argc indexes with Argument before
+computing an argv address; native argc is validated separately.
 Arguments and paths preserve Unix bytes. Output uses a temporary owned duplicate
 of stdout, preserving typed write and flush failures even when stdout is invalid.
 Flushing is not disk

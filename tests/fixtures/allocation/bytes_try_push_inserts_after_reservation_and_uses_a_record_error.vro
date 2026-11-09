@@ -11,7 +11,7 @@ fn main()->I64{
         Err(error)=>{return 2}
     }
     match print_view(buffer.view()){Ok(unit)=>{},Err(error)=>{return 3}}
-    match print_u64(buffer.len()){Ok(unit)=>{},Err(error)=>{return 4}}
+    match print_int(buffer.len()){Ok(unit)=>{},Err(error)=>{return 4}}
     let failure=alloc.PushError{item:7,error:alloc.AllocationError.OutOfMemory}
     let _=print_i64(I64.from(failure.item))
     0

@@ -767,17 +767,21 @@ NumericError; constructors, aliases, matching, and lowering share those identiti
 
 Intrinsic headers specify owned inputs directly, including complete reference
 types. Their checked acquisition uses the same Copy/Move rule as other owning
-positions. Inspectors take shared references or Copy values; mutators and the two
-private byte primitives take exclusive references. Dot receiver elaboration is the
+positions. Inspectors take shared references or Copy values; mutators, including
+private byte-growth primitives, take exclusive references. Dot receiver elaboration is the
 only implicit borrowing path.
-I/O builtin headers constrain argument indexes and file limits to U64.
+Collection/text builtin headers constrain lengths, counts, indexes, slice endpoints,
+capacity requests and UTF-8/slice error offsets to int. I/O argument indexes and
+file limits also use int.
 `print_u64` accepts U64; `print_i64` accepts I64; `print_int` and `print_uint`
 accept the distinct native integer types. On the current hosted64 target their
 lowering reuses the corresponding signed/unsigned 64-bit runtime printers without
-source coercion. Signed inputs to nonnegative
-contracts must use an explicit numeric conversion; no call adjustment or native
-cast supplies one. These resolved builtins lower to distinct scalar runtime
-entry points, retaining full unsigned values even though LLVM i64 is signless.
+source coercion. Fixed-width/native mismatches require explicit numeric conversion;
+no call adjustment or native cast supplies one. Negative indexes fail runtime bounds
+checks; negative reserve requests trap rather than becoming recoverable refusal.
+Negative argument indexes and file limits return IoError.Argument/TooLarge. These
+resolved builtins lower to scalar runtime entry points, retaining their signedness
+contracts even though LLVM i64 is signless.
 Native lowering builds typed IoError results from runtime status and opaque
 owned output; numeric conversion failure remains a numeric error or trap.
 

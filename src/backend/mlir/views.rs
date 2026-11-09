@@ -28,7 +28,7 @@ impl Emitter<'_, '_> {
         self.transfer(&result, &ok);
         self.br(&join);
         self.mark(&failure);
-        let offset = self.materialize(&Ty::Integer(crate::ir::IntegerType::U64), &offset);
+        let offset = self.materialize(&BuiltinVariant::InvalidSequence.payload().unwrap(), &offset);
         let error = self.construct(
             error_ty,
             Tag::Builtin(BuiltinVariant::InvalidSequence),
@@ -98,7 +98,7 @@ impl Emitter<'_, '_> {
         let offset = self.op(format!(
             "arith.select {invalid_start}, {start}, {end} : i64"
         ));
-        let offset = self.materialize(&Ty::Integer(crate::ir::IntegerType::U64), &offset);
+        let offset = self.materialize(&BuiltinVariant::Boundary.payload().unwrap(), &offset);
         let error = self.construct(
             error_ty,
             Tag::Builtin(BuiltinVariant::Boundary),

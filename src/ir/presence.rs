@@ -566,7 +566,7 @@ fn main()->I64{0}
     fn untouched_incoming_collections_and_weak_choices_remain_unknown() {
         let program = crate::check_source(
             r#"
-fn lazy['a,'slot](target:&'slot mut List[&'a I64],flag:Bool)->U64
+fn lazy['a,'slot](target:&'slot mut List[&'a I64],flag:Bool)->int
 where 'a:'slot{
     if flag{*target=list()}
     target.len()

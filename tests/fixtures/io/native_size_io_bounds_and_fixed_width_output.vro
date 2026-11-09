@@ -2,22 +2,23 @@
 fn io_code(error:IoError)->I64{match error{
     IoError.Argument=>{1},IoError.Open=>{2},IoError.Read=>{3},IoError.TooLarge=>{4},IoError.Write=>{5}
 }}
-fn rejected(n:U64)->Result[Unit,IoError]{
+fn rejected(n:int)->Result[Unit,IoError]{
     match argument(n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
         if io_code(error)!=1{return Err(error)}
     }}
     match read_file(b"missing\0path",n){Ok(bytes)=>{return Err(IoError.Read)},Err(error)=>{
         if io_code(error)!=4{return Err(error)}
     }}
-    print_u64(n)?
+    print_int(n)?
     Ok(())
 }
-fn marked(n:U64)->U64{let _=print_i64(-1);n}
+fn marked(n:int)->int{let _=print_i64(-1);n}
 fn main()->Result[I64,IoError]{
     let delta=argument(1)?.len()
-    rejected(9223372036854775808-delta)?
-    rejected(18446744073709551615-delta)?
-    print_u64(marked(0))?
+    rejected(int.MAX)?
+    rejected(-1-delta)?
+    print_int(marked(0))?
+    print_u64(U64.MAX)?
     print_i64(-9223372036854775808)?
     print_i64(9223372036854775807)?
     Ok(0)

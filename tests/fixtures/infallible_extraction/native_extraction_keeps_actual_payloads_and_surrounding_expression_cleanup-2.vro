@@ -19,6 +19,6 @@ fn main()->Result[I64,IoError]{
     unit(p.pure(()))
     print_i64(plain())?
     print_i64(I64.from(contextual()))?
-    match through_result(){Ok(items)=>{print_u64(items.len())?},Err(_)=>{return Ok(1)}}
+    match through_result(){Ok(items)=>{print_int(items.len())?},Err(_)=>{return Ok(1)}}
     Ok(0)
 }

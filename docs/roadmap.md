@@ -608,7 +608,7 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
 
 ## 4. Qualify useful resources, costs, and authoring
 
-Move Bytes/ByteView onto generic containers/slices and make resident sizes int.
+Move Bytes/ByteView onto generic containers/slices, preserving native int size/index contracts.
 Preserve byte/text distinctions, explicit conversions, empty no-allocation behavior,
 zero-sized element obligations, and allocation-refusal ownership. Prefer inline
 container metadata; measure allocation counts rather than claiming it zero-cost.

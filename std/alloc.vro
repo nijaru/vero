@@ -8,10 +8,11 @@ pub struct PushError[T] {
     pub item: T,
     pub error: AllocationError
 }
+
 impl Bytes {
-    pub fn try_reserve(self: &mut Bytes, additional: U64) -> Result[Unit, AllocationError] {
-        # The private runtime primitive returns exactly 0 (success), 1
-        # (allocator refusal), or 2 (unaddressable capacity).
+    pub fn try_reserve(self: &mut Bytes, additional: int) -> Result[Unit, AllocationError] {
+        # Negative counts trap. Nonnegative requests return 0 (success), 1
+        # (allocator refusal), or 2 (count/layout overflow).
         let status = _bytes_try_reserve(self, additional)
         if status == 0 {
             Ok(())
@@ -26,10 +27,13 @@ impl Bytes {
 
     pub fn try_extend_from_slice(self: &mut Bytes, source: ByteView) -> Result[Unit, AllocationError] {
         match self.try_reserve(source.len()) {
-            Ok(unit) => {},
-            Err(error) => { return Err(error) }
+            Ok(unit) => {
+            },
+            Err(error) => {
+                return Err(error)
+            }
         }
-        var index: U64 = 0
+        var index: int = 0
         while index < source.len() {
             self.push(source.at(index))
             index = index + 1
@@ -39,9 +43,10 @@ impl Bytes {
 
     pub fn try_push(self: &mut Bytes, value: U8) -> Result[Unit, PushError[U8]] {
         match self.try_reserve(1) {
-            Ok(unit) => {},
+            Ok(unit) => {
+            },
             Err(error) => {
-                return Err(PushError { item: value, error: error })
+                return Err(PushError {item: value, error: error})
             }
         }
         self.push(value)

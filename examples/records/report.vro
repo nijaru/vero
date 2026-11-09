@@ -1,17 +1,18 @@
 import "rows.vro"
+
 pub fn parse_error(error: rows.ParseError) -> Result[I64, IoError] {
     match error {
         rows.ParseError.InvalidByte(offset) => {
             print_view(b"invalid byte at ")?
-            print_u64(offset)?
+            print_int(offset)?
         },
         rows.ParseError.MissingEquals(offset) => {
             print_view(b"missing equals at ")?
-            print_u64(offset)?
+            print_int(offset)?
         },
         rows.ParseError.MissingNewline(offset) => {
             print_view(b"missing newline at ")?
-            print_u64(offset)?
+            print_int(offset)?
         }
     }
     Ok(2)

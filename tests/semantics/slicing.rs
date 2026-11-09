@@ -35,7 +35,6 @@ fn main()->I64{var raw=bytes();let result=cut(&raw);raw.push(255);match result{O
     for source in [
         r#"fn main()->I64{let part:ByteView="é".slice(0,2);let _=part;0}"#,
         r#"fn main()->I64{let part:Result[TextView,SliceError]=b"é".try_slice(0,2);let _=part;0}"#,
-        r#"fn main()->I64{let _="é".try_slice(-1,2);0}"#,
         r#"fn main()->I64{let offset:I64=1;let _=b"a".try_slice(0,offset);0}"#,
         r#"fn main()->I64{let xs:List[U8]=list();let _=xs.try_slice(0,0);0}"#,
         r#"fn main()->I64{let _=SliceError.Boundary();0}"#,
@@ -49,7 +48,7 @@ fn main()->I64{var raw=bytes();let result=cut(&raw);raw.push(255);match result{O
 }
 
 #[test]
-fn native_fallible_slices_check_unsigned_bounds_then_text_endpoints() {
+fn native_fallible_slices_check_native_bounds_then_text_endpoints() {
     let directory = Directory::new();
     let text_cases = [
         (0, 11, 1116),
@@ -66,8 +65,11 @@ fn native_fallible_slices_check_unsigned_bounds_then_text_endpoints() {
         (0, 12, -1),
         (2, 12, -1),
         (4, 2, -1),
-        (u64::MAX, u64::MAX, -1),
-        (0, u64::MAX, -1),
+        (i64::MAX, i64::MAX, -1),
+        (0, i64::MAX, -1),
+        (-1, 2, -1),
+        (0, -1, -1),
+        (i64::MIN, i64::MIN, -1),
     ];
     let byte_cases = [
         (0, 3, 1003),
@@ -75,7 +77,9 @@ fn native_fallible_slices_check_unsigned_bounds_then_text_endpoints() {
         (3, 3, 1000),
         (2, 1, -1),
         (0, 4, -1),
-        (u64::MAX, u64::MAX, -1),
+        (-1, -1, -1),
+        (0, -1, -1),
+        (i64::MAX, i64::MAX, -1),
     ];
     let calls = text_cases
         .iter()
@@ -87,11 +91,11 @@ fn native_fallible_slices_check_unsigned_bounds_then_text_endpoints() {
     let source = format!(
         r#"
 type Failure=SliceError
-fn text_outcome(text:TextView,start:U64,end:U64)->I64{{match text.try_slice(start,end){{
+fn text_outcome(text:TextView,start:int,end:int)->I64{{match text.try_slice(start,end){{
     Ok(part)=>{{1000+I64.from(part.len())*10+I64.from(part.count_scalars())}},
     Err(error)=>{{match error{{Failure.Bounds=>{{-1}},Failure.Boundary(offset)=>{{I64.from(offset)}}}}}}
 }}}}
-fn byte_outcome(raw:ByteView,start:U64,end:U64)->I64{{match raw.try_slice(start,end){{
+fn byte_outcome(raw:ByteView,start:int,end:int)->I64{{match raw.try_slice(start,end){{
     Ok(part)=>{{1000+I64.from(part.len())}},
     Err(error)=>{{match error{{Failure.Bounds=>{{-1}},Failure.Boundary(offset)=>{{I64.from(offset)}}}}}}
 }}}}
@@ -148,6 +152,12 @@ fn native_slicing_operands_run_once_before_errors_and_traps() {
             "vero trap: text slice boundary invalid\n",
         ),
         (
+            "let _=mark().slice(offset(2,-1),offset(3,2));0",
+            "1\n2\n3\n",
+            70,
+            "vero trap: slice bounds invalid\n",
+        ),
+        (
             "let _=mark().slice(offset(2,2),offset(3,4));0",
             "1\n2\n3\n",
             70,
@@ -188,7 +198,7 @@ fn native_slicing_operands_run_once_before_errors_and_traps() {
 struct Mark{{n:I64}}
 impl Drop for Mark{{fn drop(self:&mut Mark)->Unit{{let _=print_i64(self.n)}}}}
 fn mark()->TextView['static]{{let _=print_i64(1);"Aé"}}
-fn offset(mark:I64,value:U64)->U64{{let _=print_i64(mark);value}}
+fn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}
 fn main()->{output}{{let _guard=Mark{{n:9}};{expression}}}
 "#
         );

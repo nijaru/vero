@@ -153,7 +153,7 @@ impl BuiltinHeader {
                         access: ir::loans::Access::Exclusive,
                         referent: Box::new(Ty::Bytes),
                     },
-                    Ty::Integer(ir::IntegerType::U64),
+                    Ty::Integer(ir::IntegerType::Int),
                 ],
             ),
             Builtin::Bytes => (Ty::Bytes, vec![]),
@@ -163,13 +163,13 @@ impl BuiltinHeader {
             },
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![Ty::Integer(crate::ir::IntegerType::U64)],
+                vec![Ty::Integer(ir::IntegerType::Int)],
             ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![
                     Ty::ByteView(Origin::inferred(function, span, 0)),
-                    Ty::Integer(crate::ir::IntegerType::U64),
+                    Ty::Integer(ir::IntegerType::Int),
                 ],
             ),
             Builtin::PrintView => (
@@ -236,9 +236,7 @@ impl BuiltinHeader {
                         };
                         (output, parameters)
                     }
-                    Builtin::Len if collection => {
-                        (Ty::Integer(crate::ir::IntegerType::U64), vec![])
-                    }
+                    Builtin::Len if collection => (Ty::Integer(ir::IntegerType::Int), vec![]),
                     Builtin::AsBytes if matches!(receiver, Ty::TextView(_)) => {
                         let Ty::TextView(origin) = receiver else {
                             unreachable!("text receiver")
@@ -246,20 +244,17 @@ impl BuiltinHeader {
                         (Ty::ByteView(*origin), vec![])
                     }
                     Builtin::CountScalars if matches!(receiver, Ty::TextView(_)) => {
-                        (Ty::Integer(crate::ir::IntegerType::U64), vec![])
+                        (Ty::Integer(ir::IntegerType::Int), vec![])
                     }
                     Builtin::ByteAt if matches!(*receiver, Ty::Bytes | Ty::ByteView(_)) => (
                         Ty::Integer(crate::ir::IntegerType::U8),
-                        vec![Ty::Integer(crate::ir::IntegerType::U64)],
+                        vec![Ty::Integer(ir::IntegerType::Int)],
                     ),
                     Builtin::ListAt => {
                         let Ty::List(item) = receiver else {
                             unreachable!("resolved list element access requires a List")
                         };
-                        (
-                            *item.clone(),
-                            vec![Ty::Integer(crate::ir::IntegerType::U64)],
-                        )
+                        (*item.clone(), vec![Ty::Integer(ir::IntegerType::Int)])
                     }
                     Builtin::Slice | Builtin::TrySlice
                         if matches!(*receiver, Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_)) =>
@@ -278,8 +273,8 @@ impl BuiltinHeader {
                         (
                             output,
                             vec![
-                                Ty::Integer(crate::ir::IntegerType::U64),
-                                Ty::Integer(crate::ir::IntegerType::U64),
+                                Ty::Integer(ir::IntegerType::Int),
+                                Ty::Integer(ir::IntegerType::Int),
                             ],
                         )
                     }
@@ -296,7 +291,7 @@ impl BuiltinHeader {
                     Builtin::Set if *receiver == Ty::Bytes => (
                         Ty::Unit,
                         vec![
-                            Ty::Integer(crate::ir::IntegerType::U64),
+                            Ty::Integer(ir::IntegerType::Int),
                             Ty::Integer(crate::ir::IntegerType::U8),
                         ],
                     ),

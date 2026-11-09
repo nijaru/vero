@@ -4,10 +4,10 @@ fn less(left: int, right: int) -> Bool {
 
 fn lower_bound(values: &List[int], key: int, before: fnptr(int, int) -> Bool) -> int {
     var low = 0
-    var high = int.from(values.len())
+    var high = values.len()
     while low < high {
         let middle = low + (high - low) / 2
-        if before(values.at(U64.from(middle)), key) {
+        if before(values.at(middle), key) {
             low = middle + 1
         } else {
             high = middle
@@ -29,6 +29,6 @@ fn main() -> Result[Unit, IoError] {
     }
     let empty: List[int] = list()
     print_int(lower_bound(&empty, 1, less))?
-    print_int(int.from(empty.len()) - 1)?
+    print_int(empty.len() - 1)?
     Ok(())
 }

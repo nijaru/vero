@@ -2,12 +2,12 @@ import "pool.vro"
 
 pub struct Refused[T] {
     pub item: T,
-    pub requested: U64,
-    pub limit: U64,
+    pub requested: int,
+    pub limit: int,
 }
 
 fn append(target: &mut Bytes, part: ByteView) -> Unit {
-    var index: U64 = 0
+    var index: int = 0
     while index < part.len() {
         target.push(part.at(index))
         index = index + 1
@@ -19,7 +19,7 @@ fn append(target: &mut Bytes, part: ByteView) -> Unit {
 pub fn try_append['pool, 'data](
     var lease: pool.Lease['pool, &'data mut Bytes],
     part: ByteView,
-    limit: U64,
+    limit: int,
 ) -> Result[pool.Lease['pool, &'data mut Bytes], Refused[pool.Lease['pool, &'data mut Bytes]]] {
     if part.len() > limit {
         Err(Refused {item: lease, requested: part.len(), limit})

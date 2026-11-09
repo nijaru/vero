@@ -19,7 +19,7 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "B",
         ),
         (
-            "fn main()->I64{var b=bytes();let v=b.view();let _=b.try_reserve(18446744073709551615);I64.from(v.len())}",
+            "fn main()->I64{var b=bytes();let v=b.view();let _=b.try_reserve(int.MAX);I64.from(v.len())}",
             "B",
         ),
         (
@@ -44,7 +44,7 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N",
         ),
         (
-            "impl Bytes{fn try_reserve(self:&mut Bytes,n:U64)->Unit{let _=n}}\nfn main()->I64{0}",
+            "impl Bytes{fn try_reserve(self:&mut Bytes,n:int)->Unit{let _=n}}\nfn main()->I64{0}",
             "T",
         ),
         (
@@ -86,7 +86,7 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
     directory.write(
         "std/alloc.vro",
-        "pub fn reserve(b:&mut Bytes,n:U64)->I64{_bytes_try_reserve(b,n)}",
+        "pub fn reserve(b:&mut Bytes,n:int)->I64{_bytes_try_reserve(b,n)}",
     );
     let main = directory.write(
         "forged.vro",
@@ -145,4 +145,31 @@ fn bytes_try_push_inserts_after_reservation_and_uses_a_record_error() {
         .err()
         .expect("fallible insertion still needs a writable receiver");
     assert!(error.code.starts_with('B'), "{error:?}");
+}
+
+#[test]
+fn negative_capacity_requests_trap_after_operands_without_unwinding() {
+    let directory = Directory::new();
+    let library = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("std/alloc.vro");
+    let stderr = crate::support::trap::message(
+        &library,
+        "_bytes_try_reserve(self, additional)",
+        "negative capacity request",
+    )
+    .replace(
+        &library.canonicalize().unwrap().display().to_string(),
+        "<std/alloc.vro>",
+    );
+    for additional in ["-1", "int.MIN"] {
+        let source = format!(
+            "struct Guard{{n:I64}}\nimpl Drop for Guard{{fn drop(self:&mut Guard)->Unit{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->I64{{let _guard=Guard{{n:9}};var b=bytes();b.push(65);let _=b.try_reserve(additional());0}}"
+        );
+        let binary = directory.build(&source, "negative-capacity");
+        expect(
+            &Command::new(binary).output().unwrap(),
+            70,
+            b"1\n",
+            stderr.as_bytes(),
+        );
+    }
 }

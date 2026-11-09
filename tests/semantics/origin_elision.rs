@@ -26,7 +26,7 @@ fn native_elision_preserves_slot_borrows_aliases_and_independent_data() {
 #[test]
 fn ambiguous_result_relations_are_not_guessed_from_types_or_bodies() {
     for source in [
-        "struct Limits{end:U64}\nfn prefix(data:ByteView,limits:&Limits)->ByteView{data.slice(0,limits.end)}",
+        "struct Limits{end:int}\nfn prefix(data:ByteView,limits:&Limits)->ByteView{data.slice(0,limits.end)}",
         "struct Index{data:Bytes}\nfn find(index:&Index,key:ByteView)->ByteView{index.data.view()}",
         "fn choose(left:ByteView,right:ByteView)->ByteView{left}",
         "fn choose(left:&I64,right:&Bool)->&I64{left}",
@@ -70,9 +70,9 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
         "fn bad['data](slot:&mut &'data mut I64)->&mut &mut I64{slot}",
         "fn bad(data:ByteView)->&I64{let local=7;&local}",
         "fn bad[T](value:T,label:ByteView['static])->&T where T:'static{&value}",
-        "fn slot['data](value:&ByteView['data],label:ByteView['static])->&ByteView['data]{value}\nfn escape()->U64{let result={let local=b\"A\";slot(&local,b\"field\")};result.len()}",
-        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->U64{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
-        "fn view(data:&Bytes)->ByteView{data.view()}\nfn escape()->U64{let result={let local=bytes();view(&local)};result.len()}",
+        "fn slot['data](value:&ByteView['data],label:ByteView['static])->&ByteView['data]{value}\nfn escape()->int{let result={let local=b\"A\";slot(&local,b\"field\")};result.len()}",
+        "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->int{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
+        "fn view(data:&Bytes)->ByteView{data.view()}\nfn escape()->int{let result={let local=bytes();view(&local)};result.len()}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .err()

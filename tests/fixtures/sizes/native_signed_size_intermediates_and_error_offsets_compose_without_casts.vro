@@ -1,0 +1,28 @@
+
+fn main()->Result[Unit,IoError]{
+    let units:List[Unit]=list()
+    print_int(units.len())?
+    var empty=bytes()
+    let index=empty.len()-1
+    print_int(index)?
+    match empty.try_slice(index,index){
+        Ok(part)=>{let _=part;return Err(IoError.Read)},
+        Err(error)=>{match error{
+            SliceError.Bounds=>{empty.push(65)},
+            SliceError.Boundary(offset)=>{print_int(offset)?;return Err(IoError.Read)}
+        }}
+    }
+    print_int(empty.len())?
+    match TextView.validate(b"a\xff"){
+        Ok(text)=>{let _=text;return Err(IoError.Read)},
+        Err(error)=>{match error{Utf8Error.InvalidSequence(offset)=>{print_int(offset)?}}}
+    }
+    match "é".try_slice(0,1){
+        Ok(part)=>{let _=part;return Err(IoError.Read)},
+        Err(error)=>{match error{
+            SliceError.Bounds=>{return Err(IoError.Read)},
+            SliceError.Boundary(offset)=>{print_int(offset)?}
+        }}
+    }
+    Ok(())
+}

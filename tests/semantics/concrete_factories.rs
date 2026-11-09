@@ -40,9 +40,9 @@ fn main()->Result[I64,IoError]{{
         values.push(Edit{{value:&mut a}})
         var round=0
         while round<2{{values=forward(values);round=round+1}}
-        print_u64(values.len())?
+        print_int(values.len())?
     }}
-    {{let values=fill(&mut b);print_u64(values.len())?}}
+    {{let values=fill(&mut b);print_int(values.len())?}}
     let code=match accept_or_refuse(&mut a,false){{Ok(edit)=>{{0}},Err(code)=>{{code}}}}
     print_i64(code)?
     {{let pair=mixed(&mut b);*pair.counter=*pair.counter+1}}

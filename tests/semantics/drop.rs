@@ -296,7 +296,7 @@ fn conditional_owners_retain_cleanup_loans_on_every_initialized_path() {
 
 #[test]
 fn conditional_moves_do_not_make_source_reads_available() {
-    let source = "fn exercise(first:Bool)->U64{var data=bytes();if first{let _=data}else{};data.len()}\nfn main()->I64{0}";
+    let source = "fn exercise(first:Bool)->int{var data=bytes();if first{let _=data}else{};data.len()}\nfn main()->I64{0}";
     let error = vero::check_source(source).err().unwrap();
     assert_eq!(error.code, "B001", "{error:?}");
     assert_eq!(error.span.start, source.rfind("data").unwrap());

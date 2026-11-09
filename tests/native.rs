@@ -1474,10 +1474,7 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
             "neg-parenthesized",
             "let n = -((0x8000_0000_0000_0000))\n-n",
         ),
-        (
-            "high-bit-index",
-            "I64.from(b\"x\".at(0x8000_0000_0000_0000))",
-        ),
+        ("maximum-native-index", "I64.from(b\"x\".at(int.MAX))"),
         ("bounds", "I64.from(b\"x\".at(1))"),
         ("slice", "let v = b\"x\".slice(1, 0)\nI64.from(v.len())"),
         (

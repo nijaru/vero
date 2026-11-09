@@ -7,13 +7,13 @@ fn main()->Result[I64,IoError]{
     let row=v.make(b"AB")
     print_i64(*row.count())?
     print_i64(*v.count(&row))?
-    print_u64(v.scoped(&row,b".").len())?
+    print_int(v.scoped(&row,b".").len())?
     match v.fallible(&row){Ok(value)=>{print_i64(*value)?},Err(_)=>{return Ok(1)}}
     let escaped={let local=v.Row.new(b"XYZ");local.data()}
-    print_u64(escaped.len())?
+    print_int(escaped.len())?
     var data=bytes();data.push(65);data.push(66)
     match v.marked(data.view()){
-        v.Mark.Data(value)=>{print_u64(value.len())?}
+        v.Mark.Data(value)=>{print_int(value.len())?}
         v.Mark.Empty=>{return Ok(3)}
     }
     let limited={let end=2;v.bounded(data.view(),&end)}
