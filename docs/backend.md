@@ -11,10 +11,10 @@ source text is not used to recover operations or ownership facts.
 
 Native function instances come from checked templates in `src/ir/instances.rs`.
 Their machine identity uses the declaration and concrete physical type arguments;
-origins erase only after checking. Calls, entry, and Drop hooks use remapped
+origins erase only after checking. Calls, function addresses, entry, and Drop hooks use remapped
 instance IDs, while source identities and proof ownership stay with declarations.
 Native discovery starts at the checked hosted entry, then follows checked calls,
-cleanup hooks, and the shared field/payload/pointee type closure. Uncalled functions,
+address-taken functions, cleanup hooks, and the shared field/payload/pointee type closure. Uncalled functions,
 unused nominal declarations, and phantom call arguments are not independent roots.
 All source bodies are still checked. Hook type arguments follow the checked
 implementation-binder mapping rather than nominal argument order.
@@ -71,6 +71,10 @@ The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
 handles occupy eight bytes. F32/F64 occupy four/eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.
+Function pointers contain an LLVM code pointer, without an environment or stored
+argument/result values. Formation emits a concrete function address; invocation
+emits a genuine indirect LLVM call with the same leading hosted context and scalar
+parameter/result ABI as a direct source call.
 Checked origins erase from native layouts and signatures, not from source
 checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
@@ -171,7 +175,9 @@ no borrowed-place call operand. Copy/Move acquisition is explicit in the checked
 expression, not selected by native argument preparation. Moves disarm the previous
 owner; completed calls and constructors transfer prepared values. Abandoned prefixes
 retain their acquired owners for ordered cleanup; they do not transfer them to an
-uninvoked callee.
+uninvoked callee. Indirect invocation evaluates and loads its checked callee before
+preparing any arguments, preserving that selection through later source-slot changes
+and interrupted preparation.
 A recipe captures only its inner address during left-to-right preparation. After
 all operands complete, invocation materializes owned reference descriptors without
 reevaluating addresses. An interrupted prefix discards its captured addresses

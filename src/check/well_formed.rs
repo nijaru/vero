@@ -109,6 +109,12 @@ pub(super) fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bound
                 }
             }
         }
+        Ty::FunctionPointer(params, result) => {
+            for param in params {
+                requirements(program, param, bounds);
+            }
+            requirements(program, result, bounds);
+        }
         Ty::List(item) => requirements(program, item, bounds),
         Ty::Result(ok, error) => {
             requirements(program, ok, bounds);

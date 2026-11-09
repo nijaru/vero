@@ -80,6 +80,12 @@ impl Plan {
 
     fn ty(&mut self, ty: &TypeExpr, tokens: &Tokens) {
         match &ty.kind {
+            TypeExprKind::FunctionPointer { params, result } => {
+                for param in params {
+                    self.ty(param, tokens);
+                }
+                self.ty(result, tokens);
+            }
             TypeExprKind::Named { args, .. } => {
                 self.arguments(args.as_deref().unwrap_or(&[]), tokens)
             }

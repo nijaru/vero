@@ -9,6 +9,7 @@ mod drop;
 mod entry;
 mod families;
 mod flow;
+mod function_pointers;
 mod headers;
 mod inference;
 mod methods;
@@ -357,7 +358,8 @@ pub(crate) fn reserved_name(name: &str) -> bool {
         || ir::Builtin::free_function(name).is_some()
         || matches!(
             name,
-            "Copy"
+            "fnptr"
+                | "Copy"
                 | "Drop"
                 | "Self"
                 | "Unit"
@@ -394,6 +396,11 @@ impl Names<'_> {
                 Ty::Enum(id, _) => Some((program.enums[*id].module, &program.enums[*id].name)),
                 Ty::Reference { referent, .. } | Ty::List(referent) => {
                     pending.push(referent);
+                    None
+                }
+                Ty::FunctionPointer(params, result) => {
+                    pending.extend(params);
+                    pending.push(result);
                     None
                 }
                 Ty::Result(ok, error) => {

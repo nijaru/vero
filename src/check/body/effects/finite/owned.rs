@@ -127,13 +127,13 @@ impl FunctionChecker<'_> {
             .flat_map(|case| &case.owners)
             .collect::<BTreeSet<_>>();
         for (path, parameter) in output_leaves {
-            if self.suppliers.get(header.function, *parameter).is_empty() {
+            if self.suppliers.get(header.function(), *parameter).is_empty() {
                 // An unsupplied family still needs its checked public vacancy
                 // certificate in impossible written arms and propagation paths.
                 let vacant = self.family_transport(
                     &[],
                     &Ty::Parameter(*parameter),
-                    header.function,
+                    header.function(),
                     Port::Result(path.clone()),
                     site,
                     &BTreeSet::new(),
@@ -300,7 +300,7 @@ impl FunctionChecker<'_> {
             let transferred = self.family_transport(
                 std::slice::from_ref(input),
                 &Ty::Parameter(*parameter),
-                header.function,
+                header.function(),
                 Port::Result(destination.clone()),
                 site,
                 &BTreeSet::new(),

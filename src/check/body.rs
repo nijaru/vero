@@ -956,6 +956,15 @@ impl<'a> FunctionChecker<'a> {
         required: bool,
     ) -> Result<Expr> {
         self.live = self.flow.after[&syntax.span].clone();
+        if self.typing.function_value(syntax.span).is_some() {
+            let checked = self.function_value(syntax.span)?;
+            return self.finish_expression(
+                checked,
+                expected.filter(|_| required),
+                reading,
+                syntax.span,
+            );
+        }
         // Keep field-chain recursion outside the large expression dispatcher's
         // debug stack frame, which would otherwise grow with every suffix.
         if let ast::ExprKind::Field(base, _) = &syntax.kind {

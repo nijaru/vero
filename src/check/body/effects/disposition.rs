@@ -134,7 +134,7 @@ impl FunctionChecker<'_> {
                             provisional,
                             held,
                         } = self.disposition_image(
-                            header.function,
+                            header.function(),
                             inputs,
                             &plan.sources,
                             case,
@@ -167,7 +167,7 @@ impl FunctionChecker<'_> {
                                     &source.ty,
                                     site,
                                     &inputs[source.input].source,
-                                    self.program.destructor(&source.ty) == Some(header.function),
+                                    self.program.destructor(&source.ty) == Some(header.function()),
                                 )?;
                                 self.install_disposition_slot(
                                     &source.place,

@@ -32,6 +32,7 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub(super) enum Call {
+    Pointer,
     Function {
         function: usize,
         types: Vec<Ty>,
@@ -49,6 +50,14 @@ pub(super) enum Call {
         builtin: Builtin,
         annotation: Option<Ty>,
     },
+}
+
+#[derive(Clone)]
+pub(super) struct FunctionValue {
+    pub function: usize,
+    pub types: Vec<Ty>,
+    pub origins: Vec<Origin>,
+    pub prefix: Option<Ty>,
 }
 
 #[derive(Clone)]
@@ -107,6 +116,7 @@ pub(super) struct Typing {
     locals: BTreeMap<usize, Ty>,
     uses: BTreeMap<Span, TypeUse>,
     calls: BTreeMap<Span, Call>,
+    function_values: BTreeMap<Span, FunctionValue>,
     fields: BTreeMap<Span, Field>,
     records: BTreeMap<Span, Vec<usize>>,
     constructors: BTreeMap<Span, Constructor>,
@@ -117,6 +127,10 @@ pub(super) struct Typing {
 }
 
 impl Typing {
+    pub fn function_value(&self, span: Span) -> Option<&FunctionValue> {
+        self.function_values.get(&span)
+    }
+
     pub fn resolve(
         program: &CheckedProgram,
         names: &Names<'_>,
@@ -283,6 +297,9 @@ impl Typing {
         for ty in self.types.values_mut().chain(self.locals.values_mut()) {
             *ty = resolve(ty);
         }
+        for (span, ty) in &self.types {
+            super::function_pointers::validate(program, ty, *span, true)?;
+        }
         for facts in self.uses.values_mut() {
             facts
                 .application
@@ -303,6 +320,14 @@ impl Typing {
             }
             if let Some(ty) = &mut constructor.payload {
                 *ty = resolve(ty);
+            }
+        }
+        for value in self.function_values.values_mut() {
+            for ty in &mut value.types {
+                *ty = resolve(ty);
+            }
+            if let Some(prefix) = &mut value.prefix {
+                *prefix = resolve(prefix);
             }
         }
         for call in self.calls.values_mut() {
@@ -329,7 +354,7 @@ impl Typing {
                         *ty = resolve(ty);
                     }
                 }
-                Call::Constructor => {}
+                Call::Constructor | Call::Pointer => {}
             }
         }
         for facts in self.destructures.values_mut() {
@@ -790,10 +815,13 @@ impl Elaborator<'_> {
             ast::ExprKind::Bytes(_) => Ty::ByteView(Origin::Static),
             ast::ExprKind::Text(_) => Ty::TextView(Origin::Static),
             ast::ExprKind::Name(name) => {
-                let id = self.flow.local(syntax).ok_or_else(|| {
-                    Diagnostic::new(span, "N002", format!("unknown value {name}"))
-                })?;
-                self.facts.locals[&id].clone()
+                if let Some(id) = self.flow.local(syntax) {
+                    self.facts.locals[&id].clone()
+                } else {
+                    self.function_value(syntax, expected)?.ok_or_else(|| {
+                        Diagnostic::new(span, "N002", format!("unknown value {name}"))
+                    })?
+                }
             }
             ast::ExprKind::ContextualCase(name) => {
                 self.contextual_case(name, None, span, expected, admitted)?
@@ -847,11 +875,13 @@ impl Elaborator<'_> {
                 self.field(syntax, base, name, expected, admitted)?
             }
             ast::ExprKind::Specialize { .. } => {
-                return Err(Diagnostic::new(
-                    span,
-                    "T010",
-                    "application needs a call or constructor",
-                ));
+                self.function_value(syntax, expected)?.ok_or_else(|| {
+                    Diagnostic::new(
+                        span,
+                        "T010",
+                        "application needs a resolved function or constructor",
+                    )
+                })?
             }
             ast::ExprKind::Call { callee, args } => {
                 self.call(callee, args, span, expected, admitted)?

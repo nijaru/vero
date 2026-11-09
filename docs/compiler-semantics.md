@@ -125,6 +125,19 @@ operational supplier, outlives, and invariant-application checks. Remainder leav
 reuse their `(source span, field index)` local identities across lexical passes.
 No unresolved component or numeric variable enters the executable checked program.
 
+Function values keep their structural pointer type separate from the selected
+source declaration and its type/origin arguments. Lexical inference fixes one
+instantiation per binding; native instances do not recheck that source body.
+`check/function_pointers.rs` validates the current closed, borrow-free invocation
+boundary after nominal classification and again after lexical inference. It
+inspects nested contracts separately from stored borrowing, including substituted
+nominal fields. Source calls and standalone pointer contracts share `CallHeader`
+and operand preparation; pointer contracts do not invent declaration/proof IDs.
+Their admitted interface has no caller-borrowing effects, but ordinary acquisition,
+ownership transfer and cleanup still apply. Open producer contracts such as
+`fnptr() -> T` remain rejected: admitting them would invalidate the input-only
+opaque-family inventory and supplier universe.
+
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
 through any type constructor, and checks unused definitions too. Public alias
@@ -381,7 +394,9 @@ An Exclusive borrower can nevertheless replace initialized referent contents and
 destroy the displaced value; ordinary known-slot effects still account for that
 access. No harmless-hook or private-body analysis is used. Exclusive descendants,
 opaque stored values, Bytes/List and other owning primitives, owned hooked shells,
-and callable/extractor capabilities remain excluded. New operations or producer
+and open callable/extractor capabilities remain excluded. Closed, borrow-free
+function pointers are metadata: their admitted contracts cannot manufacture a rigid
+opaque T or expose caller loans. New operations or producer
 requirements must revisit the closure.
 
 Each such subtree contributes one empty owner case, not a T supplier; builtin

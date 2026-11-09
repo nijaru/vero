@@ -227,7 +227,10 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
             collect_expr_types(program, left, types);
             collect_expr_types(program, right, types);
         }
-        ExprKind::Call { args, .. } => {
+        ExprKind::Call { target, args, .. } => {
+            if let super::Call::Pointer(callee) = target {
+                collect_expr_types(program, callee, types);
+            }
             // Phantom generic arguments identify callees, but do not themselves
             // require a layout or select cleanup. Callee types supply real roots.
             for operand in args {
@@ -286,7 +289,8 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         ExprKind::Loop { body } | ExprKind::Block(body) => {
             collect_block_types(program, body, types);
         }
-        ExprKind::NumericLiteral
+        ExprKind::Function { .. }
+        | ExprKind::NumericLiteral
         | ExprKind::Float(_)
         | ExprKind::Int(_)
         | ExprKind::Bool(_)
@@ -415,14 +419,21 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 ExprKind::Binary(_, left, right) => {
                     pending.extend([Node::Expr(left), Node::Expr(right)])
                 }
+                ExprKind::Function {
+                    function, types, ..
+                } => {
+                    calls.push((*function, types.as_slice(), expr.span));
+                }
                 ExprKind::Call {
                     target,
                     types,
                     args,
                     ..
                 } => {
-                    if let Call::Function(id) = target {
-                        calls.push((*id, types.as_slice(), expr.span));
+                    match target {
+                        Call::Function(id) => calls.push((*id, types.as_slice(), expr.span)),
+                        Call::Pointer(callee) => pending.push(Node::Expr(callee)),
+                        Call::Builtin(_) => {}
                     }
                     pending.extend(args.iter().map(|operand| Node::Expr(&operand.value)));
                 }

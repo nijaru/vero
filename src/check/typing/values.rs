@@ -245,6 +245,9 @@ impl Elaborator<'_> {
                 return Ok(ty);
             }
         }
+        if let Some(ty) = self.function_value(syntax, expected)? {
+            return Ok(ty);
+        }
         let mut ty = self.expr(base, None, true, admitted)?;
         ty = self.resolved(&ty);
         let mut root = &ty;

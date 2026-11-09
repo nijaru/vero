@@ -30,7 +30,7 @@ impl CheckedProgram {
             } else {
                 match ty {
                     Ty::TypeVariable(_) => None,
-                    Ty::List(_) => Some(true),
+                    Ty::List(_) | Ty::FunctionPointer(..) => Some(true),
                     Ty::Reference { referent, .. } => visit(program, referent, memo),
                     Ty::Result(ok, error) => {
                         match (visit(program, ok, memo), visit(program, error, memo)) {

@@ -1,0 +1,21 @@
+fn identity[T](value: T) -> T {
+    value
+}
+
+fn apply(callback: fnptr(I64) -> I64, value: I64) -> I64 {
+    callback(value)
+}
+
+fn make_values() -> List[I64] {
+    var values: List[I64] = list()
+    values.push(42)
+    values
+}
+
+fn main() -> Result[Unit, IoError] {
+    let callback: fnptr(I64) -> I64 = identity
+    let factory: fnptr() -> List[I64] = make_values
+    let values = factory()
+    print_i64(apply(callback, values.at(0)))?
+    Ok(())
+}

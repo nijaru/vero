@@ -27,6 +27,31 @@ impl FunctionChecker<'_> {
             self.admit_type_use(&application)?;
         }
         match facts {
+            typing::Call::Pointer => {
+                let callee = self.expr(callee, None)?;
+                let callee = self.own(callee)?;
+                if !self.program.inhabited(&callee.ty) {
+                    let scope = self.hypothetical();
+                    let mut hypothetical = Vec::new();
+                    for syntax in args {
+                        let value = self.expr(syntax, None)?;
+                        hypothetical.push(self.own(value)?);
+                    }
+                    self.finish_hypothetical_operands(scope, hypothetical.iter_mut(), span)?;
+                    return Ok(callee);
+                }
+                let Ty::FunctionPointer(params, result) = &callee.ty else {
+                    unreachable!("resolved indirect callee")
+                };
+                let signature = crate::ir::Signature::pointer(params, result);
+                self.prepared_call(
+                    crate::check::call_header::CallHeader::pointer(&signature),
+                    Call::Pointer(Box::new(callee)),
+                    None,
+                    args,
+                    span,
+                )
+            }
             typing::Call::Exchange {
                 builtin,
                 annotation,
@@ -185,6 +210,15 @@ impl FunctionChecker<'_> {
         {
             args.truncate(index + 1);
             let terminal = args.pop().expect("diverging argument").value;
+            if let Call::Pointer(callee) = target {
+                args.insert(
+                    0,
+                    PreparedOperand {
+                        value: *callee,
+                        storage: crate::ir::OperandStorage::Owned,
+                    },
+                );
+            }
             self.expression(
                 Ty::Never,
                 ExprKind::Sequence {

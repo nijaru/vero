@@ -157,6 +157,13 @@ impl Names<'_> {
         position: Position,
     ) -> Result<Ty> {
         let ty = match &syntax.kind {
+            TypeExprKind::FunctionPointer { params, result } => Ty::FunctionPointer(
+                params
+                    .iter()
+                    .map(|ty| self.type_in(program, module, ty, origins, position))
+                    .collect::<Result<_>>()?,
+                Box::new(self.type_in(program, module, result, origins, position)?),
+            ),
             TypeExprKind::Reference {
                 origin,
                 exclusive,
@@ -357,6 +364,7 @@ impl Names<'_> {
 }
 
 pub(super) fn supported(program: &crate::ir::CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
+    super::function_pointers::validate(program, ty, span, false)?;
     if ty.is_open() {
         return super::aliases::template_supported(program, ty, span, false);
     }
@@ -502,6 +510,7 @@ pub(super) fn supported_context(
     span: Span,
     context: MemberContext,
 ) -> Result<()> {
+    super::function_pointers::validate(program, ty, span, false)?;
     fn visit(
         program: &crate::ir::CheckedProgram,
         ty: &Ty,

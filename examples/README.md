@@ -23,12 +23,13 @@ Replace `hello.vro` with another file to run it.
 |---|---|---|
 | [hello.vro](basics/hello.vro) | Printing, output errors and successful process exit | `Hello, Vero!` |
 | [functions.vro](basics/functions.vro) | Function arguments/results, `var`, arithmetic and `while` | `42`, `0`, `1`, `2` |
+| [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
 | [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
 | [borrowing.vro](basics/borrowing.vro) | A borrowed record with inferred helper origins; consuming metadata does not copy the bytes | `AB`, `AB` |
 | [generics.vro](basics/generics.vro) | One borrowed-record API for different types; select a type without repeating origin arguments | `42`, `65` |
 | [errors.vro](basics/errors.vro) | A domain error, `Result`, propagation with `?` and explicit handling | `11`, `division by zero` |
 
-Every output line ends with LF. All six programs handle their sample inputs and
+Every output line ends with LF. All seven programs handle their sample inputs and
 exit zero with no stderr. Output failures propagate `IoError` instead.
 
 In `collections.vro`, `total(&values)` borrows the list, so the caller can still

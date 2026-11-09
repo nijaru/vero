@@ -60,6 +60,12 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     }
                 }
                 TypeExprKind::Reference { referent, .. } => push(Node::Type(referent)),
+                TypeExprKind::FunctionPointer { params, result } => {
+                    for param in params {
+                        push(Node::Type(param));
+                    }
+                    push(Node::Type(result));
+                }
             },
             Node::Expr(expr) => match &expr.kind {
                 ExprKind::Number(_)

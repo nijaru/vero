@@ -76,7 +76,8 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             | Ty::Integer(_)
             | Ty::Float(_)
             | Ty::Bool
-            | Ty::BuiltinEnum(_) => {}
+            | Ty::BuiltinEnum(_)
+            | Ty::FunctionPointer(..) => {}
             Ty::Record(id, _) => {
                 pending.extend(
                     (0..program.records[*id].fields.len())

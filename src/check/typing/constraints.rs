@@ -175,6 +175,13 @@ impl Elaborator<'_> {
                 self.constrain_shape(t, u, span)?;
                 true
             }
+            (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) if a.len() == c.len() => {
+                for (a, c) in a.iter().zip(c) {
+                    self.constrain_shape(a, c, span)?;
+                }
+                self.constrain_shape(b, d, span)?;
+                true
+            }
             (Ty::List(t), Ty::List(u)) => {
                 self.constrain_shape(t, u, span)?;
                 true
@@ -319,6 +326,10 @@ impl Elaborator<'_> {
                     // Cases receive the applied type with its unresolved arguments;
                     // they do not choose a new application or fresh origins.
                     self.constrain_shape(&actual, &expected, span)?;
+                }
+                (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) if a.len() == c.len() => {
+                    pending.extend(a.into_iter().zip(c).map(|(a, c)| (a, c, false)));
+                    pending.push((*b, *d, false));
                 }
                 (Ty::List(actual), Ty::List(expected)) => {
                     pending.push((*actual, *expected, false));

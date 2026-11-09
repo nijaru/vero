@@ -14,7 +14,7 @@ use crate::ir::{
 use crate::source::{Diagnostic, Result, Span};
 
 pub(super) struct CallHeader<'a> {
-    pub function: usize,
+    pub declaration: Option<usize>,
     pub signature: &'a Signature,
     pub types: Vec<Ty>,
     pub origins: Vec<Origin>,
@@ -189,7 +189,7 @@ impl<'a> CallHeader<'a> {
             "instantiated call origins"
         );
         Self {
-            function,
+            declaration: Some(function),
             signature,
             types,
             origins,
@@ -269,8 +269,21 @@ impl<'a> CallHeader<'a> {
         header
     }
 
+    pub fn pointer(signature: &'a Signature) -> Self {
+        Self {
+            declaration: None,
+            signature,
+            types: vec![],
+            origins: vec![],
+        }
+    }
+
+    pub fn function(&self) -> usize {
+        self.declaration.expect("named declaration contract")
+    }
+
     fn substitution(&self) -> Substitution<'_> {
-        Substitution::function(self.function, &self.types, &self.origins)
+        Substitution::function(self.function(), &self.types, &self.origins)
     }
 
     pub fn origin(&self, origin: Origin) -> Origin {
@@ -278,12 +291,16 @@ impl<'a> CallHeader<'a> {
             Origin::Parameter {
                 owner: Owner::Function(function),
                 index,
-            } if function == self.function => self.origins[index],
+            } if Some(function) == self.declaration => self.origins[index],
             other => other,
         }
     }
     pub fn ty(&self, ty: &Ty) -> Ty {
-        self.substitution().ty(ty)
+        if self.declaration.is_some() {
+            self.substitution().ty(ty)
+        } else {
+            ty.clone()
+        }
     }
     pub fn requirements(&self) -> impl Iterator<Item = (Origin, Origin)> + '_ {
         self.signature

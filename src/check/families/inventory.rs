@@ -130,7 +130,12 @@ fn inventory(
                 maximum: element.maximum.filter(|maximum| maximum.is_empty()),
             })
         }
-        Ty::Unit | Ty::Integer(_) | Ty::Float(_) | Ty::Bool | Ty::Bytes => Some(Inventory::empty()),
+        Ty::Unit
+        | Ty::Integer(_)
+        | Ty::Float(_)
+        | Ty::Bool
+        | Ty::Bytes
+        | Ty::FunctionPointer(..) => Some(Inventory::empty()),
         Ty::NumericVariable(_) | Ty::TypeVariable(_) => {
             unreachable!("resolved interface inventory")
         }

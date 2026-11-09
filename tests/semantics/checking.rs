@@ -511,7 +511,7 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
             "enum E['a]{Empty}\nfn main()->I64{let E=1;E['static].Empty()}",
             "T010",
         ),
-        ("fn f['a]()->I64{0}\nfn main()->I64{f['static]}", "T010"),
+        ("fn f['a]()->I64{0}\nfn main()->I64{f['static]}", "T001"),
     ] {
         rejects(source, code);
     }

@@ -114,7 +114,7 @@ impl FunctionChecker<'_> {
                     let transferred = self.family_transport(
                         &inputs,
                         &family,
-                        header.function,
+                        header.function(),
                         Port::Result(result_payload.clone()),
                         site,
                         &BTreeSet::new(),
@@ -222,7 +222,7 @@ impl FunctionChecker<'_> {
                 referent,
                 site,
                 &crate::ir::incoming::Incoming::new(0, vec![]),
-                self.program.destructor(referent) == Some(header.function),
+                self.program.destructor(referent) == Some(header.function()),
             )?;
             let mut empty = Borrowing::default();
             empty.presence.select(&[], discarded);

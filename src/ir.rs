@@ -74,6 +74,7 @@ pub(crate) enum Ty {
         referent: Box<Ty>,
     },
     BuiltinEnum(BuiltinEnum),
+    FunctionPointer(Vec<Ty>, Box<Ty>),
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     Record(usize, Vec<parameters::Argument>),
@@ -174,6 +175,27 @@ pub(crate) struct Signature {
     pub bounds: origins::Bounds,
     pub params: Vec<Param>,
     pub result: Ty,
+}
+
+impl Signature {
+    pub fn pointer(params: &[Ty], result: &Ty) -> Self {
+        Self {
+            implementation: None,
+            name: "function pointer".into(),
+            parameters: Default::default(),
+            type_requirements: vec![],
+            bounds: Default::default(),
+            params: params
+                .iter()
+                .map(|ty| Param {
+                    name: String::new(),
+                    mutable: false,
+                    ty: ty.clone(),
+                })
+                .collect(),
+            result: result.clone(),
+        }
+    }
 }
 
 pub(crate) struct Implementation {
@@ -332,6 +354,15 @@ impl CheckedProgram {
                 self.type_name(referent)
             ),
             Ty::BuiltinEnum(kind) => kind.name().into(),
+            Ty::FunctionPointer(params, result) => format!(
+                "fnptr({}) -> {}",
+                params
+                    .iter()
+                    .map(|ty| self.type_name(ty))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                self.type_name(result)
+            ),
             Ty::List(item) => format!("List[{}]", self.type_name(item)),
             Ty::Result(ok, error) => {
                 format!("Result[{}, {}]", self.type_name(ok), self.type_name(error))
@@ -497,15 +528,13 @@ impl CheckedProgram {
 fn substitute_arguments(
     arguments: &[parameters::Argument],
     origins: &impl Fn(Origin) -> Origin,
-    types: &impl Fn(parameters::TypeParameter) -> Ty,
+    type_term: &impl Fn(&Ty) -> Ty,
 ) -> Vec<parameters::Argument> {
     arguments
         .iter()
         .map(|argument| match argument {
             parameters::Argument::Origin(origin) => parameters::Argument::Origin(origins(*origin)),
-            parameters::Argument::Type(ty) => {
-                parameters::Argument::Type(ty.substitute_parameters(origins, types))
-            }
+            parameters::Argument::Type(ty) => parameters::Argument::Type(type_term(ty)),
         })
         .collect()
 }
@@ -513,17 +542,23 @@ fn substitute_arguments(
 impl Ty {
     // Children of a written type term, not the fields of a nominal value.
     pub fn terms(&self) -> impl Iterator<Item = &Ty> {
-        let (first, second, arguments) = match self {
-            Ty::Reference { referent, .. } | Ty::List(referent) => {
-                (Some(referent.as_ref()), None, &[][..])
+        let (first, second, arguments, parameters) = match self {
+            Ty::FunctionPointer(params, result) => {
+                (Some(result.as_ref()), None, &[][..], params.as_slice())
             }
-            Ty::Result(ok, error) => (Some(ok.as_ref()), Some(error.as_ref()), &[][..]),
-            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => (None, None, arguments.as_slice()),
-            _ => (None, None, &[][..]),
+            Ty::Reference { referent, .. } | Ty::List(referent) => {
+                (Some(referent.as_ref()), None, &[][..], &[][..])
+            }
+            Ty::Result(ok, error) => (Some(ok.as_ref()), Some(error.as_ref()), &[][..], &[][..]),
+            Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
+                (None, None, arguments.as_slice(), &[][..])
+            }
+            _ => (None, None, &[][..], &[][..]),
         };
         first
             .into_iter()
             .chain(second)
+            .chain(parameters)
             .chain(arguments.iter().filter_map(|argument| match argument {
                 parameters::Argument::Type(ty) => Some(ty),
                 parameters::Argument::Origin(_) => None,
@@ -557,6 +592,10 @@ impl Ty {
         while let Some(ty) = pending.pop() {
             match ty {
                 Ty::Parameter(_) => return true,
+                Ty::FunctionPointer(params, result) => {
+                    pending.extend(params);
+                    pending.push(result);
+                }
                 Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
                 Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
@@ -586,6 +625,40 @@ impl Ty {
         }
     }
 
+    // Component inference may freshen stored descriptor/application origins,
+    // never the fixed invocation contract of a function pointer.
+    pub fn substitute_embedded_origins(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
+        match self {
+            Self::ByteView(origin) => Self::ByteView(origins(*origin)),
+            Self::TextView(origin) => Self::TextView(origins(*origin)),
+            Self::Reference {
+                origin,
+                access,
+                referent,
+            } => Self::Reference {
+                origin: origins(*origin),
+                access: *access,
+                referent: Box::new(referent.substitute_embedded_origins(origins)),
+            },
+            Self::List(item) => Self::List(Box::new(item.substitute_embedded_origins(origins))),
+            Self::Result(ok, error) => Self::Result(
+                Box::new(ok.substitute_embedded_origins(origins)),
+                Box::new(error.substitute_embedded_origins(origins)),
+            ),
+            Self::Record(id, args) | Self::Enum(id, args) => {
+                let args = substitute_arguments(args, origins, &|ty| {
+                    ty.substitute_embedded_origins(origins)
+                });
+                if matches!(self, Self::Record(..)) {
+                    Self::Record(*id, args)
+                } else {
+                    Self::Enum(*id, args)
+                }
+            }
+            _ => self.clone(),
+        }
+    }
+
     pub fn substitute(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
         self.substitute_parameters(origins, &Self::Parameter)
     }
@@ -608,13 +681,30 @@ impl Ty {
                 access: *access,
                 referent: Box::new(referent.substitute_parameters(origins, types)),
             },
+            Self::FunctionPointer(params, result) => Self::FunctionPointer(
+                params
+                    .iter()
+                    .map(|ty| ty.substitute_parameters(origins, types))
+                    .collect(),
+                Box::new(result.substitute_parameters(origins, types)),
+            ),
             Self::List(item) => Self::List(Box::new(item.substitute_parameters(origins, types))),
             Self::Result(ok, error) => Self::Result(
                 Box::new(ok.substitute_parameters(origins, types)),
                 Box::new(error.substitute_parameters(origins, types)),
             ),
-            Self::Record(id, args) => Self::Record(*id, substitute_arguments(args, origins, types)),
-            Self::Enum(id, args) => Self::Enum(*id, substitute_arguments(args, origins, types)),
+            Self::Record(id, args) => Self::Record(
+                *id,
+                substitute_arguments(args, origins, &|ty| {
+                    ty.substitute_parameters(origins, types)
+                }),
+            ),
+            Self::Enum(id, args) => Self::Enum(
+                *id,
+                substitute_arguments(args, origins, &|ty| {
+                    ty.substitute_parameters(origins, types)
+                }),
+            ),
             _ => self.clone(),
         }
     }
@@ -771,7 +861,7 @@ impl Expr {
             ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Deref(_) => false,
             ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Call { target, .. } => match target {
-                Call::Function(_) => true,
+                Call::Function(_) | Call::Pointer(_) => true,
                 Call::Builtin(builtin) => match builtin {
                     Builtin::ListAt => false,
                     Builtin::Replace
@@ -803,6 +893,7 @@ impl Expr {
                 },
             },
             ExprKind::Sequence { .. }
+            | ExprKind::Function { .. }
             | ExprKind::NumericLiteral
             | ExprKind::Float(_)
             | ExprKind::Int(_)
@@ -840,6 +931,11 @@ pub(crate) enum ExprKind {
     Bytes(Vec<u8>),
     Unit,
     Local(usize),
+    Function {
+        function: usize,
+        types: Vec<Ty>,
+        origins: Vec<Origin>,
+    },
     Copy(Box<Expr>),
     Move(Box<Expr>),
     Coerce(Box<Expr>),
@@ -889,8 +985,8 @@ pub(crate) enum ExprKind {
     Block(Block),
 }
 
-#[derive(Clone, Copy)]
 pub(crate) enum Call {
+    Pointer(Box<Expr>),
     Function(usize),
     Builtin(Builtin),
 }

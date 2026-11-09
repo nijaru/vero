@@ -26,6 +26,10 @@ pub struct TypeExpr {
 
 #[derive(Clone, Debug)]
 pub enum TypeExprKind {
+    FunctionPointer {
+        params: Vec<TypeExpr>,
+        result: Box<TypeExpr>,
+    },
     Named {
         path: Vec<String>,
         args: Option<Vec<TypeArg>>,

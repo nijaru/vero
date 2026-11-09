@@ -106,6 +106,10 @@ impl Components {
                 access: *access,
                 referent: Box::new(self.ty(referent)),
             },
+            Ty::FunctionPointer(params, result) => Ty::FunctionPointer(
+                params.iter().map(|ty| self.ty(ty)).collect(),
+                Box::new(self.ty(result)),
+            ),
             Ty::List(item) => Ty::List(Box::new(self.ty(item))),
             Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
             Ty::Record(id, arguments) => Ty::Record(*id, self.arguments(arguments)),
@@ -172,7 +176,7 @@ impl Components {
                     .enumerate()
                     .map(|(index, origin)| (origin, Origin::component(function, variable, index)))
                     .collect::<BTreeMap<_, _>>();
-                ty.substitute(&|origin| substitutions[&origin])
+                ty.substitute_embedded_origins(&|origin| substitutions[&origin])
             } else {
                 ty.clone()
             };

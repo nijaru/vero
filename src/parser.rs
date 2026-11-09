@@ -688,6 +688,33 @@ impl<'a> Parser<'a> {
                 },
             });
         }
+        if matches!(self.peek().kind, Kind::Ident("fnptr")) {
+            let start = self.bump().span;
+            self.newlines();
+            self.expect(&Kind::LParen, "'(' after fnptr")?;
+            self.newlines();
+            let mut params = Vec::new();
+            while !self.at(&Kind::RParen) {
+                params.push(self.ty(true)?);
+                self.newlines();
+                if self.at(&Kind::RParen) {
+                    break;
+                }
+                self.expect(&Kind::Comma, "',' between function-pointer parameter types")?;
+                self.newlines();
+            }
+            self.expect(&Kind::RParen, "')' after function-pointer parameter types")?;
+            self.newlines();
+            self.expect(&Kind::Arrow, "'->' and a function-pointer result type")?;
+            let result = self.ty(true)?;
+            return Ok(TypeExpr {
+                span: start.join(result.span),
+                kind: TypeExprKind::FunctionPointer {
+                    params,
+                    result: Box::new(result),
+                },
+            });
+        }
         let (path, mut span) = self.path(multiline)?;
         if multiline && self.at_after_newlines(&Kind::LBracket) {
             self.newlines();

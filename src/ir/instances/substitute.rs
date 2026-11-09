@@ -146,6 +146,18 @@ impl Substitute<'_> {
             ExprKind::Bytes(value) => ExprKind::Bytes(value.clone()),
             ExprKind::Unit => ExprKind::Unit,
             ExprKind::Local(id) => ExprKind::Local(*id),
+            ExprKind::Function {
+                function,
+                types,
+                origins,
+            } => {
+                let types: Vec<_> = types.iter().map(|ty| self.ty(ty)).collect();
+                ExprKind::Function {
+                    function: self.builder.id(*function, &types),
+                    types,
+                    origins: origins.clone(),
+                }
+            }
             ExprKind::Copy(value) => ExprKind::Copy(Box::new(self.expr(value))),
             ExprKind::Move(value) => ExprKind::Move(Box::new(self.expr(value))),
             ExprKind::Coerce(value) => ExprKind::Coerce(Box::new(self.expr(value))),
@@ -170,6 +182,7 @@ impl Substitute<'_> {
                 let target = match target {
                     Call::Function(id) => Call::Function(self.builder.id(*id, &types)),
                     Call::Builtin(builtin) => Call::Builtin(*builtin),
+                    Call::Pointer(callee) => Call::Pointer(Box::new(self.expr(callee))),
                 };
                 ExprKind::Call {
                     target,

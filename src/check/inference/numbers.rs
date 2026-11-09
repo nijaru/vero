@@ -226,6 +226,10 @@ impl Numbers {
                 referent: Box::new(self.ty(referent)),
             },
             Ty::List(item) => Ty::List(Box::new(self.ty(item))),
+            Ty::FunctionPointer(params, result) => Ty::FunctionPointer(
+                params.iter().map(|ty| self.ty(ty)).collect(),
+                Box::new(self.ty(result)),
+            ),
             Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
             Ty::Record(id, arguments) => Ty::Record(
                 *id,

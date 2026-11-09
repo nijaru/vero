@@ -84,6 +84,11 @@ impl Inference {
                 },
             )
             | (Ty::List(left), Ty::List(right)) => self.numeric_compatible(left, right),
+            (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) => {
+                a.len() == c.len()
+                    && a.iter().zip(c).all(|(a, c)| self.numeric_compatible(a, c))
+                    && self.numeric_compatible(b, d)
+            }
             (Ty::Result(a, b), Ty::Result(c, d)) => {
                 self.numeric_compatible(a, c) && self.numeric_compatible(b, d)
             }
@@ -414,12 +419,24 @@ impl Inference {
                 self.expression(left);
                 self.expression(right);
             }
+            ir::ExprKind::Function { types, origins, .. } => {
+                for ty in types {
+                    *ty = self.ty(ty);
+                }
+                for origin in origins {
+                    *origin = self.resolve(*origin);
+                }
+            }
             ir::ExprKind::Call {
+                target,
                 types,
                 origins,
                 args,
                 ..
             } => {
+                if let ir::Call::Pointer(callee) = target {
+                    self.expression(callee);
+                }
                 for ty in types {
                     *ty = self.ty(ty);
                 }

@@ -110,7 +110,7 @@ impl FunctionChecker<'_> {
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
-        let id = header.function;
+        let id = header.function();
         let signature = header.signature;
         assert_eq!(
             values.len(),
@@ -177,7 +177,7 @@ impl FunctionChecker<'_> {
         transports: Vec<transport::Transport>,
     ) -> Result<Borrowing> {
         let span = site.span();
-        let id = header.function;
+        let id = header.function();
         let signature = header.signature;
         let exact_families = planned.is_some();
         // The closed Owned grammar has only whole, unconstrained T operations

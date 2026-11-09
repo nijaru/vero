@@ -6,6 +6,170 @@ use crate::{
 };
 
 impl Elaborator<'_> {
+    pub(super) fn function_value(
+        &mut self,
+        syntax: &ast::Expr,
+        expected: Option<&Ty>,
+    ) -> Result<Option<Ty>> {
+        if self.flow.local(syntax).is_some() {
+            return Ok(None);
+        }
+        let Some(path) = syntax.path() else {
+            return Ok(None);
+        };
+        let span = syntax.span;
+        let (function, prefix) =
+            if let Some(associated) = self.values.associated(&path, syntax, span)? {
+                (associated.member.function, Some(associated.prefix))
+            } else {
+                match self
+                    .values
+                    .names
+                    .symbol(self.values.module, &path.names, span)
+                {
+                    Ok(Symbol::Function(function)) => (function, None),
+                    Err(error)
+                        if path.names.len() == 1
+                            || self.values.names.inputs[self.values.module]
+                                .imports
+                                .contains_key(&path.names[0]) =>
+                    {
+                        return Err(error);
+                    }
+                    _ => return Ok(None),
+                }
+            };
+        let (header, mut application) = CallHeader::source(
+            self.values.program,
+            self.values.names,
+            self.values.module,
+            self.values.function,
+            function,
+            if prefix.is_some() {
+                path.arguments_for(path.names.len())
+            } else {
+                path.arguments(path.names.len(), span)?
+            },
+            self.values.program.signatures[function].params.len(),
+            false,
+            span,
+        )?;
+        let prefix = if let Some(prefix) = prefix {
+            self.prepare_use(&prefix)?;
+            let ty = prefix.application.ty;
+            application.arguments.push(ty.clone());
+            application.arguments.extend(prefix.application.arguments);
+            application
+                .type_requirements
+                .extend(prefix.application.type_requirements);
+            application
+                .obligations
+                .extend(prefix.application.obligations);
+            Some(ty)
+        } else {
+            None
+        };
+        let ty = Ty::FunctionPointer(
+            header
+                .signature
+                .params
+                .iter()
+                .map(|p| header.ty(&p.ty))
+                .collect(),
+            Box::new(header.ty(&header.signature.result)),
+        );
+        application.ty = ty.clone();
+        let application = crate::check::value_types::TypeUse {
+            span,
+            application,
+            context: None,
+        };
+        self.prepare_use(&application)?;
+        if let Some(prefix) = &prefix {
+            let target = header.ty(&self
+                .values
+                .program
+                .implementation_target(function)
+                .expect("associated implementation"));
+            self.constrain(prefix, &target, span)?;
+        }
+        if let Some(expected) = expected {
+            self.constrain_shape(&ty, expected, span)?;
+        }
+        self.facts.uses.insert(span, application);
+        self.facts.function_values.insert(
+            span,
+            super::FunctionValue {
+                function,
+                types: header.types,
+                origins: header.origins,
+                prefix,
+            },
+        );
+        Ok(Some(ty))
+    }
+
+    fn pointer_call(
+        &mut self,
+        callee: &ast::Expr,
+        args: &[ast::Expr],
+        span: Span,
+        expected: Option<&Ty>,
+        admitted: bool,
+    ) -> Result<Ty> {
+        let ty = self.expr(callee, None, true, admitted)?;
+        let ty = self.resolved(&ty);
+        if matches!(ty, Ty::TypeVariable(_)) {
+            for arg in args {
+                self.expr(arg, None, false, admitted)?;
+            }
+            return Ok(self.deferred(span));
+        }
+        let (params, result, mut continuing) = match &ty {
+            Ty::FunctionPointer(params, result) => (params.clone(), *result.clone(), true),
+            _ if self.inhabited(&ty) == Some(false) => (vec![], Ty::Never, false),
+            _ => {
+                return Err(Diagnostic::new(
+                    callee.span,
+                    "T001",
+                    "value is not a function pointer",
+                ));
+            }
+        };
+        if continuing && params.len() != args.len() {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                format!(
+                    "function pointer expects {} argument(s), found {}",
+                    params.len(),
+                    args.len()
+                ),
+            ));
+        }
+        let mut unknown = false;
+        for (index, arg) in args.iter().enumerate() {
+            let contextual = params.get(index);
+            let actual = self.expr(arg, contextual, false, admitted && continuing)?;
+            if let Some(contextual) = contextual {
+                self.constrain(&actual, contextual, arg.span)?;
+            }
+            unknown |= self.inhabited(&actual).is_none();
+            continuing &= self.inhabited(&actual) != Some(false);
+        }
+        self.facts.calls.insert(span, Call::Pointer);
+        if !continuing {
+            Ok(Ty::Never)
+        } else if unknown {
+            if let Some(expected) = expected {
+                self.defer_hint(result.clone(), expected.clone(), span);
+            }
+            Ok(self.deferred_result(result, span))
+        } else {
+            Ok(result)
+        }
+    }
+
     pub(super) fn call(
         &mut self,
         callee: &ast::Expr,
@@ -217,6 +381,15 @@ impl Elaborator<'_> {
                 }
                 return Ok(self.deferred(span));
             }
+            if explicit.is_none()
+                && let Ty::Record(id, _) = base_ty
+                && self.values.program.records[*id]
+                    .fields
+                    .iter()
+                    .any(|field| field.name == *method)
+            {
+                return self.pointer_call(callee, args, span, expected, admitted);
+            }
             if let Some(member) = self.values.member(&receiver_ty, method, span)? {
                 return self.function_call(
                     member.function,
@@ -249,11 +422,7 @@ impl Elaborator<'_> {
                 "explicit origin arguments require a resolved function or type",
             ));
         }
-        Err(Diagnostic::new(
-            span,
-            "T010",
-            "only resolved functions and methods are callable",
-        ))
+        self.pointer_call(callee, args, span, expected, admitted)
     }
 
     #[expect(

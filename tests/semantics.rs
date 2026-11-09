@@ -94,6 +94,8 @@ mod float_conversions;
 mod floats;
 #[path = "semantics/format.rs"]
 mod format;
+#[path = "semantics/function_values.rs"]
+mod function_values;
 #[path = "semantics/generic_aliases.rs"]
 mod generic_aliases;
 #[path = "semantics/generic_arguments.rs"]

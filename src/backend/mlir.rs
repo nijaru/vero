@@ -11,6 +11,8 @@ mod float_conversions;
 mod layout;
 mod matching;
 mod numerics;
+#[cfg(test)]
+mod tests;
 mod views;
 
 use crate::ast::{Binary, Unary};
@@ -280,6 +282,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         args: &[(String, String)],
         result: Option<&str>,
     ) -> Option<String> {
+        self.call_target(&format!("@{name}"), args, result)
+    }
+    fn call_target(
+        &mut self,
+        target: &str,
+        args: &[(String, String)],
+        result: Option<&str>,
+    ) -> Option<String> {
         let values = args
             .iter()
             .map(|(value, _)| value.as_str())
@@ -290,8 +300,13 @@ impl<'m, 'p> Emitter<'m, 'p> {
             .map(|(_, ty)| ty.as_str())
             .collect::<Vec<_>>()
             .join(", ");
+        let callee_type = if target.starts_with('%') {
+            "!llvm.ptr, "
+        } else {
+            ""
+        };
         let text = format!(
-            "llvm.call @{name}({values}) : ({types}) -> {}",
+            "llvm.call {target}({values}) : {callee_type}({types}) -> {}",
             result.unwrap_or("()")
         );
         if result.is_some() {
@@ -866,6 +881,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Unit => self.unit(),
             ExprKind::Local(id) => self.locals[*id].clone(),
+            ExprKind::Function { function, .. } => {
+                let address = self.op(format!("llvm.mlir.addressof @k_fn_{function} : {PTR}"));
+                self.materialize(&expr.ty, &address)
+            }
             ExprKind::Copy(inner) => {
                 let source = self.expr(inner)?;
                 self.copy_value(&source)
@@ -931,7 +950,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 args,
                 origins: _,
                 types: _,
-            } => return self.invocation(*target, args, &expr.ty),
+            } => return self.invocation(target, args, &expr.ty),
             ExprKind::Record { fields } => {
                 let mut prepared = Vec::new();
                 // Constructor fields take values, with the same written-order
@@ -1218,11 +1237,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
         }
     }
-    fn invocation(&mut self, target: Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
+    fn invocation(&mut self, target: &Call, args: &[PreparedOperand], ty: &Ty) -> Option<Value> {
         if let Call::Function(id) = target {
             assert_eq!(
                 args.len(),
-                self.module.instances.functions[id].signature.params.len()
+                self.module.instances.functions[*id].signature.params.len()
             );
             assert!(
                 args.iter().all(|operand| matches!(
@@ -1232,6 +1251,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 "source calls own every input"
             );
         }
+        let pointer = if let Call::Pointer(callee) = target {
+            let value = self.expr(callee)?;
+            Some(self.load(&value))
+        } else {
+            None
+        };
         let mut prepared = Vec::new();
         // Value arguments are fixed when evaluated, before later mutations.
         for operand in args {
@@ -1247,7 +1272,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
             })
             .collect::<Vec<_>>();
         match target {
-            Call::Function(id) => {
+            Call::Function(_) | Call::Pointer(_) => {
+                let target = match target {
+                    Call::Function(id) => format!("@k_fn_{id}"),
+                    Call::Pointer(_) => pointer.expect("evaluated indirect callee"),
+                    Call::Builtin(_) => unreachable!(),
+                };
                 assert!(
                     prepared.iter().all(Value::owned),
                     "activated source inputs are owned"
@@ -1261,18 +1291,16 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
                 if self.module.program.inhabited(ty) {
                     let llvm = self.module.llvm(ty);
-                    let result = self
-                        .call(&format!("k_fn_{id}"), &arguments, Some(&llvm))
-                        .unwrap();
+                    let result = self.call_target(&target, &arguments, Some(&llvm)).unwrap();
                     Some(self.materialize(ty, &result))
                 } else {
-                    self.call(&format!("k_fn_{id}"), &arguments, None);
+                    self.call_target(&target, &arguments, None);
                     self.line("llvm.unreachable");
                     None
                 }
             }
             Call::Builtin(builtin) => {
-                let value = self.builtin(builtin, &prepared, ty);
+                let value = self.builtin(*builtin, &prepared, ty);
                 if self.module.program.inhabited(ty) {
                     Some(value)
                 } else {

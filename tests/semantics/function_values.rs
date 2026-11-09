@@ -1,0 +1,204 @@
+use crate::support::{Directory, expect};
+use std::process::Command;
+use vero::check_source;
+
+#[test]
+fn pointer_admission_waits_for_nominal_component_inference() {
+    check_source("struct Box[T]{value:T}\nfn same(x:Box[I64])->Box[I64]{x}\nfn main()->I64{let f:fnptr(Box[_])->Box[I64]=same;0}").unwrap();
+}
+
+#[test]
+fn generic_forwarding_preserves_fixed_pointer_contract_origins() {
+    for source in [
+        "struct Marker['a]{}\nfn make()->Marker['static]{Marker['static]{}}\nfn id[T](x:T)->T{x}\nfn main()->I64{let f=make;let g=id(f);let result=g();0}",
+        "struct Marker['a]{}\nstruct Pair['a]{view:ByteView['a],make:fnptr()->Marker['static]}\nfn make()->Marker['static]{Marker['static]{}}\nfn id[T](x:T)->T{x}\nfn main()->I64{let pair=id(Pair{view:b\"A\",make:make});let result=pair.make();0}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+}
+
+#[test]
+fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_once() {
+    for source in [
+        "fn plus(x:I64)->I64{x+1}\nfn minus(x:I64)->I64{x-1}\nfn main()->I64{var f:fnptr(I64)->I64=plus;let copy=f;f=minus;copy(f(7))}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f:fnptr(I64)->I64=id;f(7)}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[I64];f(7)}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id;f(7)}",
+        "fn make['a]()->I64{42}\nfn main()->I64{let f=make['static];f()}",
+        "struct Factory{next:fnptr()->Factory}\nfn accept(f:fnptr()->Factory)->Unit{}\nfn main()->I64{0}",
+        "fn plus(x:I64)->I64{x+1}\nfn apply(f:fnptr(I64)->I64)->I64{let plus=f;plus(7)}\nfn main()->I64{let f=plus;apply(f)}",
+        "struct Maker{}\nimpl Maker{fn answer()->I64{42}}\nfn main()->I64{let f=Maker.answer;f()}",
+        "struct Maker[T]{}\nimpl[T] Maker[T]{fn id(value:T)->T{value}}\nfn main()->I64{let f=Maker[I64].id;f(8)}",
+        "type Factory=fnptr()->Bytes\nfn make()->Bytes{bytes()}\nstruct Job{run:Factory}\nfn select()->Factory{make}\nfn main()->I64{let job=Job{run:select()};I64.from(job.run().len())}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f:fnptr(Bytes)->Bytes=id;let b=f(bytes());I64.from(b.len())}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+        let formatted = vero::format_source(source).unwrap();
+        check_source(&formatted).unwrap();
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    }
+    for (code, source) in [
+        (
+            "T001",
+            "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[I64];let _=f(bytes());0}",
+        ),
+        (
+            "T001",
+            "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id;let _=f(1);let _=f(bytes());0}",
+        ),
+        (
+            "T001",
+            "fn id[T:Copy](x:T)->T{x}\nfn main()->I64{let f:fnptr(Bytes)->Bytes=id;0}",
+        ),
+        (
+            "B001",
+            "fn take(x:Bytes)->Bytes{x}\nfn main()->I64{let f=take;let b=bytes();let _=f(b);I64.from(b.len())}",
+        ),
+        (
+            "T001",
+            "fn same(x:I64)->I64{x}\nfn main()->I64{let f:fnptr(U64)->I64=same;0}",
+        ),
+        (
+            "T001",
+            "fn same(x:I64)->I64{x}\nfn main()->I64{let f=same;f()}",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("invalid pointer invocation accepted");
+        assert_eq!(error.code, code, "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn native_indirect_callees_are_frozen_before_arguments_and_factories_return_owned_values() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+fn plus(x:I64)->I64{x+1}
+fn minus(x:I64)->I64{x-1}
+fn id[T](x:T)->T{x}
+fn make()->List[I64]{var xs:List[I64]=list();xs.push(17);xs}
+struct Factory{produce:fnptr()->List[I64]}
+struct Maker[T]{}
+impl[T] Maker[T]{fn keep(value:T)->T{value}}
+struct Chain{next:fnptr()->Chain,id:I64}
+fn chain()->Chain{Chain{next:chain,id:29}}
+fn select()->fnptr()->List[I64]{make}
+fn main()->I64{
+    var f:fnptr(I64)->I64=plus
+    let _=print_i64(f({f=minus;10}))
+    let _=print_i64(f(10))
+    let _=print_i64(({let _=print_i64(1);f})({let _=print_i64(2);10}))
+    let factory=Factory{produce:select()}
+    let xs=factory.produce()
+    let _=print_i64(xs.at(0))
+    let identity:fnptr(List[I64])->List[I64]=id
+    let from_type=Maker[List[I64]].keep
+    let ys=from_type(identity(xs))
+    let _=print_i64(ys.at(0))
+    let node=chain()
+    let next=node.next()
+    let _=print_i64(next.id)
+    0
+}
+"#,
+        "function-values",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"11\n9\n1\n2\n9\n17\n17\n29\n",
+        b"",
+    );
+}
+
+#[test]
+fn indirect_calls_preserve_acquisition_and_interrupted_preparation_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+fn consume(value:Token,n:I64)->Unit{let _=print_i64(n)}
+fn attempt()->Result[I64,I64]{
+    let f:fnptr(Token,I64)->Unit=consume
+    ({let _=print_i64(6);f})(Token{id:7},Err(1)?)
+    Ok(0)
+}
+fn callee_exits()->I64{({return 23})(Token{id:99})}
+fn main()->I64{
+    let f=consume
+    f(Token{id:8},42)
+    let _=attempt()
+    let _=print_i64(callee_exits())
+    0
+}
+"#,
+        "indirect-cleanup",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"42\n8\n6\n7\n23\n",
+        b"",
+    );
+}
+
+#[test]
+fn open_and_reference_bearing_pointer_contracts_report_the_support_gap() {
+    for source in [
+        "fn bad(f:fnptr(&I64)->I64)->Unit{}",
+        "type Bad=fnptr()->ByteView['static]",
+        "fn bad[T](old:T,make:fnptr()->T)->T{make()}",
+        "struct Factory[T]{make:fnptr()->T}",
+        "struct Hidden{view:ByteView['static]}\nfn bad(f:fnptr()->Hidden)->Unit{}",
+        "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->Unit{}",
+        "struct Factory{make:fnptr()->ByteView['static]}\nfn bad(f:fnptr()->Factory)->Unit{}",
+        "type Erase[T]=I64\nfn bad()->I64{let n:Erase[fnptr()->ByteView['static]]=0;n}",
+        "fn view()->ByteView['static]{b\"A\"}\nfn main()->I64{let f=view;I64.from(f().len())}",
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("accepted {source}"));
+        assert_eq!(error.code, "T010", "{source}\n{error:?}");
+        assert!(error.message.contains("closed, borrow-free"), "{error:?}");
+    }
+}
+
+#[test]
+fn indirect_acquisition_preserves_the_source_owners_live_loans() {
+    for target in ["consume", "f"] {
+        let source = format!(
+            "fn consume(b:Bytes)->Unit{{}}\nfn main()->I64{{let b=bytes();let v=b.view();let f=consume;{target}(b);let _=print_view(v);0}}"
+        );
+        let error = check_source(&source)
+            .err()
+            .expect("transferred an owner with a live view");
+        assert_eq!(error.code, "B002", "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn imported_function_values_preserve_privacy_and_survive_generic_forwarding() {
+    let directory = Directory::new();
+    directory.write(
+        "library.vro",
+        "pub fn id[T](x:T)->T{x}\nfn hidden(x:I64)->I64{x}\n",
+    );
+    let main = directory.write("main.vro", "import \"library.vro\" as lib\nfn main()->I64{let f=lib.id[I64];let g=lib.id(f);let _=print_i64(g(37));0}\n");
+    let binary = directory.build_file(&main, "imported-functions");
+    expect(&Command::new(binary).output().unwrap(), 0, b"37\n", b"");
+    let private = directory.write(
+        "private.vro",
+        "import \"library.vro\" as lib\nfn main()->I64{let f=lib.hidden;f(0)}\n",
+    );
+    let error = vero::compile(&private)
+        .err()
+        .expect("formed a pointer to a private function");
+    assert!(error.contains("N003"), "{error}");
+    let error = check_source("struct Hidden{n:I64}\npub fn leak(f:fnptr(Hidden)->I64)->Unit{}")
+        .err()
+        .expect("public pointer exposed a private type");
+    assert_eq!(error.code, "N003", "{error:?}");
+}

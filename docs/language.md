@@ -563,8 +563,9 @@ checked root main only; unused declarations are still source-checked but are not
 native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
-Recursively parameterized data, ordinary traits/associated types, and
-closure/callable abstractions remain unsupported. Inherent implementations may bind
+Recursively parameterized data, ordinary traits/associated types, closures and
+general callable bounds remain unsupported. Closed function-pointer values are
+implemented as described [below](#function-values). Inherent implementations may bind
 type/origin parameters as described below.
 Borrow-free nominal trees may recurse through List when inline layout is finite;
 recursive borrowed schemas remain restricted.
@@ -575,8 +576,8 @@ Current types include Unit, Bool, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never
 Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared and
 exclusive references, and the builtin error types below. Text is a shipped ordinary
 record, not a primitive. Target-sized int/uint, generic Slice[T] referents and their
-shared/exclusive references, Box, Option, arrays, tuples, and general function-value
-types are not implemented. Never has no values.
+shared/exclusive references, Box, Option, arrays, tuples, and full-domain callable
+contracts are not implemented. Closed `fnptr` value types are supported. Never has no values.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
 default, including empty and scalar-only records. `#[copy]` publishes a conditional
@@ -679,6 +680,35 @@ child still protects borrowed descriptor storage independently of referent acces
 Exchange allocates/clones nothing and cannot repair missing storage. Pending inputs allow
 reads such as `replace(&mut n,n+1)`; writes to reserved storage reject. No exchange
 occurs if preparation exits, and canceled reservations end before crossed cleanup.
+
+### Function values
+
+`fnptr(T1, T2) -> R` is an environment-free Copy value type. Parameter and result
+types determine its identity, not the selected declaration or its local parameter
+names. Calls are positional. Named free and qualified functions can form pointers;
+generic functions select one type instantiation per binding, inferred from context
+or written explicitly, such as `let f: fnptr(I64) -> I64 = identity` or
+`let f = identity[I64]`. A later call does not reinstantiate that binding.
+Pointers can be stored in fields, passed through generic helpers, and returned.
+Taking a bound method still requires an explicit closure, which is not implemented.
+
+The current invocation boundary admits only transitively closed, borrow-free
+parameter and result contracts. Owning Bytes/List and nominal values with Drop
+are allowed, as are nested pointers with admitted contracts. Thus
+`fnptr() -> Bytes` is a factory, not just a scalar callback. References/views,
+rigid type parameters, free origin arguments, and hidden unsupported pointer
+contracts in aliases or nominal fields report T010. Open callback alias/data
+templates are not implemented either. These are compiler support limits, not
+restrictions on the accepted language's origin-polymorphic callable contracts.
+
+The callee is evaluated and its pointer copied before arguments are prepared
+left to right. Later arguments cannot retarget an already selected call.
+Direct and indirect calls share acquisition, activation and cleanup: moving an
+owner still respects its live loans; a failed argument destroys acquired prefixes
+without invoking the target. An exiting callee does not evaluate arguments.
+See [callbacks.vro](../examples/basics/callbacks.vro) for an executable example.
+Captures, callable bounds, named arguments, invocation-origin binders, and borrowed
+callback inputs/results remain unfinished.
 
 ### Patterns and partial ownership
 
@@ -1556,7 +1586,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; indirect/callable targets and complete modular invocation contracts |
+| Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; closed borrow-free function pointers are implemented; reference-bearing/open callable contracts and complete modular invocation remain |
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |

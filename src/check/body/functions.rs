@@ -6,6 +6,32 @@ use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn function_value(&mut self, span: Span) -> Result<Expr> {
+        let facts = self
+            .typing
+            .function_value(span)
+            .expect("resolved named function value")
+            .clone();
+        let application = self.typing.type_use(span).clone();
+        self.admit_type_use(&application)?;
+        let header = CallHeader::new(
+            self.program,
+            facts.function,
+            facts.types.clone(),
+            facts.origins.clone(),
+        );
+        self.admit_call_contract(&header, facts.prefix, span)?;
+        Ok(self.expression(
+            self.typing.ty(span).clone(),
+            ExprKind::Function {
+                function: facts.function,
+                types: facts.types,
+                origins: facts.origins,
+            },
+            span,
+        ))
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "checked call vectors and source operands"
@@ -16,19 +42,28 @@ impl FunctionChecker<'_> {
         types: Vec<Ty>,
         origins: Vec<Origin>,
         prefix: Option<Ty>,
-        mut receiver: Option<(Expr, Span)>,
+        receiver: Option<(Expr, Span)>,
         args: &[ast::Expr],
         span: Span,
     ) -> Result<Expr> {
-        let mut header = CallHeader::new(self.program, id, types, origins);
-        let signature = header.signature;
+        let header = CallHeader::new(self.program, id, types, origins);
+        self.admit_call_contract(&header, prefix, span)?;
+        self.prepared_call(header, Call::Function(id), receiver, args, span)
+    }
+
+    fn admit_call_contract(
+        &mut self,
+        header: &CallHeader<'_>,
+        prefix: Option<Ty>,
+        span: Span,
+    ) -> Result<()> {
         for (longer, shorter) in header.requirements() {
             self.inference.require(longer, shorter);
         }
         if let Some(prefix) = prefix {
             let target = header.ty(&self
                 .program
-                .implementation_target(id)
+                .implementation_target(header.function())
                 .expect("associated implementation"));
             if !self.inference.applications(
                 &prefix,
@@ -44,6 +79,18 @@ impl FunctionChecker<'_> {
             }
             self.validate_inference(span)?;
         }
+        Ok(())
+    }
+
+    pub(super) fn prepared_call(
+        &mut self,
+        mut header: CallHeader<'_>,
+        target: Call,
+        mut receiver: Option<(Expr, Span)>,
+        args: &[ast::Expr],
+        span: Span,
+    ) -> Result<Expr> {
+        let signature = header.signature;
         let base = self.active_arguments.len();
         let mut values = Vec::new();
         let mut stopped = false;
@@ -130,7 +177,7 @@ impl FunctionChecker<'_> {
         }
         if stopped {
             self.active_arguments.truncate(base);
-            return Ok(self.invocation(Call::Function(id), values, Ty::Never, span));
+            return Ok(self.invocation(target, values, Ty::Never, span));
         }
         self.activate_call_operands(&mut values)?;
         for (id, (parameter, operand)) in signature.params.iter().zip(&values).enumerate() {
@@ -163,7 +210,7 @@ impl FunctionChecker<'_> {
             || !self.program.inhabited(&output_ty)
         {
             self.active_arguments.truncate(base);
-            let mut invocation = self.invocation(Call::Function(id), values, output_ty, span);
+            let mut invocation = self.invocation(target, values, output_ty, span);
             if let ExprKind::Call {
                 origins: actual,
                 types,
@@ -183,12 +230,25 @@ impl FunctionChecker<'_> {
         // reserve them; this call's prepared copies are not extra owners while
         // its checked effects (including destruction) run.
         self.active_arguments.truncate(base);
-        let result = self.function_effects(
-            &header,
-            &operands,
-            &crate::ir::capabilities::CallSite::Source(span),
-        )?;
-        let mut invocation = self.invocation(Call::Function(id), values, output_ty, span);
+        let result = if header.declaration.is_some() {
+            self.function_effects(
+                &header,
+                &operands,
+                &crate::ir::capabilities::CallSite::Source(span),
+            )?
+        } else {
+            // Admission excludes caller-reference ports and opaque producer
+            // families. Acquisition and cleanup above remain unchanged.
+            debug_assert!(
+                signature
+                    .params
+                    .iter()
+                    .all(|param| !self.program.contains_borrow(&param.ty))
+            );
+            debug_assert!(!self.program.contains_borrow(&signature.result));
+            Default::default()
+        };
+        let mut invocation = self.invocation(target, values, output_ty, span);
         if let ExprKind::Call {
             origins: actual,
             types,
