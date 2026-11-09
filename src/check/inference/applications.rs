@@ -88,10 +88,16 @@ fn compare(
                 referent: u,
             },
         ) => x == y && (!invariant || equal(*a, *b)) && compare(t, u, true, equal),
-        (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) => {
-            a.len() == c.len()
-                && a.iter().zip(c).all(|(a, c)| compare(a, c, true, equal))
-                && compare(b, d, true, equal)
+        (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
+            a.origin_count == c.origin_count
+                && a.bounds == c.bounds
+                && a.type_requirements == c.type_requirements
+                && a.params.len() == c.params.len()
+                && a.params
+                    .iter()
+                    .zip(&c.params)
+                    .all(|(a, c)| compare(a, c, true, equal))
+                && compare(&a.result, &c.result, true, equal)
         }
         (Ty::List(a), Ty::List(b)) => compare(a, b, true, equal),
         (Ty::Result(a, b), Ty::Result(c, d)) => {

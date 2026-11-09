@@ -60,7 +60,10 @@ pub(super) fn nominal_bounds<'a>(
                         }
                     }
                 }
-                Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
+                Owner::Alias(_)
+                | Owner::Implementation(_)
+                | Owner::Function(_)
+                | Owner::Invocation(_) => {
                     unreachable!("nominal declaration owner")
                 }
             }
@@ -70,7 +73,10 @@ pub(super) fn nominal_bounds<'a>(
             let bounds = match owner {
                 Owner::Record(id) => &mut program.records[id].bounds,
                 Owner::Enum(id) => &mut program.enums[id].bounds,
-                Owner::Alias(_) | Owner::Implementation(_) | Owner::Function(_) => {
+                Owner::Alias(_)
+                | Owner::Implementation(_)
+                | Owner::Function(_)
+                | Owner::Invocation(_) => {
                     unreachable!("nominal declaration owner")
                 }
             };
@@ -109,11 +115,11 @@ pub(super) fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bound
                 }
             }
         }
-        Ty::FunctionPointer(params, result) => {
-            for param in params {
+        Ty::FunctionPointer(contract) => {
+            for param in &contract.params {
                 requirements(program, param, bounds);
             }
-            requirements(program, result, bounds);
+            requirements(program, &contract.result, bounds);
         }
         Ty::List(item) => requirements(program, item, bounds),
         Ty::Result(ok, error) => {

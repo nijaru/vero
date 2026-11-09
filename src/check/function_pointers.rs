@@ -29,9 +29,9 @@ pub(super) fn validate(
             return Err(unsupported(span));
         }
         match &ty {
-            Ty::FunctionPointer(params, result) => {
-                pending.extend(params.iter().cloned().map(|ty| (ty, true)));
-                pending.push((*result.clone(), true));
+            Ty::FunctionPointer(contract) => {
+                pending.extend(contract.params.iter().cloned().map(|ty| (ty, true)));
+                pending.push((contract.result.clone(), true));
             }
             Ty::Record(id, arguments) | Ty::Enum(id, arguments) => {
                 if interface && arguments.iter().any(|argument| matches!(argument, Argument::Origin(origin) if *origin != Origin::Static)) {

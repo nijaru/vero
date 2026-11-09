@@ -175,11 +175,16 @@ impl Elaborator<'_> {
                 self.constrain_shape(t, u, span)?;
                 true
             }
-            (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) if a.len() == c.len() => {
-                for (a, c) in a.iter().zip(c) {
+            (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
+                if a.origin_count == c.origin_count
+                    && a.bounds == c.bounds
+                    && a.type_requirements == c.type_requirements
+                    && a.params.len() == c.params.len() =>
+            {
+                for (a, c) in a.params.iter().zip(&c.params) {
                     self.constrain_shape(a, c, span)?;
                 }
-                self.constrain_shape(b, d, span)?;
+                self.constrain_shape(&a.result, &c.result, span)?;
                 true
             }
             (Ty::List(t), Ty::List(u)) => {
@@ -327,9 +332,19 @@ impl Elaborator<'_> {
                     // they do not choose a new application or fresh origins.
                     self.constrain_shape(&actual, &expected, span)?;
                 }
-                (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) if a.len() == c.len() => {
-                    pending.extend(a.into_iter().zip(c).map(|(a, c)| (a, c, false)));
-                    pending.push((*b, *d, false));
+                (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
+                    if a.origin_count == c.origin_count
+                        && a.bounds == c.bounds
+                        && a.type_requirements == c.type_requirements
+                        && a.params.len() == c.params.len() =>
+                {
+                    pending.extend(
+                        a.params
+                            .into_iter()
+                            .zip(c.params)
+                            .map(|(a, c)| (a, c, false)),
+                    );
+                    pending.push((a.result, c.result, false));
                 }
                 (Ty::List(actual), Ty::List(expected)) => {
                     pending.push((*actual, *expected, false));

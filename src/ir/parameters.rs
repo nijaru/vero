@@ -140,7 +140,7 @@ impl<'a> Substitution<'a> {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TypeRequirement {
     Outlives { ty: Ty, origin: Origin },
     Copy(Ty),

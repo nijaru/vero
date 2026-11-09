@@ -216,64 +216,18 @@ impl Numbers {
     }
 
     pub fn ty(&self, ty: &Ty) -> Ty {
-        match ty {
-            Ty::NumericVariable(site) => {
-                let site = self.root(*site);
-                let domain = self.nodes[&site].domain;
-                match domain {
-                    F32 => Ty::Float(FloatType::F32),
-                    F64 => Ty::Float(FloatType::F64),
-                    _ if domain.count_ones() == 1 => {
-                        Ty::Integer(IntegerType::ALL[domain.trailing_zeros() as usize])
-                    }
-                    _ => Ty::NumericVariable(site),
+        ty.substitute_numeric_variables(&|site| {
+            let site = self.root(site);
+            let domain = self.nodes[&site].domain;
+            match domain {
+                F32 => Ty::Float(FloatType::F32),
+                F64 => Ty::Float(FloatType::F64),
+                _ if domain.count_ones() == 1 => {
+                    Ty::Integer(IntegerType::ALL[domain.trailing_zeros() as usize])
                 }
+                _ => Ty::NumericVariable(site),
             }
-            Ty::Reference {
-                origin,
-                access,
-                referent,
-            } => Ty::Reference {
-                origin: *origin,
-                access: *access,
-                referent: Box::new(self.ty(referent)),
-            },
-            Ty::List(item) => Ty::List(Box::new(self.ty(item))),
-            Ty::FunctionPointer(params, result) => Ty::FunctionPointer(
-                params.iter().map(|ty| self.ty(ty)).collect(),
-                Box::new(self.ty(result)),
-            ),
-            Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
-            Ty::Record(id, arguments) => Ty::Record(
-                *id,
-                arguments
-                    .iter()
-                    .map(|argument| match argument {
-                        crate::ir::parameters::Argument::Type(ty) => {
-                            crate::ir::parameters::Argument::Type(self.ty(ty))
-                        }
-                        crate::ir::parameters::Argument::Origin(origin) => {
-                            crate::ir::parameters::Argument::Origin(*origin)
-                        }
-                    })
-                    .collect(),
-            ),
-            Ty::Enum(id, arguments) => Ty::Enum(
-                *id,
-                arguments
-                    .iter()
-                    .map(|argument| match argument {
-                        crate::ir::parameters::Argument::Type(ty) => {
-                            crate::ir::parameters::Argument::Type(self.ty(ty))
-                        }
-                        crate::ir::parameters::Argument::Origin(origin) => {
-                            crate::ir::parameters::Argument::Origin(*origin)
-                        }
-                    })
-                    .collect(),
-            ),
-            _ => ty.clone(),
-        }
+        })
     }
 
     // Run only after lexical equations and contextual constraints have stalled.

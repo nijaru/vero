@@ -4,7 +4,9 @@ pub(crate) use builtin_enums::{BuiltinEnum, BuiltinVariant};
 pub(crate) mod capabilities;
 pub(crate) mod cleanup;
 mod floats;
+mod function_pointers;
 pub(crate) use floats::FloatType;
+pub(crate) use function_pointers::PointerContract;
 pub(crate) mod incoming;
 mod inhabitation;
 pub(crate) mod instances;
@@ -74,7 +76,7 @@ pub(crate) enum Ty {
         referent: Box<Ty>,
     },
     BuiltinEnum(BuiltinEnum),
-    FunctionPointer(Vec<Ty>, Box<Ty>),
+    FunctionPointer(Box<PointerContract>),
     List(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     Record(usize, Vec<parameters::Argument>),
@@ -354,14 +356,15 @@ impl CheckedProgram {
                 self.type_name(referent)
             ),
             Ty::BuiltinEnum(kind) => kind.name().into(),
-            Ty::FunctionPointer(params, result) => format!(
+            Ty::FunctionPointer(contract) => format!(
                 "fnptr({}) -> {}",
-                params
+                contract
+                    .params
                     .iter()
                     .map(|ty| self.type_name(ty))
                     .collect::<Vec<_>>()
                     .join(", "),
-                self.type_name(result)
+                self.type_name(&contract.result)
             ),
             Ty::List(item) => format!("List[{}]", self.type_name(item)),
             Ty::Result(ok, error) => {
@@ -395,6 +398,7 @@ impl CheckedProgram {
             Owner::Function(id) => &self.signatures[id].parameters.origins,
             Owner::Record(id) => &self.records[id].parameters.origins,
             Owner::Enum(id) => &self.enums[id].parameters.origins,
+            Owner::Invocation(_) => unreachable!("invocation labels belong to elaboration scope"),
         }
     }
 
@@ -405,6 +409,9 @@ impl CheckedProgram {
             Owner::Enum(id) => &self.enums[id].parameters,
             Owner::Function(id) => &self.signatures[id].parameters,
             Owner::Implementation(_) => unreachable!("implementation type parameters"),
+            Owner::Invocation(_) => {
+                unreachable!("invocation parameters belong to elaboration scope")
+            }
         }
     }
 
@@ -512,6 +519,13 @@ impl CheckedProgram {
     pub(crate) fn origin_name(&self, origin: Origin) -> String {
         match origin {
             Origin::Static => "'static".into(),
+            Origin::Bound { depth, index } => format!("'@{depth}.{index}"),
+            Origin::Parameter {
+                owner: Owner::Invocation(span),
+                index,
+            } => {
+                format!("'@{span:?}.{index}")
+            }
             Origin::Parameter { owner, index } => {
                 let name = &self.origin_labels(owner)[index];
                 if name.is_empty() {
@@ -543,9 +557,12 @@ impl Ty {
     // Children of a written type term, not the fields of a nominal value.
     pub fn terms(&self) -> impl Iterator<Item = &Ty> {
         let (first, second, arguments, parameters) = match self {
-            Ty::FunctionPointer(params, result) => {
-                (Some(result.as_ref()), None, &[][..], params.as_slice())
-            }
+            Ty::FunctionPointer(contract) => (
+                Some(&contract.result),
+                None,
+                &[][..],
+                contract.params.as_slice(),
+            ),
             Ty::Reference { referent, .. } | Ty::List(referent) => {
                 (Some(referent.as_ref()), None, &[][..], &[][..])
             }
@@ -563,6 +580,14 @@ impl Ty {
                 parameters::Argument::Type(ty) => Some(ty),
                 parameters::Argument::Origin(_) => None,
             }))
+            .chain(
+                match self {
+                    Self::FunctionPointer(contract) => contract.type_requirements.as_slice(),
+                    _ => &[],
+                }
+                .iter()
+                .map(parameters::TypeRequirement::ty),
+            )
     }
 
     pub fn is_open(&self) -> bool {
@@ -590,22 +615,10 @@ impl Ty {
     pub fn has_parameters(&self) -> bool {
         let mut pending = vec![self];
         while let Some(ty) = pending.pop() {
-            match ty {
-                Ty::Parameter(_) => return true,
-                Ty::FunctionPointer(params, result) => {
-                    pending.extend(params);
-                    pending.push(result);
-                }
-                Ty::Reference { referent, .. } | Ty::List(referent) => pending.push(referent),
-                Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
-                Ty::Record(_, arguments) | Ty::Enum(_, arguments) => {
-                    pending.extend(arguments.iter().filter_map(|argument| match argument {
-                        parameters::Argument::Type(ty) => Some(ty),
-                        parameters::Argument::Origin(_) => None,
-                    }));
-                }
-                _ => {}
+            if matches!(ty, Self::Parameter(_)) {
+                return true;
             }
+            pending.extend(ty.terms());
         }
         false
     }
@@ -663,63 +676,11 @@ impl Ty {
         self.substitute_parameters(origins, &Self::Parameter)
     }
 
-    pub fn substitute_parameters(
-        &self,
-        origins: &impl Fn(Origin) -> Origin,
-        types: &impl Fn(parameters::TypeParameter) -> Ty,
-    ) -> Self {
-        match self {
-            Self::Parameter(parameter) => types(*parameter),
-            Self::ByteView(origin) => Self::ByteView(origins(*origin)),
-            Self::TextView(origin) => Self::TextView(origins(*origin)),
-            Self::Reference {
-                origin,
-                access,
-                referent,
-            } => Self::Reference {
-                origin: origins(*origin),
-                access: *access,
-                referent: Box::new(referent.substitute_parameters(origins, types)),
-            },
-            Self::FunctionPointer(params, result) => Self::FunctionPointer(
-                params
-                    .iter()
-                    .map(|ty| ty.substitute_parameters(origins, types))
-                    .collect(),
-                Box::new(result.substitute_parameters(origins, types)),
-            ),
-            Self::List(item) => Self::List(Box::new(item.substitute_parameters(origins, types))),
-            Self::Result(ok, error) => Self::Result(
-                Box::new(ok.substitute_parameters(origins, types)),
-                Box::new(error.substitute_parameters(origins, types)),
-            ),
-            Self::Record(id, args) => Self::Record(
-                *id,
-                substitute_arguments(args, origins, &|ty| {
-                    ty.substitute_parameters(origins, types)
-                }),
-            ),
-            Self::Enum(id, args) => Self::Enum(
-                *id,
-                substitute_arguments(args, origins, &|ty| {
-                    ty.substitute_parameters(origins, types)
-                }),
-            ),
-            _ => self.clone(),
-        }
-    }
-
     pub fn reference_depth(&self) -> usize {
         match self {
             Self::Reference { referent, .. } => 1 + referent.reference_depth(),
             _ => 0,
         }
-    }
-
-    // Physical erasure is used only by native layout after checking. It never
-    // participates in semantic equality, access classification, or substitution.
-    pub fn physical(&self) -> Self {
-        self.substitute(&|_| Origin::Static)
     }
 }
 

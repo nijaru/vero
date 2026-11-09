@@ -69,15 +69,15 @@ impl Elaborator<'_> {
         } else {
             None
         };
-        let ty = Ty::FunctionPointer(
+        let ty = Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
             header
                 .signature
                 .params
                 .iter()
                 .map(|p| header.ty(&p.ty))
                 .collect(),
-            Box::new(header.ty(&header.signature.result)),
-        );
+            header.ty(&header.signature.result),
+        )));
         application.ty = ty.clone();
         let application = crate::check::value_types::TypeUse {
             span,
@@ -126,7 +126,9 @@ impl Elaborator<'_> {
             return Ok(self.deferred(span));
         }
         let (params, result, mut continuing) = match &ty {
-            Ty::FunctionPointer(params, result) => (params.clone(), *result.clone(), true),
+            Ty::FunctionPointer(contract) => {
+                (contract.params.clone(), contract.result.clone(), true)
+            }
             _ if self.inhabited(&ty) == Some(false) => (vec![], Ty::Never, false),
             _ => {
                 return Err(Diagnostic::new(

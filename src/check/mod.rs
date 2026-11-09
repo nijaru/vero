@@ -398,9 +398,9 @@ impl Names<'_> {
                     pending.push(referent);
                     None
                 }
-                Ty::FunctionPointer(params, result) => {
-                    pending.extend(params);
-                    pending.push(result);
+                Ty::FunctionPointer(contract) => {
+                    pending.extend(&contract.params);
+                    pending.push(&contract.result);
                     None
                 }
                 Ty::Result(ok, error) => {

@@ -84,10 +84,16 @@ impl Inference {
                 },
             )
             | (Ty::List(left), Ty::List(right)) => self.numeric_compatible(left, right),
-            (Ty::FunctionPointer(a, b), Ty::FunctionPointer(c, d)) => {
-                a.len() == c.len()
-                    && a.iter().zip(c).all(|(a, c)| self.numeric_compatible(a, c))
-                    && self.numeric_compatible(b, d)
+            (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
+                a.origin_count == c.origin_count
+                    && a.bounds == c.bounds
+                    && a.type_requirements == c.type_requirements
+                    && a.params.len() == c.params.len()
+                    && a.params
+                        .iter()
+                        .zip(&c.params)
+                        .all(|(a, c)| self.numeric_compatible(a, c))
+                    && self.numeric_compatible(&a.result, &c.result)
             }
             (Ty::Result(a, b), Ty::Result(c, d)) => {
                 self.numeric_compatible(a, c) && self.numeric_compatible(b, d)

@@ -40,10 +40,10 @@ impl FunctionChecker<'_> {
                     self.finish_hypothetical_operands(scope, hypothetical.iter_mut(), span)?;
                     return Ok(callee);
                 }
-                let Ty::FunctionPointer(params, result) = &callee.ty else {
+                let Ty::FunctionPointer(contract) = &callee.ty else {
                     unreachable!("resolved indirect callee")
                 };
-                let signature = crate::ir::Signature::pointer(params, result);
+                let signature = crate::ir::Signature::pointer(&contract.params, &contract.result);
                 self.prepared_call(
                     crate::check::call_header::CallHeader::pointer(&signature),
                     Call::Pointer(Box::new(callee)),

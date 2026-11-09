@@ -55,9 +55,9 @@ impl Obligations {
                         }
                     }
                 }
-                Ty::FunctionPointer(params, result) => {
-                    pending.extend(params);
-                    pending.push(result);
+                Ty::FunctionPointer(contract) => {
+                    pending.extend(&contract.params);
+                    pending.push(&contract.result);
                 }
                 Ty::List(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),

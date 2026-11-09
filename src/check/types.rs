@@ -157,13 +157,15 @@ impl Names<'_> {
         position: Position,
     ) -> Result<Ty> {
         let ty = match &syntax.kind {
-            TypeExprKind::FunctionPointer { params, result } => Ty::FunctionPointer(
-                params
-                    .iter()
-                    .map(|ty| self.type_in(program, module, ty, origins, position))
-                    .collect::<Result<_>>()?,
-                Box::new(self.type_in(program, module, result, origins, position)?),
-            ),
+            TypeExprKind::FunctionPointer { params, result } => {
+                Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
+                    params
+                        .iter()
+                        .map(|ty| self.type_in(program, module, ty, origins, position))
+                        .collect::<Result<_>>()?,
+                    self.type_in(program, module, result, origins, position)?,
+                )))
+            }
             TypeExprKind::Reference {
                 origin,
                 exclusive,

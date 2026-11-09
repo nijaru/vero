@@ -92,47 +92,10 @@ impl Components {
     }
 
     pub fn ty(&self, ty: &Ty) -> Ty {
-        match ty {
-            Ty::TypeVariable(variable) => match &self.bindings[variable] {
-                Some(ty) => self.ty(ty),
-                None => ty.clone(),
-            },
-            Ty::Reference {
-                origin,
-                access,
-                referent,
-            } => Ty::Reference {
-                origin: *origin,
-                access: *access,
-                referent: Box::new(self.ty(referent)),
-            },
-            Ty::FunctionPointer(params, result) => Ty::FunctionPointer(
-                params.iter().map(|ty| self.ty(ty)).collect(),
-                Box::new(self.ty(result)),
-            ),
-            Ty::List(item) => Ty::List(Box::new(self.ty(item))),
-            Ty::Result(ok, error) => Ty::Result(Box::new(self.ty(ok)), Box::new(self.ty(error))),
-            Ty::Record(id, arguments) => Ty::Record(*id, self.arguments(arguments)),
-            Ty::Enum(id, arguments) => Ty::Enum(*id, self.arguments(arguments)),
-            _ => ty.clone(),
-        }
-    }
-
-    fn arguments(
-        &self,
-        arguments: &[crate::ir::parameters::Argument],
-    ) -> Vec<crate::ir::parameters::Argument> {
-        arguments
-            .iter()
-            .map(|argument| match argument {
-                crate::ir::parameters::Argument::Type(ty) => {
-                    crate::ir::parameters::Argument::Type(self.ty(ty))
-                }
-                crate::ir::parameters::Argument::Origin(origin) => {
-                    crate::ir::parameters::Argument::Origin(*origin)
-                }
-            })
-            .collect()
+        ty.substitute_type_variables(&|variable| match &self.bindings[&variable] {
+            Some(ty) => self.ty(ty),
+            None => Ty::TypeVariable(variable),
+        })
     }
 
     pub fn bind(&mut self, variable: TypeVariable, ty: &Ty, function: usize) -> Result<()> {

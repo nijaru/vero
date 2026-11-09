@@ -8,6 +8,8 @@ pub(crate) enum Owner {
     Function(usize),
     Record(usize),
     Enum(usize),
+    // Elaboration-only namespace; closed pointer contracts never retain it.
+    Invocation(Span),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -24,6 +26,11 @@ pub(crate) enum Site {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Origin {
     Static,
+    // De Bruijn invocation scope, independent of declaration identities.
+    Bound {
+        depth: usize,
+        index: usize,
+    },
     Parameter {
         owner: Owner,
         index: usize,
@@ -70,7 +77,7 @@ impl Origin {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Bounds {
     relations: BTreeSet<(Origin, Origin)>,
 }
