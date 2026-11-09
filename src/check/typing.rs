@@ -64,13 +64,15 @@ pub(super) struct FunctionValue {
 pub(super) enum Field {
     Terminal,
     Record(usize),
-    Float(u64),
+    Numeric(u64),
     Constructor,
 }
 
 #[derive(Clone)]
 pub(super) struct Destructure {
     pub head: Ty,
+    // Portable irrefutability can differ from this target's failure reachability.
+    pub irrefutable: bool,
     pub candidates: Vec<DeclarationCandidate>,
     pub failure: Option<DeclarationExit>,
 }

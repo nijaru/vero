@@ -702,7 +702,7 @@ integers or floats; mathematical negative zero cannot admit unsigned negation. F
 numeric constraint graph and its mathematical literal facts, independently of
 origin evidence.
 Annotations, assignments, operators, and declared signatures constrain one type
-per binding before defaulting open integer literal variables to I64 and floats
+per binding before defaulting open integer literal variables to int and floats
 to F64. Integer literals may select a floating type; concrete runtime integers
 cannot. Literal magnitudes do not choose a fitting width. Integer-pattern bounds
 join the same numeric equations with an integer-only domain. Width-dependent
@@ -715,8 +715,15 @@ Such a loop remains provisional; dependencies retain its eventual result variabl
 not an early break-type snapshot or Never. An already-admitted break still
 constrains that provisional result, so later uses reach its established type.
 Catchall-only matches have no
-width-dependent tests and need no such deferral. Selection and range checking
-finish before access checking, including literals in discarded operand suffixes. The numeric graph is then immutable. Hypothetical access checking
+width-dependent tests and need no such deferral. Size-type ranges cannot prove
+portable exhaustiveness or irrefutability. A supplemental product proof omits
+complete candidates with native integer literal/range tests; unguarded candidates
+without those tests must cover all remaining field/tag combinations. Actual
+selection and retry domains still use the target's finite bounds. Declaration
+irrefutability is frozen separately from target failure reachability, so a full
+native range with else neither invents an escaping path nor warns W002. Selection
+and range checking finish before access checking, including literals in discarded
+operand suffixes. The numeric graph is then immutable. Hypothetical access checking
 restores runtime facts and conditional origins, not lexical numeric selection.
 One Draft canonicalization then
 publishes concrete widths, signedness, and bit patterns. The checked program
@@ -764,7 +771,10 @@ positions. Inspectors take shared references or Copy values; mutators and the tw
 private byte primitives take exclusive references. Dot receiver elaboration is the
 only implicit borrowing path.
 I/O builtin headers constrain argument indexes and file limits to U64.
-`print_u64` accepts U64; `print_i64` accepts I64. Signed inputs to nonnegative
+`print_u64` accepts U64; `print_i64` accepts I64; `print_int` and `print_uint`
+accept the distinct native integer types. On the current hosted64 target their
+lowering reuses the corresponding signed/unsigned 64-bit runtime printers without
+source coercion. Signed inputs to nonnegative
 contracts must use an explicit numeric conversion; no call adjustment or native
 cast supplies one. These resolved builtins lower to distinct scalar runtime
 entry points, retaining full unsigned values even though LLVM i64 is signless.
@@ -774,8 +784,8 @@ owned output; numeric conversion failure remains a numeric error or trap.
 Float arithmetic lowers with no fast-math flags; comparisons distinguish ordered
 equality/order from unordered inequality. `mul_add` has a distinct resolved
 Builtin and uses LLVM fma, not optional contraction of ordinary multiply/add.
-F32/F64 infinity and NaN constants resolve through numeric type prefixes with the
-same alias visibility/bounds and value-shadowing rules as integer conversions.
+Integer MIN/MAX and F32/F64 infinity/NaN constants resolve through numeric type
+prefixes with the same alias visibility/bounds and value-shadowing rules as integer conversions.
 Floating conversions share the resolved conversion identity and ordinary Result
 construction. Integer-to-float exactness compares a guarded integer round trip;
 a rounded U64 maximum can become 2^64, so this cast also needs validation.

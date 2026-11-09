@@ -77,7 +77,7 @@ impl IntegerBinding {
         let Ty::Integer(kind) = ty else {
             unreachable!("integer bounds have a selected integer type")
         };
-        if self.low == (*kind).min() && self.high == (*kind).max() {
+        if !kind.native() && self.low == (*kind).min() && self.high == (*kind).max() {
             return Ok(());
         }
         Err(Diagnostic::new(
@@ -113,7 +113,12 @@ impl Elaborator<'_> {
                     span,
                     destructure.failure.is_none(),
                 )?;
-                updates.push((span, coverage.successes, coverage.failure));
+                updates.push((
+                    span,
+                    coverage.successes,
+                    coverage.failure,
+                    coverage.irrefutable,
+                ));
                 continue;
             }
             for test in &destructure.candidates[0].pattern.tests {
@@ -139,12 +144,13 @@ impl Elaborator<'_> {
                 }
             }
         }
-        for (span, reachable, failure) in updates {
+        for (span, reachable, failure, irrefutable) in updates {
             let declaration = self
                 .facts
                 .destructures
                 .get_mut(&span)
                 .expect("resolved declaration");
+            declaration.irrefutable = irrefutable;
             if let Some(exit) = &mut declaration.failure {
                 exit.reachable = failure;
             }
@@ -247,6 +253,7 @@ impl Elaborator<'_> {
             span,
             Destructure {
                 head,
+                irrefutable: false,
                 candidates,
                 failure: otherwise.map(|block| super::DeclarationExit {
                     span: block.span,

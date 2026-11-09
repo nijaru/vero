@@ -47,7 +47,8 @@ impl FunctionChecker<'_> {
         let warnings = self.warnings.len();
         // Coverage is frozen from public type facts, not the initializer's tag
         // or any operational refinement. Never-valued heads cannot select either edge.
-        if facts.failure.as_ref().is_some_and(|exit| !exit.reachable)
+        if facts.irrefutable
+            && facts.failure.is_some()
             && self.program.inhabited(self.typing.ty(initializer.span))
         {
             self.warnings.push(Diagnostic::new(

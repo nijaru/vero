@@ -234,6 +234,8 @@ mod tests {
             (Ty::Unit, 0, 1),
             (Ty::Bool, 1, 1),
             (Ty::Integer(crate::ir::IntegerType::I64), 8, 8),
+            (Ty::Integer(crate::ir::IntegerType::Int), 8, 8),
+            (Ty::Integer(crate::ir::IntegerType::Uint), 8, 8),
             (Ty::Bytes, 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::Io), 8, 8),
             (Ty::BuiltinEnum(crate::ir::BuiltinEnum::Numeric), 8, 8),

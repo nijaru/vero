@@ -397,7 +397,7 @@ fn widths_covered(
         .position(|(&mask, &choice)| mask & choice != choice)
         .expect("non-covering feasible width row");
     let original = choices[axis];
-    for bit in 0..8 {
+    for bit in 0..u16::BITS {
         let choice = 1 << bit;
         if original & choice == 0 {
             continue;
@@ -426,6 +426,21 @@ mod tests {
         start: 0,
         end: 0,
     };
+
+    #[test]
+    fn width_proofs_include_native_integer_candidates_above_bit_seven() {
+        let choices = (1 << 8) | (1 << 9);
+        assert!(!widths_covered(&mut [choices], &[&[1 << 8]], &mut Budget::new(), SPAN).unwrap());
+        assert!(
+            widths_covered(
+                &mut [choices],
+                &[&[1 << 8], &[1 << 9]],
+                &mut Budget::new(),
+                SPAN
+            )
+            .unwrap()
+        );
+    }
 
     #[test]
     fn conditional_tags_keep_inactive_padding_and_refresh_known_worlds() {

@@ -136,6 +136,8 @@ mod member_cleanup;
 mod methods;
 #[path = "semantics/modular_calls.rs"]
 mod modular_calls;
+#[path = "semantics/native_integers.rs"]
+mod native_integers;
 #[path = "semantics/origin_elision.rs"]
 mod origin_elision;
 #[path = "semantics/origin_methods.rs"]

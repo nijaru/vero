@@ -226,13 +226,13 @@ impl Elaborator<'_> {
         if let Some(path) = syntax.path()
             && self.flow.local(syntax).is_none()
         {
-            if let Some((kind, bits, application)) = self.values.float_constant(&path, span)? {
+            if let Some((ty, bits, application)) = self.values.numeric_constant(&path, span)? {
                 if let Some(application) = application {
                     self.prepare_use(&application)?;
                     self.facts.uses.insert(span, application);
                 }
-                self.facts.fields.insert(span, Field::Float(bits));
-                return Ok(Ty::Float(kind));
+                self.facts.fields.insert(span, Field::Numeric(bits));
+                return Ok(ty);
             }
             if let Some(constructor) = self.values.constructor(&path, span, expected)? {
                 self.prepare_use(&constructor.owner)?;

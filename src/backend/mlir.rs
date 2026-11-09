@@ -1486,7 +1486,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.runtime_result(&status, Some(&out), ty)
             }
-            Builtin::PrintView | Builtin::PrintI64 | Builtin::PrintU64 => {
+            Builtin::PrintView
+            | Builtin::PrintI64
+            | Builtin::PrintU64
+            | Builtin::PrintInt
+            | Builtin::PrintUint => {
                 let status = if matches!(builtin, Builtin::PrintView) {
                     let (data, length) = self.descriptor(&args[0]);
                     self.rt(
@@ -1497,7 +1501,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap()
                 } else {
                     let value = self.load(&args[0]);
-                    let name = if matches!(builtin, Builtin::PrintI64) {
+                    let name = if matches!(builtin, Builtin::PrintI64 | Builtin::PrintInt) {
                         "k_rt_print_i64"
                     } else {
                         "k_rt_print_u64"

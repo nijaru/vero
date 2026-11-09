@@ -176,12 +176,14 @@ impl BuiltinHeader {
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![Ty::ByteView(Origin::inferred(function, span, 0))],
             ),
-            Builtin::PrintI64 | Builtin::PrintU64 => (
+            Builtin::PrintI64 | Builtin::PrintU64 | Builtin::PrintInt | Builtin::PrintUint => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
-                vec![Ty::Integer(if matches!(builtin, Builtin::PrintI64) {
-                    ir::IntegerType::I64
-                } else {
-                    ir::IntegerType::U64
+                vec![Ty::Integer(match builtin {
+                    Builtin::PrintI64 => ir::IntegerType::I64,
+                    Builtin::PrintU64 => ir::IntegerType::U64,
+                    Builtin::PrintInt => ir::IntegerType::Int,
+                    Builtin::PrintUint => ir::IntegerType::Uint,
+                    _ => unreachable!(),
                 })],
             ),
             _ => {

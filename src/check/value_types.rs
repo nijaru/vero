@@ -434,30 +434,36 @@ impl ValueTypes<'_> {
         )))
     }
 
-    pub fn float_constant(
+    pub fn numeric_constant(
         &self,
         path: &ast::ValuePath<'_>,
         span: Span,
-    ) -> Result<Option<(FloatType, u64, Option<TypeUse>)>> {
+    ) -> Result<Option<(Ty, u64, Option<TypeUse>)>> {
         let Some((name, prefix)) = path.names.split_last() else {
             return Ok(None);
         };
-        if !matches!(name.as_str(), "INFINITY" | "NAN") {
+        if !matches!(name.as_str(), "MIN" | "MAX" | "INFINITY" | "NAN") {
             return Ok(None);
         }
         let Some(prefix) = self.numeric_prefix(path, prefix, span)? else {
             return Ok(None);
         };
-        let Ty::Float(kind) = prefix.ty else {
-            return Ok(None);
+        let bits = match (&prefix.ty, name.as_str()) {
+            (Ty::Integer(kind), "MIN" | "MAX") => {
+                let value = if name == "MIN" {
+                    (*kind).min()
+                } else {
+                    (*kind).max()
+                };
+                value as u64 & (u64::MAX >> (64 - kind.width()))
+            }
+            (Ty::Float(FloatType::F32), "INFINITY") => u64::from(f32::INFINITY.to_bits()),
+            (Ty::Float(FloatType::F32), "NAN") => u64::from(f32::NAN.to_bits()),
+            (Ty::Float(FloatType::F64), "INFINITY") => f64::INFINITY.to_bits(),
+            (Ty::Float(FloatType::F64), "NAN") => f64::NAN.to_bits(),
+            _ => return Ok(None),
         };
-        let bits = match (kind, name.as_str()) {
-            (FloatType::F32, "INFINITY") => u64::from(f32::INFINITY.to_bits()),
-            (FloatType::F32, _) => u64::from(f32::NAN.to_bits()),
-            (FloatType::F64, "INFINITY") => f64::INFINITY.to_bits(),
-            (FloatType::F64, _) => f64::NAN.to_bits(),
-        };
-        Ok(Some((kind, bits, prefix.application)))
+        Ok(Some((prefix.ty, bits, prefix.application)))
     }
 
     pub fn associated(

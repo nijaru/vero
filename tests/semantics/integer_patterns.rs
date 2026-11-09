@@ -15,6 +15,8 @@ fn native_integer_patterns_cover_all_widths_and_first_match_intervals() {
         ("U16", 0, u16::MAX as i128),
         ("U32", 0, u32::MAX as i128),
         ("U64", 0, u64::MAX as i128),
+        ("int", i64::MIN as i128, i64::MAX as i128),
+        ("uint", 0, u64::MAX as i128),
     ];
     let mut source = String::from(
         r#"
@@ -63,7 +65,7 @@ fn dependent()->U8{
     let result:U8=match a{0..=255=>{1},_=>{b}}
     result
 }
-fn cycle_context()->I64{
+fn cycle_context()->int{
     let a=300
     let b=301
     let c=8
@@ -71,7 +73,7 @@ fn cycle_context()->I64{
     let x=match a{0..=255=>{0},_=>{b}}
     let y=match b{0..=255=>{0},_=>{a}}
     let z:U8=match a{0..=255=>{0},_=>{c}}
-    x+y+I64.from(z)
+    x+y+int.from(z)
 }
 fn head(counter:&mut I64)->U8{*counter=*counter+1;11}
 fn main()->Result[I64,IoError]{
@@ -97,7 +99,7 @@ fn main()->Result[I64,IoError]{
     print_i64(I64.from(admitted_break()))?
     print_i64(I64.from(contextual()))?
     print_i64(I64.from(dependent()))?
-    print_i64(cycle_context())?
+    print_int(cycle_context())?
     var counter=0
     print_i64(match head(&mut counter){0=>{0},10..=12=>{7},_=>{9}})?
     print_i64(counter)?
@@ -132,7 +134,12 @@ fn main()->Result[I64,IoError]{
     source.push_str("Ok(0)\n}\n");
     for (name, min, max) in kinds {
         let middle = if min < 0 { -1 } else { max / 2 };
-        source.push_str(&format!("fn edge_{name}(n:{name})->I64{{match n{{{min}..={middle}=>{{1}},{next}..={max}=>{{2}}}}}}\n", next=middle+1));
+        let fallback = if matches!(name, "int" | "uint") {
+            ",_=>{3}"
+        } else {
+            ""
+        };
+        source.push_str(&format!("fn edge_{name}(n:{name})->I64{{match n{{{min}..={middle}=>{{1}},{next}..={max}=>{{2}}{fallback}}}}}\n", next=middle+1));
     }
     let formatted = vero::format_source(&source).unwrap();
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);

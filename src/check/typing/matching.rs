@@ -23,6 +23,7 @@ pub(super) struct DeclarationCoverage {
     // A residual exists for every unresolved numeric-width assignment using
     // publicly known inhabitants, independently of ordinary inference hints.
     pub definite_failure: bool,
+    pub irrefutable: bool,
 }
 
 struct PreparedArm {
@@ -600,7 +601,9 @@ impl Elaborator<'_> {
         }
         if !uncertain
             && !catchall
-            && (!coverage.0.is_empty() || (!structural && self.inhabited(&value_ty) != Some(false)))
+            && (!coverage.0.is_empty()
+                || (!structural && self.inhabited(&value_ty) != Some(false))
+                || !self.portable_match_covered(&value_ty, arms, &mut budget, span)?)
         {
             return Err(Diagnostic::new(
                 span,
@@ -636,6 +639,96 @@ impl Elaborator<'_> {
         } else {
             ty
         })
+    }
+
+    // Portability is a source exhaustiveness obligation, not an extra runtime
+    // world. Keep actual selection/retry domains finite and target-exact.
+    fn native_test(&self, pattern: &super::ResolvedPattern) -> bool {
+        pattern.tests.iter().any(|test| {
+            matches!(test.kind, MatchTest::Integer { .. })
+                && matches!(self.resolved(&test.ty), Ty::Integer(kind) if kind.native())
+        })
+    }
+
+    fn pattern_product<'a>(
+        &self,
+        patterns: impl IntoIterator<Item = &'a super::ResolvedPattern>,
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<ProductCoverage> {
+        let mut product = ProductCoverage::default();
+        for pattern in patterns {
+            for test in &pattern.tests {
+                budget.charge(test.projection.len() + 1, test.span)?;
+                let ty = self.resolved(&test.ty);
+                if matches!(test.kind, MatchTest::Variant(_)) {
+                    let tags = self.values.program.variant_tags(&ty);
+                    budget.charge(tags.len(), test.span)?;
+                    product.tag_axis(test, &ty, tags.len());
+                } else {
+                    product.axis(test, &ty);
+                }
+            }
+        }
+        product.initialize();
+        self.refresh_product(&mut product, budget, span)?;
+        Ok(product)
+    }
+
+    fn portable_product_covered(
+        &self,
+        head: &Ty,
+        patterns: &[&super::ResolvedPattern],
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<bool> {
+        if self.inhabited(head) == Some(false)
+            || !patterns.iter().any(|pattern| self.native_test(pattern))
+        {
+            return Ok(true);
+        }
+        let mut product = self.pattern_product(patterns.iter().copied(), budget, span)?;
+        for pattern in patterns {
+            // Omitting only the predicate would turn a restricted candidate into
+            // a wildcard. Omit the entire complete candidate instead.
+            if !self.native_test(pattern) {
+                product.take(&pattern.tests, &self.numbers, budget, span)?;
+            }
+        }
+        Ok(product.empty())
+    }
+
+    fn portable_match_covered(
+        &self,
+        head: &Ty,
+        arms: &[ast::Arm],
+        budget: &mut Budget,
+        span: Span,
+    ) -> Result<bool> {
+        if matches!(head, Ty::Integer(kind) if kind.native()) {
+            // The caller handles unguarded final catchalls before this proof.
+            return Ok(false);
+        }
+        let mut cases = std::collections::BTreeMap::<_, Vec<_>>::new();
+        for arm in arms.iter().filter(|arm| arm.guard.is_none()) {
+            for candidate in &self.facts.match_arms[&arm.pattern.span] {
+                budget.charge(1, candidate.span)?;
+                if matches!(candidate.test, MatchTest::Record | MatchTest::Variant(_)) {
+                    cases
+                        .entry(candidate.test)
+                        .or_default()
+                        .push(&candidate.pattern);
+                }
+            }
+        }
+        for (case, patterns) in cases {
+            if self.case_readiness(head, case) != Some(false)
+                && !self.portable_product_covered(head, &patterns, budget, span)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     fn refresh_products(
@@ -709,22 +802,11 @@ impl Elaborator<'_> {
         irrefutable: bool,
     ) -> Result<DeclarationCoverage> {
         let mut budget = Budget::new();
-        let mut product = ProductCoverage::default();
-        for candidate in candidates {
-            for test in &candidate.pattern.tests {
-                budget.charge(test.projection.len() + 1, test.span)?;
-                let ty = self.resolved(&test.ty);
-                if matches!(test.kind, MatchTest::Variant(_)) {
-                    let tags = self.values.program.variant_tags(&ty);
-                    budget.charge(tags.len(), test.span)?;
-                    product.tag_axis(test, &ty, tags.len());
-                } else {
-                    product.axis(test, &ty);
-                }
-            }
-        }
-        product.initialize();
-        self.refresh_product(&mut product, &mut budget, span)?;
+        let patterns = candidates
+            .iter()
+            .map(|candidate| &candidate.pattern)
+            .collect::<Vec<_>>();
+        let mut product = self.pattern_product(patterns.iter().copied(), &mut budget, span)?;
         let mut reachable = Vec::new();
         for candidate in candidates {
             let (selected, _) =
@@ -732,7 +814,9 @@ impl Elaborator<'_> {
             reachable.push(selected && self.inhabited(head) != Some(false));
         }
         let failure = !product.empty() && self.inhabited(head) != Some(false);
-        if irrefutable && failure {
+        let portable = self.portable_product_covered(head, &patterns, &mut budget, span)?;
+        let covers_type = !failure && portable;
+        if irrefutable && !covers_type {
             return Err(Diagnostic::new(
                 span,
                 "T004",
@@ -745,6 +829,7 @@ impl Elaborator<'_> {
             successes: reachable,
             failure,
             definite_failure,
+            irrefutable: covers_type,
         })
     }
 

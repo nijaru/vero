@@ -4,7 +4,7 @@ use std::process::Command;
 use support::{Directory, expect};
 use vero::check_source;
 
-const INTEGERS: [(&str, u32, bool); 8] = [
+const INTEGERS: [(&str, u32, bool); 10] = [
     ("I8", 8, true),
     ("I16", 16, true),
     ("I32", 32, true),
@@ -13,6 +13,8 @@ const INTEGERS: [(&str, u32, bool); 8] = [
     ("U16", 16, false),
     ("U32", 32, false),
     ("U64", 64, false),
+    ("int", 64, true),
+    ("uint", 64, false),
 ];
 const PRELUDE: &str = "fn code(e:NumericError)->I64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[I64,IoError]{let zero=I64.from(argument(1)?.len())-1\n";
 

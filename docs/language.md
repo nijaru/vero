@@ -572,10 +572,10 @@ recursive borrowed schemas remain restricted.
 
 ## Types and access
 
-Current types include Unit, Bool, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
+Current types include Unit, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
 Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared and
 exclusive references, and the builtin error types below. Text is a shipped ordinary
-record, not a primitive. Target-sized int/uint, generic Slice[T] referents and their
+record, not a primitive. Generic Slice[T] referents and their
 shared/exclusive references, Box, Option, arrays, tuples, and full-domain callable
 contracts are not implemented. Closed `fnptr` value types are supported. Never has no values.
 
@@ -736,7 +736,7 @@ integer literals/ranges and Bool literals, including nested decompositions such 
 `Header { kind: 0..=9, ready: true, .. }` and `Ok(Header { kind: 0..=9, .. })`. Integer tests in declarations,
 including nested record leaves, require joint coverage of the entire selected type when there is no else; without alternatives or else, each range must cover that type,
 for example `let 0..=255 = byte` for U8. Their bounds must fit that type. Later uses can supply the width; without such context the
-ordinary I64 default applies, not a width selected to make the range irrefutable.
+ordinary int default applies, not a width selected to make the range irrefutable.
 A single Bool/integer literal declaration or partial/empty range is refutable
 and requires else; alternatives can cover the domain jointly, including `true | false`.
 Range tests peel safe references and discard their inspected scalar projection;
@@ -1106,13 +1106,14 @@ decomposition. Residual owners and consuming catchalls use immediate disposal as
 described above.
 
 Current arm syntax is a record pattern `Record { field: pattern, .. }`, a constructor
-path, a Bool or fixed-width integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
+path, a Bool or integer literal, an inclusive integer range `low..=high`, `_`, or a whole binding name (optionally
 `var name`), optionally followed by `if condition`. Bool matches require both literals or a final unguarded catchall; duplicate unguarded Bool
 arms diagnose. Integer matches require every value of the selected type covered
 by literals/ranges or a final catchall. Bounds are integer literals of that same
-type, including negated signed literals and decimal/hexadecimal/binary spellings;
-both bounds must fit even in an empty or unreachable arm. Literal magnitudes do
-not select a fitting width: ordinary inference and the I64 default still apply.
+type, including negated signed literals and decimal/hexadecimal/binary spellings.
+Native int/uint additionally require a final wildcard or whole binding, even when
+ranges cover the current target's domain. Both bounds must fit even in an empty
+or unreachable arm. Literal magnitudes do not select a fitting width: ordinary inference and the int default still apply.
 Ranges overlap in source order, so `0..=9`, `10..=15`, `0..=255` is an exhaustive
 U8 match. Reversed ranges are empty. Fully covered and empty arms still undergo
 source checking but contribute no continuing type or state. Open-ended, floating,
@@ -1254,7 +1255,7 @@ unwrap, are future work.
 
 ## Numbers and conversions
 
-Current fixed-width integer operators require matching types except independently
+Native and fixed-width integer operators require matching types except independently
 typed shift counts. Bool is not numeric. No implicit numeric/reference conversion,
 mixed arithmetic, user operators, or chaining of comparisons. Precedence is postfix
 calls/fields/?, then prefix, multiplicative, additive, shifts, bitwise &, ^, |,
@@ -1264,9 +1265,16 @@ receiver. The formatter groups bitwise/comparison mixtures.
 Integer literals support decimal, 0x, 0b, separators between digits, no suffixes.
 Literal negation is considered before selection/range checking; I8 minimum is valid
 as `-(128)`, but negating an already typed minimum traps. Negative unsigned literals,
-including negative zero, diagnose. Local constraints are solved before integer I64
-and floating F64 defaults. Later uses may infer U8, for example, but cannot give one
+including negative zero, diagnose. Local constraints are solved before defaulting
+integers to int and floats to F64. Later uses may infer U8, for example, but cannot give one
 binding different types. Integer literals may select a float without a runtime cast.
+
+`int` and `uint` are distinct from I64 and U64, even where their layouts coincide.
+The current hosted target is 64-bit: int has bounds -2^63 through 2^63-1, and uint
+has bounds 0 through 2^64-1. There is no 32-bit target checking/lowering yet.
+Every integer type provides typed MIN/MAX constants through its primitive or alias
+prefix. Size-typed matches require a wildcard or whole binding; finite ranges do
+not establish portable exhaustiveness or declaration irrefutability.
 
 Scalar byte literals such as `b'A'` and `b'\xff'` instead have fixed type U8 in
 expressions and integer patterns, including range bounds. They accept exactly one
@@ -1298,9 +1306,12 @@ NumericError variants are Overflow, ZeroDivisor, OutOfRange, InvalidShift, Inexa
 Integer destinations offer from (trapping representability), try_from (typed range
 error), wrapping_from, and saturating_from for integer sources. Negative-to-unsigned
 behavior follows the selected policy. Destination types do not choose source width:
-`U8.try_from(300)` converts a default I64 literal rather than rejecting a U8 literal.
+`U8.try_from(300)` converts a default int literal rather than rejecting a U8 literal.
 Bool and references are not numeric inputs. Current resident lengths/indexes/limits
-are U64; negative/signed inputs require explicit conversion.
+are still U64; negative/signed inputs require explicit conversion. Their migration
+to int is unfinished. [search.vro](../examples/basics/search.vro) uses native int
+arithmetic with explicit conversions at the current List index/length boundary;
+it is not the generic borrowed-slice search specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit
@@ -1338,8 +1349,7 @@ and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byt
 literals are allowed. No locale, normalization, or replacement decoding is implied.
 Byte lengths/offsets are U64, not scalar/grapheme counts. `"é".len()` is 2;
 count_scalars scans explicitly. `.as_bytes()` is constant-time, preserving origin.
-The accepted [scalar byte spelling](core-design.md#scalar-byte-literals) `b'A'` is not
-implemented; it must not be confused with a supported byte-string view.
+Scalar byte literals such as `b'A'` have type U8, unlike byte-string views.
 
 TextView.validate scans a ByteView once, returns a same-storage view with the input
 origin or Utf8Error.InvalidSequence(offset), and allocates/copies nothing. The first
@@ -1362,14 +1372,16 @@ allocation, or borrow erasure occurs.
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/U64 limit |
 | print_view(view) | Result[Unit,IoError], exact bytes then flush |
 | print_i64(value) | Result[Unit,IoError], signed decimal plus LF then flush |
-| print_u64(value) | Result[Unit,IoError], full unsigned decimal plus LF then flush |
+| print_u64(value) | Result[Unit,IoError], U64 decimal plus LF then flush |
+| print_int(value) | Result[Unit,IoError], native signed decimal plus LF then flush |
+| print_uint(value) | Result[Unit,IoError], native unsigned decimal plus LF then flush |
 
 The accepted [container constructors](core-design.md#4-nominal-data-and-ordinary-containers)
 use `List[T].new()` and `Bytes.new()`; the current compiler still uses the free
 `list()`/`bytes()` operations above. The generic container/alias migration must
 replace that surface, not add compatibility spellings. The accepted prelude's
-`print` exact-byte convenience and `print_usize` size printer are not implemented;
-the compiler exposes `print_view` and the fixed-width printers listed above.
+unqualified `print` exact-byte convenience is not implemented; the compiler exposes
+`print_view` and the typed decimal printers listed above.
 
 IoError variants are Argument, Open, Read, TooLarge, Write. Argument/path bytes are
 preserved on Unix. Limits detect an excess byte rather than silently truncate. If
@@ -1593,7 +1605,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Native int/uint (ordinary counts and indexes use int) and generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Migrating collection counts/indexes to the implemented native int and adding generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

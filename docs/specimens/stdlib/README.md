@@ -260,13 +260,16 @@ ordinary helper. A rotation or swap-at API could be convenient elsewhere, but th
 batch does not justify adding trusted machinery. Returning an insertion position
 also separates search from exact-match policy without extra generic bounds.
 
-The compiler still lacks the int/generic-slice/indexed-borrow/callable facilities
-used here; see the [current reference](../../language.md#types-and-access). This is
-a support gap, not a rejected ownership program. No checking time, native speed,
-cleanup execution or observed user-authoring success is established by this source.
+The compiler does not yet accept this generic borrowed-slice program; the
+[current reference](../../language.md#types-and-access) owns its feature gaps.
+The executable [List[int] search](../../../examples/basics/search.vro) qualifies
+native arithmetic and a closed scalar comparator, not this specimen's generic
+references or fresh invocation borrows. These are support gaps, not a rejected
+ownership program. No checking time, native speed, cleanup execution or observed
+user-authoring success is established by this design-only source.
 
-The first executable algorithm slice is the shared-search route: int lengths and
-arithmetic, ref Slice[T] references and indexed shared borrowing, and environment-free
+Executing this specimen still requires the full shared-search route: int lengths
+and arithmetic, ref Slice[T] references and indexed shared borrowing, and environment-free
 function values with fresh invocation borrows. It needs the generic lower_bound
 body checked once and lowered from checked operations. Sorting then adds mut Slice[T],
 disjoint split/tuple results and indexed exclusive exchange; the stateful/fallible

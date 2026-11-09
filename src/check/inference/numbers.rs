@@ -6,8 +6,11 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-const INTEGERS: u16 = 0xff;
-const FLOATS: u16 = 0x300;
+const INTEGERS: u16 = (1 << IntegerType::ALL.len()) - 1;
+const F32: u16 = 1 << IntegerType::ALL.len();
+const F64: u16 = F32 << 1;
+const FLOATS: u16 = F32 | F64;
+const _: () = assert!(IntegerType::ALL.len() + 2 <= u16::BITS as usize);
 const NUMBERS: u16 = INTEGERS | FLOATS;
 
 struct Node {
@@ -37,8 +40,8 @@ impl Numbers {
                     .position(|k| k == *kind)
                     .expect("integer kind")
             }
-            Ty::Float(FloatType::F32) => 0x100,
-            Ty::Float(FloatType::F64) => 0x200,
+            Ty::Float(FloatType::F32) => F32,
+            Ty::Float(FloatType::F64) => F64,
             _ => 0,
         }
     }
@@ -199,7 +202,17 @@ impl Numbers {
         self.restrict(ty, FLOATS)
     }
     pub fn negatable(&mut self, ty: &Ty) -> bool {
-        self.restrict(ty, 0x0f | FLOATS)
+        let signed = IntegerType::ALL
+            .iter()
+            .enumerate()
+            .fold(FLOATS, |mask, (index, kind)| {
+                if kind.signed() {
+                    mask | (1 << index)
+                } else {
+                    mask
+                }
+            });
+        self.restrict(ty, signed)
     }
 
     pub fn ty(&self, ty: &Ty) -> Ty {
@@ -208,8 +221,8 @@ impl Numbers {
                 let site = self.root(*site);
                 let domain = self.nodes[&site].domain;
                 match domain {
-                    0x100 => Ty::Float(FloatType::F32),
-                    0x200 => Ty::Float(FloatType::F64),
+                    F32 => Ty::Float(FloatType::F32),
+                    F64 => Ty::Float(FloatType::F64),
                     _ if domain.count_ones() == 1 => {
                         Ty::Integer(IntegerType::ALL[domain.trailing_zeros() as usize])
                     }
@@ -269,9 +282,9 @@ impl Numbers {
     fn default_node(node: &mut Node) -> bool {
         if node.domain.count_ones() != 1 {
             // Numeric equality never chooses a fitting width from a literal
-            // magnitude. Float-only domains default to F64, others to I64.
+            // magnitude. Float-only domains default to F64, others to int.
             let default = if node.domain & INTEGERS != 0 {
-                Self::bit(&Ty::Integer(IntegerType::I64))
+                Self::bit(&Ty::Integer(IntegerType::Int))
             } else {
                 Self::bit(&Ty::Float(FloatType::F64))
             };
@@ -312,8 +325,8 @@ impl Numbers {
             }
             let domain = self.nodes[&root].domain;
             let (value, selected) = match domain {
-                0x100 => (literal.float(FloatType::F32), Ty::Float(FloatType::F32)),
-                0x200 => (literal.float(FloatType::F64), Ty::Float(FloatType::F64)),
+                F32 => (literal.float(FloatType::F32), Ty::Float(FloatType::F32)),
+                F64 => (literal.float(FloatType::F64), Ty::Float(FloatType::F64)),
                 _ => {
                     let kind = IntegerType::ALL[domain.trailing_zeros() as usize];
                     (literal.integer(kind), Ty::Integer(kind))

@@ -67,7 +67,10 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 
 ## Internal runtime boundary
 
-The hosted layout is currently 64-bit. Unit is zero-sized, Bool occupies one
+The hosted layout is currently 64-bit. Native int/uint are distinct source and
+instance types, each lowered to i64 on this target; fixed I64/U64 remain separate
+types even though they have the same physical width. No native32 target is supported.
+Unit is zero-sized, Bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
 handles occupy eight bytes. F32/F64 occupy four/eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.

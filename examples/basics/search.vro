@@ -1,0 +1,34 @@
+fn less(left: int, right: int) -> Bool {
+    left < right
+}
+
+fn lower_bound(values: &List[int], key: int, before: fnptr(int, int) -> Bool) -> int {
+    var low = 0
+    var high = int.from(values.len())
+    while low < high {
+        let middle = low + (high - low) / 2
+        if before(values.at(U64.from(middle)), key) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    low
+}
+
+fn main() -> Result[Unit, IoError] {
+    var values: List[int] = list()
+    values.push(1)
+    values.push(1)
+    values.push(2)
+    values.push(3)
+    var key = 0
+    while key <= 4 {
+        print_int(lower_bound(&values, key, less))?
+        key = key + 1
+    }
+    let empty: List[int] = list()
+    print_int(lower_bound(&empty, 1, less))?
+    print_int(int.from(empty.len()) - 1)?
+    Ok(())
+}

@@ -873,6 +873,8 @@ impl Expr {
                     | Builtin::PrintView
                     | Builtin::PrintI64
                     | Builtin::PrintU64
+                    | Builtin::PrintInt
+                    | Builtin::PrintUint
                     | Builtin::Len
                     | Builtin::ByteAt
                     | Builtin::AsBytes
@@ -1002,6 +1004,8 @@ pub(crate) enum Builtin {
     PrintView,
     PrintI64,
     PrintU64,
+    PrintInt,
+    PrintUint,
     Len,
     ByteAt,
     AsBytes,
@@ -1040,6 +1044,8 @@ impl Builtin {
             "print_view" => Self::PrintView,
             "print_i64" => Self::PrintI64,
             "print_u64" => Self::PrintU64,
+            "print_int" => Self::PrintInt,
+            "print_uint" => Self::PrintUint,
             _ => return None,
         })
     }

@@ -4,7 +4,7 @@ use std::process::Command;
 use support::{Directory, expect};
 use vero::check_source;
 
-const TYPES: [(&str, u32, bool); 8] = [
+const TYPES: [(&str, u32, bool); 10] = [
     ("I8", 8, true),
     ("I16", 16, true),
     ("I32", 32, true),
@@ -13,6 +13,8 @@ const TYPES: [(&str, u32, bool); 8] = [
     ("U16", 16, false),
     ("U32", 32, false),
     ("U64", 64, false),
+    ("int", 64, true),
+    ("uint", 64, false),
 ];
 
 #[test]
@@ -88,6 +90,8 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
             let max = <$ty>::MAX;
             source.push_str(&format!("{{let lo0:{}={min};let hi0: {}={max};let lo=lo0.wrapping_add({}.wrapping_from(zero));let hi=hi0.wrapping_add({}.wrapping_from(zero));\n", $name, $name, $name, $name));
             source.push_str("let count:U64=18446744073709551615\n");
+            source.push_str(&format!("print_i64(I64.wrapping_from({}.MIN))?\nprint_i64(I64.wrapping_from({}.MAX))?\n", $name, $name));
+            expected.push_str(&format!("{}\n{}\n", min as i64, max as i64));
             for (expression, value) in [
                 ("hi.wrapping_add(1)", max.wrapping_add(1)),
                 ("lo.wrapping_sub(1)", min.wrapping_sub(1)),
@@ -104,7 +108,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
                 ("hi.wrapping_shl(U64.from(64))", max.wrapping_shl(64)),
             ] {
                 // The source count needs its own U64 annotation, not implicit
-                // destination typing of an otherwise-defaulted I64 literal.
+                // destination typing of an otherwise-defaulted int literal.
                 let expression = expression.replace("U64.from(18446744073709551615)", "count");
                 source.push_str(&format!("print_i64(I64.wrapping_from({expression}))?\n"));
                 expected.push_str(&format!("{}\n", value as i64));
@@ -140,6 +144,8 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
     cases!(u16, "U16");
     cases!(u32, "U32");
     cases!(u64, "U64");
+    cases!(i64, "int");
+    cases!(u64, "uint");
     source.push_str("let minimum:I8=-(128)\nprint_i64(I64.from(minimum%(-1)))?\nprint_i64(I64.from(minimum.wrapping_div(-1)))?\nprint_i64(I64.from(minimum.saturating_div(-1)))?\nprint_i64(I64.from(minimum.saturating_neg()))?\nlet byte:U8=7\nprint_i64(I64.from(byte.saturating_neg()))?\nstructural(zero)?\nOk(0)}\n#[copy]\nstruct Row{small:I8,large:U64,tail:U16}\nfn structural(zero:I64)->Result[Unit,IoError]{let input=Row{small:-128,large:U64.wrapping_from(zero).wrapping_sub(1),tail:65535};var values:List[Row]=list();values.push(input);let row=values.at(0);print_i64(I64.from(row.small))?;print_i64(I64.wrapping_from(row.large))?;print_i64(I64.from(row.tail))?;Ok(())}\n");
     expected.push_str("0\n-128\n127\n127\n0\n-128\n-1\n65535\n");
     let binary = directory.build(&source, "policies");

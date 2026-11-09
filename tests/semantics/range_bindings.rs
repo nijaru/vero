@@ -37,7 +37,7 @@ fn dependent()->U8{
 }
 fn main()->Result[I64,IoError]{
     late()
-    let -9223372036854775808..=9223372036854775807=7
+    let -9223372036854775808..=9223372036854775807=I64.from(7)
     let Box{item:0..=255}=&Box{item:U8.from(6)}
     print_i64(I64.from(dependent()))?
     var count=0

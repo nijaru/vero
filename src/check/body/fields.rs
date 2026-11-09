@@ -13,15 +13,17 @@ impl FunctionChecker<'_> {
     ) -> Result<Expr> {
         let span = syntax.span;
         let field = match self.typing.field(span).clone() {
-            Field::Float(bits) => {
+            Field::Numeric(bits) => {
                 if let Some(application) = self.typing.optional_use(span).cloned() {
                     self.admit_type_use(&application)?;
                 }
-                return Ok(self.expression(
-                    self.typing.ty(span).clone(),
-                    ExprKind::Float(bits),
-                    span,
-                ));
+                let ty = self.typing.ty(span).clone();
+                let kind = match &ty {
+                    Ty::Integer(_) => ExprKind::Int(bits),
+                    Ty::Float(_) => ExprKind::Float(bits),
+                    _ => unreachable!("checked numeric constant"),
+                };
+                return Ok(self.expression(ty, kind, span));
             }
             Field::Constructor => {
                 let (tag, ty, _) = self.constructor(span)?;
