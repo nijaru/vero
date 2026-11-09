@@ -1,7 +1,7 @@
 //! Opaque values cannot be projected or recreated by the current generic operations.
 //! Count whole affine occurrences, not their concrete hidden descriptor leaves.
 use crate::ir::{
-    CheckedProgram, Ty, borrowing::Component, capabilities::Port, incoming::Incoming,
+    CheckedProgram, Signature, Ty, borrowing::Component, capabilities::Port, incoming::Incoming,
     loans::Access, parameters::TypeParameter,
 };
 use std::collections::BTreeMap;
@@ -176,8 +176,7 @@ fn fixed_ports(
     Some(())
 }
 
-pub(super) fn transports(program: &CheckedProgram, function: usize) -> Vec<super::Transport> {
-    let signature = &program.signatures[function];
+pub(super) fn transports(program: &CheckedProgram, signature: &Signature) -> Vec<super::Transport> {
     if signature.parameters.types.is_empty() {
         return vec![];
     }
@@ -242,15 +241,17 @@ pub(super) fn transports(program: &CheckedProgram, function: usize) -> Vec<super
         .collect()
 }
 
-pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super::OpaqueEffects {
+pub(super) fn opaque_effects(
+    program: &CheckedProgram,
+    signature: &Signature,
+) -> super::OpaqueEffects {
     use super::OpaqueEffects;
 
-    let signature = &program.signatures[function];
     if signature.parameters.types.is_empty() {
         return OpaqueEffects::General;
     }
     let owned_or_general = || {
-        if closed_owned(program, function) {
+        if closed_owned(program, signature) {
             OpaqueEffects::Finite(super::FiniteEffects::Owned)
         } else {
             OpaqueEffects::General
@@ -310,13 +311,13 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
         // between private slots first. Its hidden leaves never become sources
         // for another original occurrence's representation-aware destruction.
         OpaqueEffects::Consumed
-    } else if let Some(inputs) = whole_value_choice(program, function) {
+    } else if let Some(inputs) = whole_value_choice(program, signature) {
         OpaqueEffects::Finite(super::FiniteEffects::Choice(inputs))
-    } else if let Some(optional) = optional_whole_value(program, function) {
+    } else if let Some(optional) = optional_whole_value(program, signature) {
         OpaqueEffects::Finite(optional)
-    } else if let Some(optional) = optional_whole_inputs(program, function) {
+    } else if let Some(optional) = optional_whole_inputs(program, signature) {
         OpaqueEffects::Finite(optional)
-    } else if let Some(slot) = optional_whole_slot(program, function) {
+    } else if let Some(slot) = optional_whole_slot(program, signature) {
         OpaqueEffects::Finite(slot)
     } else {
         owned_or_general()
@@ -327,7 +328,7 @@ pub(super) fn opaque_effects(program: &CheckedProgram, function: usize) -> super
 // structure. Shared closed-data controls have no owners or writes; other
 // capabilities and shell hooks need their own effects. Only opaque leaves may
 // hide such behavior here.
-fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
+fn closed_owned(program: &CheckedProgram, signature: &Signature) -> bool {
     fn shape(
         program: &CheckedProgram,
         ty: &Ty,
@@ -374,7 +375,6 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
         memo.insert(ty.clone(), count);
         count
     }
-    let signature = &program.signatures[function];
     let mut memo = BTreeMap::new();
     let inputs = signature
         .params
@@ -394,10 +394,13 @@ fn closed_owned(program: &CheckedProgram, function: usize) -> bool {
 // operand is destroyed. The other variant and controls carry no capabilities.
 // A single operand may also return beneath hook-free record shells whose
 // other fields carry only Copy, borrow-free metadata.
-fn optional_whole_value(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
-    let result = &program.signatures[function].result;
+fn optional_whole_value(
+    program: &CheckedProgram,
+    signature: &Signature,
+) -> Option<super::FiniteEffects> {
+    let result = &signature.result;
     let (result_path, ty, retained, discarded) = optional_result(program, result)?;
-    let inputs = whole_value_inputs(program, function, &ty)?;
+    let inputs = whole_value_inputs(program, signature, &ty)?;
     let inputs = match inputs.as_slice() {
         [input] => [Some(*input), None],
         [left, right] if result_path.is_empty() => [Some(*left), Some(*right)],
@@ -443,11 +446,11 @@ fn optional_result(
 // absent entry), or dispose both. Their shells carry no other capabilities.
 fn optional_whole_inputs(
     program: &CheckedProgram,
-    function: usize,
+    signature: &Signature,
 ) -> Option<super::FiniteEffects> {
-    let result = &program.signatures[function].result;
+    let result = &signature.result;
     let (_, retained, discarded) = optional_payload(program, result)?;
-    let [left, right]: [usize; 2] = whole_value_inputs(program, function, result)?
+    let [left, right]: [usize; 2] = whole_value_inputs(program, signature, result)?
         .try_into()
         .ok()?;
     Some(super::FiniteEffects::Optional {
@@ -460,8 +463,10 @@ fn optional_whole_inputs(
 
 // A single borrowed optional slot is the only possible supplier and sink.
 // Rebinding its reference does not change the original continuing storage.
-fn optional_whole_slot(program: &CheckedProgram, function: usize) -> Option<super::FiniteEffects> {
-    let signature = &program.signatures[function];
+fn optional_whole_slot(
+    program: &CheckedProgram,
+    signature: &Signature,
+) -> Option<super::FiniteEffects> {
     if signature.result != Ty::Unit {
         return None;
     }
@@ -522,19 +527,22 @@ fn optional_payload(program: &CheckedProgram, ty: &Ty) -> Option<(Ty, usize, usi
 // Two mandatory affine operands and one whole result have exactly two possible
 // dispositions. Other inputs must supply neither owners nor borrowed access.
 // Unlike a List result, the result cannot retain an arbitrary subpopulation.
-fn whole_value_choice(program: &CheckedProgram, function: usize) -> Option<[usize; 2]> {
-    let signature = &program.signatures[function];
+fn whole_value_choice(program: &CheckedProgram, signature: &Signature) -> Option<[usize; 2]> {
     let Ty::Parameter(_) = signature.result else {
         return None;
     };
-    whole_value_inputs(program, function, &signature.result)?
+    whole_value_inputs(program, signature, &signature.result)?
         .try_into()
         .ok()
 }
 
-fn whole_value_inputs(program: &CheckedProgram, function: usize, ty: &Ty) -> Option<Vec<usize>> {
+fn whole_value_inputs(
+    program: &CheckedProgram,
+    signature: &Signature,
+    ty: &Ty,
+) -> Option<Vec<usize>> {
     let mut inputs = vec![];
-    for (index, parameter) in program.signatures[function].params.iter().enumerate() {
+    for (index, parameter) in signature.params.iter().enumerate() {
         if parameter.ty == *ty {
             inputs.push(index);
         } else if !program.copyable(&parameter.ty) || program.contains_borrow(&parameter.ty) {

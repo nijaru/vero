@@ -191,12 +191,16 @@ impl FunctionChecker<'_> {
         if self.incoming_contents.contains_key(incoming) {
             return;
         }
-        let Ty::Reference { referent, .. } = self.program.incoming_type(self.function, incoming)
+        let Ty::Reference { referent, .. } = self
+            .program
+            .incoming_type(&self.program.signatures[self.function], incoming)
         else {
             panic!("borrowing contents belong to referenced storage");
         };
         let mut contents = Borrowing::default();
-        let writable = self.program.writable_slots(self.function);
+        let writable = self
+            .program
+            .writable_slots(&self.program.signatures[self.function]);
         for (path, leaf) in self.program.borrow_leaves(&referent) {
             let leaf = leaf.ty();
             let source = incoming.contents(&path);
@@ -682,8 +686,9 @@ impl FunctionChecker<'_> {
                     match &target.root {
                         PlaceRoot::Local(local) => self.locals[*local].ty.clone(),
                         PlaceRoot::Incoming(incoming) => {
-                            let Ty::Reference { referent, .. } =
-                                self.program.incoming_type(self.function, incoming)
+                            let Ty::Reference { referent, .. } = self
+                                .program
+                                .incoming_type(&self.program.signatures[self.function], incoming)
                             else {
                                 unreachable!("referent storage")
                             };

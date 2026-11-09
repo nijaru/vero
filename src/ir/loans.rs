@@ -327,7 +327,10 @@ impl Loans {
                                             assert!(*id < locals)
                                         }
                                         super::capabilities::Position::Incoming(incoming, _) => {
-                                            program.incoming_type(function, incoming);
+                                            program.incoming_type(
+                                                &program.signatures[function],
+                                                incoming,
+                                            );
                                         }
                                         super::capabilities::Position::Temporary(_, _)
                                         | super::capabilities::Position::Member(_, _) => {}
@@ -339,7 +342,7 @@ impl Loans {
                             }
                         }
                         PlaceRoot::Incoming(incoming) => {
-                            program.incoming_type(function, incoming);
+                            program.incoming_type(&program.signatures[function], incoming);
                         }
                         PlaceRoot::Temporary(_) => {}
                         PlaceRoot::Member(scope) => {
@@ -358,7 +361,8 @@ impl Loans {
                                         break;
                                     }
                                     PlaceRoot::Incoming(incoming) => {
-                                        program.incoming_type(function, incoming);
+                                        program
+                                            .incoming_type(&program.signatures[function], incoming);
                                         break;
                                     }
                                     PlaceRoot::Temporary(_) => break,
@@ -370,7 +374,7 @@ impl Loans {
                         }
                     },
                     Target::Incoming(incoming) => {
-                        program.incoming_type(function, incoming);
+                        program.incoming_type(&program.signatures[function], incoming);
                     }
                     Target::Static | Target::Lifetime(_) => {}
                 }

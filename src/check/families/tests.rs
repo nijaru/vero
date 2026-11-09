@@ -416,6 +416,33 @@ fn main()->I64{0}
 }
 
 #[test]
+fn inventories_follow_the_supplied_contract_not_a_registered_declaration() {
+    let program = crate::check_source("fn identity[T](value:T)->T{value}").unwrap();
+    let mut contract = program.signatures[0].clone();
+    assert_eq!(
+        inventory::opaque_effects(&program, &contract),
+        OpaqueEffects::Preserved
+    );
+    assert_eq!(inventory::transports(&program, &contract).len(), 1);
+
+    let mut second = contract.params[0].clone();
+    second.name = "other".into();
+    contract.params.push(second);
+    assert_eq!(
+        inventory::opaque_effects(&program, &contract),
+        OpaqueEffects::Finite(FiniteEffects::Choice([0, 1])),
+    );
+    assert!(inventory::transports(&program, &contract).is_empty());
+
+    contract.result = Ty::Unit;
+    assert_eq!(
+        inventory::opaque_effects(&program, &contract),
+        OpaqueEffects::Consumed
+    );
+    assert!(inventory::transports(&program, &contract).is_empty());
+}
+
+#[test]
 fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
     let program = crate::check_source(
         r#"

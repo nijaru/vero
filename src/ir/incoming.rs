@@ -1,4 +1,4 @@
-use super::{CheckedProgram, Passing, Ty, borrowing::Component, loans::Access};
+use super::{CheckedProgram, Passing, Signature, Ty, borrowing::Component, loans::Access};
 
 // A source route identifies an explicit incoming descriptor. Dereferencing a
 // descriptor enters its referent's values; it is not a stored-value component.
@@ -236,9 +236,9 @@ impl CheckedProgram {
 
     pub(crate) fn writable_slots(
         &self,
-        function: usize,
+        signature: &Signature,
     ) -> std::collections::BTreeMap<Incoming, Ty> {
-        self.signatures[function]
+        signature
             .params
             .iter()
             .enumerate()
@@ -256,13 +256,13 @@ impl CheckedProgram {
     // limit below, but do not identify a finite metadata address.
     pub(crate) fn fixed_data_receiver(
         &self,
-        function: usize,
+        signature: &Signature,
         source: &Incoming,
     ) -> Option<Incoming> {
         let (receiver, path) = source.storage()?;
         // Qualify the LAST receiver, not an enclosing reference that can
         // be shed by extracting an intervening descriptor.
-        self.fixed_data_frontier(function, &receiver, &path)
+        self.fixed_data_frontier(signature, &receiver, &path)
             .then_some(receiver)
     }
 
@@ -274,12 +274,12 @@ impl CheckedProgram {
     // This groups access obligations, not addresses or receiver identities.
     pub(crate) fn joint_storage_origin(
         &self,
-        function: usize,
+        signature: &Signature,
         source: &Incoming,
     ) -> Option<super::origins::Origin> {
         let (receiver, path) = source.storage()?;
-        let origin = self.fixed_data_lending_origin(function, &receiver, &path)?;
-        let bounds = &self.signatures[function].bounds;
+        let origin = self.fixed_data_lending_origin(signature, &receiver, &path)?;
+        let bounds = &signature.bounds;
         // Normalize only declaration-proved equivalence. Equal caller
         // substitutions cannot strengthen the checked interface.
         bounds
@@ -297,9 +297,8 @@ impl CheckedProgram {
     // Keep unrelated eligible classes conservative rather than conflating them.
     pub(crate) fn joint_result_origins(
         &self,
-        function: usize,
+        signature: &Signature,
     ) -> std::collections::BTreeMap<Vec<Component>, super::origins::Origin> {
-        let signature = &self.signatures[function];
         let results = self
             .borrow_leaves(&signature.result)
             .into_iter()
@@ -319,9 +318,9 @@ impl CheckedProgram {
             return Default::default();
         }
         let groups = self
-            .writable_slots(function)
+            .writable_slots(signature)
             .keys()
-            .filter_map(|source| self.joint_storage_origin(function, source))
+            .filter_map(|source| self.joint_storage_origin(signature, source))
             .collect::<std::collections::BTreeSet<_>>();
         results
             .into_iter()
@@ -341,19 +340,19 @@ impl CheckedProgram {
     // Stores still require ready values and reject actual self-retention.
     pub(crate) fn fixed_data_frontier(
         &self,
-        function: usize,
+        signature: &Signature,
         receiver: &Incoming,
         path: &[Component],
     ) -> bool {
         !receiver.is_repeated()
             && self
-                .fixed_data_lending_origin(function, receiver, path)
+                .fixed_data_lending_origin(signature, receiver, path)
                 .is_some()
     }
 
     fn fixed_data_lending_origin(
         &self,
-        function: usize,
+        signature: &Signature,
         receiver: &Incoming,
         path: &[Component],
     ) -> Option<super::origins::Origin> {
@@ -361,7 +360,7 @@ impl CheckedProgram {
             origin: storage_origin,
             access: Access::Exclusive,
             referent: storage,
-        } = self.incoming_type(function, receiver)
+        } = self.incoming_type(signature, receiver)
         else {
             return None;
         };
@@ -373,17 +372,12 @@ impl CheckedProgram {
         else {
             return None;
         };
-        (!self.contains_borrow(&referent)
-            && !self.signatures[function]
-                .bounds
-                .outlives(storage_origin, origin))
-        .then_some(storage_origin)
+        (!self.contains_borrow(&referent) && !signature.bounds.outlives(storage_origin, origin))
+            .then_some(storage_origin)
     }
 
-    pub(crate) fn incoming_type(&self, function: usize, incoming: &Incoming) -> Ty {
-        let mut ty = self.signatures[function].params[incoming.parameter]
-            .ty
-            .clone();
+    pub(crate) fn incoming_type(&self, signature: &Signature, incoming: &Incoming) -> Ty {
+        let mut ty = signature.params[incoming.parameter].ty.clone();
         for step in &incoming.route {
             ty = match (step, &ty) {
                 (Step::Dereference, Ty::Reference { referent, .. }) => *referent.clone(),
@@ -453,14 +447,14 @@ mod tests {
                 .find(|(_, signature)| signature.name == "touch")
                 .unwrap();
             let frontiers = program
-                .writable_slots(function)
+                .writable_slots(&program.signatures[function])
                 .into_keys()
                 .filter(Incoming::is_repeated)
                 .collect::<Vec<_>>();
             assert_eq!(frontiers.len(), 1, "{source}");
             assert_eq!(
                 program
-                    .fixed_data_receiver(function, &frontiers[0])
+                    .fixed_data_receiver(&program.signatures[function], &frontiers[0])
                     .is_some(),
                 expected,
                 "{source}"
@@ -491,7 +485,7 @@ mod tests {
                 .position(|signature| signature.name == "touch")
                 .unwrap();
             let nested = program
-                .writable_slots(function)
+                .writable_slots(&program.signatures[function])
                 .into_keys()
                 .filter(|source| {
                     source
@@ -500,9 +494,15 @@ mod tests {
                 })
                 .collect::<Vec<_>>();
             assert_eq!(nested.len(), 1, "{source}");
-            assert!(program.fixed_data_receiver(function, &nested[0]).is_none());
+            assert!(
+                program
+                    .fixed_data_receiver(&program.signatures[function], &nested[0])
+                    .is_none()
+            );
             assert_eq!(
-                program.joint_storage_origin(function, &nested[0]).is_some(),
+                program
+                    .joint_storage_origin(&program.signatures[function], &nested[0])
+                    .is_some(),
                 joint,
                 "{source}"
             );
@@ -544,14 +544,18 @@ mod tests {
                 .iter()
                 .position(|signature| signature.name == "touch")
                 .unwrap();
-            let frontiers = program.writable_slots(function);
+            let frontiers = program.writable_slots(&program.signatures[function]);
             let receivers = frontiers
                 .keys()
-                .filter_map(|source| program.fixed_data_receiver(function, source))
+                .filter_map(|source| {
+                    program.fixed_data_receiver(&program.signatures[function], source)
+                })
                 .collect::<Vec<_>>();
             let groups = frontiers
                 .keys()
-                .filter_map(|source| program.joint_storage_origin(function, source))
+                .filter_map(|source| {
+                    program.joint_storage_origin(&program.signatures[function], source)
+                })
                 .collect::<Vec<_>>();
             assert_eq!(receivers.len(), 2, "{source}");
             assert_eq!(groups.len(), 2, "{source}");
@@ -608,7 +612,9 @@ mod tests {
                 .position(|signature| signature.name == "probe")
                 .unwrap();
             assert_eq!(
-                program.joint_result_origins(function).contains_key(&[][..]),
+                program
+                    .joint_result_origins(&program.signatures[function])
+                    .contains_key(&[][..]),
                 qualified,
                 "{source}"
             );
@@ -616,7 +622,7 @@ mod tests {
     }
 
     #[test]
-    fn incoming_routes_preserve_each_descriptor_origin() {
+    fn standalone_contract_preserves_each_descriptor_origin() {
         let origin = |owner, index| Origin::Parameter { owner, index };
         let outer = origin(Owner::Function(0), 0);
         let middle = origin(Owner::Function(0), 1);
@@ -624,6 +630,35 @@ mod tests {
         let mut bounds = Bounds::default();
         bounds.require(inner, middle);
         bounds.require(middle, outer);
+        let mut signature = Signature {
+            implementation: None,
+            name: "f".into(),
+            parameters: crate::ir::parameters::Parameters {
+                types: vec![],
+                origins: vec!["outer".into(), "middle".into(), "inner".into()],
+                order: (0..3)
+                    .map(crate::ir::parameters::Parameter::Origin)
+                    .collect(),
+            },
+            type_requirements: vec![],
+            bounds,
+            params: vec![Param {
+                name: "row".into(),
+                mutable: false,
+                ty: Ty::Reference {
+                    origin: outer,
+                    access: Access::Shared,
+                    referent: Box::new(Ty::Record(
+                        0,
+                        vec![
+                            crate::ir::parameters::Argument::Origin(middle),
+                            crate::ir::parameters::Argument::Origin(inner),
+                        ],
+                    )),
+                },
+            }],
+            result: Ty::Unit,
+        };
         let program = CheckedProgram {
             implementations: vec![],
             alias_parameters: vec![],
@@ -659,35 +694,7 @@ mod tests {
                 must_use: false,
             }],
             enums: vec![],
-            signatures: vec![Signature {
-                implementation: None,
-                name: "f".into(),
-                parameters: crate::ir::parameters::Parameters {
-                    types: vec![],
-                    origins: vec!["outer".into(), "middle".into(), "inner".into()],
-                    order: (0..3)
-                        .map(crate::ir::parameters::Parameter::Origin)
-                        .collect(),
-                },
-                type_requirements: vec![],
-                bounds,
-                params: vec![Param {
-                    name: "row".into(),
-                    mutable: false,
-                    ty: Ty::Reference {
-                        origin: outer,
-                        access: Access::Shared,
-                        referent: Box::new(Ty::Record(
-                            0,
-                            vec![
-                                crate::ir::parameters::Argument::Origin(middle),
-                                crate::ir::parameters::Argument::Origin(inner),
-                            ],
-                        )),
-                    },
-                }],
-                result: Ty::Unit,
-            }],
+            signatures: vec![],
             functions: vec![],
             entry: None,
             warnings: vec![],
@@ -697,24 +704,31 @@ mod tests {
         let view = piece.contents(&[]);
         for (source, expected) in [(&storage, outer), (&piece, middle), (&view, inner)] {
             assert_eq!(
-                program.incoming_type(0, source).borrow().unwrap().0,
+                program
+                    .incoming_type(&signature, source)
+                    .borrow()
+                    .unwrap()
+                    .0,
                 expected
             );
         }
-        assert_eq!(program.incoming_type(0, &view), Ty::ByteView(inner));
-        assert!(program.signatures[0].bounds.outlives(inner, outer));
-        assert!(!program.signatures[0].bounds.outlives(outer, inner));
+        assert_eq!(
+            program.incoming_type(&signature, &view),
+            Ty::ByteView(inner)
+        );
+        assert!(signature.bounds.outlives(inner, outer));
+        assert!(!signature.bounds.outlives(outer, inner));
         assert_ne!(storage, piece);
         assert_ne!(piece, view);
-        assert!(program.writable_slots(0).is_empty());
+        assert!(program.writable_slots(&signature).is_empty());
         let mut program = program;
-        let Ty::Reference { access, .. } = &mut program.signatures[0].params[0].ty else {
+        let Ty::Reference { access, .. } = &mut signature.params[0].ty else {
             unreachable!()
         };
         *access = Access::Exclusive;
         assert_eq!(
             program
-                .writable_slots(0)
+                .writable_slots(&signature)
                 .keys()
                 .cloned()
                 .collect::<Vec<_>>(),
@@ -724,7 +738,7 @@ mod tests {
             unreachable!()
         };
         *access = Access::Exclusive;
-        let slots = program.writable_slots(0);
+        let slots = program.writable_slots(&signature);
         assert_eq!(
             slots.keys().cloned().collect::<Vec<_>>(),
             vec![piece.clone(), view.clone()]
@@ -735,11 +749,11 @@ mod tests {
         );
         assert_eq!(view.storage(), Some((piece, vec![])));
         assert_eq!(storage.storage(), None);
-        let Ty::Reference { access, .. } = &mut program.signatures[0].params[0].ty else {
+        let Ty::Reference { access, .. } = &mut signature.params[0].ty else {
             unreachable!()
         };
         *access = Access::Shared;
-        program.signatures[0].params[0].mutable = true;
-        assert!(program.writable_slots(0).is_empty());
+        signature.params[0].mutable = true;
+        assert!(program.writable_slots(&signature).is_empty());
     }
 }

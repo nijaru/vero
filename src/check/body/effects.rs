@@ -345,7 +345,7 @@ impl FunctionChecker<'_> {
             std::collections::BTreeMap::<Origin, Option<BTreeSet<Position>>>::new();
         let mut weak_groups = BTreeSet::new();
         for store in &stored {
-            let Some(origin) = self.program.joint_storage_origin(id, &store.source) else {
+            let Some(origin) = self.program.joint_storage_origin(signature, &store.source) else {
                 continue;
             };
             let group = old_groups
@@ -567,7 +567,7 @@ impl FunctionChecker<'_> {
             let closed = !members
                 && self
                     .program
-                    .joint_storage_origin(id, &store.source)
+                    .joint_storage_origin(signature, &store.source)
                     .is_some_and(|origin| qualified_groups.contains_key(&origin));
             // Actual destinations get the producer's result check; untouched
             // alternatives get the closed input context. This justifies access
@@ -577,7 +577,7 @@ impl FunctionChecker<'_> {
                 && !members
                 && self
                     .program
-                    .joint_storage_origin(id, &store.source)
+                    .joint_storage_origin(signature, &store.source)
                     .is_some_and(|origin| result_contexts.contains(&origin));
             for target in targets {
                 let mut prefix = target.fields.clone();
@@ -594,7 +594,7 @@ impl FunctionChecker<'_> {
                     && !members
                     && self
                         .program
-                        .fixed_data_receiver(id, &store.source)
+                        .fixed_data_receiver(signature, &store.source)
                         .is_some()
                 {
                     // The rigid last receiver cannot lend into this fixed-data
@@ -602,9 +602,11 @@ impl FunctionChecker<'_> {
                     // Preserve that metadata separation, not general readiness.
                     opaque.separate_storage(target.clone());
                     if let PlaceRoot::Incoming(source) = &target.root
-                        && self
-                            .program
-                            .fixed_data_frontier(self.function, source, &prefix)
+                        && self.program.fixed_data_frontier(
+                            &self.program.signatures[self.function],
+                            source,
+                            &prefix,
+                        )
                     {
                         // Separately qualify the enclosing captured metadata
                         // with THIS function's rigid origins. A short receiver
@@ -654,7 +656,7 @@ impl FunctionChecker<'_> {
                     preserved,
                     role: port
                         .map(|port| super::capabilities::BoundaryRole::Declared {
-                            joint: self.program.joint_storage_origin(id, &store.source),
+                            joint: self.program.joint_storage_origin(signature, &store.source),
                             port,
                         })
                         .or_else(|| {
@@ -837,7 +839,7 @@ impl FunctionChecker<'_> {
         // stores. Exact targets receive the producer's guarantee; weak stores
         // additionally require closure of every untouched old alternative.
         // Displaced and outside holders keep their own DATA and storage guards.
-        let result_groups = self.program.joint_result_origins(id);
+        let result_groups = self.program.joint_result_origins(signature);
         for (origin, mut group) in qualified_groups {
             let mut results = BTreeSet::new();
             for (path, result_origin) in &result_groups {

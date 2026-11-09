@@ -603,7 +603,7 @@ impl Capabilities {
                 leaf.borrow().expect("result descriptor").1,
             );
         }
-        for (source, leaf) in program.writable_slots(function) {
+        for (source, leaf) in program.writable_slots(&program.signatures[function]) {
             if matches!(leaf, super::Ty::Parameter(_)) {
                 continue;
             }
@@ -620,7 +620,7 @@ impl Capabilities {
             })
             .chain(
                 program
-                    .writable_slots(function)
+                    .writable_slots(&program.signatures[function])
                     .into_iter()
                     .filter_map(|(source, leaf)| {
                         matches!(leaf, super::Ty::Parameter(_)).then_some(Port::Slot(source))

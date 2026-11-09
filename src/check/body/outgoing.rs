@@ -54,7 +54,9 @@ impl FunctionChecker<'_> {
         let mut present = std::collections::BTreeSet::new();
         let mut absent = std::collections::BTreeSet::new();
         let mut joint = BTreeMap::<ir::origins::Origin, Vec<_>>::new();
-        let result_groups = self.program.joint_result_origins(self.function);
+        let result_groups = self
+            .program
+            .joint_result_origins(&self.program.signatures[self.function]);
         if let Some(value) = value {
             // Every declared port is an obligation, including sparse payloads
             // with no role. Typed absence or checked vacancy can discharge one.
@@ -103,7 +105,10 @@ impl FunctionChecker<'_> {
         // Observe the original caller destinations, not the referents of a
         // parameter's current pointer. Taking or rebinding that pointer cannot
         // erase obligations in the storage supplied on entry.
-        for (source, leaf) in self.program.writable_slots(self.function) {
+        for (source, leaf) in self
+            .program
+            .writable_slots(&self.program.signatures[self.function])
+        {
             let (contents, path) = if let Some((address, path)) = source.storage() {
                 self.seed_incoming(&address);
                 (&self.incoming_contents[&address], path)
@@ -145,7 +150,9 @@ impl FunctionChecker<'_> {
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
             if let Port::Slot(source) = &port
-                && let Some(origin) = self.program.joint_storage_origin(self.function, source)
+                && let Some(origin) = self
+                    .program
+                    .joint_storage_origin(&self.program.signatures[self.function], source)
             {
                 joint.entry(origin).or_default().push((
                     positions.clone(),

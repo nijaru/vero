@@ -198,7 +198,9 @@ impl FunctionChecker<'_> {
     }
 
     fn incoming_origin(&self, incoming: &crate::ir::incoming::Incoming, required: Origin) -> bool {
-        let ty = self.program.incoming_type(self.function, incoming);
+        let ty = self
+            .program
+            .incoming_type(&self.program.signatures[self.function], incoming);
         self.program.signatures[self.function]
             .bounds
             .outlives(ty.borrow().expect("incoming descriptor").0, required)

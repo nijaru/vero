@@ -200,12 +200,15 @@ impl<'a> Suppliers<'a> {
     // or bounds exposing T must revisit this closure before inheriting it.
     pub fn opaque_effects(&self, function: usize) -> OpaqueEffects {
         self.opaque_effects[function]
-            .get_or_init(|| inventory::opaque_effects(self.program, function))
+            .get_or_init(|| {
+                inventory::opaque_effects(self.program, &self.program.signatures[function])
+            })
             .clone()
     }
 
     pub fn transports(&self, function: usize) -> &[Transport] {
-        self.transports[function].get_or_init(|| inventory::transports(self.program, function))
+        self.transports[function]
+            .get_or_init(|| inventory::transports(self.program, &self.program.signatures[function]))
     }
 
     pub fn graph_ownership(

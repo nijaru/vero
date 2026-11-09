@@ -683,7 +683,10 @@ mod tests {
         for (field, leaf) in schema.iter().enumerate() {
             let source = Incoming::new(0, vec![Component::Field(field)]);
             assert_eq!(leaf.source, source);
-            assert_eq!(program.incoming_type(0, &source), Ty::Parameter(parameter));
+            assert_eq!(
+                program.incoming_type(&program.signatures[0], &source),
+                Ty::Parameter(parameter)
+            );
             assert!(!leaf.contents);
             assert_eq!(leaf.parent, None);
         }
@@ -705,7 +708,7 @@ mod tests {
             "T cannot acquire invented internal routes"
         );
         assert_eq!(
-            program.incoming_type(0, &schema[1].source),
+            program.incoming_type(&program.signatures[0], &schema[1].source),
             Ty::Parameter(parameter)
         );
     }

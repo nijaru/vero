@@ -121,7 +121,7 @@ impl FunctionChecker<'_> {
                 return None;
             }
             let Ty::Reference { referent, .. } =
-                self.program.incoming_type(header.function, &receiver)
+                self.program.incoming_type(header.signature, &receiver)
             else {
                 return None;
             };
