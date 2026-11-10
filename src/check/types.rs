@@ -51,7 +51,7 @@ impl Names<'_> {
             type_count
         };
         if arguments.is_some_and(|arguments| arguments.len() != expected)
-            || (arguments.is_none() && !matches!(position, Position::Local) && type_count != 0)
+            || (arguments.is_none() && !scope.infers_types(position) && type_count != 0)
         {
             return Err(Diagnostic::new(
                 span,
@@ -92,7 +92,7 @@ impl Names<'_> {
                         (Some(TypeArg::Type(syntax)), Parameter::Type(index)) => {
                             let hole = matches!(&syntax.kind, TypeExprKind::Named { path, args }
                                 if path == &["_"] && args.is_none());
-                            let ty = if hole && matches!(position, Position::Local) {
+                            let ty = if hole && scope.infers_types(position) {
                                 type_hole(scope, slot, *index, syntax.span)
                             } else {
                                 self.type_in(program, module, syntax, scope, position)?
@@ -157,14 +157,8 @@ impl Names<'_> {
         position: Position,
     ) -> Result<Ty> {
         let ty = match &syntax.kind {
-            TypeExprKind::FunctionPointer { params, result } => {
-                Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
-                    params
-                        .iter()
-                        .map(|ty| self.type_in(program, module, ty, origins, position))
-                        .collect::<Result<_>>()?,
-                    self.type_in(program, module, result, origins, position)?,
-                )))
+            TypeExprKind::FunctionPointer { .. } => {
+                self.pointer_type(program, module, syntax, origins, position)?
             }
             TypeExprKind::Reference {
                 origin,
@@ -298,8 +292,10 @@ impl Names<'_> {
                                             _ => None,
                                         }
                                     }));
-                                let expansion =
+                                let mut expansion =
                                     template.instantiate(program, id, arguments, syntax.span)?;
+                                expansion.freshen_pointers(&self.aliases, syntax.span)?;
+                                origins.pointer_wf.extend(expansion.pointer_wf);
                                 for (longer, shorter) in expansion.requirements.iter() {
                                     origins.requirements.require(longer, shorter);
                                 }

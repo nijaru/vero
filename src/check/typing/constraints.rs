@@ -95,7 +95,10 @@ impl Elaborator<'_> {
     }
 
     pub(super) fn resolved(&self, ty: &Ty) -> Ty {
-        self.numbers.ty(&self.components.ty(ty))
+        crate::check::invocation::replace(
+            &self.numbers.ty(&self.components.ty(ty)),
+            &self.facts.closed_pointers,
+        )
     }
 
     pub(super) fn deferred(&mut self, span: Span) -> Ty {
@@ -175,11 +178,11 @@ impl Elaborator<'_> {
                 self.constrain_shape(t, u, span)?;
                 true
             }
+            // Domain entailment belongs to operational callable adaptation,
+            // after pending interfaces close. Lexical equations constrain only
+            // component/numeric shape, not binder counts or origin premises.
             (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
-                if a.origin_count == c.origin_count
-                    && a.bounds == c.bounds
-                    && a.type_requirements == c.type_requirements
-                    && a.params.len() == c.params.len() =>
+                if a.params.len() == c.params.len() =>
             {
                 for (a, c) in a.params.iter().zip(&c.params) {
                     self.constrain_shape(a, c, span)?;
@@ -333,10 +336,7 @@ impl Elaborator<'_> {
                     self.constrain_shape(&actual, &expected, span)?;
                 }
                 (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
-                    if a.origin_count == c.origin_count
-                        && a.bounds == c.bounds
-                        && a.type_requirements == c.type_requirements
-                        && a.params.len() == c.params.len() =>
+                    if a.params.len() == c.params.len() =>
                 {
                     pending.extend(
                         a.params

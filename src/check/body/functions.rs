@@ -20,9 +20,24 @@ impl FunctionChecker<'_> {
             facts.types.clone(),
             facts.origins.clone(),
         );
-        self.admit_call_contract(&header, facts.prefix, span)?;
+        if facts
+            .types
+            .iter()
+            .any(crate::check::callable::free_invocation_origins)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "function-value type arguments cannot depend on a fresh invocation origin",
+            ));
+        }
+        self.admit_prefix(&header, facts.prefix, span)?;
+        // Expression facts include the contextual destination. Formation must
+        // retain the producer's independent contract until adaptation is proved.
+        let ty = application.application.ty;
+        self.require_pointer_outputs(&header, &ty, span)?;
         Ok(self.expression(
-            self.typing.ty(span).clone(),
+            ty,
             ExprKind::Function {
                 function: facts.function,
                 types: facts.types,
@@ -51,7 +66,7 @@ impl FunctionChecker<'_> {
         self.prepared_call(header, Call::Function(id), receiver, args, span)
     }
 
-    fn admit_call_contract(
+    pub(super) fn admit_call_contract(
         &mut self,
         header: &CallHeader<'_>,
         prefix: Option<Ty>,
@@ -60,12 +75,22 @@ impl FunctionChecker<'_> {
         for (longer, shorter) in header.requirements() {
             self.inference.require(longer, shorter);
         }
+        self.admit_prefix(header, prefix, span)
+    }
+
+    fn admit_prefix(
+        &mut self,
+        header: &CallHeader<'_>,
+        prefix: Option<Ty>,
+        span: Span,
+    ) -> Result<()> {
         if let Some(prefix) = prefix {
             let target = header.ty(&self
                 .program
                 .implementation_target(header.function())
                 .expect("associated implementation"));
             if !self.inference.applications(
+                self.program,
                 &prefix,
                 &target,
                 true,
@@ -78,6 +103,82 @@ impl FunctionChecker<'_> {
                 ));
             }
             self.validate_inference(span)?;
+        }
+        Ok(())
+    }
+
+    fn require_pointer_outputs(
+        &mut self,
+        header: &CallHeader<'_>,
+        ty: &Ty,
+        span: Span,
+    ) -> Result<()> {
+        use crate::check::authority::{
+            Access as Obligation, Requirement,
+            proof::{Fact, Proof},
+        };
+        use crate::ir::{borrowing::Leaf, capabilities::Port, loans::Access};
+        let Ty::FunctionPointer(contract) = ty else {
+            unreachable!("checked function value type")
+        };
+        let actual = crate::ir::Signature::pointer(contract);
+        let mut ports = self
+            .program
+            .borrow_leaves(&actual.result)
+            .into_iter()
+            .map(|(path, leaf)| (Port::Result(path), leaf.ty()))
+            .collect::<Vec<_>>();
+        ports.extend(
+            self.program
+                .writable_slots(&actual)
+                .into_iter()
+                .map(|(source, ty)| (Port::Slot(source), ty)),
+        );
+        let mut declared = self
+            .program
+            .borrow_leaves(&header.signature.result)
+            .into_iter()
+            .filter_map(|(path, leaf)| match leaf {
+                Leaf::Descriptor(ty) => Some((Port::Result(path), ty)),
+                Leaf::Family(_) => None,
+            })
+            .collect::<std::collections::BTreeMap<_, _>>();
+        declared.extend(
+            self.program
+                .writable_slots(header.signature)
+                .into_iter()
+                .filter(|(_, ty)| ty.borrow().is_some())
+                .map(|(source, ty)| (Port::Slot(source), ty)),
+        );
+        for (port, ty) in ports {
+            let access = ty.borrow().expect("admitted finite descriptor output").1;
+            if !port.finite()
+                || !declared
+                    .get(&port)
+                    .is_some_and(|ty| ty.borrow().is_some_and(|(_, declared)| declared == access))
+            {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "borrowed function-value outputs require checked descriptor ports; opaque-family and repeated output adaptation is not supported yet",
+                ));
+            }
+            self.proofs.accesses.push(Obligation {
+                kind: if access == Access::Exclusive {
+                    Requirement::Data
+                } else {
+                    Requirement::SharedData
+                },
+                permission: Proof::fact(Fact::DataWhenPresent(header.function(), port.clone())),
+                span,
+            });
+            if access == Access::Exclusive {
+                self.proofs.accesses.push(Obligation {
+                    kind: Requirement::Derived,
+                    permission: Proof::fact(Fact::Derived(header.function(), port)),
+                    span,
+                });
+            }
         }
         Ok(())
     }
@@ -129,6 +230,7 @@ impl FunctionChecker<'_> {
             }
             if self.program.inhabited(&ty) {
                 if !self.inference.applications(
+                    self.program,
                     &ty,
                     &contextual,
                     false,
@@ -230,24 +332,11 @@ impl FunctionChecker<'_> {
         // reserve them; this call's prepared copies are not extra owners while
         // its checked effects (including destruction) run.
         self.active_arguments.truncate(base);
-        let result = if header.declaration.is_some() {
-            self.function_effects(
-                &header,
-                &operands,
-                &crate::ir::capabilities::CallSite::Source(span),
-            )?
-        } else {
-            // Admission excludes caller-reference ports and opaque producer
-            // families. Acquisition and cleanup above remain unchanged.
-            debug_assert!(
-                signature
-                    .params
-                    .iter()
-                    .all(|param| !self.program.contains_borrow(&param.ty))
-            );
-            debug_assert!(!self.program.contains_borrow(&signature.result));
-            Default::default()
-        };
+        let result = self.function_effects(
+            &header,
+            &operands,
+            &crate::ir::capabilities::CallSite::Source(span),
+        )?;
         let mut invocation = self.invocation(target, values, output_ty, span);
         if let ExprKind::Call {
             origins: actual,

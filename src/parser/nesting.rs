@@ -60,7 +60,15 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     }
                 }
                 TypeExprKind::Reference { referent, .. } => push(Node::Type(referent)),
-                TypeExprKind::FunctionPointer { params, result } => {
+                TypeExprKind::FunctionPointer {
+                    invocation,
+                    params,
+                    result,
+                } => {
+                    for bound in invocation.iter().flat_map(|invocation| &invocation.bounds) {
+                        argument(&bound.subject);
+                        argument(&bound.requirement);
+                    }
                     for param in params {
                         push(Node::Type(param));
                     }

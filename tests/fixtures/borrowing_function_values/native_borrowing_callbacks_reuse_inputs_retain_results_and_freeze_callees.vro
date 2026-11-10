@@ -1,0 +1,34 @@
+
+struct Row['data]{key:ByteView['data],rank:I64}
+fn less(left:&Row,right:&Row)->Bool{left.rank<right.rank}
+fn read(value:&I64)->I64{*value}
+fn add(value:&mut I64,amount:I64)->Unit{*value=*value+amount}
+fn subtract(value:&mut I64,amount:I64)->Unit{*value=*value-amount}
+fn view(data:&Bytes)->ByteView{data.view()}
+fn identity[T](value:T)->T{value}
+fn main()->Result[Unit,IoError]{
+    let inspect=identity(read)
+    let left=3
+    print_i64(inspect(&left))?
+    {let right=7;print_i64(inspect(&right))?}
+    var change:fnptr(&mut I64,I64)->Unit=add
+    var value=2
+    change(&mut value,{change=subtract;value+8})
+    print_i64(value)?
+    change(&mut value,10)
+    print_i64(value)?
+    var data=bytes()
+    data.push(65)
+    let borrow:fnptr(&Bytes)->ByteView=view
+    print_view(borrow(&data))?
+    data.push(66)
+    let part=borrow(&data)
+    print_view(part.slice(1,part.len()))?
+    print_int(part.len())?
+    data.push(67)
+    print_int(data.len())?
+    let compare:fnptr(&Row,&Row)->Bool=less
+    let first=Row{key:b"a",rank:3}
+    {var short=bytes();short.push(66);let second=Row{key:short.view(),rank:7};print_i64(if compare(&first,&second){1}else{0})?}
+    Ok(())
+}

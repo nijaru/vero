@@ -5,10 +5,11 @@ use support::{Directory, expect};
 
 #[test]
 fn beginner_examples_build_and_run_from_their_published_paths() {
-    let cases: [(&str, &[u8]); 8] = [
+    let cases: [(&str, &[u8]); 9] = [
         ("hello", b"Hello, Vero!\n"),
         ("functions", b"42\n0\n1\n2\n"),
         ("callbacks", b"42\n"),
+        ("borrowed_callbacks", b"1\n0\n"),
         ("search", b"0\n0\n2\n3\n4\n0\n-1\n"),
         ("collections", b"30\n2\n60\n3\n"),
         ("borrowing", b"AB\nAB\n"),

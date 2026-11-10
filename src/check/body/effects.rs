@@ -110,14 +110,15 @@ impl FunctionChecker<'_> {
         site: &crate::ir::capabilities::CallSite,
     ) -> Result<crate::ir::borrowing::Borrowing> {
         let span = site.span();
-        let id = header.function();
         let signature = header.signature;
         assert_eq!(
             values.len(),
             signature.params.len(),
             "checked call arguments"
         );
-        let opaque_effects = self.suppliers.opaque_effects(id);
+        let opaque_effects = header.declaration.map_or(OpaqueEffects::General, |id| {
+            self.suppliers.opaque_effects(id)
+        });
         if let OpaqueEffects::Finite(effects) = opaque_effects {
             return self.finite_effects(header, values, effects, site);
         }
@@ -151,7 +152,8 @@ impl FunctionChecker<'_> {
             return self.consumed_effects(values, span);
         }
 
-        if opaque_effects == OpaqueEffects::General
+        if header.declaration.is_some()
+            && opaque_effects == OpaqueEffects::General
             && inputs.iter().any(|input| {
                 input.family_graph.as_ref().is_some_and(|graph| {
                     graph.families().next().is_none() && self.program.has_drop_hook(&input.actual)
@@ -164,7 +166,10 @@ impl FunctionChecker<'_> {
             }
             self.restore(before);
         }
-        let transports = self.capture_transports(id, &mut inputs, site);
+        let transports = header
+            .declaration
+            .map(|id| self.capture_transports(id, &mut inputs, site))
+            .unwrap_or_default();
         self.function_effects_inputs(header, &inputs, site, None, transports)
     }
 
@@ -177,8 +182,10 @@ impl FunctionChecker<'_> {
         transports: Vec<transport::Transport>,
     ) -> Result<Borrowing> {
         let span = site.span();
-        let id = header.function();
         let signature = header.signature;
+        let declared_effects = header.declaration.map_or(OpaqueEffects::General, |id| {
+            self.suppliers.opaque_effects(id)
+        });
         let exact_families = planned.is_some();
         // The closed Owned grammar has only whole, unconstrained T operations
         // and closed metadata ports: T cannot expose a known descriptor.
@@ -186,13 +193,13 @@ impl FunctionChecker<'_> {
         // capabilities during actual cleanup. Other exact plans lack this fact.
         let closed_metadata_sources = exact_families
             && matches!(
-                self.suppliers.opaque_effects(id),
+                declared_effects,
                 OpaqueEffects::Finite(crate::check::families::FiniteEffects::Owned)
             );
         let opaque_effects = if exact_families {
             OpaqueEffects::Preserved
         } else {
-            self.suppliers.opaque_effects(id)
+            declared_effects
         };
         let family_sources_absent = inputs.iter().all(|input| {
             input
@@ -222,7 +229,7 @@ impl FunctionChecker<'_> {
         )?;
 
         use super::capabilities::{Outgoing, Value};
-        use crate::check::authority::proof::{Fact, Proof};
+        use crate::check::authority::proof::Proof;
         use crate::ir::capabilities::{Port, Position};
         struct Store {
             destination: crate::ir::Place,
@@ -285,7 +292,7 @@ impl FunctionChecker<'_> {
                 let effect = self.family_transport(
                     inputs,
                     &input.ty,
-                    id,
+                    header.function(),
                     Port::Slot(input.source.clone()),
                     site,
                     &transported,
@@ -423,7 +430,7 @@ impl FunctionChecker<'_> {
                 let effect = self.family_transport(
                     inputs,
                     &Ty::Parameter(parameter),
-                    id,
+                    header.function(),
                     Port::Result(path.clone()),
                     site,
                     &transported,
@@ -504,16 +511,16 @@ impl FunctionChecker<'_> {
                     .as_ref()
                     .map_or_else(Proof::no, |supply| supply.when_present().clone())
             } else {
-                Proof::fact(Fact::DataWhenPresent(id, port.clone()))
+                header.conditional_data(&port)
             };
             let transport = if minimum {
                 Proof::yes()
             } else {
-                Proof::fact(Fact::Derived(id, port.clone()))
+                header.lineage(&port, store.access)
             };
             let constant = store.access == Access::Shared && store.origin == Origin::Static;
             let written_data = store.candidates.data(constant).called(
-                &Proof::fact(Fact::Data(id, port.clone())),
+                &header.data(&port),
                 &conditional,
                 &store.candidates.when_present(),
             );
@@ -547,7 +554,7 @@ impl FunctionChecker<'_> {
                 store.access,
                 target,
                 store.candidates.roots,
-                (id, port.clone()),
+                (header.interface(), port.clone()),
             );
             let targets = self.physical(&store.destination);
             let weak = targets.len() != 1 || targets.iter().any(|target| {
@@ -701,16 +708,16 @@ impl FunctionChecker<'_> {
             let conditional = if supplied && (minimum || port.finite()) {
                 candidates.when_present()
             } else {
-                Proof::fact(Fact::DataWhenPresent(id, port.clone()))
+                header.conditional_data(&port)
             };
             let transport = if minimum && supplied {
                 Proof::yes()
             } else {
-                Proof::fact(Fact::Derived(id, port.clone()))
+                header.lineage(&port, access)
             };
             let constant = access == Access::Shared && origin == Origin::Static;
             let supply = candidates.data(constant).called(
-                &Proof::fact(Fact::Data(id, port.clone())),
+                &header.data(&port),
                 &conditional,
                 &candidates.when_present(),
             );
@@ -739,7 +746,7 @@ impl FunctionChecker<'_> {
                 access,
                 target,
                 candidates.roots,
-                (id, port.clone()),
+                (header.interface(), port.clone()),
             );
             let position = Position::Expression(span, path.clone());
             let derived = transport.and(&candidate_derivation);

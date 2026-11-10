@@ -7,6 +7,7 @@
 mod calls;
 mod components;
 mod constraints;
+mod function_values;
 mod matching;
 mod operators;
 mod patterns;
@@ -32,7 +33,9 @@ use std::collections::BTreeMap;
 
 #[derive(Clone)]
 pub(super) enum Call {
-    Pointer,
+    Pointer {
+        origins: Vec<Origin>,
+    },
     Function {
         function: usize,
         types: Vec<Ty>,
@@ -114,6 +117,7 @@ pub(super) struct PatternNode {
 
 #[derive(Default)]
 pub(super) struct Typing {
+    closed_pointers: Vec<(Ty, Ty)>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,
     uses: BTreeMap<Span, TypeUse>,
@@ -296,6 +300,26 @@ impl Typing {
         components: &components::Components,
     ) -> Result<()> {
         let resolve = |ty: &Ty| numbers.ty(&components.ty(ty));
+        let mut pointers = std::mem::take(&mut self.closed_pointers);
+        for facts in self.uses.values_mut() {
+            pointers.extend(
+                facts
+                    .application
+                    .close(program, function, &resolve, facts.span)?,
+            );
+        }
+        for constructor in self.constructors.values_mut() {
+            pointers.extend(constructor.owner.application.close(
+                program,
+                function,
+                &resolve,
+                constructor.owner.span,
+            )?);
+        }
+        // Every retained occurrence must receive the same completed interface,
+        // not just the annotation's TypeApplication. This happens after numeric
+        // and component solving, before any operational admission or call.
+        let resolve = |ty: &Ty| super::invocation::replace(&resolve(ty), &pointers);
         for ty in self.types.values_mut().chain(self.locals.values_mut()) {
             *ty = resolve(ty);
         }
@@ -303,20 +327,13 @@ impl Typing {
             super::function_pointers::validate(program, ty, *span, true)?;
         }
         for facts in self.uses.values_mut() {
-            facts
-                .application
-                .close(program, function, &resolve, facts.span)?;
+            facts.application.replace_pointers(&pointers);
             if let Some(context) = &mut facts.context {
                 context.expected = resolve(&context.expected);
             }
         }
         for constructor in self.constructors.values_mut() {
-            constructor.owner.application.close(
-                program,
-                function,
-                &resolve,
-                constructor.owner.span,
-            )?;
+            constructor.owner.application.replace_pointers(&pointers);
             if let Some(context) = &mut constructor.owner.context {
                 context.expected = resolve(&context.expected);
             }
@@ -356,7 +373,7 @@ impl Typing {
                         *ty = resolve(ty);
                     }
                 }
-                Call::Constructor | Call::Pointer => {}
+                Call::Constructor | Call::Pointer { .. } => {}
             }
         }
         for facts in self.destructures.values_mut() {
@@ -458,6 +475,13 @@ impl Elaborator<'_> {
                     .iter()
                     .map(crate::ir::parameters::TypeRequirement::ty),
             )
+            .chain(
+                application
+                    .obligations
+                    .pointer_wf
+                    .iter()
+                    .flat_map(super::invocation::PointerWf::terms),
+            )
             .cloned()
             .collect();
         self.components.application(facts.span, terms)?;
@@ -473,9 +497,54 @@ impl Elaborator<'_> {
     fn local_type(&mut self, syntax: &ast::TypeExpr) -> Result<Ty> {
         let facts = self.values.local(syntax)?;
         self.prepare_use(&facts)?;
-        let ty = facts.application.ty.clone();
         self.facts.uses.insert(syntax.span, facts);
-        Ok(ty)
+        self.close_ready_pointers()?;
+        Ok(self.resolved(&self.facts.uses[&syntax.span].application.ty))
+    }
+
+    // Local interfaces can close as soon as component/numeric selection is
+    // complete: all enclosing named input facts and nominal properties already
+    // exist. Invocation opening must never consume an elaboration template.
+    fn close_ready_pointers(&mut self) -> Result<()> {
+        loop {
+            let ready = self.facts.uses.iter().find_map(|(&span, facts)| {
+                let application = &facts.application;
+                (!application.obligations.pointer_wf.is_empty()
+                    && std::iter::once(&application.ty)
+                        .chain(&application.arguments)
+                        .chain(
+                            application
+                                .type_requirements
+                                .iter()
+                                .map(crate::ir::parameters::TypeRequirement::ty),
+                        )
+                        .chain(
+                            application
+                                .obligations
+                                .pointer_wf
+                                .iter()
+                                .flat_map(super::invocation::PointerWf::terms),
+                        )
+                        .all(|ty| !self.resolved(ty).has_variables()))
+                .then_some(span)
+            });
+            let Some(span) = ready else {
+                return Ok(());
+            };
+            let mut facts = self
+                .facts
+                .uses
+                .remove(&span)
+                .expect("selected type application");
+            let replacements = facts.application.close(
+                self.values.program,
+                self.values.function,
+                &|ty| self.resolved(ty),
+                span,
+            )?;
+            self.facts.closed_pointers.extend(replacements);
+            self.facts.uses.insert(span, facts);
+        }
     }
 
     fn block(

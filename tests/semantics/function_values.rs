@@ -146,23 +146,53 @@ fn main()->I64{
 }
 
 #[test]
-fn open_and_reference_bearing_pointer_contracts_report_the_support_gap() {
-    for source in [
-        "fn bad(f:fnptr(&I64)->I64)->Unit{}",
-        "type Bad=fnptr()->ByteView['static]",
-        "fn bad[T](old:T,make:fnptr()->T)->T{make()}",
-        "struct Factory[T]{make:fnptr()->T}",
-        "struct Hidden{view:ByteView['static]}\nfn bad(f:fnptr()->Hidden)->Unit{}",
-        "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->Unit{}",
-        "struct Factory{make:fnptr()->ByteView['static]}\nfn bad(f:fnptr()->Factory)->Unit{}",
-        "type Erase[T]=I64\nfn bad()->I64{let n:Erase[fnptr()->ByteView['static]]=0;n}",
-        "fn view()->ByteView['static]{b\"A\"}\nfn main()->I64{let f=view;I64.from(f().len())}",
+fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
+    for (source, reason) in [
+        (
+            "fn bad[T](old:T,make:fnptr()->T)->T{make()}",
+            "owned opaque",
+        ),
+        ("struct Factory[T]{make:fnptr()->T}", "owned opaque"),
+        (
+            "fn identity[T](value:T)->T{value}\nfn main()->I64{let f=identity[&'static I64];0}",
+            "checked descriptor ports",
+        ),
+        (
+            "type Erase[T]=I64\nfn bad[U]()->I64{let n:Erase[fnptr()->U]=0;n}",
+            "owned opaque",
+        ),
+        (
+            "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->Unit{}",
+            "repeated descriptor",
+        ),
+        (
+            "fn bad[T](f:fnptr(&mut T)->Unit)->Unit{}",
+            "writable opaque-family",
+        ),
+        (
+            "type Dependent=for[origin a] fnptr(fnptr(&'a I64)->I64)->Unit",
+            "outer invocation origin",
+        ),
     ] {
         let error = check_source(source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, "T010", "{source}\n{error:?}");
-        assert!(error.message.contains("closed, borrow-free"), "{error:?}");
+        assert!(error.message.contains(reason), "{source}\n{error:?}");
+    }
+}
+
+#[test]
+fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
+    for source in [
+        "fn accept(f:fnptr(&I64)->I64)->Unit{}",
+        "type Factory=fnptr()->ByteView['static]",
+        "struct Hidden{view:ByteView['static]}\nfn accept(f:fnptr()->Hidden)->Unit{}",
+        "struct Factory{make:fnptr()->ByteView['static]}\nfn accept(f:fnptr()->Factory)->Unit{}",
+        "type Erase[T]=I64\nfn main()->I64{let n:Erase[fnptr()->ByteView['static]]=0;n}",
+        "fn view()->ByteView['static]{b\"A\"}\nfn main()->I64{let f=view;I64.from(f().len())}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
 }
 

@@ -275,6 +275,10 @@ impl FunctionChecker<'_> {
                         true,
                     )
             }
+            (Ty::FunctionPointer(a), Ty::FunctionPointer(b)) => {
+                return self.inference.pointer_adapts(self.program, a, b)
+                    && (!invariant || self.inference.pointer_adapts(self.program, b, a));
+            }
             (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
                 return a == b
                     && x.len() == y.len()
@@ -368,6 +372,7 @@ impl FunctionChecker<'_> {
         // resolve them. This does not equate a standalone source descriptor.
         self.retain_origin_evidence(expected, borrowing, true);
         if !self.inference.applications(
+            self.program,
             actual,
             expected,
             false,

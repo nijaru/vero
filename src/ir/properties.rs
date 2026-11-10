@@ -31,6 +31,25 @@ impl Properties {
 }
 
 impl CheckedProgram {
+    // Ordinary application/storage requirements stop at an invocation frame.
+    // Ty::terms still includes the entire domain for dependency/substitution
+    // queries; it is not a storage-WF traversal.
+    pub(crate) fn type_requirements(&self, ty: &Ty) -> Vec<TypeRequirement> {
+        let mut requirements = vec![];
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            for required in self.application_type_requirements(ty) {
+                if !requirements.contains(&required) {
+                    requirements.push(required);
+                }
+            }
+            if !matches!(ty, Ty::FunctionPointer(_)) {
+                pending.extend(ty.terms());
+            }
+        }
+        requirements
+    }
+
     pub(crate) fn parameter_copyable(&self, parameter: super::parameters::TypeParameter) -> bool {
         fn entails(ty: &Ty, parameter: super::parameters::TypeParameter) -> bool {
             match ty {

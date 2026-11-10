@@ -688,8 +688,16 @@ impl<'a> Parser<'a> {
                 },
             });
         }
-        if matches!(self.peek().kind, Kind::Ident("fnptr")) {
-            let start = self.bump().span;
+        let invocation = if self.at(&Kind::For) {
+            Some(self.invocation()?)
+        } else {
+            None
+        };
+        if invocation.is_some() || matches!(self.peek().kind, Kind::Ident("fnptr")) {
+            let start = invocation
+                .as_ref()
+                .map_or(self.peek().span, |(start, _)| *start);
+            self.expect(&Kind::Ident("fnptr"), "fnptr after an invocation for-list")?;
             self.newlines();
             self.expect(&Kind::LParen, "'(' after fnptr")?;
             self.newlines();
@@ -710,6 +718,7 @@ impl<'a> Parser<'a> {
             return Ok(TypeExpr {
                 span: start.join(result.span),
                 kind: TypeExprKind::FunctionPointer {
+                    invocation: invocation.map(|(_, invocation)| invocation),
                     params,
                     result: Box::new(result),
                 },
@@ -730,6 +739,75 @@ impl<'a> Parser<'a> {
             kind: TypeExprKind::Named { path, args },
             span,
         })
+    }
+
+    fn invocation(&mut self) -> Result<(Span, Invocation)> {
+        let start = self.expect(&Kind::For, "for before invocation binders")?;
+        self.newlines();
+        self.expect(&Kind::LBracket, "'[' after for")?;
+        self.newlines();
+        let mut origins = Vec::new();
+        while !self.at(&Kind::Where) && !self.at(&Kind::RBracket) {
+            self.expect(
+                &Kind::Ident("origin"),
+                "an origin binder, written origin name",
+            )?;
+            self.newlines();
+            let (name, span) = self.name()?;
+            origins.push(OriginExpr { name, span });
+            self.newlines();
+            if self.eat(&Kind::Comma).is_none() {
+                break;
+            }
+            self.newlines();
+        }
+        let mut bounds = Vec::new();
+        if self.eat(&Kind::Where).is_some() {
+            loop {
+                self.newlines();
+                let subject = self.invocation_argument()?;
+                self.newlines();
+                self.expect(&Kind::Colon, "':' in an invocation requirement")?;
+                self.newlines();
+                let requirement = self.invocation_argument()?;
+                bounds.push(GenericBound {
+                    subject,
+                    requirement,
+                });
+                self.newlines();
+                if self.eat(&Kind::Comma).is_none() {
+                    break;
+                }
+                self.newlines();
+                if self.at(&Kind::RBracket) {
+                    break;
+                }
+            }
+        }
+        if origins.is_empty() && bounds.is_empty() {
+            return Err(
+                self.error("an invocation for-list needs an origin binder or a domain requirement")
+            );
+        }
+        self.expect(
+            &Kind::RBracket,
+            "']' after invocation binders and requirements",
+        )?;
+        self.newlines();
+        Ok((start, Invocation { origins, bounds }))
+    }
+
+    fn invocation_argument(&mut self) -> Result<TypeArg> {
+        if let Some(start) = self.eat(&Kind::Ident("origin")) {
+            self.newlines();
+            let (name, end) = self.name()?;
+            Ok(TypeArg::Origin(OriginExpr {
+                name,
+                span: start.join(end),
+            }))
+        } else {
+            self.type_arg()
+        }
     }
 
     fn type_arg(&mut self) -> Result<TypeArg> {
@@ -3124,6 +3202,43 @@ pub fn handle(var
         assert!(
             matches!(expression.kind,ExprKind::Unary(Unary::Neg,inner) if matches!(inner.kind,ExprKind::Number(_)))
         );
+    }
+
+    #[test]
+    fn invocation_for_lists_scope_origin_binders_and_domain_predicates() {
+        for source in [
+            "type Inspect=for[origin a] fnptr(&'a I64)->I64",
+            "type Inspect=for[origin a,origin b where origin a:origin b] fnptr(&'a I64)->&'b I64",
+            "type Inspect[T]=for[where T:Copy] fnptr(T)->Bool",
+            "type Inspect[T]=for[origin a where T:origin a] fnptr(&'a T)->Bool",
+            "type Inspect=for[\norigin a,\nwhere origin a:origin static,\n] fnptr(&'a I64)->I64",
+        ] {
+            let module = parse(source, 3).unwrap();
+            let Decl::Alias { ty, .. } = &module.declarations[0] else {
+                panic!()
+            };
+            let TypeExprKind::FunctionPointer {
+                invocation: Some(invocation),
+                ..
+            } = &ty.kind
+            else {
+                panic!()
+            };
+            assert!(!invocation.origins.is_empty() || !invocation.bounds.is_empty());
+            assert_eq!(ty.span.source, 3);
+            assert_eq!(ty.span.start, source.find("for").unwrap());
+            assert_eq!(ty.span.end, source.len());
+        }
+        for source in [
+            "type Inspect=for[] fnptr(I64)->I64",
+            "type Inspect=for[T] fnptr(T)->T",
+            "type Inspect=for[const n] fnptr(I64)->I64",
+            "type Inspect=for[origin a origin b] fnptr(I64)->I64",
+            "type Inspect=for[where] fnptr(I64)->I64",
+            "type Inspect=for[origin a] I64",
+        ] {
+            assert!(parse(source, 3).is_err(), "{source}");
+        }
     }
 
     #[test]

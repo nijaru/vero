@@ -19,7 +19,7 @@ enum Role {
     Carried,
 }
 
-pub(super) fn resolve(
+pub(in crate::check) fn resolve(
     result: Ty,
     params: &[Param],
     input_bounds: &Bounds,
@@ -123,6 +123,9 @@ pub(super) fn resolve(
     }
     for argument in &mut scope.type_arguments {
         *argument = argument.substitute(&replace);
+    }
+    for pending in &mut scope.pointer_wf {
+        pending.substitute(&replace, &|ty| ty.substitute(&replace));
     }
     scope.alias_arguments = scope.alias_arguments.iter().copied().map(replace).collect();
     scope.output_origins.clear();

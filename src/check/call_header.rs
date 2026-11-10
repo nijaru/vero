@@ -13,6 +13,12 @@ use crate::ir::{
 };
 use crate::source::{Diagnostic, Result, Span};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ApplicationKind {
+    Call,
+    Value,
+}
+
 pub(super) struct CallHeader<'a> {
     pub declaration: Option<usize>,
     pub signature: &'a Signature,
@@ -34,6 +40,7 @@ impl<'a> CallHeader<'a> {
         explicit: Option<&[ast::TypeArg]>,
         arguments: usize,
         receiver: bool,
+        kind: ApplicationKind,
         span: Span,
     ) -> Result<(Self, TypeApplication)> {
         let signature = &program.signatures[function];
@@ -65,7 +72,9 @@ impl<'a> CallHeader<'a> {
                     owner: Owner::Function(function),
                     index,
                 };
-                if signature.bounds.outlives(parameter, Origin::Static) {
+                if kind == ApplicationKind::Call
+                    && signature.bounds.outlives(parameter, Origin::Static)
+                {
                     Origin::Static
                 } else {
                     Origin::inferred(caller, span, index)
@@ -110,10 +119,16 @@ impl<'a> CallHeader<'a> {
                 .ok_or_else(|| super::aliases::size_limit(span))?;
         }
         let mut obligations = Obligations::default();
-        for (longer, shorter) in scope.requirements.iter().chain(header.requirements()) {
+        for (longer, shorter) in scope.requirements.iter() {
             obligations.requirements.require(longer, shorter);
         }
+        if kind == ApplicationKind::Call {
+            for (longer, shorter) in header.requirements() {
+                obligations.requirements.require(longer, shorter);
+            }
+        }
         obligations.applications.extend(scope.alias_arguments);
+        obligations.pointer_wf = scope.pointer_wf;
         // Phantom written origins need an application witness. Ordinary input
         // origins are constrained by operand types even in inactive payload
         // paths; lifetime inference must not demand fabricated loan DATA.
@@ -129,7 +144,8 @@ impl<'a> CallHeader<'a> {
                     owner: Owner::Function(function),
                     index: *index,
                 };
-                if !incoming.contains(&rigid)
+                if kind == ApplicationKind::Call
+                    && !incoming.contains(&rigid)
                     && matches!(header.origins[*index], Origin::Inferred { .. })
                 {
                     obligations.applications.insert(header.origins[*index]);
@@ -156,12 +172,9 @@ impl<'a> CallHeader<'a> {
                 }),
         );
         let mut type_requirements = scope.type_requirements;
-        type_requirements.extend(
-            signature
-                .type_requirements
-                .iter()
-                .map(|r| r.substitute(&substitution)),
-        );
+        if kind == ApplicationKind::Call {
+            type_requirements.extend(header.type_requirements());
+        }
         let application = TypeApplication {
             ty: header.ty(&signature.result),
             arguments,
@@ -269,12 +282,74 @@ impl<'a> CallHeader<'a> {
         header
     }
 
-    pub fn pointer(signature: &'a Signature) -> Self {
+    pub fn pointer(signature: &'a Signature, origins: Vec<Origin>) -> Self {
+        assert_eq!(
+            origins.len(),
+            signature.parameters.origins.len(),
+            "instantiated pointer origins"
+        );
         Self {
             declaration: None,
             signature,
             types: vec![],
-            origins: vec![],
+            origins,
+        }
+    }
+
+    pub fn interface(&self) -> crate::ir::loans::Interface {
+        match self.declaration {
+            Some(function) => crate::ir::loans::Interface::Function(function),
+            None => crate::ir::loans::Interface::Pointer(Box::new(crate::ir::PointerContract {
+                origin_count: self.signature.parameters.origins.len(),
+                bounds: self.signature.bounds.clone(),
+                type_requirements: self.signature.type_requirements.clone(),
+                params: self
+                    .signature
+                    .params
+                    .iter()
+                    .map(|param| param.ty.clone())
+                    .collect(),
+                result: self.signature.result.clone(),
+            })),
+        }
+    }
+
+    pub fn data(&self, port: &crate::ir::capabilities::Port) -> super::authority::proof::Proof {
+        use super::authority::proof::{Fact, Proof};
+        self.declaration.map_or_else(Proof::no, |function| {
+            Proof::fact(Fact::Data(function, port.clone()))
+        })
+    }
+
+    // Structural pointer contracts promise conditional validity, not presence.
+    // Forming a named pointer proves this promise against its checked producer.
+    pub fn conditional_data(
+        &self,
+        port: &crate::ir::capabilities::Port,
+    ) -> super::authority::proof::Proof {
+        use super::authority::proof::{Fact, Proof};
+        match self.declaration {
+            Some(function) => Proof::fact(Fact::DataWhenPresent(function, port.clone())),
+            None => {
+                assert!(port.finite(), "admitted finite pointer output");
+                Proof::yes()
+            }
+        }
+    }
+
+    pub fn lineage(
+        &self,
+        port: &crate::ir::capabilities::Port,
+        access: crate::ir::loans::Access,
+    ) -> super::authority::proof::Proof {
+        use super::authority::proof::{Fact, Proof};
+        match self.declaration {
+            Some(function) => Proof::fact(Fact::Derived(function, port.clone())),
+            None if access == crate::ir::loans::Access::Exclusive => {
+                assert!(port.finite(), "admitted finite pointer output");
+                Proof::yes()
+            }
+            None => Proof::no(),
         }
     }
 
@@ -292,6 +367,11 @@ impl<'a> CallHeader<'a> {
                 owner: Owner::Function(function),
                 index,
             } if Some(function) == self.declaration => self.origins[index],
+            Origin::Bound { depth: 0, index } if self.declaration.is_none() => self.origins[index],
+            Origin::Bound { depth, index } if self.declaration.is_none() => Origin::Bound {
+                depth: depth - 1,
+                index,
+            },
             other => other,
         }
     }
@@ -299,9 +379,24 @@ impl<'a> CallHeader<'a> {
         if self.declaration.is_some() {
             self.substitution().ty(ty)
         } else {
-            ty.clone()
+            ty.open_bound_origins(&self.origins)
         }
     }
+    pub fn type_requirements(&self) -> Vec<crate::ir::parameters::TypeRequirement> {
+        use crate::ir::parameters::TypeRequirement;
+        self.signature
+            .type_requirements
+            .iter()
+            .map(|required| match required {
+                TypeRequirement::Copy(ty) => TypeRequirement::Copy(self.ty(ty)),
+                TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
+                    ty: self.ty(ty),
+                    origin: self.origin(*origin),
+                },
+            })
+            .collect()
+    }
+
     pub fn requirements(&self) -> impl Iterator<Item = (Origin, Origin)> + '_ {
         self.signature
             .bounds

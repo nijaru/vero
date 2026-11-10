@@ -142,9 +142,9 @@ impl FunctionChecker<'_> {
                 }
                 let direct = match (&source.ty, &destination.ty) {
                     (Ty::ByteView(_) | Ty::TextView(_), Ty::ByteView(_) | Ty::TextView(_)) => true,
-                    (Ty::Reference { referent: a, .. }, Ty::Reference { referent: b, .. }) => {
-                        self.inference.potential_applications(a, b, true, &bounds)
-                    }
+                    (Ty::Reference { referent: a, .. }, Ty::Reference { referent: b, .. }) => self
+                        .inference
+                        .potential_applications(self.program, a, b, true, &bounds),
                     _ => false,
                 };
                 let borrowed_readonly_ex = capability == Access::Exclusive && source.readonly;

@@ -1,4 +1,5 @@
 mod outputs;
+pub(crate) use outputs::Interface;
 
 use super::{CheckedProgram, Place, PlaceRoot, borrowing::Component, incoming::Incoming};
 use crate::{ir::origins::Origin, source::Span};

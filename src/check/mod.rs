@@ -4,6 +4,7 @@ mod bodies;
 mod body;
 mod builtin_header;
 mod call_header;
+mod callable;
 mod classify;
 mod drop;
 mod entry;
@@ -12,6 +13,7 @@ mod flow;
 mod function_pointers;
 mod headers;
 mod inference;
+mod invocation;
 mod methods;
 mod parameters;
 mod type_application;
@@ -287,6 +289,32 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     // Drop hooks change affinity, including every enclosing aggregate. Freeze
     // final properties before any parameter Passing or body is checked.
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
+    // Pointer interfaces observe completed nominal bounds and late Drop hooks.
+    // Their private domains must never participate in nominal closure.
+    for (id, (_, _, _, scope, _)) in record_defs.iter_mut().enumerate() {
+        let replacements = scope.close_pointers(
+            &program,
+            &program.records[id].bounds,
+            &program.records[id].type_requirements,
+        )?;
+        for field in &mut program.records[id].fields {
+            field.ty = invocation::replace(&field.ty, &replacements);
+        }
+        invocation::replace_requirements(&mut program.records[id].type_requirements, &replacements);
+    }
+    for (id, (_, _, _, scope, _)) in enum_defs.iter_mut().enumerate() {
+        let replacements = scope.close_pointers(
+            &program,
+            &program.enums[id].bounds,
+            &program.enums[id].type_requirements,
+        )?;
+        for (_, payload) in &mut program.enums[id].variants {
+            if let Some(ty) = payload {
+                *ty = invocation::replace(ty, &replacements);
+            }
+        }
+        invocation::replace_requirements(&mut program.enums[id].type_requirements, &replacements);
+    }
     for (span, scope) in record_defs
         .iter()
         .map(|(_, _, span, scope, _)| (span, scope))
@@ -317,6 +345,15 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         parameters::validate_copy(&program, &declaration.type_requirements, enum_spans[id])?;
     }
     for site in implementation_requirements {
+        let header = &program.implementations[site.implementation];
+        let replacements = invocation::finish(
+            &program,
+            site.pointer_wf,
+            &header.bounds,
+            &site.requirements,
+        )?;
+        program.implementations[site.implementation].ty =
+            invocation::replace(&header.ty, &replacements);
         parameters::validate_copy(&program, &site.requirements, site.span)?;
     }
     headers::check(&mut program, &names, &functions)?;

@@ -7,21 +7,25 @@ use std::collections::BTreeMap;
 impl Inference {
     pub fn applications(
         &mut self,
+        program: &crate::ir::CheckedProgram,
         actual: &Ty,
         expected: &Ty,
         invariant: bool,
         bounds: &Bounds,
     ) -> bool {
         compare(
+            program,
             &self.ty(actual),
             &self.ty(expected),
             invariant,
+            self.function.map(|function| &program.signatures[function]),
             &mut |a, b| self.equate(a, b, bounds),
         )
     }
 
     pub fn potential_applications(
         &self,
+        program: &crate::ir::CheckedProgram,
         actual: &Ty,
         expected: &Ty,
         invariant: bool,
@@ -29,9 +33,11 @@ impl Inference {
     ) -> bool {
         let mut links = BTreeMap::new();
         compare(
+            program,
             &self.ty(actual),
             &self.ty(expected),
             invariant,
+            self.function.map(|function| &program.signatures[function]),
             &mut |a, b| {
                 let a = self.probe_origin(a, &links);
                 let b = self.probe_origin(b, &links);
@@ -63,9 +69,11 @@ impl Inference {
 }
 
 fn compare(
+    program: &crate::ir::CheckedProgram,
     actual: &Ty,
     expected: &Ty,
     invariant: bool,
+    enclosing: Option<&crate::ir::Signature>,
     equal: &mut impl FnMut(Origin, Origin) -> bool,
 ) -> bool {
     match (actual, expected) {
@@ -87,28 +95,28 @@ fn compare(
                 access: y,
                 referent: u,
             },
-        ) => x == y && (!invariant || equal(*a, *b)) && compare(t, u, true, equal),
-        (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
-            a.origin_count == c.origin_count
-                && a.bounds == c.bounds
-                && a.type_requirements == c.type_requirements
-                && a.params.len() == c.params.len()
-                && a.params
-                    .iter()
-                    .zip(&c.params)
-                    .all(|(a, c)| compare(a, c, true, equal))
-                && compare(&a.result, &c.result, true, equal)
+        ) => {
+            x == y
+                && (!invariant || equal(*a, *b))
+                && compare(program, t, u, true, enclosing, equal)
         }
-        (Ty::List(a), Ty::List(b)) => compare(a, b, true, equal),
+        (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
+            crate::check::callable::adapts(program, a, c, enclosing)
+                && (!invariant || crate::check::callable::adapts(program, c, a, enclosing))
+        }
+        (Ty::List(a), Ty::List(b)) => compare(program, a, b, true, enclosing, equal),
         (Ty::Result(a, b), Ty::Result(c, d)) => {
-            compare(a, c, true, equal) && compare(b, d, true, equal)
+            compare(program, a, c, true, enclosing, equal)
+                && compare(program, b, d, true, enclosing, equal)
         }
         (Ty::Record(a, x), Ty::Record(b, y)) | (Ty::Enum(a, x), Ty::Enum(b, y)) => {
             a == b
                 && x.len() == y.len()
                 && x.iter().zip(y).all(|(x, y)| match (x, y) {
                     (Argument::Origin(x), Argument::Origin(y)) => equal(*x, *y),
-                    (Argument::Type(x), Argument::Type(y)) => compare(x, y, true, equal),
+                    (Argument::Type(x), Argument::Type(y)) => {
+                        compare(program, x, y, true, enclosing, equal)
+                    }
                     _ => false,
                 })
         }
@@ -137,6 +145,7 @@ mod tests {
             index,
         };
         let nominal = |a, b| Ty::Record(0, vec![Argument::Origin(a), Argument::Origin(b)]);
+        let program = crate::check_source("fn main()->I64{0}").unwrap();
         let mut inference = Inference::default();
         inference.supply(
             flexible,
@@ -148,6 +157,7 @@ mod tests {
         let actual = nominal(flexible, flexible);
         let bounds = Bounds::default();
         assert!(!inference.potential_applications(
+            &program,
             &actual,
             &nominal(rigid(0), rigid(1)),
             true,
@@ -155,6 +165,7 @@ mod tests {
         ));
         for index in [0, 1] {
             assert!(inference.potential_applications(
+                &program,
                 &actual,
                 &nominal(rigid(index), rigid(index)),
                 true,
@@ -165,6 +176,7 @@ mod tests {
         assert_eq!(inference.revision(), before);
         assert!(
             !inference.potential_applications(
+                &program,
                 &nominal(rigid(0), rigid(0)),
                 &nominal(rigid(1), rigid(1)),
                 true,

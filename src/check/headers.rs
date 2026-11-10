@@ -14,7 +14,7 @@ use crate::{
 };
 use std::collections::BTreeSet;
 
-mod elision;
+pub(super) mod elision;
 
 pub(super) fn check(
     program: &mut CheckedProgram,
@@ -61,10 +61,6 @@ pub(super) fn check(
                     names.public_type(program, argument, parameter.ty.span)?;
                 }
             }
-            for argument in &scope.type_arguments {
-                types::supported(program, argument, parameter.ty.span)?;
-            }
-            types::supported(program, &ty, parameter.ty.span)?;
             well_formed::check_bounds(&scope.requirements, &mut bounds, true, parameter.span)?;
             scope.requirements = ir::origins::Bounds::default();
             well_formed::check(program, &ty, &mut bounds, true, parameter.span)?;
@@ -99,10 +95,6 @@ pub(super) fn check(
                 names.public_type(program, argument, function.result.span)?;
             }
         }
-        for argument in &scope.type_arguments {
-            types::supported(program, argument, function.result.span)?;
-        }
-        types::supported(program, &result, function.result.span)?;
         well_formed::check_bounds(
             &scope.requirements,
             &mut bounds,
@@ -110,12 +102,12 @@ pub(super) fn check(
             function.result.span,
         )?;
         well_formed::check(program, &result, &mut bounds, false, function.result.span)?;
-        let mut output_requirements = scope.type_requirements;
+        let mut output_requirements = scope.type_requirements.clone();
         output_requirements.extend(program.type_requirements(&result));
         for ty in &scope.type_arguments[retained_inputs..] {
             output_requirements.extend(program.type_requirements(ty));
         }
-        parameters.origins = scope.labels;
+        parameters.origins = scope.labels.clone();
         program.signatures.push(ir::Signature {
             implementation: *implementation,
             name: function.name.clone(),
@@ -126,6 +118,23 @@ pub(super) fn check(
             result,
         });
         let signature = &program.signatures[function_id];
+        let replacements =
+            scope.close_pointers(program, &signature.bounds, &signature.type_requirements)?;
+        let signature = &mut program.signatures[function_id];
+        for param in &mut signature.params {
+            param.ty = super::invocation::replace(&param.ty, &replacements);
+        }
+        signature.result = super::invocation::replace(&signature.result, &replacements);
+        super::invocation::replace_requirements(&mut signature.type_requirements, &replacements);
+        super::invocation::replace_requirements(&mut output_requirements, &replacements);
+        let signature = &program.signatures[function_id];
+        for param in &signature.params {
+            types::supported(program, &param.ty, function.span)?;
+        }
+        types::supported(program, &signature.result, function.result.span)?;
+        for argument in &scope.type_arguments {
+            types::supported(program, argument, function.result.span)?;
+        }
         parameters::prove_requirements(
             program,
             &parameters::expand_requirements(program, &output_requirements),

@@ -76,8 +76,17 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
             | Ty::Integer(_)
             | Ty::Float(_)
             | Ty::Bool
-            | Ty::BuiltinEnum(_)
-            | Ty::FunctionPointer(..) => {}
+            | Ty::BuiltinEnum(_) => {}
+            Ty::FunctionPointer(contract) => {
+                if contract
+                    .params
+                    .iter()
+                    .chain(std::iter::once(&contract.result))
+                    .any(|ty| ty.has_parameters() || program.contains_borrow(ty))
+                {
+                    return false;
+                }
+            }
             Ty::Record(id, _) => {
                 pending.extend(
                     (0..program.records[*id].fields.len())

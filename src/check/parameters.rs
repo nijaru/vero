@@ -168,6 +168,7 @@ pub(super) fn type_outlives(
         }
         match ty {
             Ty::Parameter(_) | Ty::TypeVariable(_) => false,
+            Ty::FunctionPointer(_) => true,
             Ty::ByteView(nested) | Ty::TextView(nested) => bounds.outlives(*nested, origin),
             Ty::Reference {
                 origin: nested,
@@ -207,6 +208,82 @@ pub(super) fn type_outlives(
     )
 }
 
+// Copy proof is structural under this frame's assumptions. In particular it
+// must not query the unfinished enclosing function's signature for T's facts.
+fn copy_under(
+    program: &crate::ir::CheckedProgram,
+    ty: &Ty,
+    assumptions: &[TypeRequirement],
+) -> bool {
+    fn visit(
+        program: &crate::ir::CheckedProgram,
+        ty: &Ty,
+        assumptions: &[TypeRequirement],
+        seen: &mut BTreeSet<Ty>,
+    ) -> bool {
+        if assumptions.contains(&TypeRequirement::Copy(ty.clone())) {
+            return true;
+        }
+        if !seen.insert(ty.clone()) {
+            return true;
+        }
+        match ty {
+            Ty::Parameter(_) | Ty::TypeVariable(_) => false,
+            Ty::FunctionPointer(_) => true,
+            Ty::Result(ok, error) => {
+                visit(program, ok, assumptions, seen) && visit(program, error, assumptions, seen)
+            }
+            Ty::Record(id, _) => {
+                let declaration = &program.records[*id];
+                declaration.copy_marker
+                    && declaration.destructor.is_none()
+                    && (0..declaration.fields.len()).all(|field| {
+                        visit(program, &program.field_type(ty, field), assumptions, seen)
+                    })
+            }
+            Ty::Enum(id, _) => {
+                let declaration = &program.enums[*id];
+                declaration.copy_marker
+                    && declaration.destructor.is_none()
+                    && (0..declaration.variants.len()).all(|variant| {
+                        program
+                            .variant_type(ty, variant)
+                            .is_none_or(|ty| visit(program, &ty, assumptions, seen))
+                    })
+            }
+            Ty::Reference { access, .. } => *access == crate::ir::loans::Access::Shared,
+            Ty::Bytes | Ty::List(_) => false,
+            _ => true,
+        }
+    }
+    visit(program, ty, assumptions, &mut BTreeSet::new())
+}
+
+pub(super) fn requirements_hold(
+    program: &crate::ir::CheckedProgram,
+    requirements: &[TypeRequirement],
+    assumptions: &[TypeRequirement],
+    bounds: &Bounds,
+) -> bool {
+    requirements
+        .iter()
+        .all(|required| requirement_holds(program, required, assumptions, bounds))
+}
+
+pub(super) fn requirement_holds(
+    program: &crate::ir::CheckedProgram,
+    required: &TypeRequirement,
+    assumptions: &[TypeRequirement],
+    bounds: &Bounds,
+) -> bool {
+    match required {
+        TypeRequirement::Copy(ty) => copy_under(program, ty, assumptions),
+        TypeRequirement::Outlives { ty, origin } => {
+            type_outlives(program, ty, *origin, assumptions, bounds)
+        }
+    }
+}
+
 // Prove symbolic requirements from the independently checked declaration.
 // Closed origin edges remain ordinary operational obligations at local uses.
 pub(super) fn prove_requirements(
@@ -216,13 +293,11 @@ pub(super) fn prove_requirements(
     bounds: &Bounds,
     span: Span,
 ) -> Result<()> {
+    if requirements_hold(program, requirements, assumptions, bounds) {
+        return Ok(());
+    }
     for required in requirements {
-        let proved = match required {
-            TypeRequirement::Copy(ty) => program.copyable(ty),
-            TypeRequirement::Outlives { ty, origin } => {
-                type_outlives(program, ty, *origin, assumptions, bounds)
-            }
-        };
+        let proved = requirement_holds(program, required, assumptions, bounds);
         if !proved {
             return Err(Diagnostic::new(
                 span,
@@ -244,14 +319,18 @@ pub(super) fn prove_requirements(
 pub(super) struct RequiredTypes {
     pub span: Span,
     pub requirements: Vec<TypeRequirement>,
+    pub pointer_wf: Vec<super::invocation::PointerWf>,
+    pub implementation: usize,
 }
 
 pub(super) struct Scope {
     owner: Owner,
     named: BTreeMap<String, Origin>,
     types: BTreeMap<String, TypeParameter>,
+    infer_types: bool,
     pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
+    pub pointer_wf: Vec<super::invocation::PointerWf>,
     pub labels: Vec<String>,
     pub output_origins: BTreeMap<Origin, Span>,
     pub requirements: Bounds,
@@ -259,6 +338,25 @@ pub(super) struct Scope {
 }
 
 impl Scope {
+    pub fn close_pointers(
+        &mut self,
+        program: &crate::ir::CheckedProgram,
+        bounds: &Bounds,
+        assumptions: &[TypeRequirement],
+    ) -> Result<Vec<(Ty, Ty)>> {
+        let replacements = super::invocation::finish(
+            program,
+            std::mem::take(&mut self.pointer_wf),
+            bounds,
+            assumptions,
+        )?;
+        for ty in &mut self.type_arguments {
+            *ty = super::invocation::replace(ty, &replacements);
+        }
+        super::invocation::replace_requirements(&mut self.type_requirements, &replacements);
+        Ok(replacements)
+    }
+
     // Retained validation terms belong to this application, not earlier
     // unrelated header uses. Header elision separately reads expanded inputs.
     pub fn arguments<R>(
@@ -280,8 +378,8 @@ impl Scope {
 
     pub fn inferred_argument(&self, span: Span, index: usize) -> Ty {
         assert!(
-            matches!(self.owner, Owner::Function(_)),
-            "local alias inference"
+            matches!(self.owner, Owner::Function(_)) || self.infer_types,
+            "local type inference"
         );
         Ty::TypeVariable(crate::ir::TypeVariable::Alias(span, index))
     }
@@ -295,8 +393,10 @@ impl Scope {
             owner,
             named: BTreeMap::new(),
             types: BTreeMap::new(),
+            infer_types: false,
             type_requirements: vec![],
             type_arguments: vec![],
+            pointer_wf: vec![],
             labels: vec![],
             output_origins: BTreeMap::new(),
             requirements: Bounds::default(),
@@ -304,6 +404,25 @@ impl Scope {
         };
         origins.extend(declared)?;
         Ok(origins)
+    }
+
+    pub fn infers_types(&self, position: Position) -> bool {
+        self.infer_types || matches!(position, Position::Local)
+    }
+
+    pub fn invocation(
+        &self,
+        span: Span,
+        declared: &[ast::OriginExpr],
+        position: Position,
+    ) -> Result<Self> {
+        let mut invocation = Self::declaration(Owner::Invocation(span), declared)?;
+        for (name, origin) in &self.named {
+            invocation.named.entry(name.clone()).or_insert(*origin);
+        }
+        invocation.types = self.types.clone();
+        invocation.infer_types = self.infers_types(position);
+        Ok(invocation)
     }
 
     pub fn generic(owner: Owner, declared: &[ast::TypeArg]) -> Result<(Self, Parameters)> {
@@ -376,14 +495,11 @@ impl Scope {
         }
     }
 
-    pub fn validate_copy(&self, program: &crate::ir::CheckedProgram, span: Span) -> Result<()> {
-        validate_copy(program, &self.type_requirements, span)
-    }
-
     // Retain unknown type-outlives facts directly. Closed components reduce to
     // ordinary origin edges; an opaque parameter never becomes a made-up origin.
     pub fn require_type_outlives(&mut self, ty: &Ty, origin: Origin) {
         match ty {
+            Ty::FunctionPointer(_) => {}
             Ty::Parameter(_) | Ty::TypeVariable(_) => {
                 let required = TypeRequirement::Outlives {
                     ty: ty.clone(),
@@ -497,9 +613,11 @@ impl Scope {
     pub fn body(function: usize, labels: &[String]) -> Self {
         Self {
             owner: Owner::Function(function),
+            infer_types: false,
             types: BTreeMap::new(),
             type_requirements: vec![],
             type_arguments: vec![],
+            pointer_wf: vec![],
             named: labels
                 .iter()
                 .enumerate()
@@ -567,7 +685,16 @@ impl Scope {
                     }
                 }
                 Position::Output => {
-                    let origin = self.inferred_origin(span, self.output_origins.len());
+                    let origin = if matches!(self.owner, Owner::Invocation(_)) {
+                        let index = self.labels.len();
+                        self.labels.push(String::new());
+                        Origin::Parameter {
+                            owner: self.owner,
+                            index,
+                        }
+                    } else {
+                        self.inferred_origin(span, self.output_origins.len())
+                    };
                     self.output_origins.insert(origin, span);
                     origin
                 }

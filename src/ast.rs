@@ -19,6 +19,12 @@ pub struct GenericBound {
 }
 
 #[derive(Clone, Debug)]
+pub struct Invocation {
+    pub origins: Vec<OriginExpr>,
+    pub bounds: Vec<GenericBound>,
+}
+
+#[derive(Clone, Debug)]
 pub struct TypeExpr {
     pub kind: TypeExprKind,
     pub span: Span,
@@ -27,6 +33,7 @@ pub struct TypeExpr {
 #[derive(Clone, Debug)]
 pub enum TypeExprKind {
     FunctionPointer {
+        invocation: Option<Invocation>,
         params: Vec<TypeExpr>,
         result: Box<TypeExpr>,
     },

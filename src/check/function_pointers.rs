@@ -1,7 +1,10 @@
-//! Admission for the current closed, borrow-free indirect-call boundary.
-//! Callable contracts are type dependencies, not stored runtime borrowing.
+//! Admission for checked finite borrowing interfaces. Signature dependencies
+//! are not stored runtime borrowing; unsupported opaque producers remain explicit.
 use crate::{
-    ir::{CheckedProgram, Ty, origins::Origin, parameters::Argument},
+    ir::{
+        CheckedProgram, PointerContract, Signature, Ty, borrowing::Leaf, capabilities::Port,
+        origins::Origin,
+    },
     source::{Diagnostic, Result, Span},
 };
 use std::collections::BTreeSet;
@@ -15,60 +18,127 @@ pub(super) fn validate(
     if !contains_pointer(program, root) {
         return Ok(());
     }
-    let mut pending = vec![(root.clone(), false)];
+    let mut pending = vec![root.clone()];
     let mut seen = BTreeSet::new();
-    while let Some((ty, interface)) = pending.pop() {
-        if !seen.insert((ty.clone(), interface)) {
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty.clone()) {
             continue;
         }
-        if interface
-            && (ty.has_parameters()
-                || complete && ty.has_variables()
-                || !ty.has_variables() && program.contains_borrow(&ty))
-        {
-            return Err(unsupported(span));
+        if let Ty::FunctionPointer(contract) = &ty {
+            contract_supported(program, contract, span, complete)?;
         }
+        pending.extend(ty.terms().cloned());
         match &ty {
-            Ty::FunctionPointer(contract) => {
-                pending.extend(contract.params.iter().cloned().map(|ty| (ty, true)));
-                pending.push((contract.result.clone(), true));
+            Ty::Record(id, _)
+                if program.records[*id]
+                    .fields
+                    .iter()
+                    .any(|field| contains_pointer(program, &field.ty)) =>
+            {
+                pending.extend(
+                    (0..program.records[*id].fields.len())
+                        .map(|field| program.field_type(&ty, field)),
+                );
             }
-            Ty::Record(id, arguments) | Ty::Enum(id, arguments) => {
-                if interface && arguments.iter().any(|argument| matches!(argument, Argument::Origin(origin) if *origin != Origin::Static)) {
-                    return Err(unsupported(span));
-                }
-                pending.extend(ty.terms().cloned().map(|ty| (ty, interface)));
-                if matches!(ty, Ty::Record(..))
-                    && program.records[*id]
-                        .fields
-                        .iter()
-                        .any(|field| contains_pointer(program, &field.ty))
-                {
-                    pending.extend(
-                        (0..program.records[*id].fields.len())
-                            .map(|field| (program.field_type(&ty, field), interface)),
-                    );
-                } else if matches!(ty, Ty::Enum(..))
-                    && program.enums[*id].variants.iter().any(|(_, payload)| {
-                        payload
-                            .as_ref()
-                            .is_some_and(|ty| contains_pointer(program, ty))
-                    })
-                {
-                    pending.extend(
-                        (0..program.enums[*id].variants.len())
-                            .filter_map(|variant| program.variant_type(&ty, variant))
-                            .map(|ty| (ty, interface)),
-                    );
-                }
+            Ty::Enum(id, _)
+                if program.enums[*id].variants.iter().any(|(_, payload)| {
+                    payload
+                        .as_ref()
+                        .is_some_and(|ty| contains_pointer(program, ty))
+                }) =>
+            {
+                pending.extend(
+                    (0..program.enums[*id].variants.len())
+                        .filter_map(|variant| program.variant_type(&ty, variant)),
+                );
             }
-            _ => pending.extend(ty.terms().cloned().map(|ty| (ty, interface))),
+            _ => {}
         }
         if seen.len() > super::aliases::MAX_EXPANDED_NODES {
             return Err(super::aliases::size_limit(span));
         }
     }
     Ok(())
+}
+
+fn contract_supported(
+    program: &CheckedProgram,
+    contract: &PointerContract,
+    span: Span,
+    complete: bool,
+) -> Result<()> {
+    let mut pending = vec![contract];
+    while let Some(contract) = pending.pop() {
+        if contract.bounds.iter().any(|(a, b)| dependent(a) || dependent(b))
+            || contract.type_requirements.iter().any(|required| matches!(required, crate::ir::parameters::TypeRequirement::Outlives { origin, .. } if dependent(*origin)))
+        {
+            return Err(unsupported(span, "nested pointer contracts depending on an outer invocation origin are not supported yet"));
+        }
+        let mut types = contract
+            .params
+            .iter()
+            .chain(std::iter::once(&contract.result))
+            .chain(
+                contract
+                    .type_requirements
+                    .iter()
+                    .map(|required| required.ty()),
+            )
+            .collect::<Vec<_>>();
+        while let Some(ty) = types.pop() {
+            match ty {
+                Ty::FunctionPointer(contract) => pending.push(contract),
+                Ty::ByteView(origin) | Ty::TextView(origin) | Ty::Reference { origin, .. } if dependent(*origin) => {
+                    return Err(unsupported(span, "nested pointer contracts depending on an outer invocation origin are not supported yet"));
+                }
+                Ty::Record(_, args) | Ty::Enum(_, args) if args.iter().any(|arg| matches!(arg, crate::ir::parameters::Argument::Origin(origin) if dependent(*origin))) => {
+                    return Err(unsupported(span, "nested pointer contracts depending on an outer invocation origin are not supported yet"));
+                }
+                _ => types.extend(ty.terms()),
+            }
+        }
+    }
+    if contract
+        .params
+        .iter()
+        .chain(std::iter::once(&contract.result))
+        .any(Ty::has_variables)
+    {
+        if complete {
+            return Err(unsupported(
+                span,
+                "unresolved function-pointer components are not supported",
+            ));
+        }
+        return Ok(());
+    }
+    for (path, leaf) in program.borrow_leaves(&contract.result) {
+        if matches!(leaf, Leaf::Family(_)) {
+            return Err(unsupported(
+                span,
+                "indirect calls cannot yet produce owned opaque families; use a concrete result or a reference shell",
+            ));
+        }
+        if !Port::Result(path).finite() {
+            return Err(unsupported(
+                span,
+                "indirect repeated descriptor outputs are not supported yet",
+            ));
+        }
+    }
+    for (source, ty) in program.writable_slots(&Signature::pointer(contract)) {
+        if matches!(ty, Ty::Parameter(_)) || !Port::Slot(source).finite() {
+            return Err(unsupported(
+                span,
+                "indirect writable opaque-family or repeated descriptor slots are not supported yet",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn dependent(origin: Origin) -> bool {
+    matches!(origin, Origin::Bound { depth, .. } if depth > 0)
 }
 
 // Discover contracts through declaration syntax, without expanding recursive
@@ -97,10 +167,6 @@ fn contains_pointer(program: &CheckedProgram, root: &Ty) -> bool {
     false
 }
 
-fn unsupported(span: Span) -> Diagnostic {
-    Diagnostic::new(
-        span,
-        "T010",
-        "function-pointer invocation currently requires closed, borrow-free parameter and result contracts; reference-bearing and generic producer contracts are not supported yet",
-    )
+fn unsupported(span: Span, message: &str) -> Diagnostic {
+    Diagnostic::new(span, "T010", message)
 }

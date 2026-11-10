@@ -257,7 +257,7 @@ impl FunctionChecker<'_> {
                     && matches!(output, Ty::Reference { .. })
                     && self
                         .inference
-                        .potential_applications(ty, wanted, true, bounds)
+                        .potential_applications(self.program, ty, wanted, true, bounds)
                 {
                     routes.push(ParentRoute::Descriptor);
                 }
@@ -331,7 +331,7 @@ impl FunctionChecker<'_> {
             }
             if self
                 .inference
-                .potential_applications(&ty, wanted, true, bounds)
+                .potential_applications(self.program, &ty, wanted, true, bounds)
             {
                 matching.push((path.clone(), true));
             }
@@ -380,7 +380,7 @@ impl FunctionChecker<'_> {
         while let Some(ty) = pending.pop() {
             if self
                 .inference
-                .potential_applications(&ty, wanted, true, bounds)
+                .potential_applications(self.program, &ty, wanted, true, bounds)
             {
                 return true;
             }

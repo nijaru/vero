@@ -180,14 +180,18 @@ pub(crate) struct Signature {
 }
 
 impl Signature {
-    pub fn pointer(params: &[Ty], result: &Ty) -> Self {
+    pub fn pointer(contract: &PointerContract) -> Self {
         Self {
             implementation: None,
             name: "function pointer".into(),
-            parameters: Default::default(),
-            type_requirements: vec![],
-            bounds: Default::default(),
-            params: params
+            parameters: parameters::Parameters {
+                origins: vec![String::new(); contract.origin_count],
+                ..Default::default()
+            },
+            type_requirements: contract.type_requirements.clone(),
+            bounds: contract.bounds.clone(),
+            params: contract
+                .params
                 .iter()
                 .map(|ty| Param {
                     name: String::new(),
@@ -195,7 +199,7 @@ impl Signature {
                     ty: ty.clone(),
                 })
                 .collect(),
-            result: result.clone(),
+            result: contract.result.clone(),
         }
     }
 }
@@ -500,20 +504,6 @@ impl CheckedProgram {
             .iter()
             .map(|required| required.substitute(&substitution))
             .collect()
-    }
-
-    pub(crate) fn type_requirements(&self, ty: &Ty) -> Vec<parameters::TypeRequirement> {
-        let mut requirements = vec![];
-        let mut pending = vec![ty];
-        while let Some(ty) = pending.pop() {
-            for required in self.application_type_requirements(ty) {
-                if !requirements.contains(&required) {
-                    requirements.push(required);
-                }
-            }
-            pending.extend(ty.terms());
-        }
-        requirements
     }
 
     pub(crate) fn origin_name(&self, origin: Origin) -> String {

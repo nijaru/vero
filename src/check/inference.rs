@@ -31,6 +31,9 @@ pub(super) struct OriginCheckpoint {
 
 #[derive(Default)]
 pub(super) struct Inference {
+    // Only the independently checked enclosing declaration supplies ambient
+    // callable proof premises, never speculative inference edges or suppliers.
+    function: Option<usize>,
     links: BTreeMap<Origin, Origin>,
     suppliers: BTreeMap<Origin, Supplier>,
     outlives: BTreeSet<(Origin, Origin)>,
@@ -58,15 +61,30 @@ impl Inference {
         self.revision + self.numbers.revision
     }
 
-    pub fn with_numbers(numbers: Numbers) -> Self {
+    pub fn with_numbers(numbers: Numbers, function: usize) -> Self {
         assert!(
             numbers.finalized,
             "lexical numeric selection precedes access checking"
         );
         Self {
             numbers,
+            function: Some(function),
             ..Self::default()
         }
+    }
+
+    pub fn pointer_adapts(
+        &self,
+        program: &ir::CheckedProgram,
+        source: &ir::PointerContract,
+        destination: &ir::PointerContract,
+    ) -> bool {
+        super::callable::adapts(
+            program,
+            source,
+            destination,
+            self.function.map(|function| &program.signatures[function]),
+        )
     }
 
     pub fn numeric_compatible(&self, left: &Ty, right: &Ty) -> bool {
@@ -85,10 +103,7 @@ impl Inference {
             )
             | (Ty::List(left), Ty::List(right)) => self.numeric_compatible(left, right),
             (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
-                a.origin_count == c.origin_count
-                    && a.bounds == c.bounds
-                    && a.type_requirements == c.type_requirements
-                    && a.params.len() == c.params.len()
+                a.params.len() == c.params.len()
                     && a.params
                         .iter()
                         .zip(&c.params)
@@ -529,6 +544,7 @@ mod tests {
 
     #[test]
     fn application_equality_preserves_phantoms_and_supplier_demands() {
+        let program = crate::check_source("fn main()->I64{0}").unwrap();
         let site = Span {
             source: 0,
             start: 0,
@@ -550,6 +566,7 @@ mod tests {
         inference.supply(a, &validity(&[1]), true);
         inference.supply(b, &validity(&[2]), true);
         assert!(inference.applications(
+            &program,
             &Ty::Record(
                 0,
                 vec![
@@ -588,12 +605,14 @@ mod tests {
             [(rigid, &validity(&[1])), (rigid, &validity(&[2]))]
         );
         assert!(!inference.applications(
+            &program,
             &Ty::Enum(0, vec![crate::ir::parameters::Argument::Origin(rigid)]),
             &Ty::Enum(0, vec![crate::ir::parameters::Argument::Origin(other)]),
             false,
             &bounds
         ));
         assert!(inference.applications(
+            &program,
             &Ty::ByteView(b),
             &Ty::ByteView(Origin::Static),
             false,
@@ -606,6 +625,7 @@ mod tests {
         );
         let revision = inference.revision();
         assert!(inference.applications(
+            &program,
             &Ty::Record(0, vec![crate::ir::parameters::Argument::Origin(b)]),
             &Ty::Record(0, vec![crate::ir::parameters::Argument::Origin(a)]),
             false,

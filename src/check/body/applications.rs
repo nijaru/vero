@@ -23,6 +23,7 @@ impl FunctionChecker<'_> {
         if let Some(context) = context
             && application.ty.physical() == context.expected.physical()
             && !self.inference.applications(
+                self.program,
                 &application.ty,
                 &context.expected,
                 true,

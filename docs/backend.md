@@ -75,7 +75,9 @@ byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
 handles occupy eight bytes. F32/F64 occupy four/eight bytes.
 References contain a storage pointer; Views contain a data pointer and length.
 Function pointers contain an LLVM code pointer, without an environment or stored
-argument/result values. Formation emits a concrete function address; invocation
+argument/result values. Invocation binders, domains and proof-local regions have
+no runtime fields; checked contracts erase before native instance/layout identity
+is selected. Formation emits a concrete function address; invocation
 emits a genuine indirect LLVM call with the same leading hosted context and scalar
 parameter/result ABI as a direct source call.
 Checked origins erase from native layouts and signatures, not from source

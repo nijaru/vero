@@ -27,7 +27,7 @@ impl FunctionChecker<'_> {
             self.admit_type_use(&application)?;
         }
         match facts {
-            typing::Call::Pointer => {
+            typing::Call::Pointer { origins } => {
                 let callee = self.expr(callee, None)?;
                 let callee = self.own(callee)?;
                 if !self.program.inhabited(&callee.ty) {
@@ -43,14 +43,10 @@ impl FunctionChecker<'_> {
                 let Ty::FunctionPointer(contract) = &callee.ty else {
                     unreachable!("resolved indirect callee")
                 };
-                let signature = crate::ir::Signature::pointer(&contract.params, &contract.result);
-                self.prepared_call(
-                    crate::check::call_header::CallHeader::pointer(&signature),
-                    Call::Pointer(Box::new(callee)),
-                    None,
-                    args,
-                    span,
-                )
+                let signature = crate::ir::Signature::pointer(contract);
+                let header = crate::check::call_header::CallHeader::pointer(&signature, origins);
+                self.admit_call_contract(&header, None, span)?;
+                self.prepared_call(header, Call::Pointer(Box::new(callee)), None, args, span)
             }
             typing::Call::Exchange {
                 builtin,

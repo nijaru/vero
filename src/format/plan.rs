@@ -80,7 +80,15 @@ impl Plan {
 
     fn ty(&mut self, ty: &TypeExpr, tokens: &Tokens) {
         match &ty.kind {
-            TypeExprKind::FunctionPointer { params, result } => {
+            TypeExprKind::FunctionPointer {
+                invocation,
+                params,
+                result,
+            } => {
+                for bound in invocation.iter().flat_map(|invocation| &invocation.bounds) {
+                    self.arguments(std::slice::from_ref(&bound.subject), tokens);
+                    self.arguments(std::slice::from_ref(&bound.requirement), tokens);
+                }
                 for param in params {
                     self.ty(param, tokens);
                 }

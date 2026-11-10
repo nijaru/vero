@@ -1,0 +1,40 @@
+struct Row['data] {
+    key: ByteView['data],
+    rank: I64,
+}
+
+type Compare = fnptr(&Row, &Row) -> Bool
+
+fn less(left: &Row, right: &Row) -> Bool {
+    left.rank < right.rank
+}
+
+fn before(left: &Row, right: &Row, compare: Compare) -> Bool {
+    compare(left, right)
+}
+
+fn main() -> Result[Unit, IoError] {
+    let compare: Compare = less
+    let first = Row {key: b"first", rank: 3}
+    {
+        var data = bytes()
+        data.push(65)
+        let second = Row {key: data.view(), rank: 7}
+        print_i64(if before(&first, &second, compare) {
+                1
+            } else {
+                0
+            })?
+    }
+    {
+        var data = bytes()
+        data.push(66)
+        let second = Row {key: data.view(), rank: 1}
+        print_i64(if before(&first, &second, compare) {
+                1
+            } else {
+                0
+            })?
+    }
+    Ok(())
+}

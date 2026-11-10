@@ -128,15 +128,39 @@ No unresolved component or numeric variable enters the executable checked progra
 Function values keep their structural pointer type separate from the selected
 source declaration and its type/origin arguments. Lexical inference fixes one
 instantiation per binding; native instances do not recheck that source body.
-`check/function_pointers.rs` validates the current closed, borrow-free invocation
-boundary after nominal classification and again after lexical inference. It
-inspects nested contracts separately from stored borrowing, including substituted
-nominal fields. Source calls and standalone pointer contracts share `CallHeader`
-and operand preparation; pointer contracts do not invent declaration/proof IDs.
-Their admitted interface has no caller-borrowing effects, but ordinary acquisition,
-ownership transfer and cleanup still apply. Open producer contracts such as
-`fnptr() -> T` remain rejected: admitting them would invalidate the input-only
-opaque-family inventory and supplier universe.
+`ir/function_pointers.rs` represents invocation binders with depth/index slots.
+`check/invocation.rs` retains scoped input-domain and output-goal records through
+alias substitution and type inference, including erased arguments. It closes each
+interface after nominal properties and enclosing input assumptions are complete.
+Nested frames close before their enclosing binder. Local interfaces close as soon
+as component/numeric selection permits, before invocation opening; temporary
+elaboration identities never select a runtime target. Alias-use identities remain
+stable across lexical fixed-point passes. Closing rewrites all retained type uses,
+not only the annotation that introduced a contract.
+
+`check/callable.rs` proves public adaptation using checked enclosing declaration
+facts and the destination domain. Destination invocation regions are rigid and
+source regions are existential forwarding choices. Independent nested proof frames
+use distinct indices. Requested relations and source requirements are goals, not
+new caller assumptions; neither proof regions nor tentative constraints escape.
+The source contract remains distinct from a contextually expected destination.
+
+`check/function_pointers.rs` admits finite borrowing interfaces after nominal
+classification and lexical inference, including contracts hidden in aliases and
+nominal fields. Source calls and pointer contracts share `CallHeader`, operand
+preparation and effects. Pointer calls replay the same fresh origin vector selected
+during typing. Anonymous output certificates identify the pointer contract, not a
+fabricated declaration ID. Finite ports promise conditional DATA and, for Exclusive
+outputs, derived lineage; they promise neither physical presence nor unconditional
+DATA. Function-value formation proves these guarantees from the named producer's
+published descriptor-port facts. Formation participates in grounded publication,
+which still conservatively rejects some recursive formation dependencies.
+
+Owned opaque-family producers, writable opaque families, repeated descriptor
+outputs/writable slots and dependent nested invocation binders remain rejected.
+Specializing an owned-family result to a reference does not establish the missing
+descriptor-port publication mapping. These gaps do not justify bypassing ordinary
+acquisition, input effects, returned-loan retention or cleanup.
 
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
@@ -395,9 +419,10 @@ destroy the displaced value; ordinary known-slot effects still account for that
 access. No harmless-hook or private-body analysis is used. Exclusive descendants,
 opaque stored values, Bytes/List and other owning primitives, owned hooked shells,
 and open callable/extractor capabilities remain excluded. Closed, borrow-free
-function pointers are metadata: their admitted contracts cannot manufacture a rigid
-opaque T or expose caller loans. New operations or producer
-requirements must revisit the closure.
+function pointers remain metadata under this classifier. Other callable contracts
+are excluded here even when their runtime representation has no captures: their
+signature dependencies are not a license to ignore extractor capabilities.
+New operations or producer requirements must revisit the closure.
 
 Each such subtree contributes one empty owner case, not a T supplier; builtin
 views expose known byte/text data, not an extractor for concealed T. A reference's

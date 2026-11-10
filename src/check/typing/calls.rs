@@ -6,109 +6,6 @@ use crate::{
 };
 
 impl Elaborator<'_> {
-    pub(super) fn function_value(
-        &mut self,
-        syntax: &ast::Expr,
-        expected: Option<&Ty>,
-    ) -> Result<Option<Ty>> {
-        if self.flow.local(syntax).is_some() {
-            return Ok(None);
-        }
-        let Some(path) = syntax.path() else {
-            return Ok(None);
-        };
-        let span = syntax.span;
-        let (function, prefix) =
-            if let Some(associated) = self.values.associated(&path, syntax, span)? {
-                (associated.member.function, Some(associated.prefix))
-            } else {
-                match self
-                    .values
-                    .names
-                    .symbol(self.values.module, &path.names, span)
-                {
-                    Ok(Symbol::Function(function)) => (function, None),
-                    Err(error)
-                        if path.names.len() == 1
-                            || self.values.names.inputs[self.values.module]
-                                .imports
-                                .contains_key(&path.names[0]) =>
-                    {
-                        return Err(error);
-                    }
-                    _ => return Ok(None),
-                }
-            };
-        let (header, mut application) = CallHeader::source(
-            self.values.program,
-            self.values.names,
-            self.values.module,
-            self.values.function,
-            function,
-            if prefix.is_some() {
-                path.arguments_for(path.names.len())
-            } else {
-                path.arguments(path.names.len(), span)?
-            },
-            self.values.program.signatures[function].params.len(),
-            false,
-            span,
-        )?;
-        let prefix = if let Some(prefix) = prefix {
-            self.prepare_use(&prefix)?;
-            let ty = prefix.application.ty;
-            application.arguments.push(ty.clone());
-            application.arguments.extend(prefix.application.arguments);
-            application
-                .type_requirements
-                .extend(prefix.application.type_requirements);
-            application
-                .obligations
-                .extend(prefix.application.obligations);
-            Some(ty)
-        } else {
-            None
-        };
-        let ty = Ty::FunctionPointer(Box::new(crate::ir::PointerContract::closed(
-            header
-                .signature
-                .params
-                .iter()
-                .map(|p| header.ty(&p.ty))
-                .collect(),
-            header.ty(&header.signature.result),
-        )));
-        application.ty = ty.clone();
-        let application = crate::check::value_types::TypeUse {
-            span,
-            application,
-            context: None,
-        };
-        self.prepare_use(&application)?;
-        if let Some(prefix) = &prefix {
-            let target = header.ty(&self
-                .values
-                .program
-                .implementation_target(function)
-                .expect("associated implementation"));
-            self.constrain(prefix, &target, span)?;
-        }
-        if let Some(expected) = expected {
-            self.constrain_shape(&ty, expected, span)?;
-        }
-        self.facts.uses.insert(span, application);
-        self.facts.function_values.insert(
-            span,
-            super::FunctionValue {
-                function,
-                types: header.types,
-                origins: header.origins,
-                prefix,
-            },
-        );
-        Ok(Some(ty))
-    }
-
     fn pointer_call(
         &mut self,
         callee: &ast::Expr,
@@ -118,6 +15,7 @@ impl Elaborator<'_> {
         admitted: bool,
     ) -> Result<Ty> {
         let ty = self.expr(callee, None, true, admitted)?;
+        self.close_ready_pointers()?;
         let ty = self.resolved(&ty);
         if matches!(ty, Ty::TypeVariable(_)) {
             for arg in args {
@@ -125,9 +23,57 @@ impl Elaborator<'_> {
             }
             return Ok(self.deferred(span));
         }
+        if crate::check::invocation::pending(&ty) {
+            let Ty::FunctionPointer(contract) = &ty else {
+                unreachable!("pending pointer")
+            };
+            for (index, arg) in args.iter().enumerate() {
+                let actual = self.expr(arg, contract.params.get(index), false, admitted)?;
+                if let Some(expected) = contract.params.get(index) {
+                    self.constrain(&actual, expected, arg.span)?;
+                }
+            }
+            if let Some(expected) = expected {
+                self.defer_hint(contract.result.clone(), expected.clone(), span);
+            }
+            return Ok(self.deferred_result(contract.result.clone(), span));
+        }
+        let origins = match &ty {
+            Ty::FunctionPointer(contract) => (0..contract.origin_count)
+                .map(|index| {
+                    let binder = crate::ir::origins::Origin::Bound { depth: 0, index };
+                    if contract
+                        .bounds
+                        .outlives(binder, crate::ir::origins::Origin::Static)
+                    {
+                        crate::ir::origins::Origin::Static
+                    } else {
+                        crate::ir::origins::Origin::inferred(self.values.function, span, index)
+                    }
+                })
+                .collect::<Vec<_>>(),
+            _ => vec![],
+        };
         let (params, result, mut continuing) = match &ty {
             Ty::FunctionPointer(contract) => {
-                (contract.params.clone(), contract.result.clone(), true)
+                let opened = contract.open(&origins);
+                let obligations = crate::check::type_application::Obligations {
+                    requirements: opened.bounds,
+                    ..Default::default()
+                };
+                let application = crate::check::value_types::TypeUse {
+                    span,
+                    application: crate::check::type_application::TypeApplication {
+                        ty: opened.result.clone(),
+                        arguments: vec![],
+                        type_requirements: opened.type_requirements,
+                        obligations,
+                    },
+                    context: None,
+                };
+                self.prepare_use(&application)?;
+                self.facts.uses.insert(span, application);
+                (opened.params, opened.result, true)
             }
             _ if self.inhabited(&ty) == Some(false) => (vec![], Ty::Never, false),
             _ => {
@@ -159,7 +105,7 @@ impl Elaborator<'_> {
             unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
-        self.facts.calls.insert(span, Call::Pointer);
+        self.facts.calls.insert(span, Call::Pointer { origins });
         if !continuing {
             Ok(Ty::Never)
         } else if unknown {
@@ -451,6 +397,7 @@ impl Elaborator<'_> {
             explicit,
             args.len(),
             receiver.is_some(),
+            crate::check::call_header::ApplicationKind::Call,
             span,
         )?;
         if prefix.is_some()

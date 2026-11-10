@@ -175,7 +175,8 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Bytes(_)
         | Kind::Text(_)
         | Kind::True
-        | Kind::False => Class::Word,
+        | Kind::False
+        | Kind::For => Class::Word,
         Kind::LParen => Class::Open('('),
         Kind::LBracket => Class::Open('['),
         Kind::LBrace => Class::Open('{'),
@@ -216,7 +217,6 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Or => Class::Operator,
         Kind::Fn
         | Kind::Impl
-        | Kind::For
         | Kind::Pub
         | Kind::Struct
         | Kind::Enum

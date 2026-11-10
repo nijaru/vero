@@ -308,6 +308,7 @@ impl FunctionChecker<'_> {
             ));
         }
         if !self.inference.applications(
+            self.program,
             actual,
             expected,
             true,

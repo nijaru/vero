@@ -1,11 +1,27 @@
 use super::{Access, LoanId, Loans, Site, Target};
-use crate::ir::{CheckedProgram, capabilities::Port};
+use crate::ir::{CheckedProgram, PointerContract, Signature, capabilities::Port};
+use std::borrow::Cow;
 
-// Typed interface identity for retention/schema validation. Permissions belong
-// to current evaluation-point values in the checker, never to this site tag.
+// This is a schema identity, not a capability or a dynamically recovered target.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Interface {
+    Function(usize),
+    Pointer(Box<PointerContract>),
+}
+
+impl Interface {
+    fn signature<'a>(&'a self, program: &'a CheckedProgram) -> Cow<'a, Signature> {
+        match self {
+            Self::Function(function) => Cow::Borrowed(&program.signatures[*function]),
+            Self::Pointer(contract) => Cow::Owned(Signature::pointer(contract)),
+        }
+    }
+}
+
+// Permissions belong to current evaluation-point values, never this site tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Output {
-    function: usize,
+    interface: Interface,
     port: Port,
 }
 
@@ -16,11 +32,11 @@ impl Loans {
         access: Access,
         target: Option<Target>,
         dependencies: impl IntoIterator<Item = LoanId>,
-        interface: (usize, Port),
+        interface: (Interface, Port),
     ) -> LoanId {
         let id = self.issue(site, access, target, dependencies);
         let output = Output {
-            function: interface.0,
+            interface: interface.0,
             port: interface.1,
         };
         if let Some(previous) = &self.entries[id].output {
@@ -34,20 +50,14 @@ impl Loans {
 
     pub(super) fn check_outputs(&self, program: &CheckedProgram) {
         for loan in &self.entries {
-            let Some(output) = &loan.output else {
-                continue;
-            };
-            assert!(
-                output.function < program.functions.len(),
-                "resolved output callee"
-            );
-            let signature = &program.signatures[output.function];
+            let Some(output) = &loan.output else { continue };
+            let signature = output.interface.signature(program);
             let leaf = match &output.port {
                 Port::Result(path) => program
                     .borrow_components(&signature.result)
                     .into_iter()
                     .find_map(|(component, leaf)| (component == *path).then_some(leaf)),
-                Port::Slot(incoming) => program.writable_slots(signature).remove(incoming),
+                Port::Slot(incoming) => program.writable_slots(&signature).remove(incoming),
             }
             .expect("resolved outgoing descriptor port");
             assert_eq!(

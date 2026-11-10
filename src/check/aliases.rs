@@ -8,7 +8,7 @@ use crate::{
     },
     source::{Diagnostic, Result, Span},
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 pub(super) const MAX_EXPANDED_NODES: usize = 65_536;
 
@@ -39,9 +39,23 @@ pub(super) struct Expansion {
     pub requirements: Bounds,
     pub type_requirements: Vec<TypeRequirement>,
     pub type_arguments: Vec<Ty>,
+    pub pointer_wf: Vec<super::invocation::PointerWf>,
 }
 
 impl Expansion {
+    pub fn freshen_pointers(&mut self, aliases: &Aliases<'_>, span: Span) -> Result<()> {
+        let mut replacements = Vec::new();
+        for pending in &mut self.pointer_wf {
+            pending.freshen(aliases, span, &mut replacements)?;
+        }
+        self.ty = super::invocation::replace(&self.ty, &replacements);
+        for ty in &mut self.type_arguments {
+            *ty = super::invocation::replace(ty, &replacements);
+        }
+        super::invocation::replace_requirements(&mut self.type_requirements, &replacements);
+        Ok(())
+    }
+
     pub fn instantiate(
         &self,
         program: &CheckedProgram,
@@ -58,6 +72,11 @@ impl Expansion {
         for ty in std::iter::once(&self.ty)
             .chain(&self.type_arguments)
             .chain(self.type_requirements.iter().map(TypeRequirement::ty))
+            .chain(
+                self.pointer_wf
+                    .iter()
+                    .flat_map(super::invocation::PointerWf::terms),
+            )
             .chain(&arguments.retained)
             .chain(
                 arguments
@@ -91,7 +110,11 @@ impl Expansion {
                 .iter()
                 .map(|required| required.substitute(&substitution))
                 .collect(),
+            pointer_wf: self.pointer_wf.clone(),
         };
+        for pending in &mut expansion.pointer_wf {
+            pending.instantiate(&substitution);
+        }
         for ty in arguments
             .retained
             .into_iter()
@@ -125,6 +148,8 @@ enum State {
 pub(super) struct Aliases<'a> {
     definitions: Vec<Definition<'a>>,
     states: RefCell<Vec<State>>,
+    next_pointer: Cell<usize>,
+    pointer_ids: RefCell<std::collections::BTreeMap<(Owner, Span), usize>>,
 }
 
 impl<'a> Aliases<'a> {
@@ -133,7 +158,25 @@ impl<'a> Aliases<'a> {
         Self {
             definitions,
             states,
+            next_pointer: Cell::new(usize::MAX),
+            pointer_ids: RefCell::new(Default::default()),
         }
+    }
+
+    // Alias uses need independent temporary invocation owners even when all
+    // their distinguishing arguments disappear from the expanded signature.
+    pub fn pointer_id(&self, owner: Owner, span: Span) -> Result<usize> {
+        if let Some(id) = self.pointer_ids.borrow().get(&(owner, span)) {
+            return Ok(*id);
+        }
+        let id = self.next_pointer.get();
+        let next = id
+            .checked_sub(1)
+            .filter(|next| *next > MAX_EXPANDED_NODES)
+            .ok_or_else(|| size_limit(span))?;
+        self.next_pointer.set(next);
+        self.pointer_ids.borrow_mut().insert((owner, span), id);
+        Ok(id)
     }
 }
 
@@ -178,6 +221,12 @@ impl Names<'_> {
         let mut pending = std::iter::once(&ty)
             .chain(&scope.type_arguments)
             .chain(scope.type_requirements.iter().map(TypeRequirement::ty))
+            .chain(
+                scope
+                    .pointer_wf
+                    .iter()
+                    .flat_map(super::invocation::PointerWf::terms),
+            )
             .collect::<Vec<_>>();
         while let Some(node) = pending.pop() {
             nodes += 1;
@@ -191,6 +240,7 @@ impl Names<'_> {
             requirements,
             type_requirements: scope.type_requirements,
             type_arguments: scope.type_arguments,
+            pointer_wf: scope.pointer_wf,
         };
         self.aliases.states.borrow_mut()[id] = State::Resolved(expansion.clone());
         Ok(expansion)
@@ -262,14 +312,22 @@ impl Names<'_> {
     pub(super) fn check_aliases(&self, program: &CheckedProgram) -> Result<()> {
         for (id, definition) in self.aliases.definitions.iter().enumerate() {
             let expansion = self.alias_template(program, id, definition.ty.span)?;
+            let mut bounds = expansion.requirements.clone();
             let mut requirements = expansion.type_requirements.clone();
             for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
+                super::well_formed::requirements(program, ty, &mut bounds);
                 requirements.extend(program.type_requirements(ty));
             }
+            let pointers = super::invocation::finish(
+                program,
+                expansion.pointer_wf.clone(),
+                &bounds,
+                &requirements,
+            )?;
             super::parameters::validate_copy(program, &requirements, definition.ty.span)?;
-            template_supported(program, &expansion.ty, definition.ty.span, false)?;
-            for ty in &expansion.type_arguments {
-                template_supported(program, ty, definition.ty.span, false)?;
+            for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
+                let ty = super::invocation::replace(ty, &pointers);
+                template_supported(program, &ty, definition.ty.span, false)?;
             }
         }
         Ok(())

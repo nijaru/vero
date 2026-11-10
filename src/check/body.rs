@@ -194,7 +194,7 @@ impl<'a> FunctionChecker<'a> {
             live: BTreeSet::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
-            inference: Inference::with_numbers(numbers),
+            inference: Inference::with_numbers(numbers, function),
             inferred_applications: BTreeSet::new(),
             active_arguments: vec![],
             active_values: vec![],
@@ -1179,6 +1179,7 @@ impl<'a> FunctionChecker<'a> {
                     }
                     self.retain_origin_evidence(error, &error_borrowing, false);
                     if !self.inference.applications(
+                        self.program,
                         error,
                         target,
                         false,

@@ -159,6 +159,8 @@ impl<'a> Names<'a> {
                 required.push(super::parameters::RequiredTypes {
                     span: *span,
                     requirements: origins.type_requirements,
+                    pointer_wf: origins.pointer_wf,
+                    implementation,
                 });
                 program.implementations.push(crate::ir::Implementation {
                     parameters: implementation_parameters,

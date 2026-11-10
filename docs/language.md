@@ -564,7 +564,7 @@ native roots. Proven call/cleanup constructor growth and implementation resource
 limits have distinct native diagnostics. Finite cleanup permutations/resets are
 supported; they do not remove the source ordinary-call cycle restriction.
 Recursively parameterized data, ordinary traits/associated types, closures and
-general callable bounds remain unsupported. Closed function-pointer values are
+general callable bounds remain unsupported. Finite borrowing function-pointer values are
 implemented as described [below](#function-values). Inherent implementations may bind
 type/origin parameters as described below.
 Borrow-free nominal trees may recurse through List when inline layout is finite;
@@ -577,7 +577,7 @@ Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared a
 exclusive references, and the builtin error types below. Text is a shipped ordinary
 record, not a primitive. Generic Slice[T] referents and their
 shared/exclusive references, Box, Option, arrays, tuples, and full-domain callable
-contracts are not implemented. Closed `fnptr` value types are supported. Never has no values.
+contracts are not implemented. Finite borrowing `fnptr` value types are supported. Never has no values.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
 default, including empty and scalar-only records. `#[copy]` publishes a conditional
@@ -683,8 +683,8 @@ occurs if preparation exits, and canceled reservations end before crossed cleanu
 
 ### Function values
 
-`fnptr(T1, T2) -> R` is an environment-free Copy value type. Parameter and result
-types determine its identity, not the selected declaration or its local parameter
+`fnptr(T1, T2) -> R` is an environment-free Copy value type. Its public invocation
+contract determines its type, not the selected declaration or its local parameter
 names. Calls are positional. Named free and qualified functions can form pointers;
 generic functions select one type instantiation per binding, inferred from context
 or written explicitly, such as `let f: fnptr(I64) -> I64 = identity` or
@@ -692,23 +692,56 @@ or written explicitly, such as `let f: fnptr(I64) -> I64 = identity` or
 Pointers can be stored in fields, passed through generic helpers, and returned.
 Taking a bound method still requires an explicit closure, which is not implemented.
 
-The current invocation boundary admits only transitively closed, borrow-free
-parameter and result contracts. Owning Bytes/List and nominal values with Drop
-are allowed, as are nested pointers with admitted contracts. Thus
-`fnptr() -> Bytes` is a factory, not just a scalar callback. References/views,
-rigid type parameters, free origin arguments, and hidden unsupported pointer
-contracts in aliases or nominal fields report T010. Open callback alias/data
-templates are not implemented either. These are compiler support limits, not
-restrictions on the accepted language's origin-polymorphic callable contracts.
+Omitted input origins are independently fresh at each invocation, including
+omitted data origins in nominal arguments. They do not capture a loan when the
+pointer is formed. Explicit outer origins stay fixed; output elision uses the
+pointer's own inputs and never introduces an output binder. For example:
+
+```vero
+struct Row['data] { key: ByteView['data], rank: I64 }
+type Compare = fnptr(&Row, &Row) -> Bool
+type First = for[origin a, origin b] fnptr(&'a I64, &'b I64) -> &'a I64
+```
+
+`Compare` can compare rows with different backing-data lifetimes and can be reused
+after an earlier row's scope ends. `First` preserves the first input relationship
+rather than correlating both inputs. Invocation binder names are alpha-renamed;
+the domain and input/result relationships are part of the contract.
+
+A `for[...]` clause binds origins only. Its `where` clause and input
+well-formedness requirements constrain invocation; they do not become promises of
+the enclosing function. For example, `for[where T:Copy] fnptr() -> Bool` requires
+Copy(T) when called, not merely when stored. Output well-formedness must follow
+from the input domain and independently established enclosing facts. Adapting a
+named function or another pointer checks the published contract under those
+facts, never the target's private implementation. A common-origin comparator may
+accept two independently borrowed inputs by shortening them together; a
+common-origin result cannot thereby become a result tied only to the first input.
+
+The implemented boundary includes finite borrowed reference/view/record contracts,
+generic read-only shells such as `fnptr(&T) -> &T`, finite exclusive references,
+owning Bytes/List and nominal values with Drop, and independent nested pointers.
+Thus `fnptr() -> Bytes` is still an owning factory. Returned loans retain their
+actual backing data; they need not retain an unrelated temporary metadata slot.
+
+T010 still identifies unsupported owned opaque-family producers, writable opaque
+families, repeated descriptor outputs/writable slots, and nested contracts that
+depend on an outer invocation binder. Specializing `identity[T](T) -> T` with a
+reference does not create the descriptor-output proof available to a declared
+`borrow[T](&T) -> &T`. Such family-to-descriptor adaptation remains unsupported.
+Formation of a recursive borrowed-result target may also reject conservatively
+when its published promise depends on forming its own function value.
+These are implementation gaps, not additional language restrictions.
 
 The callee is evaluated and its pointer copied before arguments are prepared
 left to right. Later arguments cannot retarget an already selected call.
 Direct and indirect calls share acquisition, activation and cleanup: moving an
 owner still respects its live loans; a failed argument destroys acquired prefixes
 without invoking the target. An exiting callee does not evaluate arguments.
-See [callbacks.vro](../examples/basics/callbacks.vro) for an executable example.
-Captures, callable bounds, named arguments, invocation-origin binders, and borrowed
-callback inputs/results remain unfinished.
+See [callbacks.vro](../examples/basics/callbacks.vro) for owning callbacks and
+[borrowed_callbacks.vro](../examples/basics/borrowed_callbacks.vro) for reusable
+borrowed-record comparison. Captures, callable bounds, named pointer arguments,
+and general opaque/higher-ranked callable contracts remain unfinished.
 
 ### Patterns and partial ownership
 
@@ -1604,7 +1637,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; closed borrow-free function pointers are implemented; reference-bearing/open callable contracts and complete modular invocation remain |
+| Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; finite borrowing function pointers and fresh invocation domains are implemented; opaque-family/repeated-port/dependent higher-ranked callable contracts and complete modular invocation remain |
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |

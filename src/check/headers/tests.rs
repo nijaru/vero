@@ -333,6 +333,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
         Some(&explicit),
         2,
         true,
+        crate::check::call_header::ApplicationKind::Call,
         span,
     )
     .unwrap();

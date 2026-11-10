@@ -19,6 +19,7 @@ pub(super) struct Obligations {
     pub requirements: Bounds,
     pub type_requirements: Vec<TypeRequirement>,
     pub applications: BTreeSet<Origin>,
+    pub pointer_wf: Vec<super::invocation::PointerWf>,
 }
 
 impl Obligations {
@@ -32,6 +33,7 @@ impl Obligations {
             }
         }
         self.applications.extend(other.applications);
+        self.pointer_wf.extend(other.pointer_wf);
     }
 
     pub fn for_type(program: &CheckedProgram, ty: &Ty, span: Span) -> Result<Self> {
@@ -55,10 +57,7 @@ impl Obligations {
                         }
                     }
                 }
-                Ty::FunctionPointer(contract) => {
-                    pending.extend(&contract.params);
-                    pending.push(&contract.result);
-                }
+                Ty::FunctionPointer(_) => {}
                 Ty::List(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
                 Ty::Reference {
@@ -98,14 +97,40 @@ pub(super) struct TypeApplication {
 }
 
 impl TypeApplication {
+    pub fn replace_pointers(&mut self, replacements: &[(Ty, Ty)]) {
+        self.ty = super::invocation::replace(&self.ty, replacements);
+        for ty in &mut self.arguments {
+            *ty = super::invocation::replace(ty, replacements);
+        }
+        super::invocation::replace_requirements(&mut self.type_requirements, replacements);
+        super::invocation::replace_requirements(
+            &mut self.obligations.type_requirements,
+            replacements,
+        );
+    }
+
     pub fn close(
         &mut self,
         program: &CheckedProgram,
         function: usize,
         resolve: &impl Fn(&Ty) -> Ty,
         span: Span,
-    ) -> Result<()> {
-        self.ty = resolve(&self.ty);
+    ) -> Result<Vec<(Ty, Ty)>> {
+        for pending in &mut self.obligations.pointer_wf {
+            pending.substitute(&|origin| origin, resolve);
+        }
+        let signature = &program.signatures[function];
+        let (replacements, residual) = super::invocation::finish_local(
+            program,
+            std::mem::take(&mut self.obligations.pointer_wf),
+            &signature.bounds,
+            &signature.type_requirements,
+        )?;
+        for (longer, shorter) in residual.bounds.iter() {
+            self.obligations.requirements.require(longer, shorter);
+        }
+        self.obligations.type_requirements.extend(residual.types);
+        self.ty = super::invocation::replace(&resolve(&self.ty), &replacements);
         for required in &mut self.obligations.type_requirements {
             *required = match required {
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
@@ -117,7 +142,7 @@ impl TypeApplication {
         }
         let mut obligations = Obligations::for_type(program, &self.ty, span)?;
         for argument in &mut self.arguments {
-            *argument = resolve(argument);
+            *argument = super::invocation::replace(&resolve(argument), &replacements);
             obligations.extend(Obligations::for_type(program, argument, span)?);
         }
         let mut scope = Scope::body(function, &program.signatures[function].parameters.origins);
@@ -137,7 +162,17 @@ impl TypeApplication {
         for required in super::parameters::expand_requirements(program, &requirements) {
             scope.require(required);
         }
-        scope.validate_copy(program, span)?;
+        for required in &scope.type_requirements {
+            if matches!(required, TypeRequirement::Copy(_)) {
+                super::parameters::prove_requirements(
+                    program,
+                    std::slice::from_ref(required),
+                    &signature.type_requirements,
+                    &signature.bounds,
+                    span,
+                )?;
+            }
+        }
         // Copy is a lexical declaration fact. Type-outlives needs the
         // operational source region, including checked local borrows, and is
         // retained independently of erased arguments until that phase.
@@ -151,7 +186,7 @@ impl TypeApplication {
             obligations.requirements.require(longer, shorter);
         }
         self.obligations.extend(obligations);
-        Ok(())
+        Ok(replacements)
     }
 
     pub fn local(
@@ -171,6 +206,7 @@ impl TypeApplication {
             obligations.requirements.require(longer, shorter);
         }
         obligations.applications.extend(origins.alias_arguments);
+        obligations.pointer_wf = origins.pointer_wf;
         Ok(Self {
             ty,
             obligations,
@@ -238,6 +274,7 @@ impl TypeApplication {
             obligations.requirements.require(longer, shorter);
         }
         obligations.applications.extend(scope.alias_arguments);
+        obligations.pointer_wf = scope.pointer_wf;
         for argument in &scope.type_arguments {
             obligations.extend(Obligations::for_type(program, argument, span)?);
         }
@@ -277,7 +314,8 @@ impl TypeApplication {
                 Argument::Type(_) => None,
             })
             .collect::<BTreeSet<_>>();
-        let expansion = template.instantiate(program, id, arguments, span)?;
+        let mut expansion = template.instantiate(program, id, arguments, span)?;
+        expansion.freshen_pointers(&names.aliases, span)?;
         for argument in &expansion.type_arguments {
             let obligations = Obligations::for_type(program, argument, span)?;
             applications.extend(obligations.applications);
@@ -285,6 +323,7 @@ impl TypeApplication {
                 scope.requirements.require(longer, shorter);
             }
         }
+        scope.pointer_wf.extend(expansion.pointer_wf);
         for required in expansion.type_requirements {
             scope.require(required);
         }
@@ -298,6 +337,7 @@ impl TypeApplication {
             obligations: Obligations {
                 requirements: scope.requirements,
                 type_requirements: vec![],
+                pointer_wf: scope.pointer_wf,
                 // Alias binders may disappear from the expanded type. Their
                 // complete vector still needs resolution, including phantoms.
                 applications: applications
