@@ -93,18 +93,15 @@ impl FunctionChecker<'_> {
         value: Operand<'_>,
         passing: Passing,
     ) -> Result<Vec<Input>> {
-        // Completed values with cleanup already occupy an owned temporary.
-        // Its identical current roles are holders, not competing extra owners.
-        let temporary = Place {
-            root: PlaceRoot::Temporary(value.span),
+        // Only actual completed values carry an owned temporary identity.
+        // A synthetic hook receiver can share its owner's diagnostic span
+        // without acquiring or requiring that owner's whole remaining product.
+        let temporary = value.temporary.map(|source| Place {
+            root: PlaceRoot::Temporary(source),
             fields: vec![],
-        };
+        });
         let value = Operand {
-            place: value.place.or_else(|| {
-                self.temporary_contents
-                    .contains_key(&value.span)
-                    .then_some(&temporary)
-            }),
+            place: value.place.or(temporary.as_ref()),
             ..value
         };
         if let Some(place) = value.place {

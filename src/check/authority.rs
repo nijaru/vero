@@ -829,7 +829,11 @@ fn main()->I64{0}
 
     #[test]
     fn recursive_call_contracts_do_not_bootstrap_established_result_facts() {
-        for result in ["&'static I64", "&'static mut I64"] {
+        for result in [
+            "&'static I64",
+            "&'static mut I64",
+            "(&'static mut I64,&'static mut I64)",
+        ] {
             let program = crate::check_source(&format!(
                 "fn ghost()->{result}{{ghost()}}\n\
                  fn left()->{result}{{right()}}\n\

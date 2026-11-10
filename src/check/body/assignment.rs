@@ -1,4 +1,4 @@
-use super::FunctionChecker;
+use super::{FunctionChecker, inputs::Operand};
 use crate::{
     ast,
     ir::{self, ExprKind, OperandStorage, PreparedOperand, Ty},
@@ -65,7 +65,7 @@ impl FunctionChecker<'_> {
                 "view would outlive its owner",
             ));
         }
-        self.replace_contents(place, &target.ty, &value.borrowing, value.span, span, held)?;
+        self.replace_contents(place, &target.ty, (&value).into(), span, held)?;
         self.set_owned_subtree(place, true);
         if let Some(local) = place.local() {
             self.states
@@ -85,19 +85,18 @@ impl FunctionChecker<'_> {
         &mut self,
         place: &ir::Place,
         ty: &Ty,
-        value: &ir::borrowing::Borrowing,
-        value_span: Span,
+        value: Operand<'_>,
         assignment: Span,
         held: usize,
     ) -> Result<()> {
         if let Some(choices) = self.address_choices(place) {
             self.selected_address_effects(choices, assignment, |checker, selected| {
-                checker.install_contents(selected, ty, value, value_span, assignment, held)?;
+                checker.install_contents(selected, ty, value, assignment, held)?;
                 Ok(ir::borrowing::Borrowing::default())
             })?;
             Ok(())
         } else {
-            self.install_contents(place, ty, value, value_span, assignment, held)
+            self.install_contents(place, ty, value, assignment, held)
         }
     }
 
@@ -105,8 +104,7 @@ impl FunctionChecker<'_> {
         &mut self,
         place: &ir::Place,
         ty: &Ty,
-        value: &ir::borrowing::Borrowing,
-        value_span: Span,
+        value: Operand<'_>,
         assignment: Span,
         held: usize,
     ) -> Result<()> {
@@ -117,23 +115,15 @@ impl FunctionChecker<'_> {
         // competing owner. Keep it during cleanup and restore it for each
         // selected-address world; the readiness check itself has no effects.
         let prepared = self.active_values.split_off(held);
-        let ready = self.require_ready(
-            super::inputs::Operand {
-                ty,
-                borrowing: value,
-                place: None,
-                span: value_span,
-            },
-            ir::Passing::Take,
-        );
+        let ready = self.require_ready(value, ir::Passing::Take);
         self.active_values.extend(prepared);
         ready?;
         // Selected borrowed writes need retained alternatives, including inactive
         // variant roles. Exact owned stores instead install only the prepared
         // value's actual roles; a moved field has no old descriptor to complete.
         if !self.owned_node(place) {
-            self.complete_storage_projection(place, ty, value_span);
+            self.complete_storage_projection(place, ty, value.span);
         }
-        self.store_contents(place, &[], value, false, value_span)
+        self.store_contents(place, &[], value.borrowing, false, value.span)
     }
 }

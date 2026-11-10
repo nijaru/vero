@@ -411,11 +411,13 @@ impl FunctionChecker<'_> {
         // Type adaptation is not ownership acquisition. A place must keep its
         // current descriptor identities until Copy/Move validates and freezes it.
         let place = value.place.clone();
+        let temporary = value.temporary;
         let borrowing = value.borrowing.clone();
         let span = value.span;
         let mut coerced = self.expression(resolved, ExprKind::Coerce(Box::new(value)), span);
         coerced.borrowing = borrowing;
         coerced.place = place;
+        coerced.temporary = temporary;
         Ok(coerced)
     }
 

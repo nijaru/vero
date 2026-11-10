@@ -299,6 +299,7 @@ impl Substitute<'_> {
             kind,
             span: expression.span,
             place: expression.place.clone(),
+            temporary: expression.temporary,
             borrowing: expression.borrowing.clone(),
         }
     }

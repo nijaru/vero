@@ -372,6 +372,7 @@ impl FunctionChecker<'_> {
             Operand {
                 ty: &header.ty(&header.signature.result),
                 borrowing: &result,
+                temporary: None,
                 place: None,
                 span,
             },

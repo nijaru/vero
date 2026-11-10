@@ -114,6 +114,7 @@ impl FunctionChecker<'_> {
         let operand = Operand {
             ty,
             borrowing,
+            temporary: None,
             place: None,
             span,
         };
@@ -213,6 +214,7 @@ impl FunctionChecker<'_> {
             .result_descriptors(Operand {
                 ty: &ty,
                 borrowing: value,
+                temporary: None,
                 place: None,
                 span,
             })

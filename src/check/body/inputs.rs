@@ -17,6 +17,7 @@ pub(super) struct Operand<'a> {
     pub ty: &'a Ty,
     pub borrowing: &'a crate::ir::borrowing::Borrowing,
     pub place: Option<&'a Place>,
+    pub temporary: Option<Span>,
     pub span: Span,
 }
 
@@ -26,6 +27,7 @@ impl<'a> From<&'a Expr> for Operand<'a> {
             ty: &value.ty,
             borrowing: &value.borrowing,
             place: value.place.as_ref(),
+            temporary: value.temporary,
             span: value.span,
         }
     }

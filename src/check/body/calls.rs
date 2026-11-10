@@ -127,11 +127,13 @@ impl FunctionChecker<'_> {
             return Ok(value);
         }
         let mut value = self.own(value)?;
-        if value.place.is_none() && self.temporary_contents.contains_key(&value.span) {
+        if value.place.is_none()
+            && let Some(source) = value.temporary
+        {
             // Keep acquired owners registered until invocation or abandoned
             // preparation cleanup; their current roles are still observable.
             value.place = Some(crate::ir::Place {
-                root: PlaceRoot::Temporary(value.span),
+                root: PlaceRoot::Temporary(source),
                 fields: vec![],
             });
         }

@@ -45,10 +45,10 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn consume_temporary(&mut self, value: &Expr) {
-        // Copy acquisition leaves any lent source slot initialized; affine
-        // transfer disables the source owner, independently of Drop needs.
-        if value.is_value() && !self.program.copyable(&value.ty) {
-            self.temporary_contents.remove(&value.span);
+        // Only transfer the completed value's actual owner. Source places and
+        // synthetic values sharing its diagnostic span are not that owner.
+        if let Some(source) = value.temporary {
+            self.temporary_contents.remove(&source);
         }
     }
 
@@ -94,6 +94,7 @@ impl FunctionChecker<'_> {
     pub(super) fn retain_temporary(&mut self, value: &mut Expr) {
         if value.is_value() && self.program.needs_drop(&value.ty) {
             self.register_temporary(value.span, &value.ty, &value.borrowing);
+            value.temporary = Some(value.span);
             value.borrowing = self.temporary_contents[&value.span].borrowing.clone();
         }
     }

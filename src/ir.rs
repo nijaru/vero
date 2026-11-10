@@ -775,6 +775,9 @@ pub(crate) struct Expr {
     pub kind: ExprKind,
     pub span: Span,
     pub place: Option<Place>,
+    // Actual completed-value cleanup storage, not inferred from a diagnostic
+    // span or a source place. Synthetic operands may share spans with owners.
+    pub temporary: Option<Span>,
     pub borrowing: borrowing::Borrowing,
 }
 

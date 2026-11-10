@@ -80,6 +80,7 @@ fn frozen_graphs_preserve_lineage_without_granting_acquisition_readiness() {
         let operand = super::super::inputs::Operand {
             ty: &actual,
             borrowing: &graph,
+            temporary: None,
             place: None,
             span,
         };
@@ -138,6 +139,7 @@ fn frozen_graphs_preserve_lineage_without_granting_acquisition_readiness() {
             referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
         };
         let readonly_operand = super::super::inputs::Operand {
+            temporary: None,
             ty: &parent_ty,
             borrowing: &parent_graph,
             place: None,
@@ -216,6 +218,7 @@ fn hook_free_opaque_operations_preserve_hidden_tags_but_exposed_shapes_invalidat
             let operand = super::super::inputs::Operand {
                 ty: &actual,
                 borrowing: &pointer,
+                temporary: None,
                 place: None,
                 span,
             };
@@ -306,6 +309,7 @@ fn hidden_slot_reconstruction_retains_suppliers_without_retargeting_old_copies()
             .function_effects(
                 &header,
                 &[super::super::inputs::Operand {
+                    temporary: Some(span),
                     ty: &actual,
                     borrowing: &graph,
                     place: None,
@@ -397,6 +401,7 @@ fn hidden_reachability_stops_at_typed_absence_not_historical_roots() {
                 super::super::inputs::Operand {
                     ty: &actual,
                     borrowing: graph,
+                    temporary: None,
                     place: None,
                     span,
                 },
@@ -471,6 +476,7 @@ fn repeated_family_transport_keeps_exclusive_class_through_readonly_views() {
                 Passing::Take,
                 &Ty::List(Box::new(parameter.clone())),
                 super::super::inputs::Operand {
+                    temporary: None,
                     ty: &actual,
                     borrowing: &graph,
                     place: None,

@@ -453,6 +453,34 @@ fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_bac
 }
 
 #[test]
+fn unused_record_and_tuple_temporaries_destroy_each_initialized_sibling_once() {
+    let source = include_str!("../fixtures/tuples/discard.vro");
+    let program = check_source(source).unwrap();
+    for statement in [
+        "(Token{n:1},Token{n:2})",
+        "Pair{left:Token{n:3},right:Token{n:4}}",
+        "((Token{n:5},Token{n:6}),Token{n:7})",
+    ] {
+        assert!(
+            program
+                .warnings()
+                .iter()
+                .any(|warning| warning.code == "W001"
+                    && &source[warning.span.start..warning.span.end] == statement),
+            "{statement}"
+        );
+    }
+    let directory = Directory::new();
+    let binary = directory.build(source, "discard-products");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n12\n13\n0\n11\n14\n15\n16\n17\n18\n19\n",
+        b"",
+    );
+}
+
+#[test]
 fn compact_tuple_products_preserve_shared_type_dags_without_eager_presence_expansion() {
     for depth in [8, 12, 16] {
         let mut source = "struct D0{};".to_owned();

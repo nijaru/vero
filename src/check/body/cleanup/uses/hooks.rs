@@ -56,6 +56,7 @@ impl FunctionChecker<'_> {
         let operand = crate::check::body::inputs::Operand {
             ty: &receiver,
             borrowing: &borrowing,
+            temporary: None,
             place: None,
             span: site.span(),
         };

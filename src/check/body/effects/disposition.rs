@@ -197,6 +197,7 @@ impl FunctionChecker<'_> {
                             Operand {
                                 ty: &result_ty,
                                 borrowing: &result,
+                                temporary: None,
                                 place: None,
                                 span,
                             },

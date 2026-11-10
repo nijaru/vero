@@ -24,6 +24,7 @@ fn expression(ty: Ty, kind: ExprKind) -> Expr {
         kind,
         span: SPAN,
         place: None,
+        temporary: None,
         borrowing: Default::default(),
     }
 }

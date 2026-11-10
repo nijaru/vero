@@ -343,6 +343,7 @@ impl<'a> FunctionChecker<'a> {
             kind,
             span,
             place: None,
+            temporary: None,
             borrowing: Borrowing::default(),
         }
     }

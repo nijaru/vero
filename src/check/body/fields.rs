@@ -49,6 +49,7 @@ impl FunctionChecker<'_> {
             if base.is_value() || self.temporary_contents.contains_key(&base.span) {
                 if !self.temporary_contents.contains_key(&base.span) {
                     self.register_temporary(base.span, &base.ty, &base.borrowing);
+                    base.temporary = Some(base.span);
                     base.borrowing = self.temporary_contents[&base.span].borrowing.clone();
                 }
                 Some(crate::ir::Place {

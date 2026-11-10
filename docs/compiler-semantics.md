@@ -931,7 +931,13 @@ bindings, owning arguments, constructors, return/block results, consuming `match
 and `?`. This predicate gathers obligations without retaining call-preparation
 holders; call preparation separately freezes and holds its operands. Completed
 values are checked after component ownership transfers, including before immediate
-projection. Assignment holds its RHS through destination preparation and displaced
+projection. Registration records an explicit owned-temporary identity on the completed
+value, separate from its diagnostic span and source place. Coercion and operand
+preparation preserve that identity; consumption retires that owner only. A synthetic
+Drop receiver has no such temporary merely because its diagnostic span matches the
+aggregate being cleaned. Its real referent field is checked through the cleanup
+storage and loan rules, without requiring already-destroyed siblings ready again.
+Assignment holds its captured RHS operand through destination preparation and displaced
 cleanup, then checks current readiness before installation in each selected-address
 world. That validation does not treat the RHS's own preparation guard as a second
 owner. Type coercion preserves a place's current capability identities until genuine
