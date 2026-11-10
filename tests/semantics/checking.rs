@@ -2473,9 +2473,9 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     ] {
         rejects(&format!("{handle}{body}"), code);
     }
-    // A recursive header can yield lifetime evidence without supplying DATA.
-    // Such descriptors may relocate, but no readonly route may launder them
-    // into an incoming exclusive DATA grant or an apparently valid read.
+    // Recursive postconditions describe normal returns, not termination.
+    // These uses are well typed but never execute after ghost's call. Grounded
+    // publication is checked separately in the authority tests.
     let ghost = "fn ghost()->Handle['static]{ghost()}\n";
     for body in [
         "fn main()->I64{let h=ghost();*h.p}",
@@ -2484,26 +2484,24 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "fn take['a](h:Handle['a])->I64{*h.p}\nfn main()->I64{take(ghost())}",
         "fn inspect['a](h:&Handle['a])->I64{*h.p}\nfn main()->I64{let h=ghost();inspect(&h)}",
     ] {
-        rejects(&format!("{handle}{ghost}{body}"), "B002");
+        check_source(&format!("{handle}{ghost}{body}")).unwrap();
     }
+    // A root reference contract does not establish the separate descriptor
+    // roles inside its referent when no incoming owner supplies them.
     rejects(
         &format!(
             "{handle}fn ghost()->&'static Handle['static]{{ghost()}}\nfn main()->I64{{*ghost().p}}"
         ),
         "B002",
     );
-    rejects(
+    check_source(
         "struct Row['a]{v:ByteView['a]}\nfn ghost()->&'static mut Row['static]{ghost()}\nfn main()->I64{I64.from(ghost().v.len())}",
-        "B002",
-    );
-    // Structural checking does not prove that a recursively typed branch
-    // cannot return. DATA on the other branch cannot supply this alternative.
-    rejects(
-        &format!(
-            "{handle}{ghost}fn mix(p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}"
-        ),
-        "B002",
-    );
+    ).unwrap();
+    // The finite alternative supplies an actual input. The other alternative
+    // promises validity if it returns, without establishing extra DATA facts.
+    check_source(&format!(
+        "{handle}{ghost}fn mix(p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};*h.p}}\nfn main()->I64{{0}}"
+    )).unwrap();
     let replace = "fn rebind['slot,'a](h:&'slot mut Handle['a],p:&'a mut I64)->&'slot mut I64{h.p=move p;&mut *h.p}\n";
     check_source(&format!("{handle}{replace}fn main()->I64{{0}}")).unwrap();
     let source = format!(

@@ -48,7 +48,7 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
 }
 
 #[test]
-fn readonly_and_rootless_producers_cannot_supply_exclusive_payload_access() {
+fn referenced_payload_access_preserves_readonly_and_ownership_limits() {
     for (declaration, body, code) in [
         (
             "fn bad['slot,'data](value:&'slot Pick['data])->Unit{match &mut *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
@@ -61,17 +61,6 @@ fn readonly_and_rootless_producers_cannot_supply_exclusive_payload_access() {
             "B004",
         ),
         (
-            "fn ghost()->&'static mut Pick['static]{ghost()}",
-            "read(child['static,'static](ghost()))",
-            "B002",
-        ),
-        (
-            "fn ghost()->Pick['static]{ghost()}",
-            "var value=ghost();read(child(&mut value))",
-            "B002",
-        ),
-        ("fn ghost()->Pick['static]{ghost()}", "0", "B002"),
-        (
             "fn bad['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Result[&'data mut I64,IoError]{let p=(*value)?;Ok(move p)}",
             "0",
             "B001",
@@ -80,8 +69,25 @@ fn readonly_and_rootless_producers_cannot_supply_exclusive_payload_access() {
         let error =
             vero::check_source(&format!("{TYPES}\n{declaration}\nfn main()->I64{{{body}}}"))
                 .err()
-                .expect("referenced sums do not confer missing DATA or writable ownership");
+                .expect("referenced sums do not confer writable ownership");
         assert_eq!(error.code, code, "{body}: {}", error.message);
+    }
+    // The root reference's contract does not supply the independent descriptor
+    // roles inside a referent with no incoming owner.
+    let error = vero::check_source(&format!(
+        "{TYPES}\nfn ghost()->&'static mut Pick['static]{{ghost()}}\nfn main()->I64{{read(child['static,'static](ghost()))}}"
+    )).err().expect("unestablished referenced payload");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    // The public postconditions also apply to recursive calls. These programs
+    // are checked, not run: no payload access follows a normally returning call.
+    for (declaration, body) in [
+        (
+            "fn ghost()->Pick['static]{ghost()}",
+            "var value=ghost();read(child(&mut value))",
+        ),
+        ("fn ghost()->Pick['static]{ghost()}", "0"),
+    ] {
+        vero::check_source(&format!("{TYPES}\n{declaration}\nfn main()->I64{{{body}}}")).unwrap();
     }
 }
 

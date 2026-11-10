@@ -122,7 +122,8 @@ fn add(a:I64,b:I64)->I64{a+b}
     let ghost = format!(
         "{EDIT}\nfn ghost()->Edit['static]{{ghost()}}\nfn main()->I64{{let edit=ghost();0}}"
     );
-    assert_eq!(vero::check_source(&ghost).err().unwrap().code, "B002");
+    // Cleanup is conditional on ghost returning; do not execute this program.
+    vero::check_source(&ghost).unwrap();
     let grow = r#"
 struct Read['a]{value:ByteView['a]}
 impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{}}

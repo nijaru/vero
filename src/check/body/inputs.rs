@@ -123,6 +123,14 @@ impl Candidates {
             })
     }
 
+    pub fn established(&self) -> crate::check::authority::proof::Proof {
+        self.supply
+            .as_ref()
+            .map_or_else(crate::check::authority::proof::Proof::yes, |supply| {
+                supply.established_when_present().clone()
+            })
+    }
+
     pub fn data(&self, shared_static: bool) -> Supply {
         self.supply.clone().unwrap_or_else(|| {
             if shared_static {

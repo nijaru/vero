@@ -113,11 +113,7 @@ impl FunctionChecker<'_> {
         ty: &Ty,
         span: Span,
     ) -> Result<()> {
-        use crate::check::authority::{
-            Access as Obligation, Requirement,
-            proof::{Fact, Proof},
-        };
-        use crate::ir::{borrowing::Leaf, capabilities::Port, loans::Access};
+        use crate::ir::{borrowing::Leaf, capabilities::Port};
         let Ty::FunctionPointer(contract) = ty else {
             unreachable!("checked function value type")
         };
@@ -162,22 +158,6 @@ impl FunctionChecker<'_> {
                     "T010",
                     "borrowed function-value outputs require checked descriptor ports; opaque-family and repeated output adaptation is not supported yet",
                 ));
-            }
-            self.proofs.accesses.push(Obligation {
-                kind: if access == Access::Exclusive {
-                    Requirement::Data
-                } else {
-                    Requirement::SharedData
-                },
-                permission: Proof::fact(Fact::DataWhenPresent(header.function(), port.clone())),
-                span,
-            });
-            if access == Access::Exclusive {
-                self.proofs.accesses.push(Obligation {
-                    kind: Requirement::Derived,
-                    permission: Proof::fact(Fact::Derived(header.function(), port)),
-                    span,
-                });
             }
         }
         Ok(())

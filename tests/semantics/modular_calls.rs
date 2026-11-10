@@ -162,17 +162,15 @@ fn weak['slot](value:&'slot I64)->List[&'slot I64]{weak(value)}
 }
 
 #[test]
-fn required_exclusive_data_never_comes_from_a_rootless_cycle() {
+fn exclusive_normal_return_contracts_allow_recursive_definitions() {
     for result in ["&'static mut I64", "Handle['static]"] {
         let source = format!(
             "struct Handle['a]{{value:&'a mut I64}}\n\
              fn ghost()->{result}{{ghost()}}\nfn main()->I64{{0}}"
         );
-        let error = check_source(&source)
-            .err()
-            .expect("an uncalled definition must establish its present result DATA");
-        assert_eq!(error.code, "B002", "{}", error.message);
-        assert!(error.span.start < source.find("fn main").unwrap());
+        // Definition checking validates a normal-return contract, not
+        // termination. Separate authority tests assert no established facts.
+        check_source(&source).unwrap();
     }
 }
 

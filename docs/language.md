@@ -729,9 +729,9 @@ families, repeated descriptor outputs/writable slots, and nested contracts that
 depend on an outer invocation binder. Specializing `identity[T](T) -> T` with a
 reference does not create the descriptor-output proof available to a declared
 `borrow[T](&T) -> &T`. Such family-to-descriptor adaptation remains unsupported.
-Formation of a recursive borrowed-result target may also reject conservatively
-when its published promise depends on forming its own function value.
-These are implementation gaps, not additional language restrictions.
+These are implementation gaps, not additional language restrictions. Recursive
+targets use the same normal-return contracts as named calls; merely forming an
+unused function value does not constrain unrelated returned data.
 
 The callee is evaluated and its pointer copied before arguments are prepared
 left to right. Later arguments cannot retarget an already selected call.
@@ -971,14 +971,15 @@ Writes invalidate affected projections; unchanged sibling fields keep theirs. A
 later reborrow still creates its real storage guard and suspension.
 
 Exclusive results and writable descriptor slots have a checked interface
-minimum for validity and entitled lineage whenever present. Recursive reference
-relays can preserve their ready incoming data; an input-free recursive declaration
-cannot invent exclusive DATA. Producers must establish the minimum on every cleaned
-exit. Finite shared results and writable shared-descriptor slots also promise
-conditional validity when the declaration has compatible incoming suppliers. This
-allows recursive shared relays without inventing exclusive lineage or permissions.
-Calls still retain and validate every compatible actual supplier. Source-less shared
-factories, repeated Shared DATA, and whole-family promises retain grounded publication;
+minimum for validity and entitled lineage whenever present on normal return.
+Finite shared results and writable shared-descriptor slots likewise promise
+conditional validity, without exclusive lineage or permissions. Producers validate
+these contracts on every cleaned exit; named and pointer calls use the same
+contracts and retain every compatible actual supplier. Recursive calls may assume
+the normal-return contract, not termination, physical presence or supplier identity.
+Independently established publication remains grounded: a source-less recursive
+cycle does not establish extra DATA/lineage facts merely by being well typed.
+Repeated Shared DATA and whole-family promises retain their existing proof limits;
 recursive borrowed schemas remain staged. The complete modular interface policy is
 not implemented. Origins alone supply neither actual data nor usable authority.
 Unknown mutable calls invalidate affected refinements, not actual loans.
@@ -1067,8 +1068,8 @@ and unknown provenance remain conservative. Actual inserted or supplied referenc
 retain their own backing dependencies.
 `List.at` remains readonly and nontaking. No population envelope proves that two
 indexes identify independent referents or supplies an exact member holder.
-Source-less recursive proof cycles and unconditional bottom-result factories remain
-restricted. Results without raw suppliers remain conservative when an unresolved
+Source-less cycles cannot bootstrap established collection/family proofs;
+unconditional bottom-result factories remain restricted. Results without raw suppliers remain conservative when an unresolved
 opaque incoming family could supply data. General resource-bearing Exclusive collection
 members beyond the admitted concrete referent shapes, recursive borrowed schemas,
 and Element/coarse hidden descriptor writes remain restricted. Mutable calls and
@@ -1640,9 +1641,9 @@ proposal. The following are **not current compiler capabilities**:
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; finite borrowing function pointers and fresh invocation domains are implemented; opaque-family/repeated-port/dependent higher-ranked callable contracts and complete modular invocation remain |
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
-| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, ungrounded source-less cycles, bounded partial field transfer and exact repair |
+| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles, bounded partial field transfer and exact repair |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and ungrounded source-less cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

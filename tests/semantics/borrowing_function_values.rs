@@ -244,3 +244,37 @@ fn native_borrowing_callbacks_reuse_inputs_retain_results_and_freeze_callees() {
         b"",
     );
 }
+
+#[test]
+fn native_recursive_contracts_preserve_independent_values_and_callee_snapshots() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/borrowing_function_values/native_recursive_contracts_and_independent_values.vro"),
+        "recursive-contracts",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n1\n1\n1\n1\n1\n9\n",
+        b"",
+    );
+}
+
+#[test]
+fn unused_function_values_do_not_gate_unrelated_publication() {
+    for source in [
+        "fn relay(value:&I64)->&I64{let unused=relay;value}\nfn main()->I64{let n=7;*relay(&n)}",
+        "fn relay(value:&mut I64)->&mut I64{let unused=relay;value}\nfn main()->I64{var n=7;*relay(&mut n)}",
+        "fn ghost()->&'static I64{ghost()}\nfn independent()->ByteView['static]{let unused=ghost;b\"A\"}\nfn main()->I64{I64.from(independent().len())}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    // An unused target still has its own body and ordinary escape obligations.
+    let source =
+        "fn escape()->&'static I64{let local=7;&local}\nfn main()->I64{let unused=escape;0}";
+    let error = check_source(source)
+        .err()
+        .expect("unused invalid producer accepted");
+    assert!(error.code.starts_with('B'), "{error:?}");
+    assert!(error.span.start < source.find("fn main").unwrap());
+}

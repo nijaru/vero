@@ -321,20 +321,33 @@ impl<'a> CallHeader<'a> {
         })
     }
 
-    // Structural pointer contracts promise conditional validity, not presence.
-    // Forming a named pointer proves this promise against its checked producer.
+    // Named and structural contracts have the same finite conditional
+    // postconditions. Every producer body checks these on normal exits;
+    // recursive assumptions prove neither termination nor physical presence.
     pub fn conditional_data(
         &self,
         port: &crate::ir::capabilities::Port,
     ) -> super::authority::proof::Proof {
         use super::authority::proof::{Fact, Proof};
         match self.declaration {
+            _ if port.finite() => Proof::yes(),
             Some(function) => Proof::fact(Fact::DataWhenPresent(function, port.clone())),
             None => {
-                assert!(port.finite(), "admitted finite pointer output");
-                Proof::yes()
+                unreachable!("admitted finite pointer output")
             }
         }
+    }
+
+    // Extra inductive evidence is not an axiom of a pointer type. With no
+    // actual incoming supplier, only an established named fact can provide it.
+    pub fn established_data(
+        &self,
+        port: &crate::ir::capabilities::Port,
+    ) -> super::authority::proof::Proof {
+        use super::authority::proof::{Fact, Proof};
+        self.declaration.map_or_else(Proof::no, |function| {
+            Proof::fact(Fact::DataWhenPresent(function, port.clone()))
+        })
     }
 
     pub fn lineage(
@@ -344,11 +357,8 @@ impl<'a> CallHeader<'a> {
     ) -> super::authority::proof::Proof {
         use super::authority::proof::{Fact, Proof};
         match self.declaration {
+            _ if access == crate::ir::loans::Access::Exclusive && port.finite() => Proof::yes(),
             Some(function) => Proof::fact(Fact::Derived(function, port.clone())),
-            None if access == crate::ir::loans::Access::Exclusive => {
-                assert!(port.finite(), "admitted finite pointer output");
-                Proof::yes()
-            }
             None => Proof::no(),
         }
     }

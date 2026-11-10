@@ -157,11 +157,12 @@ classification and lexical inference, including contracts hidden in aliases and
 nominal fields. Source calls and pointer contracts share `CallHeader`, operand
 preparation and effects. Pointer calls replay the same fresh origin vector selected
 during typing. Anonymous output certificates identify the pointer contract, not a
-fabricated declaration ID. Finite ports promise conditional DATA and, for Exclusive
-outputs, derived lineage; they promise neither physical presence nor unconditional
-DATA. Function-value formation proves these guarantees from the named producer's
-published descriptor-port facts. Formation participates in grounded publication,
-which still conservatively rejects some recursive formation dependencies.
+fabricated declaration ID. Finite ports use the same normal-return validity and
+Exclusive-lineage obligations as named calls. Formation validates the actual
+producer's unspecialized descriptor-port mapping, not extra published facts.
+An unused function value therefore cannot gate an unrelated outgoing guarantee.
+Every producer body is checked, including unused targets; no runtime certificate
+or analysis of possible code-pointer targets is needed.
 
 Owned opaque-family producers, writable opaque families, repeated descriptor
 outputs/writable slots and dependent nested invocation binders remain rejected.
@@ -1128,21 +1129,25 @@ Implicit argument-slot loans are call-local and cannot escape. Prepared argument
 retain embedded loans through later
 operands, including after their source wrapper has moved.
 
-Exclusive descriptor ports have an all-instance interface minimum for conditional DATA
-and qualified transport. DERIVED means lineage from entitled explicit suppliers
-whenever a role physically exists, not identity with a selected owner. Calls conjoin
-before-call supplier evidence. With no eligible supplier, calls instead require the
-producer's grounded conditional DATA/lineage facts; the empty input pool proves
-neither unconditional DATA nor absence. Producers validate both minima on every cleaned exit. Rooted
-recursive relays can therefore preserve their incoming entitlement without waiting
-for a private-body least fixed point. Neither minimum establishes physical presence.
-Finite Shared ports with declaration-compatible inputs also require conditional
-DATA on every cleaned exit, conjoined at calls with every actual supplier. A shared
-read grants neither exclusive lineage nor new Q. Supplier eligibility uses the same
-origin/type/lending query at producer and caller; the producer's existential query
-memoizes equivalent type subgraphs instead of enumerating a Shared DAG. Source-less
-Shared factories still use grounded facts, preserving literal/static provenance
-without treating an empty source pool as a real supplier.
+Finite descriptor ports have public normal-return postconditions: conditional
+validity and, for Exclusive ports, entitled lineage whenever the role exists.
+Every producer checks these on every cleaned exit. Named and pointer calls use the
+same postconditions and conjoin every eligible actual supplier's readiness. Recursive
+calls may assume this conditional contract; it proves neither termination nor a
+physical supplier. A read after a nonreturning recursive call is well typed, not an
+execution that acquires invented storage.
+
+The checker keeps that readiness separate from independently established outgoing
+evidence. `Supply.when_present` and `Outcome.validity`/`lineage` carry the normal-return
+obligations. `Supply.established_when_present` carries the inductive proof used for
+`Outcome.data`, `data_when_present` and `derived` publication. Actual eligible suppliers
+preserve their established proofs; without them a named call requires an established
+callee fact, and a pointer type supplies none. Thus direct, mutual and factory cycles
+can be well typed without bootstrapping those facts. Verified typed absence can
+establish a conditional fact vacuously; even an initialized root's DATA fact proves
+neither physical presence nor supplier identity. Loan targets, origins, storage
+guards and peer permissions remain separate. Repeated roles and opaque families
+retain their existing grounded-proof limits.
 Directed Q remains local checker state, not an exported body permission matrix.
 Producers must prove supported result capability routes usable together and against
 continuing caller slots on every
@@ -1151,8 +1156,8 @@ Slot→Result and Result→Result minimum to result-qualified views, not a gener
 Result→Slot promise or a private Slot→Slot privilege. An independently rooted result
 also preserves a caller capability jointly usable with every exposed argument; this
 contextual nonexposure proof is not blanket external-data disjointness. General
-source-less/repeated Shared DATA guarantees, opaque family promises beyond whole-value transport/cleanup, and recursive
-borrowed schemas remain staged.
+repeated Shared DATA guarantees, opaque family promises beyond whole-value
+transport/cleanup, and recursive borrowed schemas remain staged.
 See [core design §3](core-design.md#3-borrow-types-origins-and-loans).
 
 Body checking freezes the complete declared result/caller-slot schema at explicit
@@ -1329,10 +1334,11 @@ ordinary replacement after an empty variant is widened by a helper or Drop call,
 without waiving storage guards, current-data readiness, child-hook acquisition,
 self-retention checks, or outside backing loans.
 
-Access and exit obligations freeze conjunctions of DATA, conditional DATA, DERIVED,
-and family facts at evaluation points, independently of later retention updates.
-Grounded publication validates those obligations and result-usability requirements,
-independently of declaration order; recursive promises cannot establish themselves.
+Access and exit obligations freeze readiness, lineage and family proofs at
+evaluation points, independently of later retention updates. Finite normal-return
+postconditions are checked separately from least-fixed-point publication of
+established facts, independently of declaration order. A recursive type contract
+does not establish an extra published fact.
 Call effects revoke old vacancy before installing checked writes, then widen only
 physical shape. This keeps a new whole-family vacancy without importing the callee's
 chosen tag. Cleanup checks that vacancy's contracts before skipping an absent owned
@@ -1409,36 +1415,33 @@ A completed standalone reference is initialized whenever its expression executes
 its conditional supply proof can then discharge the DATA guard. Calls require the
 actual occurrence's presence before using the same rule. Immediate rejection of
 an exclusive role without any possible DATA remains, including through read-only
-routes. A real branch cannot repair an active lifetime-only or unverified recursive
-alternative. DATA guards do not prove exclusive entitlement or peer independence.
+routes. A real branch cannot repair an active lifetime-only alternative lacking a
+valid conditional contract. DATA guards do not prove exclusive entitlement or peer independence.
 
 Publication observes the complete declared result/caller-slot schema on every
 continuing exit, before filtering absent/lifetime-only authority roles. Conditional
 facts are true only for verified inactive current shape or supplied roles whenever
 present. Shared Element facts require DATA for every coexistent member instance;
-alternative and member obligations both conjoin, never choose one valid supplier. Universal DATA additionally requires physical presence:
-singleton matching tags at each payload step, or an initialized root. A selected
-root can therefore discharge its earlier payload guard. DATA facts prove neither
-physical presence nor distinct-instance authority. Original caller slots remain
-distinct from rebound pointers. Exclusive conditional DATA and DERIVED minima,
-including repeated ports, are required interface contracts checked on every producer
-exit against actual supplier evidence. Rooted finite Shared ports require conditional
-DATA without the Ex lineage minimum. Source-less Shared, repeated Shared DATA, and
-whole-family facts still use grounded positive publication, as do supplier-less Ex
-result contracts; their cycles cannot bootstrap a promise. Directed permissions are
-not published facts. A DATA fact alone creates neither provenance, derivation, nor
-permission.
+alternative and member obligations both conjoin, never choose one valid supplier.
+Unconditional DATA discharges the typed occurrence guard: matching tags at each
+payload step, or an initialized root if execution returns. A selected root can
+therefore discharge its earlier payload guard without proving that execution returns.
+Original caller slots remain distinct from rebound pointers. The finite validity
+and Exclusive-lineage minima described above are normal-return contracts, not
+inductively established facts. Repeated Shared DATA and whole-family facts retain
+grounded positive publication; no source-less cycle can bootstrap established
+evidence. Directed permissions are not published facts. A DATA fact alone creates
+neither physical presence, provenance, derivation nor permission.
 
 Call substitution includes every eligible supplier occurrence, even absent payloads
 and nested routes behind absent references. Eligibility follows the signature's
 origin, access, passing, and lending rules before filtering actual roots. Universal
 supply still requires every supplier. Conditional DATA combines every eligible
-input's when-present guarantee with the checked boundary contract. For
-Exclusive ports with suppliers use the required minimum. Without suppliers, the
-callee's grounded conditional DATA and lineage remain obligations instead of a
-fabricated source. Finite Shared ports use a required minimum only with
-declaration-compatible inputs. Source-less Shared and repeated Shared ports also
-retain the callee's grounded guarantee.
+input's when-present guarantee with the checked boundary contract. Finite Shared
+and Exclusive ports use their public normal-return minima, including calls without
+eligible suppliers. Independently established publication still requires actual
+candidate proofs or the named callee's grounded guarantee. Repeated Shared ports
+retain that grounded guarantee for readiness too.
 Well-formed actual inputs justify an output only within those contracts. Verified absence
 discharges only that conditional obligation; unknown/lifetime-only evidence remains
 unproved. Descendants require the conditional validity of every reference ancestor.

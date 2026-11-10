@@ -29,7 +29,7 @@ fn finite_payloads_forward_empty_values_and_keep_conditional_slot_lineage() {
 }
 
 #[test]
-fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
+fn conditional_postconditions_do_not_waive_suspended_parents() {
     vero::check_source(&format!("{TYPES}\nfn main()->I64{{0}}")).unwrap();
     // Lending, unlike whole exchange, protects the original descriptor slot.
     let source = format!(
@@ -46,10 +46,9 @@ fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
         "let v=ghost();read(move v)",
         "let v=ghost();match v{Pick.Empty=>{0},Pick.Full(p)=>{*p}}",
     ] {
-        let error = vero::check_source(&format!("{TYPES}\n{ghost}\nfn main()->I64{{{body}}}"))
-            .err()
-            .expect("missing DATA must fail");
-        assert_eq!(error.code, "B002", "{}", error.message);
+        // Check only: ghost cannot return, so the following payload use never
+        // executes. Normal-return readiness is not established publication.
+        vero::check_source(&format!("{TYPES}\n{ghost}\nfn main()->I64{{{body}}}")).unwrap();
     }
     for body in [
         "var n=7;var slot:Pick=Pick.Empty;let child=install(&mut slot,&mut n);let value=read(move slot);let _=read(move child);value",
@@ -61,8 +60,7 @@ fn active_missing_data_and_suspended_conditional_parents_are_rejected() {
             .expect("suspended parent must fail");
         assert_eq!(error.code, "B002", "{}", error.message);
     }
-    let error=vero::check_source(&format!("{TYPES}\n{ghost}\nfn bad(p:&'static mut I64)->I64{{*select(ghost(),move p)}}\nfn main()->I64{{0}}")).err().expect("all eligible sources remain obligations");
-    assert_eq!(error.code, "B002", "{}", error.message);
+    vero::check_source(&format!("{TYPES}\n{ghost}\nfn conditional(p:&'static mut I64)->I64{{*select(ghost(),move p)}}\nfn main()->I64{{0}}")).unwrap();
     let error=vero::check_source(&format!("{TYPES}\nfn main()->I64{{var n=7;let slot=Pick.Full(&mut n);match &slot{{Pick.Empty=>{{}},Pick.Full(p)=>{{**p=8}}}};0}}")).err().expect("read matching cannot grant mutation");
     assert_eq!(error.code, "B004", "{}", error.message);
 }
@@ -143,16 +141,18 @@ fn main()->I64{{
 }
 
 #[test]
-fn conditional_cleanup_retains_children_and_missing_data_obligations() {
-    for (extra, body) in [
-        ("", "var n=0;let work=Work.Left(Edit{value:&mut n});n"),
-        ("fn ghost()->Work['static]{ghost()}", "let work=ghost();0"),
-    ] {
-        let error = vero::check_source(&format!("{CLEANUP}\n{extra}\nfn main()->I64{{{body}}}"))
-            .err()
-            .expect("cleanup cannot waive DATA or suspension");
-        assert_eq!(error.code, "B002", "{}", error.message);
-    }
+fn conditional_cleanup_retains_children_without_requiring_termination() {
+    let error = vero::check_source(&format!(
+        "{CLEANUP}\nfn main()->I64{{var n=0;let work=Work.Left(Edit{{value:&mut n}});n}}"
+    ))
+    .err()
+    .expect("cleanup cannot waive suspension");
+    assert_eq!(error.code, "B002", "{}", error.message);
+    // A cleanup postcondition is conditional on construction returning.
+    vero::check_source(&format!(
+        "{CLEANUP}\nfn ghost()->Work['static]{{ghost()}}\nfn main()->I64{{let work=ghost();0}}"
+    ))
+    .unwrap();
 }
 
 #[test]

@@ -523,6 +523,13 @@ impl FunctionChecker<'_> {
                 &header.data(&port),
                 &conditional,
                 &store.candidates.when_present(),
+                &if minimum || rooted {
+                    store.candidates.established()
+                } else {
+                    header
+                        .established_data(&port)
+                        .and(&store.candidates.established())
+                },
             );
             let candidate_derivation = store.candidates.derived();
             let preserved_sources = store.candidates.preserved();
@@ -702,9 +709,9 @@ impl FunctionChecker<'_> {
             let port = Port::Result(path.clone());
             let minimum = port.exclusive_minimum(access);
             let supplied = candidates.supply.is_some();
-            // With no eligible incoming supplier, retain the producer's checked
-            // conditional contract. This supplies neither unconditional DATA nor
-            // a private tag/length, and recursive cycles still need grounding.
+            // Finite normal-return readiness does not require an input pool.
+            // Established publication below still needs candidate evidence or
+            // a grounded named fact; neither proof predicts a private tag/length.
             let conditional = if supplied && (minimum || port.finite()) {
                 candidates.when_present()
             } else {
@@ -720,6 +727,13 @@ impl FunctionChecker<'_> {
                 &header.data(&port),
                 &conditional,
                 &candidates.when_present(),
+                &if supplied && (minimum || port.finite()) {
+                    candidates.established()
+                } else {
+                    header
+                        .established_data(&port)
+                        .and(&candidates.established())
+                },
             );
             let candidate_derivation = candidates.derived();
             let genuine_constant = constant && candidates.supply.is_none();

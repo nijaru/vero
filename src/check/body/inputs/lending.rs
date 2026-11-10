@@ -125,74 +125,12 @@ impl FunctionChecker<'_> {
         parents
     }
 
-    // The same declaration-only eligibility query drives call suppliers and
-    // rooted Shared producer obligations. No caller DATA or private body route
-    // may decide whether this header promises a minimum.
     pub(in crate::check::body) fn requires_shared_data(
-        &mut self,
+        &self,
         port: &crate::ir::capabilities::Port,
         output: &Ty,
     ) -> bool {
-        if !port.finite() || output.borrow().map(|(_, access)| access) != Some(Access::Shared) {
-            return false;
-        }
-        let signature = &self.program.signatures[self.function];
-        let excluded = match port {
-            crate::ir::capabilities::Port::Slot(source) => {
-                source.storage().map(|(source, _)| source)
-            }
-            _ => None,
-        };
-        let mut pending = signature
-            .params
-            .iter()
-            .enumerate()
-            .map(|(parameter, declaration)| {
-                let remaining = excluded
-                    .as_ref()
-                    .filter(|source| source.parameter == parameter)
-                    .map(|source| source.route.clone());
-                (declaration.ty.clone(), remaining)
-            })
-            .collect::<Vec<_>>();
-        let mut visited = std::collections::BTreeSet::new();
-        // This is an existential type query, not an occurrence inventory.
-        // Stop at a match and share equivalent subgraphs. The one excluded
-        // containing descriptor keeps its remaining route in the memo key.
-        while let Some((ty, remaining)) = pending.pop() {
-            if !visited.insert((ty.clone(), remaining.clone())) {
-                continue;
-            }
-            if remaining.as_ref().is_none_or(|route| !route.is_empty()) && ty.borrow().is_some() {
-                let eligible =
-                    match Self::parent_target(&ty, Passing::Shared, output, &signature.bounds) {
-                        Some(ParentTarget::Descriptor) => true,
-                        Some(ParentTarget::Referent { ty, wanted }) => {
-                            self.lends_type(ty, wanted, &signature.bounds)
-                        }
-                        None => false,
-                    };
-                if eligible {
-                    return true;
-                }
-            }
-            let suffix = |step| {
-                remaining
-                    .as_ref()
-                    .and_then(|route| route.strip_prefix(&[step]).map(<[_]>::to_vec))
-            };
-            if let Ty::Reference { referent, .. } = ty {
-                pending.push((*referent, suffix(crate::ir::incoming::Step::Dereference)));
-            } else if self.program.contains_borrow(&ty) {
-                for (component, child) in self.program.destruction(&ty).contents.components() {
-                    pending.push((
-                        child,
-                        suffix(crate::ir::incoming::Step::Component(component)),
-                    ));
-                }
-            }
-        }
-        false
+        port.finite() && output.borrow().map(|(_, access)| access) == Some(Access::Shared)
     }
 
     fn slot_origin(input: &Input, inputs: &[Input]) -> Option<Origin> {

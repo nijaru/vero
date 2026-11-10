@@ -2203,6 +2203,7 @@ mod tests {
             &Proof::fact(Fact::Data(0, port.clone())),
             &Proof::fact(Fact::DataWhenPresent(0, port.clone())),
             &Proof::yes(),
+            &Proof::fact(Fact::Data(0, port.clone())),
         );
         pending.derived = Proof::fact(Fact::Derived(0, port));
         unverified.seed(parent.clone(), pending);
@@ -2320,6 +2321,7 @@ mod tests {
                     &Proof::fact(Fact::Data(0, port.clone())),
                     &Proof::fact(Fact::DataWhenPresent(0, port.clone())),
                     &Proof::yes(),
+                    &Proof::fact(Fact::Data(0, port.clone())),
                 );
                 Outgoing {
                     position: target.clone(),

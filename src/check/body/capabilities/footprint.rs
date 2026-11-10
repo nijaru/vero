@@ -255,7 +255,12 @@ mod tests {
             opaque.clone(),
             Value {
                 address: crate::check::body::capabilities::Address::Exact,
-                supply: Supply::lifetime().called(&Proof::no(), &qualification, &Proof::yes()),
+                supply: Supply::lifetime().called(
+                    &Proof::no(),
+                    &qualification,
+                    &Proof::yes(),
+                    &Proof::no(),
+                ),
                 access: Access::Exclusive,
                 places: BTreeSet::new(),
                 opaque: Opaque::external(qualification.clone()),

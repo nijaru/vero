@@ -29,6 +29,10 @@ pub(super) struct Outcome {
     pub families: BTreeMap<FamilyPort, proof::Proof>,
     pub data: BTreeMap<Port, proof::Proof>,
     pub data_when_present: BTreeMap<Port, proof::Proof>,
+    // Public normal-return obligations, checked independently of the
+    // least-fixed-point facts below; never exported as established evidence.
+    pub validity: BTreeMap<Port, proof::Proof>,
+    pub lineage: BTreeMap<Port, proof::Proof>,
     pub derived: BTreeMap<Port, proof::Proof>,
     pub permissions: BTreeMap<(Port, Port), proof::Proof>,
 }
@@ -799,22 +803,58 @@ fn main()->I64{0}
     }
 
     #[test]
-    fn shared_slot_minimum_rejects_unverified_installed_data() {
-        let helper = "#[copy] enum Opt['a]{None,Some(&'a I64)}\nfn ghost()->&'static I64{ghost()}";
-        crate::check_source(&format!("{helper}\nfn main()->I64{{0}}")).unwrap();
-        let source = format!(
-            "{helper}\nfn broken(v:&mut Opt['static])->Unit{{*v=Opt.Some(ghost())}}\nfn main()->I64{{0}}"
+    fn conditional_slot_readiness_does_not_publish_unestablished_evidence() {
+        let program = crate::check_source(
+            "#[copy] enum Opt['a]{None,Some(&'a I64)}\n\
+             fn ghost()->&'static I64{ghost()}\n\
+             fn install(v:&mut Opt['static])->Unit{*v=Opt.Some(ghost())}\n\
+             fn main()->I64{0}",
+        )
+        .unwrap();
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "install")
+            .unwrap();
+        let slot = Port::Slot(
+            Incoming::new(0, vec![]).contents(&[crate::ir::borrowing::Component::Variant(1)]),
         );
-        let error = crate::check_source(&source)
-            .err()
-            .expect("every returning slot state must meet its declared minimum");
-        assert_eq!(error.code, "B002");
-        assert_eq!(
-            error.message,
-            "shared descriptor DATA is not established on every alternative"
-        );
-        assert!(error.span.start >= source.find("fn broken").unwrap());
-        assert!(error.span.start < source.find("fn main").unwrap());
+        // The slot is ready IF install returns. That conditional contract
+        // cannot bootstrap independently established publication from ghost.
+        let facts = &program.functions[id].capabilities;
+        assert!(!facts.data.contains(&slot));
+        assert!(!facts.data_when_present.contains(&slot));
+        assert!(!facts.derived.contains(&slot));
+    }
+
+    #[test]
+    fn recursive_call_contracts_do_not_bootstrap_established_result_facts() {
+        for result in ["&'static I64", "&'static mut I64"] {
+            let program = crate::check_source(&format!(
+                "fn ghost()->{result}{{ghost()}}\n\
+                 fn left()->{result}{{right()}}\n\
+                 fn right()->{result}{{left()}}\n\
+                 fn make()->fnptr()->{result}{{factory}}\n\
+                 fn factory()->{result}{{make()()}}\n\
+                 fn wrap(f:fnptr()->{result})->{result}{{f()}}\n\
+                 fn wrapped()->{result}{{wrap(wrapped)}}\n\
+                 fn main()->I64{{0}}"
+            ))
+            .unwrap();
+            // Check only: none of these source-less calls returns normally.
+            // Conditional type contracts are not inductively established facts.
+            for name in ["ghost", "left", "right", "factory", "wrap", "wrapped"] {
+                let id = program
+                    .signatures
+                    .iter()
+                    .position(|s| s.name == name)
+                    .unwrap();
+                let facts = &program.functions[id].capabilities;
+                assert!(facts.data.is_empty(), "{name}: {result}");
+                assert!(facts.data_when_present.is_empty(), "{name}: {result}");
+                assert!(facts.derived.is_empty(), "{name}: {result}");
+            }
+        }
     }
 
     #[test]

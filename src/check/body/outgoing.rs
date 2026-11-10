@@ -212,17 +212,17 @@ impl FunctionChecker<'_> {
         let mut outcome = freeze(&self.capabilities, frame, &present, &absent, &exclusive);
         // Exclusive ports promise all-instance conditional DATA and qualified
         // lineage through the interface, even across recursive calls. Check
-        // every cleaned exit; the call's frozen suppliers still have to
-        // establish actual DATA, rather than a signature inventing a source.
-        for (port, derived) in &outcome.derived {
+        // every cleaned exit. These normal-return obligations are distinct
+        // from inductively established publication and physical loan targets.
+        for port in outcome.derived.keys() {
             for (kind, permission) in [
                 (
                     crate::check::authority::Requirement::Data,
-                    outcome.data_when_present[port].clone(),
+                    outcome.validity[port].clone(),
                 ),
                 (
                     crate::check::authority::Requirement::Derived,
-                    derived.clone(),
+                    outcome.lineage[port].clone(),
                 ),
             ] {
                 self.proofs.accesses.push(crate::check::authority::Access {
@@ -232,12 +232,12 @@ impl FunctionChecker<'_> {
                 });
             }
         }
-        // Rooted finite Shared ports promise validity, not Ex lineage or Q.
-        // Source-less factories and repeated roles retain grounded publication.
+        // Every finite Shared port promises conditional validity, not Ex
+        // lineage or Q. Repeated roles retain their established-proof boundary.
         for port in shared_minima {
             self.proofs.accesses.push(crate::check::authority::Access {
                 kind: crate::check::authority::Requirement::SharedData,
-                permission: outcome.data_when_present[&port].clone(),
+                permission: outcome.validity[&port].clone(),
                 span,
             });
         }
@@ -311,7 +311,7 @@ fn freeze(
         let data = if present.contains(port) {
             // Verified presence discharges the guard of this current role,
             // not the inactive alternatives of its earlier enclosing value.
-            supply.when_present().clone()
+            supply.established_when_present().clone()
         } else {
             Proof::no()
         };
@@ -321,9 +321,17 @@ fn freeze(
         let conditional = if absent.contains(port) {
             Proof::yes()
         } else {
-            supply.when_present().clone()
+            supply.established_when_present().clone()
         };
         outcome.data_when_present.insert(port.clone(), conditional);
+        outcome.validity.insert(
+            port.clone(),
+            if absent.contains(port) {
+                Proof::yes()
+            } else {
+                supply.when_present().clone()
+            },
+        );
     }
     for (port, positions) in &ports {
         if exclusive.contains(port) {
@@ -336,7 +344,12 @@ fn freeze(
                     proof.and(&capabilities.value(position).derived)
                 })
             };
-            outcome.derived.insert(port.clone(), derived);
+            // Readiness alone is not independently established lineage. Both
+            // the entitled result and its conditional evidence must be proved.
+            outcome.lineage.insert(port.clone(), derived.clone());
+            outcome
+                .derived
+                .insert(port.clone(), derived.and(&outcome.data_when_present[port]));
         }
         for (other, exercised) in &ports {
             if port == other {
