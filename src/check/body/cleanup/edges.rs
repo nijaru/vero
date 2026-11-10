@@ -1,10 +1,10 @@
 //! Check a cleanup edge without executing it on the other continuing paths.
 use super::FunctionChecker;
+use crate::check::flow::Live;
 use crate::{
     ir::borrowing::Borrowing,
     source::{Result, Span},
 };
-use std::collections::BTreeSet;
 
 impl FunctionChecker<'_> {
     pub(in crate::check::body) fn cleanup_edge(
@@ -12,7 +12,7 @@ impl FunctionChecker<'_> {
         boundary: usize,
         span: Span,
         retained: &Borrowing,
-        live: &BTreeSet<usize>,
+        live: &Live,
         preparations: (usize, usize),
     ) -> Result<(super::super::memory::Snapshot, Borrowing)> {
         let previous = self.snapshot();

@@ -93,7 +93,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let mut warnings = Vec::new();
     let suppliers = crate::check::families::Suppliers::new(&program);
     let mut checker = FunctionChecker::new(&suppliers, &mut warnings, 0, prepared);
-    checker.live.insert(0);
+    checker.live.use_local(0);
     let span = |start| Span {
         source: 0,
         start,
@@ -160,7 +160,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
             referent: Box::new(Ty::Integer(crate::ir::IntegerType::I64)),
         };
         bind_local(&mut checker, 1, "child", ty, child);
-        checker.live.insert(1);
+        checker.live.use_local(1);
         assert_eq!(
             checker.conflict(&referent, true, span(8)).unwrap_err().code,
             "B002"
@@ -259,7 +259,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
         BorrowSite::Source,
     );
     bind_local(&mut checker, 2, "child", inner.clone(), child);
-    checker.live.extend([1, 2]);
+    checker.live.union(&crate::check::flow::Live::from([1, 2]));
     let mut selector = crate::ir::borrowing::Borrowing::default();
     for local in [1, 2] {
         selector.merge(&checker.borrow_place_at(

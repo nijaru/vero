@@ -4,7 +4,15 @@ use crate::ast::{self, ExprKind, StmtKind};
 use crate::source::{Diagnostic, Result, Span};
 use std::collections::{BTreeMap, BTreeSet};
 
-type Live = BTreeSet<usize>;
+mod live;
+use crate::ir::borrowing::Component;
+pub(super) use live::Live;
+
+#[derive(Clone)]
+pub(super) struct LocalPlace {
+    pub local: usize,
+    pub fields: Vec<Component>,
+}
 
 pub(super) struct Declaration {
     pub name: String,
@@ -17,7 +25,8 @@ pub(super) struct Declaration {
 pub(super) struct Flow {
     stopped: BTreeSet<Span>,
     indices: BTreeSet<Span>,
-    index_metadata_locals: BTreeMap<Span, usize>,
+    index_metadata_places: BTreeMap<Span, LocalPlace>,
+    local_places: BTreeMap<Span, LocalPlace>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
@@ -124,10 +133,12 @@ impl Flow {
         body: &ast::Block,
         stopped: BTreeSet<Span>,
         indices: BTreeSet<Span>,
-        index_metadata_locals: BTreeMap<Span, usize>,
+        index_metadata_places: BTreeMap<Span, LocalPlace>,
+        local_places: BTreeMap<Span, LocalPlace>,
     ) {
         self.indices = indices;
-        self.index_metadata_locals = index_metadata_locals;
+        self.index_metadata_places = index_metadata_places;
+        self.local_places = local_places;
         assert!(
             self.after.is_empty(),
             "liveness follows lexical typing once"
@@ -169,14 +180,21 @@ impl Flow {
                     if let Some(otherwise) = otherwise {
                         let failure = self.block(otherwise, Live::new());
                         self.failures.insert(statement.span, failure.clone());
-                        live.extend(failure);
+                        live.union(&failure);
                     }
                     self.expression(value, live)
                 }
                 StmtKind::Assign { target, value } => {
-                    // A whole-local write replaces the descriptor/value, not a
-                    // use of its old contents. Field writes still require a base.
-                    if matches!(target.kind, ExprKind::Name(_))
+                    // Only exact owned local/static fields replace a known
+                    // subtree. An Element path can name coexistent members.
+                    if let Some(place) = self.local_places.get(&target.span)
+                        && place
+                            .fields
+                            .iter()
+                            .all(|part| matches!(part, Component::Field(_)))
+                    {
+                        live.kill(place.local, &place.fields);
+                    } else if matches!(target.kind, ExprKind::Name(_))
                         && let Some(id) = self.local(target)
                     {
                         live.remove(&id);
@@ -188,7 +206,7 @@ impl Flow {
                         self.after.insert(target.span, live.clone());
                         live
                     } else {
-                        self.expression(target, live)
+                        self.place_address(target, live)
                     };
                     self.expression(value, live)
                 }
@@ -231,13 +249,54 @@ impl Flow {
             self.headers.insert(target, header.clone());
             let mut next = self.block(body, header.clone());
             if let Some(condition) = condition {
-                next.extend(&exit); // condition-false edge
+                next.union(&exit); // condition-false edge
                 next = self.expression(condition, next);
             }
             if next == header {
                 return header;
             }
             header = next;
+        }
+    }
+
+    // Computing a direct owned address does not inspect its old contents.
+    // Indexes still run once and demand current metadata after their effects;
+    // through-reference addresses instead evaluate the real descriptor value.
+    fn place_address(&mut self, expression: &ast::Expr, live: Live) -> Live {
+        self.after.insert(expression.span, live.clone());
+        self.address(expression, live)
+    }
+
+    fn address(&mut self, expression: &ast::Expr, mut live: Live) -> Live {
+        match &expression.kind {
+            ExprKind::Name(_) => live,
+            ExprKind::Field(base, _) if self.local_places.contains_key(&expression.span) => {
+                self.place_address(base, live)
+            }
+            ExprKind::Bracket { base, arguments } if self.indices.contains(&expression.span) => {
+                let metadata = self.index_metadata_places.get(&expression.span);
+                if let Some(place) = metadata {
+                    live.demand(place.local, &place.fields);
+                }
+                let current_slot = metadata.is_some();
+                for arg in arguments.terms.iter().rev() {
+                    if let ast::BracketArg::Term(term) = arg {
+                        live = self.expression(term, live);
+                    }
+                }
+                if current_slot {
+                    // Fat dereference retains descriptor STORAGE as its recipe,
+                    // unlike a thin pointer captured before index evaluation.
+                    let base = match &base.kind {
+                        ExprKind::Deref(inner) => inner,
+                        _ => base,
+                    };
+                    self.place_address(base, live)
+                } else {
+                    self.expression(base, live)
+                }
+            }
+            _ => self.expression(expression, live),
         }
     }
 
@@ -252,7 +311,7 @@ impl Flow {
         match &expression.kind {
             ExprKind::Name(_) => {
                 if let Some(id) = self.local(expression) {
-                    live.insert(id);
+                    live.use_local(id);
                 }
                 live
             }
@@ -260,23 +319,24 @@ impl Flow {
             | ExprKind::Deref(inner)
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
-            | ExprKind::Field(inner, _)
             | ExprKind::Try(inner) => self.expression(inner, live),
-            ExprKind::Bracket { base, arguments } => {
-                if self.indices.contains(&expression.span) {
-                    // A place's current metadata is read after index effects.
-                    // Backward demand follows intervening writes, so a whole
-                    // slot replacement ends its old loans instead of freezing them.
-                    if let Some(local) = self.index_metadata_locals.get(&expression.span) {
-                        live.insert(*local);
-                    }
-                    for arg in arguments.terms.iter().rev() {
-                        if let ast::BracketArg::Term(term) = arg {
-                            live = self.expression(term, live);
-                        }
-                    }
+            ExprKind::Field(inner, _) => {
+                if let Some(place) = self.local_places.get(&expression.span) {
+                    live.demand(place.local, &place.fields);
+                    self.address(expression, live)
+                } else {
+                    self.expression(inner, live)
                 }
-                self.expression(base, live)
+            }
+            ExprKind::Bracket { base, .. } => {
+                if self.indices.contains(&expression.span) {
+                    if let Some(place) = self.local_places.get(&expression.span) {
+                        live.demand(place.local, &place.fields);
+                    }
+                    self.address(expression, live)
+                } else {
+                    self.expression(base, live)
+                }
             }
             ExprKind::TypeForm(_) => live,
             ExprKind::Binary(_, left, right) => {
@@ -286,7 +346,7 @@ impl Flow {
                     expression.kind,
                     ExprKind::Binary(ast::Binary::And | ast::Binary::Or, _, _)
                 ) {
-                    live.extend(before_right);
+                    live.union(&before_right);
                 } else {
                     live = before_right;
                 }
@@ -310,7 +370,7 @@ impl Flow {
                 else_block,
             } => {
                 let mut continuation = self.block(then_block, live.clone());
-                continuation.extend(match else_block {
+                continuation.union(&match else_block {
                     Some(body) => self.block(body, live),
                     None => live,
                 });
@@ -322,15 +382,15 @@ impl Flow {
                     let mut before = self.block(&arm.body, live.clone());
                     self.after.insert(arm.pattern.span, before.clone());
                     if let Some(guard) = &arm.guard {
-                        before.extend(continuation.iter().copied());
+                        before.union(&continuation);
                         // An overlapping alternative can evaluate this guard
                         // again. Retain its own outer uses on the retry edge.
                         let again = self.expression(guard, before.clone());
-                        before.extend(again);
+                        before.union(&again);
                         before = self.expression(guard, before);
                     }
                     self.kill_match_pattern(&arm.pattern, &mut before);
-                    continuation.extend(before);
+                    continuation.union(&before);
                 }
                 self.expression(value, continuation)
             }
@@ -745,6 +805,7 @@ mod tests {
             &function.body,
             BTreeSet::new(),
             BTreeSet::new(),
+            BTreeMap::new(),
             BTreeMap::new(),
         );
         Ok(flow)

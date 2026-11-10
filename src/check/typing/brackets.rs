@@ -171,44 +171,6 @@ impl Elaborator<'_> {
         Ok(())
     }
 
-    fn index_metadata_local(&self, base: &ast::Expr) -> Option<usize> {
-        // Fat-reference dereference keeps the descriptor slot as its recipe.
-        // Thin indirections instead select their referent address before effects.
-        let preparation = match &base.kind {
-            ast::ExprKind::Deref(inner)
-                if matches!(self.resolved(self.facts.ty(base.span)), Ty::Slice(_)) =>
-            {
-                inner.as_ref()
-            }
-            _ => base,
-        };
-        if matches!(self.resolved(self.facts.ty(preparation.span)), Ty::Reference { referent, .. } if !matches!(referent.as_ref(), Ty::Slice(_)))
-        {
-            return None;
-        }
-        self.direct_place_local(preparation)
-    }
-
-    fn direct_place_local(&self, syntax: &ast::Expr) -> Option<usize> {
-        match &syntax.kind {
-            ast::ExprKind::Name(_) => self.flow.local(syntax),
-            ast::ExprKind::Field(base, _) | ast::ExprKind::Bracket { base, .. }
-                if matches!(syntax.kind, ast::ExprKind::Field(..))
-                    || self.facts.indices.contains(&syntax.span) =>
-            {
-                if matches!(
-                    self.resolved(self.facts.ty(base.span)),
-                    Ty::Reference { .. }
-                ) {
-                    None
-                } else {
-                    self.direct_place_local(base)
-                }
-            }
-            _ => None,
-        }
-    }
-
     pub(super) fn index_type(
         &mut self,
         base: &ast::Expr,
@@ -250,9 +212,9 @@ impl Elaborator<'_> {
                 ));
             }
         };
-        self.facts.index_metadata_locals.remove(&span);
-        if let Some(local) = self.index_metadata_local(base) {
-            self.facts.index_metadata_locals.insert(span, local);
+        self.facts.index_metadata_places.remove(&span);
+        if let Some(place) = self.index_metadata_place(base) {
+            self.facts.index_metadata_places.insert(span, place);
         }
         if self.inhabited(&base_ty) == Some(false) || self.inhabited(&index_ty) == Some(false) {
             Ok(Ty::Never)

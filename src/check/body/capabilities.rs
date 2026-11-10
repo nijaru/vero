@@ -1624,14 +1624,15 @@ impl super::FunctionChecker<'_> {
             if !state.may_own(local, &self.capabilities) {
                 continue;
             }
-            let cleanup;
-            let contents = if self.live.contains(&local) {
-                &state.borrowing
-            } else {
-                cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);
-                &cleanup
-            };
-            retained.extend(self.retained_positions(contents.positions().cloned()));
+            let cleanup = self.cleanup_borrowing(&self.locals[local].ty, &state.borrowing);
+            retained.extend(
+                self.retained_positions(
+                    self.live
+                        .positions(local, &state.borrowing)
+                        .chain(cleanup.positions())
+                        .cloned(),
+                ),
+            );
         }
         for (span, temporary) in &self.temporary_contents {
             if self.inspected_heads.contains(span) {

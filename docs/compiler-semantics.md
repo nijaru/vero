@@ -731,10 +731,22 @@ No executable method wrapper or hidden bound-method environment is introduced.
 
 `typing/brackets.rs` records indexed sites in Typing. Flow resolution visits bracket
 terms to assign lexical uses/bindings; backward liveness visits only the terms classified
-as runtime indices, not generic type arguments. Locally stored sequence metadata
-contributes a read after index effects: backward demand keeps its current stored
-loans live through those effects, while a guaranteed whole-slot write ends the old
-value's demand. This is not a frozen snapshot of the old descriptor.
+as runtime indices, not generic type arguments. `typing/places.rs` supplies one typed
+owned-local component recipe for reads, indexed metadata and stores, stopping at
+reference edges. Locally stored sequence metadata contributes demand for its selected
+component after index effects, not a frozen snapshot of the old descriptor.
+
+`flow/live.rs` represents current-data demand as per-local trees with inherited
+boolean defaults and normalized child overrides. Whole-value uses demand all components;
+exact whole-local or static owned-field stores end the overwritten subtree's old demand,
+including within a whole-value continuation, without ending sibling demand. Destination
+address evaluation does not itself read old owned-field contents. RHS reads, index
+metadata loads and through-reference address loads contribute their own demand in
+RHS-first order. Branches, guard retries and loop/jump edges union component demands;
+coarse Element writes cannot strongly kill coexistent members. `held_positions` retains
+the demanded current descriptor positions plus independently required cleanup data,
+then follows their referents into current canonical storage. Initialization, ownership,
+prepared values, observing hooks and descriptor-storage leases remain separate checks.
 `body/indexing.rs` checks bases without an early owning acquisition or whole-content borrow. Thin indirections capture their
 address and current-role observations; a final Slice dereference retains its fat
 metadata-slot recipe, including an explicit source dereference. After index effects,

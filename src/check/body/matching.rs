@@ -516,17 +516,16 @@ impl FunctionChecker<'_> {
                     .iter()
                     .any(|place| place.local() == Some(binding.local))
             });
-            let stored = self.flow.after[&plan.syntax.body.span]
-                .iter()
-                .any(|holder| {
-                    self.states.get(holder).is_some_and(|state| {
-                        state.may_own(*holder, &self.capabilities)
-                            && self
-                                .retained_places(state.borrowing.positions().cloned())
-                                .iter()
-                                .any(|place| place.local() == Some(binding.local))
-                    })
-                });
+            let live = &self.flow.after[&plan.syntax.body.span];
+            let stored = live.locals().any(|holder| {
+                self.states.get(holder).is_some_and(|state| {
+                    state.may_own(*holder, &self.capabilities)
+                        && self
+                            .retained_places(live.positions(*holder, &state.borrowing).cloned())
+                            .iter()
+                            .any(|place| place.local() == Some(binding.local))
+                })
+            });
             if escapes || stored {
                 return Err(Diagnostic::new(
                     candidate.span,

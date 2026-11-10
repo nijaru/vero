@@ -12,6 +12,7 @@ mod function_values;
 mod matching;
 mod operators;
 mod patterns;
+mod places;
 mod values;
 
 pub(super) use matching::domains::Domain as SelectionDomain;
@@ -119,7 +120,8 @@ pub(super) struct PatternNode {
 #[derive(Default)]
 pub(super) struct Typing {
     pub(super) indices: std::collections::BTreeSet<Span>,
-    pub(super) index_metadata_locals: BTreeMap<Span, usize>,
+    pub(super) index_metadata_places: BTreeMap<Span, super::flow::LocalPlace>,
+    pub(super) local_places: BTreeMap<Span, super::flow::LocalPlace>,
     closed_pointers: Vec<(Ty, Ty)>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,
@@ -1094,6 +1096,10 @@ impl Elaborator<'_> {
             ty
         };
         self.facts.types.insert(span, ty.clone());
+        self.facts.local_places.remove(&span);
+        if let Some(place) = self.direct_local_place(syntax) {
+            self.facts.local_places.insert(span, place);
+        }
         Ok(ty)
     }
 }

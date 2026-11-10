@@ -110,6 +110,135 @@ fn index_metadata_reads_keep_current_slot_loans_live_during_effects() {
     check_source("fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var p=&first;let held=&p[{p=&second;second.push(30);0}];*held}").unwrap();
 }
 
+const FIELD_VIEWS: &str = "struct Holder['a]{left:&'a Slice[int],right:&'a Slice[int]};fn read(h:Holder)->int{h.right[0]};fn make(n:int)->List[int]{var xs:List[int]=list();xs.push(n);xs};";
+const FIELD_OWNERS: &str = "var first=make(10);var second=make(20);var third=make(30);var holder=Holder{left:first.view(),right:second.view()};";
+
+#[test]
+fn field_metadata_retarget_ends_only_overwritten_component_demand() {
+    for tail in [
+        "holder.left[{first=list();holder.left=third.view();0}]",
+        "let n=holder.left[{first=list();holder.left=third.view();0}];n+read(holder)",
+        "holder.left={first=list();third.view()};read(holder)",
+        "holder.left={let n=holder.left[0];let _=print_int(n);third.view()};read(holder)",
+        "holder.left[{first=list();if choose{holder.left=second.view()}else{holder.left=third.view()};0}]",
+        "holder.left[{first=list();loop{holder.left=third.view();break};0}]",
+        "holder.left={loop{first=list();break third.view()}};read(holder)",
+        "holder.left[{'again:loop{if choose{holder.left=third.view();break 'again}else{first=list();continue 'again}};0}]",
+        "holder.left={match choose{true if {first=list();false}=>{third.view()},_=>{third.view()}}};read(holder)",
+    ] {
+        let source = format!("{FIELD_VIEWS}fn probe(choose:Bool)->int{{{FIELD_OWNERS}{tail}}}");
+        check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+    let source = "struct Holder['a]{view:&'a Slice[int]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();holder.view=second.view();0}]}";
+    check_source(source).unwrap();
+}
+
+#[test]
+fn field_demand_preserves_siblings_aliases_and_nonoverwriting_paths() {
+    for (tail, operation) in [
+        ("holder.left[{first=list();0}]", "first"),
+        ("holder.left[{first.push(40);0}]", "first.push(40)"),
+        (
+            "let n=holder.left[{first=list();holder.left=third.view();second.push(40);0}];n+read(holder)",
+            "second.push(40)",
+        ),
+        (
+            "holder.left[{first=list();if choose{holder.left=third.view()};0}]",
+            "first",
+        ),
+        (
+            "holder.left[{first=list();if choose{holder.left=third.view()}else{let _=print_int(1)};0}]",
+            "first",
+        ),
+        (
+            "holder.left[{first=list();while choose{holder.left=third.view()};0}]",
+            "first",
+        ),
+        (
+            "let old=holder.left;holder.left[{first=list();holder.left=third.view();0}]+old[0]",
+            "first",
+        ),
+        (
+            "let old=&holder.left[0];holder.left[{first=list();holder.left=third.view();0}]+*old",
+            "first",
+        ),
+        (
+            "let old=&holder.left;holder.left[{first=list();holder.left=third.view();0}]+(*old)[0]",
+            "first",
+        ),
+        (
+            "holder.left={match choose{true if {second.push(40);false}=>{third.view()},_=>{third.view()}}};read(holder)",
+            "second.push(40)",
+        ),
+        (
+            "holder.left[{first=list();loop{if choose{break}else{holder.left=third.view();break}};0}]",
+            "first",
+        ),
+        (
+            "holder.left={first=list();let n=holder.left[0];third.view()};read(holder)",
+            "first",
+        ),
+    ] {
+        reject(
+            &format!("{FIELD_VIEWS}fn probe(choose:Bool)->int{{{FIELD_OWNERS}{tail}}}"),
+            "B002",
+            operation,
+        );
+    }
+}
+
+#[test]
+fn nested_field_demand_kills_static_prefixes_not_dynamic_elements() {
+    let prefix = format!(
+        "{FIELD_VIEWS}struct Outer['a]{{inner:Holder['a]}};fn read_outer(h:Outer)->int{{h.inner.right[0]}};fn probe()->int{{{FIELD_OWNERS}var outer=Outer{{inner:holder}};"
+    );
+    check_source(&format!("{prefix}let n=outer.inner.left[{{first=list();outer.inner.left=third.view();0}}];n+read_outer(outer)}}")).unwrap();
+    reject(
+        &format!(
+            "{prefix}let n=outer.inner.left[{{first=list();outer.inner.left=third.view();second.push(40);0}}];n+read_outer(outer)}}"
+        ),
+        "B002",
+        "second.push(40)",
+    );
+    let source = "struct Holder['a]{view:&'a Slice[int]};fn probe(i:int,j:int)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var outer:List[Holder]=list();outer.push(Holder{view:first.view()});outer.push(Holder{view:first.view()});outer[i].view[{first=list();outer[j].view=second.view();0}]}";
+    reject(source, "B002", "first");
+    check_source(&format!("{prefix}let n=outer.inner.left[{{first=list();second=list();outer.inner=Holder{{left:third.view(),right:third.view()}};0}}];n+read_outer(outer)}}")).unwrap();
+    // A field can own a whole collection of borrowed values; its strong store
+    // ends that subtree without treating Element itself as a strong address.
+    check_source("struct Holder['a]{items:List[&'a int]};fn probe()->int{var n:int=7;let m:int=9;var xs:List[&int]=list();xs.push(&n);var holder=Holder{items:xs};let p=holder.items[{n=8;holder.items=list();holder.items.push(&m);0}];*p}").unwrap();
+    check_source("struct Holder['a]{view:&'a mut Slice[int]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view_mut()};holder.view[{first=list();holder.view=second.view_mut();0}]}").unwrap();
+}
+
+#[test]
+fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
+    let setup = "struct Guard['a]{view:&'a Slice[int]};impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.view[0])}};struct Holder['a]{left:&'a Slice[int],guard:Guard['a]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{left:first.view(),guard:Guard{view:first.view()}};";
+    reject(
+        &format!("{setup}holder.left[{{first=list();holder.left=second.view();0}}]}}"),
+        "B002",
+        "first",
+    );
+    reject(
+        &format!("{setup}holder.guard={{first=list();Guard{{view:second.view()}}}};0}}"),
+        "B002",
+        "first",
+    );
+    // A hook on the ancestor may inspect the overwritten field even without a
+    // later explicit use. Static destination addressing does not erase cleanup.
+    reject(
+        "struct Holder['a]{view:&'a Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:&mut Holder['a])->Unit{let _=print_int(self.view[0])}};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();holder.view=second.view();0}]}",
+        "B002",
+        "first",
+    );
+}
+
+#[test]
+fn native_field_metadata_retarget_reads_current_slot() {
+    let source = "struct Holder['a]{view:&'a Slice[int]};fn main()->I64{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};let _=print_int(holder.view[{first=list();holder.view=second.view();0}]);0}";
+    let directory = Directory::new();
+    let binary = directory.build(source, "field-metadata-retarget");
+    expect(&Command::new(binary).output().unwrap(), 0, b"20\n", b"");
+}
+
 #[test]
 fn nested_index_addresses_retain_containing_storage_not_inner_contents() {
     reject(

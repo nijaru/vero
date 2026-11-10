@@ -171,7 +171,7 @@ impl FunctionChecker<'_> {
     fn jump_memory(
         &mut self,
         index: usize,
-        live: &std::collections::BTreeSet<usize>,
+        live: &crate::check::flow::Live,
         value: Option<&Borrowing>,
         span: Span,
     ) -> Result<Exit> {
@@ -188,15 +188,6 @@ impl FunctionChecker<'_> {
         };
         let retained = value
             .into_iter()
-            .chain(
-                live.iter()
-                    .filter_map(|id| {
-                        self.states
-                            .get(id)
-                            .filter(|state| state.may_own(*id, &self.capabilities))
-                    })
-                    .map(|state| &state.borrowing),
-            )
             .chain(self.incoming_contents.values())
             .chain(
                 self.temporary_contents
@@ -204,18 +195,25 @@ impl FunctionChecker<'_> {
                     .filter(|(owner, _)| target.entry.temporaries.contains_key(owner))
                     .map(|(_, contents)| &contents.borrowing),
             );
-        for borrowing in retained {
-            if self
-                .retained_places(borrowing.positions().cloned())
-                .iter()
-                .any(&escapes)
-            {
-                return Err(Diagnostic::new(
-                    span,
-                    "B003",
-                    "live borrow would outlive its owner at loop exit",
-                ));
-            }
+        let positions = retained
+            .flat_map(Borrowing::positions)
+            .chain(live.locals().flat_map(|&id| {
+                self.states
+                    .get(&id)
+                    .filter(|state| state.may_own(id, &self.capabilities))
+                    .into_iter()
+                    .flat_map(move |state| live.positions(id, &state.borrowing))
+            }));
+        if self
+            .retained_places(positions.cloned())
+            .iter()
+            .any(&escapes)
+        {
+            return Err(Diagnostic::new(
+                span,
+                "B003",
+                "live borrow would outlive its owner at loop exit",
+            ));
         }
         // Only preparations made outside this target survive its jump. A jump
         // abandons crossed calls, but an inner operand-loop retains outer ones.

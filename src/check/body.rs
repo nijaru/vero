@@ -101,7 +101,8 @@ impl Prepared {
             &syntax.body,
             typing.uninhabited_sites(program),
             typing.indices.clone(),
-            typing.index_metadata_locals.clone(),
+            typing.index_metadata_places.clone(),
+            typing.local_places.clone(),
         );
         Ok(Self {
             flow,
@@ -126,7 +127,7 @@ pub(super) struct FunctionChecker<'a> {
     incoming_contents: BTreeMap<Incoming, Borrowing>,
     temporary_contents: BTreeMap<Span, cleanup::Temporary>,
     members: Vec<memory::Member>,
-    live: BTreeSet<usize>,
+    live: super::flow::Live,
     loans: Loans,
     capabilities: capabilities::Frame,
     inference: Inference,
@@ -198,7 +199,7 @@ impl<'a> FunctionChecker<'a> {
             incoming_contents: BTreeMap::new(),
             temporary_contents: BTreeMap::new(),
             members: Vec::new(),
-            live: BTreeSet::new(),
+            live: super::flow::Live::new(),
             loans: Loans::default(),
             capabilities: capabilities::Frame::default(),
             inference: Inference::with_numbers(numbers, function),
