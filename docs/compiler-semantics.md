@@ -935,7 +935,12 @@ holders; call preparation separately freezes and holds its operands. Completed
 values are checked after component ownership transfers, including before immediate
 projection. Registration records an explicit owned-temporary identity on the completed
 value, separate from its diagnostic span and source place. Coercion and operand
-preparation preserve that identity; consumption retires that owner only. A synthetic
+preparation preserve that identity; consumption retires that owner only. Repeated
+completion of an already-owned value reuses its current slot rather than consuming
+its children or registering another owner at a rewritten `move` diagnostic span.
+Field/index/reference materialization and finite call disposal/transport use the
+recorded owner as well. Block, match and loop producers install their frozen joined
+result in the explicitly reserved output slot once; wrappers preserve it. A synthetic
 Drop receiver has no such temporary merely because its diagnostic span matches the
 aggregate being cleaned. Its real referent field is checked through the cleanup
 storage and loan rules, without requiring already-destroyed siblings ready again.
@@ -2387,7 +2392,9 @@ requires an owned source. Consuming a variant acquires its selected payload and
 retires the parent. Owned record/tuple-field addresses carry the selected subtree's
 cleanup flags; borrowed field and payload addresses carry no ownership. Only a checked Move
 transfers field ownership and disarms that subtree's flags.
-Loop result storage sits outside the target's cleanup boundary. A break
+Checked loops carry an explicit resolved jump target, independent of their
+expression's diagnostic span; instance substitution preserves it. Loop result
+storage sits outside the target's cleanup boundary. A break
 transfers its acquired payload there before unwinding crossed regions; a continue
 unwinds those regions before branching to the header. Neither jump destroys
 outer preparations or mutates the emitter's region stack for sibling paths.

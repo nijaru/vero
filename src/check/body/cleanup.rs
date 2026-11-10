@@ -54,6 +54,10 @@ impl FunctionChecker<'_> {
 
     pub(super) fn complete_value(&mut self, value: &mut Expr) {
         use crate::ir::{ExprKind, OperandStorage};
+        if value.temporary.is_some() {
+            self.retain_temporary(value);
+            return;
+        }
         match &mut value.kind {
             ExprKind::Record { fields } => {
                 for (_, field) in fields {
@@ -72,19 +76,19 @@ impl FunctionChecker<'_> {
                 }
             }
             ExprKind::Try(inner) => self.consume_temporary(inner),
-            ExprKind::Coerce(inner) => self.complete_value(inner),
+            ExprKind::Coerce(inner) => {
+                self.complete_value(inner);
+                value.temporary = inner.temporary;
+            }
             ExprKind::If {
                 then_block,
                 else_block,
                 ..
             } => {
-                self.temporary_contents.remove(&then_block.span);
+                self.consume_block_result(then_block);
                 if let Some(block) = else_block {
-                    self.temporary_contents.remove(&block.span);
+                    self.consume_block_result(block);
                 }
-            }
-            ExprKind::Block(block) if block.span != value.span => {
-                self.temporary_contents.remove(&block.span);
             }
             _ => {}
         }
@@ -92,10 +96,44 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn retain_temporary(&mut self, value: &mut Expr) {
-        if value.is_value() && self.program.needs_drop(&value.ty) {
-            self.register_temporary(value.span, &value.ty, &value.borrowing);
-            value.temporary = Some(value.span);
-            value.borrowing = self.temporary_contents[&value.span].borrowing.clone();
+        if value.temporary.is_some() || (value.is_value() && self.program.needs_drop(&value.ty)) {
+            self.materialize_temporary(value);
+        }
+    }
+
+    // Materialization is idempotent across move/coercion wrappers. Only a new
+    // owner uses the expression span as its slot key; an existing owner keeps
+    // its current contents, presence, region and kind.
+    pub(super) fn materialize_temporary(&mut self, value: &mut Expr) -> crate::ir::Place {
+        let source = match value.temporary {
+            Some(source) => source,
+            None => {
+                self.register_temporary(value.span, &value.ty, &value.borrowing);
+                value.temporary = Some(value.span);
+                value.span
+            }
+        };
+        let stored = self
+            .temporary_contents
+            .get_mut(&source)
+            .expect("completed value owns its registered temporary");
+        stored.ty = value.ty.clone();
+        value.borrowing = stored.borrowing.clone();
+        crate::ir::Place {
+            root: crate::ir::PlaceRoot::Temporary(source),
+            fields: vec![],
+        }
+    }
+
+    // Branches/breaks reserve a result slot before crossed cleanup. Completing
+    // that new control result installs the joined, frozen output into its slot
+    // once; later expression wrappers must only reuse the recorded owner.
+    pub(super) fn complete_control_temporary(&mut self, value: &mut Expr, slot: Span) {
+        if self.program.needs_drop(&value.ty) {
+            assert!(value.temporary.is_none(), "new control result");
+            self.register_temporary(slot, &value.ty, &value.borrowing);
+            value.temporary = Some(slot);
+            value.borrowing = self.temporary_contents[&slot].borrowing.clone();
         }
     }
 

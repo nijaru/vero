@@ -1135,10 +1135,10 @@ impl<'m, 'p> Emitter<'m, 'p> {
             } => {
                 return self.declaration(value, candidates, failure.as_ref(), &expr.ty);
             }
-            ExprKind::Loop { body } => {
+            ExprKind::Loop { target, body } => {
                 let continuing = self.module.program.inhabited(&expr.ty);
                 let output = continuing.then(|| self.slot(&expr.ty, true));
-                self.loop_body(expr.span, None, body, output.clone(), continuing);
+                self.loop_body(*target, None, body, output.clone(), continuing);
                 return output;
             }
             ExprKind::Block(block) => return self.block(block),

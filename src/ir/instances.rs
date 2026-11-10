@@ -290,7 +290,7 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
                 collect_block_types(program, &candidate.continuation, types);
             }
         }
-        ExprKind::Loop { body } | ExprKind::Block(body) => {
+        ExprKind::Loop { body, .. } | ExprKind::Block(body) => {
             collect_block_types(program, body, types);
         }
         ExprKind::Function { .. }
@@ -479,7 +479,7 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                             .map(|candidate| Node::Block(&candidate.continuation)),
                     );
                 }
-                ExprKind::Block(block) | ExprKind::Loop { body: block } => {
+                ExprKind::Block(block) | ExprKind::Loop { body: block, .. } => {
                     pending.push(Node::Block(block))
                 }
                 ExprKind::NumericLiteral

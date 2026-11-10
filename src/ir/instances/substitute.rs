@@ -286,7 +286,8 @@ impl Substitute<'_> {
                     })
                     .collect(),
             },
-            ExprKind::Loop { body } => ExprKind::Loop {
+            ExprKind::Loop { target, body } => ExprKind::Loop {
+                target: *target,
                 body: self.block(body),
             },
             ExprKind::Block(block) => ExprKind::Block(self.block(block)),

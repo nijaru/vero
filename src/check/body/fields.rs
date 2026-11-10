@@ -46,16 +46,8 @@ impl FunctionChecker<'_> {
         };
         let ty = self.program.field_type(&base.ty, field);
         let storage = base.place.clone().or_else(|| {
-            if base.is_value() || self.temporary_contents.contains_key(&base.span) {
-                if !self.temporary_contents.contains_key(&base.span) {
-                    self.register_temporary(base.span, &base.ty, &base.borrowing);
-                    base.temporary = Some(base.span);
-                    base.borrowing = self.temporary_contents[&base.span].borrowing.clone();
-                }
-                Some(crate::ir::Place {
-                    root: crate::ir::PlaceRoot::Temporary(base.span),
-                    fields: vec![],
-                })
+            if base.is_value() || base.temporary.is_some() {
+                Some(self.materialize_temporary(&mut base))
             } else {
                 None
             }

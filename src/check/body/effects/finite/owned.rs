@@ -232,10 +232,10 @@ impl FunctionChecker<'_> {
                     }
                 }
             }
-            if self.temporary_contents.contains_key(&value.span) {
+            if let Some(owner) = value.temporary {
                 self.select_variant(
                     &Place {
-                        root: PlaceRoot::Temporary(value.span),
+                        root: PlaceRoot::Temporary(owner),
                         fields: path.to_vec(),
                     },
                     Component::Variant(*tag),
@@ -308,10 +308,10 @@ impl FunctionChecker<'_> {
             outgoing.extend(transferred.outgoing);
             images.extend(transferred.images);
             result.replace(destination, &transferred.graph);
-            if self.temporary_contents.contains_key(&values[argument].span) {
+            if let Some(owner) = values[argument].temporary {
                 // The envelope has no hook; evacuating this whole leaf is not
                 // destruction of either the survivor or its opaque internals.
-                self.storage_mut(&PlaceRoot::Temporary(values[argument].span))
+                self.storage_mut(&PlaceRoot::Temporary(owner))
                     .replace(path, &Borrowing::default());
             }
         }
@@ -348,21 +348,22 @@ impl FunctionChecker<'_> {
         let cleanup = (|| {
             for &index in order {
                 let (argument, path) = argument_path(&source.owners[index].0);
-                let owner = Owner::Temporary(values[argument].span);
-                if !self.temporary_contents.contains_key(&values[argument].span) {
+                let Some(owner) = values[argument].temporary else {
                     continue;
-                }
+                };
                 let ty = self.program.component_type(values[argument].ty, path);
                 let place = Place {
-                    root: PlaceRoot::Temporary(values[argument].span),
+                    root: PlaceRoot::Temporary(owner),
                     fields: path.to_vec(),
                 };
-                self.cleanup_owned_part(&owner, &place, &ty, span)?;
+                self.cleanup_owned_part(&Owner::Temporary(owner), &place, &ty, span)?;
                 self.storage_mut(&place.root)
                     .replace(path, &Borrowing::default());
             }
             for value in values {
-                self.temporary_contents.remove(&value.span);
+                if let Some(owner) = value.temporary {
+                    self.temporary_contents.remove(&owner);
+                }
             }
             self.validate_cleanup_retention(span)
         })();

@@ -112,12 +112,11 @@ impl FunctionChecker<'_> {
         let original_ty = value.ty.clone();
         // Retain actual head storage even when it has no Drop. A guard can
         // borrow it or leave the match before any binding is acquired.
-        let whole = self.temporary_place(value.span, &value.ty, &value.borrowing);
+        let whole = self.materialize_temporary(&mut value);
         self.temporary_contents
-            .get_mut(&value.span)
+            .get_mut(&value.temporary.expect("retained head identity"))
             .expect("retained head")
             .kind = super::cleanup::TemporaryKind::MatchHead;
-        value.borrowing = self.temporary_contents[&value.span].borrowing.clone();
         value.place = Some(whole.clone());
         let mut borrow = None;
         let mut dereferences = 0;
@@ -384,6 +383,7 @@ impl FunctionChecker<'_> {
             span,
         );
         result.borrowing = borrowing;
+        self.complete_control_temporary(&mut result, span);
         Ok(result)
     }
 

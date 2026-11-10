@@ -122,7 +122,7 @@ impl FunctionChecker<'_> {
         let mut place = base
             .place
             .clone()
-            .unwrap_or_else(|| self.temporary_place(base.span, &base.ty, &base.borrowing));
+            .unwrap_or_else(|| self.materialize_temporary(&mut base));
         self.available(&place, span)?;
         place.fields.push(Component::Element);
         if reading && self.program.copyable(&item) {

@@ -916,6 +916,7 @@ pub(crate) enum ExprKind {
         failure: Option<DeclarationFailure>,
     },
     Loop {
+        target: Span,
         body: Block,
     },
     Block(Block),

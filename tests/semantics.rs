@@ -3,7 +3,7 @@ mod indexing;
 #[path = "semantics/shared_search.rs"]
 mod shared_search;
 mod support;
-#[path = "semantics/tuples.rs"]
+mod temporary_identity;
 mod tuples;
 
 #[path = "semantics/slices.rs"]

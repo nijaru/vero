@@ -1325,12 +1325,14 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Block(body) => {
                 let body = self.block_context(body, expected, required)?;
+                let slot = body.span;
                 let mut value = self.expression(body.ty.clone(), ExprKind::Block(body), span);
                 if let ExprKind::Block(body) = &value.kind
                     && let Some(tail) = &body.tail
                 {
                     value.borrowing = tail.borrowing.clone();
                 }
+                self.complete_control_temporary(&mut value, slot);
                 value
             }
         };

@@ -145,15 +145,6 @@ impl FunctionChecker<'_> {
         roots
     }
 
-    pub(super) fn temporary_place(&mut self, span: Span, ty: &Ty, contents: &Borrowing) -> Place {
-        let root = PlaceRoot::Temporary(span);
-        self.register_temporary(span, ty, contents);
-        Place {
-            root,
-            fields: vec![],
-        }
-    }
-
     pub(super) fn temporary_escapes(&self, contents: &Borrowing) -> bool {
         let owners = self
             .retained_places(contents.positions().cloned())

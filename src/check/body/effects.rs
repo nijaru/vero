@@ -145,7 +145,9 @@ impl FunctionChecker<'_> {
             assert!(
                 values.iter().all(|value| {
                     !self.program.needs_drop(value.ty)
-                        || self.temporary_contents.contains_key(&value.span)
+                        || value
+                            .temporary
+                            .is_some_and(|owner| self.temporary_contents.contains_key(&owner))
                 }),
                 "consuming call owns its acquired temporaries"
             );

@@ -42,7 +42,7 @@ impl FunctionChecker<'_> {
 
     fn borrow_value_at(
         &mut self,
-        value: Expr,
+        mut value: Expr,
         exclusive: bool,
         span: Span,
         site: BorrowSite,
@@ -80,7 +80,7 @@ impl FunctionChecker<'_> {
         let place = value
             .place
             .clone()
-            .unwrap_or_else(|| self.temporary_place(value.span, &value.ty, &value.borrowing));
+            .unwrap_or_else(|| self.materialize_temporary(&mut value));
         let borrowing = self.borrow_place_at(&place, access, span, site);
         let ty = Ty::Reference {
             origin: match site {

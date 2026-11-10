@@ -19,7 +19,7 @@ impl FunctionChecker<'_> {
         span: Span,
     ) -> Result<Borrowing> {
         if let [value] = values {
-            self.cleanup_owners([Owner::Temporary(value.span)], span, true)?;
+            self.cleanup_owners(value.temporary.map(Owner::Temporary), span, true)?;
             self.validate_cleanup_retention(span)?;
             return Ok(Borrowing::default());
         }
@@ -28,7 +28,9 @@ impl FunctionChecker<'_> {
         let mut paths = vec![];
         for order in [[0, 1], [1, 0]] {
             self.restore(before.clone());
-            let owners = order.map(|index| Owner::Temporary(values[index].span));
+            let owners = order
+                .into_iter()
+                .filter_map(|index| values[index].temporary.map(Owner::Temporary));
             if let Err(error) = self
                 .cleanup_owners(owners, span, true)
                 .and_then(|()| self.validate_cleanup_retention(span))
@@ -66,7 +68,9 @@ impl FunctionChecker<'_> {
         assert!(
             owners.iter().flatten().all(|&input| {
                 !self.program.needs_drop(values[input].ty)
-                    || self.temporary_contents.contains_key(&values[input].span)
+                    || values[input]
+                        .temporary
+                        .is_some_and(|owner| self.temporary_contents.contains_key(&owner))
             }),
             "a closed finite call owns its acquired operands"
         );
@@ -122,7 +126,9 @@ impl FunctionChecker<'_> {
                     self.capabilities
                         .invoke(&exposed, transferred.outgoing, transferred.images);
                     // This is a transfer to the result, not a copy or Drop.
-                    self.temporary_contents.remove(&values[selected].span);
+                    if let Some(owner) = values[selected].temporary {
+                        self.temporary_contents.remove(&owner);
+                    }
                     if whole_sum {
                         // Transport only the rigid payload family, but retain
                         // the original shell's tag, including an absent entry.
@@ -145,7 +151,7 @@ impl FunctionChecker<'_> {
                     .iter()
                     .flatten()
                     .filter(|&&input| Some(input) != selected)
-                    .map(|&input| Owner::Temporary(values[input].span));
+                    .filter_map(|&input| values[input].temporary.map(Owner::Temporary));
                 let cleanup = self
                     .cleanup_owners(discarded, span, true)
                     .and_then(|()| self.validate_cleanup_retention(span));

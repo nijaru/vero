@@ -522,7 +522,9 @@ impl Inference {
                     self.block(&mut failure.body);
                 }
             }
-            ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block } => self.block(block),
+            ir::ExprKind::Block(block) | ir::ExprKind::Loop { body: block, .. } => {
+                self.block(block)
+            }
             ir::ExprKind::NumericLiteral
             | ir::ExprKind::Float(_)
             | ir::ExprKind::Int(_)

@@ -328,7 +328,7 @@ impl FunctionChecker<'_> {
         }
         self.active_arguments.truncate(base);
         let mut expression = self.invocation(Call::Builtin(builtin), args, header.output, span);
-        if let ExprKind::Call { args, .. } = &expression.kind {
+        if let ExprKind::Call { args, .. } = &mut expression.kind {
             if matches!(builtin, Builtin::Push)
                 && let Ty::Reference { referent, .. } = &args[0].value.ty
                 && matches!(referent.as_ref(), Ty::List(_))
@@ -396,7 +396,7 @@ impl FunctionChecker<'_> {
                 } else {
                     vec![]
                 };
-                let owner = &args[0].value;
+                let owner = &mut args[0].value;
                 let list_view = matches!(builtin, Builtin::View | Builtin::ViewMut)
                     && matches!(&owner.ty, Ty::Reference { referent, .. } if matches!(referent.as_ref(), Ty::List(_)));
                 let access = if matches!(builtin, Builtin::ViewMut) {
@@ -414,9 +414,12 @@ impl FunctionChecker<'_> {
                 } else if descriptor {
                     None
                 } else {
-                    Some(owner.place.clone().unwrap_or_else(|| {
-                        self.temporary_place(owner.span, &owner.ty, &owner.borrowing)
-                    }))
+                    Some(
+                        owner
+                            .place
+                            .clone()
+                            .unwrap_or_else(|| self.materialize_temporary(owner)),
+                    )
                 };
                 let (target, parents) = if descriptor {
                     (None, owner.borrowing.roots().to_vec())

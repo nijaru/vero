@@ -80,8 +80,16 @@ impl FunctionChecker<'_> {
         required: bool,
     ) -> Result<Expr> {
         let checked = self.solve_loop(id, None, body, expected, required)?;
-        let mut value = self.expression(checked.ty, ExprKind::Loop { body: checked.body }, id);
+        let mut value = self.expression(
+            checked.ty,
+            ExprKind::Loop {
+                target: id,
+                body: checked.body,
+            },
+            id,
+        );
         value.borrowing = checked.borrowing;
+        self.complete_control_temporary(&mut value, id);
         Ok(value)
     }
 
