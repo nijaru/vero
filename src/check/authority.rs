@@ -426,7 +426,7 @@ fn only_b['a](anchor:&'a I64)->List[Choice['a]]{
 }
 fn unknown['a](anchor:&'a I64)->List[Choice['a]]{unknown(anchor)}
 fn poison['a](anchor:&'a I64)->List[Choice['a]]{
-    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(unknown(anchor).at(0));values
+    var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(unknown(anchor)[0]);values
 }
 fn relay_rows['a,'slot](rows:&'slot Rows['a])->&'slot Rows['a]
 where 'a:'slot{relay_rows(rows)}
@@ -435,15 +435,15 @@ where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
     let selected=relay_rows(&rows)
-    selected.values.at(0)
+    selected.values[0]
 }
 fn independent['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
 where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
     let selected=relay_rows(&rows)
-    let ignored=selected.values.at(0)
-    rows.values.at(0)
+    let ignored=selected.values[0]
+    rows.values[0]
 }
 fn main()->I64{0}
 "#,
@@ -507,7 +507,7 @@ fn clear['a](target:&mut List[&'a I64])->Unit{*target=list()}
 fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(&mut target);target}
 fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
-    values.push(Choice.A(anchor));values.push(unknown_choice(anchor).at(0))
+    values.push(Choice.A(anchor));values.push(unknown_choice(anchor)[0])
     values
 }
 fn main()->I64{0}
@@ -558,9 +558,9 @@ fn copy_after_match['a](a:&'a I64)->Opt['a]{
     let value=ghost_value(a)
     match ghost_opt(&value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
 }
-fn collect['a](v:&'a List[&'a I64])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost(v).at(0));out}
-fn field['a](v:&'a Row['a])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost_row(v).values.at(0));out}
-fn independent['a](v:&'a List[&'a I64])->List[&'a I64]{let ignored=ghost(v).at(0);var out:List[&'a I64]=list();out.push(v.at(0));out}
+fn collect['a](v:&'a List[&'a I64])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost(v)[0]);out}
+fn field['a](v:&'a Row['a])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost_row(v).values[0]);out}
+fn independent['a](v:&'a List[&'a I64])->List[&'a I64]{let ignored=ghost(v)[0];var out:List[&'a I64]=list();out.push(v[0]);out}
 fn copied_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*ghost_opt(&value)}
 fn direct_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;*(&value)}
 struct Edit['a]{value:&'a mut I64}

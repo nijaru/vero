@@ -8,7 +8,7 @@ use vero::check_source;
 fn collection_counts_offsets_and_byte_elements_use_native_types() {
     for source in [
         "fn length(b:&Bytes)->int{b.len()}\nfn main()->I64{I64.from(length(&bytes()))}",
-        "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs.at(i);i=i+1;let length:int=xs.len();I64.from(length+i)+I64.from(value)}",
+        "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs[i];i=i+1;let length:int=xs.len();I64.from(length+i)+I64.from(value)}",
         "fn slice['a](v:ByteView['a],start:int,end:int)->ByteView['a]{v.slice(start,end)}\nfn main()->I64{let length:int=slice(b\"AB\",0,2).len();I64.from(length)}",
         "fn first(v:ByteView)->U8{v.at(0)}\nfn append(b:&mut Bytes,byte:U8)->Unit{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(&mut b,byte);byte=255;append(&mut b,byte);I64.from(first(b.view()))}",
         "fn main()->I64{var b=bytes();b.push(U8.wrapping_from(256));b.set(0,U8.saturating_from(-1));I64.from(b.at(0))}",
@@ -91,9 +91,9 @@ fn native_size_offsets_trap_after_operands_without_unwinding() {
             "index out of bounds",
         ),
         ("let _=data.at(offset(1,-1))", "1\n", "index out of bounds"),
-        ("let _=items.at(offset(1,-1))", "1\n", "index out of bounds"),
+        ("let _=items[offset(1,-1)]", "1\n", "index out of bounds"),
         (
-            "let _=items.at(offset(1,int.MAX))",
+            "let _=items[offset(1,int.MAX)]",
             "1\n",
             "index out of bounds",
         ),

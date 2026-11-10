@@ -16,7 +16,8 @@ impl Elaborator<'_> {
         syntax: &ast::Expr,
         expected: Option<&Ty>,
     ) -> Result<Option<Ty>> {
-        if self.flow.local(syntax).is_some() {
+        self.classify_brackets(syntax)?;
+        if self.facts.indices.contains(&syntax.span) || self.flow.local(syntax).is_some() {
             return Ok(None);
         }
         let Some(path) = syntax.path() else {

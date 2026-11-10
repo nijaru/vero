@@ -6,7 +6,7 @@ use vero::check_source;
 #[test]
 fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
     for source in [
-        "struct Node{children:List[Node],n:I64}\nfn child['a](node:&'a Node)->&'a Node{&node.children.at(0)}\nfn main()->I64{0}",
+        "struct Node{children:List[Node],n:I64}\nfn child['a](node:&'a Node)->&'a Node{&node.children[0]}\nfn main()->I64{0}",
         "struct A{next:List[B]}\nenum B{End,More(A)}\nfn main()->I64{let a=A{next:list()};let b=B.More(move a);match b{B.End=>{0},B.More(a)=>{I64.from(a.next.len())}}}",
         "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:&mut Tree['y,'x])->Unit{}}\nfn main()->I64{let t:Tree['static,'static]=Tree{children:list()};0}",
         "struct Token['a,'b]{}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->Unit{}}\nstruct A['a,'b]{next:List[B['a,'b]]}\nstruct B['a,'b]{next:List[A['a,'b]],token:Token['a,'b]}\nfn inspect['a,'b](a:A['a,'b])->I64{0}\nfn main()->I64{0}",
@@ -37,7 +37,7 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
             "B002",
         ),
         (
-            "struct R{next:List[R],n:I64}\nfn child['a](r:&'a R)->&'a R{&r.next.at(0)}\nfn main()->I64{var r=R{next:list(),n:0};r.next.push(R{next:list(),n:1});let p=child(&r);r.next.push(R{next:list(),n:2});p.n}",
+            "struct R{next:List[R],n:I64}\nfn child['a](r:&'a R)->&'a R{&r.next[0]}\nfn main()->I64{var r=R{next:list(),n:0};r.next.push(R{next:list(),n:1});let p=child(&r);r.next.push(R{next:list(),n:2});p.n}",
             "B002",
         ),
         (

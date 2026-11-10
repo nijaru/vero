@@ -178,7 +178,7 @@ fn main()->I64{
  match r{.Err(.Bad(t))=>{let _=print_i64(t.n)},.Ok(_)=>{()}}
  var values=list()
  values.push(.Some(Trace{n:4}))
- let .Some(t)=&values.at(0) else{return 9}
+ let .Some(t)=&values[0] else{return 9}
  let _: &List[Slot[Trace]]=&values
  let _=print_i64(t.n)
  let .Some(c)=early() else{return 9}

@@ -19,12 +19,19 @@ or arbitrary embedding stack.
 
 The lexer keeps maximal-munch `&&` tokens. In type and prefix-expression positions,
 the parser consumes each byte as a separate `&`, preserving both nested AST spans;
-infix `&&` retains logical-and precedence. Type applications in constructor patterns
-use the same type parser. The resulting ordinary reference/borrow nodes use unchanged
+infix `&&` retains logical-and precedence. Constructor patterns retain the same
+neutral bracket syntax. The resulting ordinary reference/borrow nodes use unchanged
 checking and lowering rules, including temporary lifetime and shared-access limits.
-Named-type AST applications retain absent versus explicitly empty argument lists;
-the parser does not erase `Holder[]` into `Holder`. Declaration binder lists remain
-nonempty. The formatter consumes the same retained applications.
+Expression brackets retain a base and neutral origin/term arguments. Reference-origin
+and function-pointer signature syntax have non-executable type-form nodes; ordinary
+borrow expressions remain terms. Bracket contents are parsed once. Declaration head
+lookup or the nearest value binding selects application versus indexing before argument
+elaboration. Structural type reification is cached separately from inference revisits;
+applied declaration segments retain separate vectors. Named types cannot silently
+flatten an applied prefix into a terminal type argument list. Named-type applications
+retain absent versus explicitly empty argument lists; the parser does not erase
+`Holder[]` into `Holder`. Declaration binder lists remain nonempty. The formatter walks
+the neutral syntax structurally, without name resolution.
 
 `fmt` uses the same lexer and parser on one file, without loading or checking its
 imports. Optional lexer trivia capture retains comment spans without changing
@@ -721,6 +728,25 @@ span is needed to distinguish implicit operations. The adjusted receiver
 is the first prepared argument in the ordinary call path; outgoing authority,
 all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
 No executable method wrapper or hidden bound-method environment is introduced.
+
+`typing/brackets.rs` records indexed sites in Typing. Flow resolution visits bracket
+terms to assign lexical uses/bindings; backward liveness visits only the terms classified
+as runtime indices, not generic type arguments. `body/indexing.rs` checks bases without
+an early owning acquisition or whole-content borrow. Thin indirections capture their
+address and current-role observations; a final Slice dereference retains its fat
+metadata-slot recipe, including an explicit source dereference. After index effects,
+current storage contents refresh both descriptor loans and metadata before element
+projection. Nonplace bases use ordinary frozen-value and full-expression cleanup.
+Containing Element prefixes protect captured slot addresses against invalidating owner
+mutations, but do not prevent growth of a nested List's own buffer. The resulting
+checked Index is a place, uses the existing coarse Element projection, and grants no
+disjoint-index evidence or affine extraction.
+
+`CheckedProgram::storage_shape` separates borrowed storage projections from destruction:
+Slice exposes Element without acquiring ownership, cleanup obligations or a value
+layout. Borrow leaves, incoming schemas, presence and public lending candidates use
+that shape. Generic indexed references therefore preserve stored-reference and opaque-T
+backing relationships through the ordinary interface; source bodies are not rechecked.
 
 Checked replace/swap operations own explicit exclusive reference inputs under
 initialized-storage contracts, not ordinary full-referent invocation. They share
@@ -2219,8 +2245,8 @@ Independent transported holders retain their own positions and loans. A true
 scope-cleanup site permits temporary-backed rewrites of its own dying member
 storage; replacement and surviving outside stores keep ordinary escape checks.
 Native lowering still invokes hooks on actual runtime elements. No source local,
-runtime member object, indexed mutation privilege, or specialized body check is
-introduced.
+runtime member object, cleanup-specific source mutation privilege, or specialized
+body check is introduced.
 
 ## Hosted entry
 

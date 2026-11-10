@@ -751,12 +751,14 @@ pub(crate) struct Expr {
 impl Expr {
     pub fn is_value(&self) -> bool {
         match &self.kind {
-            ExprKind::Local(_) | ExprKind::Field(..) | ExprKind::Deref(_) => false,
+            ExprKind::Local(_)
+            | ExprKind::Field(..)
+            | ExprKind::Deref(_)
+            | ExprKind::Index { .. } => false,
             ExprKind::Coerce(value) => value.is_value(),
             ExprKind::Call { target, .. } => match target {
                 Call::Function(_) | Call::Pointer(_) => true,
                 Call::Builtin(builtin) => match builtin {
-                    Builtin::ListAt => false,
                     Builtin::Replace
                     | Builtin::Swap
                     | Builtin::Bytes
@@ -840,6 +842,10 @@ pub(crate) enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Field(Box<Expr>, usize),
+    Index {
+        base: Box<Expr>,
+        index: Box<Expr>,
+    },
     Call {
         target: Call,
         types: Vec<Ty>,
@@ -909,7 +915,6 @@ pub(crate) enum Builtin {
     CopyTextBytes,
     AppendTextBytes,
     TryReserveBytes,
-    ListAt,
     Slice,
     TrySlice,
     View,

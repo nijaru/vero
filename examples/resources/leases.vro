@@ -33,7 +33,7 @@ pub fn run() -> Result[I64, IoError] {
         leases.push(right)
         # The helper owns and returns the collection, not copies of its leases.
         let forwarded = forward(leases)
-        print_view(forwarded.at(0).get().view())?
+        print_view(forwarded[0].get().view())?
         print_view(b"\n")?
     }
     # Collection cleanup returned each owned buffer to its original pool.

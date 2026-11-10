@@ -14,10 +14,10 @@ fn main()->Result[I64,IoError]{
    var n=0
    while n<2{
     forwarded=packets.relay(forwarded)
-    print_view(forwarded.at(0).data.view())?;print_view(b"\n")?
+    print_view(forwarded[0].data.view())?;print_view(b"\n")?
     n=n+1
    }
-   print_view(forwarded.at(1).data.view())?;print_view(b"\n")?
+   print_view(forwarded[1].data.view())?;print_view(b"\n")?
   }
  }
  a.push(67);b.push(68)

@@ -92,11 +92,11 @@ fn main()->I64{
     let _=print_i64(({let _=print_i64(1);f})({let _=print_i64(2);10}))
     let factory=Factory{produce:select()}
     let xs=factory.produce()
-    let _=print_i64(xs.at(0))
+    let _=print_i64(xs[0])
     let identity:fnptr(List[I64])->List[I64]=id
     let from_type=Maker[List[I64]].keep
     let ys=from_type(identity(xs))
-    let _=print_i64(ys.at(0))
+    let _=print_i64(ys[0])
     let node=chain()
     let next=node.next()
     let _=print_i64(next.id)

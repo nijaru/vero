@@ -13,7 +13,7 @@ fn main()->I64{var value=Text.from_view("é");let part=lend(&value);let n=part.c
 fn main()->Result[I64,words.InvalidText]{var raw=bytes();raw.push(195);raw.push(169);let value=words.Text.from_bytes(move raw)?;Ok(I64.from(value.count_scalars()))}"#,
         r#"import std.text
 struct Row['a]{part:TextView['a]}
-fn main()->Result[I64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved.at(0).count_scalars()))}"#,
+fn main()->Result[I64,SliceError]{let value=text.Text.from_view("Aé");let row=Row{part:value.try_slice(1,3)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved[0].count_scalars()))}"#,
         r#"import std.text
 fn main()->I64{var value=text.Text.from_view("A");let copy=text.Text.from_view(value.view());value.append(copy.view());let raw=(move value).into_bytes();I64.from(raw.len())}"#,
         r#"import std.text

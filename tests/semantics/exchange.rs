@@ -344,12 +344,12 @@ fn native_nested_pointee_populations_compose_without_promising_membership() {
 }
 
 #[test]
-fn nested_collection_results_keep_getters_readonly_and_carriers_borrowed() {
+fn nested_collection_results_keep_shared_paths_readonly_and_carriers_borrowed() {
     let definition =
         "fn forward['p,'data](xs:List[&'p mut &'data mut I64])->List[&'p mut &'data mut I64]{xs}\n";
     for (tail, code, conflicting_use) in [
-        ("**out.at(0)=9;0", "B004", "**out.at(0)"),
-        ("let held=&**out.at(0);let _=out;*held", "B002", "out"),
+        ("let shared=&out;**shared[0]=9;0", "B004", "**shared[0]"),
+        ("let held=&**out[0];let _=out;*held", "B002", "out"),
     ] {
         let source = format!(
             "{definition}fn main()->I64{{var a=1;var b=2;var ra=&mut a;var rb=&mut b;var xs:List[&mut &mut I64]=list();xs.push(&mut ra);xs.push(&mut rb);let out=forward(xs);{tail}}}"

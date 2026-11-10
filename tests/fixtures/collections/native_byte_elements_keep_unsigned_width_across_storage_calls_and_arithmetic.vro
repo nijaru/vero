@@ -23,7 +23,7 @@ fn main()->Result[I64,IoError]{
     i=0
     while i<256{
         if all.at(i)!=U8.from(i){return Ok(1)}
-        if all.at(i)!=items.at(i){return Ok(2)}
+        if all.at(i)!=items[i]{return Ok(2)}
         all.set(i,U8.from(255-i))
         if F32.round_from(all.at(i))!=F32.round_from(255-i){return Ok(3)}
         i=i+1

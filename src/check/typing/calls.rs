@@ -126,6 +126,10 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
+        self.classify_brackets(callee)?;
+        if self.facts.indices.contains(&callee.span) {
+            return self.pointer_call(callee, args, span, expected, admitted);
+        }
         if let ast::ExprKind::ContextualCase(name) = &callee.kind {
             return self.contextual_case(name, Some(args), span, expected, admitted);
         }
@@ -311,8 +315,8 @@ impl Elaborator<'_> {
             }
         }
         let (method_callee, explicit) = match &callee.kind {
-            ast::ExprKind::Specialize { base, arguments } => {
-                (base.as_ref(), Some(arguments.as_slice()))
+            ast::ExprKind::Bracket { base, arguments } => {
+                (base.as_ref(), Some(arguments.application(callee.span)?))
             }
             _ => (callee, None),
         };
@@ -355,14 +359,14 @@ impl Elaborator<'_> {
                 while let Ty::Reference { referent, .. } = receiver_ty {
                     receiver_ty = *referent;
                 }
-                let builtin = BuiltinHeader::method(&receiver_ty, method, span)?;
+                let builtin = BuiltinHeader::method(method, span)?;
                 return self.builtin(builtin, Some(receiver_ty), args, span, expected, admitted);
             }
         }
         if callee
             .path()
             .is_some_and(|path| !path.applications.is_empty())
-            || matches!(callee.kind, ast::ExprKind::Specialize { .. })
+            || matches!(callee.kind, ast::ExprKind::Bracket { .. })
         {
             return Err(Diagnostic::new(
                 span,

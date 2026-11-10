@@ -23,7 +23,7 @@ fn main()->Result[I64,Utf8Error]{let text=decode(b"é")?;Ok(I64.from(text.count_
 fn main()->I64{var raw=bytes();raw.push(65);let result=decode(&raw);let _=result;raw.push(66);0}"#,
         r#"struct Row['a]{text:TextView['a]}
 fn decode['a](raw:ByteView['a])->Result[Row['a],Utf8Error]{Ok(Row{text:TextView.validate(raw)?})}
-fn main()->Result[I64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=list();saved.push(row.text);Ok(I64.from(saved.at(0).count_scalars()))}"#,
+fn main()->Result[I64,Utf8Error]{let row=decode(b"é")?;var saved:List[TextView]=list();saved.push(row.text);Ok(I64.from(saved[0].count_scalars()))}"#,
         r#"fn main()->I64{var raw=bytes();raw.push(255);match TextView.validate(raw.view()){
 Ok(text)=>{I64.from(text.len())},Err(error)=>{raw.push(65);match error{Utf8Error.InvalidSequence(offset)=>{I64.from(offset)}}}}}"#,
     ] {

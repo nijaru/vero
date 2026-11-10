@@ -4,6 +4,7 @@
 //! by the order in which storage happens to be visited. Local type components
 //! and numeric equations are solved here. Raw origin terms and scoped TypeUse obligations are retained
 //! for admission on the actual operational path.
+mod brackets;
 mod calls;
 mod components;
 mod constraints;
@@ -117,6 +118,7 @@ pub(super) struct PatternNode {
 
 #[derive(Default)]
 pub(super) struct Typing {
+    pub(super) indices: std::collections::BTreeSet<Span>,
     closed_pointers: Vec<(Ty, Ty)>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,
@@ -945,14 +947,26 @@ impl Elaborator<'_> {
             ast::ExprKind::Field(base, name) => {
                 self.field(syntax, base, name, expected, admitted)?
             }
-            ast::ExprKind::Specialize { .. } => {
-                self.function_value(syntax, expected)?.ok_or_else(|| {
-                    Diagnostic::new(
-                        span,
-                        "T010",
-                        "application needs a resolved function or constructor",
-                    )
-                })?
+            ast::ExprKind::Bracket { base, arguments } => {
+                self.classify_brackets(syntax)?;
+                if self.facts.indices.contains(&span) {
+                    self.index_type(base, arguments, span)?
+                } else {
+                    self.function_value(syntax, expected)?.ok_or_else(|| {
+                        Diagnostic::new(
+                            span,
+                            "T010",
+                            "application needs a resolved function or constructor",
+                        )
+                    })?
+                }
+            }
+            ast::ExprKind::TypeForm(_) => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "a type form is not a runtime value",
+                ));
             }
             ast::ExprKind::Call { callee, args } => {
                 self.call(callee, args, span, expected, admitted)?

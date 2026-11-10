@@ -121,12 +121,9 @@ impl CheckedProgram {
                     ..
                 } => return true,
                 Ty::Reference { referent, .. } => pending.push(*referent),
-                _ if self.contains_borrow(&ty) => pending.extend(
-                    self.destruction(&ty)
-                        .contents
-                        .components()
-                        .map(|(_, child)| child),
-                ),
+                _ if self.contains_borrow(&ty) => {
+                    pending.extend(self.storage_shape(&ty).components().map(|(_, child)| child))
+                }
                 _ => {}
             }
         }

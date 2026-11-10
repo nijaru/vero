@@ -1,4 +1,5 @@
-use crate::source::Span;
+use crate::source::{Diagnostic, Result, Span};
+use std::cell::OnceCell;
 
 #[derive(Clone, Debug)]
 pub struct OriginExpr {
@@ -71,6 +72,53 @@ impl TypeArg {
                 "expected an origin argument",
             )),
         }
+    }
+}
+
+/// Brackets are syntactically neutral. Declaration lookup, not parsing, chooses
+/// application versus indexing. Reification is cached separately from inference.
+#[derive(Clone, Debug, Default)]
+pub struct BracketArgs {
+    pub terms: Vec<BracketArg>,
+    types: OnceCell<Option<Vec<TypeArg>>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum BracketArg {
+    Origin(OriginExpr),
+    Term(Expr),
+}
+
+impl BracketArgs {
+    pub fn new(terms: Vec<BracketArg>) -> Self {
+        Self {
+            terms,
+            types: OnceCell::new(),
+        }
+    }
+
+    pub fn types(&self) -> Option<&[TypeArg]> {
+        self.types
+            .get_or_init(|| {
+                self.terms
+                    .iter()
+                    .map(|arg| match arg {
+                        BracketArg::Origin(origin) => Some(TypeArg::Origin(origin.clone())),
+                        BracketArg::Term(term) => Some(TypeArg::Type(term.type_form()?)),
+                    })
+                    .collect()
+            })
+            .as_deref()
+    }
+
+    pub fn application(&self, span: Span) -> Result<&[TypeArg]> {
+        self.types().ok_or_else(|| {
+            Diagnostic::new(
+                span,
+                "T001",
+                "expected a type or origin argument, not a runtime expression",
+            )
+        })
     }
 }
 
@@ -245,15 +293,6 @@ pub enum ConstructorPath {
     Contextual(String),
 }
 
-impl ConstructorPath {
-    pub fn path(&self) -> Option<ValuePath<'_>> {
-        match self {
-            Self::Qualified(expression) => expression.path(),
-            Self::Contextual(_) => None,
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct RecordPattern {
     pub path: Box<Expr>,
@@ -320,6 +359,39 @@ impl<'a> ValuePath<'a> {
 }
 
 impl Expr {
+    pub fn type_form(&self) -> Option<TypeExpr> {
+        let kind = match &self.kind {
+            ExprKind::TypeForm(ty) => return Some(ty.clone()),
+            ExprKind::Borrow { exclusive, place } => TypeExprKind::Reference {
+                origin: None,
+                exclusive: *exclusive,
+                referent: Box::new(place.type_form()?),
+            },
+            _ => {
+                let path = self.path()?;
+                // Named types have one terminal application, never an applied
+                // declaration prefix silently flattened into a different type.
+                if path
+                    .applications
+                    .iter()
+                    .any(|a| a.prefix != path.names.len())
+                {
+                    return None;
+                }
+                TypeExprKind::Named {
+                    args: path
+                        .arguments_for(path.names.len())
+                        .map(<[TypeArg]>::to_vec),
+                    path: path.names,
+                }
+            }
+        };
+        Some(TypeExpr {
+            kind,
+            span: self.span,
+        })
+    }
+
     pub fn path(&self) -> Option<ValuePath<'_>> {
         match &self.kind {
             ExprKind::Name(name) => Some(ValuePath {
@@ -331,7 +403,7 @@ impl Expr {
                 path.names.push(name.clone());
                 Some(path)
             }
-            ExprKind::Specialize { base, arguments } => {
+            ExprKind::Bracket { base, arguments } => {
                 let mut path = base.path()?;
                 if path
                     .applications
@@ -342,7 +414,7 @@ impl Expr {
                 }
                 path.applications.push(Application {
                     prefix: path.names.len(),
-                    arguments,
+                    arguments: arguments.types()?,
                 });
                 Some(path)
             }
@@ -383,10 +455,12 @@ pub enum ExprKind {
     Unary(Unary, Box<Expr>),
     Binary(Binary, Box<Expr>, Box<Expr>),
     Field(Box<Expr>, String),
-    Specialize {
+    Bracket {
         base: Box<Expr>,
-        arguments: Vec<TypeArg>,
+        arguments: BracketArgs,
     },
+    // Unambiguous reference-origin and function-pointer signature syntax only.
+    TypeForm(TypeExpr),
     Call {
         callee: Box<Expr>,
         args: Vec<Expr>,

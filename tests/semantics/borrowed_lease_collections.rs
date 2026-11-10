@@ -122,7 +122,7 @@ items.push(left);items.push(right)
             "a.push(67)",
         ),
         (
-            "let held=items.at(0).get().view();dispose(items);print_view(held)?;Ok(0)",
+            "let held=items[0].get().view();dispose(items);print_view(held)?;Ok(0)",
             "items",
         ),
     ] {
@@ -239,7 +239,7 @@ fn main()->Result[I64,IoError]{{
     var a=bytes();a.push(65);var b=bytes();b.push(66)
     var first=Pool.new(&mut a);var second=Pool.new(&mut b)
     {checkout}
-    let held=forwarded.at(0).get().view()
+    let held=forwarded[0].get().view()
     let _=forwarded
     print_view(held)?
     Ok(0)

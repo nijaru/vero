@@ -175,8 +175,10 @@ provides complete lower-bound and stable insertion-sort source, integer controls
 and affine borrowed-record callers, sharing its algorithms with the text index.
 Its first executable algorithm slice is shared search: int, generic shared slices,
 indexed borrowing and environment-free comparator values; sorting adds mutable
-slice references, disjoint split and initialized exchange. These are dependencies to deliver,
-not compiler support established by source review. The same specimen now supplies
+slice references, disjoint split and initialized exchange. The compiler now has
+native int, generic slice referents and checked indexed places; qualify the combined
+shared-search program next rather than infer algorithm support from those helpers.
+The full specimen is not compiler support established by source review. The same specimen now supplies
 complete lazy iterator adapters and borrowing selection, including affine refusal
 and lending results that outlive temporary query configuration. These additionally
 need coherent traits, standard reference forwarding, callable bounds and location-
@@ -318,7 +320,7 @@ Completion claims neither optimality nor a soundness proof.
 Keep [examples/records](../examples/README.md) as the runnable baseline: retain
 owned input and offsets, lend key/value views, query without retaining a temporary
 search key, recover input, and re-parse after views end. Existing source uses the
-current compiler's owning headers, explicit reference APIs, and u64 counts. Migrate
+current compiler's owning headers, explicit reference APIs, and native int counts. Migrate
 it with the compiler, not ahead of it.
 Keep independently specified output/error behavior unless a deliberately reviewed
 application change is required.

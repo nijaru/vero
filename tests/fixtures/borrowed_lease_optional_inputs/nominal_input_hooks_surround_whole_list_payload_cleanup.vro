@@ -15,7 +15,7 @@ fn exercise(keep:Bool,first:Bool,swap_payloads:Bool)->Result[I64,IoError]{
             var right:List[pool.Lease[&mut I64]]=list();right.push(three);right.push(four)
             let result=chooser.nominal(swap_payloads,keep,chooser.Maybe.Kept(left),first,chooser.Maybe.Kept(right),first)
             match &result{
-                chooser.Maybe.Kept(values)=>{print_i64(**values.at(0).get())?;print_i64(**values.at(1).get())?},
+                chooser.Maybe.Kept(values)=>{print_i64(**values[0].get())?;print_i64(**values[1].get())?},
                 chooser.Maybe.Empty=>{
                     {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
                     {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}

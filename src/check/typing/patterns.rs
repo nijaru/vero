@@ -388,7 +388,7 @@ impl Elaborator<'_> {
         let ast::RecordPattern { path, fields } = record;
         let previous = self.pattern_shapes.get(&span).cloned();
         let nominal = self.nominal(
-            &path.path().expect("parsed record pattern path"),
+            &self.declaration_path(path)?,
             (ty != &Ty::Never && !matches!(ty, Ty::TypeVariable(_))).then_some(ty),
             span,
         )?;
@@ -504,7 +504,7 @@ impl Elaborator<'_> {
         }
         let unresolved = matches!(ty, Ty::TypeVariable(_));
         let shape = if unresolved {
-            let path = path.path().expect("independently qualified constructor");
+            let path = self.qualified_pattern_path(path, span)?;
             let shape = if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
                 Ty::Result(
                     Box::new(self.components.variable(TypeVariable::Result(span, false))),
@@ -572,11 +572,7 @@ impl Elaborator<'_> {
             }
             ast::ConstructorPath::Qualified(path) => self
                 .values
-                .constructor(
-                    &path.path().expect("parsed constructor path"),
-                    span,
-                    Some(ty),
-                )?
+                .constructor(&self.declaration_path(path)?, span, Some(ty))?
                 .ok_or_else(|| Diagnostic::new(span, "N002", "unknown match constructor")),
         }
     }

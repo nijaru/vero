@@ -25,7 +25,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(row.count)?
     var rows: List[Row] = list()
     rows.push(before)
-    let element = rows.at(0)
+    let element = rows[0]
     rows.push(Row { count: 7 })
     print_i64(element.count)?
     print_i64(packet().count)?

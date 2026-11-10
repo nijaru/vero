@@ -184,7 +184,7 @@ impl Elaborator<'_> {
                 self.resolved(shape)
             } else {
                 let shape = if let ast::PatternKind::Constructor { path, .. } = &pattern.kind {
-                    let path = path.path().expect("parsed pattern path");
+                    let path = self.qualified_pattern_path(path, pattern.span)?;
                     if path.names.len() == 1 && matches!(path.names[0].as_str(), "Ok" | "Err") {
                         Ty::Result(
                             Box::new(self.components.variable(TypeVariable::Result(span, false))),
@@ -201,11 +201,7 @@ impl Elaborator<'_> {
                         self.resolved(&constructor.owner.application.ty)
                     }
                 } else if let ast::PatternKind::Record(record) = &pattern.kind {
-                    self.nominal(
-                        &record.path.path().expect("parsed record pattern path"),
-                        None,
-                        pattern.span,
-                    )?
+                    self.nominal(&self.declaration_path(&record.path)?, None, pattern.span)?
                 } else if matches!(pattern.kind, ast::PatternKind::Integer(_)) {
                     self.numbers.integer_variable(span)
                 } else {

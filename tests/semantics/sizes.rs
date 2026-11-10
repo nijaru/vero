@@ -5,7 +5,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
     for source in [
         "fn length[T](values:&List[T])->int{values.len()}",
         "fn inspect(data:&Bytes,view:ByteView,text:TextView,owned:&Text)->int{let bytes:int=data.len();let slice:int=view.len();let utf8:int=text.len();let scalars:int=text.count_scalars();let length:int=owned.len();let count:int=owned.count_scalars();bytes+slice+utf8+scalars+length+count}",
-        "fn index(values:&List[U8],data:&Bytes,view:ByteView,index:int)->U8{let _=values.at(index);let _=data.at(index);view.at(index)}",
+        "fn index(values:&List[U8],data:&Bytes,view:ByteView,index:int)->U8{let _=values[index];let _=data.at(index);view.at(index)}",
         "fn update(data:&mut Bytes,index:int)->Unit{data.set(index,b'A')}",
         "fn slices(data:&Bytes,view:ByteView,text:TextView,owned:&Text,start:int,end:int)->Unit{let _=data.slice(start,end);let _=view.try_slice(start,end);let _=text.try_slice(start,end);let _=owned.try_slice(start,end)}",
         "fn io(index:int,limit:int)->Result[Unit,IoError]{let path=argument(index)?;let _=read_file(path.view(),limit)?;Ok(())}",
@@ -19,7 +19,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn wrong(data:&Bytes)->I64{data.len()}",
         "fn wrong(data:&Bytes)->Unit{let _=print_u64(data.len())}",
         "fn wrong(data:&Bytes,index:U64)->U8{data.at(index)}",
-        "fn wrong(data:&List[U8],index:U64)->U8{data.at(index)}",
+        "fn wrong(data:&List[U8],index:U64)->U8{data[index]}",
         "fn wrong(data:&mut Bytes,index:U64)->Unit{data.set(index,0)}",
         "fn wrong(data:ByteView,start:U64)->Unit{let _=data.slice(start,start)}",
         "fn wrong(index:U64)->Unit{let _=argument(index)}",

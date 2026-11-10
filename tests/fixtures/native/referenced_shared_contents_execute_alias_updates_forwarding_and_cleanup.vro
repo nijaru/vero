@@ -55,7 +55,7 @@ copy(&row)}
     print_view(target.piece)?
     var values:List[ByteView['static]]=list()
     add(&mut values,b"G")
-    print_view(values.at(0))?
+    print_view(values[0])?
     let temporary=(&Row{piece:b"H",other:b"unused"}).piece
     print_view(temporary)?
     var outer=Outer{row:Row{piece:b"I",other:b"unused"},count:0}

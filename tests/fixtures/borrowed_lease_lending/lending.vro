@@ -14,14 +14,14 @@ fn main()->Result[I64,IoError]{
             var input=source.Source.new(Observe{item:items})
             {
                 let chosen=match source.nonempty(&mut input){Ok(frame)=>{frame},Err(_)=>{return Ok(3)}}
-                print_i64(**chosen.lease.get().item.at(0).get())?
-                print_i64(**chosen.lease.get().item.at(1).get())?
+                print_i64(**chosen.lease.get().item[0].get())?
+                print_i64(**chosen.lease.get().item[1].get())?
             }
             print_i64(input.cursor)?
             {
                 let last=match input.next(){Ok(frame)=>{frame},Err(_)=>{return Ok(4)}}
-                print_i64(**last.lease.get().item.at(0).get())?
-                print_i64(**last.lease.get().item.at(1).get())?
+                print_i64(**last.lease.get().item[0].get())?
+                print_i64(**last.lease.get().item[1].get())?
             }
             print_i64(input.cursor)?
             match input.next(){Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(5)}}

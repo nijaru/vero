@@ -42,7 +42,7 @@ fn main()->Result[I64,IoError]{
         xs.push(Counted{writer:line.Line.new(&mut a),count:&mut first})
         xs.push(Counted{writer:line.Line.new(&mut b),count:&mut second})
         let values=forward(xs)
-        print_view(values.at(0).writer.get().view())?;print_view(b"\n")?
+        print_view(values[0].writer.get().view())?;print_view(b"\n")?
     }
     print_view(a.view())?;print_view(b.view())?
     print_i64(first)?;print_i64(second)?

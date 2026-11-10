@@ -13,7 +13,7 @@ fn main()->Result[I64,SliceError]{let text=try_cut(cut("é"))?;Ok(I64.from(text.
 fn cut['a](raw:&'a Bytes)->Result[ByteView['a],Failure]{raw.try_slice(0,raw.len())}
 fn main()->I64{var raw=bytes();match cut(&raw){Ok(part)=>{I64.from(part.len())},Err(error)=>{raw.push(255);match error{Failure.Bounds=>{1},Failure.Boundary(offset)=>{I64.from(offset)}}}}}"#,
         r#"struct Row['a]{part:TextView['a]}
-fn main()->Result[I64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved.at(0).count_scalars()))}"#,
+fn main()->Result[I64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved[0].count_scalars()))}"#,
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }

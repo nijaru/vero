@@ -46,7 +46,7 @@ fn main()->Result[I64,IoError] {
     print_i64(token_size(&token))?
     var entries:List[Link]=list()
     entries.push(Link{first:b"list",second:b"element"})
-    print_view(entries.at(0).first)?
+    print_view(entries[0].first)?
     var data=bytes()
     data.push(1)
     let envelope=Envelope{link:Link{first:b"affine",second:b"owned"},payload:move data}

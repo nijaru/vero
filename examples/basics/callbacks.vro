@@ -16,6 +16,6 @@ fn main() -> Result[Unit, IoError] {
     let callback: fnptr(I64) -> I64 = identity
     let factory: fnptr() -> List[I64] = make_values
     let values = factory()
-    print_i64(apply(callback, values.at(0)))?
+    print_i64(apply(callback, values[0]))?
     Ok(())
 }

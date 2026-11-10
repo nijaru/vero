@@ -11,10 +11,10 @@ fn make(n:I64)->Node{
 fn total(root:&Node)->I64{
     var sum=root.n
     var i=0
-    while i<root.children.len(){sum=sum+total(&root.children.at(i));i=i+1}
+    while i<root.children.len(){sum=sum+total(&root.children[i]);i=i+1}
     sum
 }
-fn first['a](root:&'a Node)->&'a Node{&root.children.at(0)}
+fn first['a](root:&'a Node)->&'a Node{&root.children[0]}
 fn fail(node:Node)->Result[I64,IoError]{Err(IoError.Read)}
 struct Fork{branches:List[Choice],tag:U8,guard:Log}
 enum Choice{End,More(Fork)}
@@ -31,7 +31,7 @@ fn main()->Result[I64,IoError]{
     var choices:List[Choice]=list()
     choices.push(Choice.More(Fork{branches:list(),tag:7,guard:Log{n:17}}))
     let fork=Fork{branches:move choices,tag:8,guard:Log{n:18}}
-    match &fork.branches.at(0){
+    match &fork.branches[0]{
         Choice.End=>{},
         Choice.More(f)=>{print_i64(I64.from(f.tag))?}
     }

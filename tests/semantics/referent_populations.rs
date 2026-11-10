@@ -41,22 +41,22 @@ var out=identity(relay(items))
 "#;
     for (tail, code, conflicting_use) in [
         (
-            "out.at(0).data.push(9);Ok(0)",
+            "let shared=&out;shared[0].data.push(9);Ok(0)",
             "B004",
-            "out.at(0).data.push(9)",
+            "shared[0].data.push(9)",
         ),
         (
-            "let held=out.at(0).data.view();let _=out;print_view(held)?;Ok(0)",
+            "let held=out[0].data.view();let _=out;print_view(held)?;Ok(0)",
             "B002",
             "out",
         ),
         (
-            "a.push(67);print_view(out.at(0).data.view())?;Ok(0)",
+            "a.push(67);print_view(out[0].data.view())?;Ok(0)",
             "B002",
             "a.push(67)",
         ),
         (
-            "let held=out.at(0).data.view();var n=0;while n<2{out=relay(out);n=n+1};print_view(held)?;Ok(0)",
+            "let held=out[0].data.view();var n=0;while n<2{out=relay(out);n=n+1};print_view(held)?;Ok(0)",
             "B002",
             "out",
         ),

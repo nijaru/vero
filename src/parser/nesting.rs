@@ -93,12 +93,15 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                     push(Node::Expr(left));
                     push(Node::Expr(right));
                 }
-                ExprKind::Specialize { base, arguments } => {
-                    for arg in arguments {
-                        argument(arg);
+                ExprKind::Bracket { base, arguments } => {
+                    for arg in &arguments.terms {
+                        if let crate::ast::BracketArg::Term(term) = arg {
+                            push(Node::Expr(term));
+                        }
                     }
                     push(Node::Expr(base));
                 }
+                ExprKind::TypeForm(ty) => push(Node::Type(ty)),
                 ExprKind::Call { callee, args } => {
                     push(Node::Expr(callee));
                     for arg in args {

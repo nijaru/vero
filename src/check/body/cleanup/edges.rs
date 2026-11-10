@@ -19,6 +19,14 @@ impl FunctionChecker<'_> {
         let inference = self.inference.origin_checkpoint();
         let arguments = self.active_arguments.split_off(preparations.0);
         let values = self.active_values.split_off(preparations.1);
+        // Crossed indexing prefixes have no future address use. Outer indices
+        // surrounding an inner loop still retain their containing storage.
+        let index_boundary = self
+            .index_storage
+            .iter()
+            .position(|capture| capture.region >= boundary)
+            .unwrap_or(self.index_storage.len());
+        let indices = self.index_storage.split_off(index_boundary);
         let previous_live = std::mem::replace(&mut self.live, live.clone());
         let result = (|| {
             // Result bits have already transferred. Keep their DATA independent
@@ -47,6 +55,7 @@ impl FunctionChecker<'_> {
         self.active_arguments.extend(arguments);
         self.active_values.truncate(preparations.1);
         self.active_values.extend(values);
+        self.index_storage.extend(indices);
         self.live = previous_live;
         result
     }

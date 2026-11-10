@@ -1,3 +1,5 @@
+#[path = "semantics/indexing.rs"]
+mod indexing;
 mod support;
 
 #[path = "semantics/slices.rs"]

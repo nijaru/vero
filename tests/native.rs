@@ -798,7 +798,7 @@ fn main() -> Result[I64, IoError] {{
             "bottom.vro",
             format!(
                 r#"
-fn stop()->Never{{let list:List[Never]=list();list.at(0)}}
+fn stop()->Never{{let list:List[Never]=list();list[0]}}
 fn target(a:I64,b:I64)->I64{{let _=print_i64(999);a+b}}
 fn effect()->I64{{let _=print_i64(2);2}}
 fn main()->I64{{{body}}}
@@ -810,7 +810,7 @@ fn main()->I64{{{body}}}
             &Command::new(binary).output().unwrap(),
             70,
             b"2\n",
-            trap::message(&source, "list.at(0)", "index out of bounds").as_bytes(),
+            trap::message(&source, "list[0]", "index out of bounds").as_bytes(),
         );
     }
 }

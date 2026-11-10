@@ -2,7 +2,7 @@
 fn escape()->I64{var values:List[int]=list();values.push({return 9})}
 fn main()->I64{
     var values:List[int]=list();values.push(values.len());values.push(values.len());
-    let _=print_int(values.at(0));let _=print_int(values.at(1));
+    let _=print_int(values[0]);let _=print_int(values[1]);
     var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);
     let _=print_u64(U64.from(bytes.at(0)));
     let view=bytes.view();bytes.push(U8.from(view.len()));

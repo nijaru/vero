@@ -479,7 +479,7 @@ impl ValueTypes<'_> {
             return Ok(None);
         }
         let primitive = prefix == ["Bytes"];
-        let field = if let ast::ExprKind::Specialize { base, .. } = &callee.kind {
+        let field = if let ast::ExprKind::Bracket { base, .. } = &callee.kind {
             base.as_ref()
         } else {
             callee

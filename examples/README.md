@@ -120,8 +120,8 @@ It prints `A`, `A`, `B`, `AC`, `BD` on separate lines and exits zero. Generic
 disposal runs the leases' cleanup, returning their borrowed descriptors; both pools
 can check out their buffers again. The pools still retain the backing loans, so
 only after the pools end can the original buffers grow. A live getter still
-prevents consuming the collection. This concrete route does not supply mutable
-List element access or general nested resource recovery.
+prevents consuming the collection. This concrete route does not qualify general
+nested resource recovery; ordinary checked List indexing has its own access rules.
 
 ### Leases of shared buffer views
 
@@ -136,7 +136,7 @@ cargo run --locked -- run examples/resources/views.vro
 
 It prints `A`, `A`, `B`, `A`, `AC`, `BD` on separate lines and exits zero.
 Collection cleanup returns the actual views to their pools for another checkout.
-Copying a ByteView through `*forwarded.at(0).get()` copies only the shared descriptor,
+Copying a ByteView through `*forwarded[0].get()` copies only the shared descriptor,
 not a lease or buffer. That copy remains valid after both the collection and pools
 end. Only after its last use can the original buffers grow.
 
@@ -162,7 +162,8 @@ It prints `A`, `A`, `B`, `A`, `C` on separate lines. Each writer borrows
 its actual backing Bytes. Explicit `finish` and Drop share an idempotent newline
 operation: the first writer is already finished, and collection cleanup finishes
 the second. Both original buffers are available after the collection ends.
-`at(0).get()` reads through a short getter; `at(0).finish()` remains forbidden.
+`lines[0].get()` reads through a short getter. Shared access to the List still
+cannot call `finish`; indexing no longer imposes a separate read-only-element rule.
 
 This qualifies terminal borrowing hooks with borrow-free Exclusive referents,
 not every resource type. The shared-view example also permits Shared-only borrowing

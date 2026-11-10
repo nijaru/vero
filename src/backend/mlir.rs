@@ -933,6 +933,39 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let inner = self.expr(inner)?;
                 self.field(&inner, *field)
             }
+            ExprKind::Index { base, index } => {
+                // Preserve the base address before effects; load mutable sequence
+                // metadata only after the index completes.
+                let base = self.expr(base)?;
+                let index = self.expr(index)?;
+                let index = self.load(&index);
+                let ptr = if matches!(base.ty, Ty::List(_)) {
+                    let handle = self.load(&base);
+                    let (site, length) = self.location();
+                    self.rt(
+                        "k_rt_list_at",
+                        &[
+                            (&handle, PTR),
+                            (&index, "i64"),
+                            (&site, PTR),
+                            (&length, "i64"),
+                        ],
+                        Some(PTR),
+                    )
+                    .unwrap()
+                } else {
+                    let (data, length) = self.descriptor(&base);
+                    let invalid = self.cmp("uge", &index, &length);
+                    self.trap_if(&invalid, 2);
+                    let llvm = self.module.llvm(&expr.ty);
+                    self.op(format!("llvm.getelementptr inbounds {data}[{index}] : ({PTR}, i64) -> {PTR}, {llvm}"))
+                };
+                Value {
+                    ptr,
+                    ty: expr.ty.clone(),
+                    storage: Storage::Borrowed,
+                }
+            }
             ExprKind::Unary(op, inner) => {
                 let value = self.expr(inner)?;
                 let value = self.load(&value);
@@ -1568,28 +1601,6 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
                     };
                 self.materialize(ty, &length)
-            }
-            Builtin::ListAt => {
-                let (site, length) = self.location();
-                let handle = self.load(&args[0]);
-                let index = self.load(&args[1]);
-                let ptr = self
-                    .rt(
-                        "k_rt_list_at",
-                        &[
-                            (&handle, PTR),
-                            (&index, "i64"),
-                            (&site, PTR),
-                            (&length, "i64"),
-                        ],
-                        Some(PTR),
-                    )
-                    .unwrap();
-                Value {
-                    ptr,
-                    ty: ty.clone(),
-                    storage: Storage::Borrowed,
-                }
             }
             Builtin::ByteAt => {
                 let index = self.load(&args[1]);

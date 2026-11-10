@@ -437,7 +437,11 @@ impl Inference {
             | ir::ExprKind::Unary(_, value)
             | ir::ExprKind::Field(value, _)
             | ir::ExprKind::Try(value) => self.expression(value),
-            ir::ExprKind::Binary(_, left, right) => {
+            ir::ExprKind::Binary(_, left, right)
+            | ir::ExprKind::Index {
+                base: left,
+                index: right,
+            } => {
                 self.expression(left);
                 self.expression(right);
             }

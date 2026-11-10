@@ -143,6 +143,13 @@ Any top-level origin, including `'_`, selects the full declaration-ordered vecto
 all origin positions must then be written. Nested origins inside a type argument do
 not select that mode. Mapping never retries after rejection.
 
+In an expression, brackets on a declaration apply type/origin arguments; brackets
+on an ordinary value select one List/Slice element using a native int expression.
+A nearer value binding wins even when indexing that value is invalid. Callable fields
+and function-pointer locals are values, not generic declarations. Chained indices
+are allowed; applying the same declaration twice is not. Type arguments cannot
+contain executable blocks or calls.
+
 An absent local/value list infers required types and origins. Explicit `[]` can infer
 origins, but cannot omit a required type argument. Named-type syntax preserves this
 distinction too: local `Holder` can infer T, while `Holder[]` rejects if T is required.
@@ -1079,8 +1086,9 @@ Independently rooted output data has an opaque alias footprint, not an invented 
 address: new owned backing remains independent, while incoming sources, outside loans,
 and unknown provenance remain conservative. Actual inserted or supplied references
 retain their own backing dependencies.
-`List.at` remains readonly and nontaking. No population envelope proves that two
-indexes identify independent referents or supplies an exact member holder.
+Indexed affine elements remain nontaking. No population envelope proves that two
+indices identify independent referents or supplies an exact member holder; a shared
+access path still clamps embedded exclusive references to shared access.
 Source-less cycles cannot bootstrap established collection/family proofs;
 unconditional bottom-result factories remain restricted. Results without raw suppliers remain conservative when an unresolved
 opaque incoming family could supply data. General resource-bearing Exclusive collection
@@ -1445,7 +1453,6 @@ original input may duplicate it. Structured native causes/writers are not delive
 | as_bytes() | TextView -> same-origin ByteView |
 | count_scalars() | TextView -> scanned int count |
 | at(index) | Bytes/ByteView, int index -> U8 |
-| at(index) | List -> Copy item or read-only affine element place for projections/read calls |
 | view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
 | view_mut() | Exclusive List -> &mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
@@ -1463,19 +1470,37 @@ Reference-storage leases still constrain children reached through `&mut &mut Sli
 Ending a view does not destroy elements, and an int length result retains no view loan.
 
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
-is not an alias for &Slice[U8]. Generic slice element access, slicing, get/get_mut,
-split_at_mut, and mutable List element access are not delivered.
-Current List.at also supports read-only affine element projections. The accepted
-design uses checked indexing and indexed assignment rather than at/set methods;
-get/get_mut provide optional element references. Preserve evaluation effects when
-migrating calls: method preparation and RHS-first assignment have different orders.
-That API change belongs to the container migration, not a compatibility alias.
+is not an alias for &Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
+remains Bytes-only; List.at is removed. Array, generic slice slicing, get/get_mut and split_at_mut are
+not delivered.
+
+`sequence[index]` is a checked List/Slice element place. Reading an element by value
+requires Copy; `&sequence[index]` and `&mut sequence[index]` do not. Exclusive borrowing
+and initialized indexed assignment require writable access, and assignment destroys
+the displaced element. Affine elements cannot move out, even through an exclusive
+reference. Dynamic indices do not prove disjointness for two exclusive references.
+Generic helpers can return shared/exclusive indexed references while retaining actual
+owner and stored-reference dependencies; no Copy or static bound is needed to borrow.
+
+Indexing evaluates its base first and its native int index exactly once. A place base
+preserves its identity and containing storage, without borrowing all sequence contents
+early. After index effects, checking and native execution use the current initialization,
+descriptor, length and buffer before forming the element address. Thus
+`xs[{xs.push(value);0}]` can grow xs, while `xs.view()[{xs.push(value);0}]` conflicts
+with the already formed view. Replacing a local slice reference during the index changes
+which sequence is indexed; earlier children still borrow their original sequence.
+Nested containing buffers cannot be invalidated while their element-slot address is
+captured. Nonplace bases are ordinary frozen values/temporary owners in the existing
+full-expression region, with no lifetime extension. Indexed assignment evaluates its
+RHS before the base and index. Method receivers still prepare before their arguments;
+indexing creates no call reservation by itself.
 List/Bytes empty construction allocates neither payload nor owner metadata; empty
 copy/append likewise need none. First nonempty insertion may allocate. All logical
 counts and object byte extents are bounded by int.MAX, including zero-sized List
 elements whose counts and cleanup are independent of payload bytes. Nonzero storage
-must also fit the target's allocation layout. Negative or out-of-range at/set indexes
-trap before element address formation or mutation.
+must also fit the target's allocation layout. Negative or out-of-range indices and
+at/set arguments trap before element address formation or mutation. Empty sequences
+provide no element permission, including when the element is zero-sized.
 
 Bytes.try_reserve is ordinary checked std.alloc source over a private runtime primitive.
 Fallible incremental growth is amortized; no exact capacity or growth factor is promised.
@@ -1664,10 +1689,10 @@ proposal. The following are **not current compiler capabilities**:
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles, bounded partial field transfer and exact repair |
-| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
+| Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Generic byte/slice aliases and indexed borrowing, including get_mut/split_at_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
+| Sizes/resources | Generic byte/slice aliases, optional element lookup and get_mut/split_at_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

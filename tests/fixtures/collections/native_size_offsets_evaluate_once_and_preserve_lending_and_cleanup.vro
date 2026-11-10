@@ -17,10 +17,10 @@ fn main()->Result[I64,IoError]{
     tokens.push(Token{n:80});tokens.push(Token{n:81})
     let count:int=tokens.len()
     print_i64(I64.from(count))?
-    print_i64(tokens.at(offset(2)).n)?
+    print_i64(tokens[offset(2)].n)?
     var i=0
     var sum=0
-    while i<tokens.len(){sum=sum+tokens.at(i).n;i=i+1}
+    while i<tokens.len(){sum=sum+tokens[i].n;i=i+1}
     print_i64(sum)?
     Ok(0)
 }

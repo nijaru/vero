@@ -183,8 +183,16 @@ receive the hosted entry context and element address; opaque lists retain that
 context until destruction, allowing destructor code to access arguments without
 a global store. Empty lists have no elements or callback obligation; the first
 insertion registers that metadata. The entry context outlives all generated owners. Push
-transfers an initialized value without cloning. Indexed affine elements remain borrowed;
-they are not boxed individually or independently destroyed. Byte indexing lowers
+transfers an initialized value without cloning. Checked List indexing uses
+`k_rt_list_at` only after index effects finish; the handle is loaded from the captured
+owner slot at that point. Slice places carry fat-descriptor storage, not an element
+pointer. Checked Index evaluates that recipe before the index, then extracts its
+current data/length, checks bounds and forms the element address. A nonplace base
+already contains frozen owned bits. Indexed Copy reads load the resulting place;
+affine elements remain borrowed and cannot be extracted. Indexed assignment follows
+ordinary RHS-first replacement and destroys the old initialized element at its actual
+runtime address. Neither Slice storage-shape traversal nor indexed borrowing creates
+an owned Slice layout or per-element boxing. Byte indexing lowers
 into an unsigned bounds check and native byte load. Since every valid length fits
 int.MAX, that comparison rejects negative int indexes as well as high positive ones
 before computing an element address. Immutable byte parameters

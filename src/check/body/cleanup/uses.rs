@@ -91,7 +91,7 @@ impl FunctionChecker<'_> {
                 };
                 // Check ordinary rights at the source destination, not at a
                 // generated Element projection. Destroying a whole List visits
-                // its elements; this does not make at() a writable source place.
+                // its elements; source indexed writes check their own destination.
                 self.writable(&destination, span)
             }
             CallSite::Member { scope, path } => {

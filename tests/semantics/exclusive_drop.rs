@@ -220,13 +220,13 @@ struct Mixed['a]{counter:&'a mut I64,views:List[&'a I64]}
 impl['a] Drop for Mixed['a]{
     fn drop(self:&mut Mixed['a])->Unit{
         *self.counter=*self.counter+I64.from(self.views.len())
-        let _=print_i64(*self.views.at(0))
+        let _=print_i64(*self.views[0])
     }
 }
 struct Rows['slot,'data]{views:&'slot mut List[&'data I64]}
 impl['slot,'data] Drop for Rows['slot,'data]{
     fn drop(self:&mut Rows['slot,'data])->Unit{
-        self.views.push(self.views.at(0))
+        self.views.push(self.views[0])
     }
 }
 "#;
@@ -254,7 +254,7 @@ fn main()->I64{
     views.push(&first)
     {let rows=Rows{views:&mut views}}
     let _=print_i64(I64.from(views.len()))
-    let _=print_i64(*views.at(1))
+    let _=print_i64(*views[1])
     0
 }
 "#;

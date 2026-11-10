@@ -56,7 +56,7 @@ fn only_immediate_addresses_defer_exclusive_activation() {
 #[test]
 fn builtin_receivers_share_the_reservation_lifecycle() {
     for body in [
-        "var values:List[int]=list();values.push(values.len());I64.from(values.at(0))",
+        "var values:List[int]=list();values.push(values.len());I64.from(values[0])",
         "var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);I64.from(bytes.at(0))",
         "var bytes=bytes();let view=bytes.view();bytes.push(U8.from(view.len()));I64.from(bytes.len())",
         "var bytes=bytes();let p=&mut bytes;p.push(U8.from(p.len()));I64.from(p.len())",

@@ -509,7 +509,7 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
         ),
         (
             "enum E['a]{Empty}\nfn main()->I64{let E=1;E['static].Empty()}",
-            "T010",
+            "T001",
         ),
         ("fn f['a]()->I64{0}\nfn main()->I64{f['static]}", "T001"),
     ] {
@@ -554,8 +554,8 @@ fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
             "fn gate['a]()->I64 where 'a:'static{1}\nfn f['a](p:&'a I64)->I64{gate['a]()}\nfn main()->I64{0}",
             "B003",
         ),
-        ("fn main()->I64{let f=1;f['static](1)}", "T010"),
-        ("fn main()->I64{(1)['static](1)}", "T010"),
+        ("fn main()->I64{let f=1;f['static](1)}", "T001"),
+        ("fn main()->I64{(1)['static](1)}", "T001"),
         (
             "struct Token['a]{}\nfn token['a]()->Token['a]{Token{}}\nfn main()->I64{let token=token['_]();0}",
             "T001",
@@ -852,15 +852,15 @@ fn affine_transfer_and_exclusive_access() {
         "fn use(x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n = use(move x)\nI64.from(x.len()) }",
         "fn steal(x: &Bytes) -> Bytes { move *x }\nfn main() -> I64 { 0 }",
         "struct Packet { data: Bytes }\nfn steal() -> Bytes { Packet { data: bytes() }.data }\nfn main() -> I64 { 0 }",
-        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = xs.at(0)\nI64.from(stolen.len()) }",
-        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = move xs.at(0)\nI64.from(stolen.len()) }",
+        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = xs[0]\nI64.from(stolen.len()) }",
+        "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = move xs[0]\nI64.from(stolen.len()) }",
         "fn use(x: Bytes) -> Bool { true }\nfn main() -> I64 { let x = bytes()\nwhile use(move x) {}\n0 }",
     ] {
         rejects(source, "B001");
     }
     rejects("fn main() -> I64 { let x = bytes()\nx.push(1)\n0 }", "B004");
     rejects(
-        "fn use(x: &mut Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nuse(&mut xs.at(0)) }",
+        "fn use(x: &mut Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet shared=&xs;use(&mut shared[0]) }",
         "B004",
     );
     rejects(
@@ -1641,19 +1641,19 @@ fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
 fn shared_list_components_check_storage_and_invariant_applications() {
     for (source, code) in [
         (
-            "fn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nsaved.push(data.view())}\nI64.from(saved.at(0).len())}",
+            "fn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nsaved.push(data.view())}\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nappend(&mut saved,data.view())}\nI64.from(saved.at(0).len())}",
+            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nappend(&mut saved,data.view())}\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn main()->I64{var saved:List[ByteView]=list()\nsaved.push(bytes().view())\nI64.from(saved.at(0).len())}",
+            "fn main()->I64{var saved:List[ByteView]=list()\nsaved.push(bytes().view())\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\nappend(&mut saved,bytes().view())\nI64.from(saved.at(0).len())}",
+            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->Unit{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\nappend(&mut saved,bytes().view())\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
@@ -1665,7 +1665,7 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B002",
         ),
         (
-            "fn main()->I64{var owners:List[Bytes]=list()\nowners.push(bytes())\nlet view=owners.at(0).view()\nowners.push(bytes())\nI64.from(view.len())}",
+            "fn main()->I64{var owners:List[Bytes]=list()\nowners.push(bytes())\nlet view=owners[0].view()\nowners.push(bytes())\nI64.from(view.len())}",
             "B002",
         ),
         (
@@ -1748,7 +1748,7 @@ fn loop_stable_list_outputs_and_stores_retain_appended_components() {
         "save(&mut result,&saved)",
     ] {
         let source = format!(
-            "fn identity['a](saved:List[ByteView['a]])->List[ByteView['a]]{{move saved}}\nfn save['a](target:&mut List[ByteView['a]],source:&List[ByteView['a]])->Unit{{if source.len()>0 {{target.push(source.at(0))}}}}\nfn main()->I64{{var result:List[ByteView]=list()\n{{var data=bytes()\ndata.push(65)\nvar saved:List[ByteView]=list()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\nI64.from(result.at(0).len())}}"
+            "fn identity['a](saved:List[ByteView['a]])->List[ByteView['a]]{{move saved}}\nfn save['a](target:&mut List[ByteView['a]],source:&List[ByteView['a]])->Unit{{if source.len()>0 {{target.push(source[0])}}}}\nfn main()->I64{{var result:List[ByteView]=list()\n{{var data=bytes()\ndata.push(65)\nvar saved:List[ByteView]=list()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\nI64.from(result[0].len())}}"
         );
         rejects(&source, "B003");
     }
@@ -1800,7 +1800,7 @@ fn save['rho,'a](target:&'rho mut Row['a], value:ByteView['a])->Unit{target.piec
 fn main()->Result[I64,IoError]{var row:Row['static]=Row{piece:b"A"};save(&mut row,b"B"); print_view(row.piece)?;Ok(0)}
 "#,
         r#"fn add['rho,'a](values:&'rho mut List[ByteView['a]],value:ByteView['a])->Unit{values.push(value)}
-fn main()->Result[I64,IoError]{var values:List[ByteView['static]]=list();add(&mut values,b"A");print_view(values.at(0))?;Ok(0)}
+fn main()->Result[I64,IoError]{var values:List[ByteView['static]]=list();add(&mut values,b"A");print_view(values[0])?;Ok(0)}
 "#,
         r#"fn copy['rho,'a](value:&'rho ByteView['a])->ByteView['a]{*value}
 fn main()->Result[I64,IoError]{let value=b"A";let slot=&value;let outer=&slot;print_view(copy(*outer))?;Ok(0)}
@@ -1892,7 +1892,7 @@ let alias=&mut saved
 var done=false
 while !done {alias.push(data.view());done=true}
 data.push(66)
-print_view(alias.at(0))?
+print_view(alias[0])?
 Ok(0)
 }"#,
             "B002",

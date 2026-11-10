@@ -7,7 +7,7 @@ fn lower_bound(values: &List[int], key: int, before: fnptr(int, int) -> Bool) ->
     var high = values.len()
     while low < high {
         let middle = low + (high - low) / 2
-        if before(values.at(middle), key) {
+        if before(values[middle], key) {
             low = middle + 1
         } else {
             high = middle

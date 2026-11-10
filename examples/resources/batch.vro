@@ -16,7 +16,7 @@ pub fn run() -> Result[I64, IoError] {
         lines.push(first_line)
         lines.push(line.Line.new(&mut second))
         let lines = forward(forward(lines))
-        print_view(lines.at(0).get().view())?
+        print_view(lines[0].get().view())?
     }
     print_view(first.view())?
     print_view(second.view())?

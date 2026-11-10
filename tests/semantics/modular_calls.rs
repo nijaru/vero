@@ -151,7 +151,7 @@ fn weak['slot](value:&'slot I64)->List[&'slot I64]{weak(value)}
 "#;
     check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     let source = format!(
-        "{declarations}\nfn bad['slot](value:&'slot I64)->&'slot I64{{weak(value).at(0)}}\nfn main()->I64{{0}}"
+        "{declarations}\nfn bad['slot](value:&'slot I64)->&'slot I64{{weak(value)[0]}}\nfn main()->I64{{0}}"
     );
     let error = check_source(&source)
         .err()

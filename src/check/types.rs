@@ -442,8 +442,7 @@ fn member_shape(program: &crate::ir::CheckedProgram, root: &Ty) -> MemberShape {
             vec![]
         } else {
             program
-                .destruction(&ty)
-                .contents
+                .storage_shape(&ty)
                 .components()
                 .map(|(_, child)| child)
                 .collect::<Vec<_>>()
@@ -556,7 +555,7 @@ pub(super) fn supported_context(
                 )?;
             }
             _ => {
-                for (component, child) in program.destruction(ty).contents.components() {
+                for (component, child) in program.storage_shape(ty).components() {
                     let context = if component == crate::ir::borrowing::Component::Element {
                         context.element()
                     } else {

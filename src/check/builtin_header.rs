@@ -18,13 +18,12 @@ pub(super) struct BuiltinHeader {
 }
 
 impl BuiltinHeader {
-    pub fn method(receiver: &Ty, name: &str, span: Span) -> Result<Builtin> {
+    pub fn method(name: &str, span: Span) -> Result<Builtin> {
         Ok(match name {
             "mul_add" => Builtin::MulAdd,
             "len" => Builtin::Len,
             "as_bytes" => Builtin::AsBytes,
             "count_scalars" => Builtin::CountScalars,
-            "at" if matches!(receiver, Ty::List(_)) => Builtin::ListAt,
             "at" => Builtin::ByteAt,
             "slice" => Builtin::Slice,
             "try_slice" => Builtin::TrySlice,
@@ -251,12 +250,6 @@ impl BuiltinHeader {
                         Ty::Integer(crate::ir::IntegerType::U8),
                         vec![Ty::Integer(ir::IntegerType::Int)],
                     ),
-                    Builtin::ListAt => {
-                        let Ty::List(item) = receiver else {
-                            unreachable!("resolved list element access requires a List")
-                        };
-                        (*item.clone(), vec![Ty::Integer(ir::IntegerType::Int)])
-                    }
                     Builtin::Slice | Builtin::TrySlice
                         if matches!(*receiver, Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_)) =>
                     {

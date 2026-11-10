@@ -2,7 +2,7 @@ fn total(values: &List[I64]) -> I64 {
     var sum = 0
     var index: int = 0
     while index < values.len() {
-        sum = sum + values.at(index)
+        sum = sum + values[index]
         index = index + 1
     }
     sum

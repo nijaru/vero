@@ -135,7 +135,8 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        let ty = self.nominal(&path.path().expect("parsed record path"), expected, span)?;
+        let resolved = self.declaration_path(path)?;
+        let ty = self.nominal(&resolved, expected, span)?;
         let Ty::Record(record, _) = &ty else {
             return Err(Diagnostic::new(
                 span,

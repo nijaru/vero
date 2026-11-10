@@ -164,6 +164,32 @@ impl<'a> Parser<'a> {
         Ok((arguments, end))
     }
 
+    fn bracket_arguments(&mut self) -> Result<(BracketArgs, Span)> {
+        self.expect(&Kind::LBracket, "'['")?;
+        self.newlines();
+        let mut terms = Vec::new();
+        while !self.at(&Kind::RBracket) {
+            let origin = matches!(self.peek().kind, Kind::Origin(_))
+                && !self
+                    .tokens
+                    .as_slice()
+                    .get(1)
+                    .is_some_and(|t| t.kind == Kind::Colon);
+            terms.push(if origin {
+                BracketArg::Origin(self.origin()?)
+            } else {
+                BracketArg::Term(self.expr(0, true, true)?)
+            });
+            self.newlines();
+            if self.eat(&Kind::Comma).is_none() {
+                break;
+            }
+            self.newlines();
+        }
+        let end = self.expect(&Kind::RBracket, "']' after bracket arguments")?;
+        Ok((BracketArgs::new(terms), end))
+    }
+
     fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
         self.outlives_bounds(false)?
             .into_iter()
@@ -637,13 +663,10 @@ impl<'a> Parser<'a> {
                     kind: ExprKind::Field(Box::new(path), name),
                 };
             } else if self.at(&Kind::LBracket) {
-                let (arguments, end) = self.application_arguments()?;
-                if matches!(path.kind, ExprKind::Specialize { .. }) {
-                    return Err(self.error("a declaration takes one application"));
-                }
+                let (arguments, end) = self.bracket_arguments()?;
                 path = Expr {
                     span: path.span.join(end),
-                    kind: ExprKind::Specialize {
+                    kind: ExprKind::Bracket {
                         base: Box::new(path),
                         arguments,
                     },
@@ -1079,12 +1102,15 @@ impl<'a> Parser<'a> {
                     if self.eat(&Kind::Assign).is_some() {
                         if !matches!(
                             value.kind,
-                            ExprKind::Name(_) | ExprKind::Field(_, _) | ExprKind::Deref(_)
+                            ExprKind::Name(_)
+                                | ExprKind::Field(_, _)
+                                | ExprKind::Deref(_)
+                                | ExprKind::Bracket { .. }
                         ) {
                             return Err(Diagnostic::new(
                                 value.span,
                                 "parse",
-                                "assignment target must be a name, field, or dereference",
+                                "assignment target must be a name, field, dereference, or indexed place",
                             ));
                         }
                         let rhs = self.expr(0, true, false)?;
@@ -1221,13 +1247,10 @@ impl<'a> Parser<'a> {
             // Suffixes bind more tightly than all prefix and binary operators.
             if min_bp <= 21 {
                 if self.at(&Kind::LBracket) {
-                    let (arguments, end) = self.application_arguments()?;
-                    if matches!(left.kind, ExprKind::Specialize { .. }) {
-                        return Err(self.error("a declaration takes one application"));
-                    }
+                    let (arguments, end) = self.bracket_arguments()?;
                     left = Expr {
                         span: left.span.join(end),
-                        kind: ExprKind::Specialize {
+                        kind: ExprKind::Bracket {
                             base: Box::new(left),
                             arguments,
                         },
@@ -1246,6 +1269,38 @@ impl<'a> Parser<'a> {
                         self.newlines();
                     }
                     let end = self.expect(&Kind::RParen, "')' after arguments")?;
+                    if matches!(&left.kind, ExprKind::Name(name) if name == "fnptr")
+                        && self.at_after_newlines(&Kind::Arrow)
+                    {
+                        self.newlines();
+                        self.bump(); // arrow distinguishes a signature from a runtime call
+                        let params = args
+                            .iter()
+                            .map(|arg| {
+                                arg.type_form().ok_or_else(|| {
+                                    Diagnostic::new(
+                                        arg.span,
+                                        "parse",
+                                        "expected a function-pointer parameter type",
+                                    )
+                                })
+                            })
+                            .collect::<Result<Vec<_>>>()?;
+                        let result = self.ty(true)?;
+                        let ty = TypeExpr {
+                            span: left.span.join(result.span),
+                            kind: TypeExprKind::FunctionPointer {
+                                invocation: None,
+                                params,
+                                result: Box::new(result),
+                            },
+                        };
+                        left = Expr {
+                            span: ty.span,
+                            kind: ExprKind::TypeForm(ty),
+                        };
+                        continue;
+                    }
                     left = Expr {
                         span: left.span.join(end),
                         kind: ExprKind::Call {
@@ -1433,11 +1488,40 @@ impl<'a> Parser<'a> {
                     span: start.join(end),
                 });
             }
+            Kind::For => {
+                let ty = self.ty(true)?;
+                return Ok(Expr {
+                    span: ty.span,
+                    kind: ExprKind::TypeForm(ty),
+                });
+            }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
             Kind::Amp | Kind::And => {
                 let start = self.reference_prefix().expect("reference prefix");
                 if multiline {
                     self.newlines();
+                }
+                if matches!(self.peek().kind, Kind::Origin(_)) {
+                    let origin = Some(self.origin()?);
+                    self.newlines();
+                    let exclusive = self.eat(&Kind::Mut).is_some();
+                    let referent = self.expr(19, records, multiline)?;
+                    let end = referent.span;
+                    let referent = referent
+                        .type_form()
+                        .ok_or_else(|| self.error("expected reference type"))?;
+                    let ty = TypeExpr {
+                        span: start.join(end),
+                        kind: TypeExprKind::Reference {
+                            origin,
+                            exclusive,
+                            referent: Box::new(referent),
+                        },
+                    };
+                    return Ok(Expr {
+                        span: ty.span,
+                        kind: ExprKind::TypeForm(ty),
+                    });
                 }
                 let exclusive = self.eat(&Kind::Mut).is_some();
                 let place = self.expr(19, records, multiline)?;
@@ -1699,14 +1783,7 @@ impl<'a> Parser<'a> {
         let path = self.value_path()?;
         let mut span = path.span;
         let wildcard = matches!(&path.kind, ExprKind::Name(name) if name == "_");
-        if !wildcard
-            && path
-                .path()
-                .expect("parsed value path")
-                .names
-                .iter()
-                .any(|part| part == "_")
-        {
+        if !wildcard && wildcard_path(&path) {
             return Err(Diagnostic::new(
                 span,
                 "parse",
@@ -1790,10 +1867,19 @@ fn byte_number(value: u8, span: Span) -> Expr {
     }
 }
 
+fn wildcard_path(expression: &Expr) -> bool {
+    match &expression.kind {
+        ExprKind::Name(name) => name == "_",
+        ExprKind::Field(base, name) => name == "_" || wildcard_path(base),
+        ExprKind::Bracket { base, .. } => wildcard_path(base),
+        _ => false,
+    }
+}
+
 fn is_path(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Name(_) => true,
-        ExprKind::Field(base, _) | ExprKind::Specialize { base, .. } => is_path(base),
+        ExprKind::Field(base, _) | ExprKind::Bracket { base, .. } => is_path(base),
         _ => false,
     }
 }
@@ -2402,6 +2488,9 @@ pub fn handle(var
         let PatternKind::Constructor { path, payload } = &arms[2].pattern.kind else {
             panic!()
         };
+        let ConstructorPath::Qualified(path) = path else {
+            panic!()
+        };
         assert_eq!(path.path().unwrap().names, ["Event", "Empty"]);
         assert!(payload.is_none());
         assert_eq!(
@@ -2997,10 +3086,12 @@ pub fn handle(var
         let ExprKind::Call { callee, args } = &expression.kind else {
             panic!("specialized call")
         };
-        let ExprKind::Specialize { base, arguments } = &callee.kind else {
+        let ExprKind::Bracket { base, arguments } = &callee.kind else {
             panic!("applied function")
         };
         let origins = arguments
+            .types()
+            .unwrap()
             .iter()
             .map(|argument| argument.origin().unwrap())
             .collect::<Vec<_>>();
@@ -3028,7 +3119,7 @@ pub fn handle(var
         assert!(matches!(
             &separated.statements[0].kind,
             StmtKind::Expr(Expr {
-                kind: ExprKind::Specialize { .. },
+                kind: ExprKind::Bracket { .. },
                 ..
             })
         ));
@@ -3055,7 +3146,7 @@ pub fn handle(var
         );
         assert_eq!(&source[ty.span.start..ty.span.end], "Result[Bytes,IoError]");
         assert!(parse("fn f()->Unit{(replace[I64]\n(x,1))}", 0).is_ok());
-        assert!(parse("fn f()->Unit{replace[I64][I64](x,1)}", 0).is_err());
+        assert!(parse("fn f()->Unit{replace[I64][I64](x,1)}", 0).is_ok());
     }
 
     #[test]
@@ -3103,8 +3194,6 @@ pub fn handle(var
             "fn f() -> Unit where 'a:'b 'c:'d {}",
             "fn f(x: &&) -> Unit {}",
             "fn f(x: &mut 'a Item) -> Unit {}",
-            "fn f() -> Unit { g['a][ 'b ]() }",
-            "fn f() -> Unit { &'a x }",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");
         }

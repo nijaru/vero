@@ -187,17 +187,17 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "shared-copy-retention",
-            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded.at(0).get()};backing.push(65);I64.from(saved.len())",
+            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded[0].get()};backing.push(65);I64.from(saved.len())",
             "B002",
         ),
         (
             "shared-readonly",
-            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded.at(0).get()=b\"x\";0",
+            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded[0].get()=b\"x\";0",
             "B004",
         ),
         (
             "collection-held",
-            "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded.at(0).get().view();let moved=forwarded;I64.from(held.len())",
+            "var bytes=bytes();bytes.push(65);var available=pool.Pool.new(bytes);var leases:List[pool.Lease[Bytes]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);let held=forwarded[0].get().view();let moved=forwarded;I64.from(held.len())",
             "B002",
         ),
         (

@@ -113,7 +113,7 @@ impl FunctionChecker<'_> {
 
     fn call_receiver(&mut self, callee: &ast::Expr) -> Result<Expr> {
         let callee = match &callee.kind {
-            ast::ExprKind::Specialize { base, .. } => base.as_ref(),
+            ast::ExprKind::Bracket { base, .. } => base.as_ref(),
             _ => callee,
         };
         let ast::ExprKind::Field(receiver, _) = &callee.kind else {
@@ -438,12 +438,6 @@ impl FunctionChecker<'_> {
                 expression.borrowing.insert(path.clone(), [loan]);
                 expression.borrowing.locate(&path, [position]);
             }
-            if matches!(builtin, Builtin::ListAt) {
-                let mut place = self.referent_place(&args[0].value);
-                place.fields.push(crate::ir::borrowing::Component::Element);
-                expression.borrowing = self.contents(&place, &expression.ty, span);
-                expression.place = Some(place);
-            }
         }
         if matches!(builtin, Builtin::List)
             && matches!(expression.kind, ExprKind::Call { .. })
@@ -451,12 +445,6 @@ impl FunctionChecker<'_> {
                 || self.program.has_drop_hook(&expression.ty))
         {
             expression.borrowing.presence.empty_collection();
-        }
-        if matches!(builtin, Builtin::ListAt)
-            && self.program.inhabited(&expression.ty)
-            && self.program.copyable(&expression.ty)
-        {
-            expression = self.own(expression)?;
         }
         Ok(expression)
     }

@@ -172,6 +172,10 @@ impl Substitute<'_> {
                 Box::new(self.expr(right)),
             ),
             ExprKind::Field(value, field) => ExprKind::Field(Box::new(self.expr(value)), *field),
+            ExprKind::Index { base, index } => ExprKind::Index {
+                base: Box::new(self.expr(base)),
+                index: Box::new(self.expr(index)),
+            },
             ExprKind::Call {
                 target,
                 types,

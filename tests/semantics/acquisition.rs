@@ -28,7 +28,7 @@ fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
         "let a=move bytes();I64.from(relay(a).len())",
         "let n=7;shared(&n)",
         "let n=7;let _=print_i64(*(&n));0",
-        "let n=7;var refs:List[&I64]=list();refs.push(&n);*refs.at(0)",
+        "let n=7;var refs:List[&I64]=list();refs.push(&n);*refs[0]",
         "var n=7;shared(&n)",
         "let n=7;var h=Holder{p:&n};let parent=hold(&mut h);inspect(&*parent)",
         "let n=7;let p=&n;nested(&p)+nested(&p)",

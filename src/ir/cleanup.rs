@@ -45,6 +45,15 @@ impl Contents {
 }
 
 impl CheckedProgram {
+    /// Immediate storage projections, including non-owning unsized sequences.
+    /// This is not a value layout or a destruction obligation.
+    pub(crate) fn storage_shape(&self, ty: &Ty) -> Contents {
+        match ty {
+            Ty::Slice(item) => Contents::Elements(*item.clone()),
+            _ => self.destruction(ty).contents,
+        }
+    }
+
     pub(crate) fn destruction(&self, ty: &Ty) -> Destruction {
         let contents = match ty {
             Ty::Bytes => Contents::Bytes,

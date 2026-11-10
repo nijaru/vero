@@ -58,6 +58,16 @@ impl FunctionChecker<'_> {
                 "cannot extract ownership from a borrowed temporary",
             )
         })?;
+        if place
+            .fields
+            .contains(&crate::ir::borrowing::Component::Element)
+        {
+            return Err(Diagnostic::new(
+                value.span,
+                "B001",
+                "cannot move out of indexed sequence storage; borrow the element instead",
+            ));
+        }
         if place.local().is_none() {
             return Err(Diagnostic::new(
                 value.span,

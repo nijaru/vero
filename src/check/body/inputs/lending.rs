@@ -299,7 +299,7 @@ impl FunctionChecker<'_> {
                         pending.push((path, ty));
                     }
                 }
-                Ty::List(item) => {
+                Ty::List(item) | Ty::Slice(item) => {
                     let mut path = path;
                     path.push(Component::Element);
                     pending.push((path, *item));
@@ -337,7 +337,7 @@ impl FunctionChecker<'_> {
                             .filter_map(|variant| self.program.variant_type(&ty, variant)),
                     );
                 }
-                Ty::List(item) => pending.push(*item),
+                Ty::List(item) | Ty::Slice(item) => pending.push(*item),
                 Ty::Result(ok, error) => {
                     pending.push(*ok);
                     pending.push(*error);

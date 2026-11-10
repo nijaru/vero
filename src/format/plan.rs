@@ -271,10 +271,15 @@ impl Plan {
                 self.expr(value, tokens);
             }
             ExprKind::Field(value, _) | ExprKind::Try(value) => self.expr(value, tokens),
-            ExprKind::Specialize { base, arguments } => {
+            ExprKind::Bracket { base, arguments } => {
                 self.expr(base, tokens);
-                self.arguments(arguments, tokens);
+                for arg in &arguments.terms {
+                    if let crate::ast::BracketArg::Term(term) = arg {
+                        self.expr(term, tokens);
+                    }
+                }
             }
+            ExprKind::TypeForm(ty) => self.ty(ty, tokens),
             ExprKind::Binary(op, left, right) => {
                 for child in [left.as_ref(), right.as_ref()] {
                     if let ExprKind::Binary(child_op, ..) = child.kind

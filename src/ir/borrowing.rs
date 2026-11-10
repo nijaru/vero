@@ -431,7 +431,7 @@ impl CheckedProgram {
                     .expect("checked component selects a payload"),
                 (Component::Variant(0), Ty::Result(ok, _)) => *ok.clone(),
                 (Component::Variant(1), Ty::Result(_, error)) => *error.clone(),
-                (Component::Element, Ty::List(item)) => *item.clone(),
+                (Component::Element, Ty::List(item) | Ty::Slice(item)) => *item.clone(),
                 _ => panic!("component must follow its checked storage type"),
             };
         }
@@ -481,7 +481,12 @@ impl CheckedProgram {
                     leaves.push((path.clone(), Leaf::Descriptor(ty.clone())));
                 }
             } else {
-                for (component, child) in schema.contents.components() {
+                let shape = if cleanup_only {
+                    schema.contents
+                } else {
+                    program.storage_shape(ty)
+                };
+                for (component, child) in shape.components() {
                     path.push(component);
                     visit(program, &child, path, leaves, cleanup_only);
                     path.pop();

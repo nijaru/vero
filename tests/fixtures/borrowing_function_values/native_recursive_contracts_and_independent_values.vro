@@ -24,7 +24,7 @@ fn make(deep:Bool,callback:Callback,noise:Callback)->Node{
 }
 fn projected()->ByteView['static]{
     let root=Both{left:make(true,base,projected),right:make(true,projected,projected)}
-    root.left.children.at(0).a()
+    root.left.children[0].a()
 }
 
 fn frozen_base(n:I64)->ByteView['static]{b"A"}

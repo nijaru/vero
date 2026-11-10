@@ -13,6 +13,7 @@ mod exchange;
 mod fields;
 mod functions;
 mod guards;
+mod indexing;
 mod inputs;
 mod joins;
 mod matching;
@@ -96,7 +97,11 @@ impl Prepared {
         let mut flow = Flow::resolve(syntax)?;
         let (typing, numbers) =
             Typing::resolve(program, names, module, function, syntax, &mut flow)?;
-        flow.liveness(&syntax.body, typing.uninhabited_sites(program));
+        flow.liveness(
+            &syntax.body,
+            typing.uninhabited_sites(program),
+            typing.indices.clone(),
+        );
         Ok(Self {
             flow,
             typing,
@@ -133,6 +138,7 @@ pub(super) struct FunctionChecker<'a> {
     proofs: Proofs,
     controls: Vec<control::Target>,
     hypothetical_bindings: Vec<BTreeSet<usize>>,
+    index_storage: Vec<indexing::CapturedStorage>,
     guard_views: BTreeMap<usize, guards::View>,
     guard_slots: BTreeSet<Span>,
     inspected_heads: BTreeSet<Span>,
@@ -202,6 +208,7 @@ impl<'a> FunctionChecker<'a> {
             proofs: Proofs::default(),
             controls: vec![],
             hypothetical_bindings: vec![],
+            index_storage: Vec::new(),
             guard_views: BTreeMap::new(),
             guard_slots: BTreeSet::new(),
             inspected_heads: BTreeSet::new(),
@@ -493,6 +500,21 @@ impl<'a> FunctionChecker<'a> {
             }
         }
         if exclusive {
+            for captured in &self.index_storage {
+                if self.physical(&captured.place).iter().any(|container| {
+                    places.iter().any(|target| {
+                        target.root == container.root
+                            && container.fields.starts_with(&target.fields)
+                    })
+                }) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "B002",
+                        "mutation would invalidate captured indexed storage",
+                    )
+                    .related(captured.span, "containing storage captured here"));
+                }
+            }
             self.check_pending_access(place, span)?;
         }
         let active = self.actual_arguments().cloned().collect::<Vec<_>>();
@@ -639,13 +661,6 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn writable_storage(&self, place: &Place, span: Span) -> Result<()> {
-        if place.fields.contains(&Component::Element) {
-            return Err(Diagnostic::new(
-                span,
-                "B004",
-                "at() lends read-only elements; mutable element access is not supported yet",
-            ));
-        }
         let writable = match &place.root {
             PlaceRoot::Local(id) => self.locals[*id].mutable,
             PlaceRoot::Through { access, .. } => *access == Access::Exclusive,
@@ -1073,7 +1088,11 @@ impl<'a> FunctionChecker<'a> {
             }
             ast::ExprKind::Field(..) => unreachable!("field access has a separate entry point"),
             ast::ExprKind::Call { callee, args } => self.call(callee, args, span)?,
-            ast::ExprKind::Specialize { .. } => {
+            ast::ExprKind::Bracket { base, arguments } if self.typing.indices.contains(&span) => {
+                self.index(base, arguments, span, reading)?
+            }
+            ast::ExprKind::TypeForm(_) => unreachable!("type syntax rejected by lexical typing"),
+            ast::ExprKind::Bracket { .. } => {
                 return Err(Diagnostic::new(
                     span,
                     "T010",

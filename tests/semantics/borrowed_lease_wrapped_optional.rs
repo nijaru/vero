@@ -127,7 +127,7 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
             let result=FACTORY(keep,Observe{item:items})
             print_i64(RESULT.marker)?
             match &RESULT.value{
-                Err(value)=>{print_i64(**value.item.at(0).get())?;print_i64(**value.item.at(1).get())?},
+                Err(value)=>{print_i64(**value.item[0].get())?;print_i64(**value.item[1].get())?},
                 Ok(code)=>{
                     print_i64(*code)?
                     {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}

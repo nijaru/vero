@@ -16,6 +16,7 @@ pub(super) struct Declaration {
 #[derive(Default)]
 pub(super) struct Flow {
     stopped: BTreeSet<Span>,
+    indices: BTreeSet<Span>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
@@ -117,7 +118,13 @@ impl Flow {
         }
     }
 
-    pub fn liveness(&mut self, body: &ast::Block, stopped: BTreeSet<Span>) {
+    pub fn liveness(
+        &mut self,
+        body: &ast::Block,
+        stopped: BTreeSet<Span>,
+        indices: BTreeSet<Span>,
+    ) {
+        self.indices = indices;
         assert!(
             self.after.is_empty(),
             "liveness follows lexical typing once"
@@ -129,7 +136,7 @@ impl Flow {
     pub fn local(&self, expression: &ast::Expr) -> Option<usize> {
         match &expression.kind {
             ExprKind::Name(_) => self.uses.get(&expression.span).copied(),
-            ExprKind::Field(base, _) | ExprKind::Specialize { base, .. } => self.local(base),
+            ExprKind::Field(base, _) | ExprKind::Bracket { base, .. } => self.local(base),
             _ => None,
         }
     }
@@ -251,8 +258,18 @@ impl Flow {
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
-            | ExprKind::Specialize { base: inner, .. }
             | ExprKind::Try(inner) => self.expression(inner, live),
+            ExprKind::Bracket { base, arguments } => {
+                if self.indices.contains(&expression.span) {
+                    for arg in arguments.terms.iter().rev() {
+                        if let ast::BracketArg::Term(term) = arg {
+                            live = self.expression(term, live);
+                        }
+                    }
+                }
+                self.expression(base, live)
+            }
+            ExprKind::TypeForm(_) => live,
             ExprKind::Binary(_, left, right) => {
                 let before_right = self.expression(right, live.clone());
                 // Short-circuiting also has an edge that skips the right side.
@@ -414,10 +431,14 @@ impl Resolver {
                     Self::same_names(&mut expected, names, pattern.span)?;
                 }
             }
-            ast::PatternKind::Constructor {
-                payload: Some(payload),
-                ..
-            } => self.pattern(payload, false, names)?,
+            ast::PatternKind::Constructor { path, payload } => {
+                if let ast::ConstructorPath::Qualified(path) = path {
+                    self.expression(path)?;
+                }
+                if let Some(payload) = payload {
+                    self.pattern(payload, false, names)?;
+                }
+            }
             ast::PatternKind::Record(record) => self.record_pattern(record, false, names)?,
             ast::PatternKind::Wildcard => self.bind("_", false, pattern.span),
             ast::PatternKind::Binding { name, mutable } => {
@@ -456,7 +477,10 @@ impl Resolver {
             ast::BindingPatternKind::Record(record) => {
                 self.record_pattern(record, mutable, names)?
             }
-            ast::BindingPatternKind::Constructor { payload, .. } => {
+            ast::BindingPatternKind::Constructor { path, payload } => {
+                if let ast::ConstructorPath::Qualified(path) = path {
+                    self.expression(path)?;
+                }
                 if let Some(payload) = payload {
                     self.pattern(payload, mutable, names)?;
                 }
@@ -471,6 +495,7 @@ impl Resolver {
         mutable: bool,
         names: &mut BTreeSet<String>,
     ) -> Result<()> {
+        self.expression(&record.path)?;
         for field in &record.fields {
             match field {
                 ast::RecordPatternField::Field { pattern, .. } => {
@@ -572,6 +597,44 @@ impl Resolver {
         Ok(())
     }
 
+    fn type_form(&mut self, ty: &ast::TypeExpr) {
+        match &ty.kind {
+            ast::TypeExprKind::Named { path, args } => {
+                if let Some(id) = self
+                    .scopes
+                    .iter()
+                    .rev()
+                    .find_map(|scope| scope.get(&path[0]))
+                {
+                    self.flow.uses.insert(ty.span, *id);
+                }
+                for arg in args.iter().flatten() {
+                    if let ast::TypeArg::Type(ty) = arg {
+                        self.type_form(ty);
+                    }
+                }
+            }
+            ast::TypeExprKind::Reference { referent, .. } => self.type_form(referent),
+            ast::TypeExprKind::FunctionPointer {
+                invocation,
+                params,
+                result,
+            } => {
+                for bound in invocation.iter().flat_map(|domain| &domain.bounds) {
+                    for arg in [&bound.subject, &bound.requirement] {
+                        if let ast::TypeArg::Type(ty) = arg {
+                            self.type_form(ty);
+                        }
+                    }
+                }
+                for ty in params {
+                    self.type_form(ty);
+                }
+                self.type_form(result);
+            }
+        }
+    }
+
     fn expression(&mut self, expression: &ast::Expr) -> Result<()> {
         match &expression.kind {
             ExprKind::Name(name) => {
@@ -584,8 +647,16 @@ impl Resolver {
             | ExprKind::Move(inner)
             | ExprKind::Unary(_, inner)
             | ExprKind::Field(inner, _)
-            | ExprKind::Specialize { base: inner, .. }
             | ExprKind::Try(inner) => self.expression(inner)?,
+            ExprKind::Bracket { base, arguments } => {
+                self.expression(base)?;
+                for arg in &arguments.terms {
+                    if let ast::BracketArg::Term(term) = arg {
+                        self.expression(term)?;
+                    }
+                }
+            }
+            ExprKind::TypeForm(ty) => self.type_form(ty),
             ExprKind::Binary(_, left, right) => {
                 self.expression(left)?;
                 self.expression(right)?;
@@ -596,7 +667,8 @@ impl Resolver {
                     self.expression(argument)?;
                 }
             }
-            ExprKind::Record { fields, .. } => {
+            ExprKind::Record { path, fields } => {
+                self.expression(path)?;
                 for (_, value) in fields {
                     self.expression(value)?;
                 }
@@ -660,7 +732,7 @@ mod tests {
 
     fn resolve(function: &ast::Function) -> Result<Flow> {
         let mut flow = Flow::resolve(function)?;
-        flow.liveness(&function.body, BTreeSet::new());
+        flow.liveness(&function.body, BTreeSet::new(), BTreeSet::new());
         Ok(flow)
     }
 

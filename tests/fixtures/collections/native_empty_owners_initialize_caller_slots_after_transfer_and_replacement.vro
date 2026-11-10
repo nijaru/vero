@@ -14,7 +14,7 @@ fn main()->Result[I64,IoError]{
     through(&mut value)
     var outer:List[Buffers]=list()
     outer.push(move value)
-    print_i64(I64.from(outer.at(0).data.at(0)))?
-    print_i64(I64.from(outer.at(0).items.len()))?
+    print_i64(I64.from(outer[0].data.at(0)))?
+    print_i64(I64.from(outer[0].items.len()))?
     Ok(0)
 }

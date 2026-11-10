@@ -195,7 +195,7 @@ impl Presence {
                         })
                         .collect()
                 }
-                Ty::List(_) => {
+                Ty::List(_) | Ty::Slice(_) => {
                     self.nodes
                         .entry(path.clone())
                         .or_insert(Shape::Collection(Members::Unknown));
@@ -744,7 +744,7 @@ struct Leaf{n:I64}
 impl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
 fn first(value:&Node)->&Node{
-    match value{Node.Empty=>{value},Node.Many(nodes)=>{&nodes.at(0)},Node.Full(leaf)=>{value}}
+    match value{Node.Empty=>{value},Node.Many(nodes)=>{&nodes[0]},Node.Full(leaf)=>{value}}
 }
 fn probe()->I64{
     var children:List[Node]=list()

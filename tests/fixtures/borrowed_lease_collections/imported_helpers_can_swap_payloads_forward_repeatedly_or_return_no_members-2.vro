@@ -14,7 +14,7 @@ fn main()->Result[I64,IoError]{
                 if round==1{items=helpers.clear(items)}
                 items=helpers.relay(items)
                 items=helpers.relay(items)
-                if round==0{print_i64(**items.at(0).get())?;print_i64(**items.at(1).get())?}
+                if round==0{print_i64(**items[0].get())?;print_i64(**items[1].get())?}
                 else{print_int(items.len())?}
             }
             {

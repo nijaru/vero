@@ -17,11 +17,11 @@ fn main()->Result[I64,IoError]{
   var left:List[&mut I64]=list();left.push(&mut x);left.push(&mut y)
   var right:List[&mut I64]=list();right.push(&mut z);right.push(&mut w)
   apply(&mut left,&mut right)
-  print_i64(*left.at(0))?;print_i64(*left.at(1))?
-  print_i64(*right.at(0))?;print_i64(*right.at(1))?
+  print_i64(*left[0])?;print_i64(*left[1])?
+  print_i64(*right[0])?;print_i64(*right[1])?
   apply(&mut left,&mut right)
-  print_i64(*left.at(0))?;print_i64(*left.at(1))?
-  print_i64(*right.at(0))?;print_i64(*right.at(1))?
+  print_i64(*left[0])?;print_i64(*left[1])?
+  print_i64(*right[0])?;print_i64(*right[1])?
  }
  x=5;y=6;z=7;w=8;print_i64(x+y+z+w)?;Ok(0)
 }

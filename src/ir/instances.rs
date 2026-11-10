@@ -223,7 +223,11 @@ fn collect_expr_types(program: &CheckedProgram, expr: &Expr, types: &mut BTreeSe
         | ExprKind::Try(value)
         | ExprKind::Field(value, _) => collect_expr_types(program, value, types),
         ExprKind::Unary(_, value) => collect_expr_types(program, value, types),
-        ExprKind::Binary(_, left, right) => {
+        ExprKind::Binary(_, left, right)
+        | ExprKind::Index {
+            base: left,
+            index: right,
+        } => {
             collect_expr_types(program, left, types);
             collect_expr_types(program, right, types);
         }
@@ -416,9 +420,11 @@ fn calls(block: &Block) -> Vec<(usize, &[Ty], crate::source::Span)> {
                 | ExprKind::Try(value)
                 | ExprKind::Unary(_, value)
                 | ExprKind::Field(value, _) => pending.push(Node::Expr(value)),
-                ExprKind::Binary(_, left, right) => {
-                    pending.extend([Node::Expr(left), Node::Expr(right)])
-                }
+                ExprKind::Binary(_, left, right)
+                | ExprKind::Index {
+                    base: left,
+                    index: right,
+                } => pending.extend([Node::Expr(left), Node::Expr(right)]),
                 ExprKind::Function {
                     function, types, ..
                 } => {

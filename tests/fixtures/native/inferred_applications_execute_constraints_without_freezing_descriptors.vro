@@ -29,7 +29,7 @@ fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: &List[ByteVie
     y.push(right)
     same_list(&x, &y)
     anchor_list(&x, witness)
-    I64.from(y.at(0).at(0))
+    I64.from(y[0].at(0))
 }
 fn shorten_success['a, 'b](r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
 fn shorten_error['a, 'b](r: Result[ByteView['b], ByteView['a]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
