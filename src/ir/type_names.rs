@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use super::{
     CheckedProgram, PointerContract, Ty,
     loans::Access,
-    origins::Origin,
+    origins::{Origin, Owner},
     parameters::{Argument, TypeRequirement},
 };
 
@@ -19,8 +19,25 @@ impl CheckedProgram {
 struct TypeNames<'a> {
     program: &'a CheckedProgram,
     reserved: BTreeSet<String>,
-    scopes: Vec<Vec<String>>,
+    scopes: Vec<OriginScope>,
     next_origin: usize,
+}
+
+struct OriginScope {
+    labels: Vec<String>,
+    pending_owner: Option<Owner>,
+}
+
+// Pending templates retain a reflexive identity edge until their contracts
+// close. It identifies a temporary namespace, not a logical domain predicate.
+fn pending_identity_owner((longer, shorter): (Origin, Origin)) -> Option<Owner> {
+    match longer {
+        Origin::Parameter {
+            owner: owner @ Owner::Invocation(_),
+            index: usize::MAX,
+        } if longer == shorter => Some(owner),
+        _ => None,
+    }
 }
 
 impl<'a> TypeNames<'a> {
@@ -65,7 +82,14 @@ impl<'a> TypeNames<'a> {
     }
 
     fn reserve(&mut self, origin: Origin) {
-        if !matches!(origin, Origin::Bound { .. }) {
+        if !matches!(
+            origin,
+            Origin::Bound { .. }
+                | Origin::Parameter {
+                    owner: Owner::Invocation(_),
+                    ..
+                }
+        ) {
             self.reserved.insert(self.program.origin_name(origin));
         }
     }
@@ -84,7 +108,23 @@ impl<'a> TypeNames<'a> {
         if let Origin::Bound { depth, index } = origin
             && let Some(scope) = self.scopes.len().checked_sub(depth + 1)
         {
-            return format!("'{}", self.scopes[scope][index]);
+            return format!("'{}", self.scopes[scope].labels[index]);
+        }
+        if let Origin::Parameter {
+            owner: owner @ Owner::Invocation(_),
+            index,
+        } = origin
+        {
+            let label = self
+                .scopes
+                .iter()
+                .rev()
+                .find(|scope| scope.pending_owner == Some(owner))
+                .and_then(|scope| scope.labels.get(index));
+            // Only input slots are invocation binders. Later slots are output
+            // elision holes whose relationships are not resolved yet. A bare
+            // template component can also lack its surrounding display scope.
+            return label.map_or_else(|| "'_".into(), |label| format!("'{label}"));
         }
         // Standalone components can contain free bound origins. Keep their
         // explicit depth/index notation rather than inventing a local binder.
@@ -141,10 +181,14 @@ impl<'a> TypeNames<'a> {
             .collect::<Vec<_>>()
             .join(", ");
         // Even a binderless pointer introduces a de Bruijn scope.
-        self.scopes.push(labels);
+        self.scopes.push(OriginScope {
+            labels,
+            pending_owner: contract.bounds.iter().find_map(pending_identity_owner),
+        });
         let mut predicates: Vec<_> = contract
             .bounds
             .iter()
+            .filter(|relation| pending_identity_owner(*relation).is_none())
             .map(|(longer, shorter)| format!("{}: {}", self.origin(longer), self.origin(shorter)))
             .collect();
         predicates.extend(

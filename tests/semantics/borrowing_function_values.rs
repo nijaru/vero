@@ -132,6 +132,49 @@ fn invocation_domains_are_not_outer_promises_and_must_hold_at_use_sites() {
 }
 
 #[test]
+fn incomplete_contract_diagnostics_name_pending_inputs_and_leave_outputs_unresolved() {
+    for (source, expected) in [
+        (
+            "struct Box[T]{value:T}\nfn main()->I64{let f:fnptr(&Box[_])->Bool=7;0}",
+            "expected for[origin call0] fnptr(&'call0 Box[_]) -> Bool, found number",
+        ),
+        (
+            "struct Box[T]{value:T}\nfn main()->I64{let f:fnptr()->&Box[_]=7;0}",
+            "expected fnptr() -> &'_ Box[_], found number",
+        ),
+        (
+            "struct Box[T]{value:T}\ntype Callback[T]=fnptr(&Box[T])->Bool\nfn main()->I64{let f:Callback[_]=7;0}",
+            "expected for[origin call0 where Box[_]: 'call0] fnptr(&'call0 Box[_]) -> Bool, found number",
+        ),
+        (
+            "struct Box[T]{value:T}\nfn bad['call0,T]()->Unit{let f:for[origin a where 'a:'call0,T:Copy,T:'a] fnptr(&'a Box[_])->&I64=7;}",
+            "expected for[origin call1 where 'call1: 'call0, T: Copy, T: 'call1] fnptr(&'call1 Box[_]) -> &'_ I64, found number",
+        ),
+        (
+            "struct Box[T]{value:T}\nfn bad['call0]()->Unit{let f:for[origin outer] fnptr(&'outer Box[_],for[origin inner] fnptr(&'inner Box[_],&'outer I64,&'call0 I64)->&I64)->&I64=7;}",
+            "expected for[origin call1] fnptr(&'call1 Box[_], for[origin call2] fnptr(&'call2 Box[_], &'call1 I64, &'call0 I64) -> &'_ I64) -> &'_ I64, found number",
+        ),
+        (
+            "struct Box[T]{value:T}\nfn main()->I64{let f:for[origin outer where 'outer:'outer] fnptr(&'outer Box[_],fnptr(&'outer I64)->&'outer I64)->Bool=7;0}",
+            "expected for[origin call0 where 'call0: 'call0] fnptr(&'call0 Box[_], fnptr(&'call0 I64) -> &'call0 I64) -> Bool, found number",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("accepted a numeric callback");
+        assert_eq!(error.code, "T001", "{source}\n{error:?}");
+        assert!(!error.message.contains("Span"), "{error:?}");
+        assert!(
+            !error.message.contains(&usize::MAX.to_string()),
+            "{error:?}"
+        );
+        assert!(!error.message.contains('@'), "{error:?}");
+        assert_eq!(error.message, expected, "{source}\n{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "7");
+    }
+}
+
+#[test]
 fn contract_mismatch_diagnostics_show_invocation_domains() {
     for (source, expected) in [
         (
