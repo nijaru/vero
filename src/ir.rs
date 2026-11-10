@@ -81,6 +81,7 @@ pub(crate) enum Ty {
     List(Box<Ty>),
     Slice(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
+    Tuple(Vec<Ty>),
     Record(usize, Vec<parameters::Argument>),
     Enum(usize, Vec<parameters::Argument>),
 }
@@ -280,6 +281,7 @@ impl CheckedProgram {
 
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Tuple(items) => items.iter().all(|item| self.copyable(item)),
             Ty::Bytes | Ty::List(_) | Ty::Slice(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
             Ty::Parameter(parameter) => self.parameter_copyable(*parameter),
@@ -302,6 +304,7 @@ impl CheckedProgram {
 
     pub(crate) fn contains_borrow(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Tuple(items) => items.iter().any(|item| self.contains_borrow(item)),
             Ty::Parameter(_) => true,
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
             Ty::List(item) | Ty::Slice(item) => self.contains_borrow(item),
@@ -313,6 +316,7 @@ impl CheckedProgram {
 
     pub(crate) fn needs_drop(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Tuple(items) => items.iter().any(|item| self.needs_drop(item)),
             Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Bytes | Ty::List(_) => true,
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).needs_drop,
@@ -324,6 +328,7 @@ impl CheckedProgram {
     // Transitive owned hooks, unlike builtin cleanup or borrowed referents.
     pub(crate) fn has_drop_hook(&self, ty: &Ty) -> bool {
         match ty {
+            Ty::Tuple(items) => items.iter().any(|item| self.has_drop_hook(item)),
             Ty::Parameter(parameter) => !self.parameter_copyable(*parameter),
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).has_drop_hook,
             Ty::List(item) => self.has_drop_hook(item),
@@ -360,9 +365,20 @@ impl CheckedProgram {
         parameters::Substitution::new(owner, self.parameters(owner), args).ty(ty)
     }
 
+    pub(crate) fn product_len(&self, ty: &Ty) -> Option<usize> {
+        match ty {
+            Ty::Tuple(items) => Some(items.len()),
+            Ty::Record(id, _) => Some(self.records[*id].fields.len()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn field_type(&self, ty: &Ty, field: usize) -> Ty {
+        if let Ty::Tuple(items) = ty {
+            return items[field].clone();
+        }
         let Ty::Record(id, args) = ty else {
-            unreachable!("checked record field");
+            unreachable!("checked product field");
         };
         self.instantiate(
             &self.records[*id].fields[field].ty,
@@ -484,6 +500,7 @@ impl Ty {
     // Children of a written type term, not the fields of a nominal value.
     pub fn terms(&self) -> impl Iterator<Item = &Ty> {
         let (first, second, arguments, parameters) = match self {
+            Ty::Tuple(items) => (None, None, &[][..], items.as_slice()),
             Ty::FunctionPointer(contract) => (
                 Some(&contract.result),
                 None,
@@ -580,6 +597,12 @@ impl Ty {
                 access: *access,
                 referent: Box::new(referent.substitute_embedded_origins(origins)),
             },
+            Self::Tuple(items) => Self::Tuple(
+                items
+                    .iter()
+                    .map(|item| item.substitute_embedded_origins(origins))
+                    .collect(),
+            ),
             Self::List(item) => Self::List(Box::new(item.substitute_embedded_origins(origins))),
             Self::Slice(item) => Self::Slice(Box::new(item.substitute_embedded_origins(origins))),
             Self::Result(ok, error) => Self::Result(

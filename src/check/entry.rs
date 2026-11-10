@@ -109,6 +109,15 @@ fn name(program: &CheckedProgram, inputs: &[Input], ty: &Ty) -> String {
             let enumeration = &program.enums[*id];
             format!("{}.{}", inputs[enumeration.module].name, enumeration.name)
         }
+        Ty::Tuple(items) => format!(
+            "({}{})",
+            items
+                .iter()
+                .map(|item| name(program, inputs, item))
+                .collect::<Vec<_>>()
+                .join(", "),
+            if items.len() == 1 { "," } else { "" },
+        ),
         Ty::List(item) => format!("List[{}]", name(program, inputs, item)),
         Ty::Slice(item) => format!("Slice[{}]", name(program, inputs, item)),
         Ty::Result(ok, error) => format!(

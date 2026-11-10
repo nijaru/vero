@@ -95,6 +95,9 @@ fn inventory(
             })
         }
         Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_) | Ty::Never | Ty::Slice(_) => None,
+        Ty::Tuple(items) => items.iter().try_fold(Inventory::empty(), |result, item| {
+            result.product(inventory(program, item, memo, color)?)
+        }),
         Ty::Record(id, _) => {
             (0..program.records[*id].fields.len()).try_fold(Inventory::empty(), |result, field| {
                 result.product(inventory(
@@ -162,8 +165,8 @@ fn fixed_ports(
         Ty::Parameter(parameter) if *parameter == color && !program.copyable(ty) => {
             ports.push(path.clone());
         }
-        Ty::Record(id, _) => {
-            for field in 0..program.records[*id].fields.len() {
+        Ty::Record(..) | Ty::Tuple(_) => {
+            for field in 0..program.product_len(ty).expect("product") {
                 path.push(Component::Field(field));
                 fixed_ports(
                     program,
@@ -356,11 +359,10 @@ fn closed_owned(program: &CheckedProgram, signature: &Signature) -> bool {
             return None;
         }
         let count = match ty {
-            Ty::Record(id, _) => {
-                (0..program.records[*id].fields.len()).try_fold(0usize, |count, field| {
+            Ty::Record(..) | Ty::Tuple(_) => (0..program.product_len(ty).expect("product"))
+                .try_fold(0usize, |count, field| {
                     count.checked_add(shape(program, &program.field_type(ty, field), memo)?)
-                })
-            }
+                }),
             Ty::Enum(..) | Ty::Result(..) => {
                 program
                     .variant_tags(ty)
@@ -426,14 +428,12 @@ fn optional_result(
     if let Some((ty, retained, discarded)) = optional_payload(program, result) {
         return Some((vec![], ty, retained, discarded));
     }
-    let Ty::Record(id, _) = result else {
-        return None;
-    };
+    let count = program.product_len(result)?;
     if program.destructor(result).is_some() {
         return None;
     }
     let mut payload = None;
-    for field in 0..program.records[*id].fields.len() {
+    for field in 0..count {
         let ty = program.field_type(result, field);
         if program.copyable(&ty) && !program.contains_borrow(&ty) {
             continue;

@@ -274,6 +274,13 @@ impl FunctionChecker<'_> {
                 matching.push((path.clone(), true));
             }
             match ty {
+                Ty::Tuple(items) => {
+                    for (index, item) in items.into_iter().enumerate() {
+                        let mut path = path.clone();
+                        path.push(Component::Field(index));
+                        pending.push((path, item));
+                    }
+                }
                 Ty::Record(id, args) => {
                     let ty = Ty::Record(id, args);
                     for field in 0..self.program.records[id].fields.len() {
@@ -337,6 +344,7 @@ impl FunctionChecker<'_> {
                             .filter_map(|variant| self.program.variant_type(&ty, variant)),
                     );
                 }
+                Ty::Tuple(items) => pending.extend(items),
                 Ty::List(item) | Ty::Slice(item) => pending.push(*item),
                 Ty::Result(ok, error) => {
                     pending.push(*ok);

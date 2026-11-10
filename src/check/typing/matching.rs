@@ -76,7 +76,7 @@ impl Coverage {
 impl Elaborator<'_> {
     fn match_cases(&self, ty: &Ty, span: Span) -> Result<Vec<MatchTest>> {
         Ok(match ty {
-            Ty::Record(..) => {
+            Ty::Unit | Ty::Tuple(_) | Ty::Record(..) => {
                 if self.inhabited(ty) == Some(false) {
                     Vec::new()
                 } else {
@@ -200,6 +200,8 @@ impl Elaborator<'_> {
                         self.prepare_use(&constructor.owner)?;
                         self.resolved(&constructor.owner.application.ty)
                     }
+                } else if let ast::PatternKind::Tuple(items) = &pattern.kind {
+                    self.tuple_shape(items.len(), pattern.span)
                 } else if let ast::PatternKind::Record(record) = &pattern.kind {
                     self.nominal(&self.declaration_path(&record.path)?, None, pattern.span)?
                 } else if matches!(pattern.kind, ast::PatternKind::Integer(_)) {
@@ -840,6 +842,17 @@ impl Elaborator<'_> {
         let reference = matches!(scrutinee_ty, Ty::Reference { .. });
         let mut pattern = super::ResolvedPattern::default();
         let (test, readiness) = match &syntax.kind {
+            ast::PatternKind::Tuple(items) => {
+                pattern = self.resolve_tuple_pattern(items, syntax.span, value_ty, context)?;
+                (
+                    MatchTest::Record,
+                    if unresolved {
+                        None
+                    } else {
+                        self.inhabited(value_ty)
+                    },
+                )
+            }
             ast::PatternKind::Record(record) => {
                 pattern = self.resolve_record_pattern(record, syntax.span, value_ty, context)?;
                 (

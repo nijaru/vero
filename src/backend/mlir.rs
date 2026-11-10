@@ -402,7 +402,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
         if !self.module.program.needs_drop(ty) {
             return Ownership::Trivial;
         }
-        if matches!(ty, Ty::Record(..)) && self.module.program.destructor(ty).is_none() {
+        if self.module.program.product_len(ty).is_some()
+            && self.module.program.destructor(ty).is_none()
+        {
             let crate::ir::cleanup::Contents::Fields(fields) =
                 self.module.program.destruction(ty).contents
             else {

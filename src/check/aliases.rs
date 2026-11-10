@@ -387,6 +387,12 @@ fn template_visit(
         Ty::List(item) | Ty::Slice(item) => {
             template_visit(program, item, span, context.element(), seen)
         }
+        Ty::Tuple(items) => {
+            for item in items {
+                template_visit(program, item, span, context, seen)?;
+            }
+            Ok(())
+        }
         Ty::Result(ok, error) => {
             template_visit(program, ok, span, context, seen)?;
             template_visit(program, error, span, context, seen)

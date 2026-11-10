@@ -25,6 +25,11 @@ fn reject_catch_alternatives(pattern: &BindingPattern) -> Result<()> {
                 "or-patterns are not allowed in catch handlers",
             ));
         }
+        BindingPatternKind::Tuple(items) => {
+            for item in items {
+                reject_catch_alternatives(item)?;
+            }
+        }
         BindingPatternKind::Record(record) => {
             for field in &record.fields {
                 if let RecordPatternField::Field { pattern, .. } = field {
@@ -711,6 +716,38 @@ impl<'a> Parser<'a> {
                 },
             });
         }
+        if let Some(start) = self.eat(&Kind::LParen) {
+            self.newlines();
+            let mut items = Vec::new();
+            let mut tuple = true;
+            if !self.at(&Kind::RParen) {
+                items.push(self.ty(true)?);
+                self.newlines();
+                tuple = self.eat(&Kind::Comma).is_some();
+                if tuple {
+                    self.newlines();
+                    while !self.at(&Kind::RParen) {
+                        items.push(self.ty(true)?);
+                        self.newlines();
+                        if self.eat(&Kind::Comma).is_none() {
+                            break;
+                        }
+                        self.newlines();
+                    }
+                }
+            }
+            let span = start.join(self.expect(&Kind::RParen, "')' after type")?);
+            return Ok(if tuple {
+                TypeExpr {
+                    kind: TypeExprKind::Tuple(items),
+                    span,
+                }
+            } else {
+                let mut ty = items.pop().expect("grouped type");
+                ty.span = span;
+                ty
+            });
+        }
         let invocation = if self.at(&Kind::For) {
             Some(self.invocation()?)
         } else {
@@ -877,6 +914,7 @@ impl<'a> Parser<'a> {
                 value,
             },
             BindingPatternKind::Name { .. }
+            | BindingPatternKind::Tuple(_)
             | BindingPatternKind::Alternatives(_)
             | BindingPatternKind::Record(_)
             | BindingPatternKind::Constructor { .. }
@@ -929,10 +967,35 @@ impl<'a> Parser<'a> {
         }
         if let Some(start) = self.eat(&Kind::LParen) {
             self.newlines();
-            let mut pattern = self.binding_alternatives()?;
-            self.newlines();
-            pattern.span = start.join(self.expect(&Kind::RParen, "')' after grouped pattern")?);
-            return Ok(pattern);
+            let mut items = Vec::new();
+            let mut tuple = true;
+            if !self.at(&Kind::RParen) {
+                items.push(self.binding_alternatives()?);
+                self.newlines();
+                tuple = self.eat(&Kind::Comma).is_some();
+                if tuple {
+                    self.newlines();
+                    while !self.at(&Kind::RParen) {
+                        items.push(self.binding_alternatives()?);
+                        self.newlines();
+                        if self.eat(&Kind::Comma).is_none() {
+                            break;
+                        }
+                        self.newlines();
+                    }
+                }
+            }
+            let span = start.join(self.expect(&Kind::RParen, "')' after pattern")?);
+            return Ok(if tuple {
+                BindingPattern {
+                    kind: BindingPatternKind::Tuple(items),
+                    span,
+                }
+            } else {
+                let mut pattern = items.pop().expect("grouped pattern");
+                pattern.span = span;
+                pattern
+            });
         }
         if matches!(self.peek().kind, Kind::True | Kind::False) {
             let token = self.bump();
@@ -1311,10 +1374,19 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 if self.eat(&Kind::Dot).is_some() {
-                    if multiline {
-                        self.newlines();
-                    }
-                    let (name, end) = self.name()?;
+                    self.newlines();
+                    let (name, end) = match self.peek().kind {
+                        Kind::Int(digits) if digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+                            let end = self.bump().span;
+                            (digits.to_owned(), end)
+                        }
+                        Kind::Int(_) | Kind::Float(_) => {
+                            return Err(
+                                self.error("tuple selector must contain decimal digits only")
+                            );
+                        }
+                        _ => self.name()?,
+                    };
                     left = Expr {
                         span: left.span.join(end),
                         kind: ExprKind::Field(Box::new(left), name),
@@ -1560,6 +1632,22 @@ impl<'a> Parser<'a> {
                     });
                 }
                 let mut value = self.expr(0, true, true)?;
+                if self.eat(&Kind::Comma).is_some() {
+                    let mut items = vec![value];
+                    self.newlines();
+                    while !self.at(&Kind::RParen) {
+                        items.push(self.expr(0, true, true)?);
+                        if self.eat(&Kind::Comma).is_none() {
+                            break;
+                        }
+                        self.newlines();
+                    }
+                    let end = self.expect(&Kind::RParen, "')' after tuple")?;
+                    return Ok(Expr {
+                        kind: ExprKind::Tuple(items),
+                        span: start.join(end),
+                    });
+                }
                 let end = self.expect(&Kind::RParen, "')' after expression")?;
                 value.span = start.join(end);
                 return Ok(value);
@@ -1749,12 +1837,9 @@ impl<'a> Parser<'a> {
                 span,
             });
         }
-        if let Some(start) = self.eat(&Kind::LParen) {
-            self.newlines();
-            let mut pattern = self.match_pattern()?;
-            self.newlines();
-            pattern.span = start.join(self.expect(&Kind::RParen, "')' after grouped pattern")?);
-            return Ok(pattern);
+        if self.at(&Kind::LParen) {
+            let binding = self.binding_pattern()?;
+            return Ok(match_binding(binding));
         }
         if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus | Kind::Byte(_)) {
             let integer = self.integer_pattern()?;
@@ -1853,6 +1938,27 @@ impl<'a> Parser<'a> {
             span: start.join(end),
             kind: ExprKind::Record { path, fields },
         })
+    }
+}
+
+fn match_binding(binding: BindingPattern) -> Pattern {
+    Pattern {
+        span: binding.span,
+        kind: match binding.kind {
+            BindingPatternKind::Tuple(items) => PatternKind::Tuple(items),
+            BindingPatternKind::Name { name, .. } if name == "_" => PatternKind::Wildcard,
+            BindingPatternKind::Name { name, mutable } => PatternKind::Binding { name, mutable },
+            BindingPatternKind::Record(record) => PatternKind::Record(record),
+            BindingPatternKind::Constructor { path, payload } => PatternKind::Constructor {
+                path,
+                payload: payload.map(|p| *p),
+            },
+            BindingPatternKind::Bool(value) => PatternKind::Bool(value),
+            BindingPatternKind::Integer(value) => PatternKind::Integer(value),
+            BindingPatternKind::Alternatives(items) => {
+                PatternKind::Alternatives(items.into_iter().map(match_binding).collect())
+            }
+        },
     }
 }
 
@@ -1962,6 +2068,60 @@ mod tests {
         };
         assert_eq!(*op, expected);
         (left, right)
+    }
+
+    #[test]
+    fn tuples_have_structural_nodes_and_grouping_has_no_extra_semantic_identity() {
+        let module = parse("type T=(int,);type U=();type G=(int);fn f()->Unit{let (a,(b,),())=(1,(2,),());let _=((a,b),).0.1;()}", 0).unwrap();
+        let Decl::Alias { ty, .. } = &module.declarations[0] else {
+            panic!()
+        };
+        assert!(matches!(&ty.kind, TypeExprKind::Tuple(items) if items.len() == 1));
+        let Decl::Alias { ty, .. } = &module.declarations[1] else {
+            panic!()
+        };
+        assert!(matches!(&ty.kind, TypeExprKind::Tuple(items) if items.is_empty()));
+        let Decl::Alias { ty, .. } = &module.declarations[2] else {
+            panic!()
+        };
+        assert!(matches!(&ty.kind, TypeExprKind::Named { path, .. } if path == &["int"]));
+        let Decl::Function(function) = &module.declarations[3] else {
+            panic!()
+        };
+        let StmtKind::Destructure { pattern, value, .. } = &function.body.statements[0].kind else {
+            panic!()
+        };
+        assert!(matches!(&pattern.kind, BindingPatternKind::Tuple(items) if items.len() == 3));
+        assert!(matches!(&value.kind, ExprKind::Tuple(items) if items.len() == 3));
+        let StmtKind::Let { value, .. } = &function.body.statements[1].kind else {
+            panic!()
+        };
+        assert!(
+            matches!(&value.kind, ExprKind::Field(base, name) if name == "1" && matches!(&base.kind, ExprKind::Field(_, name) if name == "0"))
+        );
+        let neutral = parse(
+            "fn f()->Unit{let _=id[(int,(Bool,),())]((1,(true,),()));()}",
+            0,
+        )
+        .unwrap();
+        let Decl::Function(function) = &neutral.declarations[0] else {
+            panic!()
+        };
+        let StmtKind::Let { value, .. } = &function.body.statements[0].kind else {
+            panic!()
+        };
+        let ExprKind::Call { callee, .. } = &value.kind else {
+            panic!()
+        };
+        let ExprKind::Bracket { arguments, .. } = &callee.kind else {
+            panic!()
+        };
+        let first = arguments.types().unwrap();
+        let second = arguments.types().unwrap();
+        assert!(std::ptr::eq(first, second), "type reification is cached");
+        assert!(
+            matches!(&first[0], TypeArg::Type(TypeExpr { kind: TypeExprKind::Tuple(items), .. }) if items.len() == 3)
+        );
     }
 
     #[test]

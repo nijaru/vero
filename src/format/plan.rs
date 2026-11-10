@@ -94,6 +94,11 @@ impl Plan {
                 }
                 self.ty(result, tokens);
             }
+            TypeExprKind::Tuple(items) => {
+                for item in items {
+                    self.ty(item, tokens);
+                }
+            }
             TypeExprKind::Named { args, .. } => {
                 self.arguments(args.as_deref().unwrap_or(&[]), tokens)
             }
@@ -198,6 +203,11 @@ impl Plan {
                     self.pattern(pattern, tokens);
                 }
             }
+            PatternKind::Tuple(items) => {
+                for item in items {
+                    self.pattern(item, tokens);
+                }
+            }
             PatternKind::Record(record) => self.record_pattern(record, tokens),
             PatternKind::Integer(integer) => self.integer_pattern(integer),
             _ => {}
@@ -205,7 +215,9 @@ impl Plan {
     }
 
     fn pattern(&mut self, pattern: &crate::ast::BindingPattern, tokens: &Tokens) {
-        if let crate::ast::BindingPatternKind::Alternatives(alternatives) = &pattern.kind {
+        if let crate::ast::BindingPatternKind::Tuple(alternatives)
+        | crate::ast::BindingPatternKind::Alternatives(alternatives) = &pattern.kind
+        {
             for pattern in alternatives {
                 self.pattern(pattern, tokens);
             }
@@ -251,6 +263,11 @@ impl Plan {
 
     fn expr(&mut self, expression: &Expr, tokens: &Tokens) {
         match &expression.kind {
+            ExprKind::Tuple(items) => {
+                for item in items {
+                    self.expr(item, tokens);
+                }
+            }
             ExprKind::Number(_) => {
                 self.prefixes(expression.span.start, expression.span.end, tokens)
             }

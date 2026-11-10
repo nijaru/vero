@@ -120,6 +120,11 @@ pub(super) fn requirements(program: &CheckedProgram, ty: &Ty, bounds: &mut Bound
         }
         // Invocation WF belongs to its pending frame, not surrounding storage.
         Ty::FunctionPointer(_) => {}
+        Ty::Tuple(items) => {
+            for item in items {
+                requirements(program, item, bounds);
+            }
+        }
         Ty::List(item) | Ty::Slice(item) => requirements(program, item, bounds),
         Ty::Result(ok, error) => {
             requirements(program, ok, bounds);

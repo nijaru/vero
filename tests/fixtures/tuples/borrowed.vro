@@ -1,0 +1,15 @@
+import "product.vro" as product
+struct Token{n:int}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+struct Row['key]{key:&'key int,token:Token}
+fn exercise['key](left:&'key int,right:&'key int)->Result[I64,IoError]{
+    var a:List[Row['key]]=list();a.push(Row{key:left,token:Token{n:1}})
+    var b:List[Row['key]]=list();b.push(Row{key:right,token:Token{n:2}})
+    let (first,second)=product.pair_views(a.view_mut(),b.view_mut())
+    print_int(*first[0].key)?
+    print_int(*second[0].key)?
+    let row=product.first(product.pack(Row{key:left,token:Token{n:3}},()))
+    print_int(*row.key)?
+    Ok(0)
+}
+fn main()->Result[I64,IoError]{let left:int=11;let right:int=21;exercise(&left,&right)}

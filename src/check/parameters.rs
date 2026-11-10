@@ -23,6 +23,17 @@ pub(super) fn known_copy(program: &crate::ir::CheckedProgram, ty: &Ty) -> Option
             return *result;
         }
         let result = match ty {
+            Ty::Tuple(items) => {
+                let mut result = Some(true);
+                for item in items {
+                    result = match (result, visit(program, item, memo)) {
+                        (Some(false), _) | (_, Some(false)) => Some(false),
+                        (Some(true), Some(true)) => Some(true),
+                        _ => None,
+                    };
+                }
+                result
+            }
             Ty::Parameter(_) | Ty::TypeVariable(_) => None,
             Ty::Result(ok, error) => {
                 match (visit(program, ok, memo), visit(program, error, memo)) {
@@ -115,6 +126,7 @@ pub(super) fn expand_requirements(
             TypeRequirement::Outlives { ty, origin } => (ty, Some(*origin)),
         };
         let children = match ty {
+            Ty::Tuple(items) => items.clone(),
             Ty::Record(id, _) if origin.is_some() || program.records[*id].destructor.is_none() => {
                 (0..program.records[*id].fields.len())
                     .map(|id| program.field_type(ty, id))
@@ -134,7 +146,12 @@ pub(super) fn expand_requirements(
         if origin.is_none()
             || !matches!(
                 ty,
-                Ty::Record(..) | Ty::Enum(..) | Ty::Result(..) | Ty::List(_) | Ty::Slice(_)
+                Ty::Tuple(_)
+                    | Ty::Record(..)
+                    | Ty::Enum(..)
+                    | Ty::Result(..)
+                    | Ty::List(_)
+                    | Ty::Slice(_)
             )
         {
             result.push(required.clone());
@@ -243,6 +260,9 @@ fn copy_under(
         match ty {
             Ty::Parameter(_) | Ty::TypeVariable(_) => false,
             Ty::FunctionPointer(_) => true,
+            Ty::Tuple(items) => items
+                .iter()
+                .all(|item| visit(program, item, assumptions, seen)),
             Ty::Result(ok, error) => {
                 visit(program, ok, assumptions, seen) && visit(program, error, assumptions, seen)
             }
@@ -534,6 +554,11 @@ impl Scope {
             } => {
                 self.requirements.require(*nested, origin);
                 self.require_type_outlives(referent, origin);
+            }
+            Ty::Tuple(items) => {
+                for item in items {
+                    self.require_type_outlives(item, origin);
+                }
             }
             Ty::List(item) | Ty::Slice(item) => self.require_type_outlives(item, origin),
             Ty::Result(ok, error) => {

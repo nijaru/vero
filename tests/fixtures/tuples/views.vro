@@ -1,0 +1,19 @@
+fn pack[A,B](first:A,second:B)->(A,B){(first,second)}
+fn pair_views['a,'b,T](first:&'a mut Slice[T],second:&'b mut Slice[T])->(&'a mut Slice[T],&'b mut Slice[T]){pack(first,second)}
+fn main()->Result[I64,IoError]{
+    var a:List[int]=list();a.push(10)
+    var b:List[int]=list();b.push(20)
+    let pair=pair_views(a.view_mut(),b.view_mut())
+    let (first,second)=pair
+    first[0]=11
+    second[0]=21
+    print_int(first[0])?
+    print_int(second[0])?
+    let callback:for[origin a,origin b] fnptr(&'a mut Slice[int],&'b mut Slice[int])->(&'a mut Slice[int],&'b mut Slice[int])=pair_views[int]
+    let (left,right)=callback(a.view_mut(),b.view_mut())
+    left[0]=12
+    right[0]=22
+    print_int(left[0])?
+    print_int(right[0])?
+    Ok(0)
+}

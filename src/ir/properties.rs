@@ -51,6 +51,7 @@ impl Ty {
             | Self::FunctionPointer(_)
             | Self::List(_)
             | Self::Result(..)
+            | Self::Tuple(_)
             | Self::Record(..)
             | Self::Enum(..) => Some(true),
         }
@@ -82,6 +83,11 @@ impl CheckedProgram {
                 }
             };
             match ty {
+                Ty::Tuple(items) => {
+                    for item in items {
+                        require_sized(item);
+                    }
+                }
                 Ty::List(item) | Ty::Slice(item) => require_sized(item),
                 Ty::Result(ok, error) => {
                     require_sized(ok);
@@ -109,6 +115,7 @@ impl CheckedProgram {
         fn entails(ty: &Ty, parameter: super::parameters::TypeParameter) -> bool {
             match ty {
                 Ty::Parameter(other) => *other == parameter,
+                Ty::Tuple(items) => items.iter().any(|item| entails(item, parameter)),
                 Ty::Result(ok, error) => entails(ok, parameter) || entails(error, parameter),
                 _ => false,
             }
@@ -142,6 +149,11 @@ impl CheckedProgram {
                     result.contains_borrow = true;
                     // Abstract inputs carry no public must-use marker; concrete
                     // aggregate/result uses are checked with their actual types.
+                }
+                Ty::Tuple(items) => {
+                    for item in items {
+                        result.include(visit(program, item, memo));
+                    }
                 }
                 Ty::Never => result.inhabited = false,
                 Ty::Bytes => {

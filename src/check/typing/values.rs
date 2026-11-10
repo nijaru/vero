@@ -272,11 +272,33 @@ impl Elaborator<'_> {
             self.facts.fields.insert(span, Field::Terminal);
             return Ok(ty);
         }
+        if let Ty::Tuple(items) = &ty {
+            if !name.bytes().all(|byte| byte.is_ascii_digit()) {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "tuple fields require a decimal positional selector",
+                ));
+            }
+            let index = name
+                .parse::<usize>()
+                .ok()
+                .filter(|index| *index < items.len())
+                .ok_or_else(|| {
+                    Diagnostic::new(
+                        span,
+                        "T001",
+                        "tuple selector is out of bounds for its arity",
+                    )
+                })?;
+            self.facts.fields.insert(span, Field::Record(index));
+            return Ok(items[index].clone());
+        }
         let Ty::Record(record, _) = &ty else {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                "field access requires a record",
+                "field access requires a record or tuple",
             ));
         };
         let index = self.field_index(*record, name, span)?;

@@ -333,6 +333,9 @@ impl Elaborator<'_> {
                 }
                 return Ok(self.deferred(span));
             }
+            if matches!(base_ty, Ty::Tuple(_)) && method.bytes().all(|byte| byte.is_ascii_digit()) {
+                return self.pointer_call(callee, args, span, expected, admitted);
+            }
             if explicit.is_none()
                 && let Ty::Record(id, _) = base_ty
                 && self.values.program.records[*id]

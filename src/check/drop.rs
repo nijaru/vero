@@ -176,7 +176,10 @@ fn requirements(
     typed.retain(|required| match required {
         TypeRequirement::Copy(_) if allowed_types.contains(required) => false,
         TypeRequirement::Copy(ty)
-            if matches!(ty, Ty::Record(..) | Ty::Enum(..) | Ty::Result(..)) =>
+            if matches!(
+                ty,
+                Ty::Tuple(_) | Ty::Record(..) | Ty::Enum(..) | Ty::Result(..)
+            ) =>
         {
             super::parameters::known_copy(program, ty) == Some(false)
         }

@@ -356,11 +356,88 @@ impl Elaborator<'_> {
             projection.truncate(prefix);
             return Ok(());
         }
+        if let BindingPatternKind::Tuple(items) = &pattern.kind {
+            self.tuple_pattern_at(items, pattern.span, &ty, context, projection, resolved)?;
+            projection.truncate(prefix);
+            return Ok(());
+        }
         let BindingPatternKind::Record(record) = &pattern.kind else {
             unreachable!("scalar, constructor and name patterns handled above")
         };
         self.record_pattern_at(record, pattern.span, &ty, context, projection, resolved)?;
         projection.truncate(prefix);
+        Ok(())
+    }
+
+    pub(super) fn tuple_shape(&mut self, count: usize, span: Span) -> Ty {
+        if count == 0 {
+            Ty::Unit
+        } else {
+            Ty::Tuple(
+                (0..count)
+                    .map(|index| self.components.variable(TypeVariable::Pattern(span, index)))
+                    .collect(),
+            )
+        }
+    }
+
+    pub(super) fn resolve_tuple_pattern(
+        &mut self,
+        items: &[ast::BindingPattern],
+        span: Span,
+        ty: &Ty,
+        context: PatternContext,
+    ) -> Result<ResolvedPattern> {
+        let mut resolved = ResolvedPattern::default();
+        self.tuple_pattern_at(items, span, ty, context, &mut Vec::new(), &mut resolved)?;
+        Ok(resolved)
+    }
+
+    fn tuple_pattern_at(
+        &mut self,
+        items: &[ast::BindingPattern],
+        span: Span,
+        ty: &Ty,
+        mut context: PatternContext,
+        projection: &mut Vec<PatternProjection>,
+        resolved: &mut ResolvedPattern,
+    ) -> Result<()> {
+        let shape = if ty == &Ty::Never {
+            if items.is_empty() {
+                Ty::Unit
+            } else {
+                Ty::Tuple(vec![Ty::Never; items.len()])
+            }
+        } else if matches!(ty, Ty::TypeVariable(_)) {
+            let shape = self.tuple_shape(items.len(), span);
+            self.defer_match(ty.clone(), shape.clone(), span);
+            context.uncertain = true;
+            shape
+        } else {
+            ty.clone()
+        };
+        let components = match &shape {
+            Ty::Unit if items.is_empty() => &[][..],
+            Ty::Tuple(components) if components.len() == items.len() => components.as_slice(),
+            _ => {
+                return Err(Diagnostic::new(
+                    span,
+                    "T001",
+                    "tuple pattern requires a tuple of exactly the same arity",
+                ));
+            }
+        };
+        resolved.nodes.push(PatternNode {
+            span,
+            ty: shape.clone(),
+            projection: projection.clone(),
+            borrow: context.borrow,
+        });
+        for (index, (item, ty)) in items.iter().zip(components).enumerate() {
+            projection.push(PatternProjection::Field(index));
+            self.pattern_at(item, ty, context, projection, resolved)?;
+            projection.pop();
+        }
         Ok(())
     }
 

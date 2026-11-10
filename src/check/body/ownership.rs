@@ -3,7 +3,7 @@
 //! on selected subtrees create overrides. Whole writes reset those overrides.
 use super::{FunctionChecker, Initialization};
 use crate::{
-    ir::{Place, PlaceRoot, Ty, borrowing::Component},
+    ir::{Place, PlaceRoot, borrowing::Component},
     source::{Diagnostic, Result, Span},
 };
 
@@ -56,7 +56,7 @@ impl FunctionChecker<'_> {
             let Component::Field(field) = edge else {
                 return false;
             };
-            if !matches!(ty, Ty::Record(..)) || self.program.destructor(&ty).is_some() {
+            if self.program.product_len(&ty).is_none() || self.program.destructor(&ty).is_some() {
                 return false;
             }
             ty = self.program.field_type(&ty, *field);

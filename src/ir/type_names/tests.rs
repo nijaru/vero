@@ -17,6 +17,11 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "for[where T: Sized] fnptr() -> Bool",
         ),
         ("fnptr(T)->Bool", "for[where T: Sized] fnptr(T) -> Bool"),
+        ("((I64,),(),(Bool,I64))", "((I64,), Unit, (Bool, I64))"),
+        (
+            "for[origin a,origin b] fnptr(&'a mut I64,&'b mut I64)->(&'a mut I64,&'b mut I64)",
+            "for[origin call0, origin call1] fnptr(&'call0 mut I64, &'call1 mut I64) -> (&'call0 mut I64, &'call1 mut I64)",
+        ),
         (
             "for[where T:Copy] fnptr(T)->Bool",
             "for[where T: Copy] fnptr(T) -> Bool",

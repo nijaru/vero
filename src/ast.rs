@@ -33,6 +33,7 @@ pub struct TypeExpr {
 
 #[derive(Clone, Debug)]
 pub enum TypeExprKind {
+    Tuple(Vec<TypeExpr>),
     FunctionPointer {
         invocation: Option<Invocation>,
         params: Vec<TypeExpr>,
@@ -273,6 +274,7 @@ pub struct BindingPattern {
 
 #[derive(Clone, Debug)]
 pub enum BindingPatternKind {
+    Tuple(Vec<BindingPattern>),
     Alternatives(Vec<BindingPattern>),
     Bool(bool),
     Integer(IntegerPattern),
@@ -362,6 +364,10 @@ impl Expr {
     pub fn type_form(&self) -> Option<TypeExpr> {
         let kind = match &self.kind {
             ExprKind::TypeForm(ty) => return Some(ty.clone()),
+            ExprKind::Unit => TypeExprKind::Tuple(vec![]),
+            ExprKind::Tuple(items) => {
+                TypeExprKind::Tuple(items.iter().map(Expr::type_form).collect::<Option<_>>()?)
+            }
             ExprKind::Borrow { exclusive, place } => TypeExprKind::Reference {
                 origin: None,
                 exclusive: *exclusive,
@@ -398,7 +404,7 @@ impl Expr {
                 names: vec![name.clone()],
                 applications: vec![],
             }),
-            ExprKind::Field(base, name) => {
+            ExprKind::Field(base, name) if !name.bytes().all(|byte| byte.is_ascii_digit()) => {
                 let mut path = base.path()?;
                 path.names.push(name.clone());
                 Some(path)
@@ -439,6 +445,7 @@ pub struct NumberLiteral {
 
 #[derive(Clone, Debug)]
 pub enum ExprKind {
+    Tuple(Vec<Expr>),
     Number(NumberLiteral),
     Bool(bool),
     Bytes(Vec<u8>),
@@ -546,6 +553,7 @@ pub struct Pattern {
 
 #[derive(Clone, Debug)]
 pub enum PatternKind {
+    Tuple(Vec<BindingPattern>),
     Alternatives(Vec<Pattern>),
     Record(RecordPattern),
     Constructor {

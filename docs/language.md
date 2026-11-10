@@ -592,21 +592,39 @@ recursive borrowed schemas remain restricted.
 ## Types and access
 
 Current types include Unit, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
-Bytes, List[T], Slice[T], Result[T,E], nominal records/enums, ByteView, TextView,
-shared and exclusive references, and the builtin error types below. Text is a shipped
+Bytes, List[T], Slice[T], Result[T,E], structural tuples, nominal records/enums,
+ByteView, TextView, shared and exclusive references, and the builtin error types below. Text is a shipped
 ordinary record, not a primitive. Slice[T] has no owned value layout: use `&Slice[T]`
 or `&mut Slice[T]`, whose inline descriptors carry a data address and int length.
 Even an empty slice is unsized; an empty Slice[Never] is valid despite Never having
-no values. Box, Option, arrays, tuples, and full-domain callable contracts are not
+no values. Box, Option, arrays, and full-domain callable contracts are not
 implemented. Finite borrowing `fnptr` value types are supported.
+
+Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
+a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
+group one type or expression; `()` is the same Unit type/value, not another
+zero-tuple identity. Nested and multiline forms allow trailing commas. Every
+component must be Sized, including in unused interfaces; references to unsized
+Slice[T] components are allowed. Tuples have no nominal identity, inherent
+implementation head, or custom Drop hook.
+
+Fields use decimal positional selectors, checked against the known arity:
+`nested.0.1` means `(nested.0).1`. Leading zeros remain decimal. Radix,
+exponent and underscore spellings are not selectors, and an oversized ordinal
+diagnoses rather than overflowing. Projection alone cannot infer an unknown
+tuple's arity or expose a rigid T. Ordinary type constraints can resolve local
+holes before projection. Neutral application brackets accept structural type
+forms such as `identity[(int, Bool)]((1, true))`, including nested singleton
+and Unit types. The same tuple/Unit expressions used as runtime List/Slice
+indices reject: indexing still requires native int.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
 default, including empty and scalar-only records. `#[copy]` publishes a conditional
 structural promise: all actual stored fields/payloads must be Copy and custom Drop
 is forbidden. Known inherently affine fields reject the declaration. An unknown
 stored T contributes its Copy predicate without requiring every application to use
-Copy T; phantom parameters contribute nothing. Result is conditionally Copy when
-both components are Copy. Owning Bytes/List and exclusive references are affine.
+Copy T; phantom parameters contribute nothing. Result and tuples are conditionally
+Copy when all their components are Copy. Owning Bytes/List and exclusive references are affine.
 A descriptor owns neither its referent nor its destruction, and copying a marked
 borrowed aggregate preserves its embedded borrowing obligations.
 
@@ -674,8 +692,8 @@ later component evaluation or cleanup cannot leave an earlier component suspende
 Ordinary reference creation checks its promised access immediately; direct call
 reservations check it at activation. These checks retain actual children and storage
 leases, not a permanent call-preparation holder.
-An initialized affine record field can transfer from an owned local, parameter,
-or temporary through statically resolved record-field edges. An immutable binding
+An initialized affine record or tuple field can transfer from an owned local,
+parameter, or temporary through statically resolved owned field edges. An immutable binding
 may transfer fields; repair requires `var`. Strict ancestors must have no custom
 Drop, while a whole field with its own Drop may transfer. Copy fields copy without
 leaving holes. References, indexed elements, variant payloads and opaque generic
@@ -683,8 +701,8 @@ representations are not owned field edges. A consuming match can first bind an
 owned record payload and then transfer its fields. Generic acquisition is fixed
 when the body is checked: unknown T transfers even when a later instance is Copy.
 
-Initialized siblings remain usable and separately borrowable. A partial record
-cannot be read, borrowed, passed, discarded or moved whole until every required
+Initialized siblings remain usable and separately borrowable. A partial record or
+tuple cannot be read, borrowed, passed, discarded or moved whole until every required
 field is ready on every continuing path. A moved subtree has no retained storage
 for child repair: replace that whole subtree instead. Moving an empty affine
 record does not leave a ready value. Whole-root replacement also works on a
@@ -764,7 +782,8 @@ common-origin result cannot thereby become a result tied only to the first input
 
 The implemented boundary includes finite borrowed reference/view/record contracts,
 generic read-only shells such as `fnptr(&T) -> &T`, finite exclusive references,
-owning Bytes/List and nominal values with Drop, and independent nested pointers.
+owning Bytes/List and nominal values with Drop, structural tuple inputs/results,
+and independent nested pointers.
 Thus `fnptr() -> Bytes` is still an owning factory. Returned loans retain their
 actual backing data; they need not retain an unrelated temporary metadata slot.
 
@@ -789,8 +808,13 @@ and general opaque/higher-ranked callable contracts remain unfinished.
 
 ### Patterns and partial ownership
 
-Owned record patterns acquire their head, install named bindings, and dispose of
-residual owners. Constructor patterns recurse through single payloads and record
+Owned record and tuple patterns acquire their head, install named bindings, and
+dispose of residual owners. Tuple patterns require exact arity, including `(item,)`
+and `()`. They compose with records, variant payloads, alternatives, guards, and
+early-exit declarations under the same reference adjustment and cleanup rules.
+For example, `let (var first, second) = pair` makes only first writable;
+`let (slot,) = &mut descriptors` lends the stored component's actual slot,
+without flattening a component that is itself a reference. Constructor patterns recurse through single payloads and record
 fields, as in `Ok(Err(code))` or
 `Holder { r: Watched.Item(n) }`. Declaration alternatives such as
 `let Ok(item) | Err(item) = value` without else must jointly cover the head's public type.
@@ -1159,8 +1183,8 @@ operation while preserving earlier completed effects. Never uses no dummy value.
 Arms are braced/exhaustive, with an optional last catchall. Duplicate variants, multiple
 catchalls, or arms after a catchall diagnose. Without catchall every inhabited variant
 must appear. Impossible written arms still check but add no continuing edge/result.
-Records need inhabited fields, enums an inhabited alternative, references an inhabited
-referent; empty lists are inhabited. Empty match requires a proved uninhabited value.
+Records and tuples need inhabited components, enums an inhabited alternative,
+references an inhabited referent; empty lists are inhabited. Empty match requires a proved uninhabited value.
 
 Matching follows ordinary acquisition:
 
@@ -1180,8 +1204,8 @@ write `match &mut *reference` to reborrow when the original must remain usable.
 Pattern bindings freeze at declaration checking: specialization does not turn a
 transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
 retain type-validity evidence; transferred reference patterns use the ordinary
-validity-region relation. Nested records inherit the adjusted access. Custom Drop
-prevents ownership-removing field transfers through that ancestor, not Copy-only
+validity-region relation. Nested records and tuples inherit the adjusted access.
+Custom Drop prevents ownership-removing field transfers through that ancestor, not Copy-only
 decomposition. Residual owners and consuming catchalls use immediate disposal as
 described above.
 
@@ -1721,12 +1745,12 @@ proposal. The following are **not current compiler capabilities**:
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; finite borrowing function pointers and fresh invocation domains are implemented; opaque-family/repeated-port/dependent higher-ranked callable contracts and complete modular invocation remain |
-| Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
+| Match/control | Prefix `try` in place of current postfix `?`; multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
+| Source/library | Named constants (including scalar bytes), named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Generic byte/slice aliases, optional element lookup and get_mut/split_at_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

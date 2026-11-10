@@ -27,7 +27,12 @@ and function-pointer signature syntax have non-executable type-form nodes; ordin
 borrow expressions remain terms. Bracket contents are parsed once. Declaration head
 lookup or the nearest value binding selects application versus indexing before argument
 elaboration. Structural type reification is cached separately from inference revisits;
-applied declaration segments retain separate vectors. Named types cannot silently
+applied declaration segments retain separate vectors. Tuple type, expression and
+recursive pattern nodes preserve singleton commas and grouping; empty structural
+type forms normalize to the existing Unit identity. Numeric fields are decimal
+ordinals rather than declaration/path names. Tuple terms reify through the same
+once-cached bracket mechanism, without retrying application as indexing.
+Named types cannot silently
 flatten an applied prefix into a terminal type argument list. Named-type applications
 retain absent versus explicitly empty argument lists; the parser does not erase
 `Holder[]` into `Holder`. Declaration binder lists remain nonempty. The formatter walks
@@ -84,8 +89,17 @@ writable owner slot and returns a scalar status. A failed payload or metadata
 allocation never publishes a new owner. Backend lowering neither recognizes
 public error names nor reconstructs library policy.
 
+Structural tuples have a distinct `Ty::Tuple(Vec<Ty>)` identity, not generated
+record declarations. Type-term substitution, numeric/component inference, origin
+walks and invocation frames recurse through their components. Formation derives
+each component's Sized obligations before body checking. Storage-shape fields use
+the same positional component paths as records, so borrow leaves, incoming schemas,
+family inventories, public suppliers, DATA roles and cleanup all share one product
+representation. Unit retains its existing identity.
+
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
-are separate, memoized nominal properties. Nominals are affine unless `#[copy]`
+are separate, memoized nominal properties. Tuples combine their components'
+Copy, inhabitation, cleanup and borrowing facts; they do not propagate must-use. Nominals are affine unless `#[copy]`
 publishes a conditional structural promise. Applied types intersect that promise
 with the Copy predicates of actual stored fields/payloads, excluding phantoms.
 Declaration validation rejects a known affine stored type or custom Drop; unknown
@@ -925,14 +939,14 @@ Copy/Move acquisition; adapting an origin is not an earlier snapshot.
 Explicit `move` uses that same rule. Owning arguments acquire before reservation,
 so subsequent argument evaluation observes the transfer exactly as with an
 explicit source move. Record fields and list elements denote storage until checked
-acquisition. Affine extraction follows owned record-field edges only; borrowed and
+acquisition. Affine extraction follows owned record/tuple-field edges only; borrowed and
 indexed storage cannot acquire holes. A strict custom-Drop ancestor stays intact,
 while a whole Drop-bearing field may transfer.
 
 `body/ownership.rs` tracks sparse source-owned subtree defaults and field overrides
 using boolean `Position::Initialization(Place)` facts in the existing current-value
 relation. A complete owner starts with one root fact, not an expansion of every path
-through its nominal type DAG. Untouched descendants inherit the nearest ancestor's
+through its product type DAG. Untouched descendants inherit the nearest ancestor's
 presence view; a selected move creates an override. Typed owned-field eligibility
 stops at custom Drop, unknown parameters, variants and indirections, independently
 of whether the path already has an explicit fact. Presence is distinct from readiness:
@@ -2323,7 +2337,8 @@ erase from that key only after source obligations have been checked. Substitutio
 updates checked signatures, locals, expressions, and call IDs while declaration
 proof tables retain their source owner. The checked hosted entry is the sole native
 root; calls and cleanup hooks extend its instance graph. Layout and cleanup share
-one type closure, including nominal fields/payloads and indirect pointees, but not
+one type closure, including structural tuple components, nominal fields/payloads
+and indirect pointees, but not
 unused declarations or phantom call arguments. Drop vectors are recovered from the
 checked implementation target's binder mapping.
 
@@ -2340,8 +2355,8 @@ recursive nominal descent. No instance performs source checking or operation sel
 Native storage distinguishes owned slots from borrowed addresses. Initialization
 flags control cleanup, not transfer authority. Installing a prepared value
 requires an owned source. Consuming a variant acquires its selected payload and
-retires the parent. Owned record-field addresses carry the selected subtree's cleanup
-flags; borrowed field and payload addresses carry no ownership. Only a checked Move
+retires the parent. Owned record/tuple-field addresses carry the selected subtree's
+cleanup flags; borrowed field and payload addresses carry no ownership. Only a checked Move
 transfers field ownership and disarms that subtree's flags.
 Loop result storage sits outside the target's cleanup boundary. A break
 transfers its acquired payload there before unwinding crossed regions; a continue
@@ -2351,8 +2366,10 @@ Copy acquisition leaves its source and backing aggregate initialized.
 
 Match arms carry frozen owning/shared/exclusive payload acquisition plans. The
 checked inspection expression records the reference dereferences introduced for literal or constructor tests,
-rooted in one acquired scrutinee. Arm tests distinguish variant tags, Bool values,
-integer intervals, and catchalls. Scalar tests load the selected Bool/integer width,
+rooted in one acquired scrutinee. Tuple decomposition uses the same checked field
+projections and leaf acquisition plans as records; it introduces no second owner or
+implicit reference adjustment at binding leaves. Arm tests distinguish variant
+tags, Bool values, integer intervals, and catchalls. Scalar tests load the selected Bool/integer width,
 not an enum tag; interval comparisons use the selected signedness. Lowering evaluates
 that root once, then projects its inspection address. Constructor payloads use that
 address, while a whole-binding catchall acquires the original value with all reference layers intact. Failed

@@ -54,9 +54,9 @@ impl FunctionChecker<'_> {
             return Ok(vec![Case::default()]);
         }
         match ty {
-            Ty::Record(id, _) => {
+            Ty::Record(..) | Ty::Tuple(_) => {
                 let mut cases = vec![Case::default()];
-                for field in 0..self.program.records[*id].fields.len() {
+                for field in 0..self.program.product_len(ty).expect("product") {
                     let children = self.owner_cases(&self.program.field_type(ty, field), span)?;
                     let children = children
                         .into_iter()

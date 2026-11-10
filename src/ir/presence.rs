@@ -157,7 +157,7 @@ impl Presence {
                 continue;
             }
             let children = match &ty {
-                Ty::Record(id, _) => (0..program.records[*id].fields.len())
+                Ty::Record(..) | Ty::Tuple(_) => (0..program.product_len(&ty).expect("product"))
                     .map(|field| (Component::Field(field), program.field_type(&ty, field)))
                     .collect::<Vec<_>>(),
                 Ty::Enum(id, _) => {

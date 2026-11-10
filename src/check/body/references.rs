@@ -234,6 +234,17 @@ impl FunctionChecker<'_> {
                 true,
             );
         }
+        if let (Ty::Tuple(a), Ty::Tuple(b)) = (actual, expected) {
+            return a.len() == b.len()
+                && a.iter().zip(b).enumerate().all(|(index, (a, b))| {
+                    self.compatible_contents(
+                        a,
+                        &borrowing.project(crate::ir::borrowing::Component::Field(index)),
+                        b,
+                        invariant,
+                    )
+                });
+        }
         if let (Ty::Result(a, b), Ty::Result(c, d)) = (actual, expected) {
             return self.compatible_contents(
                 a,

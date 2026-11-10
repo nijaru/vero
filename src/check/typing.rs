@@ -974,6 +974,24 @@ impl Elaborator<'_> {
             ast::ExprKind::Call { callee, args } => {
                 self.call(callee, args, span, expected, admitted)?
             }
+            ast::ExprKind::Tuple(items) => {
+                let mut types = Vec::new();
+                let mut continuing = true;
+                for (index, item) in items.iter().enumerate() {
+                    let context = match expected {
+                        Some(Ty::Tuple(types)) if types.len() == items.len() => types.get(index),
+                        _ => None,
+                    };
+                    let ty = self.expr(item, context, true, admitted && continuing)?;
+                    continuing &= self.inhabited(&ty) != Some(false);
+                    types.push(ty);
+                }
+                if continuing {
+                    Ty::Tuple(types)
+                } else {
+                    Ty::Never
+                }
+            }
             ast::ExprKind::Record { path, fields } => {
                 self.record(path, fields, span, expected, admitted)?
             }

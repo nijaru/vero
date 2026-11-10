@@ -75,6 +75,7 @@ impl Types {
             // Inline layout is an acyclic checked graph, not a bounded-depth
             // type term. Traverse it child-first without using the host stack.
             let children: Vec<_> = match &ty {
+                Ty::Tuple(items) => items.iter().map(Ty::physical).collect(),
                 Ty::Record(id, _) => (0..program.records[*id].fields.len())
                     .map(|field| program.field_type(&ty, field).physical())
                     .collect(),
@@ -167,7 +168,7 @@ impl Types {
             Ty::ByteView(_) | Ty::TextView(_) => {
                 ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
             }
-            Ty::Record(_, _) => {
+            Ty::Record(_, _) | Ty::Tuple(_) => {
                 let mut size = 0;
                 let mut align = 1;
                 let mut fields = Vec::new();
@@ -296,6 +297,26 @@ mod tests {
         }
         let mixed = types.intern(&program, &Ty::Record(1, vec![])).unwrap();
         assert_eq!(types.entries[mixed].offsets, [0, 1, 8, 16, 24]);
+        let tuple = Ty::Tuple(vec![
+            Ty::Bool,
+            Ty::Unit,
+            Ty::Integer(crate::ir::IntegerType::I64),
+            Ty::Bytes,
+            Ty::Bool,
+        ]);
+        let tuple_id = types.intern(&program, &tuple).unwrap();
+        let layout = &types.entries[tuple_id];
+        assert_eq!((layout.size, layout.align), (32, 8));
+        assert_eq!(layout.offsets, [0, 1, 8, 16, 24]);
+        assert_ne!(
+            tuple_id, mixed,
+            "structural identity is not a synthetic nominal"
+        );
+        let zst = types
+            .intern(&program, &Ty::Tuple(vec![Ty::Record(0, vec![]), Ty::Unit]))
+            .unwrap();
+        assert_eq!((types.entries[zst].size, types.entries[zst].align), (0, 1));
+        assert_eq!(types.entries[zst].offsets, [0, 0]);
     }
 
     #[test]

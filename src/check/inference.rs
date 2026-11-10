@@ -111,6 +111,9 @@ impl Inference {
                         .all(|(a, c)| self.numeric_compatible(a, c))
                     && self.numeric_compatible(&a.result, &c.result)
             }
+            (Ty::Tuple(a), Ty::Tuple(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| self.numeric_compatible(a, b))
+            }
             (Ty::Result(a, b), Ty::Result(c, d)) => {
                 self.numeric_compatible(a, c) && self.numeric_compatible(b, d)
             }

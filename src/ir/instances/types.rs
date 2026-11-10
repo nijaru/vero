@@ -53,7 +53,11 @@ impl Discovery {
                         }
                     }
                 }
-                Ty::List(_) | Ty::Slice(_) | Ty::Reference { .. } | Ty::Result(_, _) => {
+                Ty::Tuple(_)
+                | Ty::List(_)
+                | Ty::Slice(_)
+                | Ty::Reference { .. }
+                | Ty::Result(_, _) => {
                     for child in ty.terms() {
                         self.child(child)?;
                     }

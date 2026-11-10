@@ -118,6 +118,11 @@ impl Elaborator<'_> {
             ));
         }
         match &term.kind {
+            ast::ExprKind::Tuple(items) => {
+                for item in items {
+                    self.validate_type_form(item)?;
+                }
+            }
             ast::ExprKind::Bracket { base, arguments } => {
                 self.validate_type_form(base)?;
                 for argument in &arguments.terms {
@@ -142,6 +147,11 @@ impl Elaborator<'_> {
             ));
         }
         match &ty.kind {
+            ast::TypeExprKind::Tuple(items) => {
+                for item in items {
+                    self.validate_type_syntax(item)?;
+                }
+            }
             ast::TypeExprKind::Named { args, .. } => {
                 for arg in args.iter().flatten() {
                     if let ast::TypeArg::Type(ty) = arg {

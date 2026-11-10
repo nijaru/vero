@@ -133,6 +133,14 @@ impl<'a> TypeNames<'a> {
 
     fn ty(&mut self, ty: &Ty) -> String {
         match ty {
+            Ty::Tuple(items) => {
+                let contents = items
+                    .iter()
+                    .map(|item| self.ty(item))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                format!("({contents}{})", if items.len() == 1 { "," } else { "" })
+            }
             Ty::Unit => "Unit".into(),
             Ty::Never => "Never".into(),
             Ty::Integer(kind) => kind.name().into(),

@@ -425,7 +425,9 @@ impl CheckedProgram {
         let mut ty = ty.clone();
         for component in path {
             ty = match (component, &ty) {
-                (Component::Field(field), Ty::Record(..)) => self.field_type(&ty, *field),
+                (Component::Field(field), Ty::Record(..) | Ty::Tuple(_)) => {
+                    self.field_type(&ty, *field)
+                }
                 (Component::Variant(variant), Ty::Enum(..)) => self
                     .variant_type(&ty, *variant)
                     .expect("checked component selects a payload"),

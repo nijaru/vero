@@ -529,6 +529,12 @@ pub(super) fn replace(ty: &Ty, replacements: &[(Ty, Ty)]) -> Ty {
             access: *access,
             referent: Box::new(replace(referent, replacements)),
         },
+        Ty::Tuple(items) => Ty::Tuple(
+            items
+                .iter()
+                .map(|item| replace(item, replacements))
+                .collect(),
+        ),
         Ty::List(item) => Ty::List(Box::new(replace(item, replacements))),
         Ty::Slice(item) => Ty::Slice(Box::new(replace(item, replacements))),
         Ty::Result(ok, error) => Ty::Result(

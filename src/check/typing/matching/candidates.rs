@@ -111,6 +111,11 @@ fn visit_root(
             payload: Some(payload),
             ..
         } => visit(payload, choices, encountered, budget)?,
+        ast::PatternKind::Tuple(items) => {
+            for item in items {
+                visit(item, choices, encountered, budget)?;
+            }
+        }
         ast::PatternKind::Record(record) => visit_record(record, choices, encountered, budget)?,
         _ => {}
     }
@@ -132,6 +137,11 @@ fn visit(
             payload: Some(payload),
             ..
         } => visit(payload, choices, encountered, budget)?,
+        ast::BindingPatternKind::Tuple(items) => {
+            for item in items {
+                visit(item, choices, encountered, budget)?;
+            }
+        }
         ast::BindingPatternKind::Record(record) => {
             visit_record(record, choices, encountered, budget)?
         }

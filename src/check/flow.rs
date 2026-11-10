@@ -82,7 +82,8 @@ impl Flow {
 
     fn kill_pattern(&self, pattern: &ast::BindingPattern, live: &mut Live) {
         match &pattern.kind {
-            ast::BindingPatternKind::Alternatives(alternatives) => {
+            ast::BindingPatternKind::Tuple(alternatives)
+            | ast::BindingPatternKind::Alternatives(alternatives) => {
                 for pattern in alternatives {
                     self.kill_pattern(pattern, live);
                 }
@@ -112,6 +113,11 @@ impl Flow {
                 payload: Some(payload),
                 ..
             } => self.kill_pattern(payload, live),
+            ast::PatternKind::Tuple(items) => {
+                for item in items {
+                    self.kill_pattern(item, live);
+                }
+            }
             ast::PatternKind::Record(record) => self.kill_record_pattern(record, live),
             ast::PatternKind::Wildcard | ast::PatternKind::Binding { .. } => {
                 live.remove(&self.bindings[&pattern.span]);
@@ -358,6 +364,12 @@ impl Flow {
                 }
                 self.expression(callee, live)
             }
+            ExprKind::Tuple(items) => {
+                for item in items.iter().rev() {
+                    live = self.expression(item, live);
+                }
+                live
+            }
             ExprKind::Record { fields, .. } => {
                 for (_, value) in fields.iter().rev() {
                     live = self.expression(value, live);
@@ -508,6 +520,11 @@ impl Resolver {
                     self.pattern(payload, false, names)?;
                 }
             }
+            ast::PatternKind::Tuple(items) => {
+                for item in items {
+                    self.pattern(item, false, names)?;
+                }
+            }
             ast::PatternKind::Record(record) => self.record_pattern(record, false, names)?,
             ast::PatternKind::Wildcard => self.bind("_", false, pattern.span),
             ast::PatternKind::Binding { name, mutable } => {
@@ -532,6 +549,11 @@ impl Resolver {
                     names.clone_from(&before);
                     self.pattern(pattern, mutable, names)?;
                     Self::same_names(&mut expected, names, pattern.span)?;
+                }
+            }
+            ast::BindingPatternKind::Tuple(items) => {
+                for item in items {
+                    self.pattern(item, mutable, names)?;
                 }
             }
             ast::BindingPatternKind::Integer(_) | ast::BindingPatternKind::Bool(_) => {
@@ -668,6 +690,11 @@ impl Resolver {
 
     fn type_form(&mut self, ty: &ast::TypeExpr) {
         match &ty.kind {
+            ast::TypeExprKind::Tuple(items) => {
+                for item in items {
+                    self.type_form(item);
+                }
+            }
             ast::TypeExprKind::Named { path, args } => {
                 if let Some(id) = self
                     .scopes
@@ -734,6 +761,11 @@ impl Resolver {
                 self.expression(callee)?;
                 for argument in args {
                     self.expression(argument)?;
+                }
+            }
+            ExprKind::Tuple(items) => {
+                for item in items {
+                    self.expression(item)?;
                 }
             }
             ExprKind::Record { path, fields } => {

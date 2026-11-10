@@ -450,6 +450,10 @@ impl Names<'_> {
                     pending.push(&contract.result);
                     None
                 }
+                Ty::Tuple(items) => {
+                    pending.extend(items);
+                    None
+                }
                 Ty::Result(ok, error) => {
                     pending.extend([ok.as_ref(), error.as_ref()]);
                     None

@@ -1,0 +1,38 @@
+struct Token{n:int}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+fn conditional(flag:Bool)->Unit{
+    var pair=(Token{n:1},Token{n:2})
+    if flag{let taken=pair.0}else{let taken=pair.1}
+    pair.0=Token{n:3}
+    pair.1=Token{n:4}
+    let whole=pair
+}
+fn make()->(Token,Token){(Token{n:5},Token{n:6})}
+fn interrupted()->Token{
+    var pair=(Token{n:7},Token{n:8})
+    let extracted=pair.0
+    pair.0={let prefix=Token{n:9};return Token{n:10}}
+}
+fn main()->Result[I64,IoError]{
+    conditional(true)
+    conditional(false)
+    {let selected=make().0;print_int(0)?}
+    {let selected=interrupted();print_int(0)?}
+    {
+        var pair=((Token{n:11},Token{n:12}),Token{n:13})
+        let extracted=pair.0.0
+        pair.0=(Token{n:14},Token{n:15})
+        let whole=pair
+    }
+    {
+        var pair=(Token{n:16},Token{n:17})
+        var count=0
+        while count<2{
+            let extracted=pair.0
+            pair.0=Token{n:18+count}
+            count=count+1
+        }
+        let whole=pair
+    }
+    Ok(0)
+}

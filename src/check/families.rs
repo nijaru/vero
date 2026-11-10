@@ -87,6 +87,7 @@ pub(super) fn owner_metadata(program: &CheckedProgram, ty: &Ty) -> bool {
                     return false;
                 }
             }
+            Ty::Tuple(items) => pending.extend(items.iter().cloned().map(|ty| (ty, owned))),
             Ty::Record(id, _) => {
                 pending.extend(
                     (0..program.records[*id].fields.len())

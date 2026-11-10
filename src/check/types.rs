@@ -167,6 +167,18 @@ impl Names<'_> {
         position: Position,
     ) -> Result<Ty> {
         let ty = match &syntax.kind {
+            TypeExprKind::Tuple(items) => {
+                if items.is_empty() {
+                    Ty::Unit
+                } else {
+                    Ty::Tuple(
+                        items
+                            .iter()
+                            .map(|item| self.type_in(program, module, item, origins, position))
+                            .collect::<Result<_>>()?,
+                    )
+                }
+            }
             TypeExprKind::FunctionPointer { .. } => {
                 self.pointer_type(program, module, syntax, origins, position)?
             }
@@ -618,6 +630,7 @@ pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {
                 Argument::Type(ty) => embedded_origins(ty),
             })
             .collect(),
+        Ty::Tuple(items) => items.iter().flat_map(embedded_origins).collect(),
         Ty::List(item) | Ty::Slice(item) => embedded_origins(item),
         Ty::Result(ok, error) => {
             let mut origins = embedded_origins(ok);

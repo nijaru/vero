@@ -84,14 +84,16 @@ is selected. Formation emits a concrete function address; invocation
 emits a genuine indirect LLVM call with the same leading hosted context and
 parameter/result ABI as a direct source call, including inline aggregate descriptors.
 Checked origins erase from native layouts and signatures, not from source
-checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
+checks. Records and structural tuples use naturally aligned fields in declaration/
+position order; enums and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
 language layout or a public interoperability ABI.
 
 Layout interning traverses inline owners iteratively in child-first order before
 following deferred List and reference pointees. Deep nominal chains do not consume
 one host-stack frame per declaration. Shared graphs and recursive owned trees retain
-shared layouts and destructor callbacks; no incomplete layout or per-element boxing
+shared layouts and destructor callbacks, including tuple-valued List elements;
+no incomplete layout or per-element boxing
 is introduced. Unsized slice places retain type identity without acquiring a value
 layout; slice references qualify their Sized element instead of an unsized pointee.
 
@@ -204,8 +206,8 @@ exclusive-reference recipe. Ordinary reference arguments own descriptors; there 
 no borrowed-place call operand. Copy/Move acquisition is explicit in the checked
 expression, not selected by native argument preparation. Moves disarm the previous
 owner or selected owned field; completed calls and constructors transfer prepared values.
-Hook-free inline records carry field-indexed cleanup flag trees. Intact custom-Drop,
-variant and indirect owners keep whole-value flags. Field selection preserves the
+Hook-free inline records and tuples carry field-indexed cleanup flag trees.
+Intact custom-Drop, variant and indirect owners keep whole-value flags. Field selection preserves the
 corresponding owned flag subtree; selection through borrowed storage does not acquire
 ownership. Each cleanup-bearing leaf has a distinct flag even when zero-sized fields
 share a byte address. Flags are allocated and initialized in the function entry so
@@ -220,7 +222,9 @@ owner. Repair conditionally destroys remaining old fields in declaration order a
 then arms every installed field. Partial root replacement and lexical/expression
 cleanup use the same flag tree, never a whole-record destructor on missing fields.
 Generic instance layout may determine physical flag storage, but it does not select
-new acquisitions or recheck source readiness. The aggregate/runtime ABI is unchanged.
+new acquisitions or recheck source readiness. Structural tuples use the ordinary
+source aggregate call ABI, including indirect calls; their components cross no Rust-object layout boundary. The scalar/opaque
+runtime ABI is unchanged.
 Abandoned prefixes
 retain their acquired owners for ordered cleanup; they do not transfer them to an
 uninvoked callee. Indirect invocation evaluates and loads its checked callee before
@@ -233,8 +237,8 @@ without activation. Intrinsic collection/byte implementations project the owned
 reference descriptor to its declared referent; they never treat its descriptor
 slot as the owner handle slot. Pointer capture emits no reference-derived alias assumptions. Interleaved expression and lexical cleanup regions preserve
 temporary lifetimes and scope-exit order, including returns and `?`. Locals and
-parameters drop in reverse declaration order; record fields in declaration
-order. Wildcards and remainder leaves are not lexical owners: after all pattern
+parameters drop in reverse declaration order; record/tuple fields in declaration/
+position order. Wildcards and remainder leaves are not lexical owners: after all pattern
 leaves relocate and aggregate ownership is disabled, discarded leaves are destroyed
 in declaration-path order before the body. Plain `let _` owns only its full-expression
 region. Borrowed wildcard descriptors never destroy the original referent.

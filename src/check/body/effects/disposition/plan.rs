@@ -228,9 +228,9 @@ fn result_cases(
         Ty::Parameter(_) => None,
         Ty::Reference { .. } => Some(vec![Case::default()]),
         Ty::List(_) if program.contains_borrow(ty) => None,
-        Ty::Record(id, _) => {
+        Ty::Record(..) | Ty::Tuple(_) => {
             let mut cases = vec![Case::default()];
-            for field in 0..program.records[*id].fields.len() {
+            for field in 0..program.product_len(ty).expect("product") {
                 let mut child_path = path.to_vec();
                 child_path.push(Component::Field(field));
                 let child = result_cases(program, &program.field_type(ty, field), &child_path)?;

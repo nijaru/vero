@@ -54,6 +54,11 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
         };
         match node {
             Node::Type(ty) => match &ty.kind {
+                TypeExprKind::Tuple(items) => {
+                    for item in items {
+                        push(Node::Type(item));
+                    }
+                }
                 TypeExprKind::Named { args, .. } => {
                     for arg in args.iter().flatten() {
                         argument(arg);
@@ -76,6 +81,11 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                 }
             },
             Node::Expr(expr) => match &expr.kind {
+                ExprKind::Tuple(items) => {
+                    for item in items {
+                        push(Node::Expr(item));
+                    }
+                }
                 ExprKind::Number(_)
                 | ExprKind::Bool(_)
                 | ExprKind::Bytes(_)
@@ -191,7 +201,8 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                 BindingPatternKind::Name { .. }
                 | BindingPatternKind::Bool(_)
                 | BindingPatternKind::Integer(_) => {}
-                BindingPatternKind::Alternatives(patterns) => {
+                BindingPatternKind::Tuple(patterns)
+                | BindingPatternKind::Alternatives(patterns) => {
                     for pattern in patterns {
                         push(Node::Binding(pattern));
                     }
@@ -221,6 +232,11 @@ pub(super) fn check<'a>(root: Node<'a>) -> Result<()> {
                 PatternKind::Alternatives(patterns) => {
                     for pattern in patterns {
                         push(Node::Pattern(pattern));
+                    }
+                }
+                PatternKind::Tuple(items) => {
+                    for item in items {
+                        push(Node::Binding(item));
                     }
                 }
                 PatternKind::Record(record) => {

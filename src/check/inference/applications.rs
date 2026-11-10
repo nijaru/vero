@@ -107,6 +107,12 @@ fn compare(
         (Ty::List(a), Ty::List(b)) | (Ty::Slice(a), Ty::Slice(b)) => {
             compare(program, a, b, true, enclosing, equal)
         }
+        (Ty::Tuple(a), Ty::Tuple(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| compare(program, a, b, invariant, enclosing, equal))
+        }
         (Ty::Result(a, b), Ty::Result(c, d)) => {
             compare(program, a, c, true, enclosing, equal)
                 && compare(program, b, d, true, enclosing, equal)

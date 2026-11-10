@@ -1099,20 +1099,40 @@ impl<'a> FunctionChecker<'a> {
                     "application needs a call or constructor",
                 ));
             }
-            ast::ExprKind::Record { fields, .. } => {
-                let facts = self.typing.type_use(span).clone();
-                self.admit_type_use(&facts)?;
-                let ty = self.inference.ty(&facts.application.ty);
-                let selected = self.typing.record_fields(span).to_vec();
+            ast::ExprKind::Record { .. } | ast::ExprKind::Tuple(_) => {
+                let (ty, fields): (Ty, Vec<(usize, &ast::Expr)>) = match &syntax.kind {
+                    ast::ExprKind::Record { fields, .. } => {
+                        let facts = self.typing.type_use(span).clone();
+                        self.admit_type_use(&facts)?;
+                        (
+                            self.inference.ty(&facts.application.ty),
+                            self.typing
+                                .record_fields(span)
+                                .iter()
+                                .copied()
+                                .zip(fields.iter().map(|(_, value)| value))
+                                .collect(),
+                        )
+                    }
+                    ast::ExprKind::Tuple(items) => (
+                        self.inference.ty(self.typing.ty(span)),
+                        items.iter().enumerate().collect(),
+                    ),
+                    _ => unreachable!("product construction"),
+                };
                 let base = self.active_values.len();
                 let mut values = Vec::new();
                 let mut stopped = false;
                 let mut isolated = None;
-                for ((_, syntax), field) in fields.iter().zip(selected) {
+                for (field, syntax) in fields {
                     if stopped && isolated.is_none() {
                         isolated = Some((self.hypothetical(), values.len()));
                     }
-                    let field_ty = self.program.field_type(&ty, field);
+                    let field_ty = if ty == Ty::Never {
+                        self.typing.ty(syntax.span).clone()
+                    } else {
+                        self.program.field_type(&ty, field)
+                    };
                     let value = self.expr(syntax, Some(&field_ty))?;
                     let value = self.own(value)?;
                     stopped |= !self.program.inhabited(&value.ty);

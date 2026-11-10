@@ -61,6 +61,7 @@ impl CheckedProgram {
             Ty::Result(ok, error) => {
                 Contents::Variants(vec![Some(*ok.clone()), Some(*error.clone())])
             }
+            Ty::Tuple(items) => Contents::Fields(items.clone()),
             Ty::Record(id, _) => Contents::Fields(
                 (0..self.records[*id].fields.len())
                     .map(|field| self.field_type(ty, field))

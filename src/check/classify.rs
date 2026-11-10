@@ -92,6 +92,11 @@ fn dependency_visit(
         }
     } else {
         match ty {
+            Ty::Tuple(items) => {
+                for item in items {
+                    dependency_visit(program, item, through_list, out, seen);
+                }
+            }
             Ty::List(item) if through_list => {
                 dependency_visit(program, item, through_list, out, seen)
             }
@@ -167,6 +172,11 @@ fn property_visit(
             result.needs_drop = !result.copyable;
             result.has_drop_hook = !result.copyable;
             result.contains_borrow = true;
+        }
+        Ty::Tuple(items) => {
+            for item in items {
+                result.include(property_visit(program, item, facts, memo));
+            }
         }
         Ty::Bytes => {
             result.copyable = false;

@@ -268,6 +268,12 @@ impl Ty {
             Self::FunctionPointer(contract) => {
                 Self::FunctionPointer(Box::new(contract.rewrite(depth + 1, origins, types)))
             }
+            Self::Tuple(items) => Self::Tuple(
+                items
+                    .iter()
+                    .map(|item| item.rewrite(depth, origins, types))
+                    .collect(),
+            ),
             Self::List(item) => Self::List(Box::new(item.rewrite(depth, origins, types))),
             Self::Slice(item) => Self::Slice(Box::new(item.rewrite(depth, origins, types))),
             Self::Result(ok, error) => Self::Result(
