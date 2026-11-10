@@ -230,11 +230,13 @@ Intrinsic Sized kinds come from all written value positions, including results,
 and type-formation requirements. Reference targets and phantom arguments do not
 acquire an implicit kind. Only Sized requirements from outputs become header
 assumptions; other output obligations still need proof. Inline nominal fields and
-List/Result elements propagate these kinds through aliases and applications.
+List/Result payloads and Slice elements propagate these kinds through aliases and
+applications.
 Copy entails Sized. Callback kinds stay in their private invocation frame, and
 body-only layout operations prove Sized against the frozen enclosing signature.
-The current concrete types are all Sized; unsized slice referents and fat-reference
-lowering remain unimplemented.
+Slice referents are unsized, with Sized elements; their shared/exclusive references
+are Sized. Every owning acquisition proves the required kind, including an
+unannotated dereference result, before native lowering.
 Source parameter ownership is structural, with no Passing flag in signatures or
 local metadata. Ordinary argument inference matches the complete written type;
 there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`
@@ -2284,6 +2286,11 @@ owner alive; independently valid descriptors retain their actual external origin
 Pattern-owned or copied slots end at the arm boundary unless transferred out.
 
 Borrow nodes materialize pointer descriptors; dereference nodes lend addresses.
+A Slice place has no value layout. Its native lowering recipe retains the address
+of an existing fat descriptor; reborrowing copies its address/length bits, not a
+pointer to that descriptor slot. Prepared reference arguments freeze those bits
+before later operand effects. Stored-value layout roots remain distinct from
+unsized expression places; only a slice's element needs a value layout.
 Origin coercions preserve representation, and layout erases origins only after
 checking. Destructor selection follows checked cleanup requirements. A generated
 drop function invokes the resolved hook on initialized storage before automatic

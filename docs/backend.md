@@ -73,13 +73,16 @@ types even though they have the same physical width. No native32 target is suppo
 Unit is zero-sized, Bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
 handles occupy eight bytes. F32/F64 occupy four/eight bytes.
-References contain a storage pointer; Views contain a data pointer and length.
+Ordinary references contain an eight-byte storage pointer. References to Slice[T]
+contain an inline data pointer and int length (16 bytes); Slice[T] itself has no
+value layout. A reference to ByteView/TextView still points to its descriptor and
+is thin. ByteView/TextView values contain their own data pointer and length.
 Function pointers contain an LLVM code pointer, without an environment or stored
 argument/result values. Invocation binders, domains and proof-local regions have
 no runtime fields; checked contracts erase before native instance/layout identity
 is selected. Formation emits a concrete function address; invocation
-emits a genuine indirect LLVM call with the same leading hosted context and scalar
-parameter/result ABI as a direct source call.
+emits a genuine indirect LLVM call with the same leading hosted context and
+parameter/result ABI as a direct source call, including inline aggregate descriptors.
 Checked origins erase from native layouts and signatures, not from source
 checks. Records use naturally aligned fields; enums and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
@@ -89,7 +92,15 @@ Layout interning traverses inline owners iteratively in child-first order before
 following deferred List and reference pointees. Deep nominal chains do not consume
 one host-stack frame per declaration. Shared graphs and recursive owned trees retain
 shared layouts and destructor callbacks; no incomplete layout or per-element boxing
-is introduced.
+is introduced. Unsized slice places retain type identity without acquiring a value
+layout; slice references qualify their Sized element instead of an unsized pointee.
+
+List views obtain data through `k_rt_list_data(handle, alignment)` and length through
+`k_rt_list_len(handle)`, not by interpreting a runtime object in generated code.
+The data API lends the stable allocation under the checked owner loan. Empty owners
+use an aligned, non-null sentinel without allocating an owner or payload; zero-sized
+elements retain their logical count. These addresses grant no permission beyond
+the initialized elements. View descriptors neither own nor destroy those elements.
 
 Runtime calls use scalar integers and opaque pointers, with pointer outputs
 for owned results. Signless LLVM i64 carries collection lengths, offsets,

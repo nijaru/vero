@@ -95,6 +95,24 @@ fn main()->I64{{
             );
         }
     }
+    for (source, code, message) in [
+        (
+            "fn make()->List[int]{list()}\nfn main()->I64{let view=make().view();let _=view.len();0}",
+            "B003",
+            "temporary owner",
+        ),
+        (
+            "fn main()->I64{var n:I64=7;var values:List[&I64]=list();values.push(&n);let view=values.view();n=9;let _=view.len();0}",
+            "B002",
+            "live loan",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("view retains its actual backing");
+        assert_eq!(error.code, code, "{source}: {error:?}");
+        assert!(error.message.contains(message), "{source}: {error:?}");
+    }
     for declaration in [
         "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->&'data Slice[int]{&**slot}",
         "struct Holder['data]{value:&'data mut Slice[int]}\nfn invalid['slot,'data](slot:&'slot mut Holder['data])->&'data Slice[int]{&*slot.value}",
@@ -127,6 +145,7 @@ struct Token{id:I64}
 impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
 fn relay[T](value:&T)->&T{value}
 fn length[T:Sized](value:&Slice[T])->int{value.len()}
+fn temporary()->List[Token]{var values:List[Token]=list();values.push(Token{id:81});values}
 fn main()->I64{
     var items:List[Token]=list()
     items.push(Token{id:71})
@@ -150,6 +169,9 @@ fn main()->I64{
     let _=print_i64(20)
     let _=items
     let _=print_i64(30)
+    let count=temporary().view().len()
+    let _=print_int(count)
+    let _=print_int(temporary().view().len())
     0
 }
 "#;
@@ -158,7 +180,7 @@ fn main()->I64{
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"2\n10\n2\n3\n3\n3\n20\n71\n72\n73\n74\n30\n",
+        b"2\n10\n2\n3\n3\n3\n20\n71\n72\n73\n74\n30\n81\n1\n1\n81\n",
         b"",
     );
 }

@@ -178,7 +178,8 @@ checking. Transparent aliases preserve these requirements. A body-only need, suc
 as `swap` through two `&mut T` parameters, requires an explicit bound. Copy implies
 Sized, not the reverse. Callback value positions place their requirements in the
 callback's invocation domain, not the enclosing function's assumptions.
-`Slice[T]` and fat slice references are not implemented yet.
+`Slice[T]` is an unsized referent with Sized elements. Reference-only generics can
+instantiate T with a slice; owning T positions cannot.
 
 Every declaration is checked under rigid parameters, including unused functions.
 Unknown T grants no Copy, arithmetic, equality, or arbitrary members. Acquisition,
@@ -583,11 +584,13 @@ recursive borrowed schemas remain restricted.
 ## Types and access
 
 Current types include Unit, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
-Bytes, List[T], Result[T,E], nominal records/enums, ByteView, TextView, shared and
-exclusive references, and the builtin error types below. Text is a shipped ordinary
-record, not a primitive. Generic Slice[T] referents and their
-shared/exclusive references, Box, Option, arrays, tuples, and full-domain callable
-contracts are not implemented. Finite borrowing `fnptr` value types are supported. Never has no values.
+Bytes, List[T], Slice[T], Result[T,E], nominal records/enums, ByteView, TextView,
+shared and exclusive references, and the builtin error types below. Text is a shipped
+ordinary record, not a primitive. Slice[T] has no owned value layout: use `&Slice[T]`
+or `&mut Slice[T]`, whose inline descriptors carry a data address and int length.
+Even an empty slice is unsized; an empty Slice[Never] is valid despite Never having
+no values. Box, Option, arrays, tuples, and full-domain callable contracts are not
+implemented. Finite borrowing `fnptr` value types are supported.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
 default, including empty and scalar-only records. `#[copy]` publishes a conditional
@@ -1438,12 +1441,13 @@ original input may duplicate it. Structured native causes/writers are not delive
 
 | Method | Current receiver/result |
 |---|---|
-| len() | Bytes/ByteView/TextView/List -> int |
+| len() | Bytes/ByteView/TextView/List and shared/exclusive Slice references -> int |
 | as_bytes() | TextView -> same-origin ByteView |
 | count_scalars() | TextView -> scanned int count |
 | at(index) | Bytes/ByteView, int index -> U8 |
 | at(index) | List -> Copy item or read-only affine element place for projections/read calls |
-| view() | Bytes -> borrowed ByteView |
+| view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
+| view_mut() | Exclusive List -> &mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
@@ -1451,8 +1455,16 @@ original input may duplicate it. Structured native causes/writers are not delive
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[Unit,alloc.AllocationError] |
 | try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
-Bytes still has a dedicated representation, not List[U8] alias semantics. Generic
-slice referents/references and mutable List element access are not delivered.
+List views borrow the owning sequence storage. Slice `.len()` reborrows through
+the reference, not its local descriptor slot; an immutable binding holding
+`&mut Slice[T]` can therefore call it and be explicitly reborrowed with `&*view`.
+Copies, helper results, and stored slice references retain the actual owner loans.
+Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
+Ending a view does not destroy elements, and an int length result retains no view loan.
+
+Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
+is not an alias for &Slice[U8]. Generic slice element access, slicing, get/get_mut,
+split_at_mut, and mutable List element access are not delivered.
 Current List.at also supports read-only affine element projections. The accepted
 design uses checked indexing and indexed assignment rather than at/set methods;
 get/get_mut provide optional element references. Preserve evaluation effects when
@@ -1655,7 +1667,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and native unsized slice references; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases and indexed borrowing, including get_mut/split_at_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,
