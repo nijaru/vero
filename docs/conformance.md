@@ -53,7 +53,8 @@ not passes; no capability status changes merely to match a documentation patch.
 
 Use this protocol when qualifying a compiler-cost change; it does not add a timing
 gate to every semantic edit. The [roadmap](roadmap.md#development-feedback-throughout-migration)
-owns the planned implementation work. No new measurements are recorded here.
+owns the planned implementation work. Measurements below qualify only their named
+workloads.
 
 Record exact compiler/source revisions, host/target, Rust/LLVM versions, optimization
 and debug settings, cache state, and repeated-run conditions. Measure separately:
@@ -152,6 +153,27 @@ contextual enum case patterns and constructor expressions.
 Modular call permissions and later
 combined lending qualification remain unfinished.
 Historical platform checkpoints below are unchanged.
+
+### Compact owned-product DAG check cost
+
+On 2026-11-10, macOS arm64 with Rust 1.99.1 release compilers, three interleaved
+fresh-process `check` trials compared baseline 5359314, f0cb09e and fc1df7d after
+untimed warmups. Inputs define `D0 {}`, then `Di { left: Dprevious, right:
+Dprevious }`, an unused owning `DN` parameter returning Unit, and main returning
+zero. There are no field operations, hooks or native emission. Every measured
+check succeeded with identical output and no stderr; each had a 10-second process
+cap, which none reached.
+
+| Depth / source bytes | Baseline 5359314 | Eager f0cb09e | Sparse fc1df7d |
+|---|---:|---:|---:|
+| 8 / 284 | 4.43–4.74 ms | 104.46–106.49 ms | 4.50–5.12 ms |
+| 10 / 342 | 4.74–5.33 ms | 1.894–1.908 s | 4.60–5.42 ms |
+
+Sparse-only depth-12 and depth-16 checks also succeeded (404 and 528 source bytes;
+one sample each, 4.71 and 4.53 ms). These observations include process startup;
+they establish correction of this compact-DAG regression, not a general compiler
+complexity bound, native-performance result or whole-suite speedup. The structural
+regression checks below avoid wall-time assertions.
 
 ## Coverage and evidence navigation
 
@@ -303,12 +325,12 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | f0cb09e | Stable 1.99.1 / 23.1.5 | Required gates, records/query and callback/search/slice/index/owned-field CLIs |
+| macOS arm64 | fc1df7d | Stable 1.99.1 / 23.1.5 | Required gates, records/query and callback/search/slice/index/owned-field CLIs |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At f0cb09e, the workspace suites passed 888 tests in each profile, including the
+At fc1df7d, the workspace suites passed 892 tests in each profile, including the
 standalone runtime test launcher. Native programs used optimization level 2 in
 both profiles. Actual CLI runs covered the records parser/query, borrowed callbacks,
 extracted generic search and its imported fixture, recursive function-pointer
