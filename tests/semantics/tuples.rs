@@ -104,6 +104,7 @@ fn tuple_formatting_preserves_singletons_selectors_and_invalid_integer_base_grou
     }
 }
 
+#[test]
 fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport() {
     check_source(
         "fn id[T](value:T)->T{value};\
@@ -115,6 +116,8 @@ fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport(
     )
     .unwrap();
 }
+
+#[test]
 fn tuple_formation_requires_sized_children_before_body_reachability() {
     for source in [
         "type Bad=(Slice[int],int);fn main()->I64{0}",
