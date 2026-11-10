@@ -163,6 +163,7 @@ impl<'a> TypeNames<'a> {
             Ty::BuiltinEnum(kind) => kind.name().into(),
             Ty::FunctionPointer(contract) => self.pointer(contract),
             Ty::List(item) => format!("List[{}]", self.ty(item)),
+            Ty::Slice(item) => format!("Slice[{}]", self.ty(item)),
             Ty::Result(ok, error) => {
                 format!("Result[{}, {}]", self.ty(ok), self.ty(error))
             }

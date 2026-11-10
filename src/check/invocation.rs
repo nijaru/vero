@@ -530,6 +530,7 @@ pub(super) fn replace(ty: &Ty, replacements: &[(Ty, Ty)]) -> Ty {
             referent: Box::new(replace(referent, replacements)),
         },
         Ty::List(item) => Ty::List(Box::new(replace(item, replacements))),
+        Ty::Slice(item) => Ty::Slice(Box::new(replace(item, replacements))),
         Ty::Result(ok, error) => Ty::Result(
             Box::new(replace(ok, replacements)),
             Box::new(replace(error, replacements)),

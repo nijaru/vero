@@ -20,6 +20,18 @@ impl FunctionChecker<'_> {
     // Every ownership-receiving context uses the same acquisition rule.
     // Borrowed affine storage and partial places are never transferable values.
     pub(super) fn own(&mut self, value: Expr) -> Result<Expr> {
+        if value.ty.known_sized() != Some(true) {
+            let signature = &self.program.signatures[self.function];
+            crate::check::parameters::prove_requirements(
+                self.program,
+                &[crate::ir::parameters::TypeRequirement::Sized(
+                    value.ty.clone(),
+                )],
+                &signature.type_requirements,
+                &signature.bounds,
+                value.span,
+            )?;
+        }
         if !self.program.inhabited(&value.ty) {
             return Ok(value);
         }

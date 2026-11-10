@@ -110,6 +110,7 @@ fn name(program: &CheckedProgram, inputs: &[Input], ty: &Ty) -> String {
             format!("{}.{}", inputs[enumeration.module].name, enumeration.name)
         }
         Ty::List(item) => format!("List[{}]", name(program, inputs, item)),
+        Ty::Slice(item) => format!("Slice[{}]", name(program, inputs, item)),
         Ty::Result(ok, error) => format!(
             "Result[{}, {}]",
             name(program, inputs, ok),

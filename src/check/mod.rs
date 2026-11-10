@@ -415,6 +415,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "ByteView"
                 | "TextView"
                 | "List"
+                | "Slice"
                 | "Result"
                 | "Ok"
                 | "Err"
@@ -440,7 +441,7 @@ impl Names<'_> {
                     Some((program.records[*id].module, &program.records[*id].name))
                 }
                 Ty::Enum(id, _) => Some((program.enums[*id].module, &program.enums[*id].name)),
-                Ty::Reference { referent, .. } | Ty::List(referent) => {
+                Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
                     pending.push(referent);
                     None
                 }

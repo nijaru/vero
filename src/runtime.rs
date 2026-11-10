@@ -785,6 +785,23 @@ pub unsafe extern "C" fn k_rt_list_len(handle: *const c_void) -> i64 {
 }
 
 /// # Safety
+/// handle is a live list borrowed for the returned data's entire lifetime;
+/// push/drop must not overlap that borrow. align is the checked element alignment
+/// (a positive power of two), including for a never-initialized empty owner.
+/// An empty view returns an aligned non-null sentinel, not element permission.
+/// Nonempty ZST views likewise carry a logical count but require no allocation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_data(handle: *const c_void, align: i64) -> *mut c_void {
+    if handle.is_null() {
+        return ptr::without_provenance_mut(align as usize);
+    }
+    // SAFETY: the caller lends a live initialized list without conflicting access.
+    let list = unsafe { &*handle.cast::<RawList>() };
+    debug_assert_eq!(list.element.align(), align as usize);
+    list.data.as_ptr().cast()
+}
+
+/// # Safety
 /// handle is the sole live list owner. No list/element loans remain. Ownership
 /// is consumed exactly once; callbacks destroy each element before deallocation.
 #[unsafe(no_mangle)]
@@ -1176,6 +1193,41 @@ mod tests {
     }
 
     #[test]
+    fn list_data_lends_aligned_empty_and_nonempty_storage() {
+        // SAFETY: data is inspected only while each owner is alive and stable.
+        // Empty sentinels are never dereferenced; all layouts match push/data.
+        unsafe {
+            for alignment in [1, 8, 128] {
+                let empty = k_rt_list_new();
+                assert!(empty.is_null());
+                let data = k_rt_list_data(empty, alignment);
+                assert!(!data.is_null());
+                assert_eq!(data.addr(), alignment as usize);
+                assert_eq!(k_rt_list_len(empty), 0);
+                k_rt_list_drop(empty);
+            }
+            let mut list = k_rt_list_new();
+            for value in [17_i64, 23] {
+                k_rt_list_push(
+                    &mut list,
+                    ptr::null_mut(),
+                    8,
+                    8,
+                    None,
+                    ptr::from_ref(&value).cast(),
+                    ptr::null(),
+                    0,
+                );
+            }
+            let data = k_rt_list_data(list, 8).cast::<i64>();
+            assert_eq!(k_rt_list_len(list), 2);
+            assert_eq!(data.read(), 17);
+            assert_eq!(data.add(1).read(), 23);
+            k_rt_list_drop(list);
+        }
+    }
+
+    #[test]
     fn zero_sized_elements_preserve_alignment_and_callback_count() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static DROPS: AtomicUsize = AtomicUsize::new(0);
@@ -1210,6 +1262,7 @@ mod tests {
                 std::mem::forget(token);
                 assert_eq!(k_rt_list_len(list), at + 1);
                 assert_eq!(k_rt_list_at(list, at, ptr::null(), 0).addr() % 128, 0);
+                assert_eq!(k_rt_list_data(list, 128).addr(), 128);
             }
             assert_eq!(DROPS.load(Ordering::Relaxed), 0);
             k_rt_list_drop(list);
@@ -1248,6 +1301,7 @@ mod tests {
                 0,
             );
             assert_eq!(k_rt_list_len(list), high + 1);
+            assert_eq!(k_rt_list_data(list, 128).addr(), 128);
             assert_eq!(k_rt_list_at(list, high, ptr::null(), 0).addr() % 128, 0);
             k_rt_list_drop(list);
         }

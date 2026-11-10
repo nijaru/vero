@@ -1,5 +1,8 @@
 mod support;
 
+#[path = "semantics/slices.rs"]
+mod slices;
+
 #[path = "semantics/acquisition.rs"]
 mod acquisition;
 #[path = "semantics/allocation.rs"]

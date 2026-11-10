@@ -384,7 +384,9 @@ fn template_visit(
             }
             template_visit(program, referent, span, context.referent(*access), seen)
         }
-        Ty::List(item) => template_visit(program, item, span, context.element(), seen),
+        Ty::List(item) | Ty::Slice(item) => {
+            template_visit(program, item, span, context.element(), seen)
+        }
         Ty::Result(ok, error) => {
             template_visit(program, ok, span, context, seen)?;
             template_visit(program, error, span, context, seen)

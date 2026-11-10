@@ -131,7 +131,7 @@ struct Value {
 
 enum NativeOperand {
     Value(Value),
-    Address { ptr: String, ty: Ty },
+    Address { bits: String, ty: Ty },
 }
 
 impl Value {
@@ -526,7 +526,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                         unreachable!("checked pattern dereference")
                     };
                     Value {
-                        ptr: self.load(&address),
+                        ptr: if address.ty.is_slice_reference() {
+                            address.ptr.clone()
+                        } else {
+                            self.load(&address)
+                        },
                         ty: *referent.clone(),
                         storage: Storage::Borrowed,
                     }
@@ -907,11 +911,18 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Borrow(inner) => {
                 let place = self.expr(inner)?;
-                self.materialize(&expr.ty, &place.ptr)
+                let bits = self.reference_bits(&place, &expr.ty);
+                self.materialize(&expr.ty, &bits)
             }
             ExprKind::Deref(inner) => {
                 let reference = self.expr(inner)?;
-                let ptr = self.load(&reference);
+                // An unsized place carries the existing descriptor address as a
+                // lowering recipe, not a stored Slice value or its element address.
+                let ptr = if reference.ty.is_slice_reference() {
+                    reference.ptr
+                } else {
+                    self.load(&reference)
+                };
                 Value {
                     ty: expr.ty.clone(),
                     ptr,
@@ -1230,8 +1241,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     }
                 ));
                 let address = self.expr(address)?;
+                let bits = self.reference_bits(&address, &operand.value.ty);
                 Some(NativeOperand::Address {
-                    ptr: address.ptr,
+                    bits,
                     ty: operand.value.ty.clone(),
                 })
             }
@@ -1268,7 +1280,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             .into_iter()
             .map(|operand| match operand {
                 NativeOperand::Value(value) => value,
-                NativeOperand::Address { ptr, ty } => self.materialize(&ty, &ptr),
+                NativeOperand::Address { bits, ty } => self.materialize(&ty, &bits),
             })
             .collect::<Vec<_>>();
         match target {
@@ -1310,9 +1322,19 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
         }
     }
+    fn reference_bits(&mut self, place: &Value, reference: &Ty) -> String {
+        if reference.is_slice_reference() {
+            assert!(matches!(place.ty, Ty::Slice(_)));
+            let llvm = self.module.llvm(reference);
+            self.load_raw(&place.ptr, &llvm)
+        } else {
+            place.ptr.clone()
+        }
+    }
+
     fn view(&mut self, data: &str, len: &str, ty: &Ty) -> Value {
         assert!(
-            matches!(ty, Ty::ByteView(_) | Ty::TextView(_)),
+            matches!(ty, Ty::ByteView(_) | Ty::TextView(_)) || ty.is_slice_reference(),
             "checked view type"
         );
         let value = self.slot(ty, true);
@@ -1331,6 +1353,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
             return descriptor.clone();
         }
         match value.ty {
+            Ty::List(ref item) => {
+                let alignment = self.module.types.entries[self.module.ty(item)].align;
+                let alignment = self.constant(alignment as i64);
+                let handle = self.load(value);
+                let data = self
+                    .rt(
+                        "k_rt_list_data",
+                        &[(&handle, PTR), (&alignment, "i64")],
+                        Some(PTR),
+                    )
+                    .unwrap();
+                let length = self
+                    .rt("k_rt_list_len", &[(&handle, PTR)], Some("i64"))
+                    .unwrap();
+                (data, length)
+            }
             Ty::Bytes => {
                 let handle = self.load(value);
                 let data = self
@@ -1341,7 +1379,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 (data, length)
             }
-            Ty::ByteView(_) | Ty::TextView(_) => {
+            Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_) => {
                 let data = self.load_raw(&value.ptr, PTR);
                 let length_ptr = self.offset(&value.ptr, 8);
                 let length = self.load_raw(&length_ptr, "i64");
@@ -1398,7 +1436,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 return None;
             };
             Some(Value {
-                ptr: self.load(value),
+                ptr: if value.ty.is_slice_reference() {
+                    value.ptr.clone()
+                } else {
+                    self.load(value)
+                },
                 ty: *referent.clone(),
                 storage: Storage::Borrowed,
             })
@@ -1511,19 +1553,20 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 self.runtime_result(&status, None, ty)
             }
             Builtin::Len => {
-                let length = if matches!(args[0].ty, Ty::ByteView(_) | Ty::TextView(_)) {
-                    self.descriptor(&args[0]).1
-                } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
-                    length.clone()
-                } else {
-                    let handle = self.load(&args[0]);
-                    let name = if args[0].ty == Ty::Bytes {
-                        "k_rt_bytes_len"
+                let length =
+                    if matches!(args[0].ty, Ty::ByteView(_) | Ty::TextView(_) | Ty::Slice(_)) {
+                        self.descriptor(&args[0]).1
+                    } else if let Some((_, length)) = self.frozen_descriptor(&args[0]) {
+                        length.clone()
                     } else {
-                        "k_rt_list_len"
+                        let handle = self.load(&args[0]);
+                        let name = if args[0].ty == Ty::Bytes {
+                            "k_rt_bytes_len"
+                        } else {
+                            "k_rt_list_len"
+                        };
+                        self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
                     };
-                    self.rt(name, &[(&handle, PTR)], Some("i64")).unwrap()
-                };
                 self.materialize(ty, &length)
             }
             Builtin::ListAt => {
@@ -1561,7 +1604,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let byte = self.load_raw(&address, "i8");
                 self.materialize(ty, &byte)
             }
-            Builtin::View | Builtin::AsBytes => {
+            Builtin::View | Builtin::ViewMut | Builtin::AsBytes => {
                 let (data, len) = self.descriptor(&args[0]);
                 self.view(&data, &len, ty)
             }
@@ -1819,5 +1862,6 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64)
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
+  llvm.func @k_rt_list_data(!llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_drop(!llvm.ptr)
 ";

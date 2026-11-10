@@ -191,7 +191,7 @@ impl Adaptation<'_> {
                 };
                 nested(a, b) && (!invariant || nested(b, a))
             }
-            (Ty::List(a), Ty::List(b)) => self.forward(a, b, true),
+            (Ty::List(a), Ty::List(b)) | (Ty::Slice(a), Ty::Slice(b)) => self.forward(a, b, true),
             (Ty::Result(a, b), Ty::Result(c, d)) => {
                 self.forward(a, c, true) && self.forward(b, d, true)
             }

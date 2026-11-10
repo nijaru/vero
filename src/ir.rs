@@ -79,6 +79,7 @@ pub(crate) enum Ty {
     BuiltinEnum(BuiltinEnum),
     FunctionPointer(Box<PointerContract>),
     List(Box<Ty>),
+    Slice(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     Record(usize, Vec<parameters::Argument>),
     Enum(usize, Vec<parameters::Argument>),
@@ -279,7 +280,7 @@ impl CheckedProgram {
 
     pub(crate) fn copyable(&self, ty: &Ty) -> bool {
         match ty {
-            Ty::Bytes | Ty::List(_) => false,
+            Ty::Bytes | Ty::List(_) | Ty::Slice(_) => false,
             Ty::TypeVariable(_) => unreachable!("copyability follows component resolution"),
             Ty::Parameter(parameter) => self.parameter_copyable(*parameter),
             Ty::Reference { access, .. } => *access == Access::Shared,
@@ -303,7 +304,7 @@ impl CheckedProgram {
         match ty {
             Ty::Parameter(_) => true,
             Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. } => true,
-            Ty::List(item) => self.contains_borrow(item),
+            Ty::List(item) | Ty::Slice(item) => self.contains_borrow(item),
             Ty::Result(ok, error) => self.contains_borrow(ok) || self.contains_borrow(error),
             Ty::Record(..) | Ty::Enum(..) => self.generic_properties(ty).contains_borrow,
             _ => false,
@@ -489,7 +490,7 @@ impl Ty {
                 &[][..],
                 contract.params.as_slice(),
             ),
-            Ty::Reference { referent, .. } | Ty::List(referent) => {
+            Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
                 (Some(referent.as_ref()), None, &[][..], &[][..])
             }
             Ty::Result(ok, error) => (Some(ok.as_ref()), Some(error.as_ref()), &[][..], &[][..]),
@@ -580,6 +581,7 @@ impl Ty {
                 referent: Box::new(referent.substitute_embedded_origins(origins)),
             },
             Self::List(item) => Self::List(Box::new(item.substitute_embedded_origins(origins))),
+            Self::Slice(item) => Self::Slice(Box::new(item.substitute_embedded_origins(origins))),
             Self::Result(ok, error) => Self::Result(
                 Box::new(ok.substitute_embedded_origins(origins)),
                 Box::new(error.substitute_embedded_origins(origins)),
@@ -600,6 +602,10 @@ impl Ty {
 
     pub fn substitute(&self, origins: &impl Fn(Origin) -> Origin) -> Self {
         self.substitute_parameters(origins, &Self::Parameter)
+    }
+
+    pub fn is_slice_reference(&self) -> bool {
+        matches!(self, Self::Reference { referent, .. } if matches!(referent.as_ref(), Self::Slice(_)))
     }
 
     pub fn reference_depth(&self) -> usize {
@@ -774,6 +780,7 @@ impl Expr {
                     | Builtin::Slice
                     | Builtin::TrySlice
                     | Builtin::View
+                    | Builtin::ViewMut
                     | Builtin::Push
                     | Builtin::Set
                     | Builtin::Integer { .. }
@@ -906,6 +913,7 @@ pub(crate) enum Builtin {
     Slice,
     TrySlice,
     View,
+    ViewMut,
     Push,
     Set,
     Integer {

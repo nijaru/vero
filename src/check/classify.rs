@@ -177,6 +177,10 @@ fn property_visit(
             result.copyable = *access == Access::Shared;
             result.contains_borrow = true;
         }
+        Ty::Slice(item) => {
+            result.copyable = false;
+            result.contains_borrow = property_visit(program, item, facts, memo).contains_borrow;
+        }
         Ty::List(item) => {
             let item = property_visit(program, item, facts, memo);
             result.copyable = false;

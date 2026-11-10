@@ -36,7 +36,23 @@ impl Ty {
     pub(crate) fn known_sized(&self) -> Option<bool> {
         match self {
             Self::Parameter(_) | Self::TypeVariable(_) => None,
-            _ => Some(true),
+            Self::Slice(_) => Some(false),
+            Self::Unit
+            | Self::Never
+            | Self::Integer(_)
+            | Self::Float(_)
+            | Self::NumericVariable(_)
+            | Self::Bool
+            | Self::Bytes
+            | Self::ByteView(_)
+            | Self::TextView(_)
+            | Self::Reference { .. }
+            | Self::BuiltinEnum(_)
+            | Self::FunctionPointer(_)
+            | Self::List(_)
+            | Self::Result(..)
+            | Self::Record(..)
+            | Self::Enum(..) => Some(true),
         }
     }
 }
@@ -66,7 +82,7 @@ impl CheckedProgram {
                 }
             };
             match ty {
-                Ty::List(item) => require_sized(item),
+                Ty::List(item) | Ty::Slice(item) => require_sized(item),
                 Ty::Result(ok, error) => {
                     require_sized(ok);
                     require_sized(error);
@@ -139,6 +155,10 @@ impl CheckedProgram {
                     result.copyable = *access == Access::Shared;
                     result.contains_borrow = true;
                     result.inhabited = visit(program, referent, memo).inhabited;
+                }
+                Ty::Slice(item) => {
+                    result.copyable = false;
+                    result.contains_borrow = program.contains_borrow(item);
                 }
                 Ty::List(item) => {
                     let child = visit(program, item, memo);

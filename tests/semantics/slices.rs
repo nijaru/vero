@@ -1,0 +1,191 @@
+use crate::support::{Directory, expect};
+use std::process::Command;
+use vero::check_source;
+
+const FOUNDATION: &str = r#"
+fn identity[T](value:&T)->&T{value}
+fn length(value:&Slice[int])->int{value.len()}
+struct Holder['a]{value:&'a Slice[int]}
+fn main()->I64{
+    var items:List[int]=list()
+    items.push(17)
+    items.push(23)
+    let view=items.view()
+    let copy=identity[Slice[int]](view)
+    let holder=Holder{value:copy}
+    let f:fnptr(&Slice[int])->int=length
+    let _=print_int(f(holder.value))
+    var empty:List[Never]=list()
+    let _=print_int(empty.view().len())
+    let never_mut=empty.view_mut()
+    let _=print_int(never_mut.len())
+    var units:List[Unit]=list()
+    let _=print_int(units.view().len())
+    units.push(())
+    units.push(())
+    let exclusive=units.view_mut()
+    let _=print_int(exclusive.len())
+    let moved=exclusive
+    let _=print_int(moved.len())
+    0
+}
+"#;
+
+#[test]
+fn slice_foundation_types_and_reference_only_identity() {
+    check_source(FOUNDATION).unwrap();
+}
+
+#[test]
+fn native_slice_foundation() {
+    let directory = Directory::new();
+    let binary = directory.build(FOUNDATION, "slice-foundation");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n0\n0\n0\n2\n2\n",
+        b"",
+    );
+}
+
+#[test]
+fn native_slice_reference_storage_reborrows_and_fat_value_exchange() {
+    let source = include_str!("../fixtures/native/slice_references.vro");
+    check_source(source).unwrap();
+    let directory = Directory::new();
+    let binary = directory.build(source, "slice-references");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"91\n2\n1\n1\n2\n1\n1\n1\n1\n2\n1\n2\n1\n1\n2\n2\n2\n2\n2\n3\n",
+        b"",
+    );
+}
+
+#[test]
+fn slice_loans_follow_copies_helpers_and_actual_owner_storage() {
+    for view in ["items.view()", "relay(items.view())", "(&items).view()"] {
+        for conflict in ["items.push(2)", "let _=items"] {
+            let source = format!(
+                r#"
+fn relay(value:&Slice[int])->&Slice[int]{{value}}
+fn main()->I64{{
+    var items:List[int]=list()
+    items.push(1)
+    let original={view}
+    let copied=original
+    let _=original
+    {conflict}
+    let _=copied.len()
+    0
+}}
+"#
+            );
+            let error = check_source(&source)
+                .err()
+                .expect("view retains its owner loan");
+            assert!(
+                matches!(error.code, "B002" | "B003" | "B004"),
+                "{source}: {error:?}"
+            );
+            let start = source.find(conflict).unwrap();
+            assert!(
+                (start..start + conflict.len()).contains(&error.span.start),
+                "must reject owner mutation/destruction, not view formation: {error:?}"
+            );
+        }
+    }
+    for declaration in [
+        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->&'data Slice[int]{&**slot}",
+        "struct Holder['data]{value:&'data mut Slice[int]}\nfn invalid['slot,'data](slot:&'slot mut Holder['data])->&'data Slice[int]{&*slot.value}",
+    ] {
+        let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
+            .err()
+            .expect("child cannot escape actual continuing exclusive storage");
+        assert_eq!(error.code, "B003", "{declaration}: {error:?}");
+    }
+}
+
+#[test]
+fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
+    for source in [
+        "fn main()->I64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
+        "fn invalid(value:&&mut Slice[int])->Unit{let child=&mut **value}\nfn main()->I64{0}",
+        "fn main()->I64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("exclusive transfer or shared storage must reject");
+        assert!(matches!(error.code, "B001" | "B004"), "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn native_slice_cleanup_and_last_use_do_not_own_elements_or_capture_len_loans() {
+    let source = r#"
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+fn relay[T](value:&T)->&T{value}
+fn length[T:Sized](value:&Slice[T])->int{value.len()}
+fn main()->I64{
+    var items:List[Token]=list()
+    items.push(Token{id:71})
+    items.push(Token{id:72})
+    let count={
+        let original=items.view()
+        let independent=relay[Slice[Token]](original)
+        let _=original
+        let _=print_int(independent.len())
+        length(independent)
+    }
+    let _=print_i64(10)
+    items.push(Token{id:73})
+    let _=print_int(count)
+    let mutable=items.view_mut()
+    let _=print_int(mutable.len())
+    let shared=&*mutable
+    let _=print_int(shared.len())
+    let _=print_int(mutable.len())
+    items.push(Token{id:74})
+    let _=print_i64(20)
+    let _=items
+    let _=print_i64(30)
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "slice-cleanup");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n10\n2\n3\n3\n3\n20\n71\n72\n73\n74\n30\n",
+        b"",
+    );
+}
+
+#[test]
+fn slices_reject_owned_layouts_for_sized_reason() {
+    for declaration in [
+        "fn invalid(value:Slice[int])->Unit{}",
+        "fn invalid(value:&Slice[int])->Unit{let local=*value}",
+        "fn invalid(value:&Slice[int])->Unit{let _=*value}",
+        "fn invalid(value:fnptr(Slice[int])->Unit)->Unit{}",
+        "fn invalid(value:fnptr()->Slice[int])->Unit{}",
+        "fn invalid[T](value:&T)->Unit{let items:&Slice[T]=loop{}}",
+        "type Erased[T:Sized]=Unit\nfn invalid(value:Erased[Slice[int]])->Unit{}",
+        "struct Container[T]{value:T}\nfn invalid(value:&Container[Slice[int]])->Unit{}",
+        "fn invalid()->Slice[int]{loop{}}",
+        "struct Invalid{value:Slice[int]}",
+        "enum Invalid{Value(Slice[int])}",
+        "fn invalid()->Unit{let value:Slice[int]=loop{}}",
+        "fn invalid(value:&List[Slice[int]])->Unit{}",
+        "fn invalid(value:&Slice[Slice[int]])->Unit{}",
+        "fn owned[T](value:T)->T{value}\nfn invalid(value:&Slice[int])->Unit{let _=owned[Slice[int]](loop{})}",
+    ] {
+        let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
+            .err()
+            .expect("bare Slice is not a value layout");
+        assert_eq!(error.code, "T001", "{declaration}: {error:?}");
+        assert!(error.message.contains("Sized"), "{declaration}: {error:?}");
+    }
+}

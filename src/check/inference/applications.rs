@@ -104,7 +104,9 @@ fn compare(
             crate::check::callable::adapts(program, a, c, enclosing)
                 && (!invariant || crate::check::callable::adapts(program, c, a, enclosing))
         }
-        (Ty::List(a), Ty::List(b)) => compare(program, a, b, true, enclosing, equal),
+        (Ty::List(a), Ty::List(b)) | (Ty::Slice(a), Ty::Slice(b)) => {
+            compare(program, a, b, true, enclosing, equal)
+        }
         (Ty::Result(a, b), Ty::Result(c, d)) => {
             compare(program, a, c, true, enclosing, equal)
                 && compare(program, b, d, true, enclosing, equal)

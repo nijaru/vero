@@ -152,7 +152,7 @@ impl Components {
     fn contains(ty: &Ty, variable: TypeVariable) -> bool {
         match ty {
             Ty::TypeVariable(other) => *other == variable,
-            Ty::Reference { referent, .. } | Ty::List(referent) => {
+            Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
                 Self::contains(referent, variable)
             }
             Ty::Result(ok, error) => {

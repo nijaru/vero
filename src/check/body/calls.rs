@@ -361,6 +361,7 @@ impl FunctionChecker<'_> {
             if matches!(
                 builtin,
                 Builtin::View
+                    | Builtin::ViewMut
                     | Builtin::Slice
                     | Builtin::TrySlice
                     | Builtin::AsBytes
@@ -373,11 +374,21 @@ impl FunctionChecker<'_> {
                     vec![]
                 };
                 let owner = &args[0].value;
-                let descriptor = matches!(
-                    owner.ty,
-                    Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. }
-                );
-                let owner_place = if descriptor {
+                let list_view = matches!(builtin, Builtin::View | Builtin::ViewMut)
+                    && matches!(&owner.ty, Ty::Reference { referent, .. } if matches!(referent.as_ref(), Ty::List(_)));
+                let access = if matches!(builtin, Builtin::ViewMut) {
+                    Access::Exclusive
+                } else {
+                    Access::Shared
+                };
+                let descriptor = !list_view
+                    && matches!(
+                        owner.ty,
+                        Ty::ByteView(_) | Ty::TextView(_) | Ty::Reference { .. }
+                    );
+                let owner_place = if list_view {
+                    Some(self.referent_place(owner))
+                } else if descriptor {
                     None
                 } else {
                     Some(owner.place.clone().unwrap_or_else(|| {
@@ -397,9 +408,9 @@ impl FunctionChecker<'_> {
                             }),
                     )
                 };
-                let loan =
-                    self.loans
-                        .issue(Site::Descriptor(span), Access::Shared, target, parents);
+                let loan = self
+                    .loans
+                    .issue(Site::Descriptor(span), access, target, parents);
                 if let Some(crate::ir::Place {
                     root: PlaceRoot::Through { storage, .. },
                     ..
@@ -423,7 +434,7 @@ impl FunctionChecker<'_> {
                     owner_place.expect("owned buffer storage")
                 };
                 self.capabilities
-                    .borrow(position.clone(), [loan].into(), Access::Shared, &region);
+                    .borrow(position.clone(), [loan].into(), access, &region);
                 expression.borrowing.insert(path.clone(), [loan]);
                 expression.borrowing.locate(&path, [position]);
             }

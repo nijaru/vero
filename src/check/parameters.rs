@@ -125,7 +125,7 @@ pub(super) fn expand_requirements(
                 .filter_map(|id| program.variant_type(ty, id))
                 .collect(),
             Ty::Result(ok, error) => vec![*ok.clone(), *error.clone()],
-            Ty::List(item) if origin.is_some() => vec![*item.clone()],
+            Ty::List(item) | Ty::Slice(item) if origin.is_some() => vec![*item.clone()],
             Ty::Reference { referent, .. } if origin.is_some() => vec![*referent.clone()],
             _ => vec![],
         };
@@ -134,7 +134,7 @@ pub(super) fn expand_requirements(
         if origin.is_none()
             || !matches!(
                 ty,
-                Ty::Record(..) | Ty::Enum(..) | Ty::Result(..) | Ty::List(_)
+                Ty::Record(..) | Ty::Enum(..) | Ty::Result(..) | Ty::List(_) | Ty::Slice(_)
             )
         {
             result.push(required.clone());
@@ -265,7 +265,7 @@ fn copy_under(
                     })
             }
             Ty::Reference { access, .. } => *access == crate::ir::loans::Access::Shared,
-            Ty::Bytes | Ty::List(_) => false,
+            Ty::Bytes | Ty::List(_) | Ty::Slice(_) => false,
             _ => true,
         }
     }
@@ -535,7 +535,7 @@ impl Scope {
                 self.requirements.require(*nested, origin);
                 self.require_type_outlives(referent, origin);
             }
-            Ty::List(item) => self.require_type_outlives(item, origin),
+            Ty::List(item) | Ty::Slice(item) => self.require_type_outlives(item, origin),
             Ty::Result(ok, error) => {
                 self.require_type_outlives(ok, origin);
                 self.require_type_outlives(error, origin);

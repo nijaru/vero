@@ -29,6 +29,7 @@ impl BuiltinHeader {
             "slice" => Builtin::Slice,
             "try_slice" => Builtin::TrySlice,
             "view" => Builtin::View,
+            "view_mut" => Builtin::ViewMut,
             "push" => Builtin::Push,
             "set" => Builtin::Set,
             _ => Self::integer_method(name)
@@ -190,7 +191,7 @@ impl BuiltinHeader {
                 let receiver = receiver.expect("method receiver");
                 let collection = matches!(
                     *receiver,
-                    Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_) | Ty::List(_)
+                    Ty::Bytes | Ty::ByteView(_) | Ty::TextView(_) | Ty::List(_) | Ty::Slice(_)
                 );
                 match builtin {
                     Builtin::MulAdd
@@ -281,6 +282,23 @@ impl BuiltinHeader {
                     Builtin::View if *receiver == Ty::Bytes => {
                         (Ty::ByteView(Origin::inferred(function, span, 0)), vec![])
                     }
+                    Builtin::View | Builtin::ViewMut if matches!(receiver, Ty::List(_)) => {
+                        let Ty::List(item) = receiver else {
+                            unreachable!()
+                        };
+                        (
+                            Ty::Reference {
+                                origin: Origin::adjustment(function, span),
+                                access: if matches!(builtin, Builtin::ViewMut) {
+                                    ir::loans::Access::Exclusive
+                                } else {
+                                    ir::loans::Access::Shared
+                                },
+                                referent: Box::new(Ty::Slice(item.clone())),
+                            },
+                            vec![],
+                        )
+                    }
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
                         vec![match receiver {
@@ -306,7 +324,7 @@ impl BuiltinHeader {
             }
         };
         let receiver = receiver.map(|ty| {
-            let access = if matches!(builtin, Builtin::Push | Builtin::Set) {
+            let access = if matches!(builtin, Builtin::Push | Builtin::Set | Builtin::ViewMut) {
                 ir::loans::Access::Exclusive
             } else if program.copyable(ty) {
                 return ty.clone();

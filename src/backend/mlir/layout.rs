@@ -22,8 +22,20 @@ pub(super) struct Types {
 impl Types {
     pub fn checked(program: &CheckedProgram, instances: &Instances) -> Result<Self, String> {
         let mut types = Self::default();
+        // Signature/local roots are stored values, unlike expression roots
+        // which also include unsized Deref places. Never tolerate an unsized
+        // owner merely because the type also occurs as a valid referent.
+        for function in &instances.functions {
+            for parameter in &function.signature.params {
+                types.intern(program, &parameter.ty)?;
+            }
+            types.intern(program, &function.signature.result)?;
+            for local in &function.locals {
+                types.intern(program, &local.ty)?;
+            }
+        }
         for ty in &instances.types {
-            types.intern(program, ty)?;
+            types.referent(program, ty)?;
         }
         Ok(types)
     }
@@ -36,6 +48,17 @@ impl Types {
             self.inline(program, &pointee)?;
         }
         Ok(id)
+    }
+
+    // Discovery includes referent places as well as stored values. A slice has
+    // identity and a sized element layout, but never a value layout of its own.
+    fn referent(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<(), String> {
+        if let Ty::Slice(item) = ty {
+            self.intern(program, item)?;
+        } else {
+            self.intern(program, ty)?;
+        }
+        Ok(())
     }
 
     fn inline(&mut self, program: &CheckedProgram, ty: &Ty) -> Result<usize, String> {
@@ -127,8 +150,19 @@ impl Types {
                 ("!llvm.ptr".into(), 8, 8, None)
             }
             Ty::Reference { referent, .. } => {
-                self.indirect.push(*referent.clone());
-                ("!llvm.ptr".into(), 8, 8, None)
+                if let Ty::Slice(item) = referent.as_ref() {
+                    self.indirect.push(*item.clone());
+                    ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
+                } else {
+                    self.indirect.push(*referent.clone());
+                    ("!llvm.ptr".into(), 8, 8, None)
+                }
+            }
+            Ty::Slice(_) => {
+                return Err(format!(
+                    "unsized referent {} has no value layout",
+                    program.type_name(&ty)
+                ));
             }
             Ty::ByteView(_) | Ty::TextView(_) => {
                 ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
@@ -262,6 +296,51 @@ mod tests {
         }
         let mixed = types.intern(&program, &Ty::Record(1, vec![])).unwrap();
         assert_eq!(types.entries[mixed].offsets, [0, 1, 8, 16, 24]);
+    }
+
+    #[test]
+    fn slices_qualify_referents_without_inventing_value_layouts() {
+        use crate::ir::parameters::Argument;
+        use crate::ir::{IntegerType, loans::Access, origins::Origin};
+        let program =
+            crate::check_source("struct Holder['a,T]{data:&'a T}\nfn main()->I64{0}").unwrap();
+        let integer = Ty::Integer(IntegerType::I64);
+        let slice = Ty::Slice(Box::new(integer.clone()));
+        let reference = |referent: Ty, access| Ty::Reference {
+            origin: Origin::Static,
+            access,
+            referent: Box::new(referent),
+        };
+        let mut types = Types::default();
+        for access in [Access::Shared, Access::Exclusive] {
+            let id = types
+                .intern(&program, &reference(slice.clone(), access))
+                .unwrap();
+            assert_eq!((types.entries[id].size, types.entries[id].align), (16, 8));
+        }
+        let thin = types
+            .intern(
+                &program,
+                &reference(Ty::ByteView(Origin::Static), Access::Shared),
+            )
+            .unwrap();
+        assert_eq!(types.entries[thin].size, 8);
+        for (argument, size) in [(integer, 8), (slice.clone(), 16)] {
+            let holder = Ty::Record(
+                0,
+                vec![Argument::Origin(Origin::Static), Argument::Type(argument)],
+            );
+            let id = types.intern(&program, &holder).unwrap();
+            assert_eq!(types.entries[id].size, size);
+        }
+        assert!(!types.entries.iter().any(|layout| layout.ty == slice));
+        for invalid in [slice.clone(), Ty::List(Box::new(slice.clone()))] {
+            let error = Types::default().intern(&program, &invalid).unwrap_err();
+            assert!(error.contains("no value layout"), "{error}");
+        }
+        assert_eq!(slice.known_sized(), Some(false));
+        assert!(program.inhabited(&Ty::Slice(Box::new(Ty::Never))));
+        assert!(program.inhabited(&reference(Ty::Slice(Box::new(Ty::Never)), Access::Shared)));
     }
 
     fn graph(depth: usize) -> CheckedProgram {

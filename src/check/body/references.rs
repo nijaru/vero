@@ -226,7 +226,7 @@ impl FunctionChecker<'_> {
         let actual = self.inference.ty(actual);
         let expected = self.inference.ty(expected);
         let (actual, expected) = (&actual, &expected);
-        if let (Ty::List(a), Ty::List(b)) = (actual, expected) {
+        if let (Ty::List(a), Ty::List(b)) | (Ty::Slice(a), Ty::Slice(b)) = (actual, expected) {
             return self.compatible_contents(
                 a,
                 &borrowing.project(crate::ir::borrowing::Component::Element),

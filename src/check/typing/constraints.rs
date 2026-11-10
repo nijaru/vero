@@ -26,7 +26,9 @@ fn numeric_sites(ty: &Ty, sites: &mut BTreeSet<Span>) {
         Ty::NumericVariable(site) => {
             sites.insert(*site);
         }
-        Ty::Reference { referent, .. } | Ty::List(referent) => numeric_sites(referent, sites),
+        Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
+            numeric_sites(referent, sites)
+        }
         Ty::Result(ok, error) => {
             numeric_sites(ok, sites);
             numeric_sites(error, sites);
@@ -190,7 +192,7 @@ impl Elaborator<'_> {
                 self.constrain_shape(&a.result, &c.result, span)?;
                 true
             }
-            (Ty::List(t), Ty::List(u)) => {
+            (Ty::List(t), Ty::List(u)) | (Ty::Slice(t), Ty::Slice(u)) => {
                 self.constrain_shape(t, u, span)?;
                 true
             }
@@ -346,7 +348,8 @@ impl Elaborator<'_> {
                     );
                     pending.push((a.result, c.result, false));
                 }
-                (Ty::List(actual), Ty::List(expected)) => {
+                (Ty::List(actual), Ty::List(expected))
+                | (Ty::Slice(actual), Ty::Slice(expected)) => {
                     pending.push((*actual, *expected, false));
                 }
                 (

@@ -94,7 +94,7 @@ fn inventory(
                 maximum: Some(counts),
             })
         }
-        Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_) | Ty::Never => None,
+        Ty::Reference { .. } | Ty::ByteView(_) | Ty::TextView(_) | Ty::Never | Ty::Slice(_) => None,
         Ty::Record(id, _) => {
             (0..program.records[*id].fields.len()).try_fold(Inventory::empty(), |result, field| {
                 result.product(inventory(

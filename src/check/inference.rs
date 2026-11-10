@@ -101,7 +101,8 @@ impl Inference {
                     referent: right, ..
                 },
             )
-            | (Ty::List(left), Ty::List(right)) => self.numeric_compatible(left, right),
+            | (Ty::List(left), Ty::List(right))
+            | (Ty::Slice(left), Ty::Slice(right)) => self.numeric_compatible(left, right),
             (Ty::FunctionPointer(a), Ty::FunctionPointer(c)) => {
                 a.params.len() == c.params.len()
                     && a.params

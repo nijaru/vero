@@ -110,7 +110,7 @@ impl<'a> Substitution<'a> {
                 return None;
             }
             match ty {
-                Ty::Reference { referent, .. } | Ty::List(referent) => {
+                Ty::Reference { referent, .. } | Ty::List(referent) | Ty::Slice(referent) => {
                     pending.push((referent, replace))
                 }
                 Ty::Result(ok, error) => {

@@ -58,7 +58,7 @@ impl Obligations {
                     }
                 }
                 Ty::FunctionPointer(_) => {}
-                Ty::List(item) => pending.push(item),
+                Ty::List(item) | Ty::Slice(item) => pending.push(item),
                 Ty::Result(ok, error) => pending.extend([ok.as_ref(), error.as_ref()]),
                 Ty::Reference {
                     origin, referent, ..

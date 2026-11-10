@@ -212,7 +212,7 @@ impl Names<'_> {
                     }
                 }
                 let required = match path.as_slice() {
-                    [name] if name == "List" => Some(1),
+                    [name] if matches!(name.as_str(), "List" | "Slice") => Some(1),
                     [name] if name == "Result" => Some(2),
                     _ => None,
                 };
@@ -247,6 +247,9 @@ impl Names<'_> {
                     }
                     [name] if name == "List" && args.len() == 1 => {
                         Ty::List(Box::new(type_arg(0, origins)?))
+                    }
+                    [name] if name == "Slice" && args.len() == 1 => {
+                        Ty::Slice(Box::new(type_arg(0, origins)?))
                     }
                     [name] if name == "Result" && args.len() == 2 => {
                         result(type_arg(0, origins)?, type_arg(1, origins)?)
@@ -594,7 +597,7 @@ pub(super) fn embedded_origins(ty: &Ty) -> Vec<Origin> {
                 Argument::Type(ty) => embedded_origins(ty),
             })
             .collect(),
-        Ty::List(item) => embedded_origins(item),
+        Ty::List(item) | Ty::Slice(item) => embedded_origins(item),
         Ty::Result(ok, error) => {
             let mut origins = embedded_origins(ok);
             origins.extend(embedded_origins(error));
