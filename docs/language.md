@@ -1498,6 +1498,13 @@ captured. Nonplace bases are ordinary frozen values/temporary owners in the exis
 full-expression region, with no lifetime extension. Indexed assignment evaluates its
 RHS before the base and index. Method receivers still prepare before their arguments;
 indexing creates no call reservation by itself.
+
+Current-data demand accounts for strong stores to owned local fields. Some safe
+retargetings still reject when a field is reached through a reference or an ancestor
+has an observing Drop hook: the checker can retain old dependencies across a
+guaranteed future field store. These are precision gaps, not an early contents-borrow
+rule for indexing.
+
 List/Bytes empty construction allocates neither payload nor owner metadata; empty
 copy/append likewise need none. First nonempty insertion may allocate. All logical
 counts and object byte extents are bounded by int.MAX, including zero-sized List

@@ -222,10 +222,10 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
         "B002",
         "first",
     );
-    // A hook on the ancestor may inspect the overwritten field even without a
-    // later explicit use. Static destination addressing does not erase cleanup.
+    // An exit before installation still runs the ancestor's hook on the old
+    // field. Static destination addressing does not erase that cleanup use.
     reject(
-        "struct Holder['a]{view:&'a Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:&mut Holder['a])->Unit{let _=print_int(self.view[0])}};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();holder.view=second.view();0}]}",
+        "struct Holder['a]{view:&'a Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:&mut Holder['a])->Unit{let _=print_int(self.view[0])}};fn probe(leave:Bool)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();if leave{return 0};holder.view=second.view();0}]}",
         "B002",
         "first",
     );

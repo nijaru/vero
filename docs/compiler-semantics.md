@@ -747,8 +747,8 @@ coarse Element writes cannot strongly kill coexistent members. `held_positions` 
 the demanded current descriptor positions plus independently required cleanup data,
 then follows their referents into current canonical storage. Initialization, ownership,
 prepared values, observing hooks and descriptor-storage leases remain separate checks.
-`body/indexing.rs` checks bases without an early owning acquisition or whole-content borrow. Thin indirections capture their
-address and current-role observations; a final Slice dereference retains its fat
+`body/indexing.rs` checks bases without an early owning acquisition or whole-content
+borrow. Thin indirections capture their address and current-role observations; a final Slice dereference retains its fat
 metadata-slot recipe, including an explicit source dereference. After index effects,
 current storage contents refresh both descriptor loans and metadata before element
 projection. Nonplace bases use ordinary frozen-value and full-expression cleanup;
