@@ -169,23 +169,17 @@ impl Types {
                 ("!llvm.struct<(!llvm.ptr, i64)>".into(), 16, 8, None)
             }
             Ty::Record(_, _) | Ty::Tuple(_) => {
-                let mut size = 0;
-                let mut align = 1;
-                let mut fields = Vec::new();
-                for id in children {
-                    let layout = &self.entries[id];
-                    size = round_up(size, layout.align).ok_or_else(limit)?;
-                    offsets.push(size);
-                    size = size.checked_add(layout.size).ok_or_else(limit)?;
-                    align = align.max(layout.align);
-                    fields.push(layout.llvm.clone());
-                }
-                (
-                    String::new(),
-                    round_up(size, align).ok_or_else(limit)?,
-                    align,
-                    Some(fields.join(", ")),
-                )
+                let (field_offsets, size, align) = product_layout(children.iter().map(|id| {
+                    let layout = &self.entries[*id];
+                    (layout.size, layout.align)
+                }))
+                .ok_or_else(limit)?;
+                offsets = field_offsets;
+                let fields = children
+                    .iter()
+                    .map(|id| self.entries[*id].llvm.as_str())
+                    .collect::<Vec<_>>();
+                (String::new(), size, align, Some(fields.join(", ")))
             }
             Ty::Result(_, _) => {
                 let words = self.entries[children[0]]
@@ -249,6 +243,19 @@ impl Types {
         }
         out
     }
+}
+
+fn product_layout(fields: impl IntoIterator<Item = (u64, u64)>) -> Option<(Vec<u64>, u64, u64)> {
+    let mut offsets = Vec::new();
+    let mut size = 0;
+    let mut align = 1;
+    for (field_size, field_align) in fields {
+        size = round_up(size, field_align)?;
+        offsets.push(size);
+        size = size.checked_add(field_size)?;
+        align = align.max(field_align);
+    }
+    Some((offsets, round_up(size, align)?, align))
 }
 
 fn round_up(size: u64, align: u64) -> Option<u64> {
@@ -317,6 +324,31 @@ mod tests {
             .unwrap();
         assert_eq!((types.entries[zst].size, types.entries[zst].align), (0, 1));
         assert_eq!(types.entries[zst].offsets, [0, 0]);
+    }
+
+    #[test]
+    fn product_packing_models_32_and_64_bit_components_without_claiming_a_native32_target() {
+        // Model (Bool, Unit, int, &Slice[int], I32, &int). Only component
+        // sizes/alignments are modeled; source checking and emission stay hosted64.
+        for (word, offsets, size) in [
+            (4, vec![0, 1, 4, 8, 16, 20], 24),
+            (8, vec![0, 1, 8, 16, 32, 40], 48),
+        ] {
+            assert_eq!(
+                product_layout([
+                    (1, 1),
+                    (0, 1),
+                    (word, word),
+                    (2 * word, word),
+                    (4, 4),
+                    (word, word)
+                ]),
+                Some((offsets, size, word)),
+            );
+        }
+        assert_eq!(product_layout([(0, 1), (0, 1)]), Some((vec![0, 0], 0, 1)));
+        assert!(product_layout([(u64::MAX, 1), (1, 1)]).is_none());
+        assert!(product_layout([(u64::MAX, 8)]).is_none());
     }
 
     #[test]

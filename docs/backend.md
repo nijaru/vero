@@ -87,7 +87,10 @@ Checked origins erase from native layouts and signatures, not from source
 checks. Records and structural tuples use naturally aligned fields in declaration/
 position order; enums and results use an integer tag and aligned payload storage sized for their
 largest variant. This is an internal target representation, not a portable
-language layout or a public interoperability ABI.
+language layout or a public interoperability ABI. Product packing consumes component
+sizes/alignments independently of target selection. Its unit model checks 32-bit and
+64-bit word layouts, including thin/fat reference components, padding and coincident
+zero-sized fields; this does not provide a native32 checker, ABI or runtime.
 
 Layout interning traverses inline owners iteratively in child-first order before
 following deferred List and reference pointees. Deep nominal chains do not consume
