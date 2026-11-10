@@ -302,10 +302,18 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 6ce0209 | Stable 1.99 / 23.1.3 | Required gates, parser/query CLIs, composed records |
+| macOS arm64 | f0cb09e | Stable 1.99.1 / 23.1.5 | Required gates, records/query and callback/search/slice/index/owned-field CLIs |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
+
+At f0cb09e, the workspace suites passed 888 tests in each profile, including the
+standalone runtime test launcher. Native programs used optimization level 2 in
+both profiles. Actual CLI runs covered the records parser/query, borrowed callbacks,
+extracted generic search and its imported fixture, recursive function-pointer
+contracts, slice references, checked indexing and the owned-field fixtures.
+Owned-field negatives ran through checking only, including exact B001/B004 spans.
+This checkpoint does not qualify tuples, these changes on Linux, or a native32 target.
 
 Native Linux used the signed llvm-toolchain-trixie-23 repository at
 [apt.llvm.org](https://apt.llvm.org/), clang-23, llvm-23, mlir-23-tools, and
