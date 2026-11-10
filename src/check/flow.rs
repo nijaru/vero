@@ -17,6 +17,7 @@ pub(super) struct Declaration {
 pub(super) struct Flow {
     stopped: BTreeSet<Span>,
     indices: BTreeSet<Span>,
+    index_metadata_locals: BTreeMap<Span, usize>,
     next: usize,
     remainders: BTreeMap<Span, (bool, usize)>,
     anonymous: BTreeMap<(Span, usize), usize>,
@@ -123,8 +124,10 @@ impl Flow {
         body: &ast::Block,
         stopped: BTreeSet<Span>,
         indices: BTreeSet<Span>,
+        index_metadata_locals: BTreeMap<Span, usize>,
     ) {
         self.indices = indices;
+        self.index_metadata_locals = index_metadata_locals;
         assert!(
             self.after.is_empty(),
             "liveness follows lexical typing once"
@@ -261,6 +264,12 @@ impl Flow {
             | ExprKind::Try(inner) => self.expression(inner, live),
             ExprKind::Bracket { base, arguments } => {
                 if self.indices.contains(&expression.span) {
+                    // A place's current metadata is read after index effects.
+                    // Backward demand follows intervening writes, so a whole
+                    // slot replacement ends its old loans instead of freezing them.
+                    if let Some(local) = self.index_metadata_locals.get(&expression.span) {
+                        live.insert(*local);
+                    }
                     for arg in arguments.terms.iter().rev() {
                         if let ast::BracketArg::Term(term) = arg {
                             live = self.expression(term, live);
@@ -732,7 +741,12 @@ mod tests {
 
     fn resolve(function: &ast::Function) -> Result<Flow> {
         let mut flow = Flow::resolve(function)?;
-        flow.liveness(&function.body, BTreeSet::new(), BTreeSet::new());
+        flow.liveness(
+            &function.body,
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+        );
         Ok(flow)
     }
 

@@ -60,7 +60,17 @@ impl FunctionChecker<'_> {
             *positions = vec![captured];
         }
         let held = self.active_values.len();
-        if frozen_value {
+        // A temporary field has no independently replaceable source binding;
+        // its prepared contents retain their loans just like a frozen value.
+        if frozen_value
+            || matches!(
+                &base.place,
+                Some(Place {
+                    root: PlaceRoot::Temporary(_),
+                    ..
+                })
+            )
+        {
             self.active_values
                 .extend(base.borrowing.positions().cloned());
         } else if let Some(Place {

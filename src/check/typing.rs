@@ -119,6 +119,7 @@ pub(super) struct PatternNode {
 #[derive(Default)]
 pub(super) struct Typing {
     pub(super) indices: std::collections::BTreeSet<Span>,
+    pub(super) index_metadata_locals: BTreeMap<Span, usize>,
     closed_pointers: Vec<(Ty, Ty)>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,

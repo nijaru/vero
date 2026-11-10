@@ -731,12 +731,16 @@ No executable method wrapper or hidden bound-method environment is introduced.
 
 `typing/brackets.rs` records indexed sites in Typing. Flow resolution visits bracket
 terms to assign lexical uses/bindings; backward liveness visits only the terms classified
-as runtime indices, not generic type arguments. `body/indexing.rs` checks bases without
-an early owning acquisition or whole-content borrow. Thin indirections capture their
+as runtime indices, not generic type arguments. Locally stored sequence metadata
+contributes a read after index effects: backward demand keeps its current stored
+loans live through those effects, while a guaranteed whole-slot write ends the old
+value's demand. This is not a frozen snapshot of the old descriptor.
+`body/indexing.rs` checks bases without an early owning acquisition or whole-content borrow. Thin indirections capture their
 address and current-role observations; a final Slice dereference retains its fat
 metadata-slot recipe, including an explicit source dereference. After index effects,
 current storage contents refresh both descriptor loans and metadata before element
-projection. Nonplace bases use ordinary frozen-value and full-expression cleanup.
+projection. Nonplace bases use ordinary frozen-value and full-expression cleanup;
+fields of unnamed temporaries also retain their prepared contents' loans.
 Containing Element prefixes protect captured slot addresses against invalidating owner
 mutations, but do not prevent growth of a nested List's own buffer. The resulting
 checked Index is a place, uses the existing coarse Element projection, and grants no

@@ -68,6 +68,49 @@ fn metadata_refresh_protects_new_owners_without_retargeting_old_children() {
 }
 
 #[test]
+fn index_metadata_reads_keep_current_slot_loans_live_during_effects() {
+    let setup = "var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var v=first.view();";
+    for (tail, operation) in [
+        ("let held=&v[{first.push(30);0}];*held", "first.push(30)"),
+        ("v[{first.push(30);0}]", "first.push(30)"),
+        ("let held=&v[{first=list();0}];*held", "first"),
+    ] {
+        reject(
+            &format!("fn probe()->int{{{setup}{tail}}}"),
+            "B002",
+            operation,
+        );
+    }
+    // Capturing a slot is not capturing its old value. A guaranteed replacement
+    // may end the old view before any delayed metadata read.
+    check_source(&format!(
+        "fn probe()->int{{{setup}let held=&v[{{first=list();v=second.view();0}}];*held}}"
+    ))
+    .unwrap();
+    for (source, operation) in [
+        (
+            "struct Holder['a]{view:&'a Slice[int]};fn probe()->int{var first:List[int]=list();first.push(10);let holder=Holder{view:first.view()};holder.view[{first.push(30);0}]}",
+            "first.push(30)",
+        ),
+        (
+            "fn probe()->int{var first:List[int]=list();first.push(10);let v=first.view_mut();v[{first.push(30);0}]}",
+            "first.push(30)",
+        ),
+        (
+            "fn probe()->int{var n:int=7;var xs:List[&int]=list();xs.push(&n);let r=xs[{n=9;0}];*r}",
+            "n",
+        ),
+        (
+            "struct Holder['a]{xs:List[&'a int]};fn make['a](n:&'a int)->Holder['a]{var xs:List[&int]=list();xs.push(n);Holder{xs}};fn probe()->int{var n:int=7;let r=make(&n).xs[{n=9;0}];*r}",
+            "n",
+        ),
+    ] {
+        reject(source, "B002", operation);
+    }
+    check_source("fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var p=&first;let held=&p[{p=&second;second.push(30);0}];*held}").unwrap();
+}
+
+#[test]
 fn nested_index_addresses_retain_containing_storage_not_inner_contents() {
     reject(
         "struct Nest{inner:List[int]};fn probe()->int{var inner:List[int]=list();inner.push(1);var outer:List[Nest]=list();outer.push(Nest{inner});outer[0].inner[{outer.push(Nest{inner:list()});0}]}",

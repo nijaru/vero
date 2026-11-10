@@ -101,6 +101,7 @@ impl Prepared {
             &syntax.body,
             typing.uninhabited_sites(program),
             typing.indices.clone(),
+            typing.index_metadata_locals.clone(),
         );
         Ok(Self {
             flow,
