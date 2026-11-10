@@ -1,0 +1,197 @@
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+
+use super::{
+    CheckedProgram, PointerContract, Ty,
+    loans::Access,
+    origins::Origin,
+    parameters::{Argument, TypeRequirement},
+};
+
+impl CheckedProgram {
+    pub(crate) fn type_name(&self, ty: &Ty) -> String {
+        TypeNames::new(self, ty).ty(ty)
+    }
+}
+
+struct TypeNames<'a> {
+    program: &'a CheckedProgram,
+    reserved: BTreeSet<String>,
+    scopes: Vec<Vec<String>>,
+    next_origin: usize,
+}
+
+impl<'a> TypeNames<'a> {
+    fn new(program: &'a CheckedProgram, ty: &Ty) -> Self {
+        let mut names = Self {
+            program,
+            reserved: BTreeSet::new(),
+            scopes: vec![],
+            next_origin: 0,
+        };
+        // A fixed origin anywhere in the type (including a nested domain)
+        // must not appear to be captured by a synthesized invocation binder.
+        let mut pending = vec![ty];
+        while let Some(ty) = pending.pop() {
+            match ty {
+                Ty::ByteView(origin) | Ty::TextView(origin) | Ty::Reference { origin, .. } => {
+                    names.reserve(*origin)
+                }
+                Ty::Record(_, args) | Ty::Enum(_, args) => {
+                    for arg in args {
+                        if let Argument::Origin(origin) = arg {
+                            names.reserve(*origin);
+                        }
+                    }
+                }
+                Ty::FunctionPointer(contract) => {
+                    for (longer, shorter) in contract.bounds.iter() {
+                        names.reserve(longer);
+                        names.reserve(shorter);
+                    }
+                    for required in &contract.type_requirements {
+                        if let TypeRequirement::Outlives { origin, .. } = required {
+                            names.reserve(*origin);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            pending.extend(ty.terms());
+        }
+        names
+    }
+
+    fn reserve(&mut self, origin: Origin) {
+        if !matches!(origin, Origin::Bound { .. }) {
+            self.reserved.insert(self.program.origin_name(origin));
+        }
+    }
+
+    fn fresh_origin(&mut self) -> String {
+        loop {
+            let name = format!("call{}", self.next_origin);
+            self.next_origin += 1;
+            if self.reserved.insert(format!("'{name}")) {
+                return name;
+            }
+        }
+    }
+
+    fn origin(&self, origin: Origin) -> String {
+        if let Origin::Bound { depth, index } = origin
+            && let Some(scope) = self.scopes.len().checked_sub(depth + 1)
+        {
+            return format!("'{}", self.scopes[scope][index]);
+        }
+        // Standalone components can contain free bound origins. Keep their
+        // explicit depth/index notation rather than inventing a local binder.
+        self.program.origin_name(origin)
+    }
+
+    fn ty(&mut self, ty: &Ty) -> String {
+        match ty {
+            Ty::Unit => "Unit".into(),
+            Ty::Never => "Never".into(),
+            Ty::Integer(kind) => kind.name().into(),
+            Ty::Float(kind) => kind.name().into(),
+            Ty::NumericVariable(_) => "number".into(),
+            Ty::TypeVariable(_) => "_".into(),
+            Ty::Parameter(parameter) => {
+                self.program.parameters(parameter.owner).types[parameter.index].clone()
+            }
+            Ty::Bool => "Bool".into(),
+            Ty::Bytes => "Bytes".into(),
+            Ty::ByteView(origin) => format!("ByteView[{}]", self.origin(*origin)),
+            Ty::TextView(origin) => format!("TextView[{}]", self.origin(*origin)),
+            Ty::Reference {
+                origin,
+                access,
+                referent,
+            } => format!(
+                "&{} {}{}",
+                self.origin(*origin),
+                if *access == Access::Exclusive {
+                    "mut "
+                } else {
+                    ""
+                },
+                self.ty(referent)
+            ),
+            Ty::BuiltinEnum(kind) => kind.name().into(),
+            Ty::FunctionPointer(contract) => self.pointer(contract),
+            Ty::List(item) => format!("List[{}]", self.ty(item)),
+            Ty::Result(ok, error) => {
+                format!("Result[{}, {}]", self.ty(ok), self.ty(error))
+            }
+            Ty::Record(id, args) => self.application(&self.program.records[*id].name, args),
+            Ty::Enum(id, args) => self.application(&self.program.enums[*id].name, args),
+        }
+    }
+
+    fn pointer(&mut self, contract: &PointerContract) -> String {
+        let labels: Vec<_> = (0..contract.origin_count)
+            .map(|_| self.fresh_origin())
+            .collect();
+        let mut prefix = labels
+            .iter()
+            .map(|label| format!("origin {label}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // Even a binderless pointer introduces a de Bruijn scope.
+        self.scopes.push(labels);
+        let mut predicates: Vec<_> = contract
+            .bounds
+            .iter()
+            .map(|(longer, shorter)| format!("{}: {}", self.origin(longer), self.origin(shorter)))
+            .collect();
+        predicates.extend(
+            contract
+                .type_requirements
+                .iter()
+                .map(|required| match required {
+                    TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
+                    TypeRequirement::Outlives { ty, origin } => {
+                        format!("{}: {}", self.ty(ty), self.origin(*origin))
+                    }
+                }),
+        );
+        if !predicates.is_empty() {
+            if !prefix.is_empty() {
+                prefix.push(' ');
+            }
+            prefix.push_str("where ");
+            prefix.push_str(&predicates.join(", "));
+        }
+        if !prefix.is_empty() {
+            prefix = format!("for[{prefix}] ");
+        }
+        let params = contract
+            .params
+            .iter()
+            .map(|ty| self.ty(ty))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let result = self.ty(&contract.result);
+        self.scopes.pop();
+        format!("{prefix}fnptr({params}) -> {result}")
+    }
+
+    fn application(&mut self, name: &str, args: &[Argument]) -> String {
+        if args.is_empty() {
+            return name.to_owned();
+        }
+        format!(
+            "{name}[{}]",
+            args.iter()
+                .map(|argument| match argument {
+                    Argument::Type(ty) => self.ty(ty),
+                    Argument::Origin(origin) => self.origin(*origin),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    }
+}

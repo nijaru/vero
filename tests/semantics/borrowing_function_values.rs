@@ -132,12 +132,57 @@ fn invocation_domains_are_not_outer_promises_and_must_hold_at_use_sites() {
 }
 
 #[test]
+fn contract_mismatch_diagnostics_show_invocation_domains() {
+    for (source, expected) in [
+        (
+            "fn forget[T](callback:for[where T:Copy] fnptr()->Bool)->fnptr()->Bool{callback}\nfn main()->I64{0}",
+            "expected fnptr() -> Bool, found for[where T: Copy] fnptr() -> Bool",
+        ),
+        (
+            "fn forget(callback:for[origin a,origin b where 'a:'b] fnptr(&'a I64,&'b I64)->&'b I64)->for[origin a,origin b] fnptr(&'a I64,&'b I64)->&'b I64{callback}\nfn main()->I64{0}",
+            "expected for[origin call0, origin call1] fnptr(&'call0 I64, &'call1 I64) -> &'call1 I64, found for[origin call0, origin call1 where 'call0: 'call1] fnptr(&'call0 I64, &'call1 I64) -> &'call1 I64",
+        ),
+        (
+            "fn forget['data,T](callback:for[where T:'data] fnptr()->Bool)->fnptr()->Bool{callback}\nfn main()->I64{0}",
+            "expected fnptr() -> Bool, found for[where T: 'data] fnptr() -> Bool",
+        ),
+        (
+            "fn forget[T](callback:fnptr()->for[where T:Copy] fnptr()->Bool)->fnptr()->fnptr()->Bool{callback}\nfn main()->I64{0}",
+            "expected fnptr() -> fnptr() -> Bool, found fnptr() -> for[where T: Copy] fnptr() -> Bool",
+        ),
+    ] {
+        let error = check_source(source)
+            .err()
+            .unwrap_or_else(|| panic!("lost a callable domain: {source}"));
+        assert_eq!(error.code, "T001", "{source}\n{error:?}");
+        assert_eq!(error.message, expected, "{source}\n{error:?}");
+        assert_eq!(&source[error.span.start..error.span.end], "callback");
+    }
+}
+
+#[test]
+fn contract_diagnostics_keep_nested_binders_distinct_from_captured_fixed_origins() {
+    let source = "fn mismatch['call0,T](callback:for[origin outer where T:Copy] fnptr(&'outer I64,for[origin inner] fnptr(&'inner I64,&'call0 I64)->&'inner I64)->Bool)->for[origin outer] fnptr(&'outer I64,for[origin inner] fnptr(&'inner I64,&'call0 I64)->&'inner I64)->Bool{callback}\nfn main()->I64{0}";
+    let error = check_source(source).err().expect("lost a callable domain");
+    assert_eq!(error.code, "T001", "{error:?}");
+    assert_eq!(
+        error.message,
+        "expected for[origin call1] fnptr(&'call1 I64, for[origin call2] fnptr(&'call2 I64, &'call0 I64) -> &'call2 I64) -> Bool, found for[origin call1 where T: Copy] fnptr(&'call1 I64, for[origin call2] fnptr(&'call2 I64, &'call0 I64) -> &'call2 I64) -> Bool"
+    );
+    assert_eq!(&source[error.span.start..error.span.end], "callback");
+}
+
+#[test]
 fn public_adaptation_preserves_result_correlations_instead_of_inspecting_bodies() {
     let source = "fn same['a](a:&'a I64,b:&'a I64)->&'a I64{a}\nfn main()->I64{let f:for[origin a,origin b] fnptr(&'a I64,&'b I64)->&'a I64=same;0}";
     let error = check_source(source).err().expect(
         "used the private first-argument return to strengthen a correlated public contract",
     );
     assert_eq!(error.code, "T001", "{error:?}");
+    assert_eq!(
+        error.message,
+        "expected for[origin call0, origin call1] fnptr(&'call0 I64, &'call1 I64) -> &'call0 I64, found for[origin call0] fnptr(&'call0 I64, &'call0 I64) -> &'call0 I64"
+    );
     let source = "fn same['a](a:&'a I64,b:&'a I64)->&'a I64{a}\nfn main()->I64{let f:for[origin a,origin b where origin a:origin b] fnptr(&'a I64,&'b I64)->&'b I64=same;let n=3;let m=7;*f(&n,&m)}";
     check_source(source).unwrap();
 }

@@ -17,6 +17,7 @@ pub(crate) mod origins;
 pub(crate) mod parameters;
 mod presence;
 mod properties;
+mod type_names;
 
 use crate::ast::{Binary, Unary};
 use crate::source::Span;
@@ -328,71 +329,6 @@ impl CheckedProgram {
             Ty::Result(ok, error) => self.has_drop_hook(ok) || self.has_drop_hook(error),
             _ => false,
         }
-    }
-
-    pub(crate) fn type_name(&self, ty: &Ty) -> String {
-        match ty {
-            Ty::Unit => "Unit".into(),
-            Ty::Never => "Never".into(),
-            Ty::Integer(kind) => kind.name().into(),
-            Ty::Float(kind) => kind.name().into(),
-            Ty::NumericVariable(_) => "number".into(),
-            Ty::TypeVariable(_) => "_".into(),
-            Ty::Parameter(parameter) => {
-                self.parameters(parameter.owner).types[parameter.index].clone()
-            }
-            Ty::Bool => "Bool".into(),
-            Ty::Bytes => "Bytes".into(),
-            Ty::ByteView(origin) => format!("ByteView[{}]", self.origin_name(*origin)),
-            Ty::TextView(origin) => format!("TextView[{}]", self.origin_name(*origin)),
-            Ty::Reference {
-                origin,
-                access,
-                referent,
-            } => format!(
-                "&{} {}{}",
-                self.origin_name(*origin),
-                if *access == Access::Exclusive {
-                    "mut "
-                } else {
-                    ""
-                },
-                self.type_name(referent)
-            ),
-            Ty::BuiltinEnum(kind) => kind.name().into(),
-            Ty::FunctionPointer(contract) => format!(
-                "fnptr({}) -> {}",
-                contract
-                    .params
-                    .iter()
-                    .map(|ty| self.type_name(ty))
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                self.type_name(&contract.result)
-            ),
-            Ty::List(item) => format!("List[{}]", self.type_name(item)),
-            Ty::Result(ok, error) => {
-                format!("Result[{}, {}]", self.type_name(ok), self.type_name(error))
-            }
-            Ty::Record(id, args) => self.application_name(&self.records[*id].name, args),
-            Ty::Enum(id, args) => self.application_name(&self.enums[*id].name, args),
-        }
-    }
-
-    fn application_name(&self, name: &str, args: &[parameters::Argument]) -> String {
-        if args.is_empty() {
-            return name.to_owned();
-        }
-        format!(
-            "{name}[{}]",
-            args.iter()
-                .map(|argument| match argument {
-                    parameters::Argument::Type(ty) => self.type_name(ty),
-                    parameters::Argument::Origin(origin) => self.origin_name(*origin),
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        )
     }
 
     pub(crate) fn origin_labels(&self, owner: Owner) -> &[String] {
