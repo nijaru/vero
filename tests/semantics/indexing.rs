@@ -8,7 +8,7 @@ fn native_checked_indexing_preserves_current_metadata_effects_and_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(source, "checked-indexing");
     expect(&Command::new(binary).output().unwrap(), 0,
-        b"20\n20\n20\n20\n20\n20\n20\n20\n40\n6\n9\n12\n8\n16\n17\n23\n71\n23\n72\n1\n2\n3\n1\n81\n82\n91\n91\n14\n63\n15\n91\n91\n2\n2\n42\n", b"");
+        b"20\n20\n20\n20\n20\n20\n20\n20\n40\n6\n9\n12\n8\n16\n17\n23\n71\n23\n72\n1\n2\n3\n1\n81\n82\n91\n91\n14\n63\n15\n91\n91\n2\n2\n42\n6\n15\n", b"");
 }
 
 fn reject(source: &str, code: &str, operation: &str) {
@@ -98,6 +98,11 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
             "fn change(s:&Slice[int])->Unit{s[0]=1};fn probe()->int{0}",
             "B004",
             "s[0]",
+        ),
+        (
+            "struct Handle['a]{p:&'a mut I64};fn ghost()->&'static Slice[Handle['static]]{loop{}};fn probe()->I64{*ghost()[0].p}",
+            "B002",
+            "ghost()",
         ),
         (
             "fn pair(s:&mut Slice[int],i:int,j:int)->Unit{swap(&mut s[i],&mut s[j])};fn probe()->int{0}",
@@ -211,15 +216,22 @@ fn native_index_bounds_trap_after_effects_before_addresses_without_unwind() {
         ("slice-negative", "-1", true),
         ("slice-high", "int.MAX", true),
         ("empty", "0", false),
+        ("empty-never", "0", true),
     ] {
-        let push = if name == "empty" {
+        let element = if name == "empty-never" {
+            "Never"
+        } else {
+            "Token"
+        };
+        let tail = if name == "empty-never" { "" } else { ";0" };
+        let push = if name.starts_with("empty") {
             ""
         } else {
             "xs.push(Token{})"
         };
         let base = if view { "xs.view()" } else { "xs" };
         let source = format!(
-            "struct Token{{}};impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_int(99)}}}};fn main()->I64{{var xs:List[Token]=list();{push};let _=&{base}[{{let _=print_int(1);{index}}}];0}}"
+            "struct Token{{}};impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_int(99)}}}};fn main()->I64{{var xs:List[{element}]=list();{push};let _=&{base}[{{let _=print_int(1);{index}}}]{tail}}}"
         );
         let directory = Directory::new();
         let file = directory.write("bounds.vro", &source);

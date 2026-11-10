@@ -1365,8 +1365,11 @@ behavior follows the selected policy. Destination types do not choose source wid
 Bool and references are not numeric inputs. Collection/text lengths, counts, indexes,
 offsets, capacity requests, argument indexes and file limits use int, with no implicit
 conversion to or from fixed-width integers. [search.vro](../examples/basics/search.vro)
-composes native int arithmetic, List indexing and a comparator function pointer
-without boundary conversions; it is not the generic borrowed-slice search specimen.
+calls a generic shared-Slice lower-bound module with native int arithmetic and a
+comparator function pointer, without boundary conversions. Its int caller and the
+[affine borrowed-row caller](../tests/fixtures/shared_search/main.vro) use the same
+algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
+This qualifies bounded shared search, not the complete trait-based algorithm specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit

@@ -25,7 +25,7 @@ Replace `hello.vro` with another file to run it.
 | [functions.vro](basics/functions.vro) | Function arguments/results, `var`, arithmetic and `while` | `42`, `0`, `1`, `2` |
 | [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
 | [borrowed_callbacks.vro](basics/borrowed_callbacks.vro) | One comparator reused for borrowed rows with independent backing-data scopes | `1`, `0` |
-| [search.vro](basics/search.vro) | Lower-bound search using native int sizes/indexes and a comparator function pointer | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
+| [search.vro](basics/search.vro) | Generic shared-slice lower-bound search with native int indexes and a borrowed comparator | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
 | [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
 | [borrowing.vro](basics/borrowing.vro) | A borrowed record with inferred helper origins; consuming metadata does not copy the bytes | `AB`, `AB` |
 | [generics.vro](basics/generics.vro) | One borrowed-record API for different types; select a type without repeating origin arguments | `42`, `65` |
@@ -49,6 +49,11 @@ In `borrowed_callbacks.vro`, the pointer captures neither a row nor its backing
 buffer. Each call borrows its two rows independently; the same comparator works
 with buffers in separate scopes. This does not require a generic Slice or a
 closure environment.
+In `search.vro`, the caller lends its list to the reusable
+[search module](basics/search_algorithm.vro). The comparator borrows each element
+and key; neither generic type needs Copy, and the key need not be Sized.
+The [native search fixture](../tests/fixtures/shared_search/main.vro) also uses
+that module with affine rows containing borrowed keys and observes their cleanup.
 In `errors.vro`, the domain failure is handled by `report`; only a printing
 failure propagates from `main`. This is not an implicit error conversion.
 

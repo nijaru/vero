@@ -1,5 +1,7 @@
 #[path = "semantics/indexing.rs"]
 mod indexing;
+#[path = "semantics/shared_search.rs"]
+mod shared_search;
 mod support;
 
 #[path = "semantics/slices.rs"]

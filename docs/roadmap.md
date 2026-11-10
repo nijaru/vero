@@ -176,10 +176,12 @@ and affine borrowed-record callers, sharing its algorithms with the text index.
 Its first executable algorithm slice is shared search: int, generic shared slices,
 indexed borrowing and environment-free comparator values; sorting adds mutable
 slice references, disjoint split and initialized exchange. The compiler now has
-native int, generic slice referents and checked indexed places; qualify the combined
-shared-search program next rather than infer algorithm support from those helpers.
-The full specimen is not compiler support established by source review. The same specimen now supplies
-complete lazy iterator adapters and borrowing selection, including affine refusal
+native int, generic slice referents and checked indexed places. The executable
+[shared-search module](../examples/basics/search_algorithm.vro) is qualified with
+int and affine borrowed-row callers, an extracted comparator helper, unsized keys,
+and results that outlive temporary query configuration. This is the named
+function-pointer route, not delivery of the full trait-based specimen or sorting.
+The same specimen now supplies complete lazy iterator adapters and borrowing selection, including affine refusal
 and lending results that outlive temporary query configuration. These additionally
 need coherent traits, standard reference forwarding, callable bounds and location-
 sensitive cleanup; source review does not deliver them. The

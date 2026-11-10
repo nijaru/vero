@@ -1,19 +1,7 @@
-fn less(left: int, right: int) -> Bool {
-    left < right
-}
+import "search_algorithm.vro" as search
 
-fn lower_bound(values: &List[int], key: int, before: fnptr(int, int) -> Bool) -> int {
-    var low = 0
-    var high = values.len()
-    while low < high {
-        let middle = low + (high - low) / 2
-        if before(values[middle], key) {
-            low = middle + 1
-        } else {
-            high = middle
-        }
-    }
-    low
+fn less(left: &int, right: &int) -> Bool {
+    *left < *right
 }
 
 fn main() -> Result[Unit, IoError] {
@@ -24,11 +12,11 @@ fn main() -> Result[Unit, IoError] {
     values.push(3)
     var key = 0
     while key <= 4 {
-        print_int(lower_bound(&values, key, less))?
+        print_int(search.lower_bound(values.view(), &key, less))?
         key = key + 1
     }
     let empty: List[int] = list()
-    print_int(lower_bound(&empty, 1, less))?
+    print_int(search.lower_bound(empty.view(), &1, less))?
     print_int(empty.len() - 1)?
     Ok(())
 }

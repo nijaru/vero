@@ -1,0 +1,92 @@
+import "search.vro" as search
+import "../../../examples/basics/search_algorithm.vro" as algorithm
+
+struct Token {
+    id: I64
+}
+impl Drop for Token {
+    fn drop(self: &mut Token) -> Unit {
+        let _ = print_i64(self.id)
+    }
+}
+struct Row['data] {
+    key: &'data int,
+    token: Token
+}
+
+fn less(left: &int, right: &int) -> Bool {
+    *left < *right
+}
+fn before_row(row: &Row, key: &int) -> Bool {
+    *row.key < *key
+}
+fn before_width(row: &Row, width: &Slice[int]) -> Bool {
+    *row.key < width.len()
+}
+
+fn main() -> Result[Unit, IoError] {
+    var numbers: List[int] = list()
+    numbers.push(1)
+    numbers.push(1)
+    numbers.push(2)
+    numbers.push(3)
+    var query: int = 0
+    while query <= 4 {
+        print_int(algorithm.lower_bound(numbers.view(), &query, less))?
+        query = query + 1
+    }
+    let empty: List[int] = list()
+    print_int(algorithm.lower_bound(empty.view(), &1, less))?
+    print_int(empty.len() - 1)?
+    let one: int = 1
+    let another_one: int = 1
+    let two: int = 2
+    let three: int = 3
+    var rows: List[Row] = list()
+    rows.push(Row {key: &one, token: Token {id: 71}})
+    rows.push(Row {key: &another_one, token: Token {id: 72}})
+    rows.push(Row {key: &two, token: Token {id: 73}})
+    rows.push(Row {key: &three, token: Token {id: 74}})
+    query = 0
+    while query <= 4 {
+        print_int(algorithm.lower_bound(rows.view(), &query, before_row))?
+        query = query + 1
+    }
+    query = 2
+    let found = search.first_not_before(rows.view(), &query, before_row)
+    query = 99
+    match found {
+        Ok(row) => {
+            print_int(*row.key)?
+        },
+        Err(_) => {
+            print_int(-1)?
+        },
+    }
+    let short_key = search.first_not_before(rows.view(), &{
+            let key: int = 1;
+            key
+        }, before_row)
+    match short_key {
+        Ok(row) => {
+            print_int(*row.key)?
+        },
+        Err(_) => {
+            print_int(-1)?
+        },
+    }
+    match search.first_not_before(rows.view(), &9, before_row) {
+        Ok(row) => {
+            print_int(*row.key)?
+        },
+        Err(_) => {
+            print_int(-1)?
+        },
+    }
+    var widths: List[int] = list()
+    widths.push(10)
+    widths.push(20)
+    print_int(algorithm.lower_bound(rows.view(), widths.view(), before_width))?
+    print_i64(70)?
+    Ok(())
+}

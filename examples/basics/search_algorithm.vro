@@ -1,0 +1,16 @@
+fn before_at[T, K](values: &Slice[T], index: int, key: &K, before: fnptr(&T, &K) -> Bool) -> Bool {
+    before(&values[index], key)
+}
+pub fn lower_bound[T, K](values: &Slice[T], key: &K, before: fnptr(&T, &K) -> Bool) -> int {
+    var low = 0
+    var high = values.len()
+    while low < high {
+        let middle = low + (high - low) / 2
+        if before_at(values, middle, key, before) {
+            low = middle + 1
+        } else {
+            high = middle
+        }
+    }
+    low
+}

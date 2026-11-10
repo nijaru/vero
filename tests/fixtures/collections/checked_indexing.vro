@@ -8,6 +8,8 @@ struct Row['a]{key:&'a int,token:Token}
 struct Nest{inner:List[int]}
 fn make(n:int)->List[int]{var xs:List[int]=list();xs.push(n);xs}
 fn marked(n:I64)->I64{let _=print_i64(n);n}
+fn plus_one(n:int)->int{n+1}
+fn plus_ten(n:int)->int{n+10}
 fn target['a](xs:&'a mut List[I64])->&'a mut List[I64]{let _=print_i64(2);xs}
 fn abandoned()->int{
  var outer:List[Nest]=list();outer.push(Nest{inner:make(4)})
@@ -88,5 +90,8 @@ fn main()->Result[I64,IoError]{
  print_int(units.len())?
  var moved=make(1)
  print_int(moved[{let prior=moved;moved=make(42);let _=prior;0}])?
+ var callbacks:List[fnptr(int)->int]=list();callbacks.push(plus_one)
+ print_int(callbacks[0]({callbacks[0]=plus_ten;5}))?
+ print_int(callbacks[0](5))?
  Ok(0)
 }
