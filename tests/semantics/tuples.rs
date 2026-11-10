@@ -376,7 +376,7 @@ fn native_tuple_ownership_patterns_callbacks_and_logical_zst_cleanup() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"2\n0\n5\n4\n3\n6\n7\n8\n9\n11\n12\n10\n13\n13\n13\n13\n14\n15\n6\n15\n1\n",
+        b"2\n0\n5\n4\n3\n6\n7\n8\n9\n11\n12\n10\n13\n13\n13\n13\n14\n15\n6\n15\n31\n7\n1\n",
         b"",
     );
 }
