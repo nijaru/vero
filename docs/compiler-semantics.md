@@ -136,7 +136,14 @@ Nested frames close before their enclosing binder. Local interfaces close as soo
 as component/numeric selection permits, before invocation opening; temporary
 elaboration identities never select a runtime target. Alias-use identities remain
 stable across lexical fixed-point passes. Closing rewrites all retained type uses,
-not only the annotation that introduced a contract.
+not only the annotation that introduced a contract. Invocation opening itself
+rejects temporary elaboration owners throughout the interface, including nested
+types and domains; consumers cannot silently open an unfinished template.
+
+Diagnostic type names retain invocation binders, domains and input/result
+relationships. Synthesized labels avoid fixed-origin capture and preserve nested
+scope structure. Pending templates display unresolved output origins as omissions,
+not invented universal binders or checker identity edges.
 
 `check/callable.rs` proves public adaptation using checked enclosing declaration
 facts and the destination domain. Destination invocation regions are rigid and
