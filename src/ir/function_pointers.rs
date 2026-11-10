@@ -74,7 +74,22 @@ impl PointerContract {
         assert_eq!(origins.len(), self.origin_count, "pointer opening arity");
         let mut opened = self.rewrite(
             0,
-            &|origin, nested| open_origin(origin, nested, origins),
+            &|origin, nested| {
+                // The same traversal that opens canonical slots checks every
+                // nested type/domain too. Temporary owners belong to elaboration,
+                // never to a contract being instantiated by a consumer.
+                assert!(
+                    !matches!(
+                        origin,
+                        Origin::Parameter {
+                            owner: Owner::Invocation(_),
+                            ..
+                        }
+                    ),
+                    "pointer opening requires closed invocation scopes",
+                );
+                open_origin(origin, nested, origins)
+            },
             &|_, _| None,
         );
         opened.origin_count = 0;

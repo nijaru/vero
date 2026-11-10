@@ -440,6 +440,42 @@ fn domain_terms_participate_in_type_queries_and_numeric_resolution() {
 }
 
 #[test]
+fn opening_rejects_unclosed_parameters_in_every_interface_component() {
+    let temporary = parameter(invocation(12), 0);
+    let mut domain = Bounds::default();
+    domain.require(temporary, Origin::Static);
+    let cases = [
+        PointerContract::closed(vec![Ty::ByteView(temporary)], Ty::Unit),
+        PointerContract {
+            bounds: domain,
+            ..PointerContract::closed(vec![], Ty::Unit)
+        },
+        PointerContract {
+            type_requirements: vec![TypeRequirement::Outlives {
+                ty: Ty::Bool,
+                origin: temporary,
+            }],
+            ..PointerContract::closed(vec![], Ty::Unit)
+        },
+        PointerContract::closed(vec![nested(vec![], Ty::ByteView(temporary))], Ty::Unit),
+        PointerContract::closed(vec![], Ty::Record(0, vec![Argument::Origin(temporary)])),
+    ];
+    for contract in cases {
+        let failure = std::panic::catch_unwind(|| contract.open(&[]))
+            .expect_err("opening accepted a temporary invocation parameter");
+        let message = failure
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| failure.downcast_ref::<&str>().copied())
+            .expect("panic message");
+        assert!(
+            message.contains("pointer opening requires closed invocation scopes"),
+            "{message}"
+        );
+    }
+}
+
+#[test]
 fn physical_keys_erase_binder_and_entire_domain_but_retain_runtime_shape() {
     let fixed = parameter(Owner::Function(0), 0);
     let make = |origin, count| {
