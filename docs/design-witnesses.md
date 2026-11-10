@@ -1195,12 +1195,15 @@ Qualify complete generic borrowed-record APIs with `Holder[T]`, explicit
 application maps arguments only to type/const binders; any top-level origin selects
 the full mixed vector. Interleave binder kinds and vary implementation order so
 incorrect slot mapping cannot pass accidentally. Nested origins within type arguments
-do not select mixed mode. Partially explicit origin vectors reject, rather than
-skipping slots or pooling owner and method arguments. Preserve one substituted
-variable across repeated alias occurrences and validate erased bounds. Explicit `[]`
-infers permitted origins but not missing required types; an absent local list can
-infer those types. Function values retain one type/const instantiation, not new type
-polymorphism; defaults and const arguments require their own future qualification.
+do not select mixed mode. Wrong-kind mixed prefixes reject rather than skipping
+slots or pooling owner and method arguments. Qualify absent, empty and partial
+local lists through calls, constructors, annotations and named function values;
+unwritten suffix arguments infer only where that context permits. Named interfaces
+still supply required types explicitly, and origin-binding positions name their
+relationships. Preserve one substituted variable across repeated alias occurrences,
+validate erased bounds, and reject unresolved phantom parameters. Function values
+retain one type/const instantiation, not new type polymorphism; defaults and const
+arguments require their own future qualification.
 
 Qualify equivalent getters, extracted helpers, generic forwarding, imported aliases,
 and Result-wrapped outputs through real calls. Reference origins choose a sole outer

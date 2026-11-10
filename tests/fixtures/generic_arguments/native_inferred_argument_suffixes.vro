@@ -1,0 +1,44 @@
+import "holders.vro" as h
+
+fn identity[T](value:T)->T{value}
+fn keep_left[L,R](left:L,right:R)->L{left}
+struct Tail['left,T,'right]{left:&'left T,right:&'right T}
+fn read_right['left](value:Tail['left,I64])->I64{*value.right}
+
+fn main()->Result[I64,IoError]{
+    let value:I64=42
+    let byte:U8=66
+    print_u64(U64.from(identity[](byte)))?
+    let empty:fnptr(U8)->U8=identity[]
+    print_u64(U64.from(empty(byte)))?
+    let read={let right:I64=19;read_right(Tail{left:&value,right:&right})}
+    print_i64(read)?
+    let partial:fnptr(I64,U8)->I64=keep_left[I64]
+    print_i64(partial(value,byte))?
+    let borrowed:h.Alias[]=h.Holder[].new(&value)
+    print_i64(*borrowed.value)?
+    let pair:h.Pair[I64]=h.Pair[I64]{left:&value,right:&byte}
+    print_u64(U64.from(*pair.right))?
+    print_u64(U64.from(*h.second[I64](&value,&byte)))?
+    print_u64(U64.from(*h.second[I64,'_](&value,&byte)))?
+    print_i64(*h.forward['_](&value))?
+    print_u64(U64.from(h.Holder[I64].echo[](&borrowed,byte)))?
+    var values:List[]=list()
+    values.push(byte)
+    print_u64(U64.from(values[0]))?
+    let view:&Slice[]=values.view()
+    print_int(view.len())?
+    let explicit:&Slice[_]=view
+    print_int(explicit.len())?
+    var outcome:Result[U8]=Ok(byte)
+    outcome=Err(())
+    match outcome{
+        Ok(_)=>{return Ok(1)}
+        Err(_)=>{print_int(7)?}
+    }
+    {
+        let token=borrowed.echo[](h.Token{value:81})
+        print_i64(token.value)?
+    }
+    Ok(0)
+}

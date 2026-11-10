@@ -132,16 +132,14 @@ patterns may infer them. `_` requests type inference; `'_` origin inference.
 Public/unused applications still validate bounds and privacy. Declared generic
 defaults and const parameters belong to the
 [accepted design](core-design.md#declaration-scoped-applications), not current support.
-That design also unifies inference-first completion of absent and partial local
-argument lists; the stricter vector rules below describe today's compiler.
 
 Each explicit vector belongs to its written declaration: `Type['owner].method[T]`
 keeps nominal/implementation arguments separate from method arguments. Elided input
 origins are inferred, not hidden explicit slots. With no top-level origin arguments,
 written arguments supply only the type parameters: `Holder[T]` can infer its origin.
-Any top-level origin, including `'_`, selects the full declaration-ordered vector;
-all origin positions must then be written. Nested origins inside a type argument do
-not select that mode. Mapping never retries after rejection.
+Any top-level origin, including `'_`, maps the written prefix to the full
+declaration-ordered vector; intervening positions cannot be skipped. Nested origins
+inside a type argument do not select that mode. Mapping never retries after rejection.
 
 In an expression, brackets on a declaration apply type/origin arguments; brackets
 on an ordinary value select one List/Slice element using a native int expression.
@@ -150,12 +148,15 @@ and function-pointer locals are values, not generic declarations. Chained indice
 are allowed; applying the same declaration twice is not. Type arguments cannot
 contain executable blocks or calls.
 
-An absent local/value list infers required types and origins. Explicit `[]` can infer
-origins, but cannot omit a required type argument. Named-type syntax preserves this
-distinction too: local `Holder` can infer T, while `Holder[]` rejects if T is required.
-This does not infer field, alias-definition or implementation-head origins. A local
-name may shadow a prelude name, but reserved primitive/builtin names cannot be
-declarations or imports.
+Calls, constructors, local annotations and named function values infer unwritten
+suffix arguments. An absent list, `[]` and explicit `_` holes use the same local
+inference: `Holder[]`, `List[]` and `Result[T]` can obtain missing types from their
+uses. Unconstrained or erased parameters still must resolve; bounds do not choose a
+type. Named interfaces instead supply all required type arguments explicitly.
+Omitted origins retain their context rules, including input elision; fields, alias
+definitions and implementation heads still name their origins. A local name may
+shadow a prelude name, but reserved primitive/builtin names cannot be declarations
+or imports.
 
 ### Generic functions
 

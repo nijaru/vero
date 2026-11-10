@@ -33,7 +33,7 @@ impl Names<'_> {
     ) -> Result<super::aliases::Arguments> {
         let parameters = program.parameters(owner);
         // Choose a mapping before resolving any argument. A written origin
-        // selects the complete mixed vector; otherwise origins have no written
+        // selects the declaration-ordered mixed vector; otherwise origins have no written
         // slots. Nested origins inside a type do not select the mixed vector.
         let explicit_origins = arguments.is_some_and(|arguments| {
             arguments
@@ -50,9 +50,19 @@ impl Names<'_> {
         } else {
             type_count
         };
-        if arguments.is_some_and(|arguments| arguments.len() != expected)
-            || (arguments.is_none() && !scope.infers_types(position) && type_count != 0)
-        {
+        let required = if scope.infers_types(position) {
+            0
+        } else if explicit_origins {
+            parameters
+                .order
+                .iter()
+                .rposition(|parameter| matches!(parameter, Parameter::Type(_)))
+                .map_or(0, |index| index + 1)
+        } else {
+            type_count
+        };
+        let written = arguments.map_or(0, |arguments| arguments.len());
+        if written < required || written > expected {
             return Err(Diagnostic::new(
                 span,
                 "T001",
@@ -183,13 +193,26 @@ impl Names<'_> {
                 let explicit = args.as_deref();
                 let args = explicit.unwrap_or(&[]);
                 let type_arg = |index: usize, origins: &mut Scope| -> Result<Ty> {
-                    match &args[index] {
-                        TypeArg::Type(ty) => self.type_in(program, module, ty, origins, position),
-                        TypeArg::Origin(name) => Err(Diagnostic::new(
+                    match args.get(index) {
+                        Some(TypeArg::Type(ty)) => {
+                            let hole = matches!(&ty.kind, TypeExprKind::Named { path, args }
+                                if path == &["_"] && args.is_none());
+                            if hole && origins.infers_types(position) {
+                                Ok(origins.inferred_argument(ty.span, index))
+                            } else {
+                                self.type_in(program, module, ty, origins, position)
+                            }
+                        }
+                        Some(TypeArg::Origin(name)) => Err(Diagnostic::new(
                             name.span,
                             "T001",
                             "expected a type argument, not an origin",
                         )),
+                        None => {
+                            // Arity validation permits an omitted suffix only
+                            // in a local inference context.
+                            Ok(origins.inferred_argument(syntax.span, index))
+                        }
                     }
                 };
                 if let [name] = path.as_slice() {
@@ -216,7 +239,10 @@ impl Names<'_> {
                     [name] if name == "Result" => Some(2),
                     _ => None,
                 };
-                if required.is_some_and(|required| args.len() != required) {
+                if required.is_some_and(|required| {
+                    args.len() > required
+                        || (!origins.infers_types(position) && args.len() != required)
+                }) {
                     return Err(Diagnostic::new(
                         syntax.span,
                         "T001",
@@ -245,13 +271,9 @@ impl Names<'_> {
                             Ty::ByteView(origin)
                         }
                     }
-                    [name] if name == "List" && args.len() == 1 => {
-                        Ty::List(Box::new(type_arg(0, origins)?))
-                    }
-                    [name] if name == "Slice" && args.len() == 1 => {
-                        Ty::Slice(Box::new(type_arg(0, origins)?))
-                    }
-                    [name] if name == "Result" && args.len() == 2 => {
+                    [name] if name == "List" => Ty::List(Box::new(type_arg(0, origins)?)),
+                    [name] if name == "Slice" => Ty::Slice(Box::new(type_arg(0, origins)?)),
+                    [name] if name == "Result" => {
                         result(type_arg(0, origins)?, type_arg(1, origins)?)
                     }
                     [name] if args.is_empty() && name == "Unit" => Ty::Unit,
