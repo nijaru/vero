@@ -1736,6 +1736,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     .unwrap();
                 self.materialize(ty, &count)
             }
+            Builtin::SplitAtMut => self.split_at_mut(args, ty),
             Builtin::Slice | Builtin::TrySlice => {
                 self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
             }

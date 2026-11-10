@@ -410,12 +410,16 @@ impl Elaborator<'_> {
             }
         } else if matches!(ty, Ty::TypeVariable(_)) {
             let shape = self.tuple_shape(items.len(), span);
+            self.pattern_shapes.insert(span, shape.clone());
             self.defer_match(ty.clone(), shape.clone(), span);
             context.uncertain = true;
             shape
         } else {
             ty.clone()
         };
+        if let Some(previous) = self.pattern_shapes.get(&span).cloned() {
+            self.constrain_shape(&shape, &previous, span)?;
+        }
         let components = match &shape {
             Ty::Unit if items.is_empty() => &[][..],
             Ty::Tuple(components) if components.len() == items.len() => components.as_slice(),

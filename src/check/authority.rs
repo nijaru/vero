@@ -862,6 +862,47 @@ fn main()->I64{0}
     }
 
     #[test]
+    fn split_partitions_joint_access_without_grounding_source_less_producers() {
+        let view = "&'static mut Slice[int]";
+        let pair = format!("({view},{view})");
+        let program = crate::check_source(&format!(
+            "fn ghost()->{view}{{ghost()}}\n\
+             fn make()->fnptr()->{view}{{factory}}\n\
+             fn factory()->{view}{{make()()}}\n\
+             fn direct()->{pair}{{ghost().split_at_mut(0)}}\n\
+             fn indirect()->{pair}{{factory().split_at_mut(0)}}\n\
+             fn wrap(f:fnptr()->{view})->{pair}{{f().split_at_mut(0)}}\n\
+             fn supplied['s,T](data:&'s mut Slice[T],mid:int)->(&'s mut Slice[T],&'s mut Slice[T]){{data.split_at_mut(mid)}}\n\
+             fn main()->I64{{0}}"
+        )).unwrap();
+        // Checker only: normal-return V/E can be vacuous, but partitioning
+        // cannot manufacture an inductive data or lineage supplier.
+        for name in ["ghost", "factory", "direct", "indirect", "wrap"] {
+            let id = program
+                .signatures
+                .iter()
+                .position(|s| s.name == name)
+                .unwrap();
+            let facts = &program.functions[id].capabilities;
+            assert!(facts.data.is_empty(), "{name}");
+            assert!(facts.data_when_present.is_empty(), "{name}");
+            assert!(facts.derived.is_empty(), "{name}");
+        }
+        let id = program
+            .signatures
+            .iter()
+            .position(|s| s.name == "supplied")
+            .unwrap();
+        let facts = &program.functions[id].capabilities;
+        for index in 0..2 {
+            let port = Port::Result(vec![crate::ir::borrowing::Component::Field(index)]);
+            assert!(facts.data.contains(&port));
+            assert!(facts.data_when_present.contains(&port));
+            assert!(facts.derived.contains(&port));
+        }
+    }
+
+    #[test]
     fn outgoing_lineage_includes_error_returns_and_unit_fallthrough() {
         let program = crate::check_source(
             r#"

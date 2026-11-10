@@ -144,6 +144,8 @@ returning initializers activate storage and register cleanup owners. Component
 origins have distinct semantic sites; fresh inferred shapes still require all
 operational supplier, outlives, and invariant-application checks. Remainder leaves
 reuse their `(source span, field index)` local identities across lexical passes.
+Delayed tuple patterns retain their provisional product shape and reconcile its holes
+when a later lexical pass resolves the producer, including after generic transport.
 No unresolved component or numeric variable enters the executable checked program.
 
 Function values keep their structural pointer type separate from the selected
@@ -1065,6 +1067,27 @@ it does not grant DATA, an Exclusive diagonal, or a storage-guard exemption.
 Directed permissions remain separate published-guarantee requirements. Replacing
 a descriptor does not retarget old children. Loan-site IDs remain issuance
 metadata, not value identity or current retention evidence.
+
+Trusted Slice splitting reuses this current-value relation rather than adding
+intervals to canonical storage paths. Each half has its own result component
+position and `Site::Partition(span, ordinal)` issuance metadata. Both borrow the
+captured, activated receiver; supply, established grounding, validity and every
+storage guard come from that actual input. Only the checked partition adds the
+two directed sibling permissions. Typed pointee observations receive the same
+joint-result minimum as ordinary ready results. This introduces neither DATA from
+a type/origin label nor inductive evidence from a vacuous normal-return contract.
+Physical footprints still retain the whole backing owner, including for empty
+and zero-sized halves. Nested borrowing and ordinary public helper results
+transport logical separation through Q; unrelated dynamic indexes add none.
+
+Captured indexed storage uses joint place access when coarse physical containment
+cannot distinguish those logical regions. A newly loaded descriptor-slot guard
+likewise preserves availability toward a peer of its containing referent region,
+but only when both the loaded value's existing guards and the region's inherited
+guards already permit that peer. These are current relational proofs, not
+split-specific guard exemptions. Backing-owner and actual descriptor-slot mutations
+remain checked independently. Mutable Element writes still conservatively invalidate
+coarse pointee observations; split does not add per-index canonical contents.
 
 Loop entries and jumps retire evaluation coordinates not retained by continuing
 storage, results, outer preparations, their observation dependencies, or canonical

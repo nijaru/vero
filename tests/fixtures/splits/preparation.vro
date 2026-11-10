@@ -1,0 +1,46 @@
+struct Token { n: I64 }
+impl Drop for Token {
+    fn drop(self: &mut Token) -> Unit { let _ = print_i64(self.n) }
+}
+fn consume(value: Token, halves: (&mut Slice[int], &mut Slice[int])) -> Unit {
+    let _ = print_i64(999)
+}
+fn main() -> I64 {
+    var first: List[int] = list()
+    first.push(10)
+    first.push(20)
+    first.push(30)
+    first.push(40)
+    var second: List[int] = list()
+    second.push(50)
+    second.push(60)
+    var parent = first.view_mut()
+    let (left, right) = parent.split_at_mut({
+        parent = second.view_mut()
+        let _ = print_i64(1)
+        2
+    })
+    let _ = print_int(left[0])
+    let _ = print_int(right[0])
+    let _ = print_int(parent[0])
+    left[{ let _ = print_i64(3); 0 }] = { let _ = print_i64(2); right[0] }
+    let _ = print_int(left[0])
+
+    let _ = parent.len()
+
+    # Indexing, unlike method preparation, reads the new metadata.
+    var current = first.view_mut()
+    let _ = print_int(current[{ current = second.view_mut(); 0 }])
+    let _ = current.len()
+
+    let p = first.view_mut()
+    let count = loop {
+        consume(Token { n: 71 }, p.split_at_mut({
+            let _ = print_i64(4)
+            break 9
+        }))
+    }
+    first.push(count)
+    let _ = print_int(first.len())
+    0
+}

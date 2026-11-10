@@ -150,6 +150,18 @@ SliceError, carrying the offending int endpoint for Boundary. `.slice` traps
 instead. SliceError has a tag and space for the Boundary payload even when Bounds
 is active. No subview pointer or TextView is constructed on a failure edge.
 
+Slice `split_at_mut` lowers in `src/backend/mlir/views.rs`. It loads the captured
+fat descriptor and rejects mid with an unsigned comparison against its nonnegative
+int length, covering negative and too-large inputs before offset arithmetic or
+child address formation. On success it scales mid by the checked element allocation
+size, computes the tail with an unflagged byte GEP, and stores two true fat references
+in the ordinary tuple layout. It reads, relocates and destroys no T and calls no
+allocator or element callback. Empty sentinels, one-past endpoints and coincident
+zero-sized positions need no runtime borrow certificate. LLVM's
+[23.1 GEP contract](https://releases.llvm.org/23.1.0/docs/LangRef.html#getelementptr-instruction)
+defines this address-only, unflagged arithmetic; source bounds and logical permission
+remain checker/lowering obligations.
+
 Owning Text and InvalidText are ordinary checked records from the embedded
 `std/text.vro`, using the existing opaque Bytes handle and generated field
 cleanup. `from_bytes` and `into_bytes` are checked source functions that relocate

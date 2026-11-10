@@ -459,6 +459,27 @@ impl Frame {
             self.validity(&parents)
         };
         validity.retain_storage(self.physical(region));
+        // The new slot guard is inside the selected referent region. Current
+        // joint-access evidence can separate it from a peer even when Element
+        // footprints share a backing owner. Keep all pre-existing guard checks:
+        // peer Q about data never waives an inherited storage dependency.
+        let available = self
+            .values
+            .keys()
+            .filter(|target| {
+                !parents.is_empty()
+                    && self.storage_permitted(position, target)
+                    && parents.iter().all(|parent| {
+                        self.storage_permitted(parent, target)
+                            && (self
+                                .permission(parent, target)
+                                .and(&self.permission(target, parent))
+                                == Proof::yes()
+                                || self.separation_between(parent, target) == Proof::yes())
+                    })
+            })
+            .cloned()
+            .collect::<Vec<_>>();
         if let [parent] = parents.iter().collect::<Vec<_>>().as_slice() {
             self.revoke_guard_permissions(position, &validity);
             let projection = if self.exact_address(region) {
@@ -485,6 +506,11 @@ impl Frame {
             // Multiple positions can be coexisting inventory, not one selector.
             self.add_guard(position, &validity);
         }
+        self.storage.extend(
+            available
+                .into_iter()
+                .map(|target| (position.clone(), target)),
+        );
     }
 
     pub(super) fn separation(left: &Value, right: &Value) -> Proof {
@@ -1193,6 +1219,19 @@ impl Frame {
         }
     }
 
+    // Trusted split supplies ONLY sibling access. DATA, grounding, ancestry and
+    // storage availability were derived from the actual captured input by borrow.
+    // Equal physical addresses (empty regions and ZSTs) do not affect this proof.
+    pub fn partition(&mut self, left: &Position, right: &Position) {
+        assert_ne!(left, right);
+        assert_eq!(self.value(left).access, Access::Exclusive);
+        assert_eq!(self.value(right).access, Access::Exclusive);
+        self.permissions
+            .insert((left.clone(), right.clone()), Proof::yes());
+        self.permissions
+            .insert((right.clone(), left.clone()), Proof::yes());
+    }
+
     pub fn join(paths: &[Self], absent: impl Fn(usize, &Position) -> bool) -> Self {
         assert!(!paths.is_empty(), "continuing authority frames");
         let mut result = Self::default();
@@ -1300,6 +1339,29 @@ impl super::FunctionChecker<'_> {
             &self.physical(right),
             &self.access_provenance(right),
         )
+    }
+
+    // Joint access can establish logical separation even when physical
+    // footprints summarize the same sequence. Storage guards check separately.
+    pub(super) fn joint_place_access(&self, left: &Place, right: &Place) -> Proof {
+        let apart = self.place_separation(left, right);
+        if apart != Proof::no() {
+            return apart;
+        }
+        let positions = |place: &Place| match &place.root {
+            crate::ir::PlaceRoot::Through { positions, .. } => {
+                positions.iter().cloned().collect::<BTreeSet<_>>()
+            }
+            _ => BTreeSet::new(),
+        };
+        let left = positions(left);
+        let right = positions(right);
+        if left.is_empty() || right.is_empty() {
+            Proof::no()
+        } else {
+            self.capabilities
+                .simultaneous(&[(Access::Exclusive, left), (Access::Exclusive, right)])
+        }
     }
 
     pub(super) fn exact_address(&self, place: &Place) -> bool {
@@ -1720,6 +1782,39 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn slot_guards_use_logical_region_peers_but_never_waive_inherited_guards() {
+        let mut frame = Frame::default();
+        let left = local(0);
+        let right = local(1);
+        let child = local(2);
+        let inherited = local(3);
+        frame.seed(left.clone(), value([place(10)].into()));
+        frame.seed(right.clone(), value([place(10)].into()));
+        frame.partition(&left, &right);
+        frame.seed(child.clone(), value([place(20)].into()));
+        let mut slot = test_referent(left.clone());
+        slot.fields = vec![Component::Element, Component::Field(0)];
+        frame.guard_region(&child, &slot);
+        assert!(
+            frame
+                .value(&child)
+                .validity
+                .guards
+                .iter()
+                .any(|guard| guard.overlaps(&place(10)))
+        );
+        assert!(frame.storage_permitted(&child, &right));
+        assert!(!frame.storage_permitted(&child, &left));
+
+        let mut guarded = value([place(20)].into());
+        guarded.validity.retain_storage([place(10)]);
+        frame.seed(inherited.clone(), guarded);
+        frame.guard_region(&inherited, &slot);
+        assert!(!frame.storage_permitted(&inherited, &right));
+        assert!(!frame.storage_permitted(&inherited, &left));
+    }
+
     #[test]
     fn selecting_an_address_preserves_correlated_whole_value_data() {
         let pointer = local(0);

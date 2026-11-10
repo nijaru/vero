@@ -93,27 +93,7 @@ impl FunctionChecker<'_> {
                 "pending call protects borrowed descriptor storage",
             ));
         }
-        let apart = self.place_separation(place, other);
-        if apart == Proof::yes() {
-            return Ok(());
-        }
-        let positions = |place: &Place| match &place.root {
-            PlaceRoot::Through { positions, .. } => positions
-                .iter()
-                .cloned()
-                .collect::<std::collections::BTreeSet<_>>(),
-            _ => Default::default(),
-        };
-        let left = positions(place);
-        let right = positions(other);
-        let proof = if apart != Proof::no() {
-            apart
-        } else if left.is_empty() || right.is_empty() {
-            Proof::no()
-        } else {
-            self.capabilities
-                .simultaneous(&[(Access::Exclusive, left), (Access::Exclusive, right)])
-        };
+        let proof = self.joint_place_access(place, other);
         if proof == Proof::no() {
             return Err(Diagnostic::new(
                 span,

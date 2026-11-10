@@ -816,6 +816,7 @@ impl Expr {
                     | Builtin::TrySlice
                     | Builtin::View
                     | Builtin::ViewMut
+                    | Builtin::SplitAtMut
                     | Builtin::Push
                     | Builtin::Set
                     | Builtin::Integer { .. }
@@ -952,6 +953,7 @@ pub(crate) enum Builtin {
     TrySlice,
     View,
     ViewMut,
+    SplitAtMut,
     Push,
     Set,
     Integer {

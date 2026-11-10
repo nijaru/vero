@@ -8,6 +8,8 @@ mod tuples;
 
 #[path = "semantics/slices.rs"]
 mod slices;
+#[path = "semantics/split_at_mut.rs"]
+mod split_at_mut;
 
 #[path = "semantics/acquisition.rs"]
 mod acquisition;

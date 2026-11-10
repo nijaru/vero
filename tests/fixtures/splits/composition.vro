@@ -1,0 +1,72 @@
+import "parts.vro"
+
+struct Token { pub n: I64 }
+impl Drop for Token {
+    fn drop(self: &mut Token) -> Unit { let _ = print_i64(self.n) }
+}
+struct Row['a] { pub key: &'a int, pub value: int }
+
+fn tokens(data: &mut Slice[Token], mid: int) -> (&mut Slice[Token], &mut Slice[Token]) {
+    parts.split(data, mid)
+}
+
+fn main() -> I64 {
+    var items: List[int] = list()
+    items.push(1)
+    items.push(2)
+    items.push(3)
+    items.push(4)
+    let parent = items.view_mut()
+    let call: for[origin a] fnptr(&'a mut Slice[int], int) -> (&'a mut Slice[int], &'a mut Slice[int]) = parts.split[int]
+    let pair = parts.relay(call(&mut *parent, 2))
+    let right = pair.1
+    let left = pair.0
+    let head = &mut left[0]
+    right[0] = 30
+    let _ = print_int(*head)
+    let (first, second) = parts.split(&mut *left, 1)
+    let held = &mut right[0]
+    first[0] = 10
+    second[0] = 20
+    let _ = print_int(*held)
+    let _ = print_int(first[0])
+    let _ = print_int(second[0])
+    let _ = print_int(parent.len())
+    let ((a, b), c) = parts.nested(&mut *parent)
+    a[0] = 11
+    b[0] = 22
+    c[0] = 33
+    let _ = print_int(a[0] + b[0] + c[0])
+    let _ = print_int(items[0] + items[1] + items[2] + items[3])
+
+    var owned: List[Token] = list()
+    owned.push(Token { n: 71 })
+    owned.push(Token { n: 72 })
+    let f: for[origin a] fnptr(&'a mut Slice[Token], int) -> (&'a mut Slice[Token], &'a mut Slice[Token]) = tokens
+    let (left, right) = f(owned.view_mut(), 1)
+    let token = &mut left[0]
+    right[0].n = 82
+    token.n = 81
+    let _ = print_i64(token.n)
+    let _ = print_i64(right[0].n)
+    let _ = print_i64(90)
+    let _ = owned
+
+    var key = 7
+    var rows: List[Row] = list()
+    rows.push(Row { key: &key, value: 1 })
+    rows.push(Row { key: &key, value: 2 })
+    rows.push(Row { key: &key, value: 3 })
+    rows.push(Row { key: &key, value: 4 })
+    let ((a, b), c) = parts.nested(rows.view_mut())
+    a[0].value = 10
+    b[0].value = 20
+    c[0].value = 30
+    let saved = a[0].key
+    let _ = print_int(*saved + b[0].value + c[0].value)
+    let _ = rows
+    let _ = print_int(*saved)
+    key = 9
+    let _ = print_int(key)
+    0
+}

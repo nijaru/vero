@@ -602,9 +602,16 @@ Named associated outputs remain available for extra downstream bounds; anonymous
 method outputs do not imply broader associated-type opacity.
 
 Structural tuples now use the shared owned-product machinery through typing,
-patterns, borrowing, cleanup and native lowering. The independent exclusive-slice
-result and affine borrowed-row helper routes are covered; disjoint split itself
-remains unfinished. Add named variant payloads, Array[T,N], bounded const expressions,
+patterns, borrowing, cleanup and native lowering. Slice.split_at_mut now returns
+jointly usable exclusive regions through that tuple pipeline, including nested
+splits, imported generic helpers, affine Drop elements and nonstatic borrowed rows.
+Its current-value permissions preserve parent suspension, backing-owner retention
+and actual descriptor-slot guards without requiring distinct physical addresses.
+Finite helper function-value routes are covered; borrowed repeated-descriptor ports
+and coarse Element-write precision remain limited. Optional element lookup and
+ordinary mutable iteration still need their own dependency-closed delivery; splitting
+alone does not qualify those larger witnesses.
+Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.
 `@equal` joins the fixed equality surface with its closed structural

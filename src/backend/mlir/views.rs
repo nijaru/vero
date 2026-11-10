@@ -2,6 +2,38 @@ use super::{Emitter, PTR, Value};
 use crate::ir::{BuiltinVariant, Tag, Ty};
 
 impl Emitter<'_, '_> {
+    pub(super) fn split_at_mut(&mut self, args: &[Value], ty: &Ty) -> Value {
+        let Ty::Slice(item) = &args[0].ty else {
+            unreachable!("checked split receiver");
+        };
+        let Ty::Tuple(children) = ty else {
+            unreachable!("checked split result");
+        };
+        let (data, len) = self.descriptor(&args[0]);
+        let mid = self.load(&args[1]);
+        // Length is in 0..=int.MAX. Unsigned comparison rejects negative mid
+        // too. No child pointer, offset arithmetic or element read precedes it.
+        let invalid = self.cmp("ugt", &mid, &len);
+        self.trap_if(&invalid, 3);
+        let size = self.module.types.entries[self.module.ty(item)].size;
+        let size = self.constant(size as i64);
+        let offset = self.op(format!("arith.muli {mid}, {size} : i64"));
+        // Unflagged GEP admits zero offset on empty aligned sentinels and
+        // coincident ZST positions; the checker owns logical separation.
+        let tail = self.op(format!(
+            "llvm.getelementptr {data}[{offset}] : ({PTR}, i64) -> {PTR}, i8"
+        ));
+        let rest = self.op(format!("arith.subi {len}, {mid} : i64"));
+        let left = self.view(&data, &mid, &children[0]);
+        let right = self.view(&tail, &rest, &children[1]);
+        let result = self.slot(ty, true);
+        let first = self.field(&result, 0);
+        let second = self.field(&result, 1);
+        self.transfer(&first, &left);
+        self.transfer(&second, &right);
+        result
+    }
+
     pub(super) fn validate_text(&mut self, input: &Value, ty: &Ty) -> Value {
         let Ty::Result(text_ty, error_ty) = ty else {
             unreachable!("checked validation result")

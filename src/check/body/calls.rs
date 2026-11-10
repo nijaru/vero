@@ -360,6 +360,27 @@ impl FunctionChecker<'_> {
                 // it: an empty collection contributes no invented member graph.
                 self.insert_member_presence(place, referent, &value.borrowing);
             }
+            if matches!(builtin, Builtin::SplitAtMut) {
+                let region = self.referent_place(&args[0].value);
+                let mut children = Vec::new();
+                for index in 0..2 {
+                    let path = vec![crate::ir::borrowing::Component::Field(index)];
+                    let position =
+                        crate::ir::capabilities::Position::Expression(span, path.clone());
+                    let child = self.borrow_site(
+                        &region,
+                        Access::Exclusive,
+                        Site::Partition(span, index),
+                        position.clone(),
+                    );
+                    expression
+                        .borrowing
+                        .embed(crate::ir::borrowing::Component::Field(index), &child);
+                    children.push(position);
+                }
+                self.capabilities.partition(&children[0], &children[1]);
+                self.capture_referents(&expression.ty, &expression.borrowing, span, true);
+            }
             if matches!(
                 builtin,
                 Builtin::View

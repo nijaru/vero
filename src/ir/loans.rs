@@ -30,6 +30,7 @@ pub(crate) enum Site {
     Incoming(Incoming),
     Literal(Span),
     Descriptor(Span),
+    Partition(Span, usize),
     Lifetime(Span, Vec<Component>, Origin),
     Borrow(Span),
     Adjustment(Span),
@@ -69,7 +70,9 @@ impl Site {
             | Site::Descriptor(span)
             | Site::Borrow(span)
             | Site::Adjustment(span) => Some(*span),
-            Site::Lifetime(span, ..) | Site::Storage(span, ..) => Some(*span),
+            Site::Lifetime(span, ..) | Site::Storage(span, ..) | Site::Partition(span, _) => {
+                Some(*span)
+            }
             Site::Destruction(site, ..)
             | Site::Output(site, ..)
             | Site::Lend(site, ..)

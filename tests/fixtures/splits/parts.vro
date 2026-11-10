@@ -1,0 +1,14 @@
+pub fn split['s, T](data: &'s mut Slice[T], mid: int)
+    -> (&'s mut Slice[T], &'s mut Slice[T]) {
+    data.split_at_mut(mid)
+}
+
+pub fn relay[T](value: T) -> T { value }
+
+pub fn nested['s, T](data: &'s mut Slice[T])
+    -> ((&'s mut Slice[T], &'s mut Slice[T]), &'s mut Slice[T]) {
+    let halves = split(data, 2)
+    let right = halves.1
+    let left = halves.0
+    (split(left, 1), right)
+}

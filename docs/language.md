@@ -1508,6 +1508,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
 | view_mut() | Exclusive List -> &mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
+| split_at_mut(mid) | Exclusive Slice[T] referent -> (&mut Slice[T], &mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
 | try_reserve(additional) | Mutable Bytes only, int additional count -> Result[Unit,alloc.AllocationError] |
@@ -1521,9 +1522,47 @@ Copies, helper results, and stored slice references retain the actual owner loan
 Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
 
+Slice `split_at_mut(mid)` checks `0 <= mid <= len` before forming child addresses,
+then returns jointly usable exclusive references to [0,mid) and [mid,len).
+It allocates nothing and neither clones, moves nor destroys T. T is invariant and
+needs only Slice's intrinsic Sized requirement, not Copy, static, borrow-free or
+Drop bounds. Empty endpoints are valid; empty halves still trap on any indexing.
+Zero-sized elements retain logical positions even when their addresses coincide.
+
+Dot splitting reborrows the sequence referent before evaluating mid. An immutable
+binding holding an exclusive slice can split; var is needed only to replace its
+descriptor. Nested splits, tuple field moves/destructuring, generic transport and
+named public wrappers preserve actual ancestry and the checked result's joint access.
+For example, this generic helper can return both children after its local descriptor
+slot ends:
+
+```vero
+fn halves[origin s, T](data: &'s mut Slice[T], mid: int)
+    -> (&'s mut Slice[T], &'s mut Slice[T]) {
+    data.split_at_mut(mid)
+}
+```
+
+Ordinary free-function inputs still transfer exclusive descriptors; write
+`halves(&mut *parent, mid)` to reborrow one. The backing owner and conflicting parent
+access remain blocked until the actual children and descendants end. Implicit
+plain-reference cleanup need not dereference a suspended parent.
+An actual lease through `&'slot mut &'data mut Slice[T]` remains slot-limited;
+it cannot export children freely for data or permit retargeting that borrowed slot.
+A direct owned descriptor slot gains no artificial lease, so replacing its metadata
+does not retarget old children. Shared shells never grant exclusive splitting.
+
+Named helper function values support finite result ports, including int and closed
+affine Drop elements. Borrowed repeated-descriptor or opaque writable ports still
+diagnose T010 at the existing function-value boundary; named generic borrowed-row
+helpers work. Coarse Element writes can also lose peer precision: after replacing an
+embedded exclusive descriptor in one half, reloading it while a child of the other
+half survives may reject. This is a current storage-summary limit, not an element-type
+bound or a consuming-split requirement.
+
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
 is not an alias for &Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
-remains Bytes-only; List.at is removed. Array, generic slice slicing, get/get_mut and split_at_mut are
+remains Bytes-only; List.at is removed. Array, generic slice slicing and get/get_mut are
 not delivered.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
@@ -1751,7 +1790,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Generic byte/slice aliases, optional element lookup and get_mut/split_at_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, optional element lookup and get_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

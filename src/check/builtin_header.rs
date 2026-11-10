@@ -29,6 +29,7 @@ impl BuiltinHeader {
             "try_slice" => Builtin::TrySlice,
             "view" => Builtin::View,
             "view_mut" => Builtin::ViewMut,
+            "split_at_mut" => Builtin::SplitAtMut,
             "push" => Builtin::Push,
             "set" => Builtin::Set,
             _ => Self::integer_method(name)
@@ -292,6 +293,17 @@ impl BuiltinHeader {
                             vec![],
                         )
                     }
+                    Builtin::SplitAtMut if matches!(receiver, Ty::Slice(_)) => {
+                        let child = Ty::Reference {
+                            origin: Origin::adjustment(function, span),
+                            access: ir::loans::Access::Exclusive,
+                            referent: Box::new(receiver.clone()),
+                        };
+                        (
+                            Ty::Tuple(vec![child.clone(), child]),
+                            vec![Ty::Integer(ir::IntegerType::Int)],
+                        )
+                    }
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
                         vec![match receiver {
@@ -317,7 +329,10 @@ impl BuiltinHeader {
             }
         };
         let receiver = receiver.map(|ty| {
-            let access = if matches!(builtin, Builtin::Push | Builtin::Set | Builtin::ViewMut) {
+            let access = if matches!(
+                builtin,
+                Builtin::Push | Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
+            ) {
                 ir::loans::Access::Exclusive
             } else if program.copyable(ty) {
                 return ty.clone();

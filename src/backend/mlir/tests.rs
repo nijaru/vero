@@ -33,6 +33,35 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
 }
 
 #[test]
+fn split_bounds_dominate_offset_and_child_pointer_without_element_effects() {
+    let graph = crate::load::memory(
+        "fn split(data:&mut Slice[(U8,I64)],mid:int)->(&mut Slice[(U8,I64)],&mut Slice[(U8,I64)]){data.split_at_mut(mid)}\nfn main()->I64{let f=split;0}",
+    ).unwrap();
+    let program = crate::check::check(&graph.inputs).unwrap();
+    let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
+    let function = text
+        .split("llvm.func internal @k_fn_")
+        .find(|function| function.contains("arith.cmpi ugt"))
+        .unwrap()
+        .split("\n  }\n")
+        .next()
+        .unwrap();
+    let bounds = function.find("arith.cmpi ugt").unwrap();
+    let trap = function.find("llvm.call @k_rt_trap").unwrap();
+    let scale = function.find("arith.muli").unwrap();
+    let child = function[scale..].find("llvm.getelementptr").unwrap() + scale;
+    assert!(bounds < trap && trap < scale && scale < child, "{function}");
+    assert!(function[bounds..scale].contains("cf.cond_br"), "{function}");
+    assert!(
+        function[bounds..scale].contains("llvm.unreachable"),
+        "{function}"
+    );
+    for effect in ["@k_rt_list", "@k_drop_", "inbounds", "llvm.intr.memcpy"] {
+        assert!(!function.contains(effect), "{function}");
+    }
+}
+
+#[test]
 fn function_values_emit_addresses_and_real_indirect_calls() {
     let graph = crate::load::memory(
         "fn id[T](x:T)->T{x}\nfn apply(f:fnptr(I64)->I64,x:I64)->I64{f(x)}\nfn main()->I64{apply(id[I64],7)}",

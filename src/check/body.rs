@@ -508,12 +508,22 @@ impl<'a> FunctionChecker<'a> {
                             && container.fields.starts_with(&target.fields)
                     })
                 }) {
-                    return Err(Diagnostic::new(
-                        span,
-                        "B002",
-                        "mutation would invalidate captured indexed storage",
-                    )
-                    .related(captured.span, "containing storage captured here"));
+                    let permission = self.joint_place_access(place, &captured.place);
+                    if permission == Proof::no() {
+                        return Err(Diagnostic::new(
+                            span,
+                            "B002",
+                            "mutation would invalidate captured indexed storage",
+                        )
+                        .related(captured.span, "containing storage captured here"));
+                    }
+                    if permission != Proof::yes() {
+                        self.proofs.accesses.push(authority::Access {
+                            kind: authority::Requirement::Authority,
+                            permission,
+                            span,
+                        });
+                    }
                 }
             }
             self.check_pending_access(place, span)?;
