@@ -175,6 +175,18 @@ they establish correction of this compact-DAG regression, not a general compiler
 complexity bound, native-performance result or whole-suite speedup. The structural
 regression checks below avoid wall-time assertions.
 
+At bc425ae on the same host/toolchain, tuple-product CLI inputs defined `D0 {}`,
+then `Di { pair: (Dprevious, Dprevious) }`. An unused owning DN function selects
+`value.pair.0.pair.0` and `value.pair.1`; main forms that function's pointer without
+calling it. With one LF after each declaration, depth 12/16 inputs were 443/555
+bytes. Seven fresh-process release `check` trials after one untimed warmup per
+input measured 4.64–4.97 ms and 4.49–4.68 ms respectively, including process startup.
+No task-owned test gates were running during these samples. These are bounded
+shared-type-DAG checks, not a general complexity guarantee. The committed
+`compact_tuple_products_preserve_shared_type_dags_without_eager_presence_expansion`
+test in tests/semantics/tuples.rs checks depths 8/12/16 and builds/runs the unused
+function-pointer case at depth 12 without timing assertions.
+
 ## Coverage and evidence navigation
 
 | Contract or risk | Current evidence owner | Distinct protection |
@@ -187,6 +199,7 @@ regression checks below avoid wall-time assertions.
 | Native instance/layout closure | src/ir/instances/; src/backend/mlir/layout.rs; tests/semantics/generic_drop.rs | Entry-only roots, shared cleanup/layout closure, finite cleanup cycles/permutations/resets, selected growth versus implementation budgets, nominal substitution preflight and deep declaration-order-independent layouts |
 | Types/access/inference | tests/semantics/checking.rs, tests/semantics/inference.rs, tests/native.rs | Privacy, one binding type, component/numeric constraints, conflicts/holes, initialization, shadowing, escape, structural flow, must-use independent of affinity; current checking implements the accepted shallow rule and the general unused-value warning |
 | Owned record-field transfers | tests/semantics/field_transfers.rs; tests/fixtures/field_transfers/; tests/semantics/{checking,diagnostics,patterns}.rs | Native unknown-A/B extraction, immutable local/parameter transfer, affine borrowed rows and exclusive Slice fields through imported named helpers, concrete affine Drop function-pointer results, correlated field presence/DATA and outgoing values across remaining sibling hooks, Pool/Lease sibling publication with recheckout and retained-backing rejection, disjoint field moves during nested indexed-address capture with overlapping mutation rejected at its span, both conditional cleanup paths, repaired backedges, nested/subtree/root replacement, temporary remainder regions, interrupted return/error/break repair, consumed record payloads, and distinct zero-sized Drop flags. Checker-only intended B001/B004/B002/B003 cases protect incomplete whole use, missing ancestors, repeated extraction, immutable repair, custom-Drop ancestors, borrowed/indexed holes, actual slot leases, remaining cleanup loans, temporary escape and jointly unusable immediate projections. Copy proofs preserve fields; concrete Copy specialization does not rescue an unbounded generic move. This does not qualify tuples, arrays, Box, closures, or the pre-existing opaque-family/repeated-port callable gaps. |
+| Structural tuples | tests/semantics/tuples.rs; tests/fixtures/tuples/; src/parser.rs; src/ir/type_names/tests.rs; src/backend/mlir/layout.rs | Structural identity, Unit/grouping/singleton reification and formatting, decimal selectors and checked ordinal bounds, local inference without projection-arity guessing, interface Sized/Copy/privacy and inhabitation. Native named/indirect independent exclusive Slice results, imported affine borrowed-row packing/extraction, generic closed affine pointer inputs, callee snapshots, selected pattern residue/guards, actual descriptor-slot leases, temporary cleanup, conditional holes/repair, ZST flags and tuple List-element drop callbacks. Pool/Lease publication composes through nested tuple/Result outputs and retains real backing loans. Negatives check only and assert ownership/lifetime/grammar reasons, including joint literal readiness before immediate projection and RHS readiness after destination effects. This does not qualify split, arrays, closures, general opaque/repeated callable ports, or native32. |
 | Sparse owned-product cost and correlation | src/check/body/ownership.rs tests; src/check/body/capabilities/current/tests.rs; src/backend/mlir/tests.rs; tests/semantics/field_transfers.rs | A compact depth-8 binary nominal DAG starts with one source presence fact; field operations and cleanup retain only selected overrides. Late descendant materialization and missing-field schema joins preserve presence/DATA correlation and do not confuse a partial parent's presence with whole readiness. Cleanup-free native ownership metadata is constant. Depth-4/8/12 source checks and a selected depth-12 affine function with field moves preserve successful checking/native execution without timing assertions. No general compiler-cost bound is claimed for arbitrary cleanup effects or type families. |
 | Function/intrinsic preparation | tests/semantics/reservations.rs; tests/semantics/checking.rs; tests/semantics/records.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup, builtin mutable receivers, same-List Copy reads; initialized exchange uses the same lifecycle |
 | Function pointers | tests/semantics/{function_values,borrowing_function_values}.rs; src/check/{callable,invocation}.rs unit tests; src/ir/function_pointers.rs; src/backend/mlir/tests.rs; tests/semantics/entry.rs and examples/basics/{callbacks,borrowed_callbacks}.vro | Structural Copy addresses, once-selected generic types, nominal/type-hole inference and independent nested frames; fresh reference and borrowed-record inputs, fixed data origins, conditional Copy domains isolated from enclosing promises, public adaptation under checked declaration facts, and preserved result correlations. Native indirect calls freeze the callee before arguments, retain shared/exclusive results and data beyond temporary Row storage, forward generic read-only results, consume opaque borrowed owners with exactly-once Drop, cancel interrupted preparation, and reuse one comparator across backing-data scopes. The recursive-contract fixture covers unused self formation, independent literal factories, generic callback-slot replacement, same-contract recursive siblings across builder calls, frozen callee selection despite self-replacement, and code-only recursive records. Scoped WF units cover erased alias arguments, completed nominal/input facts, output goals and compositional Copy. Precise T010 gaps remain owned opaque producers/family-to-descriptor adaptation, writable opaque families, repeated outputs/writable ports and dependent nested binders; this is not full callable/closure or general lending qualification. |
@@ -325,18 +338,30 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | bbac2ef | Stable 1.99.1 / 23.1.5 | Required gates, records/query and callback/search/slice/index/owned-field CLIs |
+| macOS arm64 | bc425ae | Stable 1.99.1 / 23.1.5 | Required gates, records/query, callback/search/slice/index/owned-field and structural-tuple routes below |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At bbac2ef, the workspace suites passed 893 tests in each profile, including the
-standalone runtime test launcher and chained-selector lexer regression. Native programs used optimization level 2 in
-both profiles. Actual CLI runs covered the records parser/query, borrowed callbacks,
-extracted generic search and its imported fixture, recursive function-pointer
-contracts, slice references, checked indexing and the owned-field fixtures.
-Owned-field negatives ran through checking only, including exact B001/B004 spans.
-This checkpoint does not qualify tuples, these changes on Linux, or a native32 target.
+At bc425ae, the workspace suites passed 912 tests in each profile: 247 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 602 semantic tests.
+Native programs used optimization level 2 in both profiles. The final imported
+borrowed-row caller expansion was also rerun separately in both profiles after the
+full-suite executables had been compiled. Formatting, strict workspace Clippy and
+separate runtime rustfmt/clippy-driver checks passed. The prior bbac2ef macOS
+checkpoint passed 893 tests per profile and did not include tuples.
+
+Actual CLI checks/runs covered the records parser/query, examples/basics/generics.vro,
+examples/basics/search.vro and tests/fixtures/shared_search/main.vro. Tuple routes
+used tests/fixtures/tuples/{views,borrowed,patterns,resources}.vro through check/run,
+ownership.vro through build plus execution, and patterns.vro through fmt, fmt --check
+and rechecking the formatted source. views.vro printed 11/21/12/22; borrowed.vro
+additionally packed and extracted an affine Row with a nonstatic key through imported
+generic helpers. Tuple ownership, ordinal-grammar and descriptor-slot negatives ran
+through checking only. Structural translations of the existing repeated writable
+Row-Slice pointer and borrowed opaque-output pointer controls still reported their
+pre-existing T010 port/adaptation limits; neither was executed. This checkpoint does
+not qualify these changes on Linux or a native32 target.
 
 Native Linux used the signed llvm-toolchain-trixie-23 repository at
 [apt.llvm.org](https://apt.llvm.org/), clang-23, llvm-23, mlir-23-tools, and
