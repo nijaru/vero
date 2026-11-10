@@ -194,7 +194,7 @@ pub enum ExchangeSide {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Position {
     // Ownership observation only: no DATA, lineage, address, or permission.
-    Initialization(usize),
+    Initialization(super::Place),
     Local(usize, Vec<Component>),
     Incoming(Incoming, Vec<Component>),
     Temporary(Span, Vec<Component>),

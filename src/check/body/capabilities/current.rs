@@ -51,7 +51,7 @@ pub(super) struct Current {
     layouts: Vec<Rc<Layout>>,
     projection: BTreeMap<Position, Value>,
     role_projection: BTreeMap<Position, roles::Projection>,
-    initialization: BTreeMap<usize, Initialization>,
+    initialization: BTreeMap<crate::ir::Place, Initialization>,
 }
 
 impl Default for Current {
@@ -103,24 +103,64 @@ impl Current {
         self.projection.keys().cloned().chain(
             self.initialization
                 .keys()
-                .copied()
+                .cloned()
                 .map(Position::Initialization),
         )
     }
 
     pub fn initialization(&self, local: usize) -> Initialization {
-        self.initialization[&local]
+        self.node_initialization(&crate::ir::Place::binding(local))
     }
 
     pub fn set_initialized(&mut self, local: usize, initialized: bool) {
+        self.set_node_initialized(&crate::ir::Place::binding(local), initialized);
+    }
+
+    pub fn initialization_nodes(
+        &self,
+    ) -> impl Iterator<Item = (&crate::ir::Place, Initialization)> {
+        self.initialization
+            .iter()
+            .map(|(place, &state)| (place, state))
+    }
+
+    pub fn owner_initialization_nodes(
+        &self,
+        root: &crate::ir::PlaceRoot,
+    ) -> impl Iterator<Item = (&crate::ir::Place, Initialization)> {
+        let root = root.clone();
+        self.initialization
+            .range(
+                crate::ir::Place {
+                    root: root.clone(),
+                    fields: vec![],
+                }..,
+            )
+            .take_while(move |(place, _)| place.root == root)
+            .map(|(place, &state)| (place, state))
+    }
+
+    pub fn node_presence(&self, place: &crate::ir::Place) -> Option<Initialization> {
+        self.initialization.get(place).copied()
+    }
+
+    pub fn node_initialization(&self, place: &crate::ir::Place) -> Initialization {
+        self.initialization[place]
+    }
+
+    pub fn set_node_initialized(&mut self, place: &crate::ir::Place, initialized: bool) {
         self.install_fact(
-            Position::Initialization(local),
+            Position::Initialization(place.clone()),
             FactId::Initialized(initialized),
         );
     }
 
-    pub fn restrict_initialized(&mut self, local: usize, initialized: bool) -> bool {
-        self.restrict_fact(&Position::Initialization(local), |_, fact| {
+    pub fn restrict_node_initialized(
+        &mut self,
+        place: &crate::ir::Place,
+        initialized: bool,
+    ) -> bool {
+        self.restrict_fact(&Position::Initialization(place.clone()), |_, fact| {
             fact == FactId::Initialized(initialized)
         })
     }
@@ -142,7 +182,7 @@ impl Current {
             self.role_projection
                 .retain(|position, _| !changed.contains(position));
             self.initialization
-                .retain(|local, _| !changed.contains(&Position::Initialization(*local)));
+                .retain(|local, _| !changed.contains(&Position::Initialization(local.clone())));
         } else {
             self.projection.clear();
             self.role_projection.clear();
@@ -192,7 +232,7 @@ impl Current {
                 })
                 .reduce(Initialization::join)
                 .expect("feasible initialization observation");
-            self.initialization.insert(*local, initialization);
+            self.initialization.insert(local.clone(), initialization);
             false
         });
         self.role_projection
@@ -404,7 +444,7 @@ impl Current {
             for position in &positions {
                 if let Position::Initialization(local) = position {
                     if !path.initialization.contains_key(local) {
-                        branch.set_initialized(*local, false);
+                        branch.set_node_initialized(local, false);
                     }
                     continue;
                 }

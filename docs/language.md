@@ -660,7 +660,8 @@ Initialized exchange uses the same address preparation and activation protocol.
 The old proposal to unify nonowning reads is superseded, not pending work to implement.
 
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
-consuming matches acquire values: Copy copies; whole affine owners transfer. Explicit
+consuming matches acquire values: Copy copies; affine owners and eligible owned
+record fields transfer. Explicit
 expression `move` is accepted in these owning positions as a current migration
 convenience; the accepted surface has no general move expression. Later use cannot
 change an invalid transfer into a clone or borrow. Every acquisition must provide
@@ -673,9 +674,28 @@ later component evaluation or cleanup cannot leave an earlier component suspende
 Ordinary reference creation checks its promised access immediately; direct call
 reservations check it at activation. These checks retain actual children and storage
 leases, not a permanent call-preparation holder.
-A whole writable owner can be reinitialized after movement. Partial owned-field
-extraction/repair is not yet supported: assigning a field requires an initialized
-parent after the RHS has evaluated.
+An initialized affine record field can transfer from an owned local, parameter,
+or temporary through statically resolved record-field edges. An immutable binding
+may transfer fields; repair requires `var`. Strict ancestors must have no custom
+Drop, while a whole field with its own Drop may transfer. Copy fields copy without
+leaving holes. References, indexed elements, variant payloads and opaque generic
+representations are not owned field edges. A consuming match can first bind an
+owned record payload and then transfer its fields. Generic acquisition is fixed
+when the body is checked: unknown T transfers even when a later instance is Copy.
+
+Initialized siblings remain usable and separately borrowable. A partial record
+cannot be read, borrowed, passed, discarded or moved whole until every required
+field is ready on every continuing path. A moved subtree has no retained storage
+for child repair: replace that whole subtree instead. Moving an empty affine
+record does not leave a ready value. Whole-root replacement also works on a
+partial owner and destroys only its remaining initialized fields.
+
+Named field extraction leaves siblings owned until their owner's ordinary lexical
+cleanup. Extracting from a fresh temporary instead leaves its remainder for the
+ordinary full-expression boundary; it does not extend the lifetime of borrowed
+temporary storage. Extracted descriptors retain actual loans and slot guards.
+Disjoint fields have distinct storage, but their referents and cleanup effects
+must still be compatible.
 
 Assignment evaluates the complete RHS first, then its destination once, destroys any
 old initialized value, and installs the new one. An early-exiting RHS skips destination
@@ -683,7 +703,10 @@ evaluation; completed RHS effects are not rolled back. A destination exit cleans
 prepared RHS normally. Installation rechecks RHS readiness after destination
 preparation and displaced cleanup. Direct overwrite destroys the old value under its
 actual cleanup requirements; it does not acquire that old value.
-Joins require definite initialization on continuing paths.
+Joins and loop backedges preserve field initialization together with actual
+borrowing alternatives. Repeated field extraction without proved repair rejects.
+Replacement destroys an old field only on paths where it is present, then installs
+the new value on every continuing path.
 The [accepted compound assignments](core-design.md#compound-assignment) are not
 implemented: their place-first in-place call contract is distinct from plain =.
 
@@ -864,8 +887,9 @@ custom Drop. Named `_guard` bindings retain ordinary lexical lifetime. Borrowed
 wildcards release descriptors without destroying referents. Cleanup must remain
 compatible with named results and remaining destructor dependencies; discarding a
 view of an expression-local owner is allowed, but naming that view does not extend
-the owner's lifetime. Selective field transfer remains unsupported even when a
-complete remainder pattern can recover the desired owner.
+the owner's lifetime. Unlike named field extraction, consuming destructuring
+disposes its unnamed remainder immediately rather than retaining it until lexical
+cleanup.
 
 ### Inherent methods
 
@@ -1699,7 +1723,7 @@ proposal. The following are **not current compiler capabilities**:
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; finite borrowing function pointers and fresh invocation domains are implemented; opaque-family/repeated-port/dependent higher-ranked callable contracts and complete modular invocation remain |
 | Match/control | Prefix `try` in place of current postfix `?`; tuple and multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
-| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles, bounded partial field transfer and exact repair |
+| Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |

@@ -198,15 +198,14 @@ fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results()
 }
 
 #[test]
-fn owned_field_extraction_reports_the_implementation_limit() {
-    let error = check_source("struct T{}\nstruct S{t:T}\nfn f()->I64{let s=S{t:T{}};let t=s.t;0}")
-        .err()
-        .unwrap();
+fn repeated_owned_field_extraction_reports_the_moved_field() {
+    let source = "struct T{}\nstruct S{t:T}\nfn f()->I64{let s=S{t:T{}};let t=s.t;let again=s.t;0}";
+    let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B001");
-    assert_eq!(
-        error.message,
-        "owned field extraction is not yet supported; move the whole record instead"
-    );
+    assert_eq!(error.span.start, source.rfind("s.t").unwrap());
+    assert_eq!(&source[error.span.start..error.span.end], "s.t");
+    assert_eq!(error.related[0].span.start, source.find("s.t").unwrap());
+    assert!(error.message.contains("moved"));
 }
 
 #[test]

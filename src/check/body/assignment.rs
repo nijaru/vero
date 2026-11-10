@@ -49,9 +49,7 @@ impl FunctionChecker<'_> {
             Diagnostic::new(target.span, "B004", "assignment needs a storage place")
         })?;
         self.writable_storage(place, target.span)?;
-        if place.local().is_none() || !place.fields.is_empty() {
-            self.available(place, target.span)?;
-        }
+        self.replacement_available(place, target.span)?;
         // Reject self-retention at the store boundary before its held DATA
         // also manifests as a conflicting access to the displaced owner.
         self.check_storage_retention(
@@ -68,12 +66,13 @@ impl FunctionChecker<'_> {
             ));
         }
         self.replace_contents(place, &target.ty, &value.borrowing, value.span, span, held)?;
-        if let Some(local) = place.local()
-            && place.fields.is_empty()
-        {
-            let state = self.states.get_mut(&local).expect("binding");
-            state.moved_at = None;
-            self.capabilities.set_initialized(local, true);
+        self.set_owned_subtree(place, true);
+        if let Some(local) = place.local() {
+            self.states
+                .get_mut(&local)
+                .expect("binding")
+                .moved_at
+                .retain(|path, _| !path.starts_with(&place.fields));
         }
         self.active_values.truncate(held);
         Ok(ir::Stmt::Assign {
@@ -129,10 +128,12 @@ impl FunctionChecker<'_> {
         );
         self.active_values.extend(prepared);
         ready?;
-        // Cleanup can retire the displaced variant's descriptor coordinates.
-        // Complete the typed canonical destination after cleanup, before the
-        // selected store needs its retained (possibly absent) alternatives.
-        self.complete_storage_projection(place, ty, value_span);
+        // Selected borrowed writes need retained alternatives, including inactive
+        // variant roles. Exact owned stores instead install only the prepared
+        // value's actual roles; a moved field has no old descriptor to complete.
+        if !self.owned_node(place) {
+            self.complete_storage_projection(place, ty, value_span);
+        }
         self.store_contents(place, &[], value, false, value_span)
     }
 }

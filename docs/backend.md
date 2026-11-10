@@ -203,7 +203,22 @@ Each checked call/prefix operand pairs its expression with owned storage or a de
 exclusive-reference recipe. Ordinary reference arguments own descriptors; there is
 no borrowed-place call operand. Copy/Move acquisition is explicit in the checked
 expression, not selected by native argument preparation. Moves disarm the previous
-owner; completed calls and constructors transfer prepared values. Abandoned prefixes
+owner or selected owned field; completed calls and constructors transfer prepared values.
+Hook-free inline records carry field-indexed cleanup flag trees. Intact custom-Drop,
+variant and indirect owners keep whole-value flags. Field selection preserves the
+corresponding owned flag subtree; selection through borrowed storage does not acquire
+ownership. Each cleanup-bearing leaf has a distinct flag even when zero-sized fields
+share a byte address. Flags are allocated and initialized in the function entry so
+they dominate branches and loop backedges. No flags are needed for fields without
+cleanup; their source initialization was already checked.
+
+Whole/subtree transfer disarms all source flags beneath that node and arms the new
+owner. Repair conditionally destroys remaining old fields in declaration order and
+then arms every installed field. Partial root replacement and lexical/expression
+cleanup use the same flag tree, never a whole-record destructor on missing fields.
+Generic instance layout may determine physical flag storage, but it does not select
+new acquisitions or recheck source readiness. The aggregate/runtime ABI is unchanged.
+Abandoned prefixes
 retain their acquired owners for ordered cleanup; they do not transfer them to an
 uninvoked callee. Indirect invocation evaluates and loads its checked callee before
 preparing any arguments, preserving that selection through later source-slot changes

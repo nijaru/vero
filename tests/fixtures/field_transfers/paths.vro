@@ -1,0 +1,56 @@
+struct Token{n:int}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+struct Pair{left:Token,right:Token}
+struct Outer{pair:Pair,last:Token}
+struct Row{values:List[int]}
+struct Indexed{rows:List[Row],token:Token}
+fn conditional(flag:Bool)->Unit{
+    var pair=Pair{left:Token{n:1},right:Token{n:2}}
+    if flag{let taken=pair.left}else{let taken=pair.right}
+    pair.left=Token{n:3}
+    pair.right=Token{n:4}
+    let whole=pair
+}
+fn same(flag:Bool)->Unit{
+    var pair=Pair{left:Token{n:5},right:Token{n:6}}
+    if flag{let taken=pair.left}else{let taken=pair.left}
+    pair.left=Token{n:7}
+    let whole=pair
+}
+fn main()->Result[I64,IoError]{
+    conditional(true)
+    conditional(false)
+    same(true)
+    same(false)
+    {
+        var pair=Pair{left:Token{n:10},right:Token{n:11}}
+        var n=0
+        while n<2{
+            let taken=pair.left
+            pair.left=Token{n:12+n}
+            n=n+1
+        }
+        let whole=pair
+    }
+    {
+        var outer=Outer{pair:Pair{left:Token{n:20},right:Token{n:21}},last:Token{n:22}}
+        let extracted=outer.pair
+        outer.pair=Pair{left:Token{n:23},right:Token{n:24}}
+        let whole=outer
+    }
+    {
+        var outer=Outer{pair:Pair{left:Token{n:30},right:Token{n:31}},last:Token{n:32}}
+        let extracted=outer.pair.left
+        outer=Outer{pair:Pair{left:Token{n:33},right:Token{n:34}},last:Token{n:35}}
+        let whole=outer
+    }
+    {
+        var values:List[int]=list()
+        values.push(40)
+        var rows:List[Row]=list()
+        rows.push(Row{values})
+        let record=Indexed{rows,token:Token{n:41}}
+        print_int(record.rows[0].values[{let extracted=record.token;0}])?
+    }
+    Ok(0)
+}

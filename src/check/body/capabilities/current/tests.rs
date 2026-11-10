@@ -663,7 +663,7 @@ fn initialization_and_data_share_worlds_across_imports_and_restrictions() {
     );
 
     let mut present = joined.clone();
-    assert!(present.restrict_initialized(0, true));
+    assert!(present.restrict_node_initialized(&crate::ir::Place::binding(0), true));
     assert_eq!(present, a);
     assert_eq!(present.initialization(1), Initialization::Uninitialized);
     let mut absent = joined;
@@ -691,13 +691,13 @@ fn borrow_free_initialization_is_retained_and_factored_without_descriptors() {
             "initialization grants no capability"
         );
     }
-    current.forget(&[Position::Initialization(0)].into());
+    current.forget(&[Position::Initialization(crate::ir::Place::binding(0))].into());
     assert!(
         !current
             .coordinates()
-            .any(|position| position == Position::Initialization(0))
+            .any(|position| position == Position::Initialization(crate::ir::Place::binding(0)))
     );
-    assert!(current.restrict_initialized(1, true));
+    assert!(current.restrict_node_initialized(&crate::ir::Place::binding(1), true));
     assert_eq!(current.initialization(2), Initialization::Conditional);
 }
 
@@ -712,6 +712,6 @@ fn an_initialized_empty_payload_is_not_a_moved_owner() {
     moved.set_initialized(0, false);
     let mut joined = Current::join(&[&initialized, &moved], |_, _| false);
     assert!(joined.get(&position(0)).unwrap().supply.is_absent());
-    assert!(joined.restrict_initialized(0, true));
+    assert!(joined.restrict_node_initialized(&crate::ir::Place::binding(0), true));
     assert_eq!(joined, initialized);
 }

@@ -20,6 +20,7 @@ mod matching;
 mod memory;
 mod operators;
 mod outgoing;
+mod ownership;
 mod preparation;
 mod reachability;
 mod receivers;
@@ -70,7 +71,7 @@ impl Initialization {
 #[derive(Clone, PartialEq, Eq)]
 struct State {
     alive: bool,
-    moved_at: Option<Span>,
+    moved_at: BTreeMap<Vec<Component>, Span>,
     borrowing: Borrowing,
 }
 
@@ -324,12 +325,12 @@ impl<'a> FunctionChecker<'a> {
         for bindings in &mut self.hypothetical_bindings {
             bindings.insert(id);
         }
-        self.capabilities.set_initialized(id, true);
+        self.initialize_owned(PlaceRoot::Local(id), &self.locals[id].ty.clone());
         self.states.insert(
             id,
             State {
                 alive: true,
-                moved_at: None,
+                moved_at: BTreeMap::new(),
                 borrowing,
             },
         );
@@ -394,6 +395,14 @@ impl<'a> FunctionChecker<'a> {
     }
 
     fn available(&self, place: &Place, span: Span) -> Result<()> {
+        self.available_storage_lifetime(place, span)?;
+        for target in self.physical(place) {
+            self.available_owned(&target, true, span)?;
+        }
+        Ok(())
+    }
+
+    fn available_storage_lifetime(&self, place: &Place, span: Span) -> Result<()> {
         for place in self.physical(place) {
             if let PlaceRoot::Member(scope) = &place.root
                 && !self.members.iter().any(|member| member.scope == *scope)
@@ -427,17 +436,6 @@ impl<'a> FunctionChecker<'a> {
                         "B003",
                         "borrow would outlive its owner",
                     ));
-                }
-                if !self.capabilities.initialization(id).is_initialized() {
-                    let diagnostic = Diagnostic::new(
-                        span,
-                        "B001",
-                        format!("{} was moved", self.locals[id].name),
-                    );
-                    return Err(match state.moved_at {
-                        Some(moved) => diagnostic.related(moved, "moved here"),
-                        None => diagnostic,
-                    });
                 }
             }
         }

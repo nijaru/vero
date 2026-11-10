@@ -1,0 +1,15 @@
+struct Product[A,B]{first:A,second:B}
+struct Token{n:int}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+fn take_first[A,B](value:Product[A,B])->A{value.first}
+fn main()->Result[I64,IoError]{
+    let kept=take_first(Product{first:Token{n:1},second:Token{n:2}})
+    print_int(0)?
+    {
+        var pair=Product{first:Token{n:3},second:Token{n:4}}
+        let extracted=pair.first
+        pair.first=Token{n:5}
+        let whole=pair
+    }
+    Ok(0)
+}

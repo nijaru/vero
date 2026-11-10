@@ -32,9 +32,9 @@ impl Snapshot {
         prepared: impl IntoIterator<Item = crate::ir::capabilities::Position>,
         result: &Borrowing,
     ) {
-        // A moved-but-live binding still has a descriptor schema: assignment
-        // targets consult its invariant origins before reinitialization. Keep
-        // that schema without changing its separate initialization/ownership.
+        // Retain remaining current components and independent node presence.
+        // Lexical types supply repair schemas; retired subtrees do not keep
+        // historical descriptor roles alive as current owners.
         let roots = self
             .locals
             .values()
@@ -47,12 +47,20 @@ impl Snapshot {
             .flat_map(Borrowing::positions)
             .cloned()
             .chain(prepared)
-            // Borrow-free locals also need their separate ownership facts.
+            // Presence, including borrow-free fields, shares the DATA relation.
             .chain(
-                self.locals
-                    .iter()
-                    .filter(|(_, state)| state.alive)
-                    .map(|(local, _)| crate::ir::capabilities::Position::Initialization(*local)),
+                self.capabilities
+                    .initialization_nodes()
+                    .filter(|(place, _)| match place.root {
+                        PlaceRoot::Local(local) => {
+                            self.locals.get(&local).is_some_and(|state| state.alive)
+                        }
+                        PlaceRoot::Temporary(span) => self.temporaries.contains_key(&span),
+                        _ => false,
+                    })
+                    .map(|(place, _)| {
+                        crate::ir::capabilities::Position::Initialization(place.clone())
+                    }),
             )
             .collect();
         let Self {
@@ -561,7 +569,19 @@ impl FunctionChecker<'_> {
             // current tag of storage that once supplied them.
             _ => None,
         };
-        owner.is_some_and(|(contents, path)| !contents.may_contain(path))
+        let owned_place = match position {
+            Position::Local(local, path) => Some(Place {
+                root: PlaceRoot::Local(*local),
+                fields: path.clone(),
+            }),
+            Position::Temporary(span, path) => Some(Place {
+                root: PlaceRoot::Temporary(*span),
+                fields: path.clone(),
+            }),
+            _ => None,
+        };
+        owned_place.is_some_and(|place| !self.capabilities.may_own_place(&place))
+            || owner.is_some_and(|(contents, path)| !contents.may_contain(path))
     }
 
     pub(super) fn select_variant(&mut self, place: &Place, variant: Component) {

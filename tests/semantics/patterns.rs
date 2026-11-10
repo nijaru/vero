@@ -130,9 +130,9 @@ fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner
         &format!("{relocated}let child=&mut *parent;let read=*parent;*child+read}}"),
         "B002",
     );
-    // A named affine field still cannot be partially extracted without a pattern.
+    // Named extraction leaves the enclosing subtree incomplete for whole use.
     rejects(
-        "struct Inner{data:Bytes}\nstruct Outer{inner:Inner}\nfn main()->I64{let o=Outer{inner:Inner{data:bytes()}};let data=move o.inner.data;0}",
+        "struct Inner{data:Bytes}\nstruct Outer{inner:Inner}\nfn main()->I64{let o=Outer{inner:Inner{data:bytes()}};let data=move o.inner.data;let _=o.inner;0}",
         "B001",
     );
 }

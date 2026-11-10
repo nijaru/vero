@@ -97,6 +97,8 @@ mod family_effects;
 mod family_vacancies;
 #[path = "semantics/family_variants.rs"]
 mod family_variants;
+#[path = "semantics/field_transfers.rs"]
+mod field_transfers;
 #[path = "semantics/float_conversions.rs"]
 mod float_conversions;
 #[path = "semantics/floats.rs"]

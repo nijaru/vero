@@ -36,7 +36,7 @@ impl FunctionChecker<'_> {
             base = self.dereference(base, span, false)?;
         }
         if let Some(place) = &base.place {
-            self.available(place, span)?;
+            self.storage_available(place, span)?;
         }
         if !self.program.inhabited(&base.ty) {
             return Ok(base);
@@ -46,18 +46,27 @@ impl FunctionChecker<'_> {
         };
         let ty = self.program.field_type(&base.ty, field);
         let storage = base.place.clone().or_else(|| {
-            self.temporary_contents
-                .contains_key(&base.span)
-                .then(|| crate::ir::Place {
+            if base.is_value() || self.temporary_contents.contains_key(&base.span) {
+                if !self.temporary_contents.contains_key(&base.span) {
+                    self.register_temporary(base.span, &base.ty, &base.borrowing);
+                    base.borrowing = self.temporary_contents[&base.span].borrowing.clone();
+                }
+                Some(crate::ir::Place {
                     root: crate::ir::PlaceRoot::Temporary(base.span),
                     fields: vec![],
                 })
+            } else {
+                None
+            }
         });
         let place = storage.as_ref().map(|place| {
             let mut place = place.clone();
             place.fields.push(Component::Field(field));
             place
         });
+        if reading && let Some(place) = &place {
+            self.available(place, span)?;
+        }
         if reading
             && self.program.copyable(&ty)
             && let Some(place) = &place

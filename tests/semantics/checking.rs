@@ -847,11 +847,11 @@ fn resolved_types_calls_and_exhaustive_patterns() {
 
 #[test]
 fn affine_transfer_and_exclusive_access() {
+    check_source("struct Packet { data: Bytes }\nfn steal() -> Bytes { Packet { data: bytes() }.data }\nfn main() -> I64 { 0 }").unwrap();
     for source in [
         "fn use(x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n=use(x)\nn+I64.from(x.len()) }",
         "fn use(x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n = use(move x)\nI64.from(x.len()) }",
         "fn steal(x: &Bytes) -> Bytes { move *x }\nfn main() -> I64 { 0 }",
-        "struct Packet { data: Bytes }\nfn steal() -> Bytes { Packet { data: bytes() }.data }\nfn main() -> I64 { 0 }",
         "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = xs[0]\nI64.from(stolen.len()) }",
         "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = move xs[0]\nI64.from(stolen.len()) }",
         "fn use(x: Bytes) -> Bool { true }\nfn main() -> I64 { let x = bytes()\nwhile use(move x) {}\n0 }",
@@ -2270,6 +2270,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
         "struct Handle['a]{p:&'a mut I64}\nfn f['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;*p}\nfn main()->I64{0}",
         "#[copy] struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
         "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
+        "struct Inner{a:Bytes}\nstruct Outer{p:Inner}\nfn main()->I64{let o=Outer{p:Inner{a:bytes()}};let Inner{a}=move o.p;I64.from(a.len())}",
     ] {
         check_source(source).unwrap();
     }
@@ -2304,10 +2305,6 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
         ),
         (
             "struct Owned{a:Bytes}\nfn f(p:&Owned)->I64{let Owned{a}=move *p;I64.from(a.len())}\nfn main()->I64{0}",
-            "B001",
-        ),
-        (
-            "struct Inner{a:Bytes}\nstruct Outer{p:Inner}\nfn main()->I64{let o=Outer{p:Inner{a:bytes()}};let Inner{a}=move o.p;I64.from(a.len())}",
             "B001",
         ),
         (
@@ -2436,6 +2433,7 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
         "fn main()->I64{var x=1;var y=2;var h=Handle{p:&mut x};let child=&mut *h.p;h.p=&mut y;*h.p=3;*child=4;*child+*h.p}",
         "fn nested['a,'r](target:&mut &'r mut &'a mut I64,source:&'r mut &'a mut I64)->Unit{*target=move source}\nfn main()->I64{0}",
         "fn readonly['a](slot:& &'a mut I64)->I64{**slot}\nfn main()->I64{0}",
+        "fn extract['a](h:Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
         "enum Container['a]{Item(&'a Result[Handle['a],Unit]),Empty}\nfn main()->I64{0}",
         "fn allowed['a](v:& Result[Handle['a],Unit])->Unit{}\nfn main()->I64{0}",
     ] {
@@ -2447,7 +2445,7 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
             "B004",
         ),
         (
-            "fn bad['a](h:Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
+            "fn bad['a](h:&mut Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
             "B001",
         ),
         (

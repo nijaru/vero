@@ -361,8 +361,9 @@ while enclosing preparations and actual owners remain held.
 
 Completed source calls project the frame onto current storage, their captured result,
 active guard views and enclosing preparation roots, using the same transitive dependency
-retention as loop boundaries. Still-live storage retains its descriptor schema after a
-move, so reinitialization can check invariant origins without restoring ownership.
+retention as loop boundaries. A transfer freezes actual descriptor DATA and relationships
+before retiring only its source subtree's current roles. Remaining fields keep their
+roles; lexical types retain the schema used for invariant checks on repair.
 Dead hook/preparation coordinates must not distinguish future invocation histories.
 Nested projection retains explicitly registered pending effect observations, including
 captured input pointers, frozen destinations and prospective family images. These are
@@ -911,7 +912,7 @@ through origin coercion and specialization. Native preparation evaluates only th
 address; activation materializes its owned descriptor after every operand completes. Caller-backed ByteView loans remain distinct from copied descriptor slots.
 
 The checker emits Copy acquisition only after proving Copy. `body/acquisition.rs`
-checks whole affine ownership, availability, and the actual readiness envelope for
+checks owned storage, subtree initialization, and the actual readiness envelope for
 bindings, owning arguments, constructors, return/block results, consuming `match`,
 and `?`. This predicate gathers obligations without retaining call-preparation
 holders; call preparation separately freezes and holds its operands. Completed
@@ -923,9 +924,26 @@ owner. Type coercion preserves a place's current capability identities until gen
 Copy/Move acquisition; adapting an origin is not an earlier snapshot.
 Explicit `move` uses that same rule. Owning arguments acquire before reservation,
 so subsequent argument evaluation observes the transfer exactly as with an
-explicit source move. Fields and
-list elements denote storage until a checked acquisition copies them. Partial
-moves and mutable list-element access are unsupported.
+explicit source move. Record fields and list elements denote storage until checked
+acquisition. Affine extraction follows owned record-field edges only; borrowed and
+indexed storage cannot acquire holes. A strict custom-Drop ancestor stays intact,
+while a whole Drop-bearing field may transfer.
+
+`body/ownership.rs` tracks source-owned inline product nodes using boolean
+`Position::Initialization(Place)` facts in the existing current-value relation.
+`ir/cleanup.rs::owned_nodes` stops at custom Drop, unknown parameters, variants and
+indirections. Presence of a node is distinct from readiness of all its descendants:
+field-address selection needs present ancestors; reading/acquiring a subtree also
+needs every descendant initialized. Missing subtrees require whole-subtree repair,
+including empty affine leaves. Copy leaves do not lose presence. Local/parameter
+binding and completed temporary acquisition initialize their typed nodes before
+emission; this state is independent of liveness demand and descriptor DATA.
+
+Moves retire exactly the selected subtree after freezing the new owner's actual
+borrowing. Strong replacement restores all nodes beneath its destination.
+[Control flow](#control-flow) describes correlated joins and conditional cleanup.
+Named remainders keep lexical cleanup; temporary remainders keep their
+full-expression region.
 
 Exclusive descriptors are affine but need no destructor. Owning or taking one
 authorizes exclusive referent access even through an immutable binding; a shared
@@ -1951,14 +1969,18 @@ liveness follows the target exit; continue liveness follows its header, includin
 outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
 union their possible addresses, and intersect conditional authority across EVERY
-predecessor. Whole-local initialization is a boolean observation in the same
-current relation as descriptor DATA, including for borrow-free locals. Its derived
-marginal is initialized, uninitialized, or conditional. Reads require definite
-initialization; cleanup and retained cleanup loans require possible initialization.
-Contents merge only from initialized alternatives. Conditional destruction restricts
-the whole relation to the owner-present worlds before checking the hook and current
-fields, then joins those effects with the unchanged owner-absent worlds. Restriction
-also updates every other local's derived ownership. Neither retired descriptors nor
+predecessor. Each source-owned product node has a boolean presence observation in
+the same current relation as descriptor DATA, including borrow-free and zero-field
+nodes. Its derived marginal is initialized, uninitialized, or conditional. Subtree
+readiness requires definite presence of its ancestors and all descendants, not just
+its root. Cleanup and retained cleanup loans require possible ownership of the
+selected components. Component contents contribute only on their owned alternatives.
+Conditional destruction restricts the whole relation to the selected node's
+owner-present worlds before checking its hook and current fields, then joins those
+effects with unchanged owner-absent worlds. Hook-free products visit their remaining
+children in declaration order and retire each destroyed subtree. Outgoing values
+remain held through these effects. Restriction also updates every other node's
+presence and descriptor DATA; neither fact is an independent marginal authority. Neither retired descriptors nor
 typed empty payloads certify that an owner moved. This does not make ordinary source
 access legal. Replacement then installs its prepared RHS on every
 continuing path. Expired or definitely uninitialized current roles contribute no
@@ -1978,8 +2000,10 @@ Loops intersect entry and backedge relationships; same-call sibling facts do
 not become permissions between old and new iterations.
 Assignment obtains context from the target's lexical type without reading its
 storage. It acquires and holds the RHS first, then evaluates the actual target
-once in the resulting state. A whole-local assignment can reinitialize writable
-storage; partial destinations require an initialized parent at that late access.
+once in the resulting state. A whole-local or owned-subtree assignment can
+reinitialize writable storage, including conditionally present contents. Every
+strict ancestor must still have storage at that late access; a missing ancestor
+cannot be rebuilt by writing its child.
 Type-informed liveness keeps target descriptors live across a returning RHS,
 but does not retain a skipped target's demand across a nonreturning one.
 
@@ -2306,7 +2330,9 @@ recursive nominal descent. No instance performs source checking or operation sel
 Native storage distinguishes owned slots from borrowed addresses. Initialization
 flags control cleanup, not transfer authority. Installing a prepared value
 requires an owned source. Consuming a variant acquires its selected payload and
-retires the parent; calculating a field or payload address cannot transfer it.
+retires the parent. Owned record-field addresses carry the selected subtree's cleanup
+flags; borrowed field and payload addresses carry no ownership. Only a checked Move
+transfers field ownership and disarms that subtree's flags.
 Loop result storage sits outside the target's cleanup boundary. A break
 transfers its acquired payload there before unwinding crossed regions; a continue
 unwinds those regions before branching to the header. Neither jump destroys

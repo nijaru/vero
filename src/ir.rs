@@ -640,6 +640,13 @@ pub(crate) enum PlaceRoot {
 }
 
 impl Place {
+    pub fn binding(local: usize) -> Self {
+        Self {
+            root: PlaceRoot::Local(local),
+            fields: vec![],
+        }
+    }
+
     pub fn selected_target(&self) -> Option<Self> {
         let PlaceRoot::Through { positions, .. } = &self.root else {
             return None;

@@ -18,7 +18,7 @@ impl FunctionChecker<'_> {
     }
 
     // Every ownership-receiving context uses the same acquisition rule.
-    // Borrowed affine storage and partial places are never transferable values.
+    // Borrowed affine storage and incomplete subtrees are not transferable values.
     pub(super) fn own(&mut self, value: Expr) -> Result<Expr> {
         if value.ty.known_sized() != Some(true) {
             let signature = &self.program.signatures[self.function];
@@ -68,26 +68,20 @@ impl FunctionChecker<'_> {
                 "cannot move out of indexed sequence storage; borrow the element instead",
             ));
         }
-        if place.local().is_none() {
-            return Err(Diagnostic::new(
-                value.span,
-                "B001",
-                "cannot extract ownership from borrowed storage",
-            ));
-        }
-        if !place.fields.is_empty() {
-            return Err(Diagnostic::new(
-                value.span,
-                "B001",
-                "owned field extraction is not yet supported; move the whole record instead",
-            ));
-        }
+        self.transferable_field(place, value.span)?;
         self.conflict(place, true, value.span)?;
-        let local = place.local().expect("whole owned place");
-        let state = self.states.get_mut(&local).expect("binding");
-        state.moved_at = Some(value.span);
-        self.capabilities.set_initialized(local, false);
+        let place = place.clone();
+        if let Some(local) = place.local() {
+            self.states
+                .get_mut(&local)
+                .expect("binding")
+                .moved_at
+                .insert(place.fields.clone(), value.span);
+        }
+        // Freeze actual DATA, lineage and slot guards before retiring this
+        // occurrence. Remaining sibling roles still belong to the named owner.
         let mut value = self.acquisition(value, ExprKind::Move);
+        self.retire_owned(&place);
         self.retain_temporary(&mut value);
         Ok(value)
     }

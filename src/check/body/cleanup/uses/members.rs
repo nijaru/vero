@@ -106,7 +106,10 @@ impl FunctionChecker<'_> {
                 fields: vec![],
             },
             ty,
-            Destruction::Member { scope: &scope },
+            Destruction::Member {
+                scope: &scope,
+                base: vec![],
+            },
         );
         // Normal call effects on outside storage survive this scope. Retire only
         // semantically private coordinates, not lazy external incoming storage.

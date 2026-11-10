@@ -16,6 +16,7 @@ use crate::{
     source::{Result, Span},
 };
 
+#[derive(Clone)]
 enum Destruction<'a> {
     Cleanup {
         owner: &'a Owner,
@@ -24,37 +25,52 @@ enum Destruction<'a> {
     },
     Replacement {
         assignment: Span,
+        base: Vec<Component>,
     },
     Disposal {
         site: &'a CallSite,
         source: &'a crate::ir::incoming::Incoming,
         contents_only: bool,
+        base: Vec<Component>,
     },
     Member {
         scope: &'a Shared<MemberScope>,
+        base: Vec<Component>,
     },
 }
 
 impl Destruction<'_> {
+    fn nested(&self, component: Component) -> Self {
+        let mut nested = self.clone();
+        let (Self::Cleanup { base, .. }
+        | Self::Replacement { base, .. }
+        | Self::Disposal { base, .. }
+        | Self::Member { base, .. }) = &mut nested;
+        base.push(component);
+        nested
+    }
+
     fn site(&self, path: Vec<Component>) -> CallSite {
         match self {
-            Self::Member { scope } => CallSite::Member {
+            Self::Member { scope, base } => CallSite::Member {
                 scope: (*scope).clone(),
-                path,
+                path: base.iter().cloned().chain(path).collect(),
             },
             Self::Cleanup { owner, exit, base } => CallSite::Cleanup {
                 exit: *exit,
                 owner: (*owner).clone(),
                 path: base.iter().cloned().chain(path).collect(),
             },
-            Self::Disposal { site, source, .. } => CallSite::Disposal {
+            Self::Disposal {
+                site, source, base, ..
+            } => CallSite::Disposal {
                 site: (*site).clone().into(),
                 source: (*source).clone(),
-                path,
+                path: base.iter().cloned().chain(path).collect(),
             },
-            Self::Replacement { assignment } => CallSite::Replacement {
+            Self::Replacement { assignment, base } => CallSite::Replacement {
                 assignment: *assignment,
-                path,
+                path: base.iter().cloned().chain(path).collect(),
             },
         }
     }
@@ -92,7 +108,9 @@ impl FunctionChecker<'_> {
                 // Check ordinary rights at the source destination, not at a
                 // generated Element projection. Destroying a whole List visits
                 // its elements; source indexed writes check their own destination.
-                self.writable(&destination, span)
+                self.replacement_available(&destination, span)?;
+                self.writable_storage(&destination, span)?;
+                self.conflict(&destination, true, span)
             }
             CallSite::Member { scope, path } => {
                 assert_eq!(
@@ -170,15 +188,14 @@ impl FunctionChecker<'_> {
         ty: &Ty,
         assignment: Span,
     ) -> Result<()> {
-        // Whole-local reinitialization has no displaced initialized value.
-        // A partial destination's parent was checked before reaching this use.
-        if destination.fields.is_empty()
-            && let Some(local) = destination.local()
-            && !self.capabilities.initialization(local).may_be_initialized()
-        {
-            return Ok(());
-        }
-        self.destruction_of_initialized(destination, ty, Destruction::Replacement { assignment })
+        self.destruction_of_initialized(
+            destination,
+            ty,
+            Destruction::Replacement {
+                assignment,
+                base: vec![],
+            },
+        )
     }
 
     pub(in crate::check::body) fn disposal_uses(
@@ -198,6 +215,7 @@ impl FunctionChecker<'_> {
                 site,
                 source,
                 contents_only,
+                base: vec![],
             },
         )
     }
@@ -208,37 +226,64 @@ impl FunctionChecker<'_> {
         ty: &Ty,
         destruction: Destruction<'_>,
     ) -> Result<()> {
-        let conditional = destination.local().filter(|local| {
-            destination.fields.is_empty()
-                && self.capabilities.initialization(*local)
-                    == super::super::Initialization::Conditional
-        });
-        let Some(local) = conditional else {
-            return self.destruction_uses(destination, ty, destruction);
-        };
+        use super::super::Initialization;
+        match self.node_presence(destination) {
+            Some(Initialization::Uninitialized) => return Ok(()),
+            Some(Initialization::Initialized) | None => {
+                self.destruction_present(destination, ty, destruction)?;
+                if self.owned_node(destination) {
+                    self.retire_owned(destination);
+                }
+                return Ok(());
+            }
+            Some(Initialization::Conditional) => {}
+        }
         // Availability is needed only in the initialized alternative. Never
         // turn possible ownership into an ordinary readable source place, or
         // apply destructor writes on the alternative where no value remains.
         let span = destruction.site(vec![]).span();
         let before = self.snapshot();
         assert!(
-            self.capabilities.restrict_initialized(local, true),
+            self.capabilities
+                .restrict_node_initialized(destination, true),
             "feasible initialized alternative"
         );
-        if let Err(error) = self.destruction_uses(destination, ty, destruction) {
+        if let Err(error) = self.destruction_present(destination, ty, destruction) {
             self.restore(before);
             return Err(error);
         }
-        self.capabilities.set_initialized(local, false);
+        self.retire_owned(destination);
         let destroyed = self.snapshot();
         self.restore(before.clone());
         assert!(
-            self.capabilities.restrict_initialized(local, false),
+            self.capabilities
+                .restrict_node_initialized(destination, false),
             "feasible absent alternative"
         );
         let absent = self.snapshot();
         self.join(&before, &[destroyed, absent], span, &[], None);
         Ok(())
+    }
+
+    fn destruction_present(
+        &mut self,
+        destination: &Place,
+        ty: &Ty,
+        destruction: Destruction<'_>,
+    ) -> Result<()> {
+        if self.owned_node(destination)
+            && self.program.destructor(ty).is_none()
+            && let DestructionContents::Fields(fields) = self.program.destruction(ty).contents
+        {
+            for (field, ty) in fields.into_iter().enumerate() {
+                let mut child = destination.clone();
+                let component = Component::Field(field);
+                child.fields.push(component.clone());
+                self.destruction_of_initialized(&child, &ty, destruction.nested(component))?;
+            }
+            return Ok(());
+        }
+        self.destruction_uses(destination, ty, destruction)
     }
 
     fn destruction_uses(

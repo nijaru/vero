@@ -71,12 +71,25 @@ impl FunctionChecker<'_> {
         for (id, state) in &mut self.states {
             *state = first.locals[id].clone();
             // Only continuing, noninitialized alternatives can explain a move.
-            state.moved_at = paths.iter().find_map(|path| {
-                let state = &path.locals[id];
-                (!state.alive || !path.capabilities.initialization(*id).is_initialized())
-                    .then_some(state.moved_at)
-                    .flatten()
-            });
+            state.moved_at = paths
+                .iter()
+                .flat_map(|snapshot| {
+                    snapshot.locals[id]
+                        .moved_at
+                        .iter()
+                        .filter(|(fields, _)| {
+                            !snapshot.locals[id].alive
+                                || !snapshot
+                                    .capabilities
+                                    .node_initialization(&crate::ir::Place {
+                                        root: crate::ir::PlaceRoot::Local(*id),
+                                        fields: (*fields).clone(),
+                                    })
+                                    .is_initialized()
+                        })
+                        .map(|(fields, span)| (fields.clone(), *span))
+                })
+                .collect();
             let mut saw_owner = state.may_own(*id, &first.capabilities);
             if !saw_owner {
                 state.borrowing = Borrowing::default();
@@ -162,7 +175,19 @@ impl FunctionChecker<'_> {
                 // context here. They are unknown, not verified inactive values.
                 _ => None,
             };
-            contents.is_some_and(|(contents, path)| !contents.may_contain(path))
+            let owned_place = match owner {
+                Position::Local(local, path) => Some(crate::ir::Place {
+                    root: crate::ir::PlaceRoot::Local(*local),
+                    fields: path.clone(),
+                }),
+                Position::Temporary(span, path) => Some(crate::ir::Place {
+                    root: crate::ir::PlaceRoot::Temporary(*span),
+                    fields: path.clone(),
+                }),
+                _ => None,
+            };
+            owned_place.is_some_and(|place| !snapshot.capabilities.may_own_place(&place))
+                || contents.is_some_and(|(contents, path)| !contents.may_contain(path))
         });
         value
     }

@@ -246,8 +246,37 @@ impl Frame {
         self.values.set_initialized(local, initialized);
     }
 
-    pub fn restrict_initialized(&mut self, local: usize, initialized: bool) -> bool {
-        self.values.restrict_initialized(local, initialized)
+    pub fn initialization_nodes(&self) -> impl Iterator<Item = (&Place, super::Initialization)> {
+        self.values.initialization_nodes()
+    }
+
+    pub fn may_own_place(&self, place: &Place) -> bool {
+        self.owner_initialization_nodes(&place.root)
+            .filter(|(node, _)| place.fields.starts_with(&node.fields))
+            .all(|(_, state)| state.may_be_initialized())
+    }
+
+    pub fn owner_initialization_nodes(
+        &self,
+        root: &crate::ir::PlaceRoot,
+    ) -> impl Iterator<Item = (&Place, super::Initialization)> {
+        self.values.owner_initialization_nodes(root)
+    }
+
+    pub fn node_presence(&self, place: &Place) -> Option<super::Initialization> {
+        self.values.node_presence(place)
+    }
+
+    pub fn node_initialization(&self, place: &Place) -> super::Initialization {
+        self.values.node_initialization(place)
+    }
+
+    pub fn set_node_initialized(&mut self, place: &Place, initialized: bool) {
+        self.values.set_node_initialized(place, initialized);
+    }
+
+    pub fn restrict_node_initialized(&mut self, place: &Place, initialized: bool) -> bool {
+        self.values.restrict_node_initialized(place, initialized)
     }
 
     pub fn get(&self, position: &Position) -> Option<&Value> {

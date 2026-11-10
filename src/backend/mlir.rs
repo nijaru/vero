@@ -1,6 +1,6 @@
 //! Complete checked-IR lowering to the LLVM dialect of MLIR.
 //!
-//! Every value has typed storage; only affine owners have initialization flags.
+//! Every value has typed storage; owned products retain per-field cleanup flags.
 //! Storage and flags dominate all blocks, including loop backedges. Regions are
 //! interleaved in evaluation order, so an early exit unwinds pending operands,
 //! nested lexical locals, enclosing operands, and finally parameters.
@@ -118,8 +118,37 @@ fn quoted(bytes: &[u8]) -> String {
 
 #[derive(Clone)]
 enum Storage {
-    Owned { initialized: Option<String> },
+    Owned(Ownership),
     Borrowed,
+}
+
+// Logical ownership is independent of byte offsets: distinct zero-sized fields
+// must not share a flag. Intact hook/variant/indirect owners use one leaf flag.
+#[derive(Clone)]
+enum Ownership {
+    Leaf(Option<String>),
+    Fields(Vec<Ownership>),
+}
+
+impl Ownership {
+    fn needs_cleanup(&self) -> bool {
+        match self {
+            Self::Leaf(flag) => flag.is_some(),
+            Self::Fields(fields) => fields.iter().any(Self::needs_cleanup),
+        }
+    }
+
+    fn flags(&self, flags: &mut Vec<String>) {
+        match self {
+            Self::Leaf(Some(flag)) => flags.push(flag.clone()),
+            Self::Leaf(None) => {}
+            Self::Fields(fields) => {
+                for field in fields {
+                    field.flags(flags);
+                }
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -136,13 +165,13 @@ enum NativeOperand {
 
 impl Value {
     fn owned(&self) -> bool {
-        matches!(self.storage, Storage::Owned { .. })
+        matches!(self.storage, Storage::Owned(_))
     }
 
-    fn cleanup_flag(&self) -> Option<&str> {
+    fn needs_cleanup(&self) -> bool {
         match &self.storage {
-            Storage::Owned { initialized } => initialized.as_deref(),
-            Storage::Borrowed => None,
+            Storage::Owned(ownership) => ownership.needs_cleanup(),
+            Storage::Borrowed => false,
         }
     }
 }
@@ -212,8 +241,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     slot.ptr
                 )
                 .unwrap();
-                if let Some(flag) = slot.cleanup_flag() {
-                    writeln!(this.entry, "    llvm.store %true, {flag} : i1, {PTR}").unwrap();
+                this.initialized(&slot, true);
+                if slot.needs_cleanup() {
                     this.regions.register_parameter(slot.clone());
                 }
                 if !local.mutable && *ty == Ty::Bytes {
@@ -356,26 +385,41 @@ impl<'m, 'p> Emitter<'m, 'p> {
         let id = self.module.ty(ty);
         let align = self.module.types.entries[id].align;
         let ptr = self.alloca(&llvm, align);
-        let flag = if !self.module.program.needs_drop(ty) {
-            None
-        } else {
-            let flag = self.alloca("i1", 1);
-            writeln!(self.entry, "    llvm.store %false, {flag} : i1, {PTR}").unwrap();
-            Some(flag)
-        };
+        let ownership = self.ownership(ty);
         let value = Value {
             ptr,
             ty: ty.clone(),
-            storage: Storage::Owned { initialized: flag },
+            storage: Storage::Owned(ownership),
         };
-        if temporary && value.cleanup_flag().is_some() {
+        if temporary && value.needs_cleanup() {
             self.regions.register(value.clone());
         }
         value
     }
+    fn ownership(&mut self, ty: &Ty) -> Ownership {
+        if matches!(ty, Ty::Record(..)) && self.module.program.destructor(ty).is_none() {
+            let crate::ir::cleanup::Contents::Fields(fields) =
+                self.module.program.destruction(ty).contents
+            else {
+                unreachable!("record fields")
+            };
+            return Ownership::Fields(fields.iter().map(|ty| self.ownership(ty)).collect());
+        }
+        let flag = self.module.program.needs_drop(ty).then(|| {
+            let flag = self.alloca("i1", 1);
+            writeln!(self.entry, "    llvm.store %false, {flag} : i1, {PTR}").unwrap();
+            flag
+        });
+        Ownership::Leaf(flag)
+    }
+
     fn initialized(&mut self, value: &Value, yes: bool) {
-        if let Some(flag) = value.cleanup_flag() {
-            self.store_raw(flag, if yes { "%true" } else { "%false" }, "i1");
+        if let Storage::Owned(ownership) = &value.storage {
+            let mut flags = vec![];
+            ownership.flags(&mut flags);
+            for flag in flags {
+                self.store_raw(&flag, if yes { "%true" } else { "%false" }, "i1");
+            }
         }
     }
     fn materialize(&mut self, ty: &Ty, ssa: &str) -> Value {
@@ -411,7 +455,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(target, true);
     }
     fn drop_value(&mut self, value: &Value) {
-        if let Some(flag) = value.cleanup_flag() {
+        if let Storage::Owned(Ownership::Fields(fields)) = &value.storage {
+            for (field, ownership) in fields.iter().enumerate() {
+                if ownership.needs_cleanup() {
+                    let child = self.field(value, field);
+                    self.drop_value(&child);
+                }
+            }
+        } else if let Storage::Owned(Ownership::Leaf(Some(flag))) = &value.storage {
             let initialized = self.load_raw(flag, "i1");
             let drop = self.label();
             let done = self.label();
@@ -501,7 +552,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
         Value {
             ptr: self.offset(&value.ptr, offset),
             ty,
-            storage: Storage::Borrowed,
+            storage: match &value.storage {
+                Storage::Owned(Ownership::Fields(fields)) => Storage::Owned(fields[field].clone()),
+                // A hook-bearing owner stays intact; its field addresses are
+                // borrowed for copies and initialized replacement only.
+                _ => Storage::Borrowed,
+            },
         }
     }
     fn pattern_projection(
@@ -732,7 +788,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     let target_value = self
                         .expr(target)
                         .expect("checked assignment place continues");
-                    if target_value.cleanup_flag().is_some() {
+                    if target_value.owned() {
                         self.drop_value(&target_value);
                     } else if self.module.program.needs_drop(&target_value.ty) {
                         let id = self.module.ty(&target_value.ty);

@@ -1,0 +1,66 @@
+struct Guard['a]{target:&'a mut int}
+impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{*self.target=*self.target+100}}
+struct Parts['a]{guard:Guard['a],other:&'a mut int}
+fn exercise(flag:Bool,take_guard:Bool)->Result[Unit,IoError]{
+    var a:int=0
+    var b:int=0
+    {
+        let parts=if flag{Parts{guard:Guard{target:&mut a},other:&mut b}}else{Parts{guard:Guard{target:&mut b},other:&mut a}}
+        if take_guard{let _=parts.guard}
+        let extracted=parts.other
+        *extracted=10
+    }
+    print_int(a)?
+    print_int(b)?
+    Ok(())
+}
+fn selected(flag:Bool)->Result[Unit,IoError]{
+    var a:int=0
+    var b:int=0
+    let result={
+        let parts=Parts{guard:Guard{target:&mut a},other:&mut b}
+        if flag{
+            let _=parts.guard
+            let _=parts.other
+            &mut a
+        }else{parts.other}
+    }
+    *result=10
+    print_int(a)?
+    print_int(b)?
+    Ok(())
+}
+struct Pointers['a]{first:&'a mut int,second:&'a mut int}
+fn repair()->Result[Unit,IoError]{
+    var x:int=1
+    var y:int=2
+    var z:int=3
+    var pointers=Pointers{first:&mut x,second:&mut y}
+    let extracted=pointers.first
+    pointers.first=pointers.second
+    pointers.second=&mut z
+    var n=0
+    while n<2{
+        let current=pointers.first
+        pointers.first=current
+        n=n+1
+    }
+    let whole=pointers
+    *extracted=11
+    *whole.first=22
+    *whole.second=33
+    print_int(x)?
+    print_int(y)?
+    print_int(z)?
+    Ok(())
+}
+fn main()->Result[I64,IoError]{
+    exercise(true,true)?
+    exercise(false,true)?
+    exercise(true,false)?
+    exercise(false,false)?
+    selected(true)?
+    selected(false)?
+    repair()?
+    Ok(0)
+}
