@@ -271,11 +271,19 @@ impl FunctionChecker<'_> {
         ty: &Ty,
         destruction: Destruction<'_>,
     ) -> Result<()> {
+        // No hook can observe these contents. Retire the subtree as one owner,
+        // rather than enumerating every inline path of a compact type DAG.
+        if !self.program.has_drop_hook(ty) {
+            return Ok(());
+        }
         if self.owned_node(destination)
             && self.program.destructor(ty).is_none()
             && let DestructionContents::Fields(fields) = self.program.destruction(ty).contents
         {
             for (field, ty) in fields.into_iter().enumerate() {
+                if !self.program.has_drop_hook(&ty) {
+                    continue;
+                }
                 let mut child = destination.clone();
                 let component = Component::Field(field);
                 child.fields.push(component.clone());

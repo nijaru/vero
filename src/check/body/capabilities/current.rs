@@ -140,19 +140,68 @@ impl Current {
             .map(|(place, &state)| (place, state))
     }
 
+    fn initialization_source(&self, place: &crate::ir::Place) -> Option<crate::ir::Place> {
+        let mut ancestor = place.clone();
+        loop {
+            if self.initialization.contains_key(&ancestor) {
+                return Some(ancestor);
+            }
+            ancestor.fields.pop()?;
+        }
+    }
+
     pub fn node_presence(&self, place: &crate::ir::Place) -> Option<Initialization> {
-        self.initialization.get(place).copied()
+        self.initialization_source(place)
+            .map(|source| self.initialization[&source])
     }
 
     pub fn node_initialization(&self, place: &crate::ir::Place) -> Initialization {
-        self.initialization[place]
+        self.node_presence(place)
+            .expect("owned storage has a presence default")
+    }
+
+    // Untouched descendants share the nearest ancestor's presence view. The
+    // ancestor stays present when an explicit child override creates a hole.
+    pub fn materialize_initialization(&mut self, place: &crate::ir::Place) {
+        let source = self
+            .initialization_source(place)
+            .expect("owned presence default");
+        if source == *place {
+            return;
+        }
+        let presence = self.initialization[&source];
+        let source = Position::Initialization(source);
+        let destination = Position::Initialization(place.clone());
+        for layout in &mut self.layouts {
+            let layout = Rc::make_mut(layout);
+            let view = layout.bindings[&source].clone();
+            layout.bindings.insert(destination.clone(), view);
+        }
+        // A view alias changes no choices and has the source's exact marginal.
+        // Avoid re-normalizing every binding for each newly selected path.
+        self.initialization.insert(place.clone(), presence);
     }
 
     pub fn set_node_initialized(&mut self, place: &crate::ir::Place, initialized: bool) {
-        self.install_fact(
-            Position::Initialization(place.clone()),
-            FactId::Initialized(initialized),
-        );
+        self.set_initialized_nodes([place.clone()], initialized);
+    }
+
+    pub fn set_initialized_nodes(
+        &mut self,
+        places: impl IntoIterator<Item = crate::ir::Place>,
+        initialized: bool,
+    ) {
+        let changed: BTreeSet<_> = places.into_iter().map(Position::Initialization).collect();
+        for layout in &mut self.layouts {
+            let layout = Rc::make_mut(layout);
+            for position in &changed {
+                layout.bindings.insert(
+                    position.clone(),
+                    View::Constant(FactId::Initialized(initialized)),
+                );
+            }
+        }
+        self.normalize(Some(&changed));
     }
 
     pub fn restrict_node_initialized(
@@ -160,6 +209,7 @@ impl Current {
         place: &crate::ir::Place,
         initialized: bool,
     ) -> bool {
+        self.materialize_initialization(place);
         self.restrict_fact(&Position::Initialization(place.clone()), |_, fact| {
             fact == FactId::Initialized(initialized)
         })
@@ -444,7 +494,12 @@ impl Current {
             for position in &positions {
                 if let Position::Initialization(local) = position {
                     if !path.initialization.contains_key(local) {
-                        branch.set_node_initialized(local, false);
+                        if branch.initialization_source(local).is_some() {
+                            branch.materialize_initialization(local);
+                        } else {
+                            // The owner itself does not exist on this path.
+                            branch.set_node_initialized(local, false);
+                        }
                     }
                     continue;
                 }

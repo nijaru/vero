@@ -126,22 +126,24 @@ enum Storage {
 // must not share a flag. Intact hook/variant/indirect owners use one leaf flag.
 #[derive(Clone)]
 enum Ownership {
-    Leaf(Option<String>),
+    Trivial,
+    Leaf(String),
     Fields(Vec<Ownership>),
 }
 
 impl Ownership {
     fn needs_cleanup(&self) -> bool {
         match self {
-            Self::Leaf(flag) => flag.is_some(),
+            Self::Trivial => false,
+            Self::Leaf(_) => true,
             Self::Fields(fields) => fields.iter().any(Self::needs_cleanup),
         }
     }
 
     fn flags(&self, flags: &mut Vec<String>) {
         match self {
-            Self::Leaf(Some(flag)) => flags.push(flag.clone()),
-            Self::Leaf(None) => {}
+            Self::Leaf(flag) => flags.push(flag.clone()),
+            Self::Trivial => {}
             Self::Fields(fields) => {
                 for field in fields {
                     field.flags(flags);
@@ -397,6 +399,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
         value
     }
     fn ownership(&mut self, ty: &Ty) -> Ownership {
+        if !self.module.program.needs_drop(ty) {
+            return Ownership::Trivial;
+        }
         if matches!(ty, Ty::Record(..)) && self.module.program.destructor(ty).is_none() {
             let crate::ir::cleanup::Contents::Fields(fields) =
                 self.module.program.destruction(ty).contents
@@ -405,11 +410,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
             };
             return Ownership::Fields(fields.iter().map(|ty| self.ownership(ty)).collect());
         }
-        let flag = self.module.program.needs_drop(ty).then(|| {
-            let flag = self.alloca("i1", 1);
-            writeln!(self.entry, "    llvm.store %false, {flag} : i1, {PTR}").unwrap();
-            flag
-        });
+        let flag = self.alloca("i1", 1);
+        writeln!(self.entry, "    llvm.store %false, {flag} : i1, {PTR}").unwrap();
         Ownership::Leaf(flag)
     }
 
@@ -462,7 +464,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.drop_value(&child);
                 }
             }
-        } else if let Storage::Owned(Ownership::Leaf(Some(flag))) = &value.storage {
+        } else if let Storage::Owned(Ownership::Leaf(flag)) = &value.storage {
             let initialized = self.load_raw(flag, "i1");
             let drop = self.label();
             let done = self.label();
@@ -554,6 +556,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ty,
             storage: match &value.storage {
                 Storage::Owned(Ownership::Fields(fields)) => Storage::Owned(fields[field].clone()),
+                Storage::Owned(Ownership::Trivial) => Storage::Owned(Ownership::Trivial),
                 // A hook-bearing owner stays intact; its field addresses are
                 // borrowed for copies and initialized replacement only.
                 _ => Storage::Borrowed,

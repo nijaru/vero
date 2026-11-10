@@ -209,8 +209,11 @@ variant and indirect owners keep whole-value flags. Field selection preserves th
 corresponding owned flag subtree; selection through borrowed storage does not acquire
 ownership. Each cleanup-bearing leaf has a distinct flag even when zero-sized fields
 share a byte address. Flags are allocated and initialized in the function entry so
-they dominate branches and loop backedges. No flags are needed for fields without
-cleanup; their source initialization was already checked.
+they dominate branches and loop backedges. Cleanup-free subtrees use a constant
+owned-storage marker: lowering neither allocates flags nor recursively expands their
+inline products. Selecting a field from that marker still yields owned storage, not
+a borrowed address. Their source initialization and logical zero-sized field identity
+were already checked.
 
 Whole/subtree transfer disarms all source flags beneath that node and arms the new
 owner. Repair conditionally destroys remaining old fields in declaration order and

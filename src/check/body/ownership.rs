@@ -1,4 +1,6 @@
-//! Source-owned storage presence, separate from descriptor DATA and readiness.
+//! Sparse source-owned presence, separate from descriptor DATA and readiness.
+//! Untouched subtrees inherit an ancestor's relational presence; only operations
+//! on selected subtrees create overrides. Whole writes reset those overrides.
 use super::{FunctionChecker, Initialization};
 use crate::{
     ir::{Place, PlaceRoot, Ty, borrowing::Component},
@@ -6,16 +8,14 @@ use crate::{
 };
 
 impl FunctionChecker<'_> {
-    pub(super) fn initialize_owned(&mut self, root: PlaceRoot, ty: &Ty) {
-        for fields in self.program.owned_nodes(&self.inference.ty(ty)) {
-            self.capabilities.set_node_initialized(
-                &Place {
-                    root: root.clone(),
-                    fields,
-                },
-                true,
-            );
-        }
+    pub(super) fn initialize_owned(&mut self, root: PlaceRoot) {
+        self.set_owned_subtree(
+            &Place {
+                root,
+                fields: vec![],
+            },
+            true,
+        );
     }
 
     pub(super) fn set_owned_subtree(&mut self, place: &Place, initialized: bool) {
@@ -24,10 +24,9 @@ impl FunctionChecker<'_> {
             .owner_initialization_nodes(&place.root)
             .filter(|(node, _)| node.fields.starts_with(&place.fields))
             .map(|(node, _)| node.clone())
-            .collect::<Vec<_>>();
-        for node in nodes {
-            self.capabilities.set_node_initialized(&node, initialized);
-        }
+            .chain([place.clone()])
+            .collect::<std::collections::BTreeSet<_>>();
+        self.capabilities.set_initialized_nodes(nodes, initialized);
     }
 
     pub(super) fn retire_owned(&mut self, place: &Place) {
@@ -47,7 +46,22 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn owned_node(&self, place: &Place) -> bool {
-        self.capabilities.node_presence(place).is_some()
+        let ty = match place.root {
+            PlaceRoot::Local(local) => &self.locals[local].ty,
+            PlaceRoot::Temporary(span) => &self.temporary_contents[&span].ty,
+            _ => return false,
+        };
+        let mut ty = self.inference.ty(ty);
+        for edge in &place.fields {
+            let Component::Field(field) = edge else {
+                return false;
+            };
+            if !matches!(ty, Ty::Record(..)) || self.program.destructor(&ty).is_some() {
+                return false;
+            }
+            ty = self.program.field_type(&ty, *field);
+        }
+        true
     }
 
     // Selecting an address requires present ancestors, not every sibling ready.
@@ -148,6 +162,83 @@ impl FunctionChecker<'_> {
     }
 
     pub(super) fn node_presence(&self, place: &Place) -> Option<Initialization> {
-        self.capabilities.node_presence(place)
+        self.owned_node(place)
+            .then(|| self.capabilities.node_initialization(place))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::{Names, aliases::Aliases, body::Prepared};
+
+    #[test]
+    fn untouched_type_dags_need_one_presence_fact_not_one_per_logical_field() {
+        let mut source = "struct D0{};".to_string();
+        for level in 1..=8 {
+            source.push_str(&format!(
+                "struct D{level}{{left:D{},right:D{}}};",
+                level - 1,
+                level - 1
+            ));
+        }
+        source.push_str("fn f(value:D8)->Unit{()}");
+        let program = crate::check_source(&source).unwrap();
+        let syntax = crate::parser::parse(&source, 0).unwrap();
+        let crate::ast::Decl::Function(function) = syntax.declarations.last().unwrap() else {
+            unreachable!()
+        };
+        let names = Names {
+            inputs: &[],
+            symbols: vec![],
+            methods: Default::default(),
+            aliases: Aliases::new(vec![]),
+        };
+        let prepared = Prepared::resolve(&program, &names, 0, 0, function).unwrap();
+        let mut warnings = vec![];
+        let suppliers = crate::check::families::Suppliers::new(&program);
+        let mut checker = FunctionChecker::new(&suppliers, &mut warnings, 0, prepared);
+        assert_eq!(checker.capabilities.initialization_nodes().count(), 1);
+        let root = Place::binding(0);
+        let leaf = Place {
+            root: root.root.clone(),
+            fields: vec![Component::Field(0); 8],
+        };
+        checker.retire_owned(&leaf);
+        assert_eq!(checker.capabilities.initialization_nodes().count(), 2);
+        assert_eq!(
+            checker
+                .available_owned(&root, true, function.span)
+                .unwrap_err()
+                .code,
+            "B001"
+        );
+        let left = Place {
+            root: root.root.clone(),
+            fields: vec![Component::Field(0)],
+        };
+        checker.set_owned_subtree(&left, false);
+        assert_eq!(checker.capabilities.initialization_nodes().count(), 3);
+        assert_eq!(
+            checker
+                .replacement_available(&leaf, function.span)
+                .unwrap_err()
+                .code,
+            "B001"
+        );
+        checker.set_owned_subtree(&left, true);
+        checker.available_owned(&root, true, function.span).unwrap();
+        checker
+            .cleanup_owner(&crate::ir::cleanup::Owner::Local(0), function.span)
+            .unwrap();
+        assert_eq!(
+            checker.capabilities.initialization_nodes().count(),
+            3,
+            "cleanup must not expand untouched descendants"
+        );
+        assert_eq!(
+            checker.capabilities.initialization(0),
+            Initialization::Uninitialized
+        );
     }
 }

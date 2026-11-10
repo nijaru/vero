@@ -127,7 +127,7 @@ impl FunctionChecker<'_> {
             false,
             None,
         );
-        self.initialize_owned(crate::ir::PlaceRoot::Temporary(span), ty);
+        self.initialize_owned(crate::ir::PlaceRoot::Temporary(span));
         let contents = Temporary {
             kind: TemporaryKind::Expression,
             ty: ty.clone(),

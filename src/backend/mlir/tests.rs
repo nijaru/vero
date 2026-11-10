@@ -1,4 +1,36 @@
-use super::emit;
+use super::{Emitter, Instances, Module, Ownership, Ty, Types, emit};
+
+#[test]
+fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
+    let mut source = "struct D0{};".to_string();
+    for level in 1..=8 {
+        source.push_str(&format!(
+            "struct D{level}{{left:D{},right:D{}}};",
+            level - 1,
+            level - 1
+        ));
+    }
+    source.push_str("fn f(value:D8)->Unit{()};fn main()->I64{let pointer=f;0}");
+    let graph = crate::load::memory(&source).unwrap();
+    let program = crate::check::check(&graph.inputs).unwrap();
+    let instances = Instances::build(&program).unwrap();
+    let mut module = Module {
+        program: &program,
+        instances: &instances,
+        sources: &graph.sources,
+        locations: Default::default(),
+        types: Types::checked(&program, &instances).unwrap(),
+        globals: String::new(),
+        literals: 0,
+    };
+    let mut emitter = Emitter::new(&mut module, Ty::Unit);
+    let ty = &program.signatures[0].params[0].ty;
+    assert!(matches!(emitter.ownership(ty), Ownership::Trivial));
+    assert!(
+        !emitter.entry.contains("llvm.alloca"),
+        "no cleanup flags for cleanup-free storage"
+    );
+}
 
 #[test]
 fn function_values_emit_addresses_and_real_indirect_calls() {

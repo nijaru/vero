@@ -929,15 +929,21 @@ acquisition. Affine extraction follows owned record-field edges only; borrowed a
 indexed storage cannot acquire holes. A strict custom-Drop ancestor stays intact,
 while a whole Drop-bearing field may transfer.
 
-`body/ownership.rs` tracks source-owned inline product nodes using boolean
-`Position::Initialization(Place)` facts in the existing current-value relation.
-`ir/cleanup.rs::owned_nodes` stops at custom Drop, unknown parameters, variants and
-indirections. Presence of a node is distinct from readiness of all its descendants:
+`body/ownership.rs` tracks sparse source-owned subtree defaults and field overrides
+using boolean `Position::Initialization(Place)` facts in the existing current-value
+relation. A complete owner starts with one root fact, not an expansion of every path
+through its nominal type DAG. Untouched descendants inherit the nearest ancestor's
+presence view; a selected move creates an override. Typed owned-field eligibility
+stops at custom Drop, unknown parameters, variants and indirections, independently
+of whether the path already has an explicit fact. Presence is distinct from readiness:
 field-address selection needs present ancestors; reading/acquiring a subtree also
 needs every descendant initialized. Missing subtrees require whole-subtree repair,
 including empty affine leaves. Copy leaves do not lose presence. Local/parameter
-binding and completed temporary acquisition initialize their typed nodes before
-emission; this state is independent of liveness demand and descriptor DATA.
+binding and completed temporary acquisition reset the root and existing overrides
+before emission; this state is independent of liveness demand and descriptor DATA.
+Whole-subtree changes update their tracked overrides in one relational operation.
+A subtree whose type has no possible hooks is retired without expanding untouched
+inline paths; its actual runtime cleanup still follows typed destruction.
 
 Moves retire exactly the selected subtree after freezing the new owner's actual
 borrowing. Strong replacement restores all nodes beneath its destination.
@@ -1969,9 +1975,13 @@ liveness follows the target exit; continue liveness follows its header, includin
 outer labels and jumps during while-condition evaluation. Joins include only continuing
 predecessors. Joins synchronize current storage and expression-result positions,
 union their possible addresses, and intersect conditional authority across EVERY
-predecessor. Each source-owned product node has a boolean presence observation in
-the same current relation as descriptor DATA, including borrow-free and zero-field
-nodes. Its derived marginal is initialized, uninitialized, or conditional. Subtree
+predecessor. Tracked product defaults and overrides have boolean presence observations
+in the same current relation as descriptor DATA, including borrow-free and zero-field
+owners. At schema joins, a missing field coordinate inherits the nearest ancestor's
+actual boolean view; only a missing owner supplies false. Late path materialization
+aliases that view, preserving its correlation with DATA and cleanup effects rather
+than copying an initialized/uninitialized/conditional marginal. A partial parent's
+presence remains distinct from whole readiness. Subtree
 readiness requires definite presence of its ancestors and all descendants, not just
 its root. Cleanup and retained cleanup loans require possible ownership of the
 selected components. Component contents contribute only on their owned alternatives.

@@ -325,7 +325,7 @@ impl<'a> FunctionChecker<'a> {
         for bindings in &mut self.hypothetical_bindings {
             bindings.insert(id);
         }
-        self.initialize_owned(PlaceRoot::Local(id), &self.locals[id].ty.clone());
+        self.initialize_owned(PlaceRoot::Local(id));
         self.states.insert(
             id,
             State {

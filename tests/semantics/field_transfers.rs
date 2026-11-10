@@ -3,6 +3,30 @@ use std::process::Command;
 use vero::check_source;
 
 #[test]
+fn compact_affine_product_dags_check_without_expanding_untouched_fields() {
+    for depth in [4, 8, 12] {
+        let mut source = "struct D0{};".to_string();
+        for level in 1..=depth {
+            source.push_str(&format!(
+                "struct D{level}{{left:D{},right:D{}}};",
+                level - 1,
+                level - 1
+            ));
+        }
+        let intact = format!("{source}fn unused(value:D{depth})->Unit{{()}};fn main()->I64{{0}}");
+        check_source(&intact).unwrap();
+        if depth == 12 {
+            let source = format!(
+                "{source}fn unused(value:D{depth})->Unit{{let selected=value.left.left.left;let sibling=value.right}};fn main()->I64{{let pointer=unused;0}}"
+            );
+            let directory = Directory::new();
+            let binary = directory.build(&source, "compact-affine-dag");
+            expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+        }
+    }
+}
+
+#[test]
 fn generic_fields_transfer_and_remaining_owners_keep_lexical_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(

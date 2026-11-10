@@ -54,29 +54,6 @@ impl CheckedProgram {
         }
     }
 
-    /// Finite source-owned inline product nodes. Indirections, variants, unknown
-    /// parameters and custom-Drop owners remain intact leaves. Every node has
-    /// presence independently of the readiness of its descendants (including ZSTs).
-    pub(crate) fn owned_nodes(&self, ty: &Ty) -> Vec<Vec<Component>> {
-        let mut nodes = vec![];
-        let mut pending = vec![(vec![], ty.clone())];
-        while let Some((path, ty)) = pending.pop() {
-            nodes.push(path.clone());
-            if matches!(ty, Ty::Record(..)) && self.inhabited(&ty) && self.destructor(&ty).is_none()
-            {
-                let Contents::Fields(fields) = self.destruction(&ty).contents else {
-                    unreachable!("record fields")
-                };
-                for (field, child) in fields.into_iter().enumerate().rev() {
-                    let mut nested = path.clone();
-                    nested.push(Component::Field(field));
-                    pending.push((nested, child));
-                }
-            }
-        }
-        nodes
-    }
-
     pub(crate) fn destruction(&self, ty: &Ty) -> Destruction {
         let contents = match ty {
             Ty::Bytes => Contents::Bytes,

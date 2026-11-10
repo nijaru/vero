@@ -702,6 +702,70 @@ fn borrow_free_initialization_is_retained_and_factored_without_descriptors() {
 }
 
 #[test]
+fn sparse_child_defaults_keep_presence_data_correlation_across_schema_joins() {
+    use crate::ir::{Place, borrowing::Component};
+    let root = Place::binding(0);
+    let left = Place {
+        root: root.root.clone(),
+        fields: vec![Component::Field(0)],
+    };
+    let right = Place {
+        root: root.root.clone(),
+        fields: vec![Component::Field(1)],
+    };
+    let deep = Place {
+        root: root.root.clone(),
+        fields: vec![Component::Field(0), Component::Field(0)],
+    };
+    let mut partial = Current::default();
+    partial.set_initialized(0, true);
+    partial.set_node_initialized(&left, false);
+    partial.insert(position(1), value(10));
+    let mut intact = Current::default();
+    intact.set_initialized(0, true);
+    intact.insert(position(1), value(20));
+    let mut joined = Current::join(&[&partial, &intact], |_, _| false);
+    assert_eq!(
+        joined.node_initialization(&left),
+        Initialization::Conditional
+    );
+    assert_eq!(
+        joined.node_initialization(&root),
+        Initialization::Initialized
+    );
+    joined.materialize_initialization(&right);
+    assert_eq!(
+        joined.node_initialization(&right),
+        Initialization::Initialized,
+        "a sibling inherits presence, not whole readiness"
+    );
+    joined.materialize_initialization(&deep);
+    assert!(joined.restrict_node_initialized(&deep, true));
+    assert_eq!(
+        joined.get(&position(1)),
+        intact.get(&position(1)),
+        "late descendants must copy the choice view, not the marginal"
+    );
+
+    let mut absent = Current::default();
+    absent.set_initialized(0, false);
+    absent.insert(position(1), value(30));
+    let mut joined = Current::join(&[&partial, &absent], |_, _| false);
+    assert_eq!(
+        joined.node_initialization(&left),
+        Initialization::Uninitialized,
+        "the missing coordinate inherits the absent root"
+    );
+    joined.materialize_initialization(&right);
+    assert_eq!(
+        joined.node_initialization(&right),
+        Initialization::Conditional
+    );
+    assert!(joined.restrict_node_initialized(&right, true));
+    assert_eq!(joined.get(&position(1)), partial.get(&position(1)));
+}
+
+#[test]
 fn an_initialized_empty_payload_is_not_a_moved_owner() {
     let mut initialized = Current::default();
     let mut payload = value(10);

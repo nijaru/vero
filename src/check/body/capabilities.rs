@@ -263,16 +263,16 @@ impl Frame {
         self.values.owner_initialization_nodes(root)
     }
 
-    pub fn node_presence(&self, place: &Place) -> Option<super::Initialization> {
-        self.values.node_presence(place)
-    }
-
     pub fn node_initialization(&self, place: &Place) -> super::Initialization {
         self.values.node_initialization(place)
     }
 
-    pub fn set_node_initialized(&mut self, place: &Place, initialized: bool) {
-        self.values.set_node_initialized(place, initialized);
+    pub fn set_initialized_nodes(
+        &mut self,
+        places: impl IntoIterator<Item = Place>,
+        initialized: bool,
+    ) {
+        self.values.set_initialized_nodes(places, initialized);
     }
 
     pub fn restrict_node_initialized(&mut self, place: &Place, initialized: bool) -> bool {
