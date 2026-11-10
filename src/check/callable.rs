@@ -300,6 +300,14 @@ mod tests {
         assert!(!adapts(&program, &source, &destination));
         assert!(adapts(&program, &source, &source));
         assert!(!adapts(&program, &source, &destination));
+        let mut sized = destination.clone();
+        sized.type_requirements.push(TypeRequirement::Sized(
+            source.type_requirements[0].ty().clone(),
+        ));
+        assert!(!adapts(&program, &sized, &destination));
+        assert!(adapts(&program, &destination, &sized));
+        assert!(adapts(&program, &sized, &source));
+        assert!(!adapts(&program, &source, &sized));
     }
 
     #[test]

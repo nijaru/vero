@@ -197,6 +197,7 @@ impl<'a> TypeNames<'a> {
                 .iter()
                 .map(|required| match required {
                     TypeRequirement::Copy(ty) => format!("{}: Copy", self.ty(ty)),
+                    TypeRequirement::Sized(ty) => format!("{}: Sized", self.ty(ty)),
                     TypeRequirement::Outlives { ty, origin } => {
                         format!("{}: {}", self.ty(ty), self.origin(*origin))
                     }

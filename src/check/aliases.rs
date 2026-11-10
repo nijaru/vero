@@ -43,10 +43,15 @@ pub(super) struct Expansion {
 }
 
 impl Expansion {
-    pub fn freshen_pointers(&mut self, aliases: &Aliases<'_>, span: Span) -> Result<()> {
+    pub fn freshen_pointers(
+        &mut self,
+        program: &CheckedProgram,
+        aliases: &Aliases<'_>,
+        span: Span,
+    ) -> Result<()> {
         let mut replacements = Vec::new();
         for pending in &mut self.pointer_wf {
-            pending.freshen(aliases, span, &mut replacements)?;
+            pending.freshen(program, aliases, span, &mut replacements)?;
         }
         self.ty = super::invocation::replace(&self.ty, &replacements);
         for ty in &mut self.type_arguments {
@@ -256,14 +261,14 @@ impl Names<'_> {
         for bound in bounds {
             let shorter = match &bound.requirement {
                 ast::TypeArg::Origin(origin) => Some(scope.named(origin)?),
-                ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if path == &["Copy"] && args.is_none()) => {
+                ast::TypeArg::Type(ty) if matches!(&ty.kind, ast::TypeExprKind::Named { path, args } if (path == &["Copy"] || path == &["Sized"]) && args.is_none()) => {
                     None
                 }
                 ast::TypeArg::Type(ty) => {
                     return Err(Diagnostic::new(
                         ty.span,
                         "T010",
-                        "only Copy type requirements are supported yet",
+                        "only Copy and Sized type requirements are supported yet",
                     ));
                 }
             };
@@ -274,7 +279,7 @@ impl Names<'_> {
                         Diagnostic::new(
                             bound.subject.span(),
                             "T001",
-                            "Copy requires a type, not an origin",
+                            "type requirements require a type, not an origin",
                         )
                     })?;
                     scope.requirements.require(longer, shorter);
@@ -283,6 +288,10 @@ impl Names<'_> {
                     let ty = self.type_in(program, module, ty, scope, Position::Declaration)?;
                     if let Some(shorter) = shorter {
                         scope.require_type_outlives(&ty, shorter);
+                    } else if matches!(&bound.requirement, ast::TypeArg::Type(requirement)
+                        if matches!(&requirement.kind, ast::TypeExprKind::Named { path, .. } if path == &["Sized"]))
+                    {
+                        scope.require(TypeRequirement::Sized(ty.clone()));
                     } else {
                         scope.require(TypeRequirement::Copy(ty.clone()));
                     }
@@ -324,7 +333,7 @@ impl Names<'_> {
                 &bounds,
                 &requirements,
             )?;
-            super::parameters::validate_copy(program, &requirements, definition.ty.span)?;
+            super::parameters::validate_requirements(program, &requirements, definition.ty.span)?;
             for ty in std::iter::once(&expansion.ty).chain(&expansion.type_arguments) {
                 let ty = super::invocation::replace(ty, &pointers);
                 template_supported(program, &ty, definition.ty.span, false)?;

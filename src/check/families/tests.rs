@@ -58,7 +58,7 @@ fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
 fn error_result[T](first:T,second:T)->Result[Pair[T],I64]{let _=first;let _=second;Err(9)}
 fn borrowed[T](value:&mut T)->Unit{}
 fn exchange[T](slot:&mut T,value:T)->T{replace(slot,value)}
-fn swap_slots[T](first:&mut T,second:&mut T)->Unit{swap(first,second)}
+fn swap_slots[T:Sized](first:&mut T,second:&mut T)->Unit{swap(first,second)}
 fn discard_extra[T](slot:&mut T,value:T)->Unit{let _=value}
 fn clear_slot[T](slot:&mut Result[T,I64])->Unit{*slot=Err(0)}
 fn slot_controls[T](_flag:Bool,slot:&mut Result[I64,T],_code:I64)->Unit{}

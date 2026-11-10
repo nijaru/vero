@@ -22,6 +22,16 @@ impl FunctionChecker<'_> {
             None
         };
         let expected = annotation.as_ref().or(referent.as_ref());
+        if let Some(ty) = expected {
+            let signature = &self.program.signatures[self.function];
+            crate::check::parameters::prove_requirements(
+                self.program,
+                &[crate::ir::parameters::TypeRequirement::Sized(ty.clone())],
+                &signature.type_requirements,
+                &signature.bounds,
+                span,
+            )?;
+        }
         let left = self.prepare_exchange_target(left, expected)?;
         if continuing {
             // Keep displaced DATA live during preparation. Full readiness is

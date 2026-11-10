@@ -137,7 +137,9 @@ impl TypeApplication {
                     ty: resolve(ty),
                     origin: *origin,
                 },
-                TypeRequirement::Copy(_) => unreachable!("only outlives is deferred"),
+                TypeRequirement::Copy(_) | TypeRequirement::Sized(_) => {
+                    unreachable!("only outlives is deferred")
+                }
             };
         }
         let mut obligations = Obligations::for_type(program, &self.ty, span)?;
@@ -146,10 +148,12 @@ impl TypeApplication {
             obligations.extend(Obligations::for_type(program, argument, span)?);
         }
         let mut scope = Scope::body(function, &program.signatures[function].parameters.origins);
-        let mut requirements = std::iter::once(&self.ty)
-            .chain(&self.arguments)
-            .flat_map(|ty| program.type_requirements(ty))
-            .collect::<Vec<_>>();
+        let mut requirements = program.value_requirements(&self.ty);
+        requirements.extend(
+            self.arguments
+                .iter()
+                .flat_map(|ty| program.type_requirements(ty)),
+        );
         for required in std::mem::take(&mut self.type_requirements) {
             requirements.push(match required {
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
@@ -157,13 +161,17 @@ impl TypeApplication {
                     origin,
                 },
                 TypeRequirement::Copy(ty) => TypeRequirement::Copy(resolve(&ty)),
+                TypeRequirement::Sized(ty) => TypeRequirement::Sized(resolve(&ty)),
             });
         }
         for required in super::parameters::expand_requirements(program, &requirements) {
             scope.require(required);
         }
         for required in &scope.type_requirements {
-            if matches!(required, TypeRequirement::Copy(_)) {
+            if matches!(
+                required,
+                TypeRequirement::Copy(_) | TypeRequirement::Sized(_)
+            ) {
                 super::parameters::prove_requirements(
                     program,
                     std::slice::from_ref(required),
@@ -173,7 +181,7 @@ impl TypeApplication {
                 )?;
             }
         }
-        // Copy is a lexical declaration fact. Type-outlives needs the
+        // Copy and Sized are lexical declaration facts. Type-outlives needs the
         // operational source region, including checked local borrows, and is
         // retained independently of erased arguments until that phase.
         obligations.type_requirements.extend(
@@ -315,7 +323,7 @@ impl TypeApplication {
             })
             .collect::<BTreeSet<_>>();
         let mut expansion = template.instantiate(program, id, arguments, span)?;
-        expansion.freshen_pointers(&names.aliases, span)?;
+        expansion.freshen_pointers(program, &names.aliases, span)?;
         for argument in &expansion.type_arguments {
             let obligations = Obligations::for_type(program, argument, span)?;
             applications.extend(obligations.applications);

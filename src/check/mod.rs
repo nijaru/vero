@@ -339,10 +339,18 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     // Copy requirements observe final affinity, including late Drop hooks.
     names.check_aliases(&program)?;
     for (id, declaration) in program.records.iter().enumerate() {
-        parameters::validate_copy(&program, &declaration.type_requirements, record_spans[id])?;
+        parameters::validate_requirements(
+            &program,
+            &declaration.type_requirements,
+            record_spans[id],
+        )?;
     }
     for (id, declaration) in program.enums.iter().enumerate() {
-        parameters::validate_copy(&program, &declaration.type_requirements, enum_spans[id])?;
+        parameters::validate_requirements(
+            &program,
+            &declaration.type_requirements,
+            enum_spans[id],
+        )?;
     }
     for site in implementation_requirements {
         let header = &program.implementations[site.implementation];
@@ -354,7 +362,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         )?;
         program.implementations[site.implementation].ty =
             invocation::replace(&header.ty, &replacements);
-        parameters::validate_copy(&program, &site.requirements, site.span)?;
+        parameters::validate_requirements(&program, &site.requirements, site.span)?;
     }
     headers::check(&mut program, &names, &functions)?;
     names.check_receivers(&program, &functions)?;
@@ -397,6 +405,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
             name,
             "fnptr"
                 | "Copy"
+                | "Sized"
                 | "Drop"
                 | "Self"
                 | "Unit"

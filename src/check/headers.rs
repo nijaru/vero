@@ -79,7 +79,7 @@ pub(super) fn check(
             bounds.require(longer, shorter);
         }
         scope.requirements = ir::origins::Bounds::default();
-        let assumptions = scope.type_requirements.clone();
+        let mut assumptions = scope.type_requirements.clone();
         let retained_inputs = scope.type_arguments.len();
         let result = names.type_in(
             program,
@@ -89,6 +89,40 @@ pub(super) fn check(
             Position::Output,
         )?;
         let result = elision::resolve(result, &params, &bounds, &mut scope)?;
+        // Layout kinds belong to the whole written interface, including its
+        // result. Other output requirements remain goals, not assumptions.
+        for ty in params
+            .iter()
+            .map(|param| &param.ty)
+            .chain(std::iter::once(&result))
+        {
+            assumptions.extend(
+                program
+                    .value_requirements(ty)
+                    .into_iter()
+                    .filter(|required| {
+                        matches!(required, ir::parameters::TypeRequirement::Sized(_))
+                    }),
+            );
+        }
+        for ty in &scope.type_arguments {
+            assumptions.extend(
+                program
+                    .type_requirements(ty)
+                    .into_iter()
+                    .filter(|required| {
+                        matches!(required, ir::parameters::TypeRequirement::Sized(_))
+                    }),
+            );
+        }
+        assumptions.extend(
+            scope
+                .type_requirements
+                .iter()
+                .filter(|required| matches!(required, ir::parameters::TypeRequirement::Sized(_)))
+                .cloned(),
+        );
+        let assumptions = parameters::expand_requirements(program, &assumptions);
         if function.public {
             names.public_type(program, &result, function.result.span)?;
             for argument in &scope.type_arguments {
@@ -142,7 +176,7 @@ pub(super) fn check(
             &signature.bounds,
             function.result.span,
         )?;
-        parameters::validate_copy(program, &signature.type_requirements, function.span)?;
+        parameters::validate_requirements(program, &signature.type_requirements, function.span)?;
         if inherited.is_some_and(|header| program.destructor(&header.ty) == Some(function_id)) {
             super::drop::signature(program, function_id, function, &scope.type_arguments)?;
         }

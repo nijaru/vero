@@ -13,6 +13,15 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "for[origin call0] fnptr(&'call0 I64) -> &'call0 I64",
         ),
         (
+            "for[where T:Sized] fnptr()->Bool",
+            "for[where T: Sized] fnptr() -> Bool",
+        ),
+        ("fnptr(T)->Bool", "for[where T: Sized] fnptr(T) -> Bool"),
+        (
+            "for[where T:Copy] fnptr(T)->Bool",
+            "for[where T: Copy] fnptr(T) -> Bool",
+        ),
+        (
             "for[origin unused] fnptr()->Bool",
             "for[origin call0] fnptr() -> Bool",
         ),
@@ -43,7 +52,7 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
     ] {
         let declaration = |contract| {
             format!(
-                "struct Row['data]{{key:ByteView['data]}}\nfn show(callback:{contract})->Unit{{}}"
+                "struct Row['data]{{key:ByteView['data]}}\nfn show[T](callback:{contract})->Unit{{}}"
             )
         };
         let program = crate::check_source(&declaration(source))

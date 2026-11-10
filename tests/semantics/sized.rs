@@ -1,0 +1,72 @@
+use crate::support::{Directory, expect};
+use std::process::Command;
+use vero::check_source;
+
+#[test]
+fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
+    for source in [
+        "fn reorder[T](a:&mut T,b:&mut T)->Unit{swap(a,b)}\nfn main()->I64{0}",
+        "fn need[T:Sized](value:&T)->Unit{}\nfn caller[T](value:&T)->Unit{need(value)}\nfn main()->I64{0}",
+        "fn caller[T](value:&T)->Unit{var values:List[T]=list()}\nfn main()->I64{0}",
+        "fn caller[T](value:&T)->Unit{let never:T=loop{}}\nfn main()->I64{0}",
+        "fn empty[T]()->List[T]{list()}\nfn caller[T]()->Unit{let _=empty[T]()}\nfn main()->I64{0}",
+        "fn need[T:Sized]()->Bool{true}\nfn caller[T]()->Unit{let f:for[where T:Sized] fnptr()->Bool=need[T]}\nfn main()->I64{0}",
+    ] {
+        let error = check_source(source)
+            .err()
+            .expect("body needs a Sized premise");
+        assert_eq!(error.code, "T001", "{error:?}");
+        assert!(error.message.contains("Sized"), "{error:?}");
+    }
+    for bound in ["Sized", "Copy"] {
+        check_source(&format!(
+            "fn reorder[T:{bound}](a:&mut T,b:&mut T)->Unit{{swap(a,b)}}\nfn main()->I64{{0}}"
+        ))
+        .unwrap();
+    }
+    let error = check_source(
+        "fn twice[T:Sized](value:T)->Unit{let first=value;let second=value}\nfn main()->I64{0}",
+    )
+    .err()
+    .expect("Sized does not imply Copy");
+    assert_eq!(error.code, "B001", "{error:?}");
+}
+
+#[test]
+fn native_sized_generic_exchange_preserves_affine_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+fn reorder[T:Sized](a:&mut T,b:&mut T)->Unit{swap(a,b)}
+fn put[T](slot:&mut T,next:T)->T{replace(slot,next)}
+fn empty[T]()->List[T]{list()}
+type Done[T:Sized]=Unit
+fn erased[T]()->Done[T]{}
+fn ready[T:Sized]()->Bool{true}
+fn indirect[T:Sized]()->Bool{let f:fnptr()->Bool=ready[T];f()}
+fn main()->I64{
+    if !indirect[Token](){return 7}
+    let _=empty[Token]()
+    let _=erased[Token]()
+    var a=Token{id:1}
+    var b=Token{id:2}
+    reorder(&mut a,&mut b)
+    let old=put(&mut a,Token{id:3})
+    let _=print_i64(old.id)
+    let _=print_i64(a.id)
+    let _=print_i64(b.id)
+    let _=old
+    0
+}
+"#,
+        "sized-exchange",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n3\n1\n2\n1\n3\n",
+        b"",
+    );
+}

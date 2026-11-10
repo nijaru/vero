@@ -399,6 +399,7 @@ impl<'a> CallHeader<'a> {
             .iter()
             .map(|required| match required {
                 TypeRequirement::Copy(ty) => TypeRequirement::Copy(self.ty(ty)),
+                TypeRequirement::Sized(ty) => TypeRequirement::Sized(self.ty(ty)),
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
                     ty: self.ty(ty),
                     origin: self.origin(*origin),

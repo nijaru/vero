@@ -136,27 +136,27 @@ fn incomplete_contract_diagnostics_name_pending_inputs_and_leave_outputs_unresol
     for (source, expected) in [
         (
             "struct Box[T]{value:T}\nfn main()->I64{let f:fnptr(&Box[_])->Bool=7;0}",
-            "expected for[origin call0] fnptr(&'call0 Box[_]) -> Bool, found number",
+            "expected for[origin call0 where _: Sized] fnptr(&'call0 Box[_]) -> Bool, found number",
         ),
         (
             "struct Box[T]{value:T}\nfn main()->I64{let f:fnptr()->&Box[_]=7;0}",
-            "expected fnptr() -> &'_ Box[_], found number",
+            "expected for[where _: Sized] fnptr() -> &'_ Box[_], found number",
         ),
         (
             "struct Box[T]{value:T}\ntype Callback[T]=fnptr(&Box[T])->Bool\nfn main()->I64{let f:Callback[_]=7;0}",
-            "expected for[origin call0 where Box[_]: 'call0] fnptr(&'call0 Box[_]) -> Bool, found number",
+            "expected for[origin call0 where Box[_]: 'call0, _: Sized] fnptr(&'call0 Box[_]) -> Bool, found number",
         ),
         (
             "struct Box[T]{value:T}\nfn bad['call0,T]()->Unit{let f:for[origin a where 'a:'call0,T:Copy,T:'a] fnptr(&'a Box[_])->&I64=7;}",
-            "expected for[origin call1 where 'call1: 'call0, T: Copy, T: 'call1] fnptr(&'call1 Box[_]) -> &'_ I64, found number",
+            "expected for[origin call1 where 'call1: 'call0, T: Copy, T: 'call1, _: Sized] fnptr(&'call1 Box[_]) -> &'_ I64, found number",
         ),
         (
             "struct Box[T]{value:T}\nfn bad['call0]()->Unit{let f:for[origin outer] fnptr(&'outer Box[_],for[origin inner] fnptr(&'inner Box[_],&'outer I64,&'call0 I64)->&I64)->&I64=7;}",
-            "expected for[origin call1] fnptr(&'call1 Box[_], for[origin call2] fnptr(&'call2 Box[_], &'call1 I64, &'call0 I64) -> &'_ I64) -> &'_ I64, found number",
+            "expected for[origin call1 where _: Sized] fnptr(&'call1 Box[_], for[origin call2 where _: Sized] fnptr(&'call2 Box[_], &'call1 I64, &'call0 I64) -> &'_ I64) -> &'_ I64, found number",
         ),
         (
             "struct Box[T]{value:T}\nfn main()->I64{let f:for[origin outer where 'outer:'outer] fnptr(&'outer Box[_],fnptr(&'outer I64)->&'outer I64)->Bool=7;0}",
-            "expected for[origin call0 where 'call0: 'call0] fnptr(&'call0 Box[_], fnptr(&'call0 I64) -> &'call0 I64) -> Bool, found number",
+            "expected for[origin call0 where 'call0: 'call0, _: Sized] fnptr(&'call0 Box[_], fnptr(&'call0 I64) -> &'call0 I64) -> Bool, found number",
         ),
     ] {
         let error = check_source(source)

@@ -457,6 +457,10 @@ fn opening_rejects_unclosed_parameters_in_every_interface_component() {
             }],
             ..PointerContract::closed(vec![], Ty::Unit)
         },
+        PointerContract {
+            type_requirements: vec![TypeRequirement::Sized(Ty::ByteView(temporary))],
+            ..PointerContract::closed(vec![], Ty::Unit)
+        },
         PointerContract::closed(vec![nested(vec![], Ty::ByteView(temporary))], Ty::Unit),
         PointerContract::closed(vec![], Ty::Record(0, vec![Argument::Origin(temporary)])),
     ];

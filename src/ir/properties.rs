@@ -30,7 +30,26 @@ impl Properties {
     }
 }
 
+impl Ty {
+    // Nominal values have fixed layouts under their formation requirements.
+    // Reference layout is fixed per instantiation, independently of its target.
+    pub(crate) fn known_sized(&self) -> Option<bool> {
+        match self {
+            Self::Parameter(_) | Self::TypeVariable(_) => None,
+            _ => Some(true),
+        }
+    }
+}
+
 impl CheckedProgram {
+    pub(crate) fn value_requirements(&self, ty: &Ty) -> Vec<TypeRequirement> {
+        let mut requirements = self.type_requirements(ty);
+        if ty.known_sized() != Some(true) {
+            requirements.push(TypeRequirement::Sized(ty.clone()));
+        }
+        requirements
+    }
+
     // Ordinary application/storage requirements stop at an invocation frame.
     // Ty::terms still includes the entire domain for dependency/substitution
     // queries; it is not a storage-WF traversal.
@@ -38,7 +57,27 @@ impl CheckedProgram {
         let mut requirements = vec![];
         let mut pending = vec![ty];
         while let Some(ty) = pending.pop() {
+            let mut require_sized = |item: &Ty| {
+                if item.known_sized() != Some(true) {
+                    let required = TypeRequirement::Sized(item.clone());
+                    if !requirements.contains(&required) {
+                        requirements.push(required);
+                    }
+                }
+            };
+            match ty {
+                Ty::List(item) => require_sized(item),
+                Ty::Result(ok, error) => {
+                    require_sized(ok);
+                    require_sized(error);
+                }
+                _ => {}
+            }
             for required in self.application_type_requirements(ty) {
+                if matches!(&required, TypeRequirement::Sized(ty) if ty.known_sized() == Some(true))
+                {
+                    continue;
+                }
                 if !requirements.contains(&required) {
                     requirements.push(required);
                 }

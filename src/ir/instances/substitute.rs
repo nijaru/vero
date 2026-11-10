@@ -29,9 +29,9 @@ pub(super) fn instance(
     signature.result = substitution.ty(&signature.result);
     for requirement in &mut signature.type_requirements {
         match requirement {
-            TypeRequirement::Copy(ty) | TypeRequirement::Outlives { ty, .. } => {
-                *ty = substitution.ty(ty)
-            }
+            TypeRequirement::Copy(ty)
+            | TypeRequirement::Sized(ty)
+            | TypeRequirement::Outlives { ty, .. } => *ty = substitution.ty(ty),
         }
     }
     let locals = template

@@ -115,6 +115,7 @@ pub(in crate::check) fn resolve(
     for required in &mut scope.type_requirements {
         *required = match required {
             TypeRequirement::Copy(ty) => TypeRequirement::Copy(ty.substitute(&replace)),
+            TypeRequirement::Sized(ty) => TypeRequirement::Sized(ty.substitute(&replace)),
             TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
                 ty: ty.substitute(&replace),
                 origin: replace(*origin),

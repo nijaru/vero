@@ -144,12 +144,13 @@ impl<'a> Substitution<'a> {
 pub(crate) enum TypeRequirement {
     Outlives { ty: Ty, origin: Origin },
     Copy(Ty),
+    Sized(Ty),
 }
 
 impl TypeRequirement {
     pub fn ty(&self) -> &Ty {
         match self {
-            Self::Outlives { ty, .. } | Self::Copy(ty) => ty,
+            Self::Outlives { ty, .. } | Self::Copy(ty) | Self::Sized(ty) => ty,
         }
     }
 
@@ -160,6 +161,7 @@ impl TypeRequirement {
                 origin: substitution.origin(*origin),
             },
             Self::Copy(ty) => Self::Copy(substitution.ty(ty)),
+            Self::Sized(ty) => Self::Sized(substitution.ty(ty)),
         }
     }
 }

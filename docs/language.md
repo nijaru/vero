@@ -170,6 +170,16 @@ fn main() -> I64 {
 }
 ```
 
+`Sized` is an intrinsic layout requirement, written `[T: Sized]` or `where T: Sized`.
+There is no universal implicit bound: reference-only and unused type parameters stay
+unrestricted. Owned parameters/results, inline fields and List/Result formation
+publish their Sized requirements from the whole written interface before body
+checking. Transparent aliases preserve these requirements. A body-only need, such
+as `swap` through two `&mut T` parameters, requires an explicit bound. Copy implies
+Sized, not the reverse. Callback value positions place their requirements in the
+callback's invocation domain, not the enclosing function's assumptions.
+`Slice[T]` and fat slice references are not implemented yet.
+
 Every declaration is checked under rigid parameters, including unused functions.
 Unknown T grants no Copy, arithmetic, equality, or arbitrary members. Acquisition,
 receiver adjustment, pattern acquisition, and reachability are frozen at declaration
@@ -1645,7 +1655,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, usable general exclusive elements and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), tuples/named payloads/arrays/const subset, operators, indexing, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and intrinsic Sized requirements; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, including referent-borrowing get_mut/split_at_mut and native unsized slice references; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

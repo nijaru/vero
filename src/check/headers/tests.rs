@@ -87,6 +87,113 @@ fn front_end(
 }
 
 #[test]
+fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
+    for (source, required) in [
+        ("fn f[T](value:T)->Unit{}", true),
+        ("fn f[T]()->T{loop{}}", true),
+        ("fn f[T]()->List[T]{loop{}}", true),
+        ("type Values[T]=List[T]\nfn f[T]()->Values[T]{loop{}}", true),
+        ("type Empty[T:Sized]=Unit\nfn f[T]()->Empty[T]{}", true),
+        ("fn f[T](value:&T)->&T{value}", false),
+        (
+            "type Identity[T]=T\nfn f[T](value:&Identity[T])->&T{value}",
+            false,
+        ),
+        ("fn f[T]()->Unit{}", false),
+    ] {
+        front_end(source, |program, _, _| {
+            let parameter = Ty::Parameter(TypeParameter {
+                owner: Owner::Function(0),
+                index: 0,
+            });
+            assert_eq!(
+                program.signatures[0]
+                    .type_requirements
+                    .contains(&TypeRequirement::Sized(parameter)),
+                required,
+                "{source}"
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+    for source in [
+        "fn f[T](callback:fnptr(T)->Bool)->Unit{}",
+        "fn f[T,'a](callback:fnptr()->&'a List[T])->Unit where T:'a {}",
+        "type Empty[T:Sized]=Bool\nfn f[T](callback:fnptr()->Empty[T])->Unit{}",
+    ] {
+        front_end(source, |program, _, _| {
+            let signature = &program.signatures[0];
+            assert!(
+                signature
+                    .type_requirements
+                    .iter()
+                    .all(|required| !matches!(required, TypeRequirement::Sized(_)))
+            );
+            let Ty::FunctionPointer(contract) = &signature.params[0].ty else {
+                panic!("callback type")
+            };
+            let parameter = Ty::Parameter(TypeParameter {
+                owner: Owner::Function(0),
+                index: 0,
+            });
+            assert!(
+                contract
+                    .type_requirements
+                    .contains(&TypeRequirement::Sized(parameter))
+            );
+            Ok(())
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn nominal_sized_requirements_follow_inline_storage_not_phantom_arguments() {
+    let program = crate::check_source("struct Inline[T]{value:T}\nstruct RefOnly['a,T]{value:&'a T}\nstruct Phantom[T]{id:I64}\nstruct Container[T]{values:List[T]}\nenum Maybe[T]{Some(T),None}\nfn main()->I64{0}").unwrap();
+    for (name, required) in [
+        ("Inline", true),
+        ("RefOnly", false),
+        ("Phantom", false),
+        ("Container", true),
+    ] {
+        let (id, declaration) = program
+            .records
+            .iter()
+            .enumerate()
+            .find(|(_, declaration)| declaration.name == name)
+            .expect("fixture record");
+        let parameter = Ty::Parameter(TypeParameter {
+            owner: Owner::Record(id),
+            index: 0,
+        });
+        assert_eq!(
+            declaration
+                .type_requirements
+                .contains(&TypeRequirement::Sized(parameter)),
+            required,
+            "{}",
+            declaration.name
+        );
+    }
+    let (id, declaration) = program
+        .enums
+        .iter()
+        .enumerate()
+        .find(|(_, declaration)| declaration.name == "Maybe")
+        .expect("fixture enum");
+    let parameter = Ty::Parameter(TypeParameter {
+        owner: Owner::Enum(id),
+        index: 0,
+    });
+    assert!(
+        declaration
+            .type_requirements
+            .contains(&TypeRequirement::Sized(parameter))
+    );
+}
+
+#[test]
 fn input_facts_freeze_all_parameters_and_output_facts_must_be_proved() {
     for parameters in ["value:T, witness:Checked[T]", "witness:Checked[T], value:T"] {
         front_end(

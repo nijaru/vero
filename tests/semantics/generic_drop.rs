@@ -54,12 +54,16 @@ fn hook_binders_follow_the_checked_target_not_nominal_slot_order() {
 #[test]
 fn unused_layouts_and_hooks_do_not_select_generic_cleanup() {
     let directory = Directory::new();
-    for (name, body) in [
-        ("unused-layout", ""),
-        ("unused-growing-hook", "let x: G[List[T]] = G { n: 0 }"),
+    for (name, parameter, body) in [
+        ("unused-layout", "T", ""),
+        (
+            "unused-growing-hook",
+            "T:Sized",
+            "let x: G[List[T]] = G { n: 0 }",
+        ),
     ] {
         let source = format!(
-            "struct G[T] {{ n: I64 }}\n\
+            "struct G[{parameter}] {{ n: I64 }}\n\
              impl[T] Drop for G[T] {{ fn drop(self: &mut G[T]) -> Unit {{ {body} }} }}\n\
              fn unused() -> Unit {{ let g: G[I64] = G {{ n: 0 }} }}\n\
              struct Unused {{ g: G[I64] }}\n\
@@ -80,17 +84,17 @@ fn selected_cleanup_growth_diagnoses_without_rejecting_symbolic_source() {
         ("direct", "", "let x: G[List[T]] = G { n: 0 }"),
         (
             "mutual",
-            "struct H[T] { n: I64 }\nimpl[T] Drop for H[T] { fn drop(self: &mut H[T]) -> Unit { let g: G[T] = G { n: 0 } } }",
+            "struct H[T:Sized] { n: I64 }\nimpl[T] Drop for H[T] { fn drop(self: &mut H[T]) -> Unit { let g: G[T] = G { n: 0 } } }",
             "let h: H[List[T]] = H { n: 0 }",
         ),
         (
             "through-call",
-            "fn make[T]() -> Unit { let g: G[T] = G { n: 0 } }",
+            "fn make[T:Sized]() -> Unit { let g: G[T] = G { n: 0 } }",
             "make[List[T]]()",
         ),
     ] {
         let source = format!(
-            "struct G[T] {{ n: I64 }}\n\
+            "struct G[T:Sized] {{ n: I64 }}\n\
              impl[T] Drop for G[T] {{ fn drop(self: &mut G[T]) -> Unit {{ {body} }} }}\n\
              {extra}\nfn main() -> I64 {{ let g: G[I64] = G {{ n: 0 }}; 0 }}"
         );

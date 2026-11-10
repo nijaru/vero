@@ -159,6 +159,7 @@ fn requirements(
         .iter()
         .map(|required| match required {
             TypeRequirement::Copy(value) => TypeRequirement::Copy(ty(value)),
+            TypeRequirement::Sized(value) => TypeRequirement::Sized(ty(value)),
             TypeRequirement::Outlives {
                 ty: value,
                 origin: shorter,

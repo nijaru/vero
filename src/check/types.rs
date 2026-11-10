@@ -294,7 +294,7 @@ impl Names<'_> {
                                     }));
                                 let mut expansion =
                                     template.instantiate(program, id, arguments, syntax.span)?;
-                                expansion.freshen_pointers(&self.aliases, syntax.span)?;
+                                expansion.freshen_pointers(program, &self.aliases, syntax.span)?;
                                 origins.pointer_wf.extend(expansion.pointer_wf);
                                 for (longer, shorter) in expansion.requirements.iter() {
                                     origins.requirements.require(longer, shorter);

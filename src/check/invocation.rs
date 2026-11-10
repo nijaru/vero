@@ -84,6 +84,7 @@ impl PointerWf {
         {
             *required = match required {
                 TypeRequirement::Copy(ty) => TypeRequirement::Copy(types(ty)),
+                TypeRequirement::Sized(ty) => TypeRequirement::Sized(types(ty)),
                 TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
                     ty: types(ty),
                     origin: origins(*origin),
@@ -101,6 +102,7 @@ impl PointerWf {
 
     pub fn freshen(
         &mut self,
+        program: &CheckedProgram,
         aliases: &super::aliases::Aliases<'_>,
         span: Span,
         replacements: &mut Vec<(Ty, Ty)>,
@@ -117,15 +119,54 @@ impl PointerWf {
         self.substitute(&reparent, &|ty| ty.substitute(&reparent));
         self.invocation_owner = owner;
         for nested in &mut self.nested {
-            nested.freshen(aliases, span, replacements)?;
+            nested.freshen(program, aliases, span, replacements)?;
         }
         // Rewrite all retained terms as well as the expanded signature. Erased
         // arguments can contain an independently scoped pointer themselves.
         let nested = std::mem::take(&mut self.nested);
         self.substitute(&|origin| origin, &|ty| replace(ty, replacements));
         self.nested = nested;
+        self.refresh_sized(program);
         replacements.push((previous, self.template.clone()));
         Ok(())
+    }
+
+    fn interface_sized(&self, program: &CheckedProgram) -> Vec<TypeRequirement> {
+        let Ty::FunctionPointer(template) = &self.template else {
+            unreachable!("pending pointer")
+        };
+        let mut required = vec![];
+        for ty in template
+            .params
+            .iter()
+            .chain(std::iter::once(&template.result))
+        {
+            required.extend(program.value_requirements(ty));
+        }
+        for ty in self
+            .input_validation_terms
+            .iter()
+            .chain(&self.output_validation_terms)
+        {
+            required.extend(program.type_requirements(ty));
+        }
+        required.extend(self.output_type_requirements.iter().cloned());
+        required.retain(|required| matches!(required, TypeRequirement::Sized(_)));
+        required
+    }
+
+    fn refresh_sized(&mut self, program: &CheckedProgram) {
+        // Alias templates may predate final nominal requirements. Refresh the
+        // published pending type as well as its eventual invocation domain.
+        for required in self.interface_sized(program) {
+            if !self.domain_type_requirements.contains(&required) {
+                self.domain_type_requirements.push(required);
+            }
+        }
+        let Ty::FunctionPointer(template) = &mut self.template else {
+            unreachable!("pending pointer")
+        };
+        template.type_requirements = self.domain_type_requirements.clone();
     }
 
     fn inventory<'a>(&'a self, records: &mut Vec<&'a Self>) {
@@ -154,10 +195,15 @@ impl PointerWf {
         };
         let mut domain = self.domain_bounds.clone();
         let mut typed = self.domain_type_requirements.clone();
-        for ty in template.params.iter().chain(&self.input_validation_terms) {
+        for ty in &template.params {
             well_formed::requirements(program, ty, &mut domain);
             typed.extend(program.type_requirements(ty));
         }
+        for ty in &self.input_validation_terms {
+            well_formed::requirements(program, ty, &mut domain);
+            typed.extend(program.type_requirements(ty));
+        }
+        typed.extend(self.interface_sized(program));
         let mut scope = Scope::declaration(self.invocation_owner, &[])?;
         for required in parameters::expand_requirements(program, &typed) {
             scope.require(required);
@@ -168,7 +214,7 @@ impl PointerWf {
         merge(&mut bounds, &domain);
         let mut assumptions = enclosing_types.to_vec();
         assumptions.extend(domain_types.clone());
-        parameters::validate_copy(program, &domain_types, self.span)?;
+        parameters::validate_requirements(program, &domain_types, self.span)?;
 
         let mut output_scope = Scope::declaration(self.invocation_owner, &[])?;
         output_scope.output_origins = self.output_origins.clone();
@@ -435,6 +481,7 @@ pub(super) fn replace_requirements(
     for required in requirements {
         *required = match required {
             TypeRequirement::Copy(ty) => TypeRequirement::Copy(replace(ty, replacements)),
+            TypeRequirement::Sized(ty) => TypeRequirement::Sized(replace(ty, replacements)),
             TypeRequirement::Outlives { ty, origin } => TypeRequirement::Outlives {
                 ty: replace(ty, replacements),
                 origin: *origin,
@@ -547,7 +594,7 @@ impl Names<'_> {
             params: inputs,
             result: output,
         }));
-        outer.pointer_wf.push(PointerWf {
+        let mut pending = PointerWf {
             span: syntax.span,
             invocation_owner: owner,
             domain_bounds,
@@ -557,9 +604,12 @@ impl Names<'_> {
             output_type_requirements: scope.type_requirements,
             output_validation_terms: scope.type_arguments,
             output_origins: scope.output_origins,
-            template: template.clone(),
+            template,
             nested: scope.pointer_wf,
-        });
+        };
+        pending.refresh_sized(program);
+        let template = pending.template.clone();
+        outer.pointer_wf.push(pending);
         Ok(template)
     }
 }

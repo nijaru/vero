@@ -180,8 +180,9 @@ no top-level origin arguments supply only type slots; any origin argument select
 the full mixed vector. Omitted origins use the existing input/output/local rules,
 not field definitions or body-derived relationships. `src/ir/parameters.rs` receives
 complete declaration-ordered vectors, keeps the two rigid namespaces separate, and
-substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)` separate from direct
-`TypeOutlives(T, 'a)` terms. Both retain the actual argument under substitution;
+substitutes typed arguments simultaneously. Typed requirements keep `Copy(T)`,
+`Sized(T)` and direct `TypeOutlives(T, 'a)` terms separate. Each retains the actual
+argument under substitution;
 Copy is checked after final nominal/Drop classification, including field,
 implementation-target, and unused alias obligations. Copy bounds do not change
 MustUse or grant unknown templates operational authority. Type-outlives substitution reduces
@@ -191,7 +192,7 @@ checks, including nominal requirement closure. Declaration/header type arguments
 are explicit; local omitted vectors and `_` slots join the lexical component
 solver. Alias holes have source-site identities, distinct from rigid parameters.
 Erased holes remain registered and must resolve too. Inferred type terms close
-before access checking, and Copy requirements use lexical declaration facts.
+before access checking, and Copy/Sized requirements use lexical declaration facts.
 Type-outlives requirements survive closing, including erased arguments; the
 access walk discharges them with checked region evidence and actual suppliers.
 The alias size preflight follows component links without materializing repeated replacements.
@@ -225,6 +226,15 @@ nominal-recursion depth limit.
 
 Function templates resolve once under rigid parameters and complete input facts.
 Headers validate complete input well-formedness and conditional Copy requirements.
+Intrinsic Sized kinds come from all written value positions, including results,
+and type-formation requirements. Reference targets and phantom arguments do not
+acquire an implicit kind. Only Sized requirements from outputs become header
+assumptions; other output obligations still need proof. Inline nominal fields and
+List/Result elements propagate these kinds through aliases and applications.
+Copy entails Sized. Callback kinds stay in their private invocation frame, and
+body-only layout operations prove Sized against the frozen enclosing signature.
+The current concrete types are all Sized; unsized slice referents and fat-reference
+lowering remain unimplemented.
 Source parameter ownership is structural, with no Passing flag in signatures or
 local metadata. Ordinary argument inference matches the complete written type;
 there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`

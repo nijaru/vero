@@ -120,6 +120,9 @@ impl PointerContract {
                     TypeRequirement::Copy(ty) => {
                         TypeRequirement::Copy(ty.rewrite(depth, origins, types))
                     }
+                    TypeRequirement::Sized(ty) => {
+                        TypeRequirement::Sized(ty.rewrite(depth, origins, types))
+                    }
                 })
                 .collect(),
             params: self

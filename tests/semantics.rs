@@ -178,6 +178,8 @@ mod resources_example;
 mod result_envelopes;
 #[path = "semantics/result_recovery.rs"]
 mod result_recovery;
+#[path = "semantics/sized.rs"]
+mod sized;
 #[path = "semantics/sizes.rs"]
 mod sizes;
 #[path = "semantics/slicing.rs"]

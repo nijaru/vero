@@ -27,7 +27,7 @@ fn vacant_families_survive_wrapping_cleanup_and_error_propagation_natively() {
 struct Token {{ id:I64 }}
 impl Drop for Token {{ fn drop(self:&mut Token)->Unit{{let _=print_i64(self.id)}} }}
 fn propagate[T](error:I64)->Result[T,I64]{{let _=relay[T,I64](error)?;loop{{}}}}
-fn vacant_carriers[T]()->Unit{{
+fn vacant_carriers[T:Sized]()->Unit{{
     var rows:List[Result[T,I64]]=list()
     rows.push(empty[T,I64](0))
     rows.push(empty[T,I64](1))

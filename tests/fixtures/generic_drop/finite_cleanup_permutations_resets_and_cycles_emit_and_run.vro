@@ -13,7 +13,7 @@ impl[T] Drop for Reset[T] {
         if self.n > 0 { let next: Reset[I64] = Reset { n: self.n - 1 } }
     }
 }
-struct A[T] { n: I64 }
+struct A[T:Sized] { n: I64 }
 struct B[T] { n: I64 }
 impl[T] Drop for A[T] {
     fn drop(self: &mut A[T]) -> Unit {

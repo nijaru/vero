@@ -33,7 +33,10 @@ pub(super) fn nominal_bounds<'a>(
                     .collect(),
                 _ => unreachable!("nominal owner"),
             };
-            for ty in terms.into_iter().chain(arguments(owner)) {
+            for ty in terms {
+                typed.extend(program.value_requirements(ty));
+            }
+            for ty in arguments(owner) {
                 typed.extend(program.type_requirements(ty));
             }
             let retained = match owner {

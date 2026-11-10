@@ -70,19 +70,22 @@ pub(super) fn known_copy(program: &crate::ir::CheckedProgram, ty: &Ty) -> Option
     visit(program, ty, &mut BTreeMap::new())
 }
 
-pub(super) fn validate_copy(
+pub(super) fn validate_requirements(
     program: &crate::ir::CheckedProgram,
     requirements: &[TypeRequirement],
     span: Span,
 ) -> Result<()> {
     for required in requirements {
-        if let TypeRequirement::Copy(ty) = required
-            && known_copy(program, ty) == Some(false)
-        {
+        let (ty, property, known) = match required {
+            TypeRequirement::Copy(ty) => (ty, "Copy", known_copy(program, ty)),
+            TypeRequirement::Sized(ty) => (ty, "Sized", ty.known_sized()),
+            TypeRequirement::Outlives { .. } => continue,
+        };
+        if known == Some(false) {
             return Err(Diagnostic::new(
                 span,
                 "T001",
-                format!("{} does not satisfy Copy", program.type_name(ty)),
+                format!("{} does not satisfy {property}", program.type_name(ty)),
             ));
         }
     }
@@ -98,14 +101,19 @@ pub(super) fn expand_requirements(
     let mut pending = requirements.to_vec();
     let mut seen = BTreeSet::new();
     let mut result = vec![];
+    let mut sized = vec![];
     while let Some(required) = pending.pop() {
+        if !seen.insert(required.clone()) {
+            continue;
+        }
         let (ty, origin) = match &required {
+            TypeRequirement::Sized(ty) => {
+                sized.push(ty.clone());
+                continue;
+            }
             TypeRequirement::Copy(ty) => (ty, None),
             TypeRequirement::Outlives { ty, origin } => (ty, Some(*origin)),
         };
-        if !seen.insert((ty.clone(), origin)) {
-            continue;
-        }
         let children = match ty {
             Ty::Record(id, _) if origin.is_some() || program.records[*id].destructor.is_none() => {
                 (0..program.records[*id].fields.len())
@@ -136,6 +144,11 @@ pub(super) fn expand_requirements(
                 Some(origin) => TypeRequirement::Outlives { ty, origin },
                 None => TypeRequirement::Copy(ty),
             });
+        }
+    }
+    for ty in sized {
+        if ty.known_sized() != Some(true) && !copy_under(program, &ty, &result) {
+            result.push(TypeRequirement::Sized(ty));
         }
     }
     result
@@ -278,6 +291,10 @@ pub(super) fn requirement_holds(
 ) -> bool {
     match required {
         TypeRequirement::Copy(ty) => copy_under(program, ty, assumptions),
+        TypeRequirement::Sized(ty) => ty.known_sized().unwrap_or_else(|| {
+            assumptions.contains(&TypeRequirement::Sized(ty.clone()))
+                || copy_under(program, ty, assumptions)
+        }),
         TypeRequirement::Outlives { ty, origin } => {
             type_outlives(program, ty, *origin, assumptions, bounds)
         }
@@ -307,6 +324,7 @@ pub(super) fn prove_requirements(
                     program.type_name(required.ty()),
                     match required {
                         TypeRequirement::Copy(_) => "Copy".into(),
+                        TypeRequirement::Sized(_) => "Sized".into(),
                         TypeRequirement::Outlives { origin, .. } => program.origin_name(*origin),
                     },
                 ),
@@ -487,7 +505,7 @@ impl Scope {
     pub fn require(&mut self, required: TypeRequirement) {
         match required {
             TypeRequirement::Outlives { ty, origin } => self.require_type_outlives(&ty, origin),
-            TypeRequirement::Copy(_) => {
+            TypeRequirement::Copy(_) | TypeRequirement::Sized(_) => {
                 if !self.type_requirements.contains(&required) {
                     self.type_requirements.push(required);
                 }
