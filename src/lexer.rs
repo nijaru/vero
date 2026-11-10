@@ -102,6 +102,7 @@ fn scan<'a>(
         offset: 0,
     };
     let mut tokens = Vec::new();
+    let mut after_dot = false;
     while lexer.offset < text.len() {
         let start = lexer.offset;
         let byte = text.as_bytes()[start];
@@ -187,7 +188,7 @@ fn scan<'a>(
             }
             Kind::Origin(&text[name_start..lexer.offset])
         } else if byte.is_ascii_digit() {
-            lexer.number()?
+            lexer.number(!after_dot)?
         } else if byte == b'"' {
             let bytes = lexer.string()?;
             if std::str::from_utf8(&bytes).is_err() {
@@ -265,6 +266,11 @@ fn scan<'a>(
                 }
             }
         };
+        // Selector chains remain separate across comments and permitted
+        // newlines; ordinary decimal literals still use maximal munch.
+        if !matches!(kind, Kind::Newline) {
+            after_dot = matches!(kind, Kind::Dot);
+        }
         tokens.push(Token {
             kind,
             span: lexer.span(start, lexer.offset),
@@ -315,7 +321,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn number(&mut self) -> Result<Kind<'a>> {
+    fn number(&mut self, allow_fraction: bool) -> Result<Kind<'a>> {
         let start = self.offset;
         if matches!(
             self.text.as_bytes().get(start..start + 2),
@@ -325,7 +331,8 @@ impl<'a> Lexer<'a> {
         }
         self.decimal_digits()?;
         let mut floating = false;
-        if self.text.as_bytes().get(self.offset) == Some(&b'.')
+        if allow_fraction
+            && self.text.as_bytes().get(self.offset) == Some(&b'.')
             && self
                 .text
                 .as_bytes()
@@ -708,6 +715,81 @@ mod tests {
             assert!(text.is_char_boundary(error.span.start));
             assert!(text.is_char_boundary(error.span.end));
             assert!(error.span.start < error.span.end);
+        }
+    }
+
+    #[test]
+    fn positional_selector_chains_do_not_merge_into_float_literals() {
+        for (source, expected) in [
+            (
+                "nested.0.1",
+                vec![
+                    Kind::Ident("nested"),
+                    Kind::Dot,
+                    Kind::Int("0"),
+                    Kind::Dot,
+                    Kind::Int("1"),
+                    Kind::Eof,
+                ],
+            ),
+            (
+                "nested.\n# comment\n12.034",
+                vec![
+                    Kind::Ident("nested"),
+                    Kind::Dot,
+                    Kind::Newline,
+                    Kind::Newline,
+                    Kind::Int("12"),
+                    Kind::Dot,
+                    Kind::Int("034"),
+                    Kind::Eof,
+                ],
+            ),
+            (
+                "1.0 1.0e+2 1e2 0..1 0..=1",
+                vec![
+                    Kind::Float("1.0"),
+                    Kind::Float("1.0e+2"),
+                    Kind::Float("1e2"),
+                    Kind::Int("0"),
+                    Kind::DotDot,
+                    Kind::Int("1"),
+                    Kind::Int("0"),
+                    Kind::DotDotEq,
+                    Kind::Int("1"),
+                    Kind::Eof,
+                ],
+            ),
+            (
+                "nested.1e2 nested.0x10 nested.0_1",
+                vec![
+                    Kind::Ident("nested"),
+                    Kind::Dot,
+                    Kind::Float("1e2"),
+                    Kind::Ident("nested"),
+                    Kind::Dot,
+                    Kind::Int("0x10"),
+                    Kind::Ident("nested"),
+                    Kind::Dot,
+                    Kind::Int("0_1"),
+                    Kind::Eof,
+                ],
+            ),
+        ] {
+            let actual = lex(source, 9).unwrap();
+            assert_eq!(
+                actual.iter().map(|token| &token.kind).collect::<Vec<_>>(),
+                expected.iter().collect::<Vec<_>>(),
+                "{source}"
+            );
+            for token in actual {
+                assert_eq!(token.span.source, 9);
+                assert!(source.is_char_boundary(token.span.start));
+                assert!(source.is_char_boundary(token.span.end));
+                if let Kind::Int(digits) | Kind::Float(digits) = token.kind {
+                    assert_eq!(&source[token.span.start..token.span.end], digits);
+                }
+            }
         }
     }
 
