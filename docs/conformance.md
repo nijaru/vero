@@ -201,6 +201,7 @@ function-pointer case at depth 12 without timing assertions.
 | Owned record-field transfers | tests/semantics/field_transfers.rs; tests/fixtures/field_transfers/; tests/semantics/{checking,diagnostics,patterns}.rs | Native unknown-A/B extraction, immutable local/parameter transfer, affine borrowed rows and exclusive Slice fields through imported named helpers, concrete affine Drop function-pointer results, correlated field presence/DATA and outgoing values across remaining sibling hooks, Pool/Lease sibling publication with recheckout and retained-backing rejection, disjoint field moves during nested indexed-address capture with overlapping mutation rejected at its span, both conditional cleanup paths, repaired backedges, nested/subtree/root replacement, temporary remainder regions, interrupted return/error/break repair, consumed record payloads, and distinct zero-sized Drop flags. Checker-only intended B001/B004/B002/B003 cases protect incomplete whole use, missing ancestors, repeated extraction, immutable repair, custom-Drop ancestors, borrowed/indexed holes, actual slot leases, remaining cleanup loans, temporary escape and jointly unusable immediate projections. Copy proofs preserve fields; concrete Copy specialization does not rescue an unbounded generic move. This does not qualify tuples, arrays, Box, closures, or the pre-existing opaque-family/repeated-port callable gaps. |
 | Structural tuples | tests/semantics/tuples.rs; tests/fixtures/tuples/; src/parser.rs; src/ir/type_names/tests.rs; src/backend/mlir/layout.rs | Structural identity, Unit/grouping/singleton reification and formatting, decimal selectors and checked ordinal bounds, local inference without projection-arity guessing, interface Sized/Copy/privacy and inhabitation. Native named/indirect independent exclusive Slice results, imported affine borrowed-row packing/extraction, generic closed affine pointer inputs, callee snapshots, selected pattern residue/guards, actual descriptor-slot leases, temporary cleanup, conditional holes/repair, ZST flags and tuple List-element drop callbacks. Generic shared Slice projection of a tuple element preserves a fat shared descriptor beyond the tuple-list metadata and Token cleanup. Pool/Lease publication composes through nested tuple/Result outputs and retains real backing loans. Negatives check only and assert ownership/lifetime/grammar reasons, including joint literal readiness before immediate projection and RHS readiness after destination effects. Bare unused tuple/record products warn W001 and clean sibling hooks in order; nested products, block results, selected temporary residue and explicit discard retain their distinct cleanup timing. The recursive authority unit in src/check/authority.rs inspects empty DATA/conditional-DATA/derived publication for both tuple result ports across ghost, named-recursive, raw factory and wrapper calls, without treating normal-return V/E as established G. This does not qualify split, arrays, closures, general opaque/repeated callable ports, or native32. |
 | Sparse owned-product cost and correlation | src/check/body/ownership.rs tests; src/check/body/capabilities/current/tests.rs; src/backend/mlir/tests.rs; tests/semantics/field_transfers.rs | A compact depth-8 binary nominal DAG starts with one source presence fact; field operations and cleanup retain only selected overrides. Late descendant materialization and missing-field schema joins preserve presence/DATA correlation and do not confuse a partial parent's presence with whole readiness. Cleanup-free native ownership metadata is constant. Depth-4/8/12 source checks and a selected depth-12 affine function with field moves preserve successful checking/native execution without timing assertions. No general compiler-cost bound is claimed for arbitrary cleanup effects or type families. |
+| Temporary ownership identity | tests/semantics/temporary_identity.rs; tests/fixtures/tuples/identity.vro | Redundant move of a fresh exclusively borrowing owner reproduced B002 before the fix. Native ordinary/nested move, block/if/match/loop results, coercion, field selection and residue, replacement, generic consumption and resource forwarding destroy each owner once on both branch paths. Completion and finite effects use recorded ownership rather than diagnostic spans; loop jump targets survive rewritten expression spans. Ghost publication checks keep established G separate from normal-return V/E. |
 | Function/intrinsic preparation | tests/semantics/reservations.rs; tests/semantics/checking.rs; tests/semantics/records.rs | Direct/adjusted exclusive addresses versus actual descriptors, scalar reads before activation, parent rebinding, slot guards, nested-call conflicts, selective loop/return cancellation, acquired-prefix cleanup, builtin mutable receivers, same-List Copy reads; initialized exchange uses the same lifecycle |
 | Function pointers | tests/semantics/{function_values,borrowing_function_values}.rs; src/check/{callable,invocation}.rs unit tests; src/ir/function_pointers.rs; src/backend/mlir/tests.rs; tests/semantics/entry.rs and examples/basics/{callbacks,borrowed_callbacks}.vro | Structural Copy addresses, once-selected generic types, nominal/type-hole inference and independent nested frames; fresh reference and borrowed-record inputs, fixed data origins, conditional Copy domains isolated from enclosing promises, public adaptation under checked declaration facts, and preserved result correlations. Native indirect calls freeze the callee before arguments, retain shared/exclusive results and data beyond temporary Row storage, forward generic read-only results, consume opaque borrowed owners with exactly-once Drop, cancel interrupted preparation, and reuse one comparator across backing-data scopes. The recursive-contract fixture covers unused self formation, independent literal factories, generic callback-slot replacement, same-contract recursive siblings across builder calls, frozen callee selection despite self-replacement, and code-only recursive records. Scoped WF units cover erased alias arguments, completed nominal/input facts, output goals and compositional Copy. Precise T010 gaps remain owned opaque producers/family-to-descriptor adaptation, writable opaque families, repeated outputs/writable ports and dependent nested binders; this is not full callable/closure or general lending qualification. |
 | Acquisition/assignment | tests/semantics/acquisition.rs, tests/semantics/readiness.rs, tests/semantics/owned_headers.rs, tests/semantics/assignment.rs, tests/semantics/exclusive_drop.rs | Owning headers, independent local writability, owned descriptor slots, acquisition with explicit ordinary references and dot-only adjustment, descriptor transfer/reborrow, B001 on implicit field reads/writes through moved descriptors, readonly clamps, uniform ready acquisition and reference formation, completed-value joint usability before immediate projection, rejected suspended local/constructor/pattern/result/discard/exchange transport, RHS-first evaluation and post-destination installation readiness, held operands, skipped targets, cleanup; native long detachment, implicit plain-parent cleanup and abandoned-call cancellation; native generic record shorthand preserves Copy/transfer, borrowing, field order and custom Drop; non-generic Drop field publication preserves the backing loan |
@@ -339,31 +340,46 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | a647581 | Stable 1.99.1 / 23.1.5 | Required gates, records/query, callback/search/slice/index/owned-field and structural-tuple routes below |
+| macOS arm64 | 9bc0c70 | Stable 1.99.1 / 23.1.5 | Required gates, records/query, callback/search/slice/index/owned-field, structural-tuple, temporary-identity and slice-splitting routes below |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At a647581, the workspace suites passed 914 tests in each profile: 248 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 603 semantic tests.
+At 9bc0c70, the workspace suites passed 932 tests in each profile: 251 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 618 semantic tests.
 Native programs used optimization level 2 in both profiles. Formatting, strict
 workspace Clippy and separate runtime rustfmt/clippy-driver checks passed. The prior bbac2ef macOS
 checkpoint passed 893 tests per profile and did not include tuples.
 
-Actual CLI checks/runs covered the records parser/query, examples/basics/generics.vro,
-examples/basics/search.vro and tests/fixtures/shared_search/main.vro. Tuple routes
-used tests/fixtures/tuples/{views,borrowed,patterns,resources}.vro through check/run,
-ownership.vro through build plus execution, discard.vro through check/run with W001
-and ordered cleanup, and patterns.vro through fmt, fmt --check and rechecking the
-formatted source. views.vro printed 11/21/12/22; borrowed.vro
-additionally packed and extracted an affine Row with a nonstatic key through imported
-generic helpers. Tuple ownership, ordinal-grammar and descriptor-slot negatives ran
-through checking only. Structural translations of the existing repeated writable
-Row-Slice pointer and borrowed opaque-output pointer controls still reported their
+The debug CLI checked the records parser and ran records/query, borrowed callbacks,
+search, shared-search, recursive callable-contract and slice-reference controls.
+Both CLI profiles checked and ran examples/basics/generics.vro and tuple fixtures
+views.vro, borrowed.vro, patterns.vro, resources.vro and ownership.vro. Explicit CLI
+builds and binary execution also covered ownership.vro, discard.vro and identity.vro.
+Unused products warned W001 and cleaned their initialized parts in order; identity.vro
+printed counters 1 through 17 twice, covering both branch paths. patterns.vro and
+identity.vro passed fmt, fmt --check and rechecking of formatted source; the formatted
+identity program also ran. views.vro printed 11/21/12/22; borrowed.vro packed and
+extracted an affine Row with a nonstatic key through imported generic helpers.
+Tuple ownership, ordinal-grammar and descriptor-slot negatives ran through checking
+only. Structural translations of the existing repeated writable Row-Slice pointer
+and borrowed opaque-output pointer controls still reported their
 pre-existing T010 port/adaptation limits; neither was executed. The product-packing
 unit model separately covers 32/64-bit component sizes/alignment, thin/fat reference
-components, coincident zero-sized fields and checked padding overflow. This checkpoint
-does not qualify these changes on Linux or a native32 checker, ABI or runtime.
+components, coincident zero-sized fields and checked padding overflow.
+
+Both CLI profiles checked, built and ran tests/fixtures/splits/{composition,boundaries,
+preparation}.vro, then separately executed each built binary. The formatted composition
+program retained its imported parts.vro module and passed fmt --check, checking and
+execution. These routes cover nested partitions, tuple transport, finite function-pointer
+calls, affine Drop and nonstatic borrowed-row elements, empty endpoints, logical ZSTs,
+mixed alignment, receiver capture before argument effects and cancelled preparation.
+Native tests additionally cover actual descriptor-slot guards, captured nested-index
+storage, invalid mid traps before child addresses, and empty-half indexing traps.
+Intended lifetime/ownership rejections remained checker-only. Established supplier
+publication and joint-result access have separate authority-unit checks. Borrowed
+repeated callable ports and coarse Element-write precision retain their documented limits.
+This checkpoint does not qualify these changes on Linux or a native32 checker, ABI or runtime.
 
 Native Linux used the signed llvm-toolchain-trixie-23 repository at
 [apt.llvm.org](https://apt.llvm.org/), clang-23, llvm-23, mlir-23-tools, and
