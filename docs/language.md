@@ -1537,7 +1537,7 @@ For example, this generic helper can return both children after its local descri
 slot ends:
 
 ```vero
-fn halves[origin s, T](data: &'s mut Slice[T], mid: int)
+fn halves['s, T](data: &'s mut Slice[T], mid: int)
     -> (&'s mut Slice[T], &'s mut Slice[T]) {
     data.split_at_mut(mid)
 }
