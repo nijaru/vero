@@ -16,6 +16,17 @@ impl [T] Option[T] {
         }
     }
 
+    pub fn ok_or[E](self: Option[T], error: E) -> Result[T, E] {
+        match self {
+            Some(value) => {
+                Ok(value)
+            },
+            .None => {
+                Err(error)
+            }
+        }
+    }
+
     pub fn as_ref['s](self: &'s Option[T]) -> Option[&'s T] {
         match self {
             Some(value) => {

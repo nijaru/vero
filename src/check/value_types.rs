@@ -232,7 +232,7 @@ impl ValueTypes<'_> {
                 self.names.symbol(self.module, prefix, span)?;
                 self.nominal(
                     Owner::Enum(id),
-                    value_path.arguments(prefix.len(), span)?,
+                    value_path.arguments_for(prefix.len()),
                     expected,
                     span,
                 )?
@@ -245,12 +245,7 @@ impl ValueTypes<'_> {
                     }
                     ty
                 });
-                self.alias(
-                    id,
-                    value_path.arguments(prefix.len(), span)?,
-                    expected,
-                    span,
-                )?
+                self.alias(id, value_path.arguments_for(prefix.len()), expected, span)?
             }
             _ => return Ok(None),
         };
@@ -260,6 +255,7 @@ impl ValueTypes<'_> {
         {
             return Ok(None);
         }
+        value_path.check_applications(&[prefix.len()], span)?;
         self.applied_constructor(application, name, span)
     }
 

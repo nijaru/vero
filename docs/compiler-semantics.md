@@ -104,8 +104,16 @@ including ordinary function-value formation. Its source body and Option.unwrap s
 private `_trap() -> Never` primitive admitted only in those two keyed embedded modules.
 Unwrap itself is an ordinary consuming enum match. Constructor lookup leaves registered
 inherent members to function-value resolution, including through enum aliases; method
-names are not mistaken for missing variants. Neither operation grants new ownership
-permissions. The trap lowers directly to the existing runtime trap ABI and an unreachable
+names are not mistaken for missing variants. Constructor-specific application-site
+validation runs only after this member distinction, so a generic enum method can
+have its own arguments after the method name, independently of the type prefix.
+Actual variant paths still validate the enum declaration's argument site.
+Option.ok_or is another ordinary consuming match, constructing Ok/Err and cleaning
+up the unused error normally. Its distinct T/E owner colors use the existing closed
+owned-envelope effects, even when instantiated with the same concrete type. It adds
+no adapter intrinsic, specialized-body checking or cleanup privilege.
+
+The trap lowers directly to the existing runtime trap ABI and an unreachable
 terminator, with no placeholder result, caller cleanup or alternate evaluator. Hosted
 precondition failure reports status 70 and its checked standard-source span. An explicit
 std.core import reuses its prelude identity; source counts include that embedded file.

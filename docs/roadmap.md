@@ -622,8 +622,11 @@ compatibility through imported generic nested displacement, including same-inter
 inner-descriptor swaps. Actual old slot leases and ordinary receiver-limited lending
 remain intact. This does not complete opaque-family lending or nested publication.
 Option.unwrap and the ordinary eager assert now support the imported Option-based
-Pool/Lease witness without a Result stand-in. Further Option adapters and ordinary
-trait-based iteration remain separate dependencies.
+Pool/Lease witness without a Result stand-in. Ordinary Option.ok_or now connects
+optional lookup to explicit Result errors, including eager error construction,
+interrupted preparation and unused-error Drop publication while protecting Some's
+payload. Further adapters, consuming callbacks and ordinary trait-based iteration
+remain separate dependencies.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

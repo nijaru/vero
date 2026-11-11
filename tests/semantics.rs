@@ -2,6 +2,8 @@
 mod indexing;
 #[path = "semantics/option.rs"]
 mod option;
+#[path = "semantics/option_ok_or.rs"]
+mod option_ok_or;
 #[path = "semantics/option_resources.rs"]
 mod option_resources;
 #[path = "semantics/preconditions.rs"]

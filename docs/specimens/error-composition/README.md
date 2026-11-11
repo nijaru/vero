@@ -3,11 +3,14 @@
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. It depends on accepted closures, inference-first generic
-defaults, lexical Result handlers, constructor function values and Option.ok_or that the compiler does not
-yet support. Contextual enum
-expressions/patterns, early-exit declarations and named-function infallible `try`
-extraction have support in the [current reference](../../language.md#expressions-control-flow-and-errors);
-that constituent support does not qualify this combined callback program. This is
+defaults, lexical Result handlers and constructor function values that the compiler
+does not yet support. Contextual enum expressions/patterns, early-exit declarations
+and named-function infallible `try` extraction have support in the
+[current reference](../../language.md#expressions-control-flow-and-errors).
+Ordinary Option.ok_or also has a qualified
+[current-spelling caller](../../../tests/fixtures/option_resources/ok-or.vro), including
+affine tickets and eager error cleanup. That does not deliver the deferred closure
+helper or qualify this combined callback program. This is
 not frontend/native, OS-I/O, allocation-refusal or performance qualification.
 
 The [core error contract](../../core-design.md#11-errors-hosted-entry-and-io) owns

@@ -622,8 +622,16 @@ manufacture a payload for None. Some references and their descendants retain the
 carrier's real loans. Ordinary consuming `unwrap(self: Option[T]) -> T` returns the
 actual Some payload or invokes a defined trap on None, without unwinding. It grants
 no descriptor-extraction privilege and adds no Copy or static bound. Option has no
-special propagation or catch protocol; match absence explicitly. Further adapters
-such as ok_or and map are not delivered.
+special propagation or catch protocol; choose an absence policy explicitly.
+
+Ordinary `ok_or[E](self: Option[T], error: E) -> Result[T, E]` acquires both inputs.
+The error expression runs eagerly even for Some. Some returns its actual T in Ok
+and destroys the unused E before returning; None returns the actual E in Err.
+The outgoing payload is protected through cleanup. No Copy/static bound, cloning
+or allocation is added. Unused-error Drop can return a borrowed resource to continuing
+storage: its backing remains borrowed there, rather than being globally released.
+Dot calls and closed method function values use the normal preparation and type
+application rules. Further adapters such as map are not delivered.
 
 Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
 a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
@@ -1381,8 +1389,8 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Beyond Option.as_ref/as_mut/unwrap, ordinary Option/Result adapters and conveniences,
-including Option.ok_or, Result.map_err and Result.unwrap, are future work.
+Beyond Option.as_ref/as_mut/unwrap/ok_or, ordinary Option/Result adapters and
+conveniences, including Result.map_err and Result.unwrap, are future work.
 
 ## Numbers and conversions
 

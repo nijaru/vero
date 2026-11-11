@@ -273,6 +273,7 @@ fn main()->I64{0}
                     | "optional_inputs_three_variants"
                     | "optional_choice_nested"
                     | "optional_choice_three_variants"
+                    | "ok_or"
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Owned)
             } else {
@@ -399,6 +400,7 @@ fn main()->I64{0}
                 | "referenced_data"
                 | "referenced_message"
                 | "indirect_message"
+                | "ok_or"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
         } else if signature.name == "unwrap" {

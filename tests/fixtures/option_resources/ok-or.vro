@@ -1,0 +1,183 @@
+import "pool.vro" as resources
+
+type Maybe[T] = Option[T]
+
+struct Ticket['a] {
+    drops: &'a mut int
+}
+impl ['a] Drop for Ticket['a] {
+    fn drop(self: &mut Ticket['a]) -> Unit {
+        *self.drops = *self.drops + 1
+    }
+}
+
+fn make_error['a](drops: &'a mut int, built: &mut int) -> Ticket['a] {
+    *built = *built + 1
+    Ticket {drops}
+}
+
+fn accounting(present: Bool) -> Unit {
+    var item_drops = 0
+    var error_drops = 0
+    var built = 0
+    let candidate = if present {
+        Some(Ticket {drops: &mut item_drops})
+    } else {
+        None
+    }
+    let selected = candidate.ok_or(make_error(&mut error_drops, &mut built))
+    assert(built == 1)
+    match selected {
+        Ok(item) => {
+            assert(*item.drops == 0)
+            assert(error_drops == 1)
+            let _ = item
+            assert(item_drops == 1)
+        },
+        Err(error) => {
+            assert(item_drops == 0)
+            assert(*error.drops == 0)
+            let _ = error
+            assert(error_drops == 1)
+        }
+    }
+    let _ = print_int(item_drops)
+    let _ = print_int(error_drops)
+    let _ = print_int(built)
+}
+
+struct Marker {
+    n: int
+}
+impl Drop for Marker {
+    fn drop(self: &mut Marker) -> Unit {
+        let _ = print_int(self.n)
+    }
+}
+
+fn cancelled(flag: Bool) -> int {
+    let candidate = Some(Marker {n: 41})
+    let _ = candidate.ok_or({
+            if flag {
+                return 7
+            }
+            Marker {n: 42}
+        })
+    9
+}
+
+fn make_fallible(flag: Bool) -> Result[Marker, int] {
+    if flag {
+        Err(77)
+    } else {
+        Ok(Marker {n: 42})
+    }
+}
+
+fn propagated(flag: Bool) -> Result[int, int] {
+    let _ = Some(Marker {n: 41}).ok_or(make_fallible(flag)?)
+    Ok(9)
+}
+
+fn publication() -> Unit {
+    var backing = 10
+    var outgoing = 1
+    {
+        var pool = resources.Pool.new(&mut backing)
+        let lease = pool.checkout().unwrap()
+        let selected = Some(&mut outgoing).ok_or(lease)
+        match selected {
+            Ok(n) => {
+                *n = 7
+                var again = pool.checkout().unwrap()
+                * *again.get_mut() = 11
+                assert(*n == 7)
+                let _ = print_int(* *again.get())
+            },
+            Err(lease) => {
+                let _ = lease
+                assert(false)
+            }
+        }
+        let missing: Option[int] = None
+        let selected = missing.ok_or(pool.checkout().unwrap())
+        match selected {
+            Err(lease) => {
+                assert(* *lease.get() == 11)
+                let _ = lease
+            },
+            Ok(_) => {
+                assert(false)
+            }
+        }
+        let again = pool.checkout().unwrap()
+        assert(* *again.get() == 11)
+    }
+    assert(outgoing == 7)
+    let _ = print_int(backing)
+}
+
+fn lookup['s](data: &'s Slice[int], index: int) -> Result[&'s int, int] {
+    Ok(data.get(index).ok_or(99)?)
+}
+
+fn main() -> I64 {
+    accounting(true)
+    accounting(false)
+    let _ = print_int(cancelled(true))
+    let _ = print_int(cancelled(false))
+    match propagated(true) {
+        Ok(_) => {
+            return 3
+        },
+        Err(error) => {
+            let _ = print_int(error)
+        }
+    }
+    publication()
+    var values: List[int] = list()
+    values.push(23)
+    match lookup(values.view(), 0) {
+        Ok(value) => {
+            let _ = print_int(*value)
+        },
+        Err(_) => {
+            return 1
+        }
+    }
+    match lookup(values.view(), 1) {
+        Ok(_) => {
+            return 2
+        },
+        Err(error) => {
+            let _ = print_int(error)
+        }
+    }
+    let convert: fnptr(Option[int], Marker) -> Result[int, Marker] = Maybe[int].ok_or[Marker]
+    match convert(Some(5), Marker {n: 44}) {
+        Ok(value) => {
+            let _ = print_int(value)
+        },
+        Err(_) => {
+            return 4
+        }
+    }
+    match convert(None[int], Marker {n: 45}) {
+        Ok(_) => {
+            return 5
+        },
+        Err(error) => {
+            assert(error.n == 45)
+        }
+    }
+    let absent: Option[Never] = None
+    match absent.ok_or(Marker {n: 43}) {
+        Ok(impossible) => {
+            impossible
+        },
+        Err(error) => {
+            assert(error.n == 43)
+        }
+    }
+    0
+}
