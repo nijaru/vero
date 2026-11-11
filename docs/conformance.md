@@ -345,12 +345,35 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | e2e635e | Stable 1.99.1 / 23.1.5 | Required gates, eager Option conversion and records/query CLIs; prior preconditions, Option resources, nested displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
+| macOS arm64 | 72ea8d8 | Stable 1.99.1 / 23.1.5 | Required gates, void/result-omission and records/query CLIs; prior eager Option conversion, preconditions, resources, displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At e2e635e, the workspace suites passed 965 tests in each profile: 253 library,
+At 72ea8d8, the workspace suites passed 970 tests in each profile: 255 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 652 semantic tests.
+Generated programs used optimization level 2 in both profiles. Latest-stable update,
+workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
+and standalone allocator/I/O tests passed. Relative links and anchors passed across
+17 changed documents.
+
+Both CLI profiles checked and built tests/fixtures/void/main.vro with its imported
+helpers.vro, separately executed the binaries, and used run. Output was 1/11/12/4,
+one number per line: logical zero-sized List length, cancelled-argument cleanup,
+ordinary generic destruction, and the updated counter. The route combines omitted
+free/inherent/Drop results, ordinary unary and nullary pointers, identical void/empty-
+tuple generic types, references and Result payloads. Formatting checks covered both
+fixtures and std/{core,option,alloc}.vro; round trips preserved imports, explicit
+versus omitted annotations, both type spellings and native output. Checker-only
+controls rejected meaningful results against the fixed void default, mismatched
+call arity, void as never, and the retired builtin Unit spelling. An explicitly
+declared user alias named Unit remained an ordinary alias, not compatibility support.
+Both profiles checked records main and ran main/query with the supplied input:
+3/name/mode/limit and cpu plus LF. General trait implementation result inheritance
+remains a design witness, not compiler support. This checkpoint is macOS arm64 only;
+Linux, x86-64 and native32 checkpoints do not advance.
+
+At the prior e2e635e checkpoint, the workspace suites passed 965 tests in each profile: 253 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 649 semantic tests.
 Generated programs used optimization level 2 in both profiles. Latest-stable update,
 workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
