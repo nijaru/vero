@@ -209,3 +209,25 @@ mod text;
 mod text_validation;
 #[path = "semantics/traps.rs"]
 mod traps;
+
+#[track_caller]
+fn rejected_at(source: &str, code: &str, message: &str, operation: &str) {
+    // Rejections stay checker-only, even if a regression accepts the program.
+    let error = vero::check_source(source)
+        .err()
+        .unwrap_or_else(|| panic!("accepted intended-negative source: {source}"));
+    assert_eq!(error.code, code, "{source}\n{error:?}");
+    assert!(error.message.contains(message), "{source}\n{error:?}");
+    let mut matches = source.match_indices(operation);
+    let (start, _) = matches.next().expect("expected operation in source");
+    assert!(matches.next().is_none(), "ambiguous operation: {operation}");
+    // Allow a diagnostic on the offending operand within the named operation,
+    // without accepting an unrelated failure elsewhere in the setup or cleanup.
+    assert!(
+        error.span.source == 0
+            && start <= error.span.start
+            && error.span.start < error.span.end
+            && error.span.end <= start + operation.len(),
+        "expected rejection within {operation:?}, got {error:?}\n{source}"
+    );
+}

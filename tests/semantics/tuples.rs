@@ -1,4 +1,7 @@
-use crate::support::{Directory, expect};
+use crate::{
+    rejected_at,
+    support::{Directory, expect},
+};
 use std::process::Command;
 use vero::check_source;
 
@@ -134,22 +137,51 @@ const PRODUCTS: &str = "struct Empty{};fn pair()->(Empty,Empty){(Empty{},Empty{}
 
 #[test]
 fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
-    for (body, code) in [
-        ("let p=pair();let left=p.0;let _=p", "B001"),
-        ("let p=pair();let left=p.0;let _=&p", "B001"),
-        ("let p=pair();let left=p.0;let again=p.0", "B001"),
-        ("let p=pair();let left=p.0;p.0=Empty{}", "B004"),
-        ("var p=(pair(),Empty{});let inner=p.0;p.0.0=Empty{}", "B001"),
-        ("var p=pair();let whole=p;p.0=Empty{}", "B001"),
-        ("let p=(Empty{},);let leaf=p.0;let again=p.0", "B001"),
-        ("let p=pair();if flag{let left=p.0};let _=p", "B001"),
-        ("let p=pair();loop{let left=p.0;if flag{break}}", "B001"),
+    for (body, code, operation) in [
+        ("let p=pair();let left=p.0;let _=p", "B001", "let _=p"),
+        ("let p=pair();let left=p.0;let _=&p", "B001", "let _=&p"),
+        (
+            "let p=pair();let left=p.0;let again=p.0",
+            "B001",
+            "let again=p.0",
+        ),
+        (
+            "let p=pair();let left=p.0;p.0=Empty{}",
+            "B004",
+            "p.0=Empty{}",
+        ),
+        (
+            "var p=(pair(),Empty{});let inner=p.0;p.0.0=Empty{}",
+            "B001",
+            "p.0.0=Empty{}",
+        ),
+        (
+            "var p=pair();let whole=p;p.0=Empty{}",
+            "B001",
+            "p.0=Empty{}",
+        ),
+        (
+            "let p=(Empty{},);let leaf=p.0;let again=p.0",
+            "B001",
+            "let again=p.0",
+        ),
+        (
+            "let p=pair();if flag{let left=p.0};let _=p",
+            "B001",
+            "let _=p",
+        ),
+        (
+            "let p=pair();loop{let left=p.0;if flag{break}}",
+            "B001",
+            "let left=p.0",
+        ),
         (
             "var p=pair();while flag{let left=p.0;if repair{p.0=Empty{}}}",
             "B001",
+            "let left=p.0",
         ),
     ] {
-        rejected(
+        rejected_at(
             &format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->Unit{{{body};()}}"),
             code,
             if code == "B001" {
@@ -157,6 +189,7 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
             } else {
                 "var storage"
             },
+            operation,
         );
     }
     for body in [
@@ -176,42 +209,59 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
 #[test]
 fn tuple_copy_is_componentwise_but_nominal_affinity_and_generic_transfers_remain() {
     check_source("fn copy[T](value:(T,))->(T,) where T:Copy{let again=value;value};fn f()->Unit{let p=((),(1,true));let a=p;let b=p;()}").unwrap();
-    rejected(
-        "struct Empty{};fn f()->Unit{let p=(Empty{},);let a=p;let b=p}",
-        "B001",
-        "moved",
-    );
-    rejected(
-        "fn invalid[T](p:(T,int))->Unit{let a=p.0;let b=p.0}",
-        "B001",
-        "moved",
-    );
-    rejected(
-        "fn invalid[T](p:(T,))->Unit{let a=p.0;let b=p.0};fn f()->Unit{invalid((1,))}",
-        "B001",
-        "moved",
-    );
-    let program = check_source("#[must_use] struct Marked{};fn f()->Unit{(Marked{},);()}").unwrap();
-    assert!(
+    for (source, operation) in [
+        (
+            "struct Empty{};fn f()->Unit{let p=(Empty{},);let a=p;let b=p}",
+            "let b=p",
+        ),
+        (
+            "fn invalid[T](p:(T,int))->Unit{let a=p.0;let b=p.0}",
+            "let b=p.0",
+        ),
+        (
+            "fn invalid[T](p:(T,))->Unit{let a=p.0;let b=p.0};fn f()->Unit{invalid((1,))}",
+            "let b=p.0",
+        ),
+    ] {
+        rejected_at(source, "B001", "moved", operation);
+    }
+    let source = "#[must_use] struct Marked{};fn f()->Unit{(Marked{},);()}";
+    let program = check_source(source).unwrap();
+    assert_eq!(
         program
             .warnings()
             .iter()
-            .any(|warning| warning.code == "W001")
+            .map(|warning| (warning.code, &source[warning.span.start..warning.span.end],))
+            .collect::<Vec<_>>(),
+        [("W001", "(Marked{},)")],
     );
 }
 
 #[test]
 fn tuple_extraction_cannot_make_borrowed_indexed_or_drop_ancestors_partial() {
-    for source in [
-        "struct Empty{};fn f(p:&(Empty,))->Empty{p.0}",
-        "struct Empty{};fn f(p:&mut (Empty,))->Empty{p.0}",
-        "struct Empty{};fn f(p:&List[(Empty,)])->Empty{p[0].0}",
-        "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:&mut Hook)->Unit{()}};fn f(p:Hook)->Empty{p.p.0}",
+    for (source, message, operation) in [
+        (
+            "struct Empty{};fn f(p:&(Empty,))->Empty{p.0}",
+            "borrowed storage",
+            "p.0",
+        ),
+        (
+            "struct Empty{};fn f(p:&mut (Empty,))->Empty{p.0}",
+            "borrowed storage",
+            "p.0",
+        ),
+        (
+            "struct Empty{};fn f(p:&List[(Empty,)])->Empty{p[0].0}",
+            "indexed sequence storage",
+            "p[0].0",
+        ),
+        (
+            "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:&mut Hook)->Unit{()}};fn f(p:Hook)->Empty{p.p.0}",
+            "custom Drop",
+            "p.p.0",
+        ),
     ] {
-        let error = check_source(source)
-            .err()
-            .expect("affine extraction must reject");
-        assert!(matches!(error.code, "B001" | "B004"), "{source}\n{error:?}");
+        rejected_at(source, "B001", message, operation);
     }
     check_source("struct Token{};impl Drop for Token{fn drop(self:&mut Token)->Unit{()}};fn first(p:(Token,))->Token{p.0}").unwrap();
 }
@@ -241,10 +291,11 @@ fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     check_source("fn f(p:(Bool,int))->int{let (true,n)=p else{return 0};n}").unwrap();
     check_source("fn f()->Unit{let (x,y)=loop{}}").unwrap();
     check_source("fn f()->Unit{var values=list();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
-    rejected(
+    rejected_at(
         "fn f['a,'b](p:&'a (&'b mut int,))->&'a mut int{let (x,)=p; &mut **x}",
         "B004",
         "exclusive &mut",
+        "&mut **x",
     );
 }
 
@@ -325,25 +376,25 @@ fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
     ] {
         let source =
             format!("fn f()->Unit{{var n=1;let parent=&mut n;let child=&mut *parent;{tail}}}");
-        let error = check_source(&source)
-            .err()
-            .expect("suspended parent cannot be parked");
-        assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
+        rejected_at(&source, "B002", "live loan", tail);
     }
-    rejected(
+    rejected_at(
         "fn make()->(int,){(1,)};fn f()->Unit{let p=&make().0;let _=*p}",
         "B003",
         "temporary",
+        "let p=&make().0",
     );
-    rejected(
+    rejected_at(
         "fn f()->Unit{var n=1;var spare=2;var p=(&mut n,);let child={let (slot,)=&mut p;&mut **slot};p.0=&mut spare;*child=3}",
         "B002",
         "borrowed descriptor storage",
+        "p.0=&mut spare",
     );
-    rejected(
+    rejected_at(
         "fn f()->Unit{var n=1;let p=(&n,);n=2;let _=*p.0}",
         "B002",
         "loan",
+        "n=2",
     );
 }
 
@@ -450,7 +501,16 @@ fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_bac
             "        print_view(selected.get().view())?",
             "        b.push(90)\n        print_view(selected.get().view())?",
         );
+    let operation = "b.push(90)";
+    let start = source.find(operation).unwrap();
+    let before = &source[..start];
+    let line = before.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap().len() + 1;
     let path = directory.write("retained.vro", source);
+    let location = format!(
+        "{}:{line}:{column}: B002:",
+        path.canonicalize().unwrap().display()
+    );
     // Intended-negative source is checked only, never executed.
     let output = Command::new(env!("CARGO_BIN_EXE_vero"))
         .arg("check")
@@ -459,10 +519,7 @@ fn native_tuple_resource_extraction_preserves_sibling_publication_and_actual_bac
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{output:?}");
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.contains("B002:") && stderr.contains("b.push(90)"),
-        "{stderr}"
-    );
+    assert!(stderr.starts_with(&location), "{stderr}");
 }
 
 #[test]
@@ -505,11 +562,13 @@ fn compact_tuple_products_preserve_shared_type_dags_without_eager_presence_expan
             ));
         }
         source.push_str(&format!("fn unused(value:D{depth})->Unit{{let selected=value.pair.0.pair.0;let sibling=value.pair.1}};fn main()->I64{{let pointer=unused;0}}"));
-        check_source(&source).unwrap();
         if depth == 12 {
             let directory = Directory::new();
-            let binary = directory.build(&source, "compact-tuple-dag");
-            expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+            // Building exercises native layout/ownership formation. Its main
+            // only stores a function pointer, so running it adds no DAG coverage.
+            directory.build(&source, "compact-tuple-dag");
+        } else {
+            check_source(&source).unwrap();
         }
     }
 }

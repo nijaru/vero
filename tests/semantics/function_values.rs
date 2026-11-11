@@ -183,6 +183,20 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
 }
 
 #[test]
+fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
+    let contract = "for[origin s] fnptr(&'s mut Slice[Row['d]],int)->(&'s mut Slice[Row['d]],&'s mut Slice[Row['d]])";
+    // This is a type-admission boundary, before any function-value adaptation.
+    let source =
+        format!("struct Row['d]{{key:&'d int}};fn bad['d]()->Unit{{let f:{contract}=loop{{}}}}");
+    crate::rejected_at(
+        &source,
+        "T010",
+        "indirect writable opaque-family or repeated descriptor slots",
+        contract,
+    );
+}
+
+#[test]
 fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
     for source in [
         "fn accept(f:fnptr(&I64)->I64)->Unit{}",

@@ -1,19 +1,13 @@
-use crate::support::{Directory, expect, trap};
+use crate::{
+    rejected_at,
+    support::{Directory, expect, trap},
+};
 use std::process::Command;
 use vero::check_source;
 
 const PREFIX: &str = "fn split['s,T](data:&'s mut Slice[T],mid:int)->(&'s mut Slice[T],&'s mut Slice[T]){data.split_at_mut(mid)};";
 const ITEMS: &str =
     "var items:List[int]=list();items.push(1);items.push(2);items.push(3);items.push(4);";
-
-fn rejected(source: &str, code: &str, message: &str) {
-    // All intended-invalid programs are checker-only, even on regression.
-    let error = check_source(source)
-        .err()
-        .unwrap_or_else(|| panic!("accepted: {source}"));
-    assert_eq!(error.code, code, "{source}\n{error:?}");
-    assert!(error.message.contains(message), "{source}\n{error:?}");
-}
 
 #[test]
 fn native_generic_module_split_tuple_moves_nested_children_and_borrowed_rows() {
@@ -66,7 +60,6 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
         let source = format!(
             "struct Token{{n:I64}};impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_i64(self.n)}}}};fn main()->I64{{var xs:List[Token]=list();xs.push(Token{{n:71}});xs.push(Token{{n:72}});let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
         );
-        check_source(&source).unwrap();
         let directory = Directory::new();
         let path = directory.write(&format!("split-{name}.vro"), source);
         let binary = directory.build_file(&path, &format!("split-{name}"));
@@ -86,7 +79,6 @@ fn native_empty_split_children_still_bounds_check_zero_sized_elements() {
         let source = format!(
             "fn main()->I64{{var xs:List[Unit]=list();xs.push(());let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
         );
-        check_source(&source).unwrap();
         let directory = Directory::new();
         let path = directory.write(&format!("{name}.vro"), source);
         let binary = directory.build_file(&path, name);
@@ -112,35 +104,38 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
             let source = format!(
                 "{PREFIX}fn main()->I64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};{conflict};let _=a[0]+b[0];0}}"
             );
-            rejected(&source, "B002", "live loan");
+            rejected_at(&source, "B002", "live loan", conflict);
         }
         check_source(&format!("{PREFIX}fn main()->I64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};let head=&mut a[0];b[0]=9;let _=*head;let (c,d)=a.split_at_mut(1);c[0]=10;d[0]=20;let _=b[0];let _=c[0]+d[0];let _=parent.len();items.push(5);0}}")).unwrap();
     }
-    rejected(
+    rejected_at(
         &format!(
             "{PREFIX}fn main()->I64{{{ITEMS}let parent=items.view_mut();let (a,b)=split(parent,2);let _=a[0]+b[0];let _=parent.len();0}}"
         ),
         "B001",
         "moved",
+        "let _=parent.len()",
     );
-    rejected(
-        &format!(
-            "fn main()->I64{{{ITEMS}let parent=items.view_mut();let first=&mut parent[0];let second=&mut parent[1];let _=*first+*second;0}}"
-        ),
+    // Unlike split children, two ordinary indexed borrows have no joint-access
+    // proof: the caller can supply equal indices, regardless of their names.
+    rejected_at(
+        "fn pair(s:&mut Slice[int],i:int,j:int)->Unit{let first=&mut s[i];let second=&mut s[j];let _=*first+*second;()}",
         "B002",
         "live loan",
+        "let second=&mut s[j]",
     );
 }
 
 #[test]
 fn split_keeps_actual_storage_leases_and_readonly_shells() {
     for body in ["slot.split_at_mut(1)", "split(&mut **slot,1)"] {
-        rejected(
+        rejected_at(
             &format!(
                 "{PREFIX}fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->(&'data mut Slice[int],&'data mut Slice[int]){{{body}}}"
             ),
             "B003",
             "origin",
+            body,
         );
     }
     for receiver in ["slot", "*slot", "**shell"] {
@@ -149,10 +144,11 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
         } else {
             "fn invalid(slot:&&mut Slice[int])->Unit"
         };
-        rejected(
+        rejected_at(
             &format!("{declaration}{{let _=({receiver}).split_at_mut(0)}}"),
             "B004",
             "exclusive",
+            &format!("({receiver}).split_at_mut(0)"),
         );
     }
     for through in ["(&mut *slot).split_at_mut(2)", "slot.split_at_mut(2)"] {
@@ -160,7 +156,7 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
             "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=items.view_mut();let pointer=&mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
             through.replace("slot", "pointer")
         );
-        rejected(&source, "B002", "storage");
+        rejected_at(&source, "B002", "storage", "slot=spare.view_mut()");
     }
     // A direct owned descriptor slot has no artificial lease: overwriting its
     // bits cannot retarget the old children.
@@ -170,24 +166,19 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
 #[test]
 fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
     check_source("fn lend['slot,'data](packet:&'slot mut (&'data mut Slice[int],Unit))->(&'slot mut Slice[int],&'slot mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}").unwrap();
-    rejected(
+    rejected_at(
         "fn invalid['slot,'data](packet:&'slot mut (&'data mut Slice[int],Unit))->(&'data mut Slice[int],&'data mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}",
         "B003",
         "origin",
+        "slot.split_at_mut(1)",
     );
-    rejected(
+    rejected_at(
         &format!(
             "fn main()->I64{{{ITEMS}var other:List[int]=list();other.push(9);var packet=(items.view_mut(),());let (slot,())=&mut packet;let (a,b)=slot.split_at_mut(2);packet.0=other.view_mut();let _=a[0]+b[0];0}}"
         ),
         "B002",
         "storage",
-    );
-    rejected(
-        &format!(
-            "fn main()->I64{{{ITEMS}let p=items.view_mut();let i=0;let j=1;let a=&mut p[i];let b=&mut p[j];let _=*a+*b;0}}"
-        ),
-        "B002",
-        "live loan",
+        "packet.0=other.view_mut()",
     );
 }
 
@@ -223,15 +214,17 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
             b"1\n3\n4\n",
             b"",
         );
-        rejected(
+        rejected_at(
             &format!("{before}let _=left[0][{{let _=left.split_at_mut(1);0}}];0}}"),
             "B002",
             "captured indexed storage",
+            "left.split_at_mut(1)",
         );
-        rejected(
+        rejected_at(
             &format!("{before}let _=left[0][{{items.push(list());0}}];0}}"),
             "B002",
             "captured indexed storage",
+            "items.push(list())",
         );
     }
 }
@@ -251,46 +244,39 @@ fn native_split_keeps_nested_descriptor_slot_guards_without_confusing_sibling_st
         );
         let binary = directory.build(&source, "split-nested-slots");
         expect(&Command::new(binary).output().unwrap(), 0, b"7\n3\n", b"");
-        rejected(
+        rejected_at(
             &format!("{before}left[0].v=&mut z;let _=*h;0}}"),
             "B002",
             "borrowed descriptor storage",
+            "left[0].v=&mut z",
         );
-        rejected(
+        rejected_at(
             &format!("{before}let _=items;let _=*h;0}}"),
             "B002",
             "live loan",
+            "let _=items",
         );
     }
 }
 
 #[test]
-fn borrowed_repeated_function_pointer_ports_report_the_existing_boundary() {
-    rejected(
-        &format!(
-            "{PREFIX}struct Row['d]{{key:&'d int}};fn adapt['d](key:&'d int)->Unit{{let f:for[origin s] fnptr(&'s mut Slice[Row['d]],int)->(&'s mut Slice[Row['d]],&'s mut Slice[Row['d]])=split[Row['d]];}}"
-        ),
-        "T010",
-        "indirect writable opaque-family or repeated descriptor slots",
-    );
-}
-
-#[test]
 fn split_prepares_receiver_before_mid_effects_and_cancels_on_exit() {
     check_source(&format!("fn main()->I64{{{ITEMS}let p=items.view_mut();let (a,b)=p.split_at_mut(p.len()/2);a[0]=1;b[0]=2;0}}")).unwrap();
-    rejected(
+    rejected_at(
         &format!(
             "fn main()->I64{{{ITEMS}let p=items.view_mut();let _=p.split_at_mut({{items.push(5);2}});0}}"
         ),
         "B002",
         "pending call",
+        "items.push(5)",
     );
-    rejected(
+    rejected_at(
         &format!(
             "fn main()->I64{{{ITEMS}let p=items.view_mut();let _=p.split_at_mut({{p[0]=5;2}});0}}"
         ),
         "B002",
         "pending call",
+        "p[0]=5",
     );
     check_source(&format!("fn main()->I64{{{ITEMS}let p=items.view_mut();let count=loop{{let _=p.split_at_mut({{break 2}});}};items.push(count);0}}")).unwrap();
 }

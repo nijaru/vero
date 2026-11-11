@@ -7,16 +7,19 @@ const TOKEN: &str = "struct Token['a]{counter:&'a mut int};impl['a] Drop for Tok
 #[test]
 fn redundant_move_preserves_an_exclusively_borrowing_temporary_owner() {
     for acquisition in ["", "move ", "move move "] {
+        let expression = format!("{acquisition}(Token{{counter:&mut counter}},)");
         let source = format!(
-            "{TOKEN}fn main()->Result[I64,IoError]{{var counter:int=0;{acquisition}(Token{{counter:&mut counter}},);print_int(counter)?;Ok(0)}}"
+            "{TOKEN}fn main()->Result[I64,IoError]{{var counter:int=0;{expression};print_int(counter)?;Ok(0)}}"
         );
         let program =
             check_source(&source).unwrap_or_else(|error| panic!("{acquisition}: {error:?}"));
-        assert!(
+        assert_eq!(
             program
                 .warnings()
                 .iter()
-                .any(|warning| warning.code == "W001")
+                .map(|warning| (warning.code, &source[warning.span.start..warning.span.end],))
+                .collect::<Vec<_>>(),
+            [("W001", expression.as_str())],
         );
     }
 }
@@ -24,7 +27,6 @@ fn redundant_move_preserves_an_exclusively_borrowing_temporary_owner() {
 #[test]
 fn native_wrappers_transfers_and_public_resource_outcomes_destroy_each_owner_once() {
     let source = include_str!("../fixtures/tuples/identity.vro");
-    check_source(source).unwrap();
     let directory = Directory::new();
     let binary = directory.build(source, "temporary-identity");
     let expected = (1..=17)
