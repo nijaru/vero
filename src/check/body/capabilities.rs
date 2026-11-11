@@ -6,7 +6,7 @@ mod invocation;
 mod populations;
 mod referents;
 mod supply;
-pub(super) use referents::Referent;
+pub(super) use referents::{Referent, ReferentWrite};
 pub(super) use supply::Supply;
 
 use crate::check::{authority::proof::Proof, validity::Validity};

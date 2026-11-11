@@ -93,11 +93,13 @@ impl FunctionChecker<'_> {
                     .positions_at(&path)
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
-                if let Some(origin) = result_groups.get(&path) {
-                    joint.entry(*origin).or_default().push((
-                        positions.clone(),
-                        !value.may_contain(&path) || value.vacancy(&path).is_some(),
-                    ));
+                if let Some(origins) = result_groups.get(&path) {
+                    for origin in origins {
+                        joint.entry(*origin).or_default().push((
+                            positions.clone(),
+                            !value.may_contain(&path) || value.vacancy(&path).is_some(),
+                        ));
+                    }
                 }
                 frame.insert(port, positions);
             }

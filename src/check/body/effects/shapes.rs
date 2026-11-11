@@ -15,7 +15,7 @@ impl FunctionChecker<'_> {
         &mut self,
         inputs: impl IntoIterator<Item = &'a Input>,
         span: Span,
-    ) -> BTreeSet<(Place, Ty)> {
+    ) -> BTreeSet<super::super::memory::PresenceWrite> {
         let mut writes = BTreeSet::new();
         let mut pending = Vec::new();
         let mut observed = BTreeSet::new();

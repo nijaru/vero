@@ -269,13 +269,15 @@ impl CheckedProgram {
     // a detached suspended parent cannot be installed beside its child.
     // Repeated receivers obey the same limit for every coexisting occurrence.
     // This groups access obligations, not addresses or receiver identities.
+    // Borrowing referents and opaque T obey the same acquisition/lease rules;
+    // metadata address separation remains a stricter, independent query.
     pub(crate) fn joint_storage_origin(
         &self,
         signature: &Signature,
         source: &Incoming,
     ) -> Option<super::origins::Origin> {
         let (receiver, path) = source.storage()?;
-        let origin = self.fixed_data_lending_origin(signature, &receiver, &path)?;
+        let origin = self.storage_lending_origin(signature, &receiver, &path)?;
         let bounds = &signature.bounds;
         // Normalize only declaration-proved equivalence. Equal caller
         // substitutions cannot strengthen the checked interface.
@@ -291,11 +293,15 @@ impl CheckedProgram {
     // the last receiver's lease reaching its origin. Detaching a descriptor can
     // supply such a result, but cannot reinstall its suspended parent. Check
     // these peers together on cleaned exits; this grants no outside readiness.
-    // Keep unrelated eligible classes conservative rather than conflating them.
+    // Keep each eligible class independent: checking a result against one
+    // class neither erases nor establishes its obligation toward another.
     pub(crate) fn joint_result_origins(
         &self,
         signature: &Signature,
-    ) -> std::collections::BTreeMap<Vec<Component>, super::origins::Origin> {
+    ) -> std::collections::BTreeMap<
+        Vec<Component>,
+        std::collections::BTreeSet<super::origins::Origin>,
+    > {
         let results = self
             .borrow_leaves(&signature.result)
             .into_iter()
@@ -303,12 +309,12 @@ impl CheckedProgram {
                 let Ty::Reference {
                     origin,
                     access: Access::Exclusive,
-                    referent,
+                    ..
                 } = leaf.ty()
                 else {
                     return None;
                 };
-                (!self.contains_borrow(&referent)).then_some((path, origin))
+                Some((path, origin))
             })
             .collect::<Vec<_>>();
         if results.is_empty() {
@@ -322,12 +328,12 @@ impl CheckedProgram {
         results
             .into_iter()
             .filter_map(|(path, origin)| {
-                let mut eligible = groups
+                let eligible = groups
                     .iter()
                     .copied()
-                    .filter(|storage| !signature.bounds.outlives(*storage, origin));
-                let storage = eligible.next()?;
-                eligible.next().is_none().then_some((path, storage))
+                    .filter(|storage| !signature.bounds.outlives(*storage, origin))
+                    .collect::<std::collections::BTreeSet<_>>();
+                (!eligible.is_empty()).then_some((path, eligible))
             })
             .collect()
     }
@@ -341,13 +347,23 @@ impl CheckedProgram {
         receiver: &Incoming,
         path: &[Component],
     ) -> bool {
+        let Ty::Reference {
+            referent: storage, ..
+        } = self.incoming_type(signature, receiver)
+        else {
+            return false;
+        };
+        let Ty::Reference { referent, .. } = self.component_type(&storage, path) else {
+            return false;
+        };
         !receiver.is_repeated()
+            && !self.contains_borrow(&referent)
             && self
-                .fixed_data_lending_origin(signature, receiver, path)
+                .storage_lending_origin(signature, receiver, path)
                 .is_some()
     }
 
-    fn fixed_data_lending_origin(
+    fn storage_lending_origin(
         &self,
         signature: &Signature,
         receiver: &Incoming,
@@ -364,13 +380,12 @@ impl CheckedProgram {
         let Ty::Reference {
             origin,
             access: Access::Exclusive,
-            referent,
+            ..
         } = self.component_type(&storage, path)
         else {
             return None;
         };
-        (!self.contains_borrow(&referent) && !signature.bounds.outlives(storage_origin, origin))
-            .then_some(storage_origin)
+        (!signature.bounds.outlives(storage_origin, origin)).then_some(storage_origin)
     }
 
     pub(crate) fn incoming_type(&self, signature: &Signature, incoming: &Incoming) -> Ty {
@@ -550,6 +565,11 @@ mod tests {
                 .collect::<Vec<_>>();
             let groups = frontiers
                 .keys()
+                .filter(|source| {
+                    program
+                        .fixed_data_receiver(&program.signatures[function], source)
+                        .is_some()
+                })
                 .filter_map(|source| {
                     program.joint_storage_origin(&program.signatures[function], source)
                 })
@@ -586,7 +606,7 @@ mod tests {
             ),
             (
                 "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64{loop{}}",
-                false,
+                true,
             ),
             (
                 "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64 where 's:'t,'t:'s{loop{}}",
@@ -594,11 +614,15 @@ mod tests {
             ),
             (
                 "struct Link['last,'d]{slot:&'last mut &'d mut I64}\nfn probe['outer,'last,'d,'r](link:&'outer mut Link['last,'d])->&'r mut I64 where 'last:'r{loop{}}",
-                false,
+                true,
             ),
             (
                 "struct Slot['d]{item:&'d mut I64}\nfn probe['s,'d,'r](slot:&'s mut Slot['d])->&'r mut Slot['d] where 'd:'r{loop{}}",
-                false,
+                true,
+            ),
+            (
+                "fn probe['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->&'d mut T{loop{}}",
+                true,
             ),
         ] {
             let program =
@@ -616,6 +640,35 @@ mod tests {
                 "{source}"
             );
         }
+    }
+
+    #[test]
+    fn generic_joint_frontiers_do_not_establish_metadata_separation_or_ghost_data() {
+        let program = crate::check_source(
+            "fn ghost['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->Option[&'d mut T]{loop{}};fn main()->I64{0}"
+        ).unwrap();
+        let function = program
+            .signatures
+            .iter()
+            .position(|signature| signature.name == "ghost")
+            .unwrap();
+        let signature = &program.signatures[function];
+        let slots = program.writable_slots(signature);
+        assert!(!slots.is_empty());
+        let frontiers = slots
+            .iter()
+            .filter(|(_, ty)| ty.borrow().is_some())
+            .collect::<Vec<_>>();
+        assert_eq!(frontiers.len(), 1);
+        for (source, _) in frontiers {
+            assert!(program.joint_storage_origin(signature, source).is_some());
+            assert!(program.fixed_data_receiver(signature, source).is_none());
+        }
+        assert!(!program.joint_result_origins(signature).is_empty());
+        let guarantees = &program.functions[function].capabilities;
+        assert!(guarantees.data.is_empty());
+        assert!(guarantees.data_when_present.is_empty());
+        assert!(guarantees.derived.is_empty());
     }
 
     #[test]

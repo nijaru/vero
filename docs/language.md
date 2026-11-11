@@ -108,8 +108,9 @@ Private fields may contain private types. Declaration order does not affect visi
 
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
-cycles are allowed because imports run no initialization. `import std.text` and
-`import std.alloc` select keyed embedded source, not package search. Ordinary filenames
+cycles are allowed because imports run no initialization. `import std.text`,
+`std.alloc`, `std.option` and `std.slice` select keyed embedded source, not package search.
+The prelude loads alloc, option and slice once; explicit imports reuse those identities. Ordinary filenames
 or aliases cannot gain the standard module's trusted primitives. In-memory checking
 supports shipped modules; relative imports need a project path. There are no build
 scripts, top-level executable initialization, or package discovery.
@@ -551,8 +552,8 @@ ByteView and records with observing Drop hooks, also compose in collections.
 Copied shared views retain their backing loans independently of the leases and pools.
 Concrete collections of `Lease[&mut Bytes]` also forward and return borrowed buffers
 to reusable pools; the pools continue retaining the original backing loans.
-This does not execute the design-only Option specimen; pattern syntax and its
-current limits are described below.
+These routes do not execute the complete design-only Option-based Pool/Lease
+specimen; pattern syntax and its current limits are described below.
 Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
 through results and writable member slots. Mutable generic helpers may forward,
 insert, and exchange whole lists without Copy/static bounds. A whole-base call
@@ -597,8 +598,23 @@ ByteView, TextView, shared and exclusive references, and the builtin error types
 ordinary record, not a primitive. Slice[T] has no owned value layout: use `&Slice[T]`
 or `&mut Slice[T]`, whose inline descriptors carry a data address and int length.
 Even an empty slice is unsized; an empty Slice[Never] is valid despite Never having
-no values. Box, Option, arrays, and full-domain callable contracts are not
+no values. Box, arrays, and full-domain callable contracts are not
 implemented. Finite borrowing `fnptr` value types are supported.
+
+Option[T] is an ordinary shipped nominal enum from `std.option`, with None and
+Some(T) variants. Option, Some and None are shadowable prelude names, not keywords;
+qualified imports preserve the standard identity even when a user declares another
+Option. `Some(7)`, `None[int]` and `let absent: Option[int] = None` use ordinary
+constructor inference. Empty variant patterns use `.None` or `Option.None`;
+a bare None or Some pattern binds a variable, just like any other bare name.
+
+Option is conditionally Copy when T is Copy. A known None does not make an affine
+Option copyable, and every application requires Sized T even when no payload exists.
+`as_ref(self: &Option[T]) -> Option[&T]` and its exclusive `as_mut` counterpart
+borrow the existing payload for the receiver origin; they neither acquire T nor
+manufacture a payload for None. Some references and their descendants retain the
+carrier's real loans. Option has no special propagation or catch protocol; match
+absence explicitly. Further adapters such as unwrap, ok_or and map are not delivered.
 
 Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
 a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
@@ -1085,7 +1101,7 @@ known Exclusive member graphs and nested whole-T collections within the limits a
 Complete population updates keep every eligible supplier, rather than a private
 chosen member. Ambiguous destinations retain unselected old alternatives weakly.
 
-Concrete Exclusive frontiers with borrow-free referents remain jointly usable through
+Exclusive frontiers, including generic and borrowing referents, remain jointly usable through
 mutable helpers when their last storage receivers have the same declared
 origin and the callee's rigid bounds cannot prove that it outlives their embedded
 data origins. Declaration-proved equivalent storage origins also share this limit;
@@ -1120,11 +1136,10 @@ Imported packet helpers now exercise this distinction through whole-value generi
 forwarding and repeated concrete calls in a loop. Readonly getter paths and live
 views still prevent mutation or carrier consumption. Opaque family effects and
 general nested resource publication remain limited.
-Owned Exclusive result leaves with borrow-free referents also join a current
-storage group when its rigid receiver origin cannot outlive the result origin.
-The compiler checks the combined group after cleanup; a short result that borrows
-through current storage does not qualify. Multiple unrelated eligible storage
-classes remain conservative. This minimum supplies neither missing DATA nor exact
+Owned Exclusive result leaves also join each eligible current storage group when
+its rigid receiver origin cannot outlive the result origin. The compiler checks
+each combined group independently after cleanup; a short result that borrows
+through current storage does not qualify. This does not equate unrelated groups. This minimum supplies neither missing DATA nor exact
 member addresses, and does not release outside children or restore general readiness.
 
 Grounded concrete empty-list and error factories also compose through helpers,
@@ -1354,8 +1369,8 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Ordinary Option/Result adapters and conveniences, including ok_or, map_err and
-unwrap, are future work.
+Beyond Option.as_ref/as_mut, ordinary Option/Result adapters and conveniences,
+including ok_or, map_err and unwrap, are future work.
 
 ## Numbers and conversions
 
@@ -1508,6 +1523,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
 | view_mut() | Exclusive List -> &mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
+| get(index) / get_mut(index) | Shared/exclusive Slice[T] referent -> Option[&T] / Option[&mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (&mut Slice[T], &mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
@@ -1521,6 +1537,25 @@ the reference, not its local descriptor slot; an immutable binding holding
 Copies, helper results, and stored slice references retain the actual owner loans.
 Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
+
+Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source methods.
+They return None for negative, high or empty-slice indices before forming any
+element address; Some borrows the selected T without moving, cloning or destroying
+it. They require only intrinsic Sized T, not Copy or static. Dot calls capture the
+sequence referent before index-argument effects, unlike place indexing's late
+metadata read. Replacing an independent owned descriptor does not retarget a returned
+reference; actual borrowed descriptor-slot leases remain and shared shells cannot
+call get_mut. Ordinary associated paths and closed `Slice[int].get_mut` function
+values also work.
+
+The [imported generic cursor](../tests/fixtures/lookup/cursor.vro) composes Option,
+replace, matching, split_at_mut and get_mut. It takes out its ready remainder,
+reinstalls only the tail, and can return successive exclusive elements while earlier
+ones remain live. Native callers cover affine Drop, nonstatic shared/exclusive-reference
+rows, logical ZSTs, empty Never slices and tuple elements. This is an ordinary helper,
+not an Iterator trait or for-loop implementation. General nested lending remains
+limited; in particular, displacing an inner descriptor through a borrowed Link can
+still retain an unnecessarily short outer lease at a subsequent call.
 
 Slice `split_at_mut(mid)` checks `0 <= mid <= len` before forming child addresses,
 then returns jointly usable exclusive references to [0,mid) and [mid,len).
@@ -1562,8 +1597,8 @@ bound or a consuming-split requirement.
 
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
 is not an alias for &Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
-remains Bytes-only; List.at is removed. Array, generic slice slicing and get/get_mut are
-not delivered.
+remains Bytes-only; List.at is removed. Array and generic slice slicing are
+not delivered. List get/get_mut wrappers are not implemented; use a slice view.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
 requires Copy; `&sequence[index]` and `&mut sequence[index]` do not. Exclusive borrowing
@@ -1790,7 +1825,7 @@ proposal. The following are **not current compiler capabilities**:
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
-| Sizes/resources | Generic byte/slice aliases, optional element lookup and get_mut; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

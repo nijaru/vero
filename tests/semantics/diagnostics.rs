@@ -221,7 +221,7 @@ fn cli_bounds_each_excerpt_on_a_long_warning_line() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(0));
-    assert_eq!(output.stdout, b"checked 2 source file(s)\n");
+    assert_eq!(output.stdout, b"checked 4 source file(s)\n");
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(stderr.matches(": W001:").count(), 4000);
     assert!(stderr.len() < 4000 * 512, "{} stderr bytes", stderr.len());

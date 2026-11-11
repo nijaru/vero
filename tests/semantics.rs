@@ -1,5 +1,7 @@
 #[path = "semantics/indexing.rs"]
 mod indexing;
+#[path = "semantics/option.rs"]
+mod option;
 #[path = "semantics/shared_search.rs"]
 mod shared_search;
 mod support;
@@ -8,6 +10,8 @@ mod temporary_identity;
 #[path = "semantics/tuples.rs"]
 mod tuples;
 
+#[path = "semantics/slice_lookup.rs"]
+mod slice_lookup;
 #[path = "semantics/slices.rs"]
 mod slices;
 #[path = "semantics/split_at_mut.rs"]

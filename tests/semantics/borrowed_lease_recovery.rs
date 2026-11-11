@@ -33,7 +33,7 @@ fn imported_recovery_preserves_actual_owners_and_republishes_both_pools() {
                 .output()
                 .unwrap(),
             0,
-            b"checked 4 source file(s)\n",
+            b"checked 6 source file(s)\n",
             b"",
         );
         let binary = directory.build_file(&file, name);

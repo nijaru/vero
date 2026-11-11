@@ -4,6 +4,8 @@ use crate::{ir::Builtin, source::Source};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Module {
     Alloc,
+    Option,
+    Slice,
     Text,
 }
 
@@ -11,6 +13,8 @@ impl Module {
     pub fn named(path: &[String]) -> Option<Self> {
         match path {
             [name] if name == "alloc" => Some(Self::Alloc),
+            [name] if name == "option" => Some(Self::Option),
+            [name] if name == "slice" => Some(Self::Slice),
             [name] if name == "text" => Some(Self::Text),
             _ => None,
         }
@@ -19,6 +23,8 @@ impl Module {
     pub fn name(self) -> &'static str {
         match self {
             Self::Alloc => "std::alloc",
+            Self::Option => "std::option",
+            Self::Slice => "std::slice",
             Self::Text => "std::text",
         }
     }
@@ -26,6 +32,8 @@ impl Module {
     pub fn source(self) -> Source {
         match self {
             Self::Alloc => Source::new("<std/alloc.vro>", include_str!("../std/alloc.vro")),
+            Self::Option => Source::new("<std/option.vro>", include_str!("../std/option.vro")),
+            Self::Slice => Source::new("<std/slice.vro>", include_str!("../std/slice.vro")),
             Self::Text => Source::new("<std/text.vro>", include_str!("../std/text.vro")),
         }
     }

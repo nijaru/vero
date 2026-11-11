@@ -246,6 +246,7 @@ impl FunctionChecker<'_> {
             graph: Borrowing,
             weak: bool,
             population: Option<Place>,
+            invalidation: Option<super::capabilities::ReferentWrite>,
         }
         let mut images = reachable.images;
         let mut family_outgoing = vec![];
@@ -316,6 +317,10 @@ impl FunctionChecker<'_> {
                     graph: effect.graph,
                     weak,
                     population,
+                    invalidation: Some(
+                        self.capabilities
+                            .capture_referent_write(&storage.descriptor()),
+                    ),
                 });
             }
         }
@@ -694,13 +699,26 @@ impl FunctionChecker<'_> {
                 let mut borrowing = crate::ir::borrowing::Borrowing::default();
                 borrowing.insert(vec![], [root]);
                 borrowing.locate(&[], [position]);
-                let mut destination = target.clone();
+                let population = population.then_some(target.clone());
+                let mut destination = target;
                 destination.fields.extend_from_slice(&store.path);
                 writes.push(Write {
                     destination,
                     graph: borrowing,
                     weak: weak || store.access == Access::Shared,
-                    population: population.then_some(target),
+                    population,
+                    invalidation: Some(
+                        self.capabilities.capture_referent_write(&Place {
+                            root: store.destination.root.clone(),
+                            fields: store
+                                .destination
+                                .fields
+                                .iter()
+                                .chain(&store.path)
+                                .cloned()
+                                .collect(),
+                        }),
+                    ),
                 });
             }
         }
@@ -798,6 +816,7 @@ impl FunctionChecker<'_> {
                     graph,
                     weak,
                     population: None,
+                    invalidation: None,
                 }),
         );
         // These are alternatives of one invocation, not ordered assignments.
@@ -823,7 +842,23 @@ impl FunctionChecker<'_> {
             .iter()
             .flat_map(|input| input.positions.iter().cloned())
             .collect();
-        self.capabilities.invoke(&exposed, outgoing, images);
+        // Canonical population stores also replace descriptor coordinates that
+        // are not virtual outgoing ports. Old observation protection cannot be
+        // reused for a newly installed value at any such coordinate.
+        let mut replaced = targets
+            .iter()
+            .flatten()
+            .flat_map(|target| {
+                self.storage(&target.root).into_iter().flat_map(|stored| {
+                    stored
+                        .subtree(&target.fields)
+                        .positions()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect::<BTreeSet<_>>();
+        replaced.extend(self.capabilities.invoke(&exposed, outgoing, images));
         for transport in transports {
             self.capabilities
                 .transport_values(&transport.inputs, &transport.outputs);
@@ -847,14 +882,16 @@ impl FunctionChecker<'_> {
         for write in stores {
             if let Some(base) = write.population {
                 let path = &write.destination.fields[base.fields.len()..];
-                self.store_population(&base, path, &write.graph, write.weak, span)?;
+                let mut invalidation = write.invalidation.expect("captured population write route");
+                invalidation.replaced(&replaced);
+                self.store_population(&base, path, &write.graph, write.weak, span, &invalidation)?;
             } else {
                 self.store_contents(&write.destination, &[], &write.graph, write.weak, span)?;
             }
         }
         // Freeze addresses before stores; widen shape afterwards so transported
         // family contents cannot reinstall a pre-call tag refinement.
-        self.widen_presence(shape_writes);
+        self.widen_presence(shape_writes, &replaced);
         for (place, ty, graph) in slot_images {
             self.install_disposition_slot(&place, &ty, &graph, span)?;
         }
@@ -865,8 +902,8 @@ impl FunctionChecker<'_> {
         let result_groups = self.program.joint_result_origins(signature);
         for (origin, mut group) in qualified_groups {
             let mut results = BTreeSet::new();
-            for (path, result_origin) in &result_groups {
-                if *result_origin == origin {
+            for (path, result_origins) in &result_groups {
+                if result_origins.contains(&origin) {
                     results.extend(result.positions_at(path).cloned());
                 }
             }

@@ -12,7 +12,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/main.vro");
     let checked = cli().arg("check").arg(&source).output().unwrap();
-    expect(&checked, 0, b"checked 4 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 6 source file(s)\n", b"");
     let binary = directory.build_file(&source, "records");
     for (name, input, status, expected) in [
         (

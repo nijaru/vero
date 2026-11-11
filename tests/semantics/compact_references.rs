@@ -29,7 +29,7 @@ fn compact_references_check_format_and_execute_with_a_named_descriptor() {
         .arg(&source)
         .output()
         .unwrap();
-    expect(&checked, 0, b"checked 2 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 4 source file(s)\n", b"");
     expect(&Command::new(binary).output().unwrap(), 0, b"42\n42\n", b"");
 }
 

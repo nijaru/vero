@@ -143,7 +143,16 @@ impl ValueTypes<'_> {
 
     pub fn symbol(&self, prefix: &[String]) -> Option<Symbol> {
         let declaration = if prefix.len() == 1 {
-            self.names.symbols[self.module].get(&prefix[0]).copied()
+            if let Some(declaration) = self.names.symbols[self.module].get(&prefix[0]) {
+                return Some(declaration.symbol);
+            }
+            if !self.names.inputs[self.module]
+                .imports
+                .contains_key(&prefix[0])
+            {
+                return self.names.prelude_type(&prefix[0]);
+            }
+            None
         } else if prefix.len() == 2 {
             self.names.inputs[self.module]
                 .imports
@@ -163,6 +172,17 @@ impl ValueTypes<'_> {
         expected: Option<&Ty>,
     ) -> Result<Option<Constructor>> {
         let path = value_path.names.as_slice();
+        if let [name] = path
+            && let Some(id) = self.names.prelude_constructor(self.module, name)
+        {
+            let application = self.nominal(
+                Owner::Enum(id),
+                value_path.arguments(1, span)?,
+                expected,
+                span,
+            )?;
+            return self.applied_constructor(application, name, span);
+        }
         if path.len() == 1 && matches!(path[0].as_str(), "Ok" | "Err") {
             if !value_path.applications.is_empty() {
                 return Err(Diagnostic::new(
@@ -478,7 +498,7 @@ impl ValueTypes<'_> {
         if prefix.is_empty() {
             return Ok(None);
         }
-        let primitive = prefix == ["Bytes"];
+        let primitive = prefix == ["Bytes"] || prefix == ["Slice"];
         let field = if let ast::ExprKind::Bracket { base, .. } = &callee.kind {
             base.as_ref()
         } else {
@@ -495,7 +515,8 @@ impl ValueTypes<'_> {
             None
         };
         let nominal = match self.symbol(prefix) {
-            _ if primitive => Some(MemberOwner::Bytes),
+            _ if prefix == ["Bytes"] => Some(MemberOwner::Bytes),
+            _ if prefix == ["Slice"] => Some(MemberOwner::Slice),
             Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
             Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
             Some(Symbol::Alias(_)) => owner(
@@ -527,6 +548,9 @@ impl ValueTypes<'_> {
                 }
                 MemberOwner::Enum(id) => {
                     self.nominal(Owner::Enum(id), type_arguments, None, base.span)?
+                }
+                MemberOwner::Slice => {
+                    self.local(&base.type_form().expect("primitive type prefix"))?
                 }
                 MemberOwner::Bytes => {
                     if type_arguments.is_some() {

@@ -991,6 +991,19 @@ impl<'a> FunctionChecker<'a> {
                 syntax.span,
             );
         }
+        if matches!(
+            syntax.kind,
+            ast::ExprKind::Name(_) | ast::ExprKind::Bracket { .. }
+        ) && self.typing.is_constructor(syntax.span)
+        {
+            let checked = self.construct(&[], syntax.span)?;
+            return self.finish_expression(
+                checked,
+                expected.filter(|_| required),
+                reading,
+                syntax.span,
+            );
+        }
         // Keep field-chain recursion outside the large expression dispatcher's
         // debug stack frame, which would otherwise grow with every suffix.
         if let ast::ExprKind::Field(base, _) = &syntax.kind {

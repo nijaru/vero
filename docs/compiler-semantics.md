@@ -89,6 +89,16 @@ writable owner slot and returns a scalar status. A failed payload or metadata
 allocation never publishes a new owner. Backend lowering neither recognizes
 public error names nor reconstructs library policy.
 
+The prelude also loads keyed `std.option` and `std.slice` once for memory and file
+graphs. Option is an ordinary nominal enum, not a Ty variant or Result alias.
+Unshadowed Option/Some/None resolve to that standard declaration; imports and user
+names retain ordinary identity and shadowing. Bare-name patterns still bind, while
+`.None` or a qualified case tests absence. Ordinary checked nullary-constructor facts
+also drive Name/Bracket expression execution. Slice's inherent member namespace belongs
+to the actual embedded slice module, not a filename or alias. Its get/get_mut bodies
+use ordinary bounds conditions, indexed borrowing and enum construction; no lookup
+intrinsic, native Option emitter or cursor-specific checking is added.
+
 Structural tuples have a distinct `Ty::Tuple(Vec<Ty>)` identity, not generated
 record declarations. Type-term substitution, numeric/component inference, origin
 walks and invocation frames recurse through their components. Formation derives
@@ -1357,17 +1367,29 @@ return checks still establish it from the actual state; they do not seed it.
 Ordinary Exclusive Q(p,p) stays false, and canonical targets gain no population or
 outside-readiness promise. Each observation keeps its current storage dependencies;
 writes invalidate affected views, and loop joins retain only common evidence.
+`ReferentWrite` freezes canonical write targets and existing observer owners proven
+Q peers in both directions with every logical writer. This preserves disjoint
+split-region observations despite overlapping canonical MAY targets; one-way
+parent/child permission and direct canonical writes provide no exemption.
+Call population stores keep their pre-call canonical destination separately from
+this proof: a post-call logical route cannot reconstruct that captured address.
+Before applying frozen invalidations, the caller revokes protection for all replaced
+virtual outgoing positions, including projected whole-family observations, and old
+reference positions below every canonical store target. Old pointer evidence cannot
+protect a newly installed value at the same coordinate. Shape widening applies the
+same revocation after stores, so transported contents cannot restore old refinements.
+These observations grant no DATA, storage guard waiver or outside-holder readiness.
 Opaque source bodies do not project T. At a concrete caller, whole-family transport
 can preserve already captured actual pointee observations under its whole supplier
 selection; it does not infer a private field route or reopen a specialized body.
 
-Results must establish internal population compatibility. Continuing concrete Ex
-frontiers with borrow-free referents have a declaration-derived joint minimum when
+Results must establish internal population compatibility. Continuing Ex frontiers,
+including opaque and borrowing referents, have a declaration-derived joint minimum when
 their last storage receivers share a rigid storage-origin class and that origin
 cannot outlive any frontier's data origin. Repeated receivers obey this limit for
 every coexisting occurrence. `joint_storage_origin` groups that lending limit,
 including equivalence proved by declaration bounds. `fixed_data_receiver` and
-`fixed_data_frontier` remain finite-only metadata queries.
+`fixed_data_frontier` remain stricter finite, borrow-free metadata queries.
 Caller substitutions cannot strengthen the group or equate receiver addresses.
 
 Current in-place children retain the storage lease, so a child through any grouped
@@ -1376,15 +1398,17 @@ owners can lend longer, but a suspended parent cannot be installed alongside its
 child. Producers check each eligible population AND ordinary Q between all frontiers
 in the origin group after complete cleanup on every normal exit. Calls can preserve
 compatibility across independent receivers despite overlapping candidate pools.
-Receiver/data outlives bounds and unrelated storage-origin classes remain conservative.
-Owned result Ex leaves with borrow-free referents may join one eligible group when
-its rigid storage origin cannot outlive the result origin (`joint_result_origins`).
+Receiver/data outlives bounds still limit eligibility; unrelated storage-origin
+classes remain separate.
+Owned result Ex leaves may join each eligible group whose rigid storage origin
+cannot outlive the result origin (`joint_result_origins` maps each result path to
+its independent origin groups).
 A child of current storage cannot reach that result origin; a detached owner can
 lend longer, but its suspended parent cannot be reinstalled. Every cleaned exit
 checks the combined current/result group, including both permission directions
-and distinct-occurrence populations. Observed pointees below returned references
-are not owned result leaves. Multiple unrelated eligible classes decline this
-additional result qualification.
+and distinct-occurrence populations for each group independently. Observed pointees
+below returned references are not owned result leaves. A second eligible class
+neither erases the first guarantee nor establishes compatibility between the classes.
 
 Calls apply this minimum to actual post-store current slots and qualifying result
 positions. Weak scatters additionally require the old-target closure below; the

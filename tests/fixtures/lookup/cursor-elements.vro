@@ -1,0 +1,128 @@
+import "cursor.vro" as lending
+
+struct Row['key] {
+    key: &'key int,
+    value: int
+}
+
+struct ExclusiveRow['key] {
+    key: &'key mut int
+}
+
+struct Token {
+    value: I64
+}
+impl Drop for Token {
+    fn drop(self: &mut Token) -> Unit {
+        let _ = print_i64(self.value)
+    }
+}
+
+struct Empty {}
+impl Drop for Empty {
+    fn drop(self: &mut Empty) -> Unit {
+        let _ = print_int(50)
+    }
+}
+
+fn main() -> I64 {
+    {
+        let a = 100
+        let b = 200
+        var rows: List[Row] = list()
+        rows.push(Row { key: &a, value: 1 })
+        rows.push(Row { key: &b, value: 2 })
+        var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
+        let first = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 91 }
+        }
+        let second = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 92 }
+        }
+        first.value = 11
+        second.value = 22
+        let _ = print_int(*first.key + first.value + *second.key + second.value)
+    }
+    {
+        var a = 5
+        var b = 6
+        var rows: List[ExclusiveRow] = list()
+        rows.push(ExclusiveRow { key: &mut a })
+        rows.push(ExclusiveRow { key: &mut b })
+        var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
+        let first = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 100 }
+        }
+        let second = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 101 }
+        }
+        *first.key = 11
+        *second.key = 22
+        let _ = print_int(*first.key + *second.key)
+    }
+    {
+        var tokens: List[Token] = list()
+        tokens.push(Token { value: 81 })
+        tokens.push(Token { value: 82 })
+        tokens.push(Token { value: 83 })
+        var cursor = lending.Cursor { remaining: Some(tokens.view_mut()) }
+        let first = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 93 }
+        }
+        let second = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 94 }
+        }
+        let _ = print_i64(first.value + second.value)
+    }
+    {
+        var tokens: List[Empty] = list()
+        tokens.push(Empty {})
+        tokens.push(Empty {})
+        tokens.push(Empty {})
+        var cursor = lending.Cursor { remaining: Some(tokens.view_mut()) }
+        let first = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 95 }
+        }
+        let second = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 96 }
+        }
+        let _ = replace(first, Empty {})
+        let _ = replace(second, Empty {})
+        let _ = print_int(1)
+    }
+    {
+        var empty: List[Never] = list()
+        var cursor = lending.Cursor { remaining: Some(empty.view_mut()) }
+        let _ = match cursor.next() {
+            .None => { print_int(0) },
+            Some(_) => { return 97 }
+        }
+        let _ = empty
+    }
+    {
+        var pairs: List[(U8, I64)] = list()
+        pairs.push((1, 10))
+        pairs.push((2, 20))
+        var cursor = lending.Cursor { remaining: Some(pairs.view_mut()) }
+        let first = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 98 }
+        }
+        let second = match cursor.next() {
+            Some(value) => { value },
+            .None => { return 99 }
+        }
+        first.1 = 11
+        second.1 = 22
+        let _ = print_i64(first.1 + second.1)
+    }
+    0
+}

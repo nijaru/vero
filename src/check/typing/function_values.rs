@@ -105,6 +105,13 @@ impl Elaborator<'_> {
                         }
                     }
                 }
+                (Ty::Slice(formal), Ty::Slice(actual)) => {
+                    let Ty::Parameter(parameter) = formal.as_ref() else {
+                        unreachable!("standard Slice implementation element parameter")
+                    };
+                    self.constrain_shape(&types[parameter.index], actual, span)?;
+                    types[parameter.index] = self.resolved(actual);
+                }
                 (Ty::Bytes, Ty::Bytes) => {}
                 _ => unreachable!("checked associated prefix"),
             }

@@ -608,9 +608,13 @@ splits, imported generic helpers, affine Drop elements and nonstatic borrowed ro
 Its current-value permissions preserve parent suspension, backing-owner retention
 and actual descriptor-slot guards without requiring distinct physical addresses.
 Finite helper function-value routes are covered; borrowed repeated-descriptor ports
-and coarse Element-write precision remain limited. Optional element lookup and
-ordinary mutable iteration still need their own dependency-closed delivery; splitting
-alone does not qualify those larger witnesses.
+and coarse Element-write precision remain limited. Ordinary Option with borrowing
+adapters, source-defined Slice.get/get_mut and an imported generic mutable cursor
+now compose through replace, matching and splitting. The bounded caller retains two
+items across calls and covers affine Drop, nonstatic shared/exclusive-reference rows,
+ZSTs, empty Never slices and tuples. This qualifies that source helper, not Iterator
+traits, for-loop syntax, the complete lending specimens or general nested publication.
+Further Option adapters and ordinary trait-based iteration remain separate dependencies.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

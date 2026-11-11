@@ -1,0 +1,50 @@
+struct Token { n: I64 }
+impl Drop for Token {
+    fn drop(self: &mut Token) -> Unit { let _ = print_i64(self.n) }
+}
+fn consume(value: Token, found: Option[&mut int]) -> Unit {
+    let _ = print_i64(999)
+}
+fn main() -> I64 {
+    var first: List[int] = list()
+    first.push(10)
+    first.push(20)
+    var second: List[int] = list()
+    second.push(50)
+    var parent = first.view_mut()
+    let _ = match parent.get_mut({
+        parent = second.view_mut()
+        let _ = print_i64(1)
+        0
+    }) {
+        Some(value) => { *value = 11; let _ = print_int(*value) },
+        .None => { return 91 }
+    }
+    let _ = print_int(parent[0])
+    let found = parent.get_mut(0)
+    parent = first.view_mut()
+    let _ = match found {
+        Some(value) => { *value = 51 },
+        .None => { return 92 }
+    }
+    let _ = print_int(parent[0])
+    let _ = print_int(second[0])
+    let p = first.view_mut()
+    let count = loop {
+        consume(Token { n: 71 }, p.get_mut({
+            let _ = print_i64(4)
+            break 9
+        }))
+    }
+    first.push(count)
+    let _ = print_int(first.len())
+    var tokens: List[Token] = list()
+    tokens.push(Token { n: 81 })
+    tokens.push(Token { n: 82 })
+    let _ = match tokens.view_mut().get_mut(-1) {
+        .None => { let _ = print_i64(0) },
+        Some(_) => { return 93 }
+    }
+    let _ = print_i64(5)
+    0
+}

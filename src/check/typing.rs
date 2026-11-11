@@ -264,6 +264,10 @@ impl Typing {
     pub fn record_fields(&self, span: Span) -> &[usize] {
         &self.records[&span]
     }
+    pub fn is_constructor(&self, span: Span) -> bool {
+        self.constructors.contains_key(&span)
+    }
+
     pub fn constructor(&self, span: Span) -> &Constructor {
         &self.constructors[&span]
     }
@@ -893,6 +897,11 @@ impl Elaborator<'_> {
             ast::ExprKind::Name(name) => {
                 if let Some(id) = self.flow.local(syntax) {
                     self.facts.locals[&id].clone()
+                } else if let Some(constructor) =
+                    self.values
+                        .constructor(&syntax.path().expect("name path"), span, expected)?
+                {
+                    self.construct(constructor, &[], span, admitted)?
                 } else {
                     self.function_value(syntax, expected)?.ok_or_else(|| {
                         Diagnostic::new(span, "N002", format!("unknown value {name}"))
@@ -954,6 +963,11 @@ impl Elaborator<'_> {
                 self.classify_brackets(syntax)?;
                 if self.facts.indices.contains(&span) {
                     self.index_type(base, arguments, span)?
+                } else if self.flow.local(syntax).is_none()
+                    && let Some(path) = syntax.path()
+                    && let Some(constructor) = self.values.constructor(&path, span, expected)?
+                {
+                    self.construct(constructor, &[], span, admitted)?
                 } else {
                     self.function_value(syntax, expected)?.ok_or_else(|| {
                         Diagnostic::new(

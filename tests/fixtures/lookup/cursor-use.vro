@@ -1,0 +1,32 @@
+import "cursor.vro" as lending
+
+fn main() -> I64 {
+    var values: List[int] = list()
+    values.push(10)
+    values.push(20)
+    values.push(30)
+    var cursor = lending.Cursor { remaining: Some(values.view_mut()) }
+    let first = match cursor.next() {
+        Some(value) => { value },
+        .None => { return 91 }
+    }
+    let second = match cursor.next() {
+        Some(value) => { value },
+        .None => { return 92 }
+    }
+    *first = 11
+    *second = 22
+    let _ = print_int(*first + *second)
+    let third = match cursor.next() {
+        Some(value) => { value },
+        .None => { return 93 }
+    }
+    let _ = print_int(*third)
+    let _ = match cursor.next() {
+        .None => { 0 },
+        Some(_) => { return 94 }
+    }
+    values.push(40)
+    let _ = print_int(values[0] + values[1] + values[2] + values[3])
+    0
+}

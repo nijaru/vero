@@ -89,7 +89,7 @@ impl Frame {
         exposed: &BTreeSet<Position>,
         outgoing: Vec<Outgoing>,
         images: Vec<(Position, Position)>,
-    ) {
+    ) -> BTreeSet<Position> {
         let images = images.into_iter().collect::<BTreeMap<_, _>>();
         for output in &outgoing {
             if let Some(source) = images.get(&output.position) {
@@ -367,6 +367,7 @@ impl Frame {
                 self.values.set_roles(&position, roles);
             }
         }
+        fresh
     }
 }
 

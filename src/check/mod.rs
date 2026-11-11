@@ -429,6 +429,34 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
+    fn prelude_type(&self, name: &str) -> Option<Symbol> {
+        let standard = match name {
+            "Option" => crate::stdlib::Module::Option,
+            _ => return None,
+        };
+        let module = self
+            .inputs
+            .iter()
+            .position(|input| input.standard == Some(standard))?;
+        self.symbols[module]
+            .get(name)
+            .map(|declaration| declaration.symbol)
+    }
+
+    fn prelude_constructor(&self, module: usize, name: &str) -> Option<usize> {
+        if self.symbols[module].contains_key(name) || self.inputs[module].imports.contains_key(name)
+        {
+            return None;
+        }
+        match name {
+            "Some" | "None" => match self.prelude_type("Option")? {
+                Symbol::Enum(id) => Some(id),
+                _ => unreachable!("standard Option declaration is an enum"),
+            },
+            _ => None,
+        }
+    }
+
     fn is_public(&self, module: usize, name: &str) -> bool {
         self.symbols[module][name].public
     }
@@ -490,6 +518,13 @@ impl Names<'_> {
                 ));
             }
         };
+        if path.len() == 1
+            && !self.symbols[owner].contains_key(name)
+            && !self.inputs[module].imports.contains_key(name)
+            && let Some(symbol) = self.prelude_type(name)
+        {
+            return Ok(symbol);
+        }
         let declaration = self.symbols[owner].get(name).ok_or_else(|| {
             Diagnostic::new(
                 span,

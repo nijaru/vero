@@ -12,13 +12,14 @@ pub(super) struct Member {
     destructor: bool,
 }
 
-// Member namespaces are distinct from origin-binder namespaces: primitive
-// Bytes has a defining library but no nominal origin parameters.
+// Primitive types can have defining source libraries without being nominal
+// declarations or introducing nominal origin-binder namespaces.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Owner {
     Record(usize),
     Enum(usize),
     Bytes,
+    Slice,
 }
 
 pub(super) fn owner(ty: &Ty) -> Option<Owner> {
@@ -26,6 +27,7 @@ pub(super) fn owner(ty: &Ty) -> Option<Owner> {
         Ty::Record(id, _) => Some(Owner::Record(*id)),
         Ty::Enum(id, _) => Some(Owner::Enum(*id)),
         Ty::Bytes => Some(Owner::Bytes),
+        Ty::Slice(_) => Some(Owner::Slice),
         _ => None,
     }
 }
@@ -57,8 +59,10 @@ impl<'a> Names<'a> {
                         "inherent implementation requires a nominal type",
                     ));
                 };
-                let primitive = path.as_slice() == ["Bytes"]
-                    && self.inputs[module].standard == Some(crate::stdlib::Module::Alloc);
+                let primitive = matches!((path.as_slice(), self.inputs[module].standard),
+                    ([name], Some(crate::stdlib::Module::Alloc)) if name == "Bytes")
+                    || matches!((path.as_slice(), self.inputs[module].standard),
+                    ([name], Some(crate::stdlib::Module::Slice)) if name == "Slice");
                 if !primitive && path.len() == 1 && super::reserved_name(&path[0]) {
                     return Err(Diagnostic::new(
                         *span,
@@ -104,6 +108,11 @@ impl<'a> Names<'a> {
                         .iter()
                         .position(|input| input.standard == Some(crate::stdlib::Module::Alloc))
                         .expect("prelude Bytes defining module"),
+                    Owner::Slice => self
+                        .inputs
+                        .iter()
+                        .position(|input| input.standard == Some(crate::stdlib::Module::Slice))
+                        .expect("prelude Slice defining module"),
                 };
                 if defining_module != module {
                     return Err(Diagnostic::new(
@@ -121,6 +130,15 @@ impl<'a> Names<'a> {
                         *span,
                         "T001",
                         "primitive Bytes implementation has no origin binders or custom Drop",
+                    ));
+                }
+                if owner == Owner::Slice
+                    && (*destructor || !implementation_parameters.origins.is_empty())
+                {
+                    return Err(Diagnostic::new(
+                        *span,
+                        "T001",
+                        "primitive Slice implementation has no origin binders or custom Drop",
                     ));
                 }
                 if *destructor {
@@ -177,7 +195,7 @@ impl<'a> Names<'a> {
                             .variants
                             .iter()
                             .any(|(name, _)| name == &function.name),
-                        Owner::Bytes => false,
+                        Owner::Bytes | Owner::Slice => false,
                     };
                     let receiver = function
                         .params

@@ -1,0 +1,16 @@
+struct Cell['key] { key: &'key int, value: int }
+fn advance['slot, 'data, 'key](slot: &'slot mut &'data mut Cell['key], spare: &'data mut Cell['key]) -> &'data mut Cell['key] {
+    replace(slot, spare)
+}
+fn main() -> I64 {
+    let ka = 100; let kb = 200; let kc = 300;
+    var a = Cell { key: &ka, value: 1 };
+    var b = Cell { key: &kb, value: 2 };
+    var c = Cell { key: &kc, value: 3 };
+    var slot = &mut a;
+    let first = advance(&mut slot, &mut b);
+    let second = advance(&mut slot, &mut c);
+    first.value = 11; second.value = 22; slot.value = 33;
+    let _ = print_int(*first.key + *second.key + first.value + second.value + slot.value);
+    0
+}

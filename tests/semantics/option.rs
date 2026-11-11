@@ -1,0 +1,122 @@
+use crate::{
+    rejected_at,
+    support::{Directory, expect},
+};
+use std::process::Command;
+use vero::check_source;
+
+#[test]
+fn ordinary_option_inference_applications_patterns_and_conditional_copy() {
+    check_source(
+        "fn pass[T](value:Option[T])->Option[T]{value};\
+         fn main()->I64{\
+         let a=Some(7);let b=pass(a);let c=a;\
+         let absent:Option[int]=None[int];\
+         let _=match b{Some(n)=>{n},.None=>{0}};\
+         let _=match (absent,c){(.None,Some(n))=>{n},(Some(n),_)=>{n},(_,.None)=>{0}};\
+         let .None=absent else{return 1};0}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn prelude_names_are_shadowable_without_changing_standard_identity() {
+    check_source(
+        "import std.option as optional;\
+         enum Option[T]{Some(T),None};\
+         fn Some(x:int)->int{x};fn None()->int{4};\
+         fn main()->I64{\
+         let standard:optional.Option[int]=optional.Option.Some(8);\
+         let local:Option[int]=Option.Some(Some(None()));\
+         let _=match standard{optional.Option.Some(n)=>{n},optional.Option.None=>{0}};\
+         let _=match local{Option.Some(n)=>{n},Option.None=>{0}};\
+         let Some:fnptr(int)->int=Some;let None=3;\
+         let _=Some(None);0}",
+    )
+    .unwrap();
+    rejected_at(
+        "enum Option[T]{Some(T),None};fn main()->I64{let value:Option[int]=Some(1);0}",
+        "T001",
+        "expected",
+        "Some(1)",
+    );
+}
+
+#[test]
+fn prelude_constructor_names_remain_ordinary_pattern_bindings() {
+    check_source(
+        "fn main()->I64{{let (None,Some)=(7,8);let _=None+Some;};\
+         let _=match 9{None=>{None}};\
+         let Some=Some(3);let _=match Some{Option.Some(value)=>{value},.None=>{0}};0}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
+    rejected_at(
+        "fn invalid(value:Option[Slice[int]])->Unit{};fn main()->I64{0}",
+        "T001",
+        "Sized",
+        "fn invalid(value:Option[Slice[int]])->Unit",
+    );
+    check_source("fn valid['a](value:Option[&'a Slice[int]])->Unit{};fn main()->I64{0}").unwrap();
+    rejected_at(
+        "fn main()->I64{let value:Option[Bytes]=None;let first=value;let second=value;0}",
+        "B001",
+        "moved",
+        "let second=value",
+    );
+    rejected_at(
+        "fn twice[T](value:Option[T])->Unit{let first=value;let second=value};fn main()->I64{twice(Some(1));0}",
+        "B001",
+        "moved",
+        "let second=value",
+    );
+}
+
+#[test]
+fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}};\
+         fn main()->I64{var value=Some(Token{n:41});\
+         let _=match value.as_mut(){Some(token)=>{token.n=42},.None=>{return 91}};\
+         let _=match value.as_ref(){Some(token)=>{print_i64(token.n)},.None=>{return 92}};\
+         var absent:Option[Token]=None;let _=match absent.as_mut(){.None=>{print_i64(0)},Some(_)=>{return 93}};0}",
+        "option-borrow-adapters",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"42\n0\n42\n",
+        b"",
+    );
+    rejected_at(
+        "fn main()->I64{var value=Some(7);let found=value.as_mut();value=None;let _=match found{Some(n)=>{*n},.None=>{0}};0}",
+        "B002",
+        "live loan",
+        "value=None",
+    );
+}
+
+#[test]
+fn native_option_uses_ordinary_enum_payload_cleanup() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}};\
+         fn pass[T](value:Option[T])->Option[T]{value};\
+         fn main()->I64{\
+         let first=pass(Some(Token{n:41}));\
+         let _=match first{Some(token)=>{let _=print_i64(1);let _=token;2},.None=>{3}};\
+         let absent:Option[Token]=None;let _=absent;\
+         let _=Some(Token{n:42});0}",
+        "ordinary-option",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n41\n42\n",
+        b"",
+    );
+}

@@ -1,0 +1,20 @@
+pub struct Cursor['data, T] {
+    pub remaining: Option[&'data mut Slice[T]]
+}
+
+impl['data, T] Cursor['data, T] {
+    pub fn next(self: &mut Cursor['data, T]) -> Option[&'data mut T] {
+        match replace(&mut self.remaining, None) {
+            .None => { None },
+            Some(rest) => {
+                if rest.len() == 0 {
+                    None
+                } else {
+                    let (head, tail) = rest.split_at_mut(1)
+                    self.remaining = Some(tail)
+                    head.get_mut(0)
+                }
+            }
+        }
+    }
+}

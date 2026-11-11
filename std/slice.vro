@@ -1,0 +1,17 @@
+impl[T] Slice[T] {
+    pub fn get['s](self: &'s Slice[T], index: int) -> Option[&'s T] {
+        if index < 0 || index >= self.len() {
+            None
+        } else {
+            Some(&self[index])
+        }
+    }
+
+    pub fn get_mut['s](self: &'s mut Slice[T], index: int) -> Option[&'s mut T] {
+        if index < 0 || index >= self.len() {
+            None
+        } else {
+            Some(&mut self[index])
+        }
+    }
+}

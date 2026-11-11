@@ -1,0 +1,146 @@
+use crate::{
+    rejected_at,
+    support::{Directory, expect},
+};
+use std::process::Command;
+use vero::check_source;
+
+const ITEMS: &str = "var values:List[int]=list();values.push(10);values.push(20);";
+
+#[test]
+fn native_lookup_bounds_source_methods_and_closed_function_values() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        "fn present[T](data:&Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};\
+         fn main()->I64{\
+         var values:List[int]=list();values.push(10);values.push(20);\
+         let shared=values.view();\
+         let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));\
+         let _=print_int(present(shared,2));let _=print_int(present(shared,0));\
+         let _=match Slice[int].get(shared,1){Some(value)=>{print_int(*value)},.None=>{return 91}};\
+         let exclusive=values.view_mut();\
+         let _=match exclusive.get_mut(0){Some(value)=>{*value=11},.None=>{return 92}};\
+         let get:for[origin s]fnptr(&'s mut Slice[int],int)->Option[&'s mut int]=Slice[int].get_mut;\
+         let _=match get(&mut *exclusive,1){Some(value)=>{*value=22},.None=>{return 93}};\
+         let _=print_int(values[0]+values[1]);\
+         var empty:List[Never]=list();let _=print_int(present(empty.view(),0));\
+         var units:List[Unit]=list();units.push(());\
+         let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
+        "slice-lookup",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"0\n0\n0\n1\n20\n33\n0\n1\n0\n",
+        b"",
+    );
+}
+
+#[test]
+fn lookup_some_retains_backing_but_none_selection_does_not() {
+    for conflict in ["values.push(30)", "let _=values", "let _=parent.len()"] {
+        let source = format!(
+            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let found=parent.get_mut(0);{conflict};let _=match found{{Some(value)=>{{*value}},.None=>{{0}}}};0}}"
+        );
+        rejected_at(&source, "B002", "live loan", conflict);
+    }
+    check_source(&format!(
+        "fn main()->I64{{{ITEMS}let found=values.view_mut().get_mut(3);let _=match found{{.None=>{{values.push(30);0}},Some(value)=>{{*value}}}};0}}"
+    ))
+    .unwrap();
+}
+
+#[test]
+fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
+    rejected_at(
+        &format!(
+            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let shell=&parent;let _=shell.get_mut(0);0}}"
+        ),
+        "B004",
+        "exclusive &mut reference",
+        "shell.get_mut(0)",
+    );
+    rejected_at(
+        "impl[T] Slice[T]{fn invented(self:&Slice[T])->int{0}};fn main()->I64{0}",
+        "T001",
+        "nominal",
+        "impl[T] Slice[T]{fn invented(self:&Slice[T])->int{0}}",
+    );
+}
+
+#[test]
+fn lookup_preserves_real_descriptor_storage_leases() {
+    rejected_at(
+        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->Option[&'data mut int]{slot.get_mut(0)}",
+        "B003",
+        "origin",
+        "slot.get_mut(0)",
+    );
+    rejected_at(
+        &format!(
+            "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=&mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{*n}},.None=>{{0}}}};0}}"
+        ),
+        "B002",
+        "storage",
+        "slot=spare.view_mut()",
+    );
+}
+
+#[test]
+fn native_lookup_freezes_receiver_and_cancels_without_consuming_elements() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/lookup/preparation.vro"),
+        "lookup-preparation",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n11\n50\n11\n51\n4\n71\n3\n0\n5\n81\n82\n",
+        b"",
+    );
+}
+
+#[test]
+fn native_borrowing_referent_exchange_keeps_long_results_separate_from_current_slot() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/lookup/cell-exchange.vro"),
+        "cell-exchange",
+    );
+    expect(&Command::new(binary).output().unwrap(), 0, b"366\n", b"");
+    rejected_at(
+        "struct Cell['key]{key:&'key int,value:int};fn invalid['slot,'data,'key](slot:&'slot mut &'data mut Cell['key])->&'data mut Cell['key]{&mut **slot}",
+        "B003",
+        "origin",
+        "&mut **slot",
+    );
+}
+
+#[test]
+fn native_cursor_supports_affine_drop_borrowed_rows_zsts_empty_never_and_tuple_elements() {
+    let directory = Directory::new();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/lookup/cursor-elements.vro");
+    let binary = directory.build_file(&source, "cursor-elements");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"333\n33\n163\n81\n82\n83\n50\n50\n1\n50\n50\n50\n0\n33\n",
+        b"",
+    );
+}
+
+#[test]
+fn native_imported_generic_cursor_retains_two_items_across_calls_and_exhausts() {
+    let directory = Directory::new();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/lookup/cursor-use.vro");
+    let binary = directory.build_file(&source, "generic-cursor");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"33\n30\n103\n",
+        b"",
+    );
+}

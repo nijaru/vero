@@ -16,6 +16,15 @@ pub(super) struct Member {
     pub borrowing: Borrowing,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct PresenceWrite {
+    target: Place,
+    ty: Ty,
+    // Keep the captured access route: coarse canonical targets do not erase
+    // proven separation from another reference's current pointee observations.
+    invalidation: super::capabilities::ReferentWrite,
+}
+
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Snapshot {
     pub locals: BTreeMap<usize, State>,
@@ -682,7 +691,7 @@ impl FunctionChecker<'_> {
         }
     }
 
-    pub(super) fn presence_writes(&self, destination: &Place, ty: &Ty) -> BTreeSet<(Place, Ty)> {
+    pub(super) fn presence_writes(&self, destination: &Place, ty: &Ty) -> BTreeSet<PresenceWrite> {
         let exact = self.exact_address(destination);
         self.physical(destination)
             .into_iter()
@@ -716,7 +725,11 @@ impl FunctionChecker<'_> {
                         PlaceRoot::Through { .. } => unreachable!("canonical storage"),
                     }
                 };
-                (target, ty)
+                PresenceWrite {
+                    target,
+                    ty,
+                    invalidation: self.capabilities.capture_referent_write(destination),
+                }
             })
             .collect()
     }
@@ -724,20 +737,31 @@ impl FunctionChecker<'_> {
     pub(super) fn unknown_presence(&mut self, destination: &Place, ty: &Ty) {
         let writes = self.presence_writes(destination, ty);
         self.invalidate_vacancies(&writes);
-        self.widen_presence(writes);
+        self.widen_presence(writes, &BTreeSet::new());
     }
 
-    pub(super) fn invalidate_vacancies(&mut self, writes: &BTreeSet<(Place, Ty)>) {
-        for (target, _) in writes {
+    pub(super) fn invalidate_vacancies(&mut self, writes: &BTreeSet<PresenceWrite>) {
+        for PresenceWrite { target, .. } in writes {
             self.storage_mut(&target.root)
                 .forget_vacancies(&target.fields);
         }
     }
 
-    pub(super) fn widen_presence(&mut self, writes: BTreeSet<(Place, Ty)>) {
-        self.capabilities
-            .invalidate_referents(&writes.iter().map(|(place, _)| place.clone()).collect());
-        for (target, ty) in writes {
+    pub(super) fn widen_presence(
+        &mut self,
+        writes: BTreeSet<PresenceWrite>,
+        replaced: &BTreeSet<crate::ir::capabilities::Position>,
+    ) {
+        let invalidations = writes
+            .iter()
+            .map(|write| {
+                let mut invalidation = write.invalidation.clone();
+                invalidation.replaced(replaced);
+                invalidation
+            })
+            .collect::<Vec<_>>();
+        self.capabilities.invalidate_referent_writes(&invalidations);
+        for PresenceWrite { target, ty, .. } in writes {
             let mut unknown = Borrowing::default();
             unknown.presence.complete(self.program, &ty);
             let stored = self.storage_mut(&target.root);
@@ -759,7 +783,7 @@ impl FunctionChecker<'_> {
         weak: bool,
         span: Span,
     ) -> Result<()> {
-        self.store_contents_in(destination, path, value, weak, false, span)
+        self.store_contents_in(destination, path, value, weak, None, span)
     }
 
     pub(super) fn store_population(
@@ -769,6 +793,7 @@ impl FunctionChecker<'_> {
         value: &Borrowing,
         weak: bool,
         span: Span,
+        invalidation: &super::capabilities::ReferentWrite,
     ) -> Result<()> {
         if self.whole_storage_targets(base).is_none() {
             return Err(crate::source::Diagnostic::new(
@@ -779,7 +804,7 @@ impl FunctionChecker<'_> {
         }
         // Replace a universally described population below this whole base,
         // not the value of a selected runtime Element address.
-        self.store_contents_in(base, path, value, weak, true, span)
+        self.store_contents_in(base, path, value, weak, Some(invalidation), span)
     }
 
     fn store_contents_in(
@@ -788,7 +813,7 @@ impl FunctionChecker<'_> {
         path: &[Component],
         value: &Borrowing,
         weak: bool,
-        population: bool,
+        population: Option<&super::capabilities::ReferentWrite>,
         span: Span,
     ) -> Result<()> {
         self.check_storage_retention(
@@ -796,15 +821,15 @@ impl FunctionChecker<'_> {
             self.retained_places(value.positions().cloned()),
             span,
         )?;
-        let writes = self
-            .physical(destination)
-            .into_iter()
-            .map(|mut place| {
-                place.fields.extend_from_slice(path);
-                place
-            })
-            .collect();
-        self.capabilities.invalidate_referents(&writes);
+        if let Some(invalidation) = population {
+            self.capabilities
+                .invalidate_referent_writes(std::slice::from_ref(invalidation));
+        } else {
+            let mut write = destination.clone();
+            write.fields.extend_from_slice(path);
+            self.capabilities.invalidate_referents(&[write].into());
+        }
+        let population = population.is_some();
         if !self.exact_address(destination) {
             assert!(
                 !value.has_capabilities(),

@@ -10,6 +10,18 @@ pub(in crate::check::body) struct Referent {
     pub storage: BTreeMap<Vec<Component>, BTreeSet<Place>>,
 }
 
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(in crate::check::body) struct ReferentWrite {
+    targets: BTreeSet<Place>,
+    peers: BTreeSet<Position>,
+}
+
+impl ReferentWrite {
+    pub(in crate::check::body) fn replaced(&mut self, positions: &BTreeSet<Position>) {
+        self.peers.retain(|owner| !positions.contains(owner));
+    }
+}
+
 impl Referent {
     fn conjunction<'a>(views: impl IntoIterator<Item = &'a Self>) -> Self {
         let mut views = views.into_iter();
@@ -239,15 +251,54 @@ impl Frame {
         self.relocate_referent(owner, view);
     }
 
+    pub(in crate::check::body) fn capture_referent_write(&self, write: &Place) -> ReferentWrite {
+        // Preserve an old typed observation only when the actual write route
+        // is a proven peer in BOTH directions. Canonical MAY targets alone can
+        // overlap for disjoint slice regions; parent-to-child permission alone
+        // cannot protect a parent's observations from mutation by that child.
+        let peers = if let crate::ir::PlaceRoot::Through { positions, .. } = &write.root {
+            self.referents
+                .keys()
+                .filter(|owner| {
+                    !positions.is_empty()
+                        && positions.iter().all(|writer| {
+                            self.permission(owner, writer) == Proof::yes()
+                                && self.permission(writer, owner) == Proof::yes()
+                        })
+                })
+                .cloned()
+                .collect::<BTreeSet<_>>()
+        } else {
+            BTreeSet::new()
+        };
+        ReferentWrite {
+            targets: self.physical(write),
+            peers,
+        }
+    }
+
     pub(in crate::check::body) fn invalidate_referents(&mut self, writes: &BTreeSet<Place>) {
-        self.referents.retain(|_, view| {
+        let writes = writes
+            .iter()
+            .map(|write| self.capture_referent_write(write))
+            .collect::<Vec<_>>();
+        self.invalidate_referent_writes(&writes);
+    }
+
+    pub(in crate::check::body) fn invalidate_referent_writes(&mut self, writes: &[ReferentWrite]) {
+        self.referents.retain(|owner, view| {
             let invalid = view
                 .storage
                 .iter()
                 .filter_map(|(path, slots)| {
                     slots
                         .iter()
-                        .any(|slot| writes.iter().any(|write| slot.overlaps(write)))
+                        .any(|slot| {
+                            writes.iter().any(|write| {
+                                !write.peers.contains(owner)
+                                    && write.targets.iter().any(|target| slot.overlaps(target))
+                            })
+                        })
                         .then_some(path.clone())
                 })
                 .collect::<Vec<_>>();
@@ -286,6 +337,84 @@ mod tests {
             derived: Proof::yes(),
         }
     }
+    #[test]
+    fn referent_invalidation_freezes_addresses_but_not_replaced_value_protection() {
+        for (peer, retarget, replace) in [
+            (false, false, false),
+            (false, true, false),
+            (true, false, false),
+            (true, false, true),
+        ] {
+            let mut frame = Frame::default();
+            let owner = Position::Local(0, vec![]);
+            let writer = Position::Local(1, vec![]);
+            let field = Position::Referent(owner.clone().into(), vec![Component::Field(0)]);
+            frame.seed(owner.clone(), value(10));
+            frame.seed(writer.clone(), value(10));
+            frame.seed(field.clone(), value(20));
+            frame.install_referents(BTreeMap::from([(
+                owner.clone(),
+                Referent {
+                    descriptors: BTreeMap::from([(
+                        vec![Component::Field(0)],
+                        BTreeSet::from([field]),
+                    )]),
+                    storage: BTreeMap::from([(
+                        vec![Component::Field(0)],
+                        BTreeSet::from([place(10)]),
+                    )]),
+                },
+            )]));
+            frame
+                .permissions
+                .insert((owner.clone(), writer.clone()), Proof::yes());
+            if peer {
+                frame
+                    .permissions
+                    .insert((writer.clone(), owner.clone()), Proof::yes());
+            }
+            let write = Place {
+                root: PlaceRoot::Through {
+                    loans: vec![],
+                    storage: vec![],
+                    positions: vec![writer.clone()],
+                    access: Access::Exclusive,
+                    holder: None,
+                },
+                fields: vec![],
+            };
+            let mut write = frame.capture_referent_write(&write);
+            if retarget {
+                frame.seed(writer, value(99));
+            }
+            if replace {
+                let view = frame.referent(&owner).unwrap().clone();
+                let replaced = frame.invoke(
+                    &BTreeSet::new(),
+                    vec![Outgoing {
+                        position: owner.clone(),
+                        role: None,
+                        value: value(10),
+                        sources: BTreeSet::new(),
+                        preserved: BTreeSet::new(),
+                        transport: Proof::yes(),
+                    }],
+                    vec![],
+                );
+                frame.install_referents([(owner.clone(), view)].into());
+                write.replaced(&replaced);
+            }
+            frame.invalidate_referent_writes(&[write]);
+            assert_eq!(frame.referent(&owner).is_some(), peer && !replace);
+            if peer && !replace {
+                // A direct write to the same canonical storage still retires
+                // the view; there is no reference-peer certificate here.
+                frame.invalidate_referents(&[place(10)].into());
+                assert!(frame.referent(&owner).is_none());
+            }
+        }
+    }
+
     #[test]
     fn typed_observations_freeze_older_results_and_retire_only_changed_slots() {
         let mut frame = Frame::default();

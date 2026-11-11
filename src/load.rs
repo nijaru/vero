@@ -25,17 +25,15 @@ pub(crate) fn memory(text: &str) -> source::Result<Graph> {
         imports,
         standard: None,
     });
-    loader.standard(stdlib::Module::Alloc)?;
+    loader.prelude()?;
     Ok(loader.finish())
 }
 
 pub(crate) fn file(path: &Path) -> Result<Graph, String> {
     let mut loader = Loader::default();
     loader.visit(path, None)?;
-    // Bytes' defining library is part of the prelude, including when no module
-    // alias is imported. Its methods remain ordinary checked source functions.
     loader
-        .standard(stdlib::Module::Alloc)
+        .prelude()
         .map_err(|error| source::render(&loader.sources, &error))?;
     Ok(loader.finish())
 }
@@ -49,6 +47,13 @@ struct Loader {
 }
 
 impl Loader {
+    fn prelude(&mut self) -> source::Result<()> {
+        self.standard(stdlib::Module::Alloc)?;
+        self.standard(stdlib::Module::Option)?;
+        self.standard(stdlib::Module::Slice)?;
+        Ok(())
+    }
+
     fn finish(self) -> Graph {
         Graph {
             inputs: self
