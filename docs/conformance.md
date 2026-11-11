@@ -345,12 +345,36 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 6f9487a | Stable 1.99.1 / 23.1.5 | Required gates, ordinary assert/unwrap, imported Option resources and records/query CLIs; prior nested displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
+| macOS arm64 | e2e635e | Stable 1.99.1 / 23.1.5 | Required gates, eager Option conversion and records/query CLIs; prior preconditions, Option resources, nested displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At 6f9487a, the workspace suites passed 961 tests in each profile: 253 library,
+At e2e635e, the workspace suites passed 965 tests in each profile: 253 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 649 semantic tests.
+Generated programs used optimization level 2 in both profiles. Latest-stable update,
+workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
+and standalone allocator/I/O tests passed. Relative links and anchors passed across
+nine maintained documents.
+
+Both CLI profiles checked and built tests/fixtures/option_resources/ok-or.vro with
+its imported pool.vro, executed the built binary and used run. Whole-output checks
+matched the committed fixture expectations: eager construction and distinct affine
+ticket accounting on both tags; early-return and Result-propagation prefix cleanup;
+borrowed success protection during unused-error publication and later recheckout;
+lookup success/absence conversion; closed method function values with independent
+int/Marker arguments; and actual error transfer from Option[Never]. Both fixture
+files and std/option.vro passed fmt --check; formatter round trips retained the
+import graph and identical native output. The semantic route additionally executed
+a well-typed argument trap, with receiver/error effects before status 70 and no
+unwind. Intended acquisition, backing, slot, escape and argument-site rejections
+remained checker-only.
+Both profiles checked records main and ran main/query with the supplied input:
+3/name/mode/limit and cpu plus LF. This is macOS arm64 evidence only; Linux,
+x86-64 and native32 checkpoints do not advance. Deferred consuming callbacks and
+the complete error-composition specimen remain unqualified.
+
+At the prior 6f9487a checkpoint, the workspace suites passed 961 tests in each profile: 253 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 645 semantic tests.
 Generated programs used optimization level 2 in both profiles. Latest-stable update,
 workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
