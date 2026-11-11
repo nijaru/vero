@@ -19,13 +19,13 @@ impl[W: io.Writer] stdio.Write for Sink[W] {
 struct Envelope[T] { value: T, stage: u8 }
 
 # The manual baseline for Envelope's generated implementation, not a second impl.
-fn manual[T: fmt.Debug, W: stdio.Write](value: ref Envelope[T], writer: mut W)
+fn manual[T: fmt.Debug, W: stdio.Write](value: ref Envelope[T], mut writer: W)
     -> Result[unit, W.Error] {
-    try stdio.Write.write_all(mut deref writer, b"Envelope { value: ")
-    try fmt.Debug.debug(ref value.value, mut deref writer)
-    try stdio.Write.write_all(mut deref writer, b", stage: ")
-    try fmt.Debug.debug(ref value.stage, mut deref writer)
-    stdio.Write.write_all(mut deref writer, b" }")
+    try stdio.Write.write_all(mut writer, b"Envelope { value: ")
+    try fmt.Debug.debug(ref value.value, mut writer)
+    try stdio.Write.write_all(mut writer, b", stage: ")
+    try fmt.Debug.debug(ref value.stage, mut writer)
+    stdio.Write.write_all(mut writer, b" }")
 }
 
 fn derived_matches_manual() -> bool {
