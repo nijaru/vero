@@ -123,12 +123,12 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "newline",
         ),
         (
-            "struct E{input:Bytes};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(r:Result[Bytes,E])->Bytes{r catch E{input}=>{input}}",
+            "struct E{input:Bytes};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(r:Result[Bytes,E])->Bytes{r catch E{input}=>{input}}",
             "B001",
             "custom Drop",
         ),
         (
-            "fn f()->Unit{let result=Err(7) catch _=>{loop{}}}",
+            "fn f()->void{let result=Err(7) catch _=>{loop{}}}",
             "T001",
             "infer",
         ),

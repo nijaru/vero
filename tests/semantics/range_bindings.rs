@@ -20,14 +20,14 @@ fn native_irrefutable_ranges_preserve_acquisition_projection_and_cleanup() {
         r#"
 struct Box[T]{item:T}
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Frame{first:Trace,byte:U8,last:Trace}
 struct Watched{byte:U8}
-impl Drop for Watched{fn drop(self:&mut Watched)->Unit{let _=print_i64(I64.from(self.byte))}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(I64.from(self.byte))}}
 enum Event{Byte(U8),Other}
 fn id[T](value:T)->T{value}
 fn head(count:&mut I64)->U8{*count=*count+1;17}
-fn late()->Unit{let n=7;let 0..=255=n;let _:U8=n}
+fn late()->void{let n=7;let 0..=255=n;let _:U8=n}
 fn dependent()->U8{
     let a=300
     let b=8
@@ -77,7 +77,7 @@ fn main()->Result[I64,IoError]{
     }
     source.push_str("Ok(0)}\n");
     for (name, min, max) in kinds {
-        source.push_str(&format!("fn check_{name}(var value:{name})->Unit{{let {min}..={max}=value;var {min}..={max}=&value;let {min}..={max}=&mut value;let {min}..={max}=&&value}}\n"));
+        source.push_str(&format!("fn check_{name}(var value:{name})->void{{let {min}..={max}=value;var {min}..={max}=&value;let {min}..={max}=&mut value;let {min}..={max}=&&value}}\n"));
     }
     let formatted = vero::format_source(&source).unwrap();
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
@@ -95,56 +95,56 @@ fn main()->Result[I64,IoError]{
 fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access() {
     for (source, code, message) in [
         (
-            "fn f(n:U8)->Unit{let 0..=254=n}",
+            "fn f(n:U8)->void{let 0..=254=n}",
             "T004",
             "entire scrutinee type",
         ),
         (
-            "fn f(n:I8)->Unit{var -127..=127=n}",
+            "fn f(n:I8)->void{var -127..=127=n}",
             "T004",
             "entire scrutinee type",
         ),
         (
-            "fn f(n:U8)->Unit{let 5..=3=n}",
+            "fn f(n:U8)->void{let 5..=3=n}",
             "T004",
             "entire scrutinee type",
         ),
-        ("fn f()->Unit{let 7=7}", "T004", "entire scrutinee type"),
+        ("fn f()->void{let 7=7}", "T004", "entire scrutinee type"),
         (
-            "fn f()->Unit{let 0..=255=7}",
+            "fn f()->void{let 0..=255=7}",
             "T004",
             "entire scrutinee type",
         ),
-        ("fn f(n:U8)->Unit{let 0..=256=n}", "T001", ""),
-        ("fn f(n:U8)->Unit{let 256..=0=n}", "T001", ""),
-        ("fn f(n:U8)->Unit{let -1..=255=n}", "T001", ""),
-        ("fn f(n:I8)->Unit{let -129..=127=n}", "T001", ""),
-        ("fn f()->Unit{let 0..=18446744073709551615=7}", "T001", ""),
-        ("fn f[T](n:T)->Unit{let 0..=255=n}", "T001", ""),
-        ("fn f(n:F64)->Unit{let 0..=255=n}", "T001", ""),
-        ("fn f(n:Bool)->Unit{let 0..=1=n}", "T001", ""),
+        ("fn f(n:U8)->void{let 0..=256=n}", "T001", ""),
+        ("fn f(n:U8)->void{let 256..=0=n}", "T001", ""),
+        ("fn f(n:U8)->void{let -1..=255=n}", "T001", ""),
+        ("fn f(n:I8)->void{let -129..=127=n}", "T001", ""),
+        ("fn f()->void{let 0..=18446744073709551615=7}", "T001", ""),
+        ("fn f[T](n:T)->void{let 0..=255=n}", "T001", ""),
+        ("fn f(n:F64)->void{let 0..=255=n}", "T001", ""),
+        ("fn f(n:Bool)->void{let 0..=1=n}", "T001", ""),
         (
-            "struct R{n:U8};fn f(r:R)->Unit{let R{n:0..=254}=r}",
+            "struct R{n:U8};fn f(r:R)->void{let R{n:0..=254}=r}",
             "T004",
             "entire scrutinee type",
         ),
         (
-            "fn f()->Unit{var n:U8=7;let r=&mut n;let 0..=255=r;let again=r}",
+            "fn f()->void{var n:U8=7;let r=&mut n;let 0..=255=r;let again=r}",
             "B001",
             "",
         ),
         (
-            "fn f()->Unit{var n:U8=7;let r=&mut n;let child=&*r;let 0..=255=r;let _=*child}",
+            "fn f()->void{var n:U8=7;let r=&mut n;let child=&*r;let 0..=255=r;let _=*child}",
             "B002",
             "",
         ),
         (
-            "struct R{n:U8,payload:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(r:R)->Unit{let R{n:0..=255,payload}=r}",
+            "struct R{n:U8,payload:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(r:R)->void{let R{n:0..=255,payload}=r}",
             "B001",
             "custom Drop",
         ),
-        ("fn f(n:U8)->Unit{let 0..=n=n}", "parse", "integer literal"),
-        ("fn f(n:U8)->Unit{let ..=255=n}", "parse", ""),
+        ("fn f(n:U8)->void{let 0..=n=n}", "parse", "integer literal"),
+        ("fn f(n:U8)->void{let ..=255=n}", "parse", ""),
     ] {
         let error = check_source(source)
             .err()
@@ -154,7 +154,7 @@ fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access
     }
     // Even a range with negative endpoints must remain a pattern, not an
     // expression subtraction, when formatting rejected-but-parseable source.
-    let source = "fn f(n:I8)->Unit{let -128..=-1=n}";
+    let source = "fn f(n:I8)->void{let -128..=-1=n}";
     let formatted = vero::format_source(source).unwrap();
     assert_eq!(
         check_source(&formatted)

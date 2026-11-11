@@ -440,7 +440,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
         pub fn identity['a](p:Ref['a])->Ref['a]{p}
-        pub fn mutate['a](p:Exclusive['a])->Unit{*p=7}
+        pub fn mutate['a](p:Exclusive['a])->void{*p=7}
         pub fn strict['a](tag:ByteView['a],token:Relay['a])->I64{I64.from(tag.len())+token+app.tick()}
     "#,
     );
@@ -612,7 +612,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             }
         }
         fn forward['a](p:&'a mut I64)->&'a mut I64 { loop{break p} }
-        fn run()->Result[Unit,IoError] {
+        fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(I64.from(pieces.len()))?
             var prefix=bytes();prefix.push(67)
@@ -863,7 +863,7 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
 struct Handle['a] { p: &'a mut I64 }
 fn make['a](p: &'a mut I64)->Handle['a] { Handle {p:move p} }
 fn read['a](h:&Handle['a])->I64 {*h.p}
-fn increment['a](h:&mut Handle['a])->Unit {*h.p = *h.p + 1}
+fn increment['a](h:&mut Handle['a])->void {*h.p = *h.p + 1}
 fn main()->Result[I64,IoError] {
  var x = 10
  var h = make(&mut x)
@@ -953,7 +953,7 @@ fn attempt['a](b:&mut Bundle['a],replacement:&'a mut I64)->Result[I64,IoError]{
  *b=Bundle{p:move replacement,data:fail()?}
  Ok(*b.p)
 }
-fn consume['a](b:Bundle['a])->Result[Unit,IoError]{
+fn consume['a](b:Bundle['a])->Result[void,IoError]{
  print_i64(*b.p)?
  print_view(b.data.view())?
  Ok(())
@@ -1064,7 +1064,7 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
                 Fault.InvalidShift=>{3},Fault.Inexact=>{4}
             }
         }
-        fn show(answer:Answer)->Result[Unit,IoError] {
+        fn show(answer:Answer)->Result[void,IoError] {
             match answer {
                 Ok(value)=>{print_view(b"O")?;print_i64(value)?},
                 Err(error)=>{print_view(b"E")?;print_i64(classify(error))?}

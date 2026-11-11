@@ -11,11 +11,11 @@ pub fn make()->Processor{
 pub fn work['a](p:&'a mut Processor)->Work['a]{
     Work{pending:&p.pending,accounting:Accounting{statistics:&mut p.statistics,audit:&mut p.audit},config:&p.config}
 }
-pub fn update['a](a:&mut Accounting['a],config:&Config,message:ByteView)->Unit{
+pub fn update['a](a:&mut Accounting['a],config:&Config,message:ByteView)->void{
     a.statistics.messages=a.statistics.messages+1;
     a.statistics.bytes=a.statistics.bytes+I64.from(message.len())*config.multiplier;
     *a.audit=*a.audit+1
 }
-pub fn report['a](a:&Accounting['a])->Unit{
+pub fn report['a](a:&Accounting['a])->void{
     let _=print_i64(a.statistics.messages);let _=print_i64(a.statistics.bytes);let _=print_i64(*a.audit)
 }

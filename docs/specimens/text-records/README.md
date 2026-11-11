@@ -153,12 +153,12 @@ aliasing exception, owner identity, grapheme boundary or normalization.
 
 ## Fallible observers and cleanup
 
-render_with accepts `Result[unit, E]` callbacks rather than requiring failures to be
+render_with accepts `Result[void, E]` callbacks rather than requiring failures to be
 hidden in external flags. The no-op/counting clients explicitly choose never;
 `RenderError[E = never]` keeps their ordinary render result spelling. That default
 rules out only Observe's payload, not Missing or Allocation. Ordinary constraints
 select a fallible callback's E before defaults; no error union or implicit conversion
-is inferred. Neither never nor unit promises purity, allocation freedom or termination.
+is inferred. Neither never nor void promises purity, allocation freedom or termination.
 
 fallible_preview writes two complete prefix snapshots, not incremental report chunks.
 The second call submits 13 bytes and accepts 5 before refusal, after the first call's

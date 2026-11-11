@@ -215,9 +215,10 @@ without overloading logical-and tokens. Group record
 constructors in control-flow conditions/scrutinees when their braces would
 otherwise open the control-flow body.
 
-Named functions declare parameter and result types, except that a
-[trait implementation method](#implementation-method-signatures) may inherit parts
-of its already declared contract. Plain `name: T` and
+Named functions declare parameter types and any non-void result type. An omitted
+result annotation declares `void` before checking the body; it is not a result
+inference hole. A [trait implementation method](#implementation-method-signatures)
+instead inherits omitted parts of its already selected requirement. Plain `name: T` and
 `var name: T` receive owned values. `ref name: T` and `mut name: T` receive shared
 and exclusive references to T and expose the target as name. A plain `name: ref T`
 or `name: mut T` instead binds the reference value itself. These are fixed binding
@@ -235,8 +236,13 @@ may type an anonymous function; they cannot recheck a named function or change c
 Destructuring and pattern-binding permissions follow section 5. Sequential
 shadowing creates a new identity after evaluating the initializer using the old
 scope. Shadowing does not replace or destroy the old owner. Names in a parameter
-list or pattern are distinct except `_`. `return` without an operand returns unit;
-`()` is the unit value. Local `const` and const parameters use the bounded
+list or pattern are distinct except `_`. `return` without an operand returns void;
+`()` is the sole void value. The empty-tuple type `()` and the named type `void`
+are identical, zero-sized and Copy. `void` is the canonical name in interfaces and
+diagnostics; structural tuple notation remains valid. It is an ordinary value type
+in arguments, fields, containers and Results, not a C-style absence of a value.
+In particular, `fnptr(void) -> void` takes one argument, whereas `fnptr() -> void`
+takes none. Neither type is `never`, which has no values. Local `const` and const parameters use the bounded
 constant-expression rules in section 6, not arbitrary compile-time execution.
 
 Relative imports use quoted paths with filename-stem aliases and optional
@@ -292,7 +298,7 @@ impl[origin d, T] Source for Cursor[origin d, T] where T: Piece {
 impl[origin d, T] Cursor[origin d, T] where T: Piece {
     # inherent members
 }
-fn apply[T: Piece](value: T) -> unit where T: Other {}
+fn apply[T: Piece](value: T) -> void where T: Other {}
 const CAPACITY: int = 32
 ```
 
@@ -376,8 +382,8 @@ of that environment.
 
 ```vero
 fn identity[T](value: T) -> T { value }
-fn inspect(data: ref Bytes) -> unit { let _ = data.len() }
-fn append(data: mut Bytes, byte: u8) -> unit { data.push(byte) }
+fn inspect(data: ref Bytes) { let _ = data.len() }
+fn append(data: mut Bytes, byte: u8) { data.push(byte) }
 fn normalize(var data: Bytes) -> Bytes { data }
 ```
 
@@ -390,7 +396,7 @@ the descriptor. This deliberate distinction puts the access role before the name
 and leaves ordinary mutation bodies free of dereference operators.
 
 ```vero
-fn increment(mut count: int) -> unit { count += 1 }
+fn increment(mut count: int) { count += 1 }
 fn relay[origin a, T](mut[a] target: T) -> mut[a] T { mut target }
 fn install[T](mut target: T, value: T) -> T { replace(mut target, value) }
 
@@ -402,7 +408,7 @@ alias += 1
 
 Normalize a borrowed parameter to its reference input before checking its interface,
 receiver kind, intrinsic layout requirements or result-origin defaults. The example
-increment has the same interface as `fnptr(mut int) -> unit`; a wrapper or indirect
+increment has the same interface as `fnptr(mut int) -> void`; a wrapper or indirect
 call uses the same ordinary value acquisition. The prefix fixes reference kind;
 ordinary type inference resolves omitted anonymous target types. It cannot change
 shared to exclusive access to satisfy the body.
@@ -508,7 +514,7 @@ field. Repeated closure invocation cannot leave environment holes; consuming
 invocation may extract genuinely owned captures.
 
 `replace[T](target: mut T, value: T) -> T` replaces initialized storage and returns
-its old owner without destroying it. `swap[T](left: mut T, right: mut T) -> unit`
+its old owner without destroying it. `swap[T](left: mut T, right: mut T) -> void`
 exchanges nonoverlapping initialized places. They allocate/clone nothing and
 preserve embedded obligations. Both displaced and incoming values must satisfy
 ordinary readiness; there is no storage-only exchange entitlement. Embedded origins
@@ -910,7 +916,7 @@ body. Incomplete permutation precision is a compiler limitation.
 Recovery follows capability acquisition and actual loan retention, not a `restores`
 clause or a universal release promise. An ordinary call may leave a receiver suspended
 while a child survives in a result or any continuing storage whose type permits it.
-Returning unit, ending the call, or destroying one carrier does not end that loan.
+Returning void, ending the call, or destroying one carrier does not end that loan.
 No unchanged-data, original-supplier, resource-availability, or external-completion
 promise follows from readiness.
 
@@ -994,7 +1000,7 @@ owner-plus-view storage and pinning, see the [scope boundary](#deliberate-bounda
 
 Records have named fields; enums have empty, positional, or named payloads.
 Tuples `(A, B)` are structural products; `(value,)` is a singleton tuple and
-`()` unit. Tuple fields use decimal positional selectors such as `pair.0`, checked
+`()` is the empty tuple, with type `void`. Tuple fields use decimal positional selectors such as `pair.0`, checked
 against the tuple's statically known arity. A selector consists of decimal digits,
 not an expression, radix literal, or floating literal. Chained selectors associate
 left: `nested.0.1` means `(nested.0).1`; lexical float recognition must not merge
@@ -1064,7 +1070,7 @@ current opaque handles already provide that cost model.
 | `container[index] = value` | Bounds-checked initialized replacement; destroy old value, with ordinary RHS-first evaluation |
 | `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
 | `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
-| `try_push(value)` | Result[unit,PushError[T]], returning actual uninserted value on failure |
+| `try_push(value)` | Result[void,PushError[T]], returning actual uninserted value on failure |
 | `try_extend_from_slice(source)` | List-only bulk Copy insertion; reserve the whole addition before changing contents |
 | `remove(index)` / `swap_remove(index)` | Bounds-checked owned extraction; shift the suffix / fill the gap with the last element |
 | `clear()` | Destroy elements under existing type/origin obligations; do not retype storage |
@@ -1211,7 +1217,7 @@ A List also provides ordinary fallible bulk copying:
 ```vero
 impl[T] List[T] {
     pub fn try_extend_from_slice[origin src](self: mut Self, source: ref[src] Slice[T])
-        -> Result[unit, AllocationError] where T: Copy
+        -> Result[void, AllocationError] where T: Copy
 }
 ```
 
@@ -1458,10 +1464,10 @@ that has just been destroyed, and cleanup may still publish borrowing. Naming an
 owner in an outer scope is an explicit lifetime choice, not an automatic repair.
 
 `if` and `match` are expressions. Continuing branch types agree; omitted else means
-unit, so a continuing then branch must be unit. Integer matches require every value
+void, so a continuing then branch must be void. Integer matches require every value
 covered by literals, ranges, or a final wildcard/binding; bool and enum matches can
 cover their finite cases. `while` has a bool
-condition and unit-valued body; `loop` has a unit-valued continuing body and a result
+condition and void-valued body; `loop` has a void-valued continuing body and a result
 from agreeing `break value` expressions, or never with no structural break. While
 and for breaks have no value. `origin outer: while condition { ... }`, `origin outer: loop { ... }`,
 and `origin outer: for item in iterable { ... }` declare loop labels; `break origin outer value`
@@ -1888,9 +1894,12 @@ A method in `impl Trait[Args] for Type` has one independently selected requireme
 It may omit parameter types, its result annotation, or its whole method-binder list.
 Complete those parts from the substituted trait declaration, not body uses, actual
 callers or a choice among overloads. An omitted result is that requirement's result,
-not unit. Defaults, bounds, domains, input/result correlations and public labels
-remain the trait's contract. Free/inherent functions and trait declarations/default
-bodies still declare their interfaces; associated type/family definitions remain explicit.
+not void. Defaults, bounds, domains, input/result correlations and public labels
+remain the trait's contract. Outside trait implementations, result omission instead
+means the fixed `void` result, including in trait requirements and default bodies;
+parameter types still declare the interface. Associated type/family definitions remain
+explicit. Formatting preserves whether a result annotation was written: removing an
+explicit result on an implementation method could change its inherited contract.
 
 An omitted method-binder list introduces fresh rigid binders without adding the
 trait's binder names to body scope. Existing implementation/enclosing names keep
@@ -2007,7 +2016,7 @@ substituting the corresponding binary trait/method stem plus Assign / _assign:
 
 ```vero
 pub trait AddAssign[Rhs = Self] {
-    fn add_assign(self: mut Self, right: Rhs) -> unit
+    fn add_assign(self: mut Self, right: Rhs) -> void
 }
 ```
 
@@ -2053,7 +2062,7 @@ a compound statement selects an existing owner to mutate, not a new value to sto
 On RHS error/return, cancel the abandoned operation's reservation before crossed
 cleanup; do not invoke the implementation or undo completed effects. On normal
 completion run ordinary parameter and statement-region cleanup. A trap retains
-section 8's no-unwind policy. unit completion promises neither rollback, arithmetic
+section 8's no-unwind policy. void completion promises neither rollback, arithmetic
 laws, allocation-freedom nor the end of borrowing published by cleanup. Compound
 assignment is a statement, not a value expression or a new error-propagation form.
 
@@ -2519,7 +2528,7 @@ public contract. Adding a nonstatic-origin-bearing argument disables the fallbac
 keep a fixed relationship explicit in an API that must survive that refactoring.
 
 Invocation binders and their admissible domain share one for-list:
-`F: for[origin a where S: origin a] fn(S.Item[origin a]) -> unit`. The same prefix applies to a
+`F: for[origin a where S: origin a] fn(S.Item[origin a]) -> void`. The same prefix applies to a
 literal or fnptr type. Written binders are distinct origins; a where-clause follows
 them inside the brackets and uses ordinary comma-separated predicates. Its
 requirements belong to that invocation domain, not the enclosing function.
@@ -2547,7 +2556,7 @@ Keep explicit correlations where necessary; matching apparent arity is insuffici
 `use` gives an ordinary closure the rest of its containing brace block as its body:
 
 ```vero
-use consume fn [var report](writer: mut BufferedOutput) -> Result[unit, WriteError]
+use consume fn [var report](writer: mut BufferedOutput) -> Result[void, WriteError]
     = with_output(output, _)
 try report.send(writer)
 Ok(())
@@ -2776,7 +2785,7 @@ innermost first. Return/break acquisition occurs before remaining cleanup; clean
 cannot invalidate a held result. Partial records clean up only present descendants;
 conditional presence uses conditional destruction flags. Trap, allocator termination,
 host panic, and process termination do not unwind or promise cleanup. The prelude
-function `assert(condition: bool) -> unit` returns on true and invokes this same
+function `assert(condition: bool) -> void` returns on true and invokes this same
 defined trap on false. It is an ordinary eagerly evaluated call, not a macro;
 libraries can state and enforce programming preconditions without contrived
 out-of-bounds accesses or numeric conversions. Hosted defined
@@ -2785,7 +2794,7 @@ requirement on future embedding/freestanding hosts.
 
 Drop is a reserved checked trait, with one defining implementation covering every
 nominal instantiation under exactly its bounds. Its sole hook is
-`fn drop(self: mut Self) -> unit`, checked with whole typed access. There are no
+`fn drop(self: mut Self) -> void`, checked with whole typed access. There are no
 narrowed receivers, unchecked harmlessness annotations, specialization, or stronger
 Copy requirements.
 
@@ -2841,7 +2850,7 @@ or successful release. A trap during cleanup retains the termination contract.
 ## 9. Numbers and bit operations
 
 Provide i8/i16/i32/i64, u8/u16/u32/u64, target-sized signed int and unsigned uint,
-f32/f64, bool, unit and never. Native types are distinct from fixed-width types,
+f32/f64, bool, void and never. Native types are distinct from fixed-width types,
 even when their layouts coincide. Native integer width follows the selected target;
 fixed widths do not. Wire values, file positions and cross-chunk aggregates use
 explicit fixed widths. Ordinary local indexes and arithmetic use int. There are
@@ -3070,8 +3079,8 @@ impl Text {
         -> Result[TextView[origin owner], SliceError]
     pub fn from_bytes(bytes: Bytes) -> Result[Self, InvalidText]
     pub fn from_view(part: TextView) -> Self
-    pub fn append(self: mut Self, part: TextView) -> unit
-    pub fn try_append(self: mut Self, part: TextView) -> Result[unit, alloc.AllocationError]
+    pub fn append(self: mut Self, part: TextView) -> void
+    pub fn try_append(self: mut Self, part: TextView) -> Result[void, alloc.AllocationError]
     pub fn into_bytes(self: Self) -> Bytes
 }
 ```
@@ -3149,7 +3158,7 @@ ordinary owning error-return rules, not a literal textual match expansion.
 
 If those facts prove E uninhabited under section 5, no failure edge needs a
 destination: `try` can extract success even in a function/closure returning plain T
-or unit. This explicit extraction is not a conversion from Result[T,E] to T in
+or void. This explicit extraction is not a conversion from Result[T,E] to T in
 ordinary assignments or returns. Applicability does not depend on a known Ok tag,
 a favorable predicate, a private body, or later specialization. Ordinary inference
 must resolve the operand type; do not invent an uninhabited error type to admit `try`.
@@ -3282,11 +3291,11 @@ success and error outcomes therefore uses an ordinary consuming match, not an
 owning map_err capture that has already consumed it. These effects and result loans
 remain ordinary code.
 
-Hosted main has no parameters and returns unit, i64, Result[unit,E], or Result[i64,E].
+Hosted main has no parameters and returns void, i64, Result[void,E], or Result[i64,E].
 The executable root is one nongeneric free main in the root module; imported main
 functions are ordinary declarations. Checking a library module does not require main.
 E is any closed sized value with actually static embedded borrowing, including a
-top-level static reference/view. unit succeeds with status zero; i64 statuses must
+top-level static reference/view. void succeeds with status zero; i64 statuses must
 be 0..255 or trap. Err selects status one, reports a static qualified type/outer
 variant label best-effort without allocating or invoking user formatting, then
 destroys the error. Reporting failure does not replace status; a destructor trap
@@ -3310,7 +3319,7 @@ permit safe full-input retry. General writers provide:
 | Operation | Contract |
 |---|---|
 | write(input) | Result[int,WriteError], possibly a prefix accepted |
-| write_all(input) | Result[unit,WriteError], cumulative accepted count on error |
+| write_all(input) | Result[void,WriteError], cumulative accepted count on error |
 | flush() | Drain pending data downstream and successfully flush it; retain unaccepted/pending state on failure |
 | finish() | Consume and perform specified fallible completion/release |
 | sync/durability operation | Separate explicit durability guarantee |
@@ -3409,10 +3418,10 @@ separate from flushing, release and durability:
 ```vero
 pub trait Write {
     type Error
-    fn write_all(self: mut Self, input: ByteView) -> Result[unit, Self.Error]
+    fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
 }
 pub trait Debug {
-    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[unit, W.Error]
+    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[void, W.Error]
 }
 pub fn bytes[origin data](view: ByteView[origin data]) -> opaque[origin data] Debug
 ```
@@ -3456,7 +3465,7 @@ user enum cases print `Type.Case`, `Type.Case(values)` or
 `Type.Case { field: value }`. Prelude Option/Result use Some/None/Ok/Err.
 The supplied NumericError implementation uses its named cases (for example,
 `NumericError.Overflow`); this is not a blanket capability for arbitrary errors.
-Integers use decimal, bool true/false, unit (), floats a shortest round-tripping
+Integers use decimal, bool true/false, void (), floats a shortest round-tripping
 finite decimal with a decimal point or exponent, preserving negative zero; infinities
 use inf/-inf and NaN uses NaN without a payload-preservation promise. Text/TextView
 use quoted UTF-8. Escape quote, backslash, LF/CR/tab/NUL and other ASCII control/DEL
@@ -3729,7 +3738,7 @@ output uses the same facts, includes source identities/spans and related locatio
 and must not suggest cloning, boxing, unsafe access, or discarded behavior as an
 unacknowledged repair. Semantic API changes must be inspectable by humans and tools.
 
-An unused expression statement whose type is inhabited and neither unit nor never
+An unused expression statement whose type is inhabited and neither void nor never
 warns unless must-use already rejects it; `let _ =` or a binding acknowledges it.
 A direct unused marked nominal or alias remains an error. This warning is not
 must-use propagation: it does not inspect aggregate contents and does not replace

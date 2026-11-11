@@ -625,8 +625,13 @@ Option.unwrap and the ordinary eager assert now support the imported Option-base
 Pool/Lease witness without a Result stand-in. Ordinary Option.ok_or now connects
 optional lookup to explicit Result errors, including eager error construction,
 interrupted preparation and unused-error Drop publication while protecting Some's
-payload. Further adapters, consuming callbacks and ordinary trait-based iteration
-remain separate dependencies.
+payload. Named functions now support the declaration-fixed void result default,
+with `void` and `()` sharing one ordinary empty-tuple identity. The builtin Unit
+spelling is retired; formatting preserves explicit versus omitted result annotations.
+General trait implementation signature inheritance remains a separate support gap:
+its omitted result inherits the requirement, not the ordinary void default.
+Further adapters, consuming callbacks and ordinary trait-based iteration remain
+separate dependencies.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

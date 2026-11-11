@@ -28,4 +28,4 @@ pub fn finish['diag, T](envelope: Envelope['diag, T]) -> T {
 pub fn package['diag, T](keep: Bool, diagnostic: &'diag Diagnostic, item: T, state: T) -> Result[Rejected['diag, T], I64] {
     if keep { Ok(Rejected { item, state, diagnostic }) } else { let _ = item; let _ = state; Err(0) }
 }
-pub fn abandon['diag, T](input: Result[Rejected['diag, T], I64]) -> Unit { let _ = input }
+pub fn abandon['diag, T](input: Result[Rejected['diag, T], I64]) -> void { let _ = input }

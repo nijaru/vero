@@ -1,6 +1,6 @@
 
-fn main()->Result[Unit,IoError]{
-    let units:List[Unit]=list()
+fn main()->Result[void,IoError]{
+    let units:List[void]=list()
     print_int(units.len())?
     var empty=bytes()
     let index=empty.len()-1

@@ -81,13 +81,14 @@ pub(super) fn check(
         scope.requirements = ir::origins::Bounds::default();
         let mut assumptions = scope.type_requirements.clone();
         let retained_inputs = scope.type_arguments.len();
-        let result = names.type_in(
-            program,
-            *module,
-            &function.result,
-            &mut scope,
-            Position::Output,
-        )?;
+        let result_span = function
+            .result
+            .as_ref()
+            .map_or(function.body.span, |ty| ty.span);
+        let result = match &function.result {
+            Some(ty) => names.type_in(program, *module, ty, &mut scope, Position::Output)?,
+            None => ir::Ty::Unit,
+        };
         let result = elision::resolve(result, &params, &bounds, &mut scope)?;
         // Layout kinds belong to the whole written interface, including its
         // result. Other output requirements remain goals, not assumptions.
@@ -124,18 +125,13 @@ pub(super) fn check(
         );
         let assumptions = parameters::expand_requirements(program, &assumptions);
         if function.public {
-            names.public_type(program, &result, function.result.span)?;
+            names.public_type(program, &result, result_span)?;
             for argument in &scope.type_arguments {
-                names.public_type(program, argument, function.result.span)?;
+                names.public_type(program, argument, result_span)?;
             }
         }
-        well_formed::check_bounds(
-            &scope.requirements,
-            &mut bounds,
-            false,
-            function.result.span,
-        )?;
-        well_formed::check(program, &result, &mut bounds, false, function.result.span)?;
+        well_formed::check_bounds(&scope.requirements, &mut bounds, false, result_span)?;
+        well_formed::check(program, &result, &mut bounds, false, result_span)?;
         let mut output_requirements = scope.type_requirements.clone();
         output_requirements.extend(program.type_requirements(&result));
         for ty in &scope.type_arguments[retained_inputs..] {
@@ -165,16 +161,16 @@ pub(super) fn check(
         for param in &signature.params {
             types::supported(program, &param.ty, function.span)?;
         }
-        types::supported(program, &signature.result, function.result.span)?;
+        types::supported(program, &signature.result, result_span)?;
         for argument in &scope.type_arguments {
-            types::supported(program, argument, function.result.span)?;
+            types::supported(program, argument, result_span)?;
         }
         parameters::prove_requirements(
             program,
             &parameters::expand_requirements(program, &output_requirements),
             &signature.type_requirements,
             &signature.bounds,
-            function.result.span,
+            result_span,
         )?;
         parameters::validate_requirements(program, &signature.type_requirements, function.span)?;
         if inherited.is_some_and(|header| program.destructor(&header.ty) == Some(function_id)) {

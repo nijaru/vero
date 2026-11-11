@@ -29,7 +29,7 @@ impl[origin p, T] Lease[origin p, T] {
 }
 
 impl[origin p, T] Drop for Lease[origin p, T] {
-    fn drop(self: mut Self) -> unit {
+    fn drop(self: mut Self) -> void {
         self.pool.free = replace(mut self.item, None)
     }
 }

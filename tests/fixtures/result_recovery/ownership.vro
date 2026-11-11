@@ -1,6 +1,6 @@
 struct Trace { n: I64 }
 impl Drop for Trace {
-    fn drop(self: &mut Trace) -> Unit { let _ = print_i64(self.n) }
+    fn drop(self: &mut Trace) -> void { let _ = print_i64(self.n) }
 }
 impl Trace {
     fn result(self: &Trace, good: Bool) -> Result[I64, I64] {
@@ -34,10 +34,10 @@ fn combine(owner: Trace, value: I64) -> I64 {
     let _ = owner
     value
 }
-fn set_to(slot: &mut I64, value: I64) -> Unit { *slot = value }
+fn set_to(slot: &mut I64, value: I64) -> void { *slot = value }
 struct Guard['a] { slot: &'a mut I64 }
 impl['a] Drop for Guard['a] {
-    fn drop(self: &mut Guard['a]) -> Unit { *self.slot = 7 }
+    fn drop(self: &mut Guard['a]) -> void { *self.slot = 7 }
 }
 impl['a] Guard['a] {
     fn rejected(self: &Guard['a]) -> Result[I64, I64] { Err(1) }

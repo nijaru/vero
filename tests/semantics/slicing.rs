@@ -196,7 +196,7 @@ fn native_slicing_operands_run_once_before_errors_and_traps() {
         let source = format!(
             r#"
 struct Mark{{n:I64}}
-impl Drop for Mark{{fn drop(self:&mut Mark)->Unit{{let _=print_i64(self.n)}}}}
+impl Drop for Mark{{fn drop(self:&mut Mark)->void{{let _=print_i64(self.n)}}}}
 fn mark()->TextView['static]{{let _=print_i64(1);"Aé"}}
 fn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}
 fn main()->{output}{{let _guard=Mark{{n:9}};{expression}}}

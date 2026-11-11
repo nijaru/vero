@@ -21,7 +21,7 @@ fn native_integer_patterns_cover_all_widths_and_first_match_intervals() {
     let mut source = String::from(
         r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 fn choose[T](n:U8,left:T,right:T)->T{match n{0..=9=>{left},_=>{right}}}
 fn nibble(n:U8)->I64{match n{5..=3=>{true},0..=9=>{1},10..=15=>{2},0..=255=>{3},_=>{false}}}
 fn middle(n:U8)->I64{match n{64..=191=>{1},128..=255=>{2},0..=127=>{3}}}

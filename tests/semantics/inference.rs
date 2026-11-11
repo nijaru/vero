@@ -15,8 +15,8 @@ fn result(value: Result[U8, IoError]) -> I64 {
 fn consume(value: Result[Bytes, Bool]) -> I64 {
     match value { Ok(data) => { I64.from(data.len()) }, Err(_) => { 0 } }
 }
-fn number(n: U8) -> Unit {}
-fn empty(value: Result[Never, Unit]) -> I64 { 0 }
+fn number(n: U8) -> void {}
+fn empty(value: Result[Never, void]) -> I64 { 0 }
 fn dead(values: &List[Never]) -> I64 { 0 }
 fn pair(left: I64, right: I64) -> I64 { left + right }
 "#;
@@ -103,7 +103,7 @@ fn inferred_types_do_not_repair_ownership_or_extend_borrowed_storage() {
 fn native_component_inference_matches_annotations_and_once_only_cleanup() {
     let source = r#"
 struct Item { id: I64 }
-impl Drop for Item { fn drop(self: &mut Item) -> Unit { let _=print_i64(self.id) } }
+impl Drop for Item { fn drop(self: &mut Item) -> void { let _=print_i64(self.id) } }
 fn first(values: &List[U16]) -> I64 { I64.from(values[0]) }
 fn consume(value: Result[Item, Bool]) -> I64 {
     match value { Ok(item) => { item.id }, Err(flag) => { if flag { 2 } else { 3 } } }

@@ -1,8 +1,8 @@
 
-fn append['a](saved:&mut List[ByteView['a]], value:ByteView['a])->Unit{saved.push(value)}
+fn append['a](saved:&mut List[ByteView['a]], value:ByteView['a])->void{saved.push(value)}
 fn first['a](saved:&List[ByteView['a]])->ByteView['a]{saved[0]}
 fn forward['a](saved:List[ByteView['a]])->List[ByteView['a]]{move saved}
-fn append_number(saved:&mut List[I64])->Unit{saved.push(9)}
+fn append_number(saved:&mut List[I64])->void{saved.push(9)}
 fn main()->Result[I64,IoError]{
 var data=bytes()
 data.push(65)
@@ -23,7 +23,7 @@ let n=7
 var refs:List[&I64]=list()
 refs.push(&n)
 print_i64(*refs[0])?
-var wrapped:List[Result[ByteView,Unit]]=list()
+var wrapped:List[Result[ByteView,void]]=list()
 wrapped.push(Ok(b"wrapped\n"))
 wrapped.push(Err(()))
 match wrapped[0]{Ok(v)=>{print_view(v)?},Err(e)=>{()}}

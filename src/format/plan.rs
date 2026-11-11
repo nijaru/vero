@@ -74,7 +74,9 @@ impl Plan {
         for param in &function.params {
             self.ty(&param.ty, tokens);
         }
-        self.ty(&function.result, tokens);
+        if let Some(result) = &function.result {
+            self.ty(result, tokens);
+        }
         self.block(&function.body, tokens);
     }
 

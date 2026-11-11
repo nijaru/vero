@@ -21,20 +21,20 @@ pub fn keep_second[A, B](first: A, second: B) -> B { second }
 
 pub struct Relay[F] { pub forward: F }
 
-fn add_into(destination: mut totals.Totals, amount: u64) -> Result[unit, NumericError] {
+fn add_into(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
     let sum = try destination.sum.try_add(amount)
     destination.sum = sum
     Ok(())
 }
 
-fn subtract_from(destination: mut totals.Totals, amount: u64) -> Result[unit, NumericError] {
+fn subtract_from(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
     let sum = try destination.sum.try_sub(amount)
     destination.sum = sum
     Ok(())
 }
 
 pub fn choose(use_add: bool)
-    -> fnptr(destination: mut totals.Totals, amount: u64) -> Result[unit, NumericError] {
+    -> fnptr(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
     if use_add { add_into } else { subtract_from }
 }
 
@@ -43,7 +43,7 @@ pub fn expect_sum(value: u64) -> opaque fn(destination: mut totals.Totals) -> bo
 }
 
 fn commit[origin counter](destination: mut totals.Totals,
-    token: operators.Number[origin counter], amount: u64) -> Result[unit, NumericError] {
+    token: operators.Number[origin counter], amount: u64) -> Result[void, NumericError] {
     let amount = try token.value.try_add(amount)
     add_into(destination, amount)
 }
@@ -54,7 +54,7 @@ struct OnDrop[origin state, origin drops] {
 }
 
 impl[origin state, origin drops] Drop for OnDrop[origin state, origin drops] {
-    fn drop(self: mut Self) -> unit {
+    fn drop(self: mut Self) -> void {
         self.target.count = self.target.count + 1
         deref self.drops = deref self.drops + 1
     }
@@ -63,7 +63,7 @@ impl[origin state, origin drops] Drop for OnDrop[origin state, origin drops] {
 fn refuse[T]() -> Result[T, NumericError] { Err(NumericError.Overflow) }
 
 pub fn interrupted(target: mut totals.Totals, number_drops: mut int,
-    guard_drops: mut int, trace: mut Trace) -> Result[unit, NumericError] {
+    guard_drops: mut int, trace: mut Trace) -> Result[void, NumericError] {
     var guard = OnDrop { target, drops: guard_drops }
     commit(destination: mut deref guard.target,
         token: trace.mark(1, operators.Number.new(9, mut deref number_drops)),

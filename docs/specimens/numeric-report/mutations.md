@@ -97,7 +97,7 @@ These are design expectations, not compiler results.
 
 - Repeat every inherited parameter/result annotation. Keep the same checked input
   acquisition, origins, labels, generic defaults and cleanup. Omitting the result
-  does not choose unit or infer a more convenient return from the body.
+  does not choose void or infer a more convenient return from the body.
 - Remove Out's method-binder list from Number.debug but keep its local fnptr type.
   Out is no longer a body name; do not import the trait's binder spelling instead.
   Rename the declaration's writer binder independently of Out. Acceptance must not
@@ -196,7 +196,7 @@ These are design expectations, not compiler results.
   the actual target access and fixed in-place implementation. *pointer updates
   its referent; pointer as a target has the reference type as Self.
 - Return Result from an AddAssign method or use += where a value expression is
-  required. It is a unit-returning operation in statement syntax. Recoverable
+  required. It is a void-returning operation in statement syntax. Recoverable
   failure remains explicit, and RHS try still targets the enclosing function.
 - Replace try_add_assign or Totals.add preflight with += and expect a recoverable
   error or count/sum rollback. Primitive overflow traps in both build profiles;

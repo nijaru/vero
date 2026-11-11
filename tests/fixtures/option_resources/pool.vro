@@ -38,7 +38,7 @@ impl ['p, T] Lease['p, T] {
 }
 
 impl ['p, T] Drop for Lease['p, T] {
-    fn drop(self: &mut Lease['p, T]) -> Unit {
+    fn drop(self: &mut Lease['p, T]) -> void {
         self.pool.free = replace(&mut self.item, None)
     }
 }

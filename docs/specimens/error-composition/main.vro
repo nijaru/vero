@@ -7,7 +7,7 @@ import "handlers.vro"
 struct Ticket[origin drops] { drops: mut[drops] int }
 
 impl[origin drops] Drop for Ticket[origin drops] {
-    fn drop(self: mut Self) -> unit { deref self.drops = deref self.drops + 1 }
+    fn drop(self: mut Self) -> void { deref self.drops = deref self.drops + 1 }
 }
 
 struct Input[T] { bytes: Bytes, state: T }
@@ -146,7 +146,7 @@ fn recover_limit() -> bool {
 }
 
 fn failed_head(drops: mut int) -> bool {
-    let answer: Result[unit, Ticket] = Err(Ticket { drops: mut deref drops })
+    let answer: Result[void, Ticket] = Err(Ticket { drops: mut deref drops })
     let Ok(()) = answer else { return deref drops == 1 }
     false
 }

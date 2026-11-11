@@ -14,7 +14,7 @@ fn quad[T](a:T,b:T,c:T,d:T)->Quad[T] {
 fn route_quad[T](value:Quad[T])->Quad[T] { value }
 struct Guard { tag:I64 }
 impl Drop for Guard {
-    fn drop(self:&mut Guard)->Unit { let _=print_i64(self.tag) }
+    fn drop(self:&mut Guard)->void { let _=print_i64(self.tag) }
 }
 fn main()->I64 {
     let small=inspected_id(id[U8](7))

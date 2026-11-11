@@ -5,7 +5,7 @@ use support::{Directory, expect};
 const SHARED: &str = r#"
 struct Read['a]{view:ByteView['a]}
 impl['a] Drop for Read['a]{
-    fn drop(self:&mut Read['a])->Unit{let _=print_view(self.view)}
+    fn drop(self:&mut Read['a])->void{let _=print_view(self.view)}
 }
 "#;
 
@@ -41,7 +41,7 @@ fn destruction_retains_borrowed_dependencies_after_the_last_explicit_use() {
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     // Even an empty hook conservatively uses borrowed referents.
-    let empty = "struct Read['a]{view:ByteView['a]}\nimpl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{}}";
+    let empty = "struct Read['a]{view:ByteView['a]}\nimpl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{}}";
     let error=vero::check_source(&format!("{empty}\nfn main()->I64{{var data=bytes();let read=Read{{view:data.view()}};data.push(65);0}}")).err().unwrap();
     assert_eq!(error.code, "B002");
     // A scalar result does not release a temporary receiver's cleanup loans.
@@ -81,20 +81,20 @@ fn cleanup_retains_actual_shared_evidence_without_inventing_inactive_paths() {
 #[test]
 fn borrowed_drop_keeps_readonly_dependencies_guarded() {
     vero::check_source(
-        "struct R['a]{p:&'a mut I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{}}\nfn main()->I64{0}",
+        "struct R['a]{p:&'a mut I64,items:List[ByteView['a]]}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->void{}}\nfn main()->I64{0}",
     )
     .unwrap();
-    let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{match self{R.Full(p)=>{**p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
+    let readonly = "enum R['a]{Full(&'a I64),Empty}\nimpl['a] Drop for R['a]{fn drop(self:&mut R['a])->void{match self{R.Full(p)=>{**p=1},R.Empty=>{}}}}\nfn main()->I64{0}";
     assert_eq!(vero::check_source(readonly).err().unwrap().code, "B004");
     let via = r#"
 struct Via['a,'b]{view:&'a ByteView['b]}
-impl['a,'b] Drop for Via['a,'b]{fn drop(self:&mut Via['a,'b])->Unit{let _=print_view(*self.view)}}
+impl['a,'b] Drop for Via['a,'b]{fn drop(self:&mut Via['a,'b])->void{let _=print_view(*self.view)}}
 fn main()->I64{var data=bytes();let carrier=data.view();let via=Via{view:&carrier};data.push(65);0}
 "#;
     assert_eq!(vero::check_source(via).err().unwrap().code, "B002");
     let hidden = r#"
 struct Read['a]{p:&'a I64}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{}}
 fn main()->I64{var n=0;let parent=&mut n;let read=Read{p:&*parent};*parent=1;0}
 "#;
     assert_eq!(vero::check_source(hidden).err().unwrap().code, "B002");
@@ -106,15 +106,15 @@ fn shared_conditional_hooks_retain_actual_dependencies_through_cleanup() {
         r#"
 {SHARED}
 enum Choice['a]{{Empty,Full(Read['a]),Many(List[Read['a]])}}
-impl['a] Drop for Choice['a]{{fn drop(self:&mut Choice['a])->Unit{{}}}}
+impl['a] Drop for Choice['a]{{fn drop(self:&mut Choice['a])->void{{}}}}
 struct Batch['a]{{items:List[Read['a]]}}
-impl['a] Drop for Batch['a]{{fn drop(self:&mut Batch['a])->Unit{{}}}}
+impl['a] Drop for Batch['a]{{fn drop(self:&mut Batch['a])->void{{}}}}
 struct Maybe['a]{{item:Result[Read['a],IoError]}}
-impl['a] Drop for Maybe['a]{{fn drop(self:&mut Maybe['a])->Unit{{}}}}
+impl['a] Drop for Maybe['a]{{fn drop(self:&mut Maybe['a])->void{{}}}}
 "#
     );
     let declarations = format!(
-        "{declarations}\nfn install['a](choice:&mut Choice['a],view:ByteView['a])->Unit{{*choice=Choice.Full(Read{{view:view}})}}"
+        "{declarations}\nfn install['a](choice:&mut Choice['a],view:ByteView['a])->void{{*choice=Choice.Full(Read{{view:view}})}}"
     );
     for body in [
         "let choice:Choice['static]=Choice.Empty;0",
@@ -170,7 +170,7 @@ fn native_shared_conditional_hooks_use_updated_payloads_and_actual_elements() {
 {SHARED}
 enum Choice['a]{{Empty,Full(Read['a]),Many(List[Read['a]])}}
 impl['a] Drop for Choice['a]{{
-    fn drop(self:&mut Choice['a])->Unit{{
+    fn drop(self:&mut Choice['a])->void{{
         match &mut *self{{
             Choice.Empty=>{{let _=print_view(b"0")}},
             Choice.Full(read)=>{{let _=print_view(b"1");let _=print_view(read.view)}},
@@ -179,10 +179,10 @@ impl['a] Drop for Choice['a]{{
     }}
 }}
 struct Batch['a]{{items:List[Read['a]]}}
-impl['a] Drop for Batch['a]{{fn drop(self:&mut Batch['a])->Unit{{let _=print_view(b"X");let _=print_i64(I64.from(self.items.len()))}}}}
-fn take['a](choice:Choice['a])->Unit{{}}
-fn error()->Result[Unit,IoError]{{Err(IoError.Read)}}
-fn fail['a](view:ByteView['a])->Result[Unit,IoError]{{let choice=Choice.Full(Read{{view:view}});error()?;Ok(())}}
+impl['a] Drop for Batch['a]{{fn drop(self:&mut Batch['a])->void{{let _=print_view(b"X");let _=print_i64(I64.from(self.items.len()))}}}}
+fn take['a](choice:Choice['a])->void{{}}
+fn error()->Result[void,IoError]{{Err(IoError.Read)}}
+fn fail['a](view:ByteView['a])->Result[void,IoError]{{let choice=Choice.Full(Read{{view:view}});error()?;Ok(())}}
 fn main()->I64{{
     {{let empty:Choice['static]=Choice.Empty}}
     {{let full=Choice.Full(Read{{view:b"A"}})}}
@@ -215,17 +215,17 @@ fn native_shared_borrowed_hooks_run_before_fields_through_transfers_and_errors()
     let binary=directory.build(&format!(r#"
 {SHARED}
 struct Log{{n:I64}}
-impl Drop for Log{{fn drop(self:&mut Log)->Unit{{let _=print_i64(self.n)}}}}
+impl Drop for Log{{fn drop(self:&mut Log)->void{{let _=print_i64(self.n)}}}}
 struct Pair['a]{{view:ByteView['a],log:Log}}
-impl['a] Drop for Pair['a]{{fn drop(self:&mut Pair['a])->Unit{{let _=print_view(self.view)}}}}
+impl['a] Drop for Pair['a]{{fn drop(self:&mut Pair['a])->void{{let _=print_view(self.view)}}}}
 struct Scalar['a]{{value:&'a I64}}
-impl['a] Drop for Scalar['a]{{fn drop(self:&mut Scalar['a])->Unit{{let _=print_i64(*self.value)}}}}
+impl['a] Drop for Scalar['a]{{fn drop(self:&mut Scalar['a])->void{{let _=print_i64(*self.value)}}}}
 struct Via['a,'b]{{view:&'a ByteView['b]}}
-impl['a,'b] Drop for Via['a,'b]{{fn drop(self:&mut Via['a,'b])->Unit{{let _=print_view(*self.view)}}}}
+impl['a,'b] Drop for Via['a,'b]{{fn drop(self:&mut Via['a,'b])->void{{let _=print_view(*self.view)}}}}
 enum Choice['a]{{Full(Read['a]),Empty}}
-fn take['a](read:Read['a])->Unit{{}}
+fn take['a](read:Read['a])->void{{}}
 fn forward['a](view:ByteView['a])->ByteView['a]{{let read=Read{{view:view}};read.view}}
-fn error()->Result[Unit,IoError]{{Err(IoError.Read)}}
+fn error()->Result[void,IoError]{{Err(IoError.Read)}}
 fn fail['a](view:ByteView['a])->Result[I64,IoError]{{let read=Read{{view:view}};error()?;Ok(99)}}
 fn main()->I64{{
     var data=bytes()

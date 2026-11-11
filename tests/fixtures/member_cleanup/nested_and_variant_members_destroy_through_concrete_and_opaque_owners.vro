@@ -3,11 +3,11 @@ import "line.vro"
 enum Either['a]{A(line.Line['a]),B(line.Line['a])}
 fn identity[T](x:T)->T{x}
 fn forward['a](xs:List[line.Line['a]])->List[line.Line['a]]{xs}
-fn nested['a](xs:List[List[line.Line['a]]])->Unit{let _=identity(xs)}
-fn variants['a](xs:List[Either['a]])->Unit{let _=identity(xs)}
+fn nested['a](xs:List[List[line.Line['a]]])->void{let _=identity(xs)}
+fn variants['a](xs:List[Either['a]])->void{let _=identity(xs)}
 struct Bag['a]{nested:List[List[line.Line['a]]],variants:List[Either['a]]}
 struct Wrap[T]{value:T}
-fn opaque[T](x:T)->Unit{}
+fn opaque[T](x:T)->void{}
 fn main()->Result[I64,IoError]{
     {let empty:List[line.Line['static]]=list();let _=forward(empty)}
     var a=bytes();a.push(65)

@@ -1,5 +1,5 @@
 
-fn install['a](value:&mut &'a mut I64,replacement:&'a mut I64,ignored:I64)->Unit{*value=move replacement}
+fn install['a](value:&mut &'a mut I64,replacement:&'a mut I64,ignored:I64)->void{*value=move replacement}
 fn main()->I64{
     var n=0;var m=10;var k=20
     {

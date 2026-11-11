@@ -74,17 +74,17 @@ fn cleanup_keeps_independent_copies_but_retires_the_destroyed_population() {
         ),
         (
             "held",
-            "fn consume['a](xs:List[line.Line['a]])->Unit{}\nfn main()->Result[I64,IoError]{var b=bytes();var xs:List[line.Line]=list();xs.push(line.Line.new(&mut b));let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "fn consume['a](xs:List[line.Line['a]])->void{}\nfn main()->Result[I64,IoError]{var b=bytes();var xs:List[line.Line]=list();xs.push(line.Line.new(&mut b));let saved=xs[0].get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
             "composed-held",
-            "struct Outer['a]{writer:line.Line['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{self.writer.finish()}}\nfn consume['a](xs:List[Outer['a]])->Unit{}\nfn main()->Result[I64,IoError]{var b=bytes();var xs:List[Outer]=list();xs.push(Outer{writer:line.Line.new(&mut b)});let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
+            "struct Outer['a]{writer:line.Line['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->void{self.writer.finish()}}\nfn consume['a](xs:List[Outer['a]])->void{}\nfn main()->Result[I64,IoError]{var b=bytes();var xs:List[Outer]=list();xs.push(Outer{writer:line.Line.new(&mut b)});let saved=xs[0].writer.get().view();consume(xs);print_view(saved)?;Ok(0)}",
             "B002",
         ),
         (
             "composed-backing",
-            "struct Child['a]{n:&'a mut I64}\nimpl['a] Drop for Child['a]{fn drop(self:&mut Child['a])->Unit{*self.n=*self.n+1}}\nstruct Outer['a]{child:Child['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{}}\nfn main()->I64{var n=0;var xs:List[Outer]=list();xs.push(Outer{child:Child{n:&mut n}});n=9;0}",
+            "struct Child['a]{n:&'a mut I64}\nimpl['a] Drop for Child['a]{fn drop(self:&mut Child['a])->void{*self.n=*self.n+1}}\nstruct Outer['a]{child:Child['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->void{}}\nfn main()->I64{var n=0;var xs:List[Outer]=list();xs.push(Outer{child:Child{n:&mut n}});n=9;0}",
             "B002",
         ),
         (
@@ -140,7 +140,7 @@ fn unknown_owned_payloads_with_known_exclusive_frontiers_remain_staged() {
     let directory = Directory::new();
     let file = directory.write(
         "unknown.vro",
-        "struct Mixed['a,T]{output:&'a mut I64,item:T}\nfn consume['a,T](xs:List[Mixed['a,T]])->Unit{}\nfn main()->I64{0}",
+        "struct Mixed['a,T]{output:&'a mut I64,item:T}\nfn consume['a,T](xs:List[Mixed['a,T]])->void{}\nfn main()->I64{0}",
     );
     let error = vero::compile(&file)
         .err()

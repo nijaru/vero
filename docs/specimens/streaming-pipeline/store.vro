@@ -20,7 +20,7 @@ pub enum Cause { Allocation(alloc.AllocationError), Policy }
 pub struct Refused[T] { pub item: T, pub cause: Cause }
 
 pub trait Store[T] {
-    fn insert(self: mut Self, item: T) -> Result[unit, Refused[T]]
+    fn insert(self: mut Self, item: T) -> Result[void, Refused[T]]
 }
 
 pub struct Bounded[T] { items: List[T], limit: int }
@@ -41,7 +41,7 @@ impl[T] Bounded[T] {
 }
 
 impl[T] Store[T] for Bounded[T] {
-    fn insert(self: mut Self, item: T) -> Result[unit, Refused[T]] {
+    fn insert(self: mut Self, item: T) -> Result[void, Refused[T]] {
         if self.items.len() == self.limit {
             return Err(Refused { item, cause: Cause.Policy })
         }

@@ -36,7 +36,7 @@ fn main() -> I64 {
 #[test]
 fn inline_implementation_bounds_report_the_unimplemented_boundary() {
     check_source(
-        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->Unit{}}\nfn main()->I64{0}",
+        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nfn main()->I64{0}",
     )
     .unwrap();
 

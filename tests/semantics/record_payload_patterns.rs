@@ -10,7 +10,7 @@ fn record_predicates_cover_products_and_wait_for_ordinary_width_inference() {
         "struct R{a:Bool,b:Bool};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,b:true})=>{1},Ok(R{b:false,a:true})=>{2},Ok(R{a:false,b:true})=>{3},Ok(R{a:false,b:false})=>{4}}}",
         "struct R{n:U8};fn f(v:Result[R,I64])->I64{match v{Ok(R{n:0..=9})=>{1},_=>{2}}}",
         "struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn f()->I64{let v=make(Pair{a:7,b:8});match v{Ok(Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807})=>{1},Ok(_)=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:&Pair[U8,U16])->Unit{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(&v);result}",
+        "#[copy] struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:&Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(&v);result}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -51,12 +51,12 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "",
         ),
         (
-            "struct R{a:Bool};fn f(v:R)->Unit{let R{a:true}=v}",
+            "struct R{a:Bool};fn f(v:R)->void{let R{a:true}=v}",
             "T004",
             "refutable",
         ),
         (
-            "struct R{a:Bool,n:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,n})=>{I64.from(n.len())},_=>{2}}}",
+            "struct R{a:Bool,n:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,n})=>{I64.from(n.len())},_=>{2}}}",
             "B001",
             "custom Drop",
         ),
@@ -66,7 +66,7 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "",
         ),
         (
-            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f(v:&E)->Unit{let _=match v{E.Full(R{flag:true,n})=>{*n=1},_=>{()}}}",
+            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f(v:&E)->void{let _=match v{E.Full(R{flag:true,n})=>{*n=1},_=>{()}}}",
             "B004",
             "",
         ),
@@ -91,7 +91,7 @@ fn product_explosion_reports_the_coverage_budget_not_nonexhaustiveness() {
         .map(|n| format!("Ok(R{{f{}:false,f{}:false,..}})=>{{()}},", 2 * n, 2 * n + 1))
         .collect::<String>();
     let source =
-        format!("struct R{{{fields}}};fn f(v:Result[R,Never])->Unit{{match v{{{arms}_=>{{()}}}}}}");
+        format!("struct R{{{fields}}};fn f(v:Result[R,Never])->void{{match v{{{arms}_=>{{()}}}}}}");
     let error = check_source(&source).err().expect("coverage work limit");
     assert_eq!(error.code, "T010");
     assert!(error.message.contains("implementation budget"), "{error:?}");
@@ -144,7 +144,7 @@ fn root_remaining(flag:Bool)->U8{
     match v{Choice.Value(Pair{a:0..=255,b:0..=255})=>{1},Choice.Value(_)=>{2},_=>{n}}
 }
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Package{first:Trace,flag:Bool,code:U8,last:Trace}
 enum Event{Data(Package),Other(Trace)}
 fn head(count:&mut I64)->Event{
@@ -164,7 +164,7 @@ fn extract[T](v:Result[Wrap[T],Never])->T{
     match v{Ok(Wrap{code:0..=9,payload})=>{payload},Ok(Wrap{code:10..=255,payload})=>{payload}}
 }
 struct Watched{flag:Bool,code:U8,value:I64}
-impl Drop for Watched{fn drop(self:&mut Watched)->Unit{let _=print_i64(self.value)}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(self.value)}}
 struct Layer['d]{inner:&'d mut Watched}
 enum Borrow['d]{Full(Layer['d]),Empty}
 fn project['d](v:Borrow['d])->&'d mut I64{

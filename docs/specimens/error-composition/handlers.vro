@@ -3,11 +3,11 @@
 struct Guard[origin a] { count: mut[a] int }
 
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(self: mut Self) -> unit { self.count += 1 }
+    fn drop(self: mut Self) -> void { self.count += 1 }
 }
 
 impl[origin a] Guard[origin a] {
-    fn attempt(self: ref Self, fail: bool) -> Result[int, unit] {
+    fn attempt(self: ref Self, fail: bool) -> Result[int, void] {
         if fail { Err(()) } else { Ok(7) }
     }
 }
@@ -44,7 +44,7 @@ fn lexical_exits() -> bool {
     var attempts: int = 0
     loop {
         attempts += 1
-        let ready: Result[unit, unit] = if attempts == 1 { Err(()) } else { Ok(()) }
+        let ready: Result[void, void] = if attempts == 1 { Err(()) } else { Ok(()) }
         ready catch _ => { continue }
         break
     }
@@ -55,7 +55,7 @@ fn propagated() -> Result[int, int] {
     let first: Result[int, int] = Err(5)
     let value = {
         let actual = try first
-        let completed: Result[int, unit] = Ok(actual)
+        let completed: Result[int, void] = Ok(actual)
         completed
     } catch _ => { 9 }
     Ok(value)

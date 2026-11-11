@@ -97,10 +97,10 @@ type Valid['a]=TextView['a]
 type Failure=Utf8Error
 struct Row['a]{{text:TextView['a]}}
 struct Mark{{number:I64}}
-impl Drop for Mark{{fn drop(self:&mut Mark)->Unit{{let _=print_i64(self.number)}}}}
+impl Drop for Mark{{fn drop(self:&mut Mark)->void{{let _=print_i64(self.number)}}}}
 fn decode['a](raw:ByteView['a])->Result[TextView['a],Utf8Error]{{Valid.validate(raw)}}
 fn from_owner['a](raw:&'a Bytes)->Result[TextView['a],Utf8Error]{{decode(raw.view())}}
-fn report(raw:ByteView)->Unit{{match decode(raw){{
+fn report(raw:ByteView)->void{{match decode(raw){{
     Ok(text)=>{{let _=print_i64(I64.from(text.count_scalars()))}},
     Err(error)=>{{match error{{Failure.InvalidSequence(offset)=>{{let _=print_i64(I64.from(offset))}}}}}}
 }}}}

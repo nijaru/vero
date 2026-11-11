@@ -11,8 +11,8 @@ struct Handle['a] { slot: &'a mut E }
 struct Outer['a] { inner: &'a mut Handle['a] }
 
 fn identity[T](value: T) -> T { value }
-fn inspect[T](value: &mut T) -> Unit {}
-fn readonly[T](value: &T) -> Unit {}
+fn inspect[T](value: &mut T) -> void {}
+fn readonly[T](value: &T) -> void {}
 
 fn run(empty: Bool) -> I64 {
     var e = if empty { E.Empty } else { E.Full(7) }

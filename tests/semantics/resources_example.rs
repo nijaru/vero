@@ -97,7 +97,7 @@ fn shared_member_referents_preserve_cleanup_and_transitive_loans() {
 import "pool.vro"
 struct Watch['a]{view:ByteView['a]}
 impl['a] Drop for Watch['a]{
- fn drop(self:&mut Watch['a])->Unit{let _=print_view(self.view)}
+ fn drop(self:&mut Watch['a])->void{let _=print_view(self.view)}
 }
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->I64{
@@ -121,7 +121,7 @@ fn main()->I64{
 struct Cell['a]{value:I64,link:&'a I64}
 struct Touch['slot,'data]{cell:&'slot mut Cell['data]}
 impl['slot,'data] Drop for Touch['slot,'data]{
- fn drop(self:&mut Touch['slot,'data])->Unit{
+ fn drop(self:&mut Touch['slot,'data])->void{
   self.cell.value=self.cell.value+1
   let _=print_i64(*self.cell.link)
  }
@@ -141,9 +141,9 @@ fn main()->I64{
         (
             "publication-retention",
             r#"
-struct Publish['slot,'data]{source:Result[&'data mut I64,Unit],destination:&'slot mut &'data I64}
+struct Publish['slot,'data]{source:Result[&'data mut I64,void],destination:&'slot mut &'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
- fn drop(self:&mut Publish['slot,'data])->Unit{
+ fn drop(self:&mut Publish['slot,'data])->void{
   let source=replace(&mut self.source,Err(()))
   match source{
    Ok(source)=>{*self.destination=&*source},

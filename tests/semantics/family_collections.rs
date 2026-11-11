@@ -7,14 +7,14 @@ use vero::check_source;
 const HELPERS: &str = r#"
 fn pass[T](values:List[T])->List[T]{values}
 fn pack[T](value:T)->List[T]{var values:List[T]=list();values.push(value);pass(values)}
-fn discard_packed[T](value:T)->Unit{let values=pack(value)}
+fn discard_packed[T](value:T)->void{let values=pack(value)}
 fn empty[T]()->List[T]{list()}
 fn empty_relay[T]()->List[T]{pass(empty[T]())}
 "#;
 
 const HELD: &str = r#"
 struct Held['a]{value:&'a I64}
-impl['a] Drop for Held['a]{fn drop(self:&mut Held['a])->Unit{let _=print_i64(*self.value)}}
+impl['a] Drop for Held['a]{fn drop(self:&mut Held['a])->void{let _=print_i64(*self.value)}}
 "#;
 
 #[test]
@@ -29,7 +29,7 @@ fn relay[T](values:List[T])->Result[List[T],I64]{{Ok(pass(values))}}
 fn through[T](values:List[T])->Result[List[T],I64]{{let items=relay(values)?;Ok(pass(items))}}
 fn different[T,U](left:List[T],right:List[U])->List[T]{{left}}
 struct Edit['a]{{counter:&'a mut I64}}
-impl['a] Drop for Edit['a]{{fn drop(self:&mut Edit['a])->Unit{{*self.counter=*self.counter+1}}}}
+impl['a] Drop for Edit['a]{{fn drop(self:&mut Edit['a])->void{{*self.counter=*self.counter+1}}}}
 fn main()->I64{{
     let left=7
     let right=9
@@ -81,16 +81,16 @@ fn main()->I64{{
 }
 
 const MUTABLE: &str = r#"
-fn inspect[T](values:&mut List[T])->Unit{}
-fn inspect_again[T](values:&mut List[T])->Unit{inspect(values)}
-fn inspect_repeatedly[T](values:&mut List[T])->Unit{
+fn inspect[T](values:&mut List[T])->void{}
+fn inspect_again[T](values:&mut List[T])->void{inspect(values)}
+fn inspect_repeatedly[T](values:&mut List[T])->void{
     var round=0
     while round<3{inspect_again(&mut *values);round=round+1}
 }
-fn inspect_other[T,U](values:&mut List[T],other:List[U])->Unit{inspect(values)}
-fn append[T](values:&mut List[T],item:T)->Unit{values.push(item)}
+fn inspect_other[T,U](values:&mut List[T],other:List[U])->void{inspect(values)}
+fn append[T](values:&mut List[T],item:T)->void{values.push(item)}
 fn exchange[T](values:&mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
-fn append_both[T](left:&mut List[T],right:&mut List[T],x:T,y:T)->Unit{
+fn append_both[T](left:&mut List[T],right:&mut List[T],x:T,y:T)->void{
     left.push(x);right.push(y)
 }
 fn select['a,T](left:&'a mut List[T],right:&'a mut List[T],first:Bool)->&'a mut List[T]{
@@ -225,7 +225,7 @@ fn main()->I64{{
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->Unit{*self.slot=self.item}
+    fn drop(self:&mut Publish['slot,'data])->void{*self.slot=self.item}
 }
 "#;
 
@@ -326,9 +326,9 @@ fn concrete['a](left:&'a mut I64,right:&'a mut I64)->List[Item[&'a mut I64]]{{
     collect(Item{{target:left}},Item{{target:right}})
 }}
 fn sum['a](values:&List[Item[&'a mut I64]])->I64{{*values[0].target+*values[1].target}}
-fn concrete_touch['a](values:&mut List[Item[&'a mut I64]])->Unit{{}}
-fn concrete_relay['a](values:&mut List[Item[&'a mut I64]])->Unit{{concrete_touch(values)}}
-fn concrete_append['a](values:&mut List[Item[&'a mut I64]],item:Item[&'a mut I64])->Unit{{values.push(item)}}
+fn concrete_touch['a](values:&mut List[Item[&'a mut I64]])->void{{}}
+fn concrete_relay['a](values:&mut List[Item[&'a mut I64]])->void{{concrete_touch(values)}}
+fn concrete_append['a](values:&mut List[Item[&'a mut I64]],item:Item[&'a mut I64])->void{{values.push(item)}}
 fn main()->I64{{
     var left=3
     var right=4
@@ -378,18 +378,18 @@ fn concrete_member_fields_remain_jointly_usable_without_releasing_outside_loans(
     let declarations = r#"
 struct Pair['a]{left:&'a mut I64,right:&'a mut I64}
 impl['a] Drop for Pair['a]{
-    fn drop(self:&mut Pair['a])->Unit{*self.left=*self.left+10;*self.right=*self.right+100}
+    fn drop(self:&mut Pair['a])->void{*self.left=*self.left+10;*self.right=*self.right+100}
 }
 fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
-fn roundtrip['a](xs:&mut List[Pair['a]])->Unit{
+fn roundtrip['a](xs:&mut List[Pair['a]])->void{
     let old=replace(&mut *xs,list())
     let _=replace(&mut *xs,old)
 }
-fn relay['a](xs:&mut List[Pair['a]])->Unit{roundtrip(xs)}
+fn relay['a](xs:&mut List[Pair['a]])->void{roundtrip(xs)}
 fn make['a](left:&'a mut I64,right:&'a mut I64)->List[Pair['a]]{
     var xs:List[Pair]=list();xs.push(Pair{left,right});xs
 }
-fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut I64)->Unit{
+fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut I64)->void{
     let displaced=replace(xs,make(left,right))
 }
 "#;
@@ -427,7 +427,7 @@ fn main()->Result[I64,IoError]{{
     let source = format!(
         r#"
 {declarations}
-fn publish['s,'a](xs:&'s mut List[Pair['a]],out:&mut List[&'s I64])->Unit{{
+fn publish['s,'a](xs:&'s mut List[Pair['a]],out:&mut List[&'s I64])->void{{
     out.push(&*xs[0].left)
 }}
 fn main()->I64{{
@@ -489,7 +489,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         ),
     ] {
         let source = format!(
-            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:&'s mut List[&'a mut I64],out:&mut List[&'s I64])->Unit{{out.push(&*xs[0])}}\nfn main()->I64{{{body}}}"
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:&'s mut List[&'a mut I64],out:&mut List[&'s I64])->void{{out.push(&*xs[0])}}\nfn main()->I64{{{body}}}"
         );
         let error = check_source(&source)
             .err()

@@ -33,7 +33,7 @@ enum RenderError[E = never] {
 }
 
 fn render_with[P, E](doc: ref document.Document, var observe: P) -> Result[text.Text, RenderError[E]]
-where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[unit, E] {
+where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
     let value = match doc.find("name") {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
@@ -50,7 +50,7 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[unit, E] {
 }
 
 fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
-    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> Result[unit, never] {
+    render_with(doc, for[origin prefix] fn[](prefix: TextView[origin prefix]) -> Result[void, never] {
         let _ = prefix
         Ok(())
     })
@@ -90,7 +90,7 @@ fn report_and_temporary_key() -> bool {
     var scalar_sum: int = 0
     let report = match render_with(ref data,
         for[origin prefix] fn[mut calls, mut byte_sum, mut scalar_sum](prefix: TextView[origin prefix])
-            -> Result[unit, never] {
+            -> Result[void, never] {
             calls += 1
             byte_sum += prefix.len()
             scalar_sum += prefix.count_scalars()
@@ -122,7 +122,7 @@ fn fallible_preview() -> bool {
         var writer = io.Memory.new(storage.view_mut(), Some(11), 0)
         let error = match render_with(ref data,
             for[origin prefix] fn[mut writer, mut calls](prefix: TextView[origin prefix])
-                -> Result[unit, io.WriteError] {
+                -> Result[void, io.WriteError] {
                 calls += 1
                 io.write_all(mut writer, prefix.as_bytes())
             }) {
@@ -180,7 +180,7 @@ struct TextReport { text: text.Text, cursor: int }
 impl TextReport {
     fn new(source: text.Text) -> Self { Self { text: source, cursor: 0 } }
 
-    fn send[W: io.Writer](self: mut Self, writer: mut W) -> Result[unit, io.WriteError] {
+    fn send[W: io.Writer](self: mut Self, writer: mut W) -> Result[void, io.WriteError] {
         match io.write_all(writer, self.text.as_bytes().slice(self.cursor, self.text.len())) {
             Ok(_) => {
                 self.cursor = self.text.len()

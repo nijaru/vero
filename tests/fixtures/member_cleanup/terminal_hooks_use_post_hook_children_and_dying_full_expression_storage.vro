@@ -1,7 +1,7 @@
 
 enum Child{A(I64),B(I64)}
 impl Drop for Child{
-    fn drop(self:&mut Child)->Unit{
+    fn drop(self:&mut Child)->void{
         match self{
             Child.A(n)=>{let _=print_i64(*n)},
             Child.B(n)=>{let _=print_i64(*n)}
@@ -10,11 +10,11 @@ impl Drop for Child{
 }
 struct Parent['a]{p:&'a mut I64,child:Child}
 impl['a] Drop for Parent['a]{
-    fn drop(self:&mut Parent['a])->Unit{*self.p=7;self.child=Child.B(9)}
+    fn drop(self:&mut Parent['a])->void{*self.p=7;self.child=Child.B(9)}
 }
 struct Terminal['a,'b]{p:&'a mut I64,source:&'b Bytes,view:ByteView['b]}
 impl['a,'b] Drop for Terminal['a,'b]{
-    fn drop(self:&mut Terminal['a,'b])->Unit{
+    fn drop(self:&mut Terminal['a,'b])->void{
         self.view=self.source.view()
         *self.p=*self.p+I64.from(self.view.len())
     }
@@ -25,7 +25,7 @@ fn one['a,'b](x:Terminal['a,'b])->List[Terminal['a,'b]]{
 fn source()->Bytes{var b=bytes();b.push(65);b}
 struct Typed['a,T]{p:&'a mut I64,item:T}
 impl['a,T] Drop for Typed['a,T]{
-    fn drop(self:&mut Typed['a,T])->Unit{*self.p=*self.p+1}
+    fn drop(self:&mut Typed['a,T])->void{*self.p=*self.p+1}
 }
 fn main()->Result[I64,IoError]{
     var n=0

@@ -20,7 +20,7 @@ struct Envelope[T] { value: T, stage: u8 }
 
 # The manual baseline for Envelope's generated implementation, not a second impl.
 fn manual[T: fmt.Debug, W: stdio.Write](value: ref Envelope[T], mut writer: W)
-    -> Result[unit, W.Error] {
+    -> Result[void, W.Error] {
     try stdio.Write.write_all(mut writer, b"Envelope { value: ")
     try fmt.Debug.debug(ref value.value, mut writer)
     try stdio.Write.write_all(mut writer, b", stage: ")

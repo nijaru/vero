@@ -58,7 +58,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
     // in backend/mlir/tests.rs. These are well-typed runtime-precondition failures.
     for (name, mid) in [("negative", "-1"), ("large", "3"), ("maximum", "int.MAX")] {
         let source = format!(
-            "struct Token{{n:I64}};impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_i64(self.n)}}}};fn main()->I64{{var xs:List[Token]=list();xs.push(Token{{n:71}});xs.push(Token{{n:72}});let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
+            "struct Token{{n:I64}};impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_i64(self.n)}}}};fn main()->I64{{var xs:List[Token]=list();xs.push(Token{{n:71}});xs.push(Token{{n:72}});let p=xs.view_mut();let _=p.split_at_mut({{let _=print_i64(1);{mid}}});let _=print_i64(2);0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("split-{name}.vro"), source);
@@ -77,7 +77,7 @@ fn native_invalid_split_positions_trap_before_element_effects_without_unwind() {
 fn native_empty_split_children_still_bounds_check_zero_sized_elements() {
     for (name, mid, selected) in [("empty-head", 0, "a"), ("empty-tail", 1, "b")] {
         let source = format!(
-            "fn main()->I64{{var xs:List[Unit]=list();xs.push(());let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
+            "fn main()->I64{{var xs:List[void]=list();xs.push(());let (a,b)=xs.view_mut().split_at_mut({mid});let _=print_i64(1);let _={selected}[0];0}}"
         );
         let directory = Directory::new();
         let path = directory.write(&format!("{name}.vro"), source);
@@ -119,7 +119,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
     // Unlike split children, two ordinary indexed borrows have no joint-access
     // proof: the caller can supply equal indices, regardless of their names.
     rejected_at(
-        "fn pair(s:&mut Slice[int],i:int,j:int)->Unit{let first=&mut s[i];let second=&mut s[j];let _=*first+*second;()}",
+        "fn pair(s:&mut Slice[int],i:int,j:int)->void{let first=&mut s[i];let second=&mut s[j];let _=*first+*second;()}",
         "B002",
         "live loan",
         "let second=&mut s[j]",
@@ -140,9 +140,9 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
     }
     for receiver in ["slot", "*slot", "**shell"] {
         let declaration = if receiver == "**shell" {
-            "fn invalid(shell:&&&mut Slice[int])->Unit"
+            "fn invalid(shell:&&&mut Slice[int])->void"
         } else {
-            "fn invalid(slot:&&mut Slice[int])->Unit"
+            "fn invalid(slot:&&mut Slice[int])->void"
         };
         rejected_at(
             &format!("{declaration}{{let _=({receiver}).split_at_mut(0)}}"),
@@ -165,9 +165,9 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
 
 #[test]
 fn borrowed_tuple_patterns_preserve_slice_descriptor_leases() {
-    check_source("fn lend['slot,'data](packet:&'slot mut (&'data mut Slice[int],Unit))->(&'slot mut Slice[int],&'slot mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}").unwrap();
+    check_source("fn lend['slot,'data](packet:&'slot mut (&'data mut Slice[int],void))->(&'slot mut Slice[int],&'slot mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}").unwrap();
     rejected_at(
-        "fn invalid['slot,'data](packet:&'slot mut (&'data mut Slice[int],Unit))->(&'data mut Slice[int],&'data mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}",
+        "fn invalid['slot,'data](packet:&'slot mut (&'data mut Slice[int],void))->(&'data mut Slice[int],&'data mut Slice[int]){let (slot,())=packet;slot.split_at_mut(1)}",
         "B003",
         "origin",
         "slot.split_at_mut(1)",

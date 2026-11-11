@@ -78,7 +78,7 @@ referent at slot, then calls ordinary swap
 on the left region's last element and right region's first. The sort establishes
 `0 < slot < len` before calling it; each operation still checks its own bounds.
 Dynamic index inequality alone grants no disjoint access. The split supplies it.
-The parent access resumes after the helper's unit return and plain descriptor
+The parent access resumes after the helper's void return and plain descriptor
 cleanup; no element reference is retained across the next comparison or exchange.
 The sort's `mut data` binding names the slice, not a replaceable descriptor slot; its
 public input is still mut Slice[T]. The wrapper keeps a plain data binding because
@@ -242,7 +242,7 @@ assignment: the fresh call origin does not outlive the fixed origin s slot. With
 Item[origin s] predicate instead, the assignment would type-check and obstruct retry.
 
 ```vero
-fn stash_rejected[origin s](source: mut[s] SharedReplay) -> unit {
+fn stash_rejected[origin s](source: mut[s] SharedReplay) -> void {
     let first: Option[ByteView[origin s]] = None
     let _ = iter.find_lending(source, fn[var first](item) {
         if let Some(previous) = ref first { return previous[0] == item.bytes[0] }

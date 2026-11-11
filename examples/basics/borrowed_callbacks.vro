@@ -13,7 +13,7 @@ fn before(left: &Row, right: &Row, compare: Compare) -> Bool {
     compare(left, right)
 }
 
-fn main() -> Result[Unit, IoError] {
+fn main() -> Result[void, IoError] {
     let compare: Compare = less
     let first = Row {key: b"first", rank: 3}
     {

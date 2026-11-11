@@ -14,7 +14,7 @@ fn guards_borrow_prospective_bindings_without_changing_their_types() {
         "fn f(v:I64)->Bool{match v{x if {let p=&x;*p>0}=>{true},_=>{false}}}",
         "fn f[T:Copy](v:Result[T,T],test:Bool)->T{match v{Ok(x)|Err(x) if test=>{let y=x;x},Ok(x)|Err(x)=>{x}}}",
         "fn inspect[T](v:&T)->Bool{true};fn f[T](v:Result[T,T])->T{match v{Ok(x)|Err(x) if inspect(&x)=>{x},Ok(x)|Err(x)=>{x}}}",
-        "fn f(v:&mut Result[I64,I64])->Unit{match v{Ok(var x)|Err(var x) if *x>0=>{*x=*x+1},_=>{}}}",
+        "fn f(v:&mut Result[I64,I64])->void{match v{Ok(var x)|Err(var x) if *x>0=>{*x=*x+1},_=>{}}}",
         "struct R{n:I64};impl R{fn positive(self:&R)->Bool{self.n>0}};fn f(v:R)->I64{match v{x if x.positive()=>{x.n},_=>{0}}}",
         "fn f(v:Bool)->I64{match v{true if false=>{0},true if true=>{1},true=>{2},false=>{3}}}",
         "fn f()->U8{match 0{x if take(x)=>{x},x=>{x}}};fn take(x:U8)->Bool{true}",
@@ -34,22 +34,22 @@ fn guards_borrow_prospective_bindings_without_changing_their_types() {
             "Bool",
         ),
         (
-            "fn eat(x:Bytes)->Bool{true};fn f(v:Bytes)->Unit{match v{x if eat(x)=>{},_=>{}}}",
+            "fn eat(x:Bytes)->Bool{true};fn f(v:Bytes)->void{match v{x if eat(x)=>{},_=>{}}}",
             "B001",
             "ownership",
         ),
         (
-            "fn f(v:I64)->Unit{match v{var x if {x=2;true}=>{},_=>{}}}",
+            "fn f(v:I64)->void{match v{var x if {x=2;true}=>{},_=>{}}}",
             "B004",
             "modification",
         ),
         (
-            "fn f(v:&mut Result[I64,I64])->Unit{match v{Ok(x) if {*x=2;true}=>{},_=>{}}}",
+            "fn f(v:&mut Result[I64,I64])->void{match v{Ok(x) if {*x=2;true}=>{},_=>{}}}",
             "B004",
             "modification",
         ),
         (
-            "fn test(x:&mut I64)->Bool{true};fn f(v:I64)->Unit{match v{x if test(&mut x)=>{},_=>{}}}",
+            "fn test(x:&mut I64)->Bool{true};fn f(v:I64)->void{match v{x if test(&mut x)=>{},_=>{}}}",
             "B004",
             "modification",
         ),
@@ -108,7 +108,7 @@ fn provisional_slots_expire_but_real_referent_loans_survive() {
         let source = format!(
             r#"
 fn f['a](v:&'a Result[I64,I64])->&'a I64{{
-    var out:Result[&'a I64,Unit]=Err(())
+    var out:Result[&'a I64,void]=Err(())
     match v{{
         Ok(item) if {{out=Ok({borrow});false}}=>{{item}}
         _=>{{match out{{Ok(value)=>{{value}},Err(_)=>{{loop{{}}}}}}}}
@@ -121,7 +121,7 @@ fn main()->I64{{0}}
     }
     let source = r#"
 fn f(v:&Result[I64,I64])->I64{
-    var out:Result[&&I64,Unit]=Err(())
+    var out:Result[&&I64,void]=Err(())
     match v{
         Ok(item) if {out=Ok(&item);false}=>{0}
         _=>{match out{Ok(value)=>{**value},Err(_)=>{0}}}
@@ -131,9 +131,9 @@ fn main()->I64{0}
 "#;
     let error = check_source(source).err().expect("guard slot escapes");
     assert_eq!(error.code, "B003", "{error:?}");
-    let shared = "struct H['d]{r:&'d I64};fn f['h,'d](v:&'h H['d])->&'d I64{var out:Result[&'d I64,Unit]=Err(());match v{H{r:item} if {out=Ok(*item);false}=>{*item},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->I64{0}";
+    let shared = "struct H['d]{r:&'d I64};fn f['h,'d](v:&'h H['d])->&'d I64{var out:Result[&'d I64,void]=Err(());match v{H{r:item} if {out=Ok(*item);false}=>{*item},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->I64{0}";
     check_source(shared).unwrap();
-    let exclusive = "struct H['d]{r:&'d mut I64};fn f['h,'d](v:&'h H['d])->&'d I64{var out:Result[&'d I64,Unit]=Err(());match v{H{r:item} if {out=Ok(&**item);false}=>{loop{}},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->I64{0}";
+    let exclusive = "struct H['d]{r:&'d mut I64};fn f['h,'d](v:&'h H['d])->&'d I64{var out:Result[&'d I64,void]=Err(());match v{H{r:item} if {out=Ok(&**item);false}=>{loop{}},_=>{match out{Ok(n)=>{n},Err(_)=>{loop{}}}}}};fn main()->I64{0}";
     let error = check_source(exclusive)
         .err()
         .expect("actual stored exclusive slot must remain leased");
@@ -174,7 +174,7 @@ fn selected_cleanup_cannot_invalidate_an_implicit_arm_result() {
         "guard=>{guard.p.view()}",
     ] {
         let source = format!(
-            "struct Clear['a]{{p:&'a mut Bytes}};impl['a] Drop for Clear['a]{{fn drop(self:&mut Clear['a])->Unit{{*self.p=bytes()}}}};fn bad['a](p:&'a mut Bytes)->ByteView['a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->I64{{0}}"
+            "struct Clear['a]{{p:&'a mut Bytes}};impl['a] Drop for Clear['a]{{fn drop(self:&mut Clear['a])->void{{*self.p=bytes()}}}};fn bad['a](p:&'a mut Bytes)->ByteView['a]{{match (Clear{{p:p}}){{{arms}}}}};fn main()->I64{{0}}"
         );
         let error = check_source(&source)
             .err()
@@ -185,10 +185,10 @@ fn selected_cleanup_cannot_invalidate_an_implicit_arm_result() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Pair{a:Trace,b:Trace,tag:Bool}
 fn tick(n:&mut I64)->Bool{*n=*n+1;*n==2}
-fn ordered(p:Pair)->Unit{
+fn ordered(p:Pair)->void{
     var n=0
     match p{
         Pair{tag:true,a:x,b:y}|Pair{tag:true,b:y,a:x} if tick(&mut n)=>{let _=print_i64(100)}
@@ -200,18 +200,18 @@ fn ordered(p:Pair)->Unit{
 fn choose(v:Result[I64,I64],n:&mut I64)->I64{
     match v{Ok(x)|Err(x) if {*n=*n+1;x>0}=>{x},_=>{-1}}
 }
-fn increment(v:&mut Result[I64,I64])->Unit{
+fn increment(v:&mut Result[I64,I64])->void{
     match v{Ok(var x)|Err(var x) if *x>0=>{*x=*x+1},_=>{}}
 }
 fn early(v:Result[Trace,Trace])->I64{
     match v{Ok(x)|Err(x) if {return 42}=>{0},_=>{1}}
 }
-struct Publish['s,'d]{sink:&'s mut Result[&'d I64,Unit],value:&'d I64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->Unit{*self.sink=Ok(self.value)}}
+struct Publish['s,'d]{sink:&'s mut Result[&'d I64,void],value:&'d I64}
+impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{*self.sink=Ok(self.value)}}
 struct Flip['a]{flag:&'a mut Bool}
-impl['a] Drop for Flip['a]{fn drop(self:&mut Flip['a])->Unit{*self.flag=false}}
+impl['a] Drop for Flip['a]{fn drop(self:&mut Flip['a])->void{*self.flag=false}}
 fn saved['a](v:&'a Result[I64,I64])->I64{
-    var out:Result[&'a I64,Unit]=Err(())
+    var out:Result[&'a I64,void]=Err(())
     match v{
         Ok(item) if {let publish=Publish{sink:&mut out,value:&*item};false}=>{*item}
         _=>{match out{Ok(n)=>{*n},Err(_)=>{-1}}}

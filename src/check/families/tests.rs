@@ -15,7 +15,7 @@ struct NominalShell[T]{value:Maybe[T]}
 struct Metadata[T]{code:I64,value:Result[I64,T]}
 struct Nested[T]{value:Shell[T]}
 struct Hooked[T]{value:Result[T,I64]}
-impl[T] Drop for Hooked[T]{fn drop(self:&mut Hooked[T])->Unit{}}
+impl[T] Drop for Hooked[T]{fn drop(self:&mut Hooked[T])->void{}}
 struct Sibling[T,U]{value:Result[T,I64],other:U}
 enum Unavailable{Empty}
 struct AffineAlternate[T]{value:Result[T,Unavailable]}
@@ -35,10 +35,10 @@ fn shell_affine_alternate[T](value:T)->AffineAlternate[T]{AffineAlternate{value:
 fn affine_optional[T](value:T)->Result[T,Unavailable]{Ok(value)}
 fn affine_choice[T](left:T,right:T)->Result[T,Unavailable]{let _=right;Ok(left)}
 fn affine_inputs[T](left:Result[T,Unavailable],right:Result[T,Unavailable])->Result[T,Unavailable]{left}
-fn affine_slot[T](slot:&mut Result[T,Unavailable])->Unit{*slot=Err(Unavailable.Empty)}
+fn affine_slot[T](slot:&mut Result[T,Unavailable])->void{*slot=Err(Unavailable.Empty)}
 fn hooked_alternate[T](value:T)->Result[T,Hooked[I64]]{Ok(value)}
 fn hooked_inputs[T](left:Result[T,Hooked[I64]],right:Result[T,Hooked[I64]])->Result[T,Hooked[I64]]{left}
-fn hooked_slot[T](slot:&mut Result[T,Hooked[I64]])->Unit{}
+fn hooked_slot[T](slot:&mut Result[T,Hooked[I64]])->void{}
 fn same[T](value:T)->T{value}
 fn pair[T](first:T,second:T)->Pair[T]{Pair{left:second,right:first}}
 fn unpack[T](values:Pair[T])->Pair[T]{values}
@@ -51,39 +51,39 @@ fn extra_optional[T,U](a:T,b:T,_extra:Result[U,I64])->Pair[T]{Pair{left:a,right:
 fn extra_slot[T,U](a:T,b:T,_extra:&mut List[U])->Pair[T]{Pair{left:a,right:b}}
 fn same_population[T](a:T,b:T,_extra:List[T])->Pair[T]{Pair{left:a,right:b}}
 fn copy_deficit[T,U](value:T,_discarded:U)->T where U:Copy{value}
-fn copy_population[T](values:List[T])->Unit where T:Copy{let _=values}
+fn copy_population[T](values:List[T])->void where T:Copy{let _=values}
 fn other_family[T,U](value:T,_discarded:U)->T{value}
 fn known_reference[T](value:T,_slot:&mut I64)->T{value}
 fn nested_reference['a,T](value:Borrowed['a,T])->Borrowed['a,T]{value}
 fn error_result[T](first:T,second:T)->Result[Pair[T],I64]{let _=first;let _=second;Err(9)}
-fn borrowed[T](value:&mut T)->Unit{}
+fn borrowed[T](value:&mut T)->void{}
 fn exchange[T](slot:&mut T,value:T)->T{replace(slot,value)}
-fn swap_slots[T:Sized](first:&mut T,second:&mut T)->Unit{swap(first,second)}
-fn discard_extra[T](slot:&mut T,value:T)->Unit{let _=value}
-fn clear_slot[T](slot:&mut Result[T,I64])->Unit{*slot=Err(0)}
-fn slot_controls[T](_flag:Bool,slot:&mut Result[I64,T],_code:I64)->Unit{}
-fn nominal_slot[T](slot:&mut Maybe[T])->Unit{}
-fn copy_slot[T](slot:&mut Result[T,I64])->Unit where T:Copy{}
-fn two_slots[T](left:&mut Result[T,I64],right:&mut Result[T,I64])->Unit{}
-fn slot_owner[T](slot:&mut Result[T,I64],value:T)->Unit{}
-fn slot_bytes[T](slot:&mut Result[T,I64],value:Bytes)->Unit{}
-fn slot_reference[T](slot:&mut Result[T,I64],other:&mut I64)->Unit{}
+fn swap_slots[T:Sized](first:&mut T,second:&mut T)->void{swap(first,second)}
+fn discard_extra[T](slot:&mut T,value:T)->void{let _=value}
+fn clear_slot[T](slot:&mut Result[T,I64])->void{*slot=Err(0)}
+fn slot_controls[T](_flag:Bool,slot:&mut Result[I64,T],_code:I64)->void{}
+fn nominal_slot[T](slot:&mut Maybe[T])->void{}
+fn copy_slot[T](slot:&mut Result[T,I64])->void where T:Copy{}
+fn two_slots[T](left:&mut Result[T,I64],right:&mut Result[T,I64])->void{}
+fn slot_owner[T](slot:&mut Result[T,I64],value:T)->void{}
+fn slot_bytes[T](slot:&mut Result[T,I64],value:Bytes)->void{}
+fn slot_reference[T](slot:&mut Result[T,I64],other:&mut I64)->void{}
 fn slot_result[T](slot:&mut Result[T,I64])->Bool{true}
-fn slot_three[T](slot:&mut Three[T])->Unit{}
-fn slot_nested[T](slot:&mut Result[Pair[T],I64])->Unit{}
-fn slot_alternate_owner[T](slot:&mut Result[T,Bytes])->Unit{}
-fn slot_alternate_reference['a,T](slot:&mut Result[T,&'a I64])->Unit{}
+fn slot_three[T](slot:&mut Three[T])->void{}
+fn slot_nested[T](slot:&mut Result[Pair[T],I64])->void{}
+fn slot_alternate_owner[T](slot:&mut Result[T,Bytes])->void{}
+fn slot_alternate_reference['a,T](slot:&mut Result[T,&'a I64])->void{}
 fn take_slot[T](slot:&mut Result[T,I64])->T{
     match replace(slot,Err(0)){Ok(item)=>{item},Err(_)=>{loop{}}}
 }
-fn other_slot_family[T,U](slot:&mut T,other:U)->Unit{let _=other}
-fn nested_slot[T](slot:&mut &mut T)->Unit{}
-fn consume[T](value:T)->Unit{}
-fn consume_population[T](values:List[T])->Unit{}
-fn consume_populations[T](left:List[T],right:List[T])->Unit{}
-fn borrowed_population[T](values:&mut List[T])->Unit{}
-fn consume_two[T](first:T,second:T)->Unit{}
-fn consume_pair[T](values:Pair[T])->Unit{}
+fn other_slot_family[T,U](slot:&mut T,other:U)->void{let _=other}
+fn nested_slot[T](slot:&mut &mut T)->void{}
+fn consume[T](value:T)->void{}
+fn consume_population[T](values:List[T])->void{}
+fn consume_populations[T](left:List[T],right:List[T])->void{}
+fn borrowed_population[T](values:&mut List[T])->void{}
+fn consume_two[T](first:T,second:T)->void{}
+fn consume_pair[T](values:Pair[T])->void{}
 fn consume_optional[T](value:Result[T,I64])->Bool{true}
 fn consume_with_copy[T,U](value:T,other:U)->U where U:Copy{other}
 fn choose[T](first:T,second:T)->T{let _=second;first}
@@ -334,12 +334,12 @@ struct Writer['a]{data:&'a mut Bool}
 struct Resource['a]{data:&'a Bytes}
 struct Owner['a,T]{data:&'a T}
 struct Hooked{code:I64}
-impl Drop for Hooked{fn drop(self:&mut Hooked)->Unit{}}
+impl Drop for Hooked{fn drop(self:&mut Hooked)->void{}}
 struct HookView['a]{data:&'a Hooked}
 struct HookWriter['a]{data:&'a mut Bool}
-impl['a] Drop for HookWriter['a]{fn drop(self:&mut HookWriter['a])->Unit{}}
+impl['a] Drop for HookWriter['a]{fn drop(self:&mut HookWriter['a])->void{}}
 struct HookOwner[T]{data:T}
-impl[T] Drop for HookOwner[T]{fn drop(self:&mut HookOwner[T])->Unit{}}
+impl[T] Drop for HookOwner[T]{fn drop(self:&mut HookOwner[T])->void{}}
 fn owned_hook[T](_control:Hooked,first:T,second:T)->T{let _=second;first}
 fn owned_hook_shell[T](_control:Result[Hooked,I64],first:T,second:T)->T{let _=second;first}
 fn shared_hook[T](_control:&Hooked,first:T,second:T)->T{let _=second;first}
@@ -353,11 +353,11 @@ fn text_view['a,T](view:TextView['a],first:T,second:T)->Result[T,TextView['a]]{l
 fn message_record['a,T](view:Message['a],first:T,second:T)->Result[T,Message['a]]{let _=first;let _=second;Err(view)}
 fn scalar[T](first:T,_control:&Bool,second:T)->T{let _=second;first}
 fn affine_record[T](_control:&Decision,first:T,second:T)->Result[T,I64]{let _=second;Ok(first)}
-fn discard[T](_control:&Decision,first:T,second:T)->Unit{}
+fn discard[T](_control:&Decision,first:T,second:T)->void{}
 fn mutable[T](_control:&mut Bool,first:T,second:T)->T{let _=second;first}
 fn mutable_affine[T](_control:&mut Decision,first:T,second:T)->T{let _=second;first}
 fn mutable_shell['a,T](_control:Control['a],first:T,second:T)->T{let _=second;first}
-fn known_mutable(_control:&mut Decision)->Unit{}
+fn known_mutable(_control:&mut Decision)->void{}
 fn writable_view['a,T](_control:&mut View['a],first:T,second:T)->T{let _=second;first}
 fn writable_message['a,T](_control:&mut Message['a],first:T,second:T)->T{let _=second;first}
 fn writable_writer['a,T](_control:&mut Writer['a],first:T,second:T)->T{let _=second;first}
@@ -454,9 +454,9 @@ fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
 fn inventory['a,T,U](
     _owned:T, _shared:&'a T, _exclusive:&'a mut T,
     _nested:&'a &'a mut T, _sum:Result[T,U], _many:List[T], _other:U
-)->Unit {}
-fn copy_inventory['a,T](_shared:&'a T, _nested:&'a &'a mut T)->Unit where T:Copy {}
-fn vacant[T]()->Unit {}
+)->void {}
+fn copy_inventory['a,T](_shared:&'a T, _nested:&'a &'a mut T)->void where T:Copy {}
+fn vacant[T]()->void {}
 fn main()->I64 {0}
 "#,
     )

@@ -19,4 +19,4 @@ pub fn finish['message,T](input:Envelope['message,T])->T{
 pub fn package['message,T](good:Bool,diagnostic:Diagnostic['message],item:T,state:T)->Result[Rejected['message,T],I64]{
     if good{Ok(Rejected{item,state,diagnostic})}else{let _=item;let _=state;Err(0)}
 }
-pub fn abandon['message,T](input:Result[Rejected['message,T],I64])->Unit{let _=input}
+pub fn abandon['message,T](input:Result[Rejected['message,T],I64])->void{let _=input}

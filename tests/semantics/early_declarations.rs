@@ -6,13 +6,13 @@ use vero::check_source;
 #[test]
 fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
     for source in [
-        "fn f[T,E](v:Result[T,E])->Unit{let Ok(x)=v else{return};let _=x;()}",
+        "fn f[T,E](v:Result[T,E])->void{let Ok(x)=v else{return};let _=x;()}",
         "fn f(v:Result[I64,I64])->I64{var Ok(x)=v else{return 8};x=x+1;x}",
         "fn f(v:Bool)->I64{let true=v else{return 1};0}",
         "fn f(v:U8)->I64{let 1..=3=v else{return 1};0}",
         "fn f(v:I64)->I64{let 2..=1=v else{return 1}}",
         "fn f(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}",
-        "fn f(v:Bool)->Unit{let true|false=v else{return};()}",
+        "fn f(v:Bool)->void{let true|false=v else{return};()}",
         "fn f(v:Result[I64,I64])->I64{let x=9;let Ok(x)=v else{return x};x}",
         "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=v else{return 0};*x=*x+1;*x}",
         "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=&mut *v else{*v=Ok(1);return 0};*x}",
@@ -20,7 +20,7 @@ fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
         "fn f(v:Result[I64,I64])->I64{let Ok(x)=v\nelse\n{return 0};x}",
         "fn f(v:I64)->Bool{loop{let x=v else{break 1};let _=x;break true}}",
         "fn f()->Bool{loop{let 0..=255:U8=1 else{break 1};break true}}",
-        "fn need(v:U8)->Unit{};fn f()->Bool{loop{let n=1;let 0..=255=n else{break 1};need(n);break true}}",
+        "fn need(v:U8)->void{};fn f()->Bool{loop{let n=1;let 0..=255=n else{break 1};need(n);break true}}",
         "fn f()->I64{let Ok(x):Result[I64,I64]=loop{} else{return 1}}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -31,27 +31,27 @@ fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
 fn else_requires_a_structural_exit_and_uses_only_outer_names() {
     for (source, code, message) in [
         (
-            "fn f(v:Bool)->Unit{let true=v else{};()}",
+            "fn f(v:Bool)->void{let true=v else{};()}",
             "T005",
             "must not continue",
         ),
         (
-            "fn f(v:I64)->Unit{let x=v else{};()}",
+            "fn f(v:I64)->void{let x=v else{};()}",
             "T005",
             "must not continue",
         ),
         (
-            "fn f()->Unit{let Ok(x):Result[I64,I64]=loop{} else{} }",
+            "fn f()->void{let Ok(x):Result[I64,I64]=loop{} else{} }",
             "T005",
             "must not continue",
         ),
         (
-            "fn fail()->Unit{loop{}};fn f(v:Bool)->Unit{let true=v else{fail()};()}",
+            "fn fail()->void{loop{}};fn f(v:Bool)->void{let true=v else{fail()};()}",
             "T005",
             "must not continue",
         ),
         (
-            "fn possible()->Result[Unit,I64]{Ok(())};fn f(v:Bool)->Result[Unit,I64]{let true=v else{possible()?};Ok(())}",
+            "fn possible()->Result[void,I64]{Ok(())};fn f(v:Bool)->Result[void,I64]{let true=v else{possible()?};Ok(())}",
             "T005",
             "must not continue",
         ),
@@ -61,17 +61,17 @@ fn else_requires_a_structural_exit_and_uses_only_outer_names() {
             "x",
         ),
         (
-            "fn f(v:Bool)->Unit{let true=v else{let _=missing;return};()}",
+            "fn f(v:Bool)->void{let true=v else{let _=missing;return};()}",
             "N002",
             "missing",
         ),
         (
-            "fn f(v:Bool)->Unit{let true|false=v else{let _=missing;return};()}",
+            "fn f(v:Bool)->void{let true|false=v else{let _=missing;return};()}",
             "N002",
             "missing",
         ),
         (
-            "fn f(v:Bool)->Unit{let true if false=v else{return};()}",
+            "fn f(v:Bool)->void{let true if false=v else{return};()}",
             "parse",
             "",
         ),
@@ -93,12 +93,12 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "fn f(v:&mut Result[I64,I64])->Unit{let Ok(x)=&mut *v else{return};let _=replace(v,Err(2));*x=3;()}",
+            "fn f(v:&mut Result[I64,I64])->void{let Ok(x)=&mut *v else{return};let _=replace(v,Err(2));*x=3;()}",
             "B002",
             "",
         ),
         (
-            "fn f(v:&Result[&mut I64,I64])->Unit{let Ok(x)=v else{return};**x=1;()}",
+            "fn f(v:&Result[&mut I64,I64])->void{let Ok(x)=v else{return};**x=1;()}",
             "B004",
             "",
         ),
@@ -108,17 +108,17 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "struct R{n:I64};impl R{fn get(self:&R)->Result[&I64,Unit]{Ok(&self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};*x}",
+            "struct R{n:I64};impl R{fn get(self:&R)->Result[&I64,void]{Ok(&self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};*x}",
             "B003",
             "temporary owner",
         ),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->Unit{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->void{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct Clear['a]{p:&'a mut Bytes};impl['a] Drop for Clear['a]{fn drop(self:&mut Clear['a])->Unit{*self.p=bytes()}};fn f['a](p:&'a mut Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],Unit]=Ok(Clear{p}) else{loop{}};c.p.view()}",
+            "struct Clear['a]{p:&'a mut Bytes};impl['a] Drop for Clear['a]{fn drop(self:&mut Clear['a])->void{*self.p=bytes()}};fn f['a](p:&'a mut Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
             "B002",
             "live loan",
         ),
@@ -133,7 +133,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "fn f[E](v:Result[Unit,E])->Bool{loop{let Ok(_)=v else{break 1};loop{}}}",
+            "fn f[E](v:Result[void,E])->Bool{loop{let Ok(_)=v else{break 1};loop{}}}",
             "T001",
             "",
         ),
@@ -148,8 +148,8 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
-impl Trace{fn get(self:&Trace)->Result[I64,Unit]{Ok(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Trace{fn get(self:&Trace)->Result[I64,void]{Ok(self.n)}}
 struct Pair{a:Trace,b:Trace,tag:Bool}
 fn take(v:Result[Trace,Trace])->I64{
     let before=Trace{n:1}
@@ -170,7 +170,7 @@ fn empty_payload(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}
 fn increment(v:&mut Result[I64,I64])->I64{let Ok(n)=v else{return -1};*n=*n+1;*n}
 fn reference(v:&Result[I64,I64])->I64{let Ok(n)=v else{return -2};*n}
 fn repair(v:&mut Result[I64,I64])->I64{let Ok(n)=&mut *v else{*v=Ok(20);return 0};*n}
-fn borrowed(v:&Result[Trace,Trace])->Unit{let Ok(n)=v else{let _=print_i64(810);return};let _=n}
+fn borrowed(v:&Result[Trace,Trace])->void{let Ok(n)=v else{let _=print_i64(810);return};let _=n}
 fn looped()->I64{
     var i=0
     loop{
@@ -184,24 +184,24 @@ fn labeled()->I64{
         loop{let Ok(n):Result[I64,Trace]=Err(Trace{n:403}) else{break 'outer 42};let _=n}
     }
 }
-fn fail()->Result[Unit,I64]{Err(9)}
+fn fail()->Result[void,I64]{Err(9)}
 fn propagate(v:Result[I64,Trace])->Result[I64,I64]{
     let Ok(n)=v else{let _=fail()?;return Ok(0)}
     Ok(n)
 }
-fn generic[T](v:Result[T,T])->Unit{let Ok(item)=v else{return};let _=item}
+fn generic[T](v:Result[T,T])->void{let Ok(item)=v else{return};let _=item}
 fn probe[T](v:T)->I64{let _=v;88}
-fn only_else[T](v:Result[Unit,T])->I64{let Ok(_)=v else{return probe(Trace{n:700})};0}
+fn only_else[T](v:Result[void,T])->I64{let Ok(_)=v else{return probe(Trace{n:700})};0}
 fn auxiliary()->I64{
     let Ok(n)=(Trace{n:900}).get() else{return 0}
     let _=print_i64(901)
     n
 }
-struct Publish['s,'d]{sink:&'s mut Result[&'d I64,Unit],value:&'d I64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->Unit{*self.sink=Ok(self.value)}}
+struct Publish['s,'d]{sink:&'s mut Result[&'d I64,void],value:&'d I64}
+impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{*self.sink=Ok(self.value)}}
 fn published['a](n:&'a I64)->I64{
-    var out:Result[&'a I64,Unit]=Err(())
-    let Ok(_):Result[Unit,Publish]=Err(Publish{sink:&mut out,value:n}) else{
+    var out:Result[&'a I64,void]=Err(())
+    let Ok(_):Result[void,Publish]=Err(Publish{sink:&mut out,value:n}) else{
         return match out{Ok(value)=>{*value},Err(_)=>{-3}}
     }
     0

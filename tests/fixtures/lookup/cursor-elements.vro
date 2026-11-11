@@ -13,14 +13,14 @@ struct Token {
     value: I64
 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> Unit {
+    fn drop(self: &mut Token) -> void {
         let _ = print_i64(self.value)
     }
 }
 
 struct Empty {}
 impl Drop for Empty {
-    fn drop(self: &mut Empty) -> Unit {
+    fn drop(self: &mut Empty) -> void {
         let _ = print_int(50)
     }
 }

@@ -9,7 +9,7 @@ pub enum AddError { Count(NumericError), Sum(NumericError) }
 pub struct Totals { pub count: u64, pub sum: u64 }
 
 impl Totals {
-    pub fn add(self: mut Self, value: u64) -> Result[unit, AddError] {
+    pub fn add(self: mut Self, value: u64) -> Result[void, AddError] {
         let count = try self.count.try_add(1).map_err(.Count)
         let sum = try self.sum.try_add(value).map_err(.Sum)
         deref self = Self { count, sum }
@@ -35,7 +35,7 @@ fn fields(doc: ref document.Document)
 }
 
 fn add_field[origin d](state: mut Totals, item: (TextView[origin static], TextView[origin d]))
-    -> Result[unit, ReadError] {
+    -> Result[void, ReadError] {
     let (field, input) = item
     let value = try decimal.parse(input).map_err(fn(error: decimal.ParseError) -> ReadError {
         .Parse { field, error }

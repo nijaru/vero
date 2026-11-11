@@ -4,7 +4,7 @@ import "../streaming-pipeline/io.vro"
 
 struct Receipt[origin drops] { value: u8, drops: mut[drops] int }
 impl[origin drops] Drop for Receipt[origin drops] {
-    fn drop(self: mut Self) -> unit { deref self.drops += 1 }
+    fn drop(self: mut Self) -> void { deref self.drops += 1 }
 }
 
 enum WorkError { Write(io.WriteError), Refused }
@@ -79,7 +79,7 @@ fn output_case(flat_form: bool, refuse: bool, flush_failure: bool) -> bool {
     }
 }
 
-fn skip[F](body: F) -> bool where F: consume fn() -> unit { false }
+fn skip[F](body: F) -> bool where F: consume fn() -> void { false }
 
 fn skipped(drops: mut int) -> bool {
     let receipt = Receipt { value: 7, drops: mut deref drops }

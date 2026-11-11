@@ -1,8 +1,8 @@
 
 struct Guard{n:I64}
-impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.n);self.n=99}}
-fn consume(value:Guard)->Unit{let _=print_i64(value.n+1)}
-fn modify(value:&mut Guard)->Unit{value.n=value.n+10}
+impl Drop for Guard{fn drop(self:&mut Guard)->void{let _=print_i64(self.n);self.n=99}}
+fn consume(value:Guard)->void{let _=print_i64(value.n+1)}
+fn modify(value:&mut Guard)->void{value.n=value.n+10}
 fn local(var value:I64)->I64{value=value+1;value}
 fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
     *value=10;value=next;*value=20;value

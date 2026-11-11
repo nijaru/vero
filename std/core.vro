@@ -1,4 +1,4 @@
-pub fn assert(condition: Bool) -> Unit {
+pub fn assert(condition: Bool) {
     if !condition {
         _trap()
     }

@@ -13,11 +13,11 @@ fn compact_affine_product_dags_check_without_expanding_untouched_fields() {
                 level - 1
             ));
         }
-        let intact = format!("{source}fn unused(value:D{depth})->Unit{{()}};fn main()->I64{{0}}");
+        let intact = format!("{source}fn unused(value:D{depth})->void{{()}};fn main()->I64{{0}}");
         check_source(&intact).unwrap();
         if depth == 12 {
             let source = format!(
-                "{source}fn unused(value:D{depth})->Unit{{let selected=value.left.left.left;let sibling=value.right}};fn main()->I64{{let pointer=unused;0}}"
+                "{source}fn unused(value:D{depth})->void{{let selected=value.left.left.left;let sibling=value.right}};fn main()->I64{{let pointer=unused;0}}"
             );
             let directory = Directory::new();
             let binary = directory.build(&source, "compact-affine-dag");
@@ -183,7 +183,7 @@ fn partial_storage_is_not_a_ready_whole_and_missing_ancestors_cannot_be_rebuilt(
             "p.left",
         ),
     ] {
-        let source = format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->Unit{{{body};()}}");
+        let source = format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->void{{{body};()}}");
         let error = check_source(&source)
             .err()
             .unwrap_or_else(|| panic!("accepted {source}"));
@@ -209,11 +209,11 @@ fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
         "var p=Outer{inner:pair(),last:Empty{}};let left=p.inner.left;p.inner=pair();let whole=p",
         "var p=pair();let left=p.left;p=pair();let whole=p",
     ] {
-        let source = format!("{PRODUCTS}fn f(flag:Bool)->Unit{{{body};()}}");
+        let source = format!("{PRODUCTS}fn f(flag:Bool)->void{{{body};()}}");
         check_source(&source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
     check_source(&format!(
-        "{PRODUCTS}fn f()->Unit{{let p=pair();let left=p.left;p.left={{return}}}}"
+        "{PRODUCTS}fn f()->void{{let p=pair();let left=p.left;p.left={{return}}}}"
     ))
     .unwrap();
     check_source("struct P{left:Empty,n:int};struct Empty{};fn f(p:P)->int{let moved=p.left;p.n}")
@@ -231,21 +231,21 @@ fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
 fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
     for (source, code) in [
         (
-            "struct Owner{data:Bytes};impl Drop for Owner{fn drop(self:&mut Owner)->Unit{let extracted=self.data}}",
+            "struct Owner{data:Bytes};impl Drop for Owner{fn drop(self:&mut Owner)->void{let extracted=self.data}}",
             "B001",
         ),
         (
-            "struct E{};struct Read['a]{owner:&'a Bytes};impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->Unit{let owner=bytes();let p=P{read:Read{owner:&owner},empty:E{}};let moved=p.empty;let taken=owner}",
+            "struct E{};struct Read['a]{owner:&'a Bytes};impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->void{let owner=bytes();let p=P{read:Read{owner:&owner},empty:E{}};let moved=p.empty;let taken=owner}",
             "B002",
         ),
         ("struct E{};struct P{e:E};fn f(p:&mut P)->E{p.e}", "B001"),
         ("struct E{};fn f(var items:List[E])->E{items[0]}", "B001"),
         (
-            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->Unit{}};fn f(p:P)->E{p.e}",
+            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->void{}};fn f(p:P)->E{p.e}",
             "B001",
         ),
         (
-            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->Unit{}};struct O{p:P};fn f(o:O)->E{o.p.e}",
+            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->void{}};struct O{p:P};fn f(o:O)->E{o.p.e}",
             "B001",
         ),
         (
@@ -273,13 +273,13 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
     assert_eq!(error.code, "B002");
     assert_eq!(error.span.start, captured.rfind("r.rows").unwrap());
     assert_eq!(&captured[error.span.start..error.span.end], "r.rows");
-    check_source("struct Hook{n:int};impl Drop for Hook{fn drop(self:&mut Hook)->Unit{}};struct P{hook:Hook};fn f(p:P)->Hook{p.hook};fn copy(p:&Hook)->int{p.n}").unwrap();
+    check_source("struct Hook{n:int};impl Drop for Hook{fn drop(self:&mut Hook)->void{}};struct P{hook:Hook};fn f(p:P)->Hook{p.hook};fn copy(p:&Hook)->int{p.n}").unwrap();
 }
 
 #[test]
 fn zero_sized_drop_fields_have_distinct_logical_flags() {
     let directory = Directory::new();
-    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:&mut A)->Unit{let _=print_int(1)}};impl Drop for B{fn drop(self:&mut B)->Unit{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[I64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
+    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:&mut A)->void{let _=print_int(1)}};impl Drop for B{fn drop(self:&mut B)->void{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[I64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
     let binary = directory.build(source, "zero-fields");
     expect(
         &Command::new(binary).output().unwrap(),

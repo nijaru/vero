@@ -40,7 +40,7 @@ fn indirect_borrowing_keeps_direct_call_retention_and_fixed_origins() {
             "let value=7;CALL(&value)",
         ),
         (
-            "fn add(value:&mut I64,amount:I64)->Unit{*value=*value+amount}",
+            "fn add(value:&mut I64,amount:I64)->void{*value=*value+amount}",
             "var value=1;CALL(&mut value,{value=value+1;10});value",
         ),
     ] {
@@ -147,11 +147,11 @@ fn incomplete_contract_diagnostics_name_pending_inputs_and_leave_outputs_unresol
             "expected for[origin call0 where Box[_]: 'call0, _: Sized] fnptr(&'call0 Box[_]) -> Bool, found number",
         ),
         (
-            "struct Box[T]{value:T}\nfn bad['call0,T]()->Unit{let f:for[origin a where 'a:'call0,T:Copy,T:'a] fnptr(&'a Box[_])->&I64=7;}",
+            "struct Box[T]{value:T}\nfn bad['call0,T]()->void{let f:for[origin a where 'a:'call0,T:Copy,T:'a] fnptr(&'a Box[_])->&I64=7;}",
             "expected for[origin call1 where 'call1: 'call0, T: Copy, T: 'call1, _: Sized] fnptr(&'call1 Box[_]) -> &'_ I64, found number",
         ),
         (
-            "struct Box[T]{value:T}\nfn bad['call0]()->Unit{let f:for[origin outer] fnptr(&'outer Box[_],for[origin inner] fnptr(&'inner Box[_],&'outer I64,&'call0 I64)->&I64)->&I64=7;}",
+            "struct Box[T]{value:T}\nfn bad['call0]()->void{let f:for[origin outer] fnptr(&'outer Box[_],for[origin inner] fnptr(&'inner Box[_],&'outer I64,&'call0 I64)->&I64)->&I64=7;}",
             "expected for[origin call1 where _: Sized] fnptr(&'call1 Box[_], for[origin call2 where _: Sized] fnptr(&'call2 Box[_], &'call1 I64, &'call0 I64) -> &'_ I64) -> &'_ I64, found number",
         ),
         (

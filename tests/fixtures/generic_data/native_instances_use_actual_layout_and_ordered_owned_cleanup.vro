@@ -3,7 +3,7 @@ struct Hold[T] { value:T }
 enum Maybe[T] { Some(T), None }
 struct Guard { tag:I64 }
 impl Drop for Guard {
-    fn drop(self:&mut Guard)->Unit { let _=print_i64(self.tag) }
+    fn drop(self:&mut Guard)->void { let _=print_i64(self.tag) }
 }
 fn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64] { x }
 fn main()->I64 {

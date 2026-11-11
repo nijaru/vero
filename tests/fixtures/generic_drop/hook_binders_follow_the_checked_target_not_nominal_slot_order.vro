@@ -1,7 +1,7 @@
 
 struct Pair['a, A, 'b, B] { first: &'a A, second: &'b B, n: I64 }
 impl[U, 'x, T, 'y] Drop for Pair['y, T, 'x, U] {
-    fn drop(self: &mut Pair['y, T, 'x, U]) -> Unit { let _=print_i64(self.n) }
+    fn drop(self: &mut Pair['y, T, 'x, U]) -> void { let _=print_i64(self.n) }
 }
 fn main() -> I64 {
     let a: I8 = 1

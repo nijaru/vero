@@ -17,7 +17,7 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "for[where T: Sized] fnptr() -> Bool",
         ),
         ("fnptr(T)->Bool", "for[where T: Sized] fnptr(T) -> Bool"),
-        ("((I64,),(),(Bool,I64))", "((I64,), Unit, (Bool, I64))"),
+        ("((I64,),(),(Bool,I64))", "((I64,), void, (Bool, I64))"),
         (
             "for[origin a,origin b] fnptr(&'a mut I64,&'b mut I64)->(&'a mut I64,&'b mut I64)",
             "for[origin call0, origin call1] fnptr(&'call0 mut I64, &'call1 mut I64) -> (&'call0 mut I64, &'call1 mut I64)",
@@ -51,13 +51,13 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "for[origin call0, origin call1 where 'call1: 'call0] fnptr(&'call0 Row['call1]) -> Bool",
         ),
         (
-            "Result[List[fnptr(&mut I64)->Unit],fnptr(&I64)->I64]",
-            "Result[List[for[origin call0] fnptr(&'call0 mut I64) -> Unit], for[origin call1] fnptr(&'call1 I64) -> I64]",
+            "Result[List[fnptr(&mut I64)->void],fnptr(&I64)->I64]",
+            "Result[List[for[origin call0] fnptr(&'call0 mut I64) -> void], for[origin call1] fnptr(&'call1 I64) -> I64]",
         ),
     ] {
         let declaration = |contract| {
             format!(
-                "struct Row['data]{{key:ByteView['data]}}\nfn show[T](callback:{contract})->Unit{{}}"
+                "struct Row['data]{{key:ByteView['data]}}\nfn show[T](callback:{contract})->void{{}}"
             )
         };
         let program = crate::check_source(&declaration(source))
@@ -104,7 +104,7 @@ fn empty_nested_scopes_do_not_rebind_outer_origins_or_leak_sibling_labels() {
 
 #[test]
 fn fixed_origins_in_nested_domain_terms_are_reserved_before_binding() {
-    let program = crate::check_source("fn scope['call0]()->Unit{}").unwrap();
+    let program = crate::check_source("fn scope['call0]()->void{}").unwrap();
     let fixed = Origin::Parameter {
         owner: Owner::Function(0),
         index: 0,

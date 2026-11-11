@@ -1,7 +1,7 @@
 
 struct Buffers{data:Bytes,items:List[I64]}
-fn grow(value:&mut Buffers)->Unit{value.data.push(65);value.items.push(7)}
-fn through(target:&mut Buffers)->Unit{grow(&mut *target)}
+fn grow(value:&mut Buffers)->void{value.data.push(65);value.items.push(7)}
+fn through(target:&mut Buffers)->void{grow(&mut *target)}
 fn main()->Result[I64,IoError]{
     let empty=argument(1)?
     print_i64(I64.from(empty.len()))?

@@ -1,6 +1,6 @@
 
 import "pool.vro"
-fn dispose[T](items:List[T])->Unit{}
+fn dispose[T](items:List[T])->void{}
 fn exercise(keep:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11
     {

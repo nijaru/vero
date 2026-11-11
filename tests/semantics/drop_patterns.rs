@@ -83,27 +83,27 @@ fn lending_declarations_handoff_the_owner_before_projection_and_cleanup() {
 fn copy_patterns_do_not_allow_affine_extraction_source_reuse_or_loan_erasure() {
     for (source, code, message) in [
         (
-            "struct R{value:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(owner:R)->Bytes{let R{value}=owner;value}",
+            "struct R{value:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(owner:R)->Bytes{let R{value}=owner;value}",
             "B001",
             "custom Drop",
         ),
         (
-            "enum E{Value(Bytes)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(owner:E)->Bytes{match owner{E.Value(value)=>{value}}}",
+            "enum E{Value(Bytes)};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(owner:E)->Bytes{match owner{E.Value(value)=>{value}}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct R[T]{value:T};impl[T] Drop for R[T]{fn drop(self:&mut R[T])->Unit{}};fn extract[T](owner:R[T])->T{let R{value}=owner;value};fn main()->I64{extract(R{value:7})}",
+            "struct R[T]{value:T};impl[T] Drop for R[T]{fn drop(self:&mut R[T])->void{}};fn extract[T](owner:R[T])->T{let R{value}=owner;value};fn main()->I64{extract(R{value:7})}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct R{value:I64};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(owner:R)->I64{let R{value}=owner;let _=owner;value}",
+            "struct R{value:I64};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(owner:R)->I64{let R{value}=owner;let _=owner;value}",
             "B001",
             "moved",
         ),
         (
-            "struct R['a]{view:ByteView['a]};impl['a] Drop for R['a]{fn drop(self:&mut R['a])->Unit{let _=self.view.len()}};fn f()->int{var owner=bytes();let R{view}=R{view:owner.view()};owner.push(65);view.len()}",
+            "struct R['a]{view:ByteView['a]};impl['a] Drop for R['a]{fn drop(self:&mut R['a])->void{let _=self.view.len()}};fn f()->int{var owner=bytes();let R{view}=R{view:owner.view()};owner.push(65);view.len()}",
             "B002",
             "",
         ),

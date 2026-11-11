@@ -8,7 +8,7 @@ fn whole_value_exchange_keeps_children_on_the_selected_descriptor_slot() {
 struct Slot[T]{item:T}
 struct Handle['a,T]{slot:&'a mut Slot[T]}
 fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}
-fn touch[T](slot:&mut T)->Unit{}
+fn touch[T](slot:&mut T)->void{}
 fn main()->I64{
     var a=1
     var b=2
@@ -217,7 +217,7 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
         assert_eq!(e.code, code, "{body}: {e:?}");
     }
     for source in [
-        "fn bad['a,'b](a:&mut &'a I64,b:&mut &'b I64)->Unit{swap(a,b)}\nfn main()->I64{0}",
+        "fn bad['a,'b](a:&mut &'a I64,b:&mut &'b I64)->void{swap(a,b)}\nfn main()->I64{0}",
         "fn bad['a](a:&mut &'a I64,b:&'static I64)->&'a I64{replace(a,b)}\nfn main()->I64{0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "B003");
@@ -251,7 +251,7 @@ fn joint_storage_origins_preserve_outside_loans_and_rigid_limits() {
     for (source, code, conflicting_use) in [
         (
             r#"
-fn launder['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{
+fn launder['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void{
  *left=&mut **right
 }
 fn main()->I64{0}
@@ -261,7 +261,7 @@ fn main()->I64{0}
         ),
         (
             r#"
-fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit{}
+fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void{}
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  let held=&*a
@@ -289,7 +289,7 @@ fn main()->I64{
         ),
         (
             r#"
-fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->Unit where 's:'a{}
+fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void where 's:'a{}
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  touch(&mut a,&mut b)
@@ -301,7 +301,7 @@ fn main()->I64{
         ),
         (
             r#"
-fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->Unit{}
+fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->void{}
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  touch(&mut a,&mut b)

@@ -141,7 +141,7 @@ impl<'a> TypeNames<'a> {
                     .join(", ");
                 format!("({contents}{})", if items.len() == 1 { "," } else { "" })
             }
-            Ty::Unit => "Unit".into(),
+            Ty::Unit => "void".into(),
             Ty::Never => "Never".into(),
             Ty::Integer(kind) => kind.name().into(),
             Ty::Float(kind) => kind.name().into(),

@@ -1,10 +1,10 @@
 
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->Unit{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
 struct Row{n:I64}
 struct Ticket['a,'b]{n:I64}
-impl['x,'y] Drop for Ticket['y,'x]{fn drop(self:&mut Ticket['y,'x])->Unit{let _=print_i64(self.n)}}
-fn reset['a,'b](slot:&mut Ticket['a,'b])->Unit{*slot=Ticket{n:41}}
+impl['x,'y] Drop for Ticket['y,'x]{fn drop(self:&mut Ticket['y,'x])->void{let _=print_i64(self.n)}}
+fn reset['a,'b](slot:&mut Ticket['a,'b])->void{*slot=Ticket{n:41}}
 fn mark(tag:I64)->I64{let _=print_i64(tag);tag}
 fn slot['a](p:&'a mut Log)->&'a mut Log{let _=print_i64(4);move p}
 fn early()->I64{

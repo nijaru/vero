@@ -1,10 +1,10 @@
 
 struct ViewGuard['v, 'c] { value: &'v I64, count: &'c mut I64 }
 impl['v, 'c] Drop for ViewGuard['v, 'c] {
-    fn drop(self: &mut ViewGuard['v, 'c]) -> Unit { *self.count = *self.count + 1 }
+    fn drop(self: &mut ViewGuard['v, 'c]) -> void { *self.count = *self.count + 1 }
 }
 struct Flip['a] { flag: &'a mut Bool }
-impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> Unit { *self.flag = false } }
+impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> void { *self.flag = false } }
 impl['a] Flip['a] { fn read(self: &Flip['a]) -> Bool { *self.flag } }
 fn main() -> I64 {
     let value = 7

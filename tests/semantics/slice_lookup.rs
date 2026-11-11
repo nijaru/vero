@@ -24,7 +24,7 @@ fn native_lookup_bounds_source_methods_and_closed_function_values() {
          let _=match get(&mut *exclusive,1){Some(value)=>{*value=22},.None=>{return 93}};\
          let _=print_int(values[0]+values[1]);\
          var empty:List[Never]=list();let _=print_int(present(empty.view(),0));\
-         var units:List[Unit]=list();units.push(());\
+         var units:List[void]=list();units.push(());\
          let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
         "slice-lookup",
     );

@@ -112,18 +112,18 @@ fn library_cli_checks_imports_but_native_output_requires_root_main() {
 #[test]
 fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
     for source in [
-        "fn main()->Unit{}",
+        "fn main()->void{}",
         "fn main['a]()->I64{0}",
-        "fn main()->Result[Unit,IoError]{Ok(())}",
+        "fn main()->Result[void,IoError]{Ok(())}",
         "fn main()->Result[I64,NumericError]{(1).try_add(2)}",
-        "fn main()->Result[Unit,Bool]{Err(true)}",
-        "fn main()->Result[Unit,F32]{Err(F32.NAN)}",
-        "fn main()->Result[Unit,Bytes]{Err(bytes())}",
-        "fn main()->Result[Unit,List[&'static I64]]{Err(list())}",
-        "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[Unit,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
+        "fn main()->Result[void,Bool]{Err(true)}",
+        "fn main()->Result[void,F32]{Err(F32.NAN)}",
+        "fn main()->Result[void,Bytes]{Err(bytes())}",
+        "fn main()->Result[void,List[&'static I64]]{Err(list())}",
+        "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[void,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
         "struct Phantom['a]{}\nfn main()->Result[I64,Phantom['static]]{Err(Phantom{})}",
-        "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
-        "fn main()->Result[Unit,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
+        "enum Empty{}\nfn main()->Result[void,Empty]{Ok(())}",
+        "fn main()->Result[void,Result[Bytes,NumericError]]{Err(Err(NumericError.Inexact))}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
@@ -139,20 +139,20 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
         ("fn main()->U8{0}", "T001"),
         ("fn main()->Result[U8,IoError]{Ok(0)}", "T001"),
         (
-            "fn main()->Result[Unit,ByteView['static]]{Err(b\"x\")}",
+            "fn main()->Result[void,ByteView['static]]{Err(b\"x\")}",
             "T001",
         ),
-        ("fn main()->Result[Unit,&'static I64]{loop{}}", "T001"),
+        ("fn main()->Result[void,&'static I64]{loop{}}", "T001"),
         (
-            "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[Unit,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
+            "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[void,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
             "B003",
         ),
         (
-            "struct Fault['a]{v:ByteView['a]}\nfn main['a]()->Result[Unit,Fault['a]]{loop{}}",
+            "struct Fault['a]{v:ByteView['a]}\nfn main['a]()->Result[void,Fault['a]]{loop{}}",
             "T001",
         ),
         (
-            "fn main()->Result[Unit,NumericError]{print_view(b\"x\")?;Ok(())}",
+            "fn main()->Result[void,NumericError]{print_view(b\"x\")?;Ok(())}",
             "T001",
         ),
     ] {
@@ -165,10 +165,10 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
 fn native_entry_reports_only_closed_types_and_outer_variants() {
     let directory = Directory::new();
     for (name, source, status, stderr) in [
-        ("unit", "fn main()->Unit{}", 0, ""),
+        ("unit", "fn main()->void{}", 0, ""),
         (
             "unit_result",
-            "fn main()->Result[Unit,IoError]{Ok(())}",
+            "fn main()->Result[void,IoError]{Ok(())}",
             0,
             "",
         ),
@@ -186,37 +186,37 @@ fn native_entry_reports_only_closed_types_and_outer_variants() {
         ),
         (
             "scalar_error",
-            "fn main()->Result[Unit,F32]{Err(F32.NAN)}",
+            "fn main()->Result[void,F32]{Err(F32.NAN)}",
             1,
             "F32\n",
         ),
         (
             "owned_error",
-            "fn main()->Result[Unit,Bytes]{Err(bytes())}",
+            "fn main()->Result[void,Bytes]{Err(bytes())}",
             1,
             "Bytes\n",
         ),
         (
             "list_error",
-            "fn main()->Result[Unit,List[I8]]{Err(list())}",
+            "fn main()->Result[void,List[I8]]{Err(list())}",
             1,
             "List[I8]\n",
         ),
         (
             "nested_error",
-            "enum Fault{Payload(Bytes)}\nfn main()->Result[Unit,Result[I64,Fault]]{Err(Err(Fault.Payload(bytes())))}",
+            "enum Fault{Payload(Bytes)}\nfn main()->Result[void,Result[I64,Fault]]{Err(Err(Fault.Payload(bytes())))}",
             1,
             "Result[I64, nested_error.Fault].Err\n",
         ),
         (
             "static_error",
-            "struct Fault['a]{v:ByteView['a],b:Bytes}\nfn main()->Result[Unit,Fault['static]]{Err(Fault{v:b\"payload is not reported\",b:bytes()})}",
+            "struct Fault['a]{v:ByteView['a],b:Bytes}\nfn main()->Result[void,Fault['static]]{Err(Fault{v:b\"payload is not reported\",b:bytes()})}",
             1,
             "static_error.Fault\n",
         ),
         (
             "empty_error",
-            "enum Empty{}\nfn main()->Result[Unit,Empty]{Ok(())}",
+            "enum Empty{}\nfn main()->Result[void,Empty]{Ok(())}",
             0,
             "",
         ),
@@ -255,7 +255,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         pub struct Resource{n:I64}
         impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
         impl Drop for Resource{
-            fn drop(self:&mut Resource)->Unit{
+            fn drop(self:&mut Resource)->void{
                 let _=print_i64(self.n);
                 if self.n==1{
                     match argument(1){
@@ -265,7 +265,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
             }
         }
         pub enum Failure{Bare,Full(Resource)}
-        impl Drop for Failure{fn drop(self:&mut Failure)->Unit{let _=print_view(b"D")}}
+        impl Drop for Failure{fn drop(self:&mut Failure)->void{let _=print_view(b"D")}}
         pub type Fault=Failure
         pub fn fail(flag:Bool)->Fault{
             if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}
@@ -276,7 +276,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         r#"
         import "errors/failure-file.vro" as application
         import "errors/failure-file.vro" as same
-        fn main()->Result[Unit,application.Fault]{
+        fn main()->Result[void,application.Fault]{
             let local=application.Resource.new(0);
             let count=match argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
             if count==0{Ok(())}else{Err(same.fail(count==2))}
@@ -313,8 +313,8 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     let trapping = directory.build(
         r#"
         struct Fault{}
-        impl Drop for Fault{fn drop(self:&mut Fault)->Unit{var zero=0;let _=1/zero}}
-        fn main()->Result[Unit,Fault]{Err(Fault{})}
+        impl Drop for Fault{fn drop(self:&mut Fault)->void{var zero=0;let _=1/zero}}
+        fn main()->Result[void,Fault]{Err(Fault{})}
     "#,
         "trapping",
     );

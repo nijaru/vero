@@ -80,7 +80,7 @@ fn native_shared_aliases_observe_current_exclusive_descriptors_without_duplicati
         r#"
 {HEADERS}
 {ALIASES}
-impl['a] Drop for Holder['a]{{fn drop(self:&mut Holder['a])->Unit{{*self.parent=*self.parent+1}}}}
+impl['a] Drop for Holder['a]{{fn drop(self:&mut Holder['a])->void{{*self.parent=*self.parent+1}}}}
 fn main()->Result[I64,IoError]{{
     var n=7;var m=11
     {{
@@ -229,7 +229,7 @@ fn detach['d](slot:&mut &'d mut I64,spare:&'d mut I64)->&'d mut I64{
     &mut *parent
 }
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 fn abandoned()->I64{
     var n=1
     var parent=&mut n

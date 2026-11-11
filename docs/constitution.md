@@ -78,8 +78,9 @@ choices on complete tasks and realistic refactors, not isolated syntax examples.
 Infer locally determined types and origins, including information supplied by
 later uses and expected anonymous-function contracts. A binding has one type;
 inference cannot introduce cloning, allocation, lifetime extension, a different
-capture policy, or implicit error conversion. Named interfaces remain explicit.
-Unknown attribute syntax must diagnose rather than disappear as a comment.
+capture policy, or implicit error conversion. Named interface shapes are determined
+by declarations, including fixed defaults and selected requirements, not inferred
+from bodies or callers. Unknown attribute syntax must diagnose rather than disappear as a comment.
 
 Generic resource ownership is foundational. Unknown owned T must be usable in
 ordinary chooser, container, return, and destruction code without Copy, static,

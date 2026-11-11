@@ -9,7 +9,7 @@ fn native_integer_identity_composes_without_implicit_fixed_width_conversion() {
         "fn f(n:uint)->uint{n}\nfn main()->I64{let n=7;I64.from(f(n))}",
         "type Count=int\nstruct Item{offset:Count,bits:uint}\nfn main()->I64{let x=Item{offset:-1,bits:uint.MAX};I64.from(x.offset)}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let f:fnptr(int)->int=id;I64.from(f(7))}",
-        "fn change(n:&mut int)->Unit{*n=*n+1}\nfn main()->I64{var n:int=0;change(&mut n);I64.from(n)}",
+        "fn change(n:&mut int)->void{*n=*n+1}\nfn main()->I64{var n:int=0;change(&mut n);I64.from(n)}",
         "fn main()->I64{let n:int=int.MIN;match n{-9223372036854775808..=-1=>{0},0..=9223372036854775807=>{1},_=>{2}}}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -107,7 +107,7 @@ fn native_integer_printing_and_source_defaulted_conversion_preserve_bounds() {
 fn error_code(error:NumericError)->int{
     match error{NumericError.OutOfRange=>{1},NumericError.Overflow=>{2},NumericError.ZeroDivisor=>{3},NumericError.InvalidShift=>{4},NumericError.Inexact=>{5}}
 }
-fn main()->Result[Unit,IoError]{
+fn main()->Result[void,IoError]{
     print_int(int.MIN)?
     print_int(int.MAX)?
     print_uint(uint.MAX)?
@@ -129,7 +129,7 @@ fn native_integer_traps_are_checked_before_poison_or_later_effects() {
     let directory = Directory::new();
     let binary = directory.build(
         r#"
-fn main()->Result[Unit,IoError]{
+fn main()->Result[void,IoError]{
     let mode=int.from(argument(1)?.len())
     print_view(b"A")?
     if mode==1{let _=int.MAX+mode}

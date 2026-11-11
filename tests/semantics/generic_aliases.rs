@@ -18,11 +18,11 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
         "type Id[T]=T\nfn main()->I64{let n=Id[F64].INFINITY;0}",
         "type Id[T]=T\nfn main()->I64{let v=Id[TextView['static]].validate(b\"ok\");let _=v;0}",
         "type Erase[T]=I64\nfn f['a,'b](p:&'a I64,n:Erase[ByteView['b]])->&I64{p}\nfn main()->I64{0}",
-        "type Id[T]=T\ntype Outer[T]=Id[Result[T,Unit]]\nfn main()->I64{let x:Outer[I64]=Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Id[T]=T\ntype Outer[T]=Id[Result[T,void]]\nfn main()->I64{let x:Outer[I64]=Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
         "type Ref[T,'a]=&'a T\ntype Reverse['a,T]=Ref[T,'a]\nfn read['a](x:Reverse['a,I64])->I64{*x}\nfn main()->I64{let n=7;read(&n)}",
         "struct T{n:I64}\ntype Id[T]=T\nfn main()->I64{let n:Id[I64]=7;n}",
         "type Id[T]=T\nfn main()->I64{let n:Id[I64]=7;let m=n;n+m}",
-        "type Maybe[T]=Result[T,Unit]\nfn absent(x:Maybe[Never])->I64{match x{Err(u)=>{0}}}\nfn main()->I64{absent(Err(()))}",
+        "type Maybe[T]=Result[T,void]\nfn absent(x:Maybe[Never])->I64{match x{Err(u)=>{0}}}\nfn main()->I64{absent(Err(()))}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -53,7 +53,7 @@ fn alias_parameters_are_rigid_scoped_and_kind_checked_before_use() {
             "B001",
         ),
         (
-            "type A[T]=T\nfn make()->A[Result[Unit,IoError]]{Ok(())}\nfn main()->I64{make();0}",
+            "type A[T]=T\nfn make()->A[Result[void,IoError]]{Ok(())}\nfn main()->I64{make();0}",
             "T003",
         ),
     ] {
@@ -73,7 +73,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
         "type Id[T]=T\nfn main()->I64{var n=7;let p=&mut n;var xs:Id[_]=list();xs.push(move p);*xs[0]}",
         "type Id[T]=T\nstruct S{n:I64}\nfn main()->I64{let s:S=Id{n:7};s.n}",
         "type Id[T]=T\nenum E{A(I64),B}\nfn main()->I64{let x:E=Id.A(7);match x{Id.A(n)=>{n},Id.B=>{0}}}",
-        "type Id[T]=T\nfn main()->I64{let x:Result[I64,Unit]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Id[T]=T\nfn main()->I64{let x:Result[I64,void]=Id.Ok(7);match x{Ok(n)=>{n},Err(u)=>{0}}}",
         "type Both[T]=Result[T,T]\nfn main()->I64{let x=Ok(7);match x{Both[_].Ok(n)=>{n},Both.Err(n)=>{n}}}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -88,7 +88,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "T001",
         ),
         (
-            "type Id[T]=T\nfn f(x:Id[_])->Unit{}\nfn main()->I64{0}",
+            "type Id[T]=T\nfn f(x:Id[_])->void{}\nfn main()->I64{0}",
             "T001",
         ),
         (
@@ -96,7 +96,7 @@ fn local_alias_arguments_infer_without_erasing_bounds_or_authority() {
             "B001",
         ),
         (
-            "type Bound['a,T]=Result[T,Unit] where T:'a\nfn main()->I64{let n=7;let x:Bound['static,_]=Ok(&n);let _=x;0}",
+            "type Bound['a,T]=Result[T,void] where T:'a\nfn main()->I64{let n=7;let x:Bound['static,_]=Ok(&n);let _=x;0}",
             "B003",
         ),
         (
@@ -122,8 +122,8 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
     for source in [
         "type Hidden[T]=Bool\ntype Bad=Hidden[List[&'static &'static mut I64]]\nfn main()->I64{0}",
         "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a &'a mut I64}\nstruct Bad{v:Hidden[List[Ex['static]]]}\nfn main()->I64{0}",
-        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a &'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->Unit{}\nfn main()->I64{0}",
-        "type Elements[T]=List[T]\nfn f(x:Elements[&'static &'static mut I64])->Unit{}\nfn main()->I64{0}",
+        "type Hidden[T]=Bool\nstruct Ex['a]{p:&'a &'a mut I64}\nfn f(x:Hidden[List[Ex['static]]])->void{}\nfn main()->I64{0}",
+        "type Elements[T]=List[T]\nfn f(x:Elements[&'static &'static mut I64])->void{}\nfn main()->I64{0}",
         "type Bad[T,'a]=List[&'a mut T]\nfn main()->I64{0}",
         "type Erase[T]=S\nstruct S{}\nstruct Ex['a]{p:&'a &'a mut I64}\nimpl Erase[List[Ex['static]]]{fn make()->S{S{}}}\nfn main()->I64{0}",
     ] {
@@ -132,7 +132,7 @@ fn alias_substitution_checks_outlives_and_erased_argument_contracts() {
     for source in [
         "struct Private{}\ntype Hidden[T]=Bool\npub type Export=Hidden[Private]\nfn main()->I64{0}",
         "struct Private{}\ntype Hidden[T]=Bool\npub struct Export{pub field:Hidden[Private]}\nfn main()->I64{0}",
-        "struct Private{}\ntype Hidden[T]=Bool\npub fn f(x:Hidden[Private])->Unit{}\nfn main()->I64{0}",
+        "struct Private{}\ntype Hidden[T]=Bool\npub fn f(x:Hidden[Private])->void{}\nfn main()->I64{0}",
         "struct Private{}\npub type Bound['a]=Bool where Private:'a\nfn main()->I64{0}",
     ] {
         rejects(source, "N003");
@@ -150,10 +150,10 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
     for source in [
         "type CopyId[T:Copy]=T\nfn main()->I64{let n:CopyId=7;let m=n;n+m}",
         "type CopyId[T]=T where T:Copy\nfn main()->I64{let n:CopyId[_]=7;n}",
-        "type Inner[T:Copy]=T\ntype Outer[T]=Inner[Result[T,Unit]]\nfn main()->I64{let r:Outer[I64]=Ok(7);let s=r;match s{Ok(n)=>{n},Err(u)=>{0}}}",
+        "type Inner[T:Copy]=T\ntype Outer[T]=Inner[Result[T,void]]\nfn main()->I64{let r:Outer[I64]=Ok(7);let s=r;match s{Ok(n)=>{n},Err(u)=>{0}}}",
         "type Gate['a,T:Copy]=&'a T where T:'a\nfn main()->I64{let n=7;let p:Gate=&n;*p}",
         "type CopyId[T:Copy]=T\n#[copy] struct S{n:I64}\nfn main()->I64{let s:S=CopyId{n:7};s.n}",
-        "type CopyId[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn read['a](p:CopyId[&'a Ex['a]])->Unit{}\nfn main()->I64{0}",
+        "type CopyId[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn read['a](p:CopyId[&'a Ex['a]])->void{}\nfn main()->I64{0}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -166,7 +166,7 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Erase[T:Copy]=I64\nfn f(x:Erase[Bytes])->Unit{}\nfn main()->I64{0}",
+            "type Erase[T:Copy]=I64\nfn f(x:Erase[Bytes])->void{}\nfn main()->I64{0}",
             "T001",
         ),
         (
@@ -186,19 +186,19 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for S{fn drop(self:&mut S)->Unit{}}\nfn f(x:Gate[S])->Unit{}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for S{fn drop(self:&mut S)->void{}}\nfn f(x:Gate[S])->void{}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nstruct Wrap{s:S}\nimpl Drop for S{fn drop(self:&mut S)->Unit{}}\ntype Bad=Gate[Wrap]\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nstruct Wrap{s:S}\nimpl Drop for S{fn drop(self:&mut S)->void{}}\ntype Bad=Gate[Wrap]\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for Gate[S]{fn drop(self:&mut S)->Unit{}}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct S{}\nimpl Drop for Gate[S]{fn drop(self:&mut S)->void{}}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nfn make()->Gate[Result[Unit,IoError]]{Ok(())}\nfn main()->I64{make();0}",
+            "type Gate[T:Copy]=T\nfn make()->Gate[Result[void,IoError]]{Ok(())}\nfn main()->I64{make();0}",
             "T003",
         ),
         (
@@ -210,11 +210,11 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=Result[Unit,Unit]\nfn main()->I64{let x=Gate[Bytes].Ok(());let _=x;0}",
+            "type Gate[T:Copy]=Result[void,void]\nfn main()->I64{let x=Gate[Bytes].Ok(());let _=x;0}",
             "T001",
         ),
         (
-            "type Gate[T:Copy]=Result[Unit,Unit]\nfn main()->I64{let x:Result[Unit,Unit]=Ok(());match x{Gate[Bytes].Ok(u)=>{0},Err(u)=>{1}}}",
+            "type Gate[T:Copy]=Result[void,void]\nfn main()->I64{let x:Result[void,void]=Ok(());match x{Gate[Bytes].Ok(u)=>{0},Err(u)=>{1}}}",
             "T001",
         ),
         (
@@ -222,7 +222,7 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nfn bad['a](x:Gate[&'a mut I64])->Unit{}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nfn bad['a](x:Gate[&'a mut I64])->void{}\nfn main()->I64{0}",
             "T001",
         ),
         (
@@ -230,7 +230,7 @@ fn copy_requirements_survive_erasure_inference_and_final_drop_classification() {
             "T001",
         ),
         (
-            "type Gate[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn bad['a](x:Gate[Ex['a]])->Unit{}\nfn main()->I64{0}",
+            "type Gate[T:Copy]=T\nstruct Ex['a]{p:&'a mut I64}\nfn bad['a](x:Gate[Ex['a]])->void{}\nfn main()->I64{0}",
             "T001",
         ),
         ("type Gate['a:Copy]=I64\nfn main()->I64{0}", "T001"),
@@ -253,7 +253,7 @@ fn generic_alias_expansion_is_bounded_before_argument_duplication() {
     let repeated = (0..6).fold(String::from("T"), |ty, _| format!("Double[{ty}]"));
     rejects(
         &format!(
-            "type Double[T]=Result[T,T]\ntype Fan[T]=Result[T,{repeated}]\nfn f(x:{supplied})->Unit{{let v:Fan[_]=Fan[_].Ok(x);let _=v}}\nfn main()->I64{{0}}"
+            "type Double[T]=Result[T,T]\ntype Fan[T]=Result[T,{repeated}]\nfn f(x:{supplied})->void{{let v:Fan[_]=Fan[_].Ok(x);let _=v}}\nfn main()->I64{{0}}"
         ),
         "T010",
     );
@@ -262,7 +262,7 @@ fn generic_alias_expansion_is_bounded_before_argument_duplication() {
     let supplied = (0..13).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
     rejects(
         &format!(
-            "type Double[T]=Result[T,T]\ntype Gate[T]=Result[T,Unit] where Result[T,T]:Copy\nfn f(x:{supplied})->Unit{{let v:Gate[_]=Ok(x);let _=v}}\nfn main()->I64{{0}}"
+            "type Double[T]=Result[T,T]\ntype Gate[T]=Result[T,void] where Result[T,T]:Copy\nfn f(x:{supplied})->void{{let v:Gate[_]=Ok(x);let _=v}}\nfn main()->I64{{0}}"
         ),
         "T010",
     );
@@ -270,7 +270,7 @@ fn generic_alias_expansion_is_bounded_before_argument_duplication() {
     let erased = (0..15).fold(String::from("I64"), |ty, _| format!("Double[{ty}]"));
     rejects(
         &format!(
-            "type Double[T]=Result[T,T]\ntype Erase[T]=I64\nfn f(x:Erase[{erased}])->Unit{{}}\nfn main()->I64{{0}}"
+            "type Double[T]=Result[T,T]\ntype Erase[T]=I64\nfn f(x:Erase[{erased}])->void{{}}\nfn main()->I64{{0}}"
         ),
         "T010",
     );

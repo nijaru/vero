@@ -1,7 +1,7 @@
 struct Slot['a] {item: &'a mut I64}
 struct Handle['a,'b] {slot: &'a mut Slot['b]}
 impl['a,'b] Drop for Handle['a,'b] {
-    fn drop(self: &mut Handle['a,'b]) -> Unit {
+    fn drop(self: &mut Handle['a,'b]) -> void {
         *self.slot.item = *self.slot.item + 1
     }
 }

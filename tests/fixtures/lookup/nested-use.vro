@@ -5,7 +5,7 @@ struct Cell['key] {
     value: int,
 }
 
-fn shared_keys() -> Unit {
+fn shared_keys() -> void {
     let ka = 100;
     let kb = 200;
     let kc = 300
@@ -28,7 +28,7 @@ struct ExclusiveCell['key] {
     value: int,
 }
 
-fn exclusive_keys() -> Unit {
+fn exclusive_keys() -> void {
     var ka = 100;
     var kb = 200;
     var kc = 300
@@ -48,7 +48,7 @@ fn exclusive_keys() -> Unit {
     let _ = print_int(*first.key + *second.key + first.value + second.value)
 }
 
-fn swapped_descriptors() -> Unit {
+fn swapped_descriptors() -> void {
     let ka = 100;
     let kb = 200;
     let kc = 300

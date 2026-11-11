@@ -182,7 +182,7 @@ mod tests {
                 level - 1
             ));
         }
-        source.push_str("fn f(value:D8)->Unit{()}");
+        source.push_str("fn f(value:D8)->void{()}");
         let program = crate::check_source(&source).unwrap();
         let syntax = crate::parser::parse(&source, 0).unwrap();
         let crate::ast::Decl::Function(function) = syntax.declarations.last().unwrap() else {

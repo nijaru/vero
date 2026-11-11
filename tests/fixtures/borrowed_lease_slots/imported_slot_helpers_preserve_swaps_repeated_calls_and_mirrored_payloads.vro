@@ -3,7 +3,7 @@ import "pool.vro"
 import "retainer.vro"
 struct Pair[T]{left:T,right:T}
 struct Wrap[T]{item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{let _=print_i64(202)}}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{let _=print_i64(202)}}
 fn exercise(swap_payloads:Bool,keep:Bool,keep_again:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     {

@@ -4,8 +4,8 @@ fn prepare['s,'d](slot:&'s mut Pair['d],out:&'s mut Pair['d],a:&'d mut I64,b:&'d
     slot.left=a;slot.right=b;slot
 }
 fn identity['o,'s,'d](slot:&'o mut &'s mut Pair['d])->&'o mut &'s mut Pair['d]{slot}
-fn set['s,'d](target:&'s mut &'d mut I64,value:&'d mut I64)->Unit{*target=value}
-fn exercise(first:Bool,call:Bool)->Unit{
+fn set['s,'d](target:&'s mut &'d mut I64,value:&'d mut I64)->void{*target=value}
+fn exercise(first:Bool,call:Bool)->void{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6;var g=7;
     var slot=Pair{left:&mut a,right:&mut b};var out=Pair{left:&mut c,right:&mut d};
     let selected=prepare(&mut slot,&mut out,&mut e,&mut f);

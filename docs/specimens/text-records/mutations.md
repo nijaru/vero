@@ -97,7 +97,7 @@ outcomes, not results from the current compiler.
   looking error or destroy its resource with the remaining callback. A never-invoked
   callback still owns and destroys its captures. Mutable invocation is not consuming
   invocation or capture destruction.
-- Keep a unit callback and try an inhabited write error inside it. Propagation targets
+- Keep a void callback and try an inhabited write error inside it. Propagation targets
   that callback, not render_with; use a Result callback rather than an external flag
   that lets rendering continue after the failed preview.
 

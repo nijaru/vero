@@ -15,6 +15,8 @@ mod support;
 mod temporary_identity;
 #[path = "semantics/tuples.rs"]
 mod tuples;
+#[path = "semantics/void.rs"]
+mod void;
 
 #[path = "semantics/nested_displacement.rs"]
 mod nested_displacement;

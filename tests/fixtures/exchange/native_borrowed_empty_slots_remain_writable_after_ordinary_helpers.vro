@@ -1,14 +1,14 @@
 
 enum Slot['a]{Present(&'a mut I64),Empty}
 struct State['a]{slot:Slot['a],counter:I64}
-fn opaque['a](slot:&mut Slot['a])->Unit{}
-fn clear['a](state:&mut State['a])->Unit{
+fn opaque['a](slot:&mut Slot['a])->void{}
+fn clear['a](state:&mut State['a])->void{
     state.slot=Slot.Empty
     opaque(&mut state.slot)
     state.slot=Slot.Empty
     state.counter=state.counter+1
 }
-fn relay['a](state:&mut State['a])->Unit{clear(&mut *state)}
+fn relay['a](state:&mut State['a])->void{clear(&mut *state)}
 fn main()->Result[I64,IoError]{
     var n=7;var m=9
     {

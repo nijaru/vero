@@ -1,10 +1,10 @@
 
 struct EditPair['a]{first:&'a mut I64,second:&'a mut I64}
-impl['a] Drop for EditPair['a]{fn drop(self:&mut EditPair['a])->Unit{*self.first=*self.first+1;*self.second=*self.second+2}}
+impl['a] Drop for EditPair['a]{fn drop(self:&mut EditPair['a])->void{*self.first=*self.first+1;*self.second=*self.second+2}}
 enum PairWork['a]{Empty,Full(EditPair['a])}
 struct PairWorks['a]{left:PairWork['a],right:PairWork['a]}
 fn clear['a](first:Bool,var left:PairWork['a],var right:PairWork['a])->PairWorks['a]{let destination=if first{&mut left}else{&mut right};*destination=PairWork.Empty;PairWorks{left:move left,right:move right}}
-fn exercise(first:Bool)->Unit{
+fn exercise(first:Bool)->void{
     var n1=0;var n2=0;var m1=10;var m2=10
     {let left=PairWork.Full(EditPair{first:&mut n1,second:&mut n2});let right=PairWork.Full(EditPair{first:&mut m1,second:&mut m2});let PairWorks{left:left,right:right}=clear(first,move left,move right)}
     let _=print_i64(n1);let _=print_i64(n2);let _=print_i64(m1);let _=print_i64(m2)

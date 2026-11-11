@@ -6,7 +6,7 @@ pub struct Refused[T] {
     pub limit: int,
 }
 
-fn append(target: &mut Bytes, part: ByteView) -> Unit {
+fn append(target: &mut Bytes, part: ByteView) {
     var index: int = 0
     while index < part.len() {
         target.push(part.at(index))

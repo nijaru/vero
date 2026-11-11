@@ -92,8 +92,8 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
 #[test]
 fn origin_omission_does_not_infer_types_or_bind_declaration_origins() {
     for source in [
-        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder[_])->Unit{}",
-        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder)->Unit{}",
+        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder[_])->void{}",
+        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder)->void{}",
         "type Ref['a]=&'a I64\nstruct Bad{value:Ref}",
         "type Bad=&'_ I64",
         "struct Bad{value:ByteView['_]}",

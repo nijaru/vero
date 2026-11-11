@@ -408,7 +408,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
                 | "Sized"
                 | "Drop"
                 | "Self"
-                | "Unit"
+                | "void"
                 | "Never"
                 | "Bool"
                 | "Bytes"

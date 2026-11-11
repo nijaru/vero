@@ -2,7 +2,7 @@ import "parts.vro"
 
 struct Token { pub n: I64 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> Unit { let _ = print_i64(self.n) }
+    fn drop(self: &mut Token) -> void { let _ = print_i64(self.n) }
 }
 struct Row['a] { pub key: &'a int, pub value: int }
 

@@ -9,11 +9,11 @@ pub enum FlushError { Drain(WriteError), Downstream }
 pub trait Writer {
     fn write(self: mut Self, input: ByteView) -> Result[int, WriteError]
 
-    fn flush(self: mut Self) -> Result[unit, FlushError]
+    fn flush(self: mut Self) -> Result[void, FlushError]
 }
 
 pub fn write_all[W: Writer](writer: mut W, input: ByteView)
-    -> Result[unit, WriteError] {
+    -> Result[void, WriteError] {
     var done: int = 0
 
     while done < input.len() {
@@ -118,7 +118,7 @@ impl[W: Writer] Buffered[W] {
 
     pub fn sink(self: ref Self) -> ref W { ref self.sink }
 
-    fn retain_suffix(self: mut Self, sent: int) -> unit {
+    fn retain_suffix(self: mut Self, sent: int) -> void {
         var index: int = 0
         while index < self.pending - sent {
             self.bytes[index] = self.bytes[sent + index]
@@ -128,7 +128,7 @@ impl[W: Writer] Buffered[W] {
         self.pending = self.pending - sent
     }
 
-    fn drain(self: mut Self) -> Result[unit, WriteError] {
+    fn drain(self: mut Self) -> Result[void, WriteError] {
         match write_all(mut self.sink, self.bytes.view().slice(0, self.pending)) {
             Ok(_) => {
                 self.pending = 0

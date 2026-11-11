@@ -1,6 +1,6 @@
 struct Product[A,B]{first:A,second:B}
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
 fn take_first[A,B](value:Product[A,B])->A{value.first}
 fn main()->Result[I64,IoError]{
     let kept=take_first(Product{first:Token{n:1},second:Token{n:2}})

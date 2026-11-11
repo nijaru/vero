@@ -33,7 +33,7 @@ fn independent_copies_survive_head_cleanup_and_cleanup_does_not_reselect() {
 fn retained_views_cannot_keep_match_head_temporaries_alive() {
     for source in [
         "struct Pair{left:I64};fn f()->I64{match (&Pair{left:1}){Pair{left}=>{*left}}}",
-        "struct Pair{left:I64};struct Guard['a]{pair:&'a mut Pair};impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{self.pair.left=2}};fn f()->I64{var pair=Pair{left:1};match (&Guard{pair:&mut pair}){Guard{pair:Pair{left}}=>{*left}}}",
+        "struct Pair{left:I64};struct Guard['a]{pair:&'a mut Pair};impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{self.pair.left=2}};fn f()->I64{var pair=Pair{left:1};match (&Guard{pair:&mut pair}){Guard{pair:Pair{left}}=>{*left}}}",
     ] {
         let error = check_source(source)
             .err()

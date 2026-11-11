@@ -22,5 +22,5 @@ impl[W: io.Writer] io.Writer for PrefixError[W] {
         }
     }
 
-    fn flush(self: mut Self) -> Result[unit, io.FlushError] { self.sink.flush() }
+    fn flush(self: mut Self) -> Result[void, io.FlushError] { self.sink.flush() }
 }

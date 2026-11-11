@@ -11,7 +11,7 @@ pub fn scalar_control[T](good: &Bool, item: T, state: T) -> Result[T, Rejected[T
 pub fn record_control[T](good: &Decision, item: T, state: T) -> Result[T, Rejected[T]] {
     attempt(good.allow, item, state)
 }
-pub fn discard_control[T](good: &Decision, item: T, state: T) -> Unit {
+pub fn discard_control[T](good: &Decision, item: T, state: T) -> void {
     if good.allow { let _=item; let _=state } else { let _=state; let _=item }
 }
 "#;

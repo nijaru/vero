@@ -4,7 +4,7 @@ fn forward['pool, 'data](items: List[pool.Lease['pool, &'data mut Bytes]]) -> Li
     items
 }
 
-fn dispose[T](items: List[T]) -> Unit {
+fn dispose[T](items: List[T]) {
 }
 
 pub fn run() -> Result[I64, IoError] {

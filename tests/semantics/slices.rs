@@ -19,7 +19,7 @@ fn main()->I64{
     let _=print_int(empty.view().len())
     let never_mut=empty.view_mut()
     let _=print_int(never_mut.len())
-    var units:List[Unit]=list()
+    var units:List[void]=list()
     let _=print_int(units.view().len())
     units.push(())
     units.push(())
@@ -128,7 +128,7 @@ fn main()->I64{{
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
-        "fn invalid(value:&&mut Slice[int])->Unit{let child=&mut **value}\nfn main()->I64{0}",
+        "fn invalid(value:&&mut Slice[int])->void{let child=&mut **value}\nfn main()->I64{0}",
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
     ] {
         let error = check_source(source)
@@ -142,7 +142,7 @@ fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority(
 fn native_slice_cleanup_and_last_use_do_not_own_elements_or_capture_len_loans() {
     let source = r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
 fn relay[T](value:&T)->&T{value}
 fn length[T:Sized](value:&Slice[T])->int{value.len()}
 fn temporary()->List[Token]{var values:List[Token]=list();values.push(Token{id:81});values}
@@ -188,21 +188,21 @@ fn main()->I64{
 #[test]
 fn slices_reject_owned_layouts_for_sized_reason() {
     for declaration in [
-        "fn invalid(value:Slice[int])->Unit{}",
-        "fn invalid(value:&Slice[int])->Unit{let local=*value}",
-        "fn invalid(value:&Slice[int])->Unit{let _=*value}",
-        "fn invalid(value:fnptr(Slice[int])->Unit)->Unit{}",
-        "fn invalid(value:fnptr()->Slice[int])->Unit{}",
-        "fn invalid[T](value:&T)->Unit{let items:&Slice[T]=loop{}}",
-        "type Erased[T:Sized]=Unit\nfn invalid(value:Erased[Slice[int]])->Unit{}",
-        "struct Container[T]{value:T}\nfn invalid(value:&Container[Slice[int]])->Unit{}",
+        "fn invalid(value:Slice[int])->void{}",
+        "fn invalid(value:&Slice[int])->void{let local=*value}",
+        "fn invalid(value:&Slice[int])->void{let _=*value}",
+        "fn invalid(value:fnptr(Slice[int])->void)->void{}",
+        "fn invalid(value:fnptr()->Slice[int])->void{}",
+        "fn invalid[T](value:&T)->void{let items:&Slice[T]=loop{}}",
+        "type Erased[T:Sized]=void\nfn invalid(value:Erased[Slice[int]])->void{}",
+        "struct Container[T]{value:T}\nfn invalid(value:&Container[Slice[int]])->void{}",
         "fn invalid()->Slice[int]{loop{}}",
         "struct Invalid{value:Slice[int]}",
         "enum Invalid{Value(Slice[int])}",
-        "fn invalid()->Unit{let value:Slice[int]=loop{}}",
-        "fn invalid(value:&List[Slice[int]])->Unit{}",
-        "fn invalid(value:&Slice[Slice[int]])->Unit{}",
-        "fn owned[T](value:T)->T{value}\nfn invalid(value:&Slice[int])->Unit{let _=owned[Slice[int]](loop{})}",
+        "fn invalid()->void{let value:Slice[int]=loop{}}",
+        "fn invalid(value:&List[Slice[int]])->void{}",
+        "fn invalid(value:&Slice[Slice[int]])->void{}",
+        "fn owned[T](value:T)->T{value}\nfn invalid(value:&Slice[int])->void{let _=owned[Slice[int]](loop{})}",
     ] {
         let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
             .err()

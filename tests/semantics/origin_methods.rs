@@ -11,7 +11,7 @@ impl['data] Alias['data] {
     fn read(self:&Row['data])->ByteView['data]{self.data}
     fn independent['other](self:&Row['data],data:ByteView['other])->ByteView['other]{data}
     fn size(self:&Row['data])->I64{self.n}
-    fn bump['r](self:&'r mut Row['data])->Unit{self.n=self.n+1}
+    fn bump['r](self:&'r mut Row['data])->void{self.n=self.n+1}
     fn borrow['r](self:&'r Row['data])->&'r I64{&self.n}
 }
 struct Token['a] { n:I64 }

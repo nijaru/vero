@@ -15,12 +15,12 @@ impl Counter {
     fn read_ref(c:&Counter)->I64 { c.value }
     fn from['a](n:&'a I64)->Counter { Counter{value:*n} }
     fn take(self:Counter)->I64 { self.value }
-    fn add(self:&mut Counter,n:I64)->Unit { self.value=self.value+n }
+    fn add(self:&mut Counter,n:I64)->void { self.value=self.value+n }
     fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
-    fn bump['a](self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    fn bump['a](self:&'a mut Counter,n:I64)->void { self.value=self.value+n }
     fn inspect['a](self:&'a Counter)->I64 { self.value }
     fn independent['a,'b](self:&'b Counter,n:&'a I64)->&'a I64 { n }
-    fn slot['a](slot:&'a mut &mut Counter)->Unit { slot.value=slot.value+1 }
+    fn slot['a](slot:&'a mut &mut Counter)->void { slot.value=slot.value+1 }
 }
 "#;
     for body in [
@@ -96,7 +96,7 @@ impl Counter {
     }
     for body in ["self.value=1", "self.bump(1)"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a Counter)->Unit{{{body}}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a Counter)->void{{{body}}}}}\nfn main()->I64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B004");
     }

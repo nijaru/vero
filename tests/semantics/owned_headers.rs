@@ -9,7 +9,7 @@ fn parameter_ownership_is_independent_of_binding_writability() {
 struct Token{n:I64}
 fn consume(value:Token)->I64{value.n}
 fn identity[T](value:T)->T{value}
-fn inspect[T](value:&T)->Unit{}
+fn inspect[T](value:&T)->void{}
 fn relay(value:&mut I64)->&mut I64{value}
 fn local(var value:I64)->I64{value=value+1;value}
 fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
@@ -37,11 +37,11 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
             "B001",
         ),
         (
-            "fn bad(value:I64)->Unit{value=1}\nfn main()->I64{0}",
+            "fn bad(value:I64)->void{value=1}\nfn main()->I64{0}",
             "B004",
         ),
         (
-            "fn bad['a](value:&'a mut I64,next:&'a mut I64)->Unit{value=next}\nfn main()->I64{0}",
+            "fn bad['a](value:&'a mut I64,next:&'a mut I64)->void{value=next}\nfn main()->I64{0}",
             "B004",
         ),
     ] {
@@ -61,7 +61,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         "Token['a]",
     ] {
         let source = format!(
-            "struct Token['a]{{n:I64}}\nimpl['a] Drop for Token['a]{{fn drop(self:{receiver})->Unit{{}}}}\nfn main()->I64{{0}}"
+            "struct Token['a]{{n:I64}}\nimpl['a] Drop for Token['a]{{fn drop(self:{receiver})->void{{}}}}\nfn main()->I64{{0}}"
         );
         let error = vero::check_source(&source)
             .err()
@@ -69,7 +69,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         assert_eq!(error.code, "T001", "{receiver}: {error:?}");
         assert!(error.message.contains("Drop requires"), "{error:?}");
     }
-    vero::check_source("struct Token['a,'b]{n:I64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->Unit{}}\nfn main()->I64{let token=Token['static,'static]{n:7};0}").unwrap();
+    vero::check_source("struct Token['a,'b]{n:I64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->void{}}\nfn main()->I64{let token=Token['static,'static]{n:7};0}").unwrap();
 }
 
 #[test]

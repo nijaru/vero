@@ -79,12 +79,12 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "enum E{A(Bytes),B(Bytes)};impl Drop for E{fn drop(self:&mut E)->Unit{}};fn f(v:E)->Bytes{match v{E.A(x)|E.B(x)=>{x}}}",
+            "enum E{A(Bytes),B(Bytes)};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(v:E)->Bytes{match v{E.A(x)|E.B(x)=>{x}}}",
             "B001",
             "custom Drop",
         ),
         (
-            "fn f(v:&Result[I64,I64])->Unit{match v{Ok(var n)|Err(var n)=>{*n=1}}}",
+            "fn f(v:&Result[I64,I64])->void{match v{Ok(var n)|Err(var n)=>{*n=1}}}",
             "B004",
             "",
         ),
@@ -173,9 +173,9 @@ fn candidate_and_body_expansion_share_the_explicit_work_budget() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct P{a:Trace,b:Trace,tag:Bool}
-fn order(v:P)->Unit{
+fn order(v:P)->void{
     match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{let _=print_i64(x.n+y.n+100)}}
 }
 struct Cell{p:Trace,q:Trace,tag:Bool}
@@ -190,10 +190,10 @@ fn take[T](v:Result[T,T])->T{match v{Ok(x)|Err(x)=>{x}}}
 fn view['a](v:&'a mut Result[I64,I64])->&'a mut I64{match v{Ok(n)|Err(n)=>{n}}}
 fn classify(v:U8)->I64{match v{0..=127|64..=255=>{1}}}
 fn returned(v:P)->Trace{match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{return x}}}
-fn fail()->Result[Unit,I64]{Err(7)}
-fn failed(v:P)->Result[Unit,I64]{match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{fail()?;Ok(())}}}
+fn fail()->Result[void,I64]{Err(7)}
+fn failed(v:P)->Result[void,I64]{match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{fail()?;Ok(())}}}
 fn jumped(v:P)->I64{loop{match v{P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=>{break x.n+y.n}}}}
-fn repeated()->Unit{
+fn repeated()->void{
     var i=0
     while i<2{
         let v=P{a:Trace{n:90+i*10},b:Trace{n:91+i*10},tag:i==0}
@@ -201,7 +201,7 @@ fn repeated()->Unit{
     }
 }
 enum Watched{A(I64),B(I64)}
-impl Drop for Watched{fn drop(self:&mut Watched)->Unit{match &*self{Watched.A(n)|Watched.B(n)=>{let _=print_i64(*n)}}}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{match &*self{Watched.A(n)|Watched.B(n)=>{let _=print_i64(*n)}}}}
 struct Holder['d]{r:&'d mut Watched}
 fn detached['d](v:Holder['d])->&'d mut I64{match v{Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=>{n}}}
 fn once(counter:&mut I64)->P{*counter=*counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}

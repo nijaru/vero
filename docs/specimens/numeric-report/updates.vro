@@ -5,12 +5,12 @@ import "calls.vro"
 import "../text-records/document.vro"
 import "operators.vro"
 
-pub fn accumulate[T, R](target: mut T, right: R) -> unit
+pub fn accumulate[T, R](target: mut T, right: R) -> void
 where T: ops.AddAssign[R] { deref target += right }
 
 struct Counter { value: u64 }
 impl ops.AddAssign[u64] for Counter {
-    fn add_assign(self: mut Self, right: u64) -> unit { self.value += right }
+    fn add_assign(self: mut Self, right: u64) -> void { self.value += right }
 }
 
 fn primitives() -> bool {
@@ -81,14 +81,14 @@ struct OnDrop[origin target, origin counter, origin drops] {
 }
 
 impl[origin target, origin counter, origin drops] Drop for OnDrop[origin target, origin counter, origin drops] {
-    fn drop(self: mut Self) -> unit {
+    fn drop(self: mut Self) -> void {
         self.target.value += 1
         deref self.drops += 1
     }
 }
 
 fn interrupted(target: mut operators.Number, token_drops: mut int,
-    guard_drops: mut int, trace: mut calls.Trace) -> Result[unit, NumericError] {
+    guard_drops: mut int, trace: mut calls.Trace) -> Result[void, NumericError] {
     var guard = OnDrop { target, drops: guard_drops }
     deref guard.target += {
         let token = trace.mark(1, operators.Number.new(7, token_drops))

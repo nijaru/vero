@@ -179,7 +179,7 @@ its actual counter and dies only on later disposal. Live observations use the
 held Number; parent counters are read only after possible retainers are disposed.
 A mutating generic interface can retain compatible RHS borrowing even when this
 particular implementation only reads its value. Number's existing owning +
-returns Result[Number,Refused]; += instead invokes an in-place unit-returning
+returns Result[Number,Refused]; += instead invokes an in-place void-returning
 operation. The fallible try_add_assign method explicitly reports Overflow and
 preserves its target through preflight checking. Totals.add keeps its original
 count/sum preflight rather than becoming two trapping or partially completed updates.

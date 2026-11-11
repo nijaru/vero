@@ -220,7 +220,7 @@ cleanup, then justify the retry edge. Returning the accepted opaque Item[origin 
 distinct obligation; a count-only loop cannot cover it.
 
 The shorthand F/A bounds introduce independent invocation origins. For covariant
-Record with bool output, and borrow-free Stats/Config with unit output, public
+Record with bool output, and borrow-free Stats/Config with void output, public
 origin-shortening adaptation must work through generic wrappers as through direct
 function values. Apparent signature similarity or an explicit adapter's success
 alone is insufficient. Opaque invariant family arguments keep their explicit indices.

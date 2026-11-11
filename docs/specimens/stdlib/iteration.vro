@@ -136,7 +136,7 @@ impl[origin drops, I: Iterator] Iterator for Observed[origin drops, I] {
 }
 
 impl[origin drops, I] Drop for Observed[origin drops, I] {
-    fn drop(self: mut Self) -> unit { self.drops += 1 }
+    fn drop(self: mut Self) -> void { self.drops += 1 }
 }
 
 fn owned_cleanup(refuse: bool) -> bool {
@@ -247,7 +247,7 @@ impl[origin a] Loan[origin a] {
 }
 
 impl[origin a] Drop for Loan[origin a] {
-    fn drop(self: mut Self) -> unit {
+    fn drop(self: mut Self) -> void {
         self.releases += 1
     }
 }

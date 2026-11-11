@@ -8,7 +8,7 @@ use vero::check_source;
 fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
     for implementation in ["*saved=b\"fixed\"", "*saved=parent.view()"] {
         let header = format!(
-            "fn reset['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->Unit{{{implementation}}}\n"
+            "fn reset['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->void{{{implementation}}}\n"
         );
         let setup = "var owner=bytes();var parent=&mut owner;var saved=b\"start\";reset(&mut saved,&mut parent);";
         let bad = format!("{header}fn main()->I64{{{setup}parent.push(1);I64.from(saved.len())}}");
@@ -39,7 +39,7 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     assert_eq!(error.code, "B002");
     assert_eq!(&source[error.span.start..error.span.end], "outer");
     let source = format!(
-        "{handles}fn consume['slot,'data](value:Handles['slot,'data])->Unit{{}}\nfn main()->I64{{{local}consume(value);0}}"
+        "{handles}fn consume['slot,'data](value:Handles['slot,'data])->void{{}}\nfn main()->I64{{{local}consume(value);0}}"
     );
     let error = check_source(&source)
         .err()
@@ -64,8 +64,8 @@ enum Choice['slot,'data]{Parent(&'slot mut &'data mut I64),Child(&'slot mut I64)
 fn choose['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Choice['slot,'data]{
     if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
 }
-fn consume['slot,'data](value:Choice['slot,'data])->Unit{}
-fn exercise['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Unit{
+fn consume['slot,'data](value:Choice['slot,'data])->void{}
+fn exercise['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->void{
     let chosen=if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
     consume(chosen)
 }
@@ -100,7 +100,7 @@ fn relay['a](value:&'a mut I64,count:I64)->&'a mut I64{
 }
 fn other['a](value:&'a mut I64,count:I64)->&'a mut I64{relay(value,count)}
 fn direct['a](value:&'a mut I64,count:I64)->&'a mut I64{value}
-fn show(value:I64)->Unit{let _=print_i64(value);}
+fn show(value:I64)->void{let _=print_i64(value);}
 fn main()->I64{
     var a=1;var b=2;
     let first=direct(&mut a,3);*first=7;show(*first);
@@ -118,13 +118,13 @@ fn recursive_shared_results_and_slots_preserve_supplied_data() {
     let source = r#"
 enum Pick['data]{Empty,Full(&'data mut I64)}
 struct Observe['slot,'data]{value:&'slot Pick['data]}
-impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->Unit{}}
+impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->void{}}
 fn direct['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{value}
 fn relay['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{
     if count==0{value}else{other(value,count-1)}
 }
 fn other['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{relay(value,count)}
-fn slot['slot,'data](value:&mut &'slot Pick['data],count:I64)->Unit{
+fn slot['slot,'data](value:&mut &'slot Pick['data],count:I64)->void{
     if count>0{slot(value,count-1)}
 }
 fn main()->I64{
@@ -203,7 +203,7 @@ fn suspended_detached_parents_cannot_be_reinstalled() {
     for helper in [
         r#"
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->Unit{
+fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->void{
     let parent=replace(&mut a.statistics,replacement);
     let child:&'a mut I64=&mut parent.count;
     let _=replace(&mut a.statistics,parent);a.audit=child
@@ -212,7 +212,7 @@ fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->Unit{
         r#"
 struct Spare{statistics:Statistics}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->Unit{
+fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->void{
     let parent=replace(&mut a.statistics,&mut spare.statistics);
     let child:&'a mut I64=&mut parent.count;
     let _=replace(&mut a.statistics,parent);a.audit=child
@@ -221,7 +221,7 @@ fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->Unit{
         r#"
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:Maybe['a],audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a])->Unit{
+fn update['a](a:&mut Accounting['a])->void{
     let previous=replace(&mut a.statistics,Maybe.Empty);
     match previous{
         Maybe.Empty=>{()},
@@ -235,7 +235,7 @@ fn update['a](a:&mut Accounting['a])->Unit{
         r#"
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->Unit{
+fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->void{
     match &mut *spare{
         Maybe.Empty=>{loop{}},
         Maybe.Full(other)=>{swap(&mut a.statistics,other)}

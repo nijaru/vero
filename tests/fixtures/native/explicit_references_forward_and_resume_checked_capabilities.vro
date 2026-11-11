@@ -1,7 +1,7 @@
 
 struct Row { left: I64, right: I64, data: Bytes }
 fn read(value: &I64) -> I64 { *value }
-fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn edit(value: &mut I64) -> void { *value = *value + 1 }
 fn field(row: &Row) -> &Bytes { &row.data }
 fn left(row: &mut Row) -> &mut I64 { &mut row.left }
 fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
@@ -10,8 +10,8 @@ fn prefix(view: ByteView, end: int) -> ByteView { view.slice(0, end) }
 fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &**parent }
 fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut **parent }
 fn snapshot(value: &I64, ignored: I64) -> I64 { *value }
-fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> Unit { *target = source }
-fn save_child['a](target: &mut &'a I64, source: &'a I64) -> Unit { *target = source }
+fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> void { *target = source }
+fn save_child['a](target: &mut &'a I64, source: &'a I64) -> void { *target = source }
 fn choose_taken['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
     if first {return forward_taken(move a)}
     move b

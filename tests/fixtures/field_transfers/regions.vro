@@ -1,5 +1,5 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
 struct Pair{left:Token,right:Token}
 struct Outer{pair:Pair,last:Token}
 enum Packet{Value(Pair)}
@@ -9,8 +9,8 @@ fn interrupted()->Token{
     let extracted=pair.left
     pair.left={let prefix=Token{n:10};return Token{n:11}}
 }
-fn fail()->Result[Unit,Bool]{Err(true)}
-fn fallible()->Result[Unit,Bool]{
+fn fail()->Result[void,Bool]{Err(true)}
+fn fallible()->Result[void,Bool]{
     var pair=Pair{left:Token{n:12},right:Token{n:13}}
     let extracted=pair.left
     pair.left={let prefix=Token{n:14};fail()?;Token{n:15}}

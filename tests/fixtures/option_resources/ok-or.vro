@@ -6,7 +6,7 @@ struct Ticket['a] {
     drops: &'a mut int
 }
 impl ['a] Drop for Ticket['a] {
-    fn drop(self: &mut Ticket['a]) -> Unit {
+    fn drop(self: &mut Ticket['a]) -> void {
         *self.drops = *self.drops + 1
     }
 }
@@ -16,7 +16,7 @@ fn make_error['a](drops: &'a mut int, built: &mut int) -> Ticket['a] {
     Ticket {drops}
 }
 
-fn accounting(present: Bool) -> Unit {
+fn accounting(present: Bool) -> void {
     var item_drops = 0
     var error_drops = 0
     var built = 0
@@ -50,7 +50,7 @@ struct Marker {
     n: int
 }
 impl Drop for Marker {
-    fn drop(self: &mut Marker) -> Unit {
+    fn drop(self: &mut Marker) -> void {
         let _ = print_int(self.n)
     }
 }
@@ -79,7 +79,7 @@ fn propagated(flag: Bool) -> Result[int, int] {
     Ok(9)
 }
 
-fn publication() -> Unit {
+fn publication() -> void {
     var backing = 10
     var outgoing = 1
     {

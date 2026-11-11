@@ -70,7 +70,7 @@ maps to CLI status 1. Source checking invokes no backend tools or build scripts.
 The hosted layout is currently 64-bit. Native int/uint are distinct source and
 instance types, each lowered to i64 on this target; fixed I64/U64 remain separate
 types even though they have the same physical width. No native32 target is supported.
-Unit is zero-sized, Bool occupies one
+void is zero-sized, Bool occupies one
 byte in memory, integers occupy their declared 1/2/4/8 bytes, and opaque owner
 handles occupy eight bytes. F32/F64 occupy four/eight bytes.
 Ordinary references contain an eight-byte storage pointer. References to Slice[T]
@@ -179,7 +179,7 @@ revalidates text.
 lowers to `k_rt_bytes_try_reserve(owner_slot, additional: i64, site, site_len) -> i64`:
 negative additional counts trap at the embedded source site; 0 is success, 1 is
 allocator refusal, and 2 is positive count/layout overflow. The library
-constructs `Result[Unit, alloc.AllocationError]`; generated code does not inspect
+constructs `Result[void, alloc.AllocationError]`; generated code does not inspect
 Rust allocator objects. Reservation covers both payload and owner metadata,
 publishes only after both succeed, and preserves the prior owner/capacity/contents
 on failure. Zero reservation allocates nothing. The [language reference](language.md#bytes-and-builtins)
@@ -331,12 +331,12 @@ Arguments and paths preserve Unix bytes. Output uses a temporary owned duplicate
 of stdout, preserving typed write and flush failures even when stdout is invalid.
 Flushing is not disk
 synchronization, and destruction is not successful finalization. Hosted entry
-accepts Unit/I64 success and closed application errors. The checked entry policy
+accepts void/I64 success and closed application errors. The checked entry policy
 selects status; reporting lends a static qualified type/outer-variant byte label
 to the runtime rather than passing an IoError ordinal. It allocates no message
 and ignores reporting failures. After reporting, generated code destroys the
 returned error using the live entry context and returns 1. A destructor trap
-still terminates with 70; Unit success returns zero.
+still terminates with 70; void success returns zero.
 
 [Verification](conformance.md#platform-evidence) owns source checkpoints,
 tool versions, qualified routes, and runner failures. Native macOS and Linux

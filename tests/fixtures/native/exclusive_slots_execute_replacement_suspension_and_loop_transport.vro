@@ -22,10 +22,10 @@ Peers{current:parent,previous:&mut *previous}
 fn ancestor['a](parent:&'a mut I64)->&'a mut I64{
 &mut *parent
 }
-fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->Unit{
+fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->void{
 *slot=move parent
 }
-fn write_pair(left:&mut I64,right:&mut I64)->Unit{
+fn write_pair(left:&mut I64,right:&mut I64)->void{
 *left=31
 *right=32
 }

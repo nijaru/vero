@@ -6,10 +6,10 @@ use vero::check_source;
 #[test]
 fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
     for source in [
-        "fn use32(n:F32)->Unit{()}\nfn main()->I64{let n=1;use32(n);0}",
-        "fn use32(n:F32)->Unit{()}\nfn main()->I64{var n=1;let copy=n;n=2.0;use32(copy);use32(n);0}",
-        "fn use32(n:&F32)->Unit{()}\nfn main()->I64{let n=1.25;use32(&n);0}",
-        "fn use32(n:F32)->Unit{()}\nfn main()->I64{let n=1e-1000;loop{use32(n);break};0}",
+        "fn use32(n:F32)->void{()}\nfn main()->I64{let n=1;use32(n);0}",
+        "fn use32(n:F32)->void{()}\nfn main()->I64{var n=1;let copy=n;n=2.0;use32(copy);use32(n);0}",
+        "fn use32(n:&F32)->void{()}\nfn main()->I64{let n=1.25;use32(&n);0}",
+        "fn use32(n:F32)->void{()}\nfn main()->I64{let n=1e-1000;loop{use32(n);break};0}",
         "fn main()->I64{let n:F32=-(-0.0);let m:F64=1_0.2_5e+0_2;let _=n<0.0;let _=m==1025;0}",
         "type Small=F32\nstruct Pair{a:Small,b:F64}\nfn main()->I64{let p=Pair{a:1.5,b:2};let Pair{a,b}=p;var xs:List[Small]=list();xs.push(a);let _=xs[0]==a;0}",
         "fn main()->I64{let a:F32=0xffff_ffff_ffff_ffff_ffff_ffff;let b:F64=0b10000000000000000000000000000000000000000000000000000000000000000000000;let _=a>0.0;let _=b>0.0;0}",
@@ -21,8 +21,8 @@ fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }
     for source in [
-        "fn use32(n:F32)->Unit{()}\nfn use64(n:F64)->Unit{()}\nfn main()->I64{let n=1.0;use32(n);use64(n);0}",
-        "fn use64(n:F64)->Unit{()}\nfn main()->I64{let n:F32=1;use64(n);0}",
+        "fn use32(n:F32)->void{()}\nfn use64(n:F64)->void{()}\nfn main()->I64{let n=1.0;use32(n);use64(n);0}",
+        "fn use64(n:F64)->void{()}\nfn main()->I64{let n:F32=1;use64(n);0}",
         "fn main()->I64{let n:F32=1.0;let m:F64=2.0;let _=n+m;0}",
         "fn main()->I64{let n:F32=1.0;let _=n%2;0}",
         "fn main()->I64{let n:F32=1.0;let _=n<<1;0}",
@@ -37,7 +37,7 @@ fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
         "fn main()->I64{let n:F64=1e309;0}",
         "fn main()->I64{let n:F32=0x100000000000000000000000000000000;0}",
         "fn main()->I64{if false{let n:F32=1e39};0}",
-        "fn stop()->Never{loop{}}\nfn eat(a:I64,b:F32)->I64{a}\nfn use64(n:F64)->Unit{()}\nfn main()->I64{let n=1.0;if true{eat(stop(),n)}else{use64(n);0}}",
+        "fn stop()->Never{loop{}}\nfn eat(a:I64,b:F32)->I64{a}\nfn use64(n:F64)->void{()}\nfn main()->I64{let n=1.0;if true{eat(stop(),n)}else{use64(n);0}}",
     ] {
         let error = check_source(source)
             .err()

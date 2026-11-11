@@ -89,17 +89,17 @@ fn front_end(
 #[test]
 fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
     for (source, required) in [
-        ("fn f[T](value:T)->Unit{}", true),
+        ("fn f[T](value:T)->void{}", true),
         ("fn f[T]()->T{loop{}}", true),
         ("fn f[T]()->List[T]{loop{}}", true),
         ("type Values[T]=List[T]\nfn f[T]()->Values[T]{loop{}}", true),
-        ("type Empty[T:Sized]=Unit\nfn f[T]()->Empty[T]{}", true),
+        ("type Empty[T:Sized]=void\nfn f[T]()->Empty[T]{}", true),
         ("fn f[T](value:&T)->&T{value}", false),
         (
             "type Identity[T]=T\nfn f[T](value:&Identity[T])->&T{value}",
             false,
         ),
-        ("fn f[T]()->Unit{}", false),
+        ("fn f[T]()->void{}", false),
     ] {
         front_end(source, |program, _, _| {
             let parameter = Ty::Parameter(TypeParameter {
@@ -118,9 +118,9 @@ fn sized_kinds_come_from_the_whole_interface_not_reference_targets() {
         .unwrap();
     }
     for source in [
-        "fn f[T](callback:fnptr(T)->Bool)->Unit{}",
-        "fn f[T,'a](callback:fnptr()->&'a List[T])->Unit where T:'a {}",
-        "type Empty[T:Sized]=Bool\nfn f[T](callback:fnptr()->Empty[T])->Unit{}",
+        "fn f[T](callback:fnptr(T)->Bool)->void{}",
+        "fn f[T,'a](callback:fnptr()->&'a List[T])->void where T:'a {}",
+        "type Empty[T:Sized]=Bool\nfn f[T](callback:fnptr()->Empty[T])->void{}",
     ] {
         front_end(source, |program, _, _| {
             let signature = &program.signatures[0];
@@ -375,7 +375,7 @@ fn infer(source: &str, expected: &[Ty]) -> Result<()> {
 fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
     let u8_ty = Ty::Integer(IntegerType::U8);
     for application in ["id(n)", "id[_](n)", "id[U8](n)", "id[Id[_]](n)"] {
-        infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:U8)->Unit{{()}}\nfn main()->U8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
+        infer(&format!("type Id[T]=T\nfn id[T](value:T)->T{{value}}\nfn use_u8(n:U8)->void{{()}}\nfn main()->U8{{let n=1;use_u8(n);{application}}}"), std::slice::from_ref(&u8_ty)).unwrap();
     }
     infer(
         "fn make[T]()->List[T]{list()}\nfn main()->List[U8]{make()}",
@@ -464,14 +464,14 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
 fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     for source in [
         "fn f[T:Copy](n:I64)->I64{n}\nfn main()->I64{f[Bytes](7)}",
-        "type Checked[T:Copy]=Unit\nfn f[T](n:Checked[T])->I64{7}\nfn main()->I64{f[Bytes](())}",
-        "type Checked[T:Copy]=Unit\nfn f[T](n:I64)->I64{n}\nfn main()->I64{f[Checked[Bytes]](7)}",
+        "type Checked[T:Copy]=void\nfn f[T](n:Checked[T])->I64{7}\nfn main()->I64{f[Bytes](())}",
+        "type Checked[T:Copy]=void\nfn f[T](n:I64)->I64{n}\nfn main()->I64{f[Checked[Bytes]](7)}",
     ] {
         assert_eq!(infer(source, &[]).unwrap_err().code, "T001", "{source}");
     }
-    let large = format!("{}Unit{}", "D[".repeat(13), "]".repeat(13));
+    let large = format!("{}void{}", "D[".repeat(13), "]".repeat(13));
     let source = format!(
-        "type D[T]=Result[T,T]\nfn f[T](a:T,b:T,c:T,d:T)->Unit{{()}}\nfn main(n:{large})->Unit{{f(n,n,n,n)}}"
+        "type D[T]=Result[T,T]\nfn f[T](a:T,b:T,c:T,d:T)->void{{()}}\nfn main(n:{large})->void{{f(n,n,n,n)}}"
     );
     let error = infer(&source, &[]).unwrap_err();
     assert_eq!(
@@ -499,7 +499,7 @@ fn call_requirements_survive_erasure_and_do_not_specialize_invalid_bodies() {
     );
     for actual in ["ByteView", "&'_ I64", "Erase[ByteView]"] {
         let source = format!(
-            "type Erase[T]=Unit\nfn f[T](n:I64)->I64{{n}}\nfn main()->I64{{f[{actual}](7)}}"
+            "type Erase[T]=void\nfn f[T](n:I64)->I64{{n}}\nfn main()->I64{{f[{actual}](7)}}"
         );
         let error = crate::check_source(&source).err().unwrap();
         assert_eq!(error.code, "T001", "{error:?}");

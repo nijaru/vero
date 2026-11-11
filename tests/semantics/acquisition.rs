@@ -14,10 +14,10 @@ fn relay(bytes: Bytes) -> Bytes { bytes }
 fn shared(value: &I64) -> I64 { *value }
 fn nested(value: & &I64) -> I64 { **value }
 fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn edit(value: &mut I64) -> void { *value = *value + 1 }
 fn lend(value: &mut I64) -> &mut I64 { value }
-fn scalar(value: &mut I64) -> Unit { *value = *value + 1 }
-fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> Unit { *slot = other }
+fn scalar(value: &mut I64) -> void { *value = *value + 1 }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = other }
 struct Holder['a] { p: &'a I64 }
 fn hold['a,'b](slot: &'b mut Holder['a]) -> &'b mut Holder['a] { slot }
 fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
@@ -98,7 +98,7 @@ fn native_record_shorthand_preserves_copy_transfer_cleanup_and_field_order() {
 struct CopyValue { n: I64 }
 struct Item { n: I64 }
 impl Drop for Item {
-    fn drop(self: &mut Item) -> Unit { let _ = print_i64(self.n) }
+    fn drop(self: &mut Item) -> void { let _ = print_i64(self.n) }
 }
 struct Hold[T] { value: T }
 fn wrap[T](value: T) -> Hold[T] { Hold { value } }
@@ -203,17 +203,17 @@ fn implicit_reference_field_access_validates_the_descriptor_slot() {
 fn inferred_acquisition_never_repairs_invalid_ownership_or_authority() {
     let declarations = r#"
 struct Item { n: I64 }
-impl Drop for Item { fn drop(self: &mut Item) -> Unit {} }
+impl Drop for Item { fn drop(self: &mut Item) -> void {} }
 impl Item { fn take(self: Item) -> I64 { self.n } }
 #[copy]
 struct Counter { n: I64 }
 impl Counter { fn take(self: Counter) -> I64 { self.n } }
 fn number(n: I64) -> I64 { n }
-fn take(bytes: Bytes) -> Unit {}
+fn take(bytes: Bytes) -> void {}
 fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(value: &mut I64) -> Unit { *value = 2 }
+fn edit(value: &mut I64) -> void { *value = 2 }
 fn lend(value: &mut I64) -> &mut I64 { value }
-fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> Unit { *slot = other }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = other }
 "#;
     for (body, code) in [
         ("let a=bytes();let b=a;I64.from(a.len()+b.len())", "B001"),
@@ -282,14 +282,14 @@ fn native_implicit_and_explicit_transfers_preserve_cleanup_and_reborrowing() {
     let source = r#"
 struct Item { id: I64 }
 impl Drop for Item {
-    fn drop(self: &mut Item) -> Unit { let _ = print_i64(self.id) }
+    fn drop(self: &mut Item) -> void { let _ = print_i64(self.id) }
 }
 impl Item {
     fn take(self: Item) -> I64 { self.id }
 }
 struct Packet { item: Item }
 fn relay(item: Item) -> Item { item }
-fn edit(value: &mut I64) -> Unit { *value = *value + 1 }
+fn edit(value: &mut I64) -> void { *value = *value + 1 }
 fn lend(value: &mut I64) -> &mut I64 { value }
 fn scalar(var value: I64) -> I64 { value = value + 1; value }
 fn shared(value: &I64) -> I64 { *value }

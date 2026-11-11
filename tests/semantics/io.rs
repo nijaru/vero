@@ -12,7 +12,7 @@ fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
         "let source:I64=-1;let _=argument(int.from(source))",
         "let source:I64=-1;let _=read_file(b\"missing\",int.from(source))",
     ] {
-        vero::check_source(&format!("fn main()->Unit{{{body};()}}")).unwrap();
+        vero::check_source(&format!("fn main()->void{{{body};()}}")).unwrap();
     }
     for body in [
         "let index:U64=1;let _=argument(index)",
@@ -22,7 +22,7 @@ fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
         "let source:I64=1;let _=print_u64(source)",
         "let source:U64=1;let _=print_i64(source)",
     ] {
-        let error = vero::check_source(&format!("fn main()->Unit{{{body};()}}"))
+        let error = vero::check_source(&format!("fn main()->void{{{body};()}}"))
             .err()
             .unwrap_or_else(|| panic!("accepted: {body}"));
         assert_eq!(error.code, "T001", "{}: {body}", error.message);
@@ -70,7 +70,7 @@ fn native_negative_dynamic_io_counts_return_typed_errors() {
         let binary = directory.build(
             &format!(
                 r#"
-fn checked(index:int)->Result[Unit,IoError]{{
+fn checked(index:int)->Result[void,IoError]{{
     let _={operation}?
     Ok(())
 }}

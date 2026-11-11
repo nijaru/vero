@@ -27,7 +27,7 @@ fn shared_search_results_retain_sequence_and_backing_loans_until_their_last_use(
     let prelude = r#"
 import "search.vro" as search
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
 struct Row['data]{key:&'data int,token:Token}
 fn before(row:&Row,key:&int)->Bool{*row.key<*key}
 "#;

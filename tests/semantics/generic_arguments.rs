@@ -70,43 +70,43 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
     let declarations = "struct Affine{}\n\
         struct Pair[T,U]{first:T,second:U}\n\
         struct Tail['left,T,'right]{left:&'left T,right:&'right T}\n\
-        type Erased[T,U]=Unit\n\
+        type Erased[T,U]=void\n\
         type RequiresCopy[T:Copy]=T\n\
         type ErasedCopy[T:Copy,U]=U\n\
         type ErasedSized[T:Sized,U]=U\n\
         fn identity[T](value:T)->T{value}\n\
         fn duplicate[T:Copy](value:T)->T{value}\n\
-        fn phantom[T]()->Unit{}\n";
+        fn phantom[T]()->void{}\n";
     for (source, message) in [
-        ("fn bad(value:Pair[I64])->Unit{}", "wrong number"),
+        ("fn bad(value:Pair[I64])->void{}", "wrong number"),
         ("type Bad=Erased[I64]", "wrong number"),
-        ("fn bad(value:Tail['static])->Unit{}", "wrong number"),
+        ("fn bad(value:Tail['static])->void{}", "wrong number"),
         ("struct Bad{value:Tail['static,I64]}", "explicitly"),
         ("type Bad=Tail['static,I64]", "explicitly"),
         ("struct Bad{values:List[]}", "wrong number"),
         ("fn bad()->Result[I64]{loop{}}", "wrong number"),
-        ("fn bad(value:&Slice[])->Unit{}", "wrong number"),
-        ("fn bad()->Unit{let values:List[]=list()}", "cannot infer"),
-        ("fn bad()->Unit{phantom[]()}", "cannot infer"),
-        ("fn bad()->Unit{let _:Erased[]=()}", "cannot infer"),
-        ("fn bad()->Unit{let _=duplicate[](Affine{})}", "Copy"),
+        ("fn bad(value:&Slice[])->void{}", "wrong number"),
+        ("fn bad()->void{let values:List[]=list()}", "cannot infer"),
+        ("fn bad()->void{phantom[]()}", "cannot infer"),
+        ("fn bad()->void{let _:Erased[]=()}", "cannot infer"),
+        ("fn bad()->void{let _=duplicate[](Affine{})}", "Copy"),
         (
-            "fn bad()->Unit{let _:fnptr(Affine)->Affine=duplicate[]}",
+            "fn bad()->void{let _:fnptr(Affine)->Affine=duplicate[]}",
             "Copy",
         ),
-        ("fn bad()->Unit{let _:RequiresCopy[]=Affine{}}", "Copy"),
-        ("fn bad()->Unit{let _:ErasedCopy[Affine]=()}", "Copy"),
-        ("fn bad()->Unit{let _:ErasedSized[Slice[int]]=()}", "Sized"),
+        ("fn bad()->void{let _:RequiresCopy[]=Affine{}}", "Copy"),
+        ("fn bad()->void{let _:ErasedCopy[Affine]=()}", "Copy"),
+        ("fn bad()->void{let _:ErasedSized[Slice[int]]=()}", "Sized"),
         (
-            "fn bad(value:&Slice[int])->Unit{let _=identity[](*value)}",
+            "fn bad(value:&Slice[int])->void{let _=identity[](*value)}",
             "Sized",
         ),
         (
-            "fn bad()->Unit{let _:List['static]=list()}",
+            "fn bad()->void{let _:List['static]=list()}",
             "expected a type",
         ),
         (
-            "fn bad()->Unit{let _:Result[I64,Unit,U8]=Ok(1)}",
+            "fn bad()->void{let _:Result[I64,void,U8]=Ok(1)}",
             "wrong number",
         ),
     ] {

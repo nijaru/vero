@@ -6,7 +6,7 @@ use vero::check_source;
 
 const DECLARATIONS: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
 fn empty['a]()->List[Edit['a]]{list()}
 fn relay['a]()->List[Edit['a]]{empty()}
 fn forward['a](values:List[Edit['a]])->List[Edit['a]]{values}
@@ -128,12 +128,12 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "opaque parent access still observes a retained child's suspension",
         ),
         (
-            "fn consume['a](value:&'a mut I64)->Unit{}\nfn main()->I64{match ref_error(){Ok(parent)=>{let child=&*parent;consume(parent);*child},Err(_)=>{0}}}",
+            "fn consume['a](value:&'a mut I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{let child=&*parent;consume(parent);*child},Err(_)=>{0}}}",
             "B002",
             "owning acquisition cannot bypass an opaque child's suspension",
         ),
         (
-            "fn use_value(value:&mut I64,n:I64)->Unit{}\nfn main()->I64{match ref_error(){Ok(parent)=>{use_value(&mut *parent,{*parent=2;0});0},Err(_)=>{0}}}",
+            "fn use_value(value:&mut I64,n:I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{use_value(&mut *parent,{*parent=2;0});0},Err(_)=>{0}}}",
             "B002",
             "a pending opaque address reservation forbids an intervening write",
         ),

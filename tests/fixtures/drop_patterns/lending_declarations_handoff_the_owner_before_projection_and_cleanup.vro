@@ -2,12 +2,12 @@
 struct Pair { flag: Bool, left: I64, right: I64 }
 struct Guard['a] { pair: &'a mut Pair }
 impl['a] Drop for Guard['a] {
-    fn drop(self: &mut Guard['a]) -> Unit {
+    fn drop(self: &mut Guard['a]) -> void {
         self.pair.left = self.pair.left + 10
         let _ = print_i64(self.pair.left)
     }
 }
-fn select(pair: &mut Pair) -> Unit {
+fn select(pair: &mut Pair) -> void {
     let Guard { pair: Pair { flag: true, .. } } | Guard { pair: Pair { flag: false, .. } } = Guard { pair: &mut *pair }
     let _ = print_i64(pair.left)
 }

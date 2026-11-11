@@ -32,7 +32,7 @@ fn main() -> I64 {
         }
         index = index + 1
     }
-    var units: List[Unit] = list()
+    var units: List[void] = list()
     units.push(())
     units.push(())
     units.push(())

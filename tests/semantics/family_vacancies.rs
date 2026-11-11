@@ -11,7 +11,7 @@ fn identity[T](value:T)->T{value}
 fn relay[T,E](error:E)->Result[T,E]{identity(empty[T,E](error))}
 fn nested[T]()->Result[Maybe[T],I64]{Ok(Maybe.Empty)}
 fn discard_source[T,U](value:U)->Result[T,I64]{Err(0)}
-fn fill[T](slot:&mut Result[T,I64],value:T)->Unit{*slot=Ok(value)}
+fn fill[T](slot:&mut Result[T,I64],value:T)->void{*slot=Ok(value)}
 fn choose[T](value:T,flag:Bool)->Result[T,I64]{
     if flag{empty[T,I64](0)}else{Ok(value)}
 }
@@ -25,14 +25,14 @@ fn vacant_families_survive_wrapping_cleanup_and_error_propagation_natively() {
     let source = format!(
         r#"{FACTORIES}
 struct Token {{ id:I64 }}
-impl Drop for Token {{ fn drop(self:&mut Token)->Unit{{let _=print_i64(self.id)}} }}
+impl Drop for Token {{ fn drop(self:&mut Token)->void{{let _=print_i64(self.id)}} }}
 fn propagate[T](error:I64)->Result[T,I64]{{let _=relay[T,I64](error)?;loop{{}}}}
-fn vacant_carriers[T:Sized]()->Unit{{
+fn vacant_carriers[T:Sized]()->void{{
     var rows:List[Result[T,I64]]=list()
     rows.push(empty[T,I64](0))
     rows.push(empty[T,I64](1))
 }}
-fn carrier_cleanup[T](value:T,keep:Bool)->Unit{{
+fn carrier_cleanup[T](value:T,keep:Bool)->void{{
     var rows:List[Result[T,I64]]=list()
     rows.push(empty[T,I64](0))
     rows.push(empty[T,I64](1))
@@ -126,8 +126,8 @@ fn recursive_owned_wrapping_widens_vacancy_history_and_keeps_real_cleanup() {
     let source = r#"
 fn empty[T]()->Result[T,I64]{Err(0)}
 struct Node{children:List[Result[Node,I64]],id:I64}
-impl Drop for Node{fn drop(self:&mut Node)->Unit{let _=print_i64(self.id)}}
-fn wrap(count:I64)->Unit{
+impl Drop for Node{fn drop(self:&mut Node)->void{let _=print_i64(self.id)}}
+fn wrap(count:I64)->void{
     var forest:List[Result[Node,I64]]=list()
     forest.push(empty[Node]())
     var remaining=count

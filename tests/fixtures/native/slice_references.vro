@@ -13,7 +13,7 @@ fn exchange[T](slot:&mut T,next:T)->T{replace(slot,next)}
 fn join[T](which:Bool,left:T,right:T)->T{if which{left}else{right}}
 fn first['a](left:&'a Slice[int],right:&'a Slice[int])->&'a Slice[int]{left}
 fn second['a](left:&'a Slice[int],right:&'a Slice[int])->&'a Slice[int]{right}
-fn unused[T]()->Unit{}
+fn unused[T]()->void{}
 fn main()->I64{
     unused[Slice[int]]()
     let scalar:I64=91

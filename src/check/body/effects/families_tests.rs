@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 // Exercise the operational boundary directly: this branch intentionally does
 // not own generic function syntax, call inference, or closed specialization.
 fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)) {
-    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->Unit{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}\nfn consume[T](value:T)->Unit{}\nimpl['s,'d] Drop for SlotHandle['s,'d]{fn drop(self:&mut SlotHandle['s,'d])->Unit{*self.slot=self.backup}}";
+    let source = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn main()->I64{var x=1;0}\nfn abstract[T]()->I64{0}\nfn identity[T](value:T)->T{value}\nfn mutate[T](value:&mut T)->void{}\nfn list_identity[T](values:List[T])->List[T]{values}\nenum E{Empty,Full}\nstruct Handle['a]{slot:&'a mut E}\nstruct SlotHandle['s,'d]{slot:&'s mut &'d I64,backup:&'d I64}\nenum MaybeSlot['s,'d]{Empty,Full(&'s mut &'d I64)}\nfn consume[T](value:T)->void{}\nimpl['s,'d] Drop for SlotHandle['s,'d]{fn drop(self:&mut SlotHandle['s,'d])->void{*self.slot=self.backup}}";
     let program = crate::check_source(source).unwrap();
     let inputs = [crate::check::Input {
         name: "main".into(),

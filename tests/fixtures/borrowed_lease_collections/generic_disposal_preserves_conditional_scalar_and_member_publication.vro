@@ -2,7 +2,7 @@
 import "pool.vro"
 import "dispose.vro"
 struct Wrap[T]{item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{}}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{}}
 fn main()->Result[I64,IoError]{
     var x=7;var y=9
     {

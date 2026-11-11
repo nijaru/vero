@@ -15,7 +15,7 @@ pub fn reverse[T](keep:Bool,left:Result[I64,T],first:Bool,right:Result[I64,T])->
     if keep{if first{left}else{right}}else{Ok(0)}
 }
 pub enum Maybe[T]{Kept(T),Empty}
-impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->Unit{let _=print_i64(707)}}
+impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(707)}}
 pub fn nominal[T](swap_payloads:Bool,keep:Bool,var left:Maybe[T],first:Bool,var right:Maybe[T],left_first:Bool)->Maybe[T]{
     if swap_payloads{
         match &mut left{Maybe.Kept(l)=>{match &mut right{Maybe.Kept(r)=>{swap(l,r)},Maybe.Empty=>{}}},Maybe.Empty=>{}}
@@ -89,7 +89,7 @@ fn optional_input_acquisition_and_outside_shared_copies_remain_checked() {
             r#"
 {CHOOSER}
 struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->Unit{{let _=print_i64(*self.p)}}}}
+impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(*self.p)}}}}
 fn main()->I64{{
     var x=7;var y=9
     let left:Result[Observe,I64]=Ok(Observe{{p:&mut x}})

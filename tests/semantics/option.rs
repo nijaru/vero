@@ -55,12 +55,12 @@ fn prelude_constructor_names_remain_ordinary_pattern_bindings() {
 #[test]
 fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
     rejected_at(
-        "fn invalid(value:Option[Slice[int]])->Unit{};fn main()->I64{0}",
+        "fn invalid(value:Option[Slice[int]])->void{};fn main()->I64{0}",
         "T001",
         "Sized",
-        "fn invalid(value:Option[Slice[int]])->Unit",
+        "fn invalid(value:Option[Slice[int]])->void",
     );
-    check_source("fn valid['a](value:Option[&'a Slice[int]])->Unit{};fn main()->I64{0}").unwrap();
+    check_source("fn valid['a](value:Option[&'a Slice[int]])->void{};fn main()->I64{0}").unwrap();
     rejected_at(
         "fn main()->I64{let value:Option[Bytes]=None;let first=value;let second=value;0}",
         "B001",
@@ -68,7 +68,7 @@ fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
         "let second=value",
     );
     rejected_at(
-        "fn twice[T](value:Option[T])->Unit{let first=value;let second=value};fn main()->I64{twice(Some(1));0}",
+        "fn twice[T](value:Option[T])->void{let first=value;let second=value};fn main()->I64{twice(Some(1));0}",
         "B001",
         "moved",
         "let second=value",
@@ -79,7 +79,7 @@ fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
 fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}};\
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}};\
          fn main()->I64{var value=Some(Token{n:41});\
          let _=match value.as_mut(){Some(token)=>{token.n=42},.None=>{return 91}};\
          let _=match value.as_ref(){Some(token)=>{print_i64(token.n)},.None=>{return 92}};\
@@ -104,7 +104,7 @@ fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
 fn native_unwrap_transfers_affine_payloads_and_reference_origins() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}};\
+        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}};\
          fn extract[T](value:Option[T])->T{value.unwrap()};\
          fn main()->I64{\
          let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;\
@@ -149,7 +149,7 @@ fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
     for (name, source) in [
         (
             "none-affine",
-            "struct Token{};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(91)}};fn main()->I64{let token=Token{};let absent:Option[Token]=None;let _=absent.unwrap();0}",
+            "struct Token{};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(91)}};fn main()->I64{let token=Token{};let absent:Option[Token]=None;let _=absent.unwrap();0}",
         ),
         (
             "none-never",
@@ -170,7 +170,7 @@ fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
 fn native_option_uses_ordinary_enum_payload_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}};\
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}};\
          fn pass[T](value:Option[T])->Option[T]{value};\
          fn main()->I64{\
          let first=pass(Some(Token{n:41}));\

@@ -28,7 +28,7 @@ fn sequential_shadowing_resolves_initializers_before_fresh_local_identities() {
     rejects(
         r#"
 struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}
+impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}
 fn main()->I64{var owner=bytes();let h=Hold{owner:&owner};let h=1;let taken=move owner;h}
 "#,
         "B002",
@@ -70,7 +70,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
             code,
         );
     }
-    let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:&mut Inner)->Unit{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
+    let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:&mut Inner)->void{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
     check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}\nfn main()->I64{{0}}")).unwrap();
     rejects(
         &format!(
@@ -100,7 +100,7 @@ fn main()->I64{0}
     .unwrap();
     let guards = r#"
 struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}
+impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}
 struct Inner['a]{hold:Hold['a],n:I64}
 struct Outer['a]{inner:Inner['a]}
 "#;
@@ -141,7 +141,7 @@ fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner
 fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
     let types = r#"
 struct Read['a]{owner:&'a Bytes}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=self.owner.len()}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=self.owner.len()}}
 struct Parts['a]{read:Read['a],view:ByteView['a]}
 "#;
     for (body, valid) in [

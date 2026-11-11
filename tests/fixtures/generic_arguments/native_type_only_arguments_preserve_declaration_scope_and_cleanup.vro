@@ -20,4 +20,4 @@ pub fn acquire['call,T](witness:&'call I64,value:T)->T{value}
 pub fn nested['data](value:&'data I64)->&'data I64{acquire[&'data I64](value,value)}
 pub fn borrow['data](value:&'data I64)->&'data I64{value}
 pub struct Token{pub value:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.value)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.value)}}

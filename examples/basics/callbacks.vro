@@ -12,7 +12,7 @@ fn make_values() -> List[I64] {
     values
 }
 
-fn main() -> Result[Unit, IoError] {
+fn main() -> Result[void, IoError] {
     let callback: fnptr(I64) -> I64 = identity
     let factory: fnptr() -> List[I64] = make_values
     let values = factory()

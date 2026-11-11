@@ -862,7 +862,7 @@ mod tests {
 
     #[test]
     fn resolves_nearest_targets_and_shadowed_labels_in_a_distinct_namespace() {
-        let text = "fn f['outer](outer:I64)->Unit{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
+        let text = "fn f['outer](outer:I64)->void{'outer: loop {while true {break; continue 'outer}; 'outer: loop {break 'outer outer; continue}; break 'outer}}";
         let function = function(text);
         let flow = resolve(&function).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: loop {while");
@@ -897,7 +897,7 @@ mod tests {
 
     #[test]
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
-        let syntax = function("fn f(p:&'static mut I64,value:I64)->Unit{*p=value}");
+        let syntax = function("fn f(p:&'static mut I64,value:I64)->void{*p=value}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -905,7 +905,7 @@ mod tests {
         assert_eq!(flow.after[&value.span], Live::from([0]));
         assert!(flow.after[&target.span].is_empty());
 
-        let syntax = function("fn f(slot:&mut I64,value:I64)->Unit{*slot=value; use(*slot)}");
+        let syntax = function("fn f(slot:&mut I64,value:I64)->void{*slot=value; use(*slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -913,7 +913,7 @@ mod tests {
         assert_eq!(flow.after[&target.span], Live::from([0]));
         assert_eq!(flow.after[&value.span], Live::from([0]));
 
-        let syntax = function("fn f(var slot:I64,value:I64)->Unit{slot=value; use(slot)}");
+        let syntax = function("fn f(var slot:I64,value:I64)->void{slot=value; use(slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -921,7 +921,7 @@ mod tests {
         assert!(flow.after[&target.span].is_empty());
         assert!(flow.after[&value.span].is_empty());
 
-        let syntax = function("fn f()->Unit{*{let lhs=pointer();lhs}={let rhs=1;rhs}}");
+        let syntax = function("fn f()->void{*{let lhs=pointer();lhs}={let rhs=1;rhs}}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -941,7 +941,7 @@ mod tests {
 
     #[test]
     fn while_target_is_in_scope_during_condition_evaluation() {
-        let text = "fn f()->Unit{'test: while {continue 'test; false} {break 'test}}";
+        let text = "fn f()->void{'test: while {continue 'test; false} {break 'test}}";
         let flow = resolve(&function(text)).unwrap();
         let header = target(&flow, text, "continue 'test", "'test: while");
         assert_eq!(target(&flow, text, "break 'test", "'test: while"), header);
@@ -952,31 +952,31 @@ mod tests {
     fn jump_errors_include_unreachable_source_and_do_not_cross_functions() {
         for (text, code, message, fragment) in [
             (
-                "fn f()->Unit{break}",
+                "fn f()->void{break}",
                 "T005",
                 "jump needs an enclosing loop",
                 "break",
             ),
             (
-                "fn f()->Unit{continue 'missing}",
+                "fn f()->void{continue 'missing}",
                 "T005",
                 "jump needs an enclosing loop",
                 "continue 'missing",
             ),
             (
-                "fn f()->Unit{loop {break 'missing}}",
+                "fn f()->void{loop {break 'missing}}",
                 "N002",
                 "unknown loop label",
                 "'missing",
             ),
             (
-                "fn f()->Unit{loop {return; continue 'missing}}",
+                "fn f()->void{loop {return; continue 'missing}}",
                 "N002",
                 "unknown loop label",
                 "'missing",
             ),
             (
-                "fn f()->Unit{'x: loop {break}; break 'x}",
+                "fn f()->void{'x: loop {break}; break 'x}",
                 "T005",
                 "jump needs an enclosing loop",
                 "break 'x",
@@ -988,7 +988,7 @@ mod tests {
             assert_eq!(error.span, span(text, fragment), "{text}");
         }
         let module = crate::parser::parse(
-            "fn a()->Unit{'x: loop {break}}\nfn b()->Unit{loop {continue 'x}}",
+            "fn a()->void{'x: loop {break}}\nfn b()->void{loop {continue 'x}}",
             7,
         )
         .unwrap();
@@ -1004,7 +1004,7 @@ mod tests {
 
     #[test]
     fn break_payload_uses_target_exit_not_the_unreachable_suffix() {
-        let text = "fn f(payload:I64, exit:I64, dead:I64)->Unit{let result=loop {break payload; use(dead)}; use(exit)}";
+        let text = "fn f(payload:I64, exit:I64, dead:I64)->void{let result=loop {break payload; use(dead)}; use(exit)}";
         let flow = resolve(&function(text)).unwrap();
         let target = target(&flow, text, "break payload", "loop {");
         assert_eq!(flow.exits[&target], Live::from([1]));
@@ -1029,7 +1029,7 @@ mod tests {
             ("return; break exit", Live::new()),
             ("if false {break exit}", Live::from([0])),
         ] {
-            let text = format!("fn f(exit:I64)->Unit{{loop {{{body}}}; use(exit)}}");
+            let text = format!("fn f(exit:I64)->void{{loop {{{body}}}; use(exit)}}");
             let flow = resolve(&function(&text)).unwrap();
             let target = span(&text, &format!("loop {{{body}}}"));
             assert_eq!(flow.headers[&target], expected, "{body}");
@@ -1039,7 +1039,7 @@ mod tests {
 
     #[test]
     fn nested_outer_jumps_use_enclosing_fixed_points_and_preserve_binding_ids() {
-        let text = "fn f(seed:I64, exit:I64)->Unit{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}}; use(exit)}";
+        let text = "fn f(seed:I64, exit:I64)->void{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}}; use(exit)}";
         let flow = resolve(&function(text)).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: while");
         let inner = span(

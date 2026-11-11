@@ -19,7 +19,7 @@ impl[origin counter] Number[origin counter] {
         Self { value, counter }
     }
     pub fn drop_count(self: ref Self) -> int { deref self.counter }
-    pub fn try_add_assign(self: mut Self, right: u64) -> Result[unit, NumericError] {
+    pub fn try_add_assign(self: mut Self, right: u64) -> Result[void, NumericError] {
         let next = try self.value.try_add(right)
         self.value = next
         Ok(())
@@ -34,7 +34,7 @@ impl[origin counter] Drop for Number[origin counter] {
 impl[origin counter] fmt.Debug for Number[origin counter] {
     fn debug[Out: stdio.Write](self: ref Self, writer) {
         let emit: for[origin call, origin data where Out: origin call]
-            fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[unit, Out.Error]
+            fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[void, Out.Error]
             = stdio.Write.write_all
         try emit(mut deref writer, b"Number { value: ")
         try self.value.debug(mut deref writer)

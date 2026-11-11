@@ -9,8 +9,8 @@ struct Handle['slot,'data] {
     backup: &'data I64,
 }
 fn id[T](value: T) -> T { value }
-fn inspect[T](value: &mut T) -> Unit {}
-fn readonly[T](value: &T) -> Unit {}
+fn inspect[T](value: &mut T) -> void {}
+fn readonly[T](value: &T) -> void {}
 fn empty[T](values:List[T])->List[T]{let _=values;list()}
 fn keep[T,U](value:T,_discarded:U)->T{value}
 "#;
@@ -22,7 +22,7 @@ struct Returned['s,'d,'c]{
     count:&'c mut I64,
 }
 impl['s,'d,'c] Drop for Returned['s,'d,'c]{
-    fn drop(self:&mut Returned['s,'d,'c])->Unit{
+    fn drop(self:&mut Returned['s,'d,'c])->void{
         *self.slot=self.backup
         *self.count=*self.count+1
     }
@@ -54,7 +54,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "var handles:List[Handle]=list();handles.push(Handle{slot:&mut pointer,backup:&m});let handle=empty(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:&mut Handle['s,'d])->Unit{{*self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
+            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:&mut Handle['s,'d])->void{{*self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
             body(operation, "pointer")
         );
         let Err(error) = vero::check_source(&source) else {

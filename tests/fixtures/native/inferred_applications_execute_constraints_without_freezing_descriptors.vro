@@ -1,6 +1,6 @@
 
-fn same_result['a](x: Result[ByteView['a], I64], y: Result[ByteView['a], I64]) -> Unit {}
-fn anchor_result['a](x: Result[ByteView['a], I64], witness: Result[ByteView['a], I64]) -> Unit {}
+fn same_result['a](x: Result[ByteView['a], I64], y: Result[ByteView['a], I64]) -> void {}
+fn anchor_result['a](x: Result[ByteView['a], I64], witness: Result[ByteView['a], I64]) -> void {}
 fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
     let x: Result[ByteView, I64] = Ok(left)
     let y: Result[ByteView, I64] = Ok(right)
@@ -10,7 +10,7 @@ fn results['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[Byte
     anchor_result(x, witness)
     match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
-fn requires_result['a, 'b](x: Result[ByteView['a], I64], y: Result[ByteView['b], I64]) -> Unit where 'a: 'b {}
+fn requires_result['a, 'b](x: Result[ByteView['a], I64], y: Result[ByteView['b], I64]) -> void where 'a: 'b {}
 fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteView['b], I64]) -> I64 where 'a: 'b {
     let x: Result[ByteView, I64] = Ok(left)
     let y: Result[ByteView, I64] = Ok(right)
@@ -20,8 +20,8 @@ fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[Byte
     anchor_result(y, witness)
     match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
-fn same_list['a](x: &List[ByteView['a]], y: &List[ByteView['a]]) -> Unit {}
-fn anchor_list['a](x: &List[ByteView['a]], witness: &List[ByteView['a]]) -> Unit {}
+fn same_list['a](x: &List[ByteView['a]], y: &List[ByteView['a]]) -> void {}
+fn anchor_list['a](x: &List[ByteView['a]], witness: &List[ByteView['a]]) -> void {}
 fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: &List[ByteView['b]]) -> I64 where 'a: 'b {
     var x: List[ByteView] = list()
     var y: List[ByteView] = list()

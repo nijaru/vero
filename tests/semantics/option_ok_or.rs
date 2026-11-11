@@ -22,7 +22,7 @@ fn native_ok_or_is_eager_affine_and_preserves_cleanup_publication() {
         b"",
     );
     let binary = directory.build(
-        "struct Marker{n:int};impl Drop for Marker{fn drop(self:&mut Marker)->Unit{let _=print_int(self.n)}};\
+        "struct Marker{n:int};impl Drop for Marker{fn drop(self:&mut Marker)->void{let _=print_int(self.n)}};\
          fn receiver()->Option[Marker]{let _=print_int(1);Some(Marker{n:41})};\
          fn main()->I64{let _=receiver().ok_or({let _=print_int(2);assert(false);Marker{n:42}});0}",
         "ok-or-argument-trap",

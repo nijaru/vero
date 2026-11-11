@@ -41,15 +41,15 @@ fn stateful_callbacks() -> bool {
         total = total + 1
         total
     })
-    let increment = fn [](mut slot: int) -> unit { slot = slot + 1 }
+    let increment = fn [](mut slot: int) -> void { slot = slot + 1 }
     var parameter: int = 0
     increment(slot: mut parameter)
     (first == 1 and second == 2 and third == 3
         and fourth == 1 and fifth == 2 and total == 2 and parameter == 1)
 }
 
-fn apply_twice[T, F](mut target: T, var action: F) -> unit
-where F: mut fn(mut T) -> unit {
+fn apply_twice[T, F](mut target: T, var action: F) -> void
+where F: mut fn(mut T) -> void {
     action(mut target)
     action(mut target)
 }
@@ -59,12 +59,12 @@ fn install_target[T](mut target: T, value: T) -> T { replace(mut target, value) 
 
 fn place_bindings() -> bool {
     var count: int = 0
-    let bump: fnptr(mut int) -> unit = fn [](mut count) { count += 1 }
+    let bump: fnptr(mut int) -> void = fn [](mut count) { count += 1 }
     apply_twice(mut count, bump)
 
     var calls: int = 0
     {
-        let tracked = fn [bump, mut calls](mut count: int) -> unit {
+        let tracked = fn [bump, mut calls](mut count: int) -> void {
             calls += 1
             bump(mut count)
         }
@@ -140,7 +140,7 @@ struct Guard[origin drops] {
 }
 
 impl[origin drops] Drop for Guard[origin drops] {
-    fn drop(self: mut Self) -> unit { deref self.drops = deref self.drops + 1 }
+    fn drop(self: mut Self) -> void { deref self.drops = deref self.drops + 1 }
 }
 
 fn capture_remainder() -> bool {

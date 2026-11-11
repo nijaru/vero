@@ -205,7 +205,7 @@ pub struct Function {
     pub parameters: Vec<TypeArg>,
     pub bounds: Vec<GenericBound>,
     pub params: Vec<Param>,
-    pub result: TypeExpr,
+    pub result: Option<TypeExpr>,
     pub body: Block,
     pub span: Span,
 }

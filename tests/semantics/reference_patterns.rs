@@ -42,15 +42,15 @@ fn from_pending()->I64{
 }
 fn alias['a](value:&BorrowBox['a])->I64{let BorrowBox['a]{item}=value;**item}
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Resources['a]{pair:&'a mut Pair,first:Trace,last:Trace}
 struct Watched{left:I64,right:I64}
-impl Drop for Watched{fn drop(self:&mut Watched)->Unit{let _=print_i64(self.left)}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(self.left)}}
 struct WatchHolder['a]{value:&'a mut Watched}
 struct Empty{}
 struct EmptyHolder['a]{value:&'a mut Empty}
 struct EmptyDrop{}
-impl Drop for EmptyDrop{fn drop(self:&mut EmptyDrop)->Unit{let _=print_i64(79)}}
+impl Drop for EmptyDrop{fn drop(self:&mut EmptyDrop)->void{let _=print_i64(79)}}
 struct EmptyDropHolder['a]{value:&'a mut EmptyDrop}
 fn shared(value:&Pair)->&I64{let Pair{left,..}=value;left}
 fn project['a,T](value:&'a Box[T])->&'a T{let Box{item}=value;item}
@@ -193,7 +193,7 @@ fn main()->I64{0}
             "B003",
         ),
         (
-            "fn invalid['a](value:&Holder['a])->Unit{let Holder{pair:Pair{left,..}}=value;*left=9}\nfn main()->I64{0}",
+            "fn invalid['a](value:&Holder['a])->void{let Holder{pair:Pair{left,..}}=value;*left=9}\nfn main()->I64{0}",
             "B004",
         ),
         (
@@ -213,7 +213,7 @@ fn main()->I64{0}
             "B004",
         ),
         (
-            "struct Guard['a]{pair:&'a mut Pair}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{}}\nfn main()->I64{var pair=Pair{left:1,right:2};let Guard{pair:Pair{left,..}}=Guard{pair:&mut pair};*left}",
+            "struct Guard['a]{pair:&'a mut Pair}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{}}\nfn main()->I64{var pair=Pair{left:1,right:2};let Guard{pair:Pair{left,..}}=Guard{pair:&mut pair};*left}",
             "B002",
         ),
         (

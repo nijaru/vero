@@ -1,7 +1,7 @@
 
 import "pool.vro"
 struct Observe[T]{item:T}
-impl[T] Drop for Observe[T]{fn drop(self:&mut Observe[T])->Unit{let _=print_i64(909)}}
+impl[T] Drop for Observe[T]{fn drop(self:&mut Observe[T])->void{let _=print_i64(909)}}
 fn main()->Result[I64,IoError]{
     {
         let items:List[I64]=list()

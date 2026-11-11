@@ -114,7 +114,7 @@ use the next example.
 
 [resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
 owners outside their pools, forwards a `List[pool.Lease[&mut Bytes]]`, and disposes
-it through a generic `List[T] -> Unit` helper:
+it through a generic `List[T] -> void` helper:
 
 ```sh
 cargo run --locked -- check examples/resources/borrowed_leases.vro

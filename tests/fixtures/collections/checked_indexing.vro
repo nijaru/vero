@@ -1,9 +1,9 @@
 fn element['data,T](s:&'data Slice[T],i:int)->&'data T{&s[i]}
 fn element_mut['data,T](s:&'data mut Slice[T],i:int)->&'data mut T{&mut s[i]}
-fn install[T](s:&mut Slice[T],i:int,value:T)->Unit{s[i]=value}
-fn add(target:&mut int,delta:int)->Unit{*target=*target+delta}
+fn install[T](s:&mut Slice[T],i:int,value:T)->void{s[i]=value}
+fn add(target:&mut int,delta:int)->void{*target=*target+delta}
 struct Token{n:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}}
 struct Row['a]{key:&'a int,token:Token}
 struct Nest{inner:List[int]}
 fn make(n:int)->List[int]{var xs:List[int]=list();xs.push(n);xs}
@@ -85,7 +85,7 @@ fn main()->Result[I64,IoError]{
  var count=0
  while count<2{count=count+1;let _=&temporary()[{continue}]}
  print_int(count)?
- var units:List[Unit]=list();units.push(());units.push(())
+ var units:List[void]=list();units.push(());units.push(())
  let _=units.view()[1]
  print_int(units.len())?
  var moved=make(1)

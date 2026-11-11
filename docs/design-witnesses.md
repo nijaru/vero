@@ -50,9 +50,9 @@ that is not reference-shaped under symbolic checking, an affine extraction throu
 an alias, mutation through shared protection, and a nested-origin escape:
 
 ```vero
-fn unknown[T](item: T) -> unit { let mut alias = item } # No reference-shaped input.
+fn unknown[T](item: T) -> void { let mut alias = item } # No reference-shaped input.
 fn extract[T](mut value: T) -> T { value }        # Borrowing does not own T.
-fn write_shared(ref slot: mut i64) -> unit { deref slot = 7 }
+fn write_shared(ref slot: mut i64) -> void { deref slot = 7 }
 fn escape[origin slot, origin data, T](mut[slot] slot: mut[data] T)
     -> mut[data] T { mut deref slot }                 # No origin slot: data promise.
 ```
@@ -112,17 +112,17 @@ Each negative function below is a separate module with its required helpers
 syntax:
 
 ```vero
-fn write_shared(slot: ref mut i64) -> unit { slot += 1 }
+fn write_shared(slot: ref mut i64) -> void { slot += 1 }
 
-fn bump(mut value: i64) -> unit { value += 1 }
-fn reuse_moved(parent: mut i64) -> unit { bump(parent); bump(parent) }
-fn wrong_layer(var parent: mut i64) -> unit { bump(mut parent) }
+fn bump(mut value: i64) -> void { value += 1 }
+fn reuse_moved(parent: mut i64) -> void { bump(parent); bump(parent) }
+fn wrong_layer(var parent: mut i64) -> void { bump(mut parent) }
 
 fn escape_slot[origin slot, origin data](value: ref[slot] mut[data] i64)
     -> ref[data] i64 { value }
 
-fn inspect_owner(ref value: Bytes) -> unit { let _ = value.len() }
-fn owner_autoborrow(bytes: Bytes) -> unit { inspect_owner(bytes) }
+fn inspect_owner(ref value: Bytes) -> void { let _ = value.len() }
+fn owner_autoborrow(bytes: Bytes) -> void { inspect_owner(bytes) }
 ```
 
 Shared clamping rejects write_shared. The reuse_moved function transfers its
@@ -160,7 +160,7 @@ negative slicing returns Bounds. Empty reverse traversal starts at len-1 = -1 an
 performs no indexing. Direct negative indexing and negative split positions trap.
 These are signed-domain obligations, not permission to omit bounds checks.
 
-At a valid List[unit] logical length int.MAX, try_push(()) and try_reserve(1) must
+At a valid List[void] logical length int.MAX, try_push(()) and try_reserve(1) must
 refuse before overflowing length arithmetic. Separately, a representable positive
 count whose rounded byte layout exceeds int.MAX must refuse while preserving the
 actual uninserted affine item and all existing owners. Negative capacity requests
@@ -179,7 +179,7 @@ fault-model allowances and policy capacities violate constructor preconditions.
 
 ```vero
 fn identity[T](value: T) -> T { value }
-fn increment(value: mut i64, amount: i64) -> unit {
+fn increment(value: mut i64, amount: i64) -> void {
     deref value = deref value + amount
     deref value = deref value + amount
 }
@@ -200,7 +200,7 @@ it. `identity(mut deref parent)` transfers a fresh child and preserves the paren
 A later parent use is allowed only after all conflicting child dependencies end.
 Explicitly specializing identity to an exclusive-reference type, obtaining that
 function value, or forwarding through another generic owning parameter must not
-silently select reborrowing. A unit result does not imply release either: a callee
+silently select reborrowing. A void result does not imply release either: a callee
 may publish its input descriptor into a continuing writable slot. Known identity
 does not receive private permission to accept a suspended parent that the ordinary owning
 interface cannot accept. Locals, literal aggregates, captures, patterns, and
@@ -212,11 +212,11 @@ descriptor preserves lineage rather than retargeting children.
 ```vero
 struct Guard[origin a] { counter: mut[a] i64 }
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(self: mut Guard[origin a]) -> unit {
+    fn drop(self: mut Guard[origin a]) -> void {
         deref self.counter = deref self.counter + 1
     }
 }
-fn discard[T](value: T) -> unit {}
+fn discard[T](value: T) -> void {}
 fn main() -> i64 {
     var count = 0
     discard(Guard { counter: mut count })
@@ -370,11 +370,11 @@ type Alias = Receipt
 
 fn make() -> Receipt { Receipt { number: 7 } }
 fn forward() -> Receipt { make() }
-fn ignore[T](value: T) -> unit {
+fn ignore[T](value: T) -> void {
     value;
 }
 
-fn drop_wrapped() -> unit {
+fn drop_wrapped() -> void {
     Some(make());
 }
 
@@ -398,7 +398,7 @@ generic parameter all acknowledge the value.
 The marker does not propagate. The unused `Some(make())` in `drop_wrapped` is
 accepted because `Option[Receipt]` is not itself marked; it still receives the
 general unused-value warning. The generic `value;` in `ignore` is not a must-use
-error even though some instantiation marks `T`, but it is an unused non-unit
+error even though some instantiation marks `T`, but it is an unused non-void
 expression and therefore warns. `Envelope` is unmarked even though it stores
 `Receipt`; the enclosing unused expression is the general warning, not must-use.
 Must-use never substitutes for cleanup or completion; the receipt is still destroyed
@@ -429,7 +429,7 @@ fn main() -> i64 {
 Expected: accept with three unused-value warnings, for `compute();`,
 `Some(fail());`, and the `Envelope` expression; `let _ = fail()` acknowledges its
 value. `Some(fail())` is not must-use because `Option` is unmarked, but its unused
-non-unit value warns. `fail()` is an argument to `Some`, not an unused expression,
+non-void value warns. `fail()` is an argument to `Some`, not an unused expression,
 so it does not warn independently. `Envelope` is also unmarked; the warning is the
 general unused-value rule, not must-use propagation. The receipt is still destroyed
 normally.
@@ -444,7 +444,7 @@ still fire on the enclosing expression.
 ```vero
 struct Guard[origin a] { counter: mut[a] i64 }
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(self: mut Guard[origin a]) -> unit {
+    fn drop(self: mut Guard[origin a]) -> void {
         deref self.counter = deref self.counter + 1
     }
 }
@@ -472,7 +472,7 @@ with a surviving result/field borrow; do not skip the destructor to accept the c
 struct TempGuard[origin a] { count: mut[a] i64, value: i64 }
 
 impl[origin a] Drop for TempGuard[origin a] {
-    fn drop(self: mut Self) -> unit { deref self.count = deref self.count + 1 }
+    fn drop(self: mut Self) -> void { deref self.count = deref self.count + 1 }
 }
 
 impl[origin a] TempGuard[origin a] {
@@ -480,7 +480,7 @@ impl[origin a] TempGuard[origin a] {
         if present { Some(ref self.value) } else { None }
     }
 
-    fn checked(self: ref Self) -> Result[ref i64, unit] { Ok(ref self.value) }
+    fn checked(self: ref Self) -> Result[ref i64, void] { Ok(ref self.value) }
 
     fn ready(self: ref Self) -> bool { self.value == 7 }
 }
@@ -523,7 +523,7 @@ fn named_region() -> i64 {
     value + count
 }
 
-fn success_payload() -> Result[i64, unit] {
+fn success_payload() -> Result[i64, void] {
     var count: i64 = 0
     let value = deref try temporary(mut count).checked()
     Ok(value + count)
@@ -626,7 +626,7 @@ partial-initialization exceptions are not required by this program.
 ## Call interruption and prepared storage
 
 ```vero
-fn set(value: mut i64, amount: i64) -> unit { deref value = amount }
+fn set(value: mut i64, amount: i64) -> void { deref value = amount }
 fn interrupted(value: mut i64) -> i64 {
     set(mut deref value, { return 7 })
     0
@@ -739,7 +739,7 @@ This is a design obligation, not current array/indexing/tuple compiler support.
 
 ```vero
 trait Reset {
-    fn reset(self: mut Self) -> unit
+    fn reset(self: mut Self) -> void
 }
 
 fn reset_one[T: Reset](candidate: Option[T]) -> Option[T] {
@@ -752,7 +752,7 @@ fn reset_one[T: Reset](candidate: Option[T]) -> Option[T] {
     }
 }
 
-fn reset_all[T: Reset](items: List[T]) -> unit {
+fn reset_all[T: Reset](items: List[T]) -> void {
     for var item in items {
         item.reset()
     }
@@ -780,7 +780,7 @@ Pattern annotations must not perform that rebinding or an additional acquisition
 struct Tagged[origin a, T] { value: T, count: mut[a] int }
 
 impl[origin a, T] Drop for Tagged[origin a, T] {
-    fn drop(self: mut Self) -> unit { deref self.count = deref self.count + 1 }
+    fn drop(self: mut Self) -> void { deref self.count = deref self.count + 1 }
 }
 
 fn copy_then_observe(count: mut int) -> int {
@@ -1468,7 +1468,7 @@ Endpoint well-formedness and ordinary variance polarity alone are insufficient.
 
 ```vero
 struct Pair[origin a] { left: mut[a] i64, right: mut[a] i64 }
-fn update[origin a](pair: mut Pair[origin a]) -> unit {
+fn update[origin a](pair: mut Pair[origin a]) -> void {
     deref pair.left = deref pair.left + 1
     deref pair.right = deref pair.right + 1
 }
@@ -1488,7 +1488,7 @@ struct State[origin a] {
     parent: mut[a] Node,
     child: Option[mut[a] i64],
 }
-fn suspend[origin a](state: mut State[origin a], replacement: mut[a] Node) -> unit {
+fn suspend[origin a](state: mut State[origin a], replacement: mut[a] Node) -> void {
     let parent = replace(mut state.parent, replacement)
     let child = mut parent.value
     state.parent = parent
@@ -1505,7 +1505,7 @@ cleanup reads no referent.
 
 A child derived directly through borrowed current storage retains the receiver/
 slot lease. It cannot enter a fixed longer slot without the declared origin relation.
-If an explicitly related continuing slot does retain it, unit return and destruction
+If an explicitly related continuing slot does retain it, void return and destruction
 of its first wrapper must not permit source reuse. Retain descendants through copied
 carriers, overwrite, nested reborrows, and complete field cleanup. Ending all actual
 retainers permits reuse; changing a tag or ending one carrier does not.
@@ -1638,6 +1638,44 @@ prefix, and retry copying the same frame or explicitly abandon it. Deterministic
 Parse/Policy paths and reference schedules do not qualify this branch. Read errors
 carry no candidate and no protocol retry promise, even when source access is ready.
 
+## No-data results and declaration boundaries
+
+An omitted result on an ordinary declaration fixes void before body checking.
+The same omission on an implementation method inherits the selected requirement,
+including a meaningful result. This accepted-design program must exit zero:
+
+```vero
+trait Step {
+    fn step(self: ref Self) -> i64
+    fn reset(self: mut Self)
+}
+struct Counter { count: i64 }
+impl Step for Counter {
+    fn step(self) { self.count }
+    fn reset(self) { self.count = 0 }
+}
+fn action() {}
+fn main() -> i64 {
+    let run: fnptr() -> void = action
+    run()
+    var counter = Counter { count: 7 }
+    let first = counter.step()
+    counter.reset()
+    if first == 7 and counter.step() == 0 { 0 } else { 1 }
+}
+```
+
+Replacing action's body with an i64 tail or return must reject rather than infer
+an i64 interface from the body or a caller. Giving reset a meaningful result
+must reject its requirement. Explicit `-> void` on step must reject, not inherit
+i64; formatting must preserve that annotation and the resulting rejection.
+Void and `()` are one zero-sized Copy type in generic arguments, references and
+Results. A `fnptr(void) -> void` still takes exactly one argument, not zero, and
+void cannot satisfy never. The runnable imported
+[void fixture](../tests/fixtures/void/main.vro) combines the supported function,
+method, Drop, pointer, generic-container and interrupted-preparation cases.
+It does not qualify general trait signature inheritance in the program above.
+
 ## Generic inference and declared defaults
 
 ```vero
@@ -1682,8 +1720,8 @@ without Copy evidence: a default supplies no facts to the symbolic body.
 An absent, empty or partial Packet constructor infers T and N from its array field.
 Both `Packet { data: [byte; 4] }` and `Packet[u8] { data: [byte; 4] }` select N=4,
 not its unused default 2; `Packet[u8,2]` rejects that initializer. Local annotations
-may infer required arguments, but named `fn bad(value: Packet) -> unit` and
-`fn bad(value: Packet[_]) -> unit` cannot outsource their T to a body/caller.
+may infer required arguments, but named `fn bad(value: Packet) -> void` and
+`fn bad(value: Packet[_]) -> void` cannot outsource their T to a body/caller.
 A default U=T constrains U only when U is otherwise unbound; a typed independent U
 does not acquire that equality. A selected dependency that remains unresolved
 diagnoses rather than repeatedly installing the same fallback.
@@ -1700,7 +1738,7 @@ still cannot invent origin relationships.
 fn wide[T = i64](value: T) -> T { value }
 fn narrow[T = u8](value: T) -> T { value }
 
-fn conflicting_defaults() -> unit {
+fn conflicting_defaults() -> void {
     let number = 1
     let _ = wide(number)
     let _ = narrow(number)
@@ -1715,7 +1753,7 @@ it does not retry int. Generic defaults precede numeric literal defaults.
 ```vero
 fn keep[T = Option[i64]](value: T) -> T { value }
 
-fn partial_shape() -> unit {
+fn partial_shape() -> void {
     let saved = keep(Option.None)
     let _ = saved
 }
@@ -2003,7 +2041,7 @@ view has a different fixed data origin, invariance still requires writing it:
 
 For a known covariant borrowed Record and a bool result, compare tied and independent
 record-slot/data signatures in both directions. Do the same for mut Stats and
-ref Config with unit output and no borrowing fields. A public signature-adaptation
+ref Config with void output and no borrowing fields. A public signature-adaptation
 proof must work through generic forwarding as through function values; an explicit
 forwarding lambda's success alone is not that evidence. Do not generalize this result
 to mut referent types containing invariant origins or an opaque Item family.
@@ -2206,12 +2244,12 @@ the lending witness:
 
 ```vero
 trait Visit[S: PieceSource]
-where Self: for[origin a where S: origin a] fn(item: ref S.Item[origin a]) -> unit {}
+where Self: for[origin a where S: origin a] fn(item: ref S.Item[origin a]) -> void {}
 
 impl[S: PieceSource, F] Visit[S] for F
-where F: for[origin a where S: origin a] fn(item: ref S.Item[origin a]) -> unit {}
+where F: for[origin a where S: origin a] fn(item: ref S.Item[origin a]) -> void {}
 
-fn visit_one[S: PieceSource, V: Visit[S]](source: mut S, visit: ref V) -> unit {
+fn visit_one[S: PieceSource, V: Visit[S]](source: mut S, visit: ref V) -> void {
     if let Some(item) = source.next() {
         visit(ref item)
     }
@@ -2302,7 +2340,7 @@ of these tickets has no publication destination, unlike a lease returning to a p
 Qualify the following independent boundaries:
 
 - Extract `Result[T,never]` and a result with a proved empty nominal error in plain
-  T/unit-returning code, including the generic `read_infallible` and text-records
+  T/void-returning code, including the generic `read_infallible` and text-records
   sort wrapper. Preserve the actual T and its loans; do not add an outer Result or
   a fictitious error value. Changing the error to an inhabited type must reject
   this caller, whereas ordinary unwrap still admits its trap path.
@@ -2886,7 +2924,7 @@ trait PendingSource {
     fn next[origin a](self: mut[a] Self) -> Option[Self.Item[origin a]]
 }
 trait AccountingAccess {
-    fn record(self: mut Self, amount: int) -> unit
+    fn record(self: mut Self, amount: int) -> void
 }
 trait ConfigurationAccess {
     fn enabled(self: ref Self) -> bool
@@ -2904,12 +2942,12 @@ trait Processor {
         -> Parts[Self.Pending[origin a], Self.Accounting[origin a], Self.Config[origin a]]
 }
 fn process_one[origin s, P: Processor, F](owner: mut[s] P, var account: F)
-    -> unit
+    -> void
 where F: for[origin call] mut fn(
     target: mut[call] P.Accounting[origin s],
     config: ref[call] P.Config[origin s],
     amount: int,
-) -> unit {
+) -> void {
     var work = owner.parts()
     match work.pending.next() {
         Some(item) => {

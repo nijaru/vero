@@ -26,8 +26,8 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
     for source in [
         "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
         "#[copy] struct Hold[T]{value:T}\nfn main()->I64{let a:Hold[_]=Hold{value:7};let b=a;a.value+b.value}",
-        "struct Hold[T]{value:T}\nfn use8(x:Hold[U8])->Unit{}\nfn main()->I64{let a=Hold{value:7};use8(a);0}",
-        "struct Hold[T]{value:T}\nfn use8(x:Hold[List[U8]])->Unit{}\nfn main()->I64{let a=Hold{value:list()};use8(a);0}",
+        "struct Hold[T]{value:T}\nfn use8(x:Hold[U8])->void{}\nfn main()->I64{let a=Hold{value:7};use8(a);0}",
+        "struct Hold[T]{value:T}\nfn use8(x:Hold[List[U8]])->void{}\nfn main()->I64{let a=Hold{value:list()};use8(a);0}",
         "enum Maybe[T]{Some(T),None}\nfn f(x:Maybe[Never])->I64{match x{Maybe[Never].None=>{1}}}\nfn main()->I64{f(Maybe[Never].None)}",
         "#[copy] struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
         "#[copy] struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
@@ -47,11 +47,11 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "T001",
-            "struct Hold[T:Copy]{value:T}\nfn f(x:Hold[Bytes])->Unit{}\nfn main()->I64{0}",
+            "struct Hold[T:Copy]{value:T}\nfn f(x:Hold[Bytes])->void{}\nfn main()->I64{0}",
         ),
         (
             "B001",
-            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:&mut Guard)->Unit{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
+            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:&mut Guard)->void{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
         ),
         (
             "T003",
@@ -147,11 +147,11 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B004",
-            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->Unit{*h.value=2}\nfn main()->I64{0}",
+            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->void{*h.value=2}\nfn main()->I64{0}",
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
     ] {
         let error = check_source(source)

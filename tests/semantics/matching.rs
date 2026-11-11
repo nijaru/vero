@@ -82,9 +82,9 @@ fn native_mixed_arms_bind_the_original_owner_or_reference_once() {
             r#"
 {TYPES}
 struct Trace{{n:I64}}
-impl Drop for Trace{{fn drop(self:&mut Trace)->Unit{{let _=print_i64(self.n)}}}}
+impl Drop for Trace{{fn drop(self:&mut Trace)->void{{let _=print_i64(self.n)}}}}
 enum Traced{{First(Trace),Last(Trace)}}
-fn dispose(value:Traced)->Unit{{
+fn dispose(value:Traced)->void{{
     match value{{Traced.First(_)=>{{()}},whole=>{{let _=whole}}}}
 }}
 fn fallback(packet:Packet)->Bytes{{
@@ -231,7 +231,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B004",
         ),
         (
-            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:&mut Log)->Unit{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:&mut E)->Unit{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(item)=>{0}}}",
+            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:&mut Log)->void{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:&mut E)->void{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(item)=>{0}}}",
             "B001",
         ),
         (

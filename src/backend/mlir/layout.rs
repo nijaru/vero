@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn hosted_layouts_preserve_padding_and_payload_alignment() {
         let program = crate::check_source(
-            "struct Empty {}\nstruct Mixed { flag: Bool, unit: Unit, n: I64, bytes: Bytes, last: Bool }\nenum Choice { Empty, Value(Mixed) }\nfn main() -> I64 { 0 }",
+            "struct Empty {}\nstruct Mixed { flag: Bool, unit: void, n: I64, bytes: Bytes, last: Bool }\nenum Choice { Empty, Value(Mixed) }\nfn main() -> I64 { 0 }",
         ).unwrap();
         let mut types = Types::default();
         let cases = [

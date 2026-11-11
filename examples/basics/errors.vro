@@ -15,7 +15,7 @@ fn divide_then_add_one(left: I64, right: I64) -> Result[I64, DivideError] {
     Ok(quotient + 1)
 }
 
-fn report(result: Result[I64, DivideError]) -> Result[Unit, IoError] {
+fn report(result: Result[I64, DivideError]) -> Result[void, IoError] {
     match result {
         Ok(value) => {
             print_i64(value)

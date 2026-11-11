@@ -8,11 +8,11 @@ use vero::check_source;
 fn extraction_uses_public_inhabitation_and_ordinary_inference() {
     for source in [
         "fn extract(input:Result[I64,Never])->I64{input?}",
-        "fn extract(input:Result[Unit,Never])->Unit{input?}",
+        "fn extract(input:Result[void,Never])->void{input?}",
         "struct Dead[T]{value:T,empty:Never}\nfn extract[T](input:Result[I64,Dead[T]])->I64{input?}",
         "struct Dead[T]{value:T,empty:Never}\nfn stopped[T](value:List[T])->Result[Dead[T],Never]{loop{}}\nfn f()->Result[Dead[U8],Bool]{Ok(stopped(list())?)}",
-        "fn witness(value:&Result[U8,Never])->Unit{}\nfn extract()->U8{let input=Ok(7);let value=input?;witness(&input);value}",
-        "fn witness(value:&Result[U8,Never])->Unit{}\nfn extract()->Result[U8,Bool]{let input=Ok(7);let value=input?;witness(&input);Ok(value)}",
+        "fn witness(value:&Result[U8,Never])->void{}\nfn extract()->U8{let input=Ok(7);let value=input?;witness(&input);value}",
+        "fn witness(value:&Result[U8,Never])->void{}\nfn extract()->Result[U8,Bool]{let input=Ok(7);let value=input?;witness(&input);Ok(value)}",
         "fn pure[T]()->Result[List[T],Never]{Ok(list())}\nfn f()->Result[List[U8],Bool]{Ok(pure()?)}",
         "fn pure[T,E](value:T)->Result[T,E]{Ok(value)}\nfn f()->Result[U8,Bool]{Ok(pure(7)?)}",
         "fn f()->Result[I64,U8]{Err(7)?}",
@@ -59,7 +59,7 @@ fn extraction_does_not_invent_empty_errors_convert_or_bypass_ownership() {
             "expected Bool",
         ),
         (
-            "fn witness(value:&Result[U8,U8])->Unit{}\nfn f()->Result[U8,Bool]{let input=Ok(7);let value=input?;witness(&input);Ok(value)}",
+            "fn witness(value:&Result[U8,U8])->void{}\nfn f()->Result[U8,Bool]{let input=Ok(7);let value=input?;witness(&input);Ok(value)}",
             "T001",
             "expected Bool",
         ),

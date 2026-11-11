@@ -3,7 +3,7 @@ use crate::support;
 use std::process::Command;
 use support::{Directory, expect};
 
-const HEADER: &str = "fn set_to(slot:&mut I64,value:I64)->Unit{*slot=value}\nfn pair(a:&mut I64,b:&mut I64)->Unit{*a=1;*b=2}";
+const HEADER: &str = "fn set_to(slot:&mut I64,value:I64)->void{*slot=value}\nfn pair(a:&mut I64,b:&mut I64)->void{*a=1;*b=2}";
 
 #[test]
 fn only_immediate_addresses_defer_exclusive_activation() {
@@ -102,12 +102,12 @@ fn native_activation_captures_addresses_and_cancels_before_crossed_cleanup() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"{HEADER}
 struct Cell{{value:I64}}
-impl Cell{{fn set(self:&mut Cell,value:I64)->Unit{{self.value=value}}}}
+impl Cell{{fn set(self:&mut Cell,value:I64)->void{{self.value=value}}}}
 struct Guard['data]{{slot:&'data mut I64,tag:I64}}
-impl['data] Drop for Guard['data]{{fn drop(self:&mut Guard['data])->Unit{{*self.slot=self.tag;let _=print_i64(self.tag)}}}}
+impl['data] Drop for Guard['data]{{fn drop(self:&mut Guard['data])->void{{*self.slot=self.tag;let _=print_i64(self.tag)}}}}
 struct Token{{tag:I64}}
-impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_i64(self.tag)}}}}
-fn consume['data](prefix:Token,guard:&mut Guard['data],value:I64)->Unit{{*guard.slot=value}}
+impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_i64(self.tag)}}}}
+fn consume['data](prefix:Token,guard:&mut Guard['data],value:I64)->void{{*guard.slot=value}}
 fn abandoned()->I64{{var n=1;var guard=Guard{{slot:&mut n,tag:20}};consume(Token{{tag:21}},&mut guard,{{return 5}})}}
 fn branch(change:Bool)->I64{{var n=7;var m=9;var p=&mut n;set_to(&mut *p,{{if change{{p=&mut m}};3}});let v=*p;n+v}}
 fn main()->I64{{

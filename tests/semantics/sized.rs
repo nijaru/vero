@@ -5,12 +5,12 @@ use vero::check_source;
 #[test]
 fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
     for source in [
-        "fn reorder[T](a:&mut T,b:&mut T)->Unit{swap(a,b)}\nfn main()->I64{0}",
-        "fn need[T:Sized](value:&T)->Unit{}\nfn caller[T](value:&T)->Unit{need(value)}\nfn main()->I64{0}",
-        "fn caller[T](value:&T)->Unit{var values:List[T]=list()}\nfn main()->I64{0}",
-        "fn caller[T](value:&T)->Unit{let never:T=loop{}}\nfn main()->I64{0}",
-        "fn empty[T]()->List[T]{list()}\nfn caller[T]()->Unit{let _=empty[T]()}\nfn main()->I64{0}",
-        "fn need[T:Sized]()->Bool{true}\nfn caller[T]()->Unit{let f:for[where T:Sized] fnptr()->Bool=need[T]}\nfn main()->I64{0}",
+        "fn reorder[T](a:&mut T,b:&mut T)->void{swap(a,b)}\nfn main()->I64{0}",
+        "fn need[T:Sized](value:&T)->void{}\nfn caller[T](value:&T)->void{need(value)}\nfn main()->I64{0}",
+        "fn caller[T](value:&T)->void{var values:List[T]=list()}\nfn main()->I64{0}",
+        "fn caller[T](value:&T)->void{let never:T=loop{}}\nfn main()->I64{0}",
+        "fn empty[T]()->List[T]{list()}\nfn caller[T]()->void{let _=empty[T]()}\nfn main()->I64{0}",
+        "fn need[T:Sized]()->Bool{true}\nfn caller[T]()->void{let f:for[where T:Sized] fnptr()->Bool=need[T]}\nfn main()->I64{0}",
     ] {
         let error = check_source(source)
             .err()
@@ -20,12 +20,12 @@ fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
     }
     for bound in ["Sized", "Copy"] {
         check_source(&format!(
-            "fn reorder[T:{bound}](a:&mut T,b:&mut T)->Unit{{swap(a,b)}}\nfn main()->I64{{0}}"
+            "fn reorder[T:{bound}](a:&mut T,b:&mut T)->void{{swap(a,b)}}\nfn main()->I64{{0}}"
         ))
         .unwrap();
     }
     let error = check_source(
-        "fn twice[T:Sized](value:T)->Unit{let first=value;let second=value}\nfn main()->I64{0}",
+        "fn twice[T:Sized](value:T)->void{let first=value;let second=value}\nfn main()->I64{0}",
     )
     .err()
     .expect("Sized does not imply Copy");
@@ -38,11 +38,11 @@ fn native_sized_generic_exchange_preserves_affine_cleanup() {
     let binary = directory.build(
         r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
-fn reorder[T:Sized](a:&mut T,b:&mut T)->Unit{swap(a,b)}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+fn reorder[T:Sized](a:&mut T,b:&mut T)->void{swap(a,b)}
 fn put[T](slot:&mut T,next:T)->T{replace(slot,next)}
 fn empty[T]()->List[T]{list()}
-type Done[T:Sized]=Unit
+type Done[T:Sized]=void
 fn erased[T]()->Done[T]{}
 fn ready[T:Sized]()->Bool{true}
 fn indirect[T:Sized]()->Bool{let f:fnptr()->Bool=ready[T];f()}

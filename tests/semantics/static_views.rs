@@ -61,7 +61,7 @@ fn main()->I64{0}"#,
         );
     }
     assert_eq!(
-        vero::check_source("fn old(x:View['static])->Unit{}\nfn main()->I64{0}")
+        vero::check_source("fn old(x:View['static])->void{}\nfn main()->I64{0}")
             .err()
             .expect("no obsolete View alias")
             .code,

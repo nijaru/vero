@@ -92,7 +92,7 @@ restriction, not an assertion of physical memory unsafety.
 ### Use initialized exchange as a transport escape
 
 ```vero
-fn bad[origin a](var parent: mut[a] i64, var spare: mut[a] i64) -> unit {
+fn bad[origin a](var parent: mut[a] i64, var spare: mut[a] i64) -> void {
     let child = mut deref parent
     swap(mut parent, mut spare)
     deref child = 7

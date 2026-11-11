@@ -8,7 +8,7 @@ fn ignored_factory()->Callback{ignored}
 fn ignored()->ByteView['static]{independent(ignored_factory())}
 fn literal_factory()->Callback{base}
 
-fn set[T](slot:&mut T,value:T)->Unit{*slot=value}
+fn set[T](slot:&mut T,value:T)->void{*slot=value}
 fn replaced()->ByteView['static]{
     var callback:Callback=replaced
     set(&mut callback,base)

@@ -1,10 +1,10 @@
 
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->Unit{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
 enum Event{Full(Log)}
-impl Drop for Event{fn drop(self:&mut Event)->Unit{let _=print_i64(40)}}
+impl Drop for Event{fn drop(self:&mut Event)->void{let _=print_i64(40)}}
 struct Inspect['a]{view:ByteView['a]}
-impl['a] Drop for Inspect['a]{fn drop(self:&mut Inspect['a])->Unit{let _=print_i64(I64.from(self.view.len()))}}
+impl['a] Drop for Inspect['a]{fn drop(self:&mut Inspect['a])->void{let _=print_i64(I64.from(self.view.len()))}}
 struct Parts['a]{inspect:Inspect['a],n:I64}
 fn data()->Bytes{var data=bytes();data.push(65);move data}
 fn main()->Result[I64,IoError]{

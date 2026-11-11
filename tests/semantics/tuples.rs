@@ -20,36 +20,36 @@ fn structural_types_grouping_unit_aliases_and_local_inference_compose() {
          fn id[T](value:T)->T{value};\
          fn pack[A,B](a:A,b:B)->Pair[A,B]{(a,b)};\
          fn explicit(value:(int))->int{value};\
-         fn f()->Unit{\
+         fn f()->void{\
          let one:One[int]=id[(int,)]((1,));\
          let pair=pack[]((one.0,),id[()](()));\
          let _:((int,),Nothing)=pair;\
          let pair=pack[_,Bool](2,true);\
          let _:Pair[int,Bool]=pair;\
          let _:((int,int),)=id[((int,int),)](((1,2),));\
-         let _:Unit=id[()](());\
-         let _:(Unit,)=id[((),)](((),));\
+         let _:void=id[()](());\
+         let _:(void,)=id[((),)](((),));\
          let _=id[(int,Bool)]((3,false));()}",
     )
     .unwrap();
     rejected(
-        "fn f(x:(List,))->Unit{()}",
+        "fn f(x:(List,))->void{()}",
         "T001",
         "number of type arguments",
     );
     rejected(
-        "fn f[T](value:T)->Unit{let _=value.0}",
+        "fn f[T](value:T)->void{let _=value.0}",
         "T001",
         "record or tuple",
     );
-    rejected("fn f()->Unit{let _=(1,2).2}", "T001", "out of bounds");
+    rejected("fn f()->void{let _=(1,2).2}", "T001", "out of bounds");
     rejected(
-        "fn f()->Unit{let _=(1,).99999999999999999999999999999999999999999}",
+        "fn f()->void{let _=(1,).99999999999999999999999999999999999999999}",
         "T001",
         "out of bounds",
     );
     rejected(
-        "fn f()->Unit{let _=(1,).name}",
+        "fn f()->void{let _=(1,).name}",
         "T001",
         "decimal positional selector",
     );
@@ -57,30 +57,30 @@ fn structural_types_grouping_unit_aliases_and_local_inference_compose() {
 
 #[test]
 fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_origins() {
-    check_source("fn id['a,T](x:T,tag:&'a int)->T{x};fn f['a](x:&'a int)->Unit{let _=id[(&'a int,int)]((x,1),x);let _=id[(Unit,)](((),),x)}").unwrap();
+    check_source("fn id['a,T](x:T,tag:&'a int)->T{x};fn f['a](x:&'a int)->void{let _=id[(&'a int,int)]((x,1),x);let _=id[(void,)](((),),x)}").unwrap();
     rejected(
-        "fn id[T](x:T)->T{x};fn f()->Unit{let int=1;let _=id[(int,)]((1,))}",
+        "fn id[T](x:T)->T{x};fn f()->void{let int=1;let _=id[(int,)]((1,))}",
         "T001",
         "value binding",
     );
     for index in ["(0,)", "(0,1)", "()"] {
         rejected(
-            &format!("fn f(items:&List[int])->Unit{{let _=items[{index}]}}"),
+            &format!("fn f(items:&List[int])->void{{let _=items[{index}]}}"),
             "T001",
             "int",
         );
     }
     for selector in ["0x1", "1e0", "1_0"] {
         rejected(
-            &format!("fn f()->Unit{{let _=(1,2).{selector}}}"),
+            &format!("fn f()->void{{let _=(1,2).{selector}}}"),
             "parse",
             "decimal digits only",
         );
     }
     for source in [
         "struct Bad{0:int}",
-        "import std.0;fn f()->Unit{()}",
-        "fn 0()->Unit{()}",
+        "import std.0;fn f()->void{()}",
+        "fn 0()->void{()}",
     ] {
         rejected(source, "parse", "identifier");
     }
@@ -89,11 +89,11 @@ fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_or
 #[test]
 fn tuple_formatting_preserves_singletons_selectors_and_invalid_integer_base_grouping() {
     for source in [
-        "type T=((int,),(),(Bool,int),);fn f(x:T)->Unit{let ((a,),(),(b,c),)=x;let _=(a,b,c,);()}",
-        "fn f()->Unit{let _=((1,2),(3,4)).00.01;let _=(1).0;let _=1.0;()}",
-        "fn f()->Unit{let _=((1,),). # after dot\n0. # after nested dot\n0;()}",
+        "type T=((int,),(),(Bool,int),);fn f(x:T)->void{let ((a,),(),(b,c),)=x;let _=(a,b,c,);()}",
+        "fn f()->void{let _=((1,2),(3,4)).00.01;let _=(1).0;let _=1.0;()}",
+        "fn f()->void{let _=((1,),). # after dot\n0. # after nested dot\n0;()}",
         "fn f(x:(Bool,int))->int{match x{(true | false,n)=>{n}}}",
-        "fn f()->Unit{let _=g[((int,),())](((1,),()));()}",
+        "fn f()->void{let _=g[((int,),())](((1,),()));()}",
     ] {
         let formatted = vero::format_source(source).unwrap();
         assert_eq!(
@@ -112,8 +112,8 @@ fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport(
     check_source(
         "fn id[T](value:T)->T{value};\
          fn pair['a](a:&'a mut int,b:&'a mut int)->(&'a mut int,&'a mut int){(a,b)};\
-         fn again['a](a:&'a mut int)->(&'a mut int,Unit){(a,())};\
-         fn f(a:&mut int,b:&mut int)->Unit{\
+         fn again['a](a:&'a mut int)->(&'a mut int,void){(a,())};\
+         fn f(a:&mut int,b:&mut int)->void{\
          let call:for[origin a] fnptr(&'a mut int,&'a mut int)->(&'a mut int,&'a mut int)=pair;\
          let p=id(call(a,b));let left=p.0;let (value,())=again(left);*value=9;()}",
     )
@@ -124,9 +124,9 @@ fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport(
 fn tuple_formation_requires_sized_children_before_body_reachability() {
     for source in [
         "type Bad=(Slice[int],int);fn main()->I64{0}",
-        "fn unused(x:(Slice[int],))->Unit{()}",
+        "fn unused(x:(Slice[int],))->void{()}",
         "struct Bad{value:(Slice[int],)};fn main()->I64{0}",
-        "fn f()->Unit{if false{let _:(Slice[int],)=loop{}}}",
+        "fn f()->void{if false{let _:(Slice[int],)=loop{}}}",
     ] {
         rejected(source, "T001", "Sized");
     }
@@ -182,7 +182,7 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
         ),
     ] {
         rejected_at(
-            &format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->Unit{{{body};()}}"),
+            &format!("{PRODUCTS}fn f(flag:Bool,repair:Bool)->void{{{body};()}}"),
             code,
             if code == "B001" {
                 "moved"
@@ -202,30 +202,30 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
         "var p=(pair(),Empty{});let left=p.0.0;p.0=pair();let whole=p",
         "var p=pair();let left=p.0;p=pair();let whole=p",
     ] {
-        check_source(&format!("{PRODUCTS}fn f(flag:Bool)->Unit{{{body};()}}")).unwrap();
+        check_source(&format!("{PRODUCTS}fn f(flag:Bool)->void{{{body};()}}")).unwrap();
     }
 }
 
 #[test]
 fn tuple_copy_is_componentwise_but_nominal_affinity_and_generic_transfers_remain() {
-    check_source("fn copy[T](value:(T,))->(T,) where T:Copy{let again=value;value};fn f()->Unit{let p=((),(1,true));let a=p;let b=p;()}").unwrap();
+    check_source("fn copy[T](value:(T,))->(T,) where T:Copy{let again=value;value};fn f()->void{let p=((),(1,true));let a=p;let b=p;()}").unwrap();
     for (source, operation) in [
         (
-            "struct Empty{};fn f()->Unit{let p=(Empty{},);let a=p;let b=p}",
+            "struct Empty{};fn f()->void{let p=(Empty{},);let a=p;let b=p}",
             "let b=p",
         ),
         (
-            "fn invalid[T](p:(T,int))->Unit{let a=p.0;let b=p.0}",
+            "fn invalid[T](p:(T,int))->void{let a=p.0;let b=p.0}",
             "let b=p.0",
         ),
         (
-            "fn invalid[T](p:(T,))->Unit{let a=p.0;let b=p.0};fn f()->Unit{invalid((1,))}",
+            "fn invalid[T](p:(T,))->void{let a=p.0;let b=p.0};fn f()->void{invalid((1,))}",
             "let b=p.0",
         ),
     ] {
         rejected_at(source, "B001", "moved", operation);
     }
-    let source = "#[must_use] struct Marked{};fn f()->Unit{(Marked{},);()}";
+    let source = "#[must_use] struct Marked{};fn f()->void{(Marked{},);()}";
     let program = check_source(source).unwrap();
     assert_eq!(
         program
@@ -256,41 +256,41 @@ fn tuple_extraction_cannot_make_borrowed_indexed_or_drop_ancestors_partial() {
             "p[0].0",
         ),
         (
-            "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:&mut Hook)->Unit{()}};fn f(p:Hook)->Empty{p.p.0}",
+            "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:&mut Hook)->void{()}};fn f(p:Hook)->Empty{p.p.0}",
             "custom Drop",
             "p.p.0",
         ),
     ] {
         rejected_at(source, "B001", message, operation);
     }
-    check_source("struct Token{};impl Drop for Token{fn drop(self:&mut Token)->Unit{()}};fn first(p:(Token,))->Token{p.0}").unwrap();
+    check_source("struct Token{};impl Drop for Token{fn drop(self:&mut Token)->void{()}};fn first(p:(Token,))->Token{p.0}").unwrap();
 }
 
 #[test]
 fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
-    check_source("fn f(p:(Bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->Unit{match p{()=>{()}}};fn never(p:(Never,int))->Unit{match p{}}").unwrap();
+    check_source("fn f(p:(Bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->void{match p{()=>{()}}};fn never(p:(Never,int))->void{match p{}}").unwrap();
     check_source("fn f['a,'b](p:&'a (&'b mut int,int))->&'a &'b mut int{let (first,_)=p;first};fn g['a,'b](p:&'a mut (&'b mut int,int))->&'a mut &'b mut int{let (first,_)=p;first}").unwrap();
     for source in [
-        "fn f(p:(int,int))->Unit{let (a,)=p}",
-        "fn f(p:(int,))->Unit{match p{(a,b)=>{()}}}",
-        "fn f(p:Unit)->Unit{let (a,)=p}",
+        "fn f(p:(int,int))->void{let (a,)=p}",
+        "fn f(p:(int,))->void{match p{(a,b)=>{()}}}",
+        "fn f(p:void)->void{let (a,)=p}",
     ] {
         rejected(source, "T001", "same arity");
     }
     rejected(
-        "fn f(p:(Bool,int))->Unit{match p{(true,n)=>{()}}}",
+        "fn f(p:(Bool,int))->void{match p{(true,n)=>{()}}}",
         "T004",
         "every case",
     );
     rejected(
-        "fn f(p:(Bool,int))->Unit{let (true,n)=p}",
+        "fn f(p:(Bool,int))->void{let (true,n)=p}",
         "T004",
         "refutable",
     );
-    rejected("fn f[T](p:T)->Unit{let (a,b)=p}", "T001", "same arity");
+    rejected("fn f[T](p:T)->void{let (a,b)=p}", "T001", "same arity");
     check_source("fn f(p:(Bool,int))->int{let (true,n)=p else{return 0};n}").unwrap();
-    check_source("fn f()->Unit{let (x,y)=loop{}}").unwrap();
-    check_source("fn f()->Unit{var values=list();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
+    check_source("fn f()->void{let (x,y)=loop{}}").unwrap();
+    check_source("fn f()->void{var values=list();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
     rejected_at(
         "fn f['a,'b](p:&'a (&'b mut int,))->&'a mut int{let (x,)=p; &mut **x}",
         "B004",
@@ -304,17 +304,17 @@ fn tuple_syntax_depth_and_nested_type_binding_validation_use_the_existing_guards
     for source in [
         format!("type Deep={}int{};", "(".repeat(40), ",)".repeat(40)),
         format!(
-            "fn f()->Unit{{let _={}1{};()}}",
+            "fn f()->void{{let _={}1{};()}}",
             "(".repeat(40),
             ",)".repeat(40)
         ),
         format!(
-            "fn f(x:int)->Unit{{let {}leaf{}=x}}",
+            "fn f(x:int)->void{{let {}leaf{}=x}}",
             "(".repeat(40),
             ",)".repeat(40)
         ),
         format!(
-            "fn f(x:int)->Unit{{match x{{{}leaf{}=>{{()}}}}}}",
+            "fn f(x:int)->void{{match x{{{}leaf{}=>{{()}}}}}}",
             "(".repeat(40),
             ",)".repeat(40)
         ),
@@ -326,8 +326,8 @@ fn tuple_syntax_depth_and_nested_type_binding_validation_use_the_existing_guards
 
 #[test]
 fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privileges() {
-    check_source("fn copy[T](value:T)->Unit where (T,):Copy{let a=value;let b=value;()}").unwrap();
-    check_source("#[copy] struct Wrap[T]{value:(T,)};fn copy[T](value:Wrap[T])->Unit where T:Copy{let a=value;let b=value;()}").unwrap();
+    check_source("fn copy[T](value:T)->void where (T,):Copy{let a=value;let b=value;()}").unwrap();
+    check_source("#[copy] struct Wrap[T]{value:(T,)};fn copy[T](value:Wrap[T])->void where T:Copy{let a=value;let b=value;()}").unwrap();
     rejected("#[copy] struct Wrap{value:(Bytes,)}", "T001", "Copy");
     rejected(
         "struct Secret{};pub fn leak()->(Secret,){(Secret{},)}",
@@ -342,7 +342,7 @@ fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privi
     rejected("type A=(B,);type B=(A,);", "T001", "recursive");
     rejected("struct A{value:(A,)}", "T001", "infinite inline");
     rejected(
-        "impl Drop for (int,int){fn drop(self:&mut (int,int))->Unit{()}}",
+        "impl Drop for (int,int){fn drop(self:&mut (int,int))->void{()}}",
         "T001",
         "nominal",
     );
@@ -375,23 +375,23 @@ fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
         "let p=(parent,&mut *child).0;()",
     ] {
         let source =
-            format!("fn f()->Unit{{var n=1;let parent=&mut n;let child=&mut *parent;{tail}}}");
+            format!("fn f()->void{{var n=1;let parent=&mut n;let child=&mut *parent;{tail}}}");
         rejected_at(&source, "B002", "live loan", tail);
     }
     rejected_at(
-        "fn make()->(int,){(1,)};fn f()->Unit{let p=&make().0;let _=*p}",
+        "fn make()->(int,){(1,)};fn f()->void{let p=&make().0;let _=*p}",
         "B003",
         "temporary",
         "let p=&make().0",
     );
     rejected_at(
-        "fn f()->Unit{var n=1;var spare=2;var p=(&mut n,);let child={let (slot,)=&mut p;&mut **slot};p.0=&mut spare;*child=3}",
+        "fn f()->void{var n=1;var spare=2;var p=(&mut n,);let child={let (slot,)=&mut p;&mut **slot};p.0=&mut spare;*child=3}",
         "B002",
         "borrowed descriptor storage",
         "p.0=&mut spare",
     );
     rejected_at(
-        "fn f()->Unit{var n=1;let p=(&n,);n=2;let _=*p.0}",
+        "fn f()->void{var n=1;let p=(&n,);n=2;let _=*p.0}",
         "B002",
         "loan",
         "n=2",
@@ -561,7 +561,7 @@ fn compact_tuple_products_preserve_shared_type_dags_without_eager_presence_expan
                 level - 1
             ));
         }
-        source.push_str(&format!("fn unused(value:D{depth})->Unit{{let selected=value.pair.0.pair.0;let sibling=value.pair.1}};fn main()->I64{{let pointer=unused;0}}"));
+        source.push_str(&format!("fn unused(value:D{depth})->void{{let selected=value.pair.0.pair.0;let sibling=value.pair.1}};fn main()->I64{{let pointer=unused;0}}"));
         if depth == 12 {
             let directory = Directory::new();
             // Building exercises native layout/ownership formation. Its main

@@ -13,7 +13,7 @@ struct Outer{pair:Pair,other:I64}
 enum Message{Data(Bytes),Empty}
 enum Number{Value(I64)}
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 fn replace_item[T](value:Result[T,I64],replacement:T)->T{
     match value{Ok(var item)=>{item=replacement;item},Err(_)=>{replacement}}
 }

@@ -29,7 +29,7 @@ lookup or the nearest value binding selects application versus indexing before a
 elaboration. Structural type reification is cached separately from inference revisits;
 applied declaration segments retain separate vectors. Tuple type, expression and
 recursive pattern nodes preserve singleton commas and grouping; empty structural
-type forms normalize to the existing Unit identity. Numeric fields are decimal
+type forms normalize to the existing void identity. Numeric fields are decimal
 ordinals rather than declaration/path names. Tuple terms reify through the same
 once-cached bracket mechanism, without retrying application as indexing.
 Named types cannot silently
@@ -37,6 +37,14 @@ flatten an applied prefix into a terminal type argument list. Named-type applica
 retain absent versus explicitly empty argument lists; the parser does not erase
 `Holder[]` into `Holder`. Declaration binder lists remain nonempty. The formatter walks
 the neutral syntax structurally, without name resolution.
+
+Named-function AST results retain written annotations as `Option<TypeExpr>`.
+Header checking fixes an omitted result to `Ty::Unit` before bodies or callers are
+checked; it is not an inference variable. The canonical source/type-display name
+is `void`, identical to the empty tuple `()`, with no builtin `Unit` alias. The
+formatter preserves both annotation presence and the written type spelling. Only
+Drop is currently an admitted trait implementation; its selected result is also
+void. General trait requirement inheritance remains unsupported.
 
 `fmt` uses the same lexer and parser on one file, without loading or checking its
 imports. Optional lexer trivia capture retains comment spans without changing
@@ -124,7 +132,7 @@ walks and invocation frames recurse through their components. Formation derives
 each component's Sized obligations before body checking. Storage-shape fields use
 the same positional component paths as records, so borrow leaves, incoming schemas,
 family inventories, public suppliers, DATA roles and cleanup all share one product
-representation. Unit retains its existing identity.
+representation. void retains its existing identity.
 
 Copyability, cleanup requirements, embedded borrowing, and must-use obligations
 are separate, memoized nominal properties. Tuples combine their components'
@@ -141,7 +149,7 @@ built-in marker applies only when Result is the value's own type. References do 
 propagate it. Abstract parameters carry no visible marker; applied nominal/result
 types use their actual stored types. Transparent expansion preserves the underlying
 obligation. This is the accepted shallow rule. Expression statements reject
-inhabited marked types, independently of affinity; other inhabited non-Unit,
+inhabited marked types, independently of affinity; other inhabited non-void,
 non-Never statements emit W001 unless explicitly discarded or bound.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.
@@ -392,13 +400,13 @@ classification even when some alternatives contain none. Generic code and generi
 wrapper hooks can reorder whole values, but cannot supply one original occurrence's
 hidden fields to another's representation-aware destruction.
 
-A consuming interface with one or two by-value operands, Unit result and no
+A consuming interface with one or two by-value operands, void result and no
 declaration-visible reference ports instantiates the actual checked cleanup of its
 acquired temporaries. With two operands, both complete disposal orders are checked
 and joined; the public interface does not select an order from the private body.
 Each temporary remains the owner while hooks and current post-hook fields are
 checked; collection cleanup uses the existing actual-member binder. This preserves
-whole-member correlation across consuming calls, including `List[T] -> Unit`,
+whole-member correlation across consuming calls, including `List[T] -> void`,
 instead of copying one flattened hidden DATA value into every possible pool. The native callee still performs the
 actual destruction: this summary adds no runtime cleanup and inspects neither private
 body. Successful activation retires this call's preparation copies before effects,
@@ -565,7 +573,7 @@ body is rescanned, and native lowering still executes the original checked calle
 A continuing-slot finite interface has one exclusive reference to a two-variant
 Result or nominal enum with one direct rigid T payload and an absent or known
 borrow-free alternate requiring no cleanup.
-Its result is Unit; every other parameter must be Copy and borrow-free. The captured
+Its result is void; every other parameter must be Copy and borrow-free. The captured
 reference identifies the original continuing storage, independently of later movement
 or disposal of the reference binding. `finite_slot_effects` joins the unchanged entry
 snapshot with ordinary checked replacement through that reference followed by typed
@@ -574,7 +582,7 @@ already-absent entry: it does not assert a retained tag from missing descriptors
 Each fate keeps slot contents and external hook writes in the same Current world.
 Receiver acquisition, replacement rights, nested cleanup, held values and retention
 validation remain ordinary checks. This is neither ownership of caller storage nor a
-Unit-result readiness reset. Wider borrowed interfaces use the separate coupled route
+void-result readiness reset. Wider borrowed interfaces use the separate coupled route
 below when qualified; arbitrary subpopulations remain outside these finite cases.
 
 `effects/disposition` handles coupled continuing optional slots and optional result
@@ -738,7 +746,7 @@ Cleanup visits a family only when its current shape may contain it, after any
 enclosing hook, and checks its real storage loans/destination rights. Known siblings
 and post-hook fields still execute in order. The body cannot project opaque T into
 new typed stores; the enclosing invocation reconstructs all permitted hidden writes
-from actual inputs even for Unit results. This is not a uses-only or harmless-body
+from actual inputs even for void results. This is not a uses-only or harmless-body
 summary. Owner expiration or installation retires the destroyed occurrence, not
 supplier history or loans now retained by surviving caller storage. Borrowed-resource
 publication therefore does not become a universal release or readiness reset.
@@ -2206,7 +2214,7 @@ classification incorporates every hook before checking owning acquisition.
 This also changes affinity in enclosing records, enums, and Results, without
 changing their layout or must-use markers.
 
-The hook must have exactly `drop(self: &mut Type) -> Unit`, without additional
+The hook must have exactly `drop(self: &mut Type) -> void`, without additional
 written method binders or bounds. Its elided receiver origin is independent of the
 nominal origins; input well-formedness supplies the corresponding outlives facts.
 Cleanup constructs a real exclusive descriptor after proving entitlement to the exact
@@ -2387,7 +2395,7 @@ candidates may conservatively alias across destinations, but their loans and gua
 survive publication and cleanup.
 Borrow-containing actual families still require exact destination addresses;
 the borrow-free transport exception does not apply. These are implementation limits,
-not new core type restrictions or a Unit-return readiness promise.
+not new core type restrictions or a void-return readiness promise.
 
 Leaving the binder retires semantically private positions, including descendant
 observations, but not canonical external storage lazily materialized during
@@ -2403,7 +2411,7 @@ body check is introduced.
 
 ## Hosted entry
 
-Checking resolves the entry function, Unit/I64 success policy, and canonical
+Checking resolves the entry function, void/I64 success policy, and canonical
 error report labels into the checked program. Error types must be closed, sized,
 non-reference/non-view values with static embedded borrows. Phantom origin
 arguments are checked independently of actual borrowed components. Ordinary

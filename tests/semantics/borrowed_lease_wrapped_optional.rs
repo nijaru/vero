@@ -115,7 +115,7 @@ fn imported_wrappers_retain_or_dispose_hooked_whole_lists_exactly_once() {
 import "pool.vro"
 import "wrapper.vro"
 struct Observe[T]{item:T}
-impl[T] Drop for Observe[T]{fn drop(self:&mut Observe[T])->Unit{let _=print_i64(909)}}
+impl[T] Drop for Observe[T]{fn drop(self:&mut Observe[T])->void{let _=print_i64(909)}}
 fn exercise(keep:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     {

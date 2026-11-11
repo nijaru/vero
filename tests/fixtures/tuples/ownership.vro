@@ -1,7 +1,7 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
 struct Z{}
-impl Drop for Z{fn drop(self:&mut Z)->Unit{let _=print_int(13)}}
+impl Drop for Z{fn drop(self:&mut Z)->void{let _=print_int(13)}}
 fn first[A,B](value:(A,B))->A{value.0}
 fn project['data,T](values:&Slice[(&'data T,Token)])->&'data T{values[0].0}
 fn old(n:int)->int{n+1}
@@ -27,7 +27,7 @@ fn main()->Result[I64,IoError]{
         p.1=Z{}
     }
     {var values:List[(Token,Token)]=list();values.push((Token{n:14},Token{n:15}))}
-    var callee:(fnptr(int)->int,Unit)=(old,())
+    var callee:(fnptr(int)->int,void)=(old,())
     print_int(callee.0({callee.0=new;5}))?
     print_int(callee.0(5))?
     var data:List[int]=list();data.push(7)

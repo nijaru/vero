@@ -2,7 +2,7 @@
 import "pool.vro"
 import "chooser.vro"
 struct Wrap[T]{item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{}}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{}}
 fn exercise(first:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11
     {

@@ -58,7 +58,7 @@ impl Text {
         self.view().try_slice(start, end)
     }
 
-    pub fn append(self: &mut Text, part: TextView) -> Unit {
+    pub fn append(self: &mut Text, part: TextView) -> void {
         _text_append(&mut self.data, part)
     }
 }

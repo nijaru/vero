@@ -4,13 +4,13 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const RETAINER: &str = r#"
-pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->Unit{if !keep{*slot=Err(0)}}
-pub fn relay[T](keep:Bool,slot:&mut Result[T,I64])->Unit{retain(keep,slot)}
-pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->Unit{if !keep{*slot=Ok(0)}}
-pub fn ignore[T](slot:&mut Result[T,I64])->Unit{let moved=slot;let _=moved}
+pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{if !keep{*slot=Err(0)}}
+pub fn relay[T](keep:Bool,slot:&mut Result[T,I64])->void{retain(keep,slot)}
+pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->void{if !keep{*slot=Ok(0)}}
+pub fn ignore[T](slot:&mut Result[T,I64])->void{let moved=slot;let _=moved}
 pub enum Maybe[T]{Kept(T),Empty}
-impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->Unit{let _=print_i64(101)}}
-pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->Unit{if !keep{*slot=Maybe.Empty}}
+impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(101)}}
+pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->void{if !keep{*slot=Maybe.Empty}}
 "#;
 
 fn resources() -> Directory {
@@ -64,7 +64,7 @@ fn main()->Result[I64,IoError]{{exercise()}}
         let start = source.rfind(operation).unwrap() + operation.find(access).unwrap();
         let error = vero::check_source(&source)
             .err()
-            .expect("Unit cannot release a possibly retained lease or a published backing");
+            .expect("void cannot release a possibly retained lease or a published backing");
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(error.span.start, start, "{error:?}");
         assert_eq!(error.span.end, start + access.len(), "{error:?}");
@@ -78,7 +78,7 @@ fn slot_calls_require_ready_payloads_and_preserve_external_shared_copies() {
             r#"
 {RETAINER}
 struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->Unit{{let _=print_i64(*self.p)}}}}
+impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(*self.p)}}}}
 fn main()->I64{{
     var n=7
     var slot:Result[Observe,I64]=Ok(Observe{{p:&mut n}})

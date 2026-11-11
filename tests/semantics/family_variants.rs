@@ -28,7 +28,7 @@ impl['p, T] Lease['p, T] {
     }
 }
 impl['p, T] Drop for Lease['p, T] {
-    fn drop(self: &mut Lease['p, T]) -> Unit {
+    fn drop(self: &mut Lease['p, T]) -> void {
         self.pool.free = replace(&mut self.item, Err(0))
     }
 }
@@ -70,8 +70,8 @@ fn main()->I64 { 0 }
 #[test]
 fn reachable_empty_slots_can_be_populated_but_absent_addresses_are_not_written() {
     let source = r#"
-fn inspect[T](input: Result[&mut T, I64]) -> Unit {}
-fn populate[T](slot: &mut Result[T, I64], value: T) -> Unit { *slot = Ok(value) }
+fn inspect[T](input: Result[&mut T, I64]) -> void {}
+fn populate[T](slot: &mut Result[T, I64], value: T) -> void { *slot = Ok(value) }
 fn main() -> I64 {
     let absent: Result[&mut I64, I64] = Err(0)
     inspect(absent)
@@ -98,7 +98,7 @@ fn main() -> I64 {
 fn whole_family_slot_peers_survive_inspection_and_permutation() {
     let source = r#"
 struct Pair[T] { left: T, right: T }
-fn inspect[T](pair: &mut Pair[T]) -> Unit {}
+fn inspect[T](pair: &mut Pair[T]) -> void {}
 fn shuffle[T](pair: &mut Pair[T], spare: T) -> T {
     let old = replace(&mut pair.left, spare)
     replace(&mut pair.right, old)
@@ -166,7 +166,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
     for (name, signature, declaration, initial, replacement, selector, backing) in [
         (
             "families",
-            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->Unit",
+            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->void",
             "",
             "&mut original",
             "&mut left",
@@ -175,7 +175,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
         ),
         (
             "subtrees",
-            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->Unit",
+            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->void",
             "struct Cell['a]{value:&'a mut I64}",
             "Cell{value:&mut original}",
             "Cell{value:&mut left}",
@@ -184,7 +184,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
         ),
         (
             "descriptor",
-            "fn publish['a,T](var target:Result[&mut T,&mut &'a mut I64],left:T,right:&'a mut I64)->Unit",
+            "fn publish['a,T](var target:Result[&mut T,&mut &'a mut I64],left:T,right:&'a mut I64)->void",
             "",
             "&mut original",
             "&mut left",
@@ -344,9 +344,9 @@ fn pool_lease_drop_returns_borrowed_resources_and_detach_destroys_once() {
         "{POOL}{}",
         r#"
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) -> Unit { let _=print_i64(self.id) } }
+impl Drop for Token { fn drop(self: &mut Token) -> void { let _=print_i64(self.id) } }
 struct Edit['a] { count: &'a mut I64 }
-impl['a] Drop for Edit['a] { fn drop(self: &mut Edit['a]) -> Unit { *self.count = *self.count + 1 } }
+impl['a] Drop for Edit['a] { fn drop(self: &mut Edit['a]) -> void { *self.count = *self.count + 1 } }
 fn main() -> I64 {
     var values = Pool.new(3)
     match values.checkout() {

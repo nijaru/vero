@@ -1,6 +1,6 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
-fn conditional(flag:Bool)->Unit{
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
+fn conditional(flag:Bool)->void{
     var pair=(Token{n:1},Token{n:2})
     if flag{let taken=pair.0}else{let taken=pair.1}
     pair.0=Token{n:3}

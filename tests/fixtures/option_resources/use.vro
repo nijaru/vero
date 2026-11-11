@@ -5,12 +5,12 @@ struct Token['a] {
     n: int
 }
 impl ['a] Drop for Token['a] {
-    fn drop(self: &mut Token['a]) -> Unit {
+    fn drop(self: &mut Token['a]) -> void {
         let _ = print_int(*self.key + self.n)
     }
 }
 
-fn borrowed() -> Unit {
+fn borrowed() -> void {
     var backing = 10
     {
         var pool = resources.Pool.new(&mut backing)
@@ -37,7 +37,7 @@ fn borrowed() -> Unit {
     let _ = print_int(backing)
 }
 
-fn affine() -> Unit {
+fn affine() -> void {
     let key = 1000
     var pool = resources.Pool.new(Token {key: &key, n: 41})
     {

@@ -1,5 +1,5 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
 enum Packet{Item((Token,int))}
 fn produce(count:&mut int)->(Bool,(Token,Token)){
     *count=*count+1

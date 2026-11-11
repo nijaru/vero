@@ -8,8 +8,8 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
     for source in [
         "struct Node{children:List[Node],n:I64}\nfn child['a](node:&'a Node)->&'a Node{&node.children[0]}\nfn main()->I64{0}",
         "struct A{next:List[B]}\nenum B{End,More(A)}\nfn main()->I64{let a=A{next:list()};let b=B.More(move a);match b{B.End=>{0},B.More(a)=>{I64.from(a.next.len())}}}",
-        "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:&mut Tree['y,'x])->Unit{}}\nfn main()->I64{let t:Tree['static,'static]=Tree{children:list()};0}",
-        "struct Token['a,'b]{}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->Unit{}}\nstruct A['a,'b]{next:List[B['a,'b]]}\nstruct B['a,'b]{next:List[A['a,'b]],token:Token['a,'b]}\nfn inspect['a,'b](a:A['a,'b])->I64{0}\nfn main()->I64{0}",
+        "struct Tree['a,'b]{children:List[Tree['b,'a]]}\nimpl['x,'y] Drop for Tree['y,'x]{fn drop(self:&mut Tree['y,'x])->void{}}\nfn main()->I64{let t:Tree['static,'static]=Tree{children:list()};0}",
+        "struct Token['a,'b]{}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->void{}}\nstruct A['a,'b]{next:List[B['a,'b]]}\nstruct B['a,'b]{next:List[A['a,'b]],token:Token['a,'b]}\nfn inspect['a,'b](a:A['a,'b])->I64{0}\nfn main()->I64{0}",
         "struct Tree{children:List[Tree]}\nstruct Wrapper['a]{tree:Tree,p:&'a I64}\nfn main()->I64{let n=7;let w=Wrapper{tree:Tree{children:list()},p:&n};*w.p}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
@@ -29,7 +29,7 @@ fn recursive_owned_graphs_separate_layout_values_and_borrowed_schemas() {
         ),
         ("struct R['a]{next:&'a R['a]}\nfn main()->I64{0}", "T010"),
         (
-            "struct R{next:List[R]}\nfn take(r:R)->Unit{}\nfn main()->I64{let r=R{next:list()};take(r);I64.from(r.next.len())}",
+            "struct R{next:List[R]}\nfn take(r:R)->void{}\nfn main()->I64{let r=R{next:list()};take(r);I64.from(r.next.len())}",
             "B001",
         ),
         (

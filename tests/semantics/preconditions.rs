@@ -17,12 +17,12 @@ fn cancelled(flag:Bool)->int {assert({if flag{return 7};false});99}
 fn main()->I64 {
     var count=0
     assert(condition(&mut count))
-    let check:fnptr(Bool)->Unit=assert
+    let check:fnptr(Bool)->void=assert
     check(condition(&mut count))
     core.assert(count==2)
     let _=print_int(count)
     let _=print_int(cancelled(true))
-    {let assert:fnptr(Bool)->Unit=core.assert;assert(true)}
+    {let assert:fnptr(Bool)->void=core.assert;assert(true)}
     0
 }
 "#,
@@ -30,7 +30,7 @@ fn main()->I64 {
     assert_eq!(vero::compile(&source).unwrap().source_count(), 5);
     let binary = directory.build_file(&source, "assert-call");
     expect(&Command::new(binary).output().unwrap(), 0, b"2\n7\n", b"");
-    check_source("import std.core as core;fn assert(n:int)->int{n};fn main()->I64{core.assert(assert(7)==7);let assert:fnptr(Bool)->Unit=core.assert;assert(true);0}").unwrap();
+    check_source("import std.core as core;fn assert(n:int)->int{n};fn main()->I64{core.assert(assert(7)==7);let assert:fnptr(Bool)->void=core.assert;assert(true);0}").unwrap();
     rejected_at(
         "fn main()->I64{assert(1);0}",
         "T001",
@@ -45,7 +45,7 @@ fn native_failed_assert_has_a_defined_trap_without_unwinding() {
     let binary = directory.build(
         r#"
 struct Token {}
-impl Drop for Token {fn drop(self:&mut Token)->Unit {let _=print_int(91)}}
+impl Drop for Token {fn drop(self:&mut Token)->void {let _=print_int(91)}}
 fn main()->I64 {
     let token=Token{}
     assert({let _=print_int(1);false})
@@ -84,7 +84,7 @@ fn private_standard_trap_is_not_a_user_name_or_filename_privilege() {
         "core._trap()",
     );
     let directory = Directory::new();
-    directory.write("std/core.vro", "pub fn bad()->Unit{_trap()}");
+    directory.write("std/core.vro", "pub fn bad()->void{_trap()}");
     let main = directory.write(
         "main.vro",
         "import \"std/core.vro\" as core;fn main()->I64{core.bad();0}",

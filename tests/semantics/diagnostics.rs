@@ -37,11 +37,11 @@ fn irrefutable_declaration_else_warns_from_public_types_not_values() {
             Some("number"),
         ),
         (
-            "fn f(v:Bool)->Unit{let true|false=v else{return};()}",
+            "fn f(v:Bool)->void{let true|false=v else{return};()}",
             Some("true|false"),
         ),
         (
-            "fn f(v:U8)->Unit{let 0..=127|128..=255=v else{return};()}",
+            "fn f(v:U8)->void{let 0..=127|128..=255=v else{return};()}",
             Some("0..=127|128..=255"),
         ),
         (
@@ -52,19 +52,19 @@ fn irrefutable_declaration_else_warns_from_public_types_not_values() {
             "fn f[T](v:Result[T,Never])->T{let Ok(n)=v else{loop{}};n}",
             Some("Ok(n)"),
         ),
-        ("fn f(v:Bool)->Unit{let true=v else{return};()}", None),
-        ("fn f()->Unit{let true=true else{return};()}", None),
+        ("fn f(v:Bool)->void{let true=v else{return};()}", None),
+        ("fn f()->void{let true=true else{return};()}", None),
         (
-            "enum E{A,B};fn make()->E{E.A};fn f()->Unit{let E.A=make() else{return};()}",
+            "enum E{A,B};fn make()->E{E.A};fn f()->void{let E.A=make() else{return};()}",
             None,
         ),
         (
             "fn f[E](v:Result[I64,E])->I64{let Ok(n)=v else{return 0};n};fn main()->I64{f[Never](Ok(1))}",
             None,
         ),
-        ("fn f(v:U8)->Unit{let 0..=255=v;()}", None),
-        ("fn f(v:Never)->Unit{let _=v else{return}}", None),
-        ("fn f()->Unit{let n:I64=loop{} else{return}}", None),
+        ("fn f(v:U8)->void{let 0..=255=v;()}", None),
+        ("fn f(v:Never)->void{let _=v else{return}}", None),
+        ("fn f()->void{let n:I64=loop{} else{return}}", None),
     ] {
         let program = check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let warnings = program.warnings();
@@ -145,7 +145,7 @@ fn pattern_copy_errors_distinguish_generic_proof_from_known_affinity() {
         ),
     ] {
         let source = format!(
-            "struct R[T]{{value:T}};impl[T] Drop for R[T]{{fn drop(self:&mut R[T])->Unit{{}}}};fn extract{parameters}(owner:R[{ty}])->{ty}{{let R{{value}}=owner;value}}{caller}"
+            "struct R[T]{{value:T}};impl[T] Drop for R[T]{{fn drop(self:&mut R[T])->void{{}}}};fn extract{parameters}(owner:R[{ty}])->{ty}{{let R{{value}}=owner;value}}{caller}"
         );
         let error = check_source(&source).err().unwrap();
         assert_eq!(error.code, "B001", "{error:?}");
@@ -172,7 +172,7 @@ fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results()
         "match (Guard{pair:&mut pair}){Guard{pair:Pair{left,..}} if *left>0=>{*left},_=>{0}}",
     ] {
         let source = format!(
-            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:&'a mut Pair}};impl['a] Drop for Guard['a]{{fn drop(self:&mut Guard['a])->Unit{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
+            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:&'a mut Pair}};impl['a] Drop for Guard['a]{{fn drop(self:&mut Guard['a])->void{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -233,14 +233,14 @@ fn cli_bounds_each_excerpt_on_a_long_warning_line() {
 #[test]
 fn cli_run_preserves_warning_and_runtime_error_stderr() {
     let directory = Directory::new();
-    let path = directory.write("warning.vro", "fn main()->Result[Unit,Bool]{1;Err(true)}");
+    let path = directory.write("warning.vro", "fn main()->Result[void,Bool]{1;Err(true)}");
     let output = Command::new(env!("CARGO_BIN_EXE_vero"))
         .arg("run")
         .arg(&path)
         .output()
         .unwrap();
     expect(&output, 1, b"", format!(
-        "{}:1:30: W001: unused value; bind or use it, or write `let _ =` to discard it\n    |\n  1 | fn main()->Result[Unit,Bool]{{1;Err(true)}}\n    |                              ^\nBool\n",
+        "{}:1:30: W001: unused value; bind or use it, or write `let _ =` to discard it\n    |\n  1 | fn main()->Result[void,Bool]{{1;Err(true)}}\n    |                              ^\nBool\n",
         path.canonicalize().unwrap().display()
     ).as_bytes());
 }
@@ -283,9 +283,9 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
             ")".repeat(1000)
         ),
         format!("fn main()->I64{{{}", "(".repeat(1000)),
-        format!("fn f(x:{}I64)->Unit{{}}", "&".repeat(1000)),
+        format!("fn f(x:{}I64)->void{{}}", "&".repeat(1000)),
         format!(
-            "fn f(x:{}I64{})->Unit{{}}",
+            "fn f(x:{}I64{})->void{{}}",
             "List[".repeat(1000),
             "]".repeat(1000)
         ),

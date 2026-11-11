@@ -125,7 +125,7 @@ fn concrete_and_generic() -> bool {
 }
 
 fn add_watched[origin counter](state: mut watch.Watched[origin counter, totals.Totals], item: u64)
-    -> Result[unit, totals.AddError] { state.value.add(item) }
+    -> Result[void, totals.AddError] { state.value.add(item) }
 
 fn fold_recovers_borrowing_state() -> bool {
     var drops: int = 0
@@ -150,7 +150,7 @@ fn fold_recovers_borrowing_state() -> bool {
 }
 
 fn keep_failed[origin counter](state: mut u64, item: watch.Watched[origin counter, u64])
-    -> Result[unit, watch.Watched[origin counter, u64]] {
+    -> Result[void, watch.Watched[origin counter, u64]] {
     deref state = deref state + 1
     Err(item)
 }

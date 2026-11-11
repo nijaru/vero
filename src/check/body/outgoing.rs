@@ -473,8 +473,8 @@ mod tests {
                 "value",
                 false,
             ),
-            ("while {continue}{}", "Unit", "slot", false),
-            ("while {break}{}", "Unit", "slot", true),
+            ("while {continue}{}", "void", "slot", false),
+            ("while {break}{}", "void", "slot", true),
             (
                 "target({return move p},stop())",
                 "&'a mut I64",
@@ -508,8 +508,8 @@ mod tests {
             ),
             ("while stop(){return move p}", "&'a mut I64", "value", false),
             (
-                "if stop(){let r:Result[Unit,&'slot I64]=Err(&**p);r?;}else{()}",
-                "Result[Unit,&'slot I64]",
+                "if stop(){let r:Result[void,&'slot I64]=Err(&**p);r?;}else{()}",
+                "Result[void,&'slot I64]",
                 "slot",
                 false,
             ),
@@ -517,7 +517,7 @@ mod tests {
             ("while {return move p}{}", "&'a mut I64", "value", true),
             (
                 "if {let r:Result[Never,&'slot I64]=Err(&**p);r?}{}",
-                "Result[Unit,&'slot I64]",
+                "Result[void,&'slot I64]",
                 "slot",
                 true,
             ),

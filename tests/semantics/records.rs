@@ -133,7 +133,7 @@ fn borrowed_queries_compose_with_generic_storage_and_owner_recovery() {
     let program = r#"
 import "rows.vro"
 
-fn append(buffer: &mut Bytes, part: ByteView) -> Unit {
+fn append(buffer: &mut Bytes, part: ByteView) -> void {
     var cursor = 0
     while cursor < part.len() {
         buffer.push(part.at(cursor))

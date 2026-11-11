@@ -4,8 +4,8 @@ struct Owned['a]{piece:ByteView['a],payload:Bytes}
 fn copy['r,'a](row:&'r Row['a])->ByteView['a]{row.piece}
 fn slot['r,'a](row:&'r Row['a])->&'r ByteView['a]{&row.piece}
 fn project['r,'a](outer:&'r Outer['a])->&'r Row['a]{&outer.row}
-fn save['r,'a](row:&'r mut Row['a],piece:ByteView['a])->Unit{row.piece=piece}
-fn add['r,'a](values:&'r mut List[ByteView['a]],piece:ByteView['a])->Unit{values.push(piece)}
+fn save['r,'a](row:&'r mut Row['a],piece:ByteView['a])->void{row.piece=piece}
+fn add['r,'a](values:&'r mut List[ByteView['a]],piece:ByteView['a])->void{values.push(piece)}
 fn nested['r,'s,'a](row:&'r &'s Row['a])->ByteView['a]{row.piece}
 fn equivalent['r,'a,'b](row:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {row}
 fn independent['a](piece:ByteView['a])->ByteView['a]{
@@ -13,19 +13,19 @@ fn independent['a](piece:ByteView['a])->ByteView['a]{
     owned_piece(&owned)
 }
 fn owned_piece['r,'a](owned:&'r Owned['a])->ByteView['a]{owned.piece}
-fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->Unit{owned.piece=piece}
+fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->void{owned.piece=piece}
 fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
 fn reset_row['a](row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
 fn reset_branch['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
     if first {*slot=b"R"}else{*slot=b"S"}
     *slot
 }
-fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->Unit{
+fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->void{
     row.piece=data.view()
     row.piece=b"T"
     data.set(0,85)
 }
-fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->Unit{
+fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->void{
     *slot=data.view()
     *slot=b"V"
     data.set(0,87)
@@ -72,7 +72,7 @@ copy(&row)}
     parent.piece=b"L"
     print_view(parent.piece)?
     print_view(independent(b"M"))?
-    let wrapped:Result[Row['static],Unit]=Ok(Row{piece:b"N",other:b"unused"})
+    let wrapped:Result[Row['static],void]=Ok(Row{piece:b"N",other:b"unused"})
     let reference=&wrapped
     let selected=match reference {Ok(payload)=>{payload.piece},Err(error)=>{b"bad"}}
     print_view(selected)?

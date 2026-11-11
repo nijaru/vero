@@ -4,7 +4,7 @@ fn forward['pool, 'data](items: List[pool.Lease['pool, ByteView['data]]]) -> Lis
     items
 }
 
-fn print_line(view: ByteView) -> Result[Unit, IoError] {
+fn print_line(view: ByteView) -> Result[void, IoError] {
     print_view(view)?
     print_view(b"\n")
 }

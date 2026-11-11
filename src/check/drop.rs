@@ -227,7 +227,7 @@ pub(super) fn signature(
         return Err(Diagnostic::new(
             syntax.span,
             "T001",
-            "Drop requires drop(self: &mut Type) -> Unit without additional origins or bounds",
+            "Drop requires drop(self: &mut Type) -> void without additional origins or bounds",
         ));
     }
     let Ty::Reference { origin, .. } = signature.params[0].ty else {

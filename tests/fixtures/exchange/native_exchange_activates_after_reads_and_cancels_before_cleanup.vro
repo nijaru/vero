@@ -1,6 +1,6 @@
 
 struct Guard{tag:I64}
-impl Drop for Guard{fn drop(self:&mut Guard)->Unit{let _=print_i64(self.tag)}}
+impl Drop for Guard{fn drop(self:&mut Guard)->void{let _=print_i64(self.tag)}}
 fn escape()->I64{var g=Guard{tag:20};replace(&mut g,{return 5})}
 fn main()->I64{
     var n=3;let old=replace(&mut n,n+1);

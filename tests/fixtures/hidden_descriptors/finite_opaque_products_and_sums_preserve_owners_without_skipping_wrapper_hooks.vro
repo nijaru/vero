@@ -15,7 +15,7 @@ pub struct Holder[T] {
     pub value: Result[T, I64]
 }
 impl [T] Drop for Holder[T] {
-    fn drop(self: &mut Holder[T]) -> Unit {
+    fn drop(self: &mut Holder[T]) -> void {
         let _ = print_i64(5)
     }
 }

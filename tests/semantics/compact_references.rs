@@ -42,7 +42,7 @@ fn compact_references_do_not_extend_temporaries_or_upgrade_shared_access() {
             "&&value",
         ),
         (
-            "fn bad(value: &&mut I64)->Unit{**value=2}\nfn main()->I64{0}",
+            "fn bad(value: &&mut I64)->void{**value=2}\nfn main()->I64{0}",
             "B004",
             "**value",
         ),

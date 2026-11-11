@@ -211,7 +211,7 @@ fn nested_field_demand_kills_static_prefixes_not_dynamic_elements() {
 
 #[test]
 fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
-    let setup = "struct Guard['a]{view:&'a Slice[int]};impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.view[0])}};struct Holder['a]{left:&'a Slice[int],guard:Guard['a]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{left:first.view(),guard:Guard{view:first.view()}};";
+    let setup = "struct Guard['a]{view:&'a Slice[int]};impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{let _=print_int(self.view[0])}};struct Holder['a]{left:&'a Slice[int],guard:Guard['a]};fn probe()->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{left:first.view(),guard:Guard{view:first.view()}};";
     reject(
         &format!("{setup}holder.left[{{first=list();holder.left=second.view();0}}]}}"),
         "B002",
@@ -225,7 +225,7 @@ fn field_demand_keeps_observing_cleanup_and_rhs_reads() {
     // An exit before installation still runs the ancestor's hook on the old
     // field. Static destination addressing does not erase that cleanup use.
     reject(
-        "struct Holder['a]{view:&'a Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:&mut Holder['a])->Unit{let _=print_int(self.view[0])}};fn probe(leave:Bool)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();if leave{return 0};holder.view=second.view();0}]}",
+        "struct Holder['a]{view:&'a Slice[int]};impl['a] Drop for Holder['a]{fn drop(self:&mut Holder['a])->void{let _=print_int(self.view[0])}};fn probe(leave:Bool)->int{var first:List[int]=list();first.push(10);var second:List[int]=list();second.push(20);var holder=Holder{view:first.view()};holder.view[{first=list();if leave{return 0};holder.view=second.view();0}]}",
         "B002",
         "first",
     );
@@ -267,7 +267,7 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
             "s[0]",
         ),
         (
-            "fn change(s:&Slice[int])->Unit{s[0]=1};fn probe()->int{0}",
+            "fn change(s:&Slice[int])->void{s[0]=1};fn probe()->int{0}",
             "B004",
             "s[0]",
         ),
@@ -277,7 +277,7 @@ fn indexed_elements_require_copy_for_reads_and_real_exclusive_access_for_writes(
             "ghost()",
         ),
         (
-            "fn pair(s:&mut Slice[int],i:int,j:int)->Unit{swap(&mut s[i],&mut s[j])};fn probe()->int{0}",
+            "fn pair(s:&mut Slice[int],i:int,j:int)->void{swap(&mut s[i],&mut s[j])};fn probe()->int{0}",
             "B002",
             "&mut s[j]",
         ),
@@ -403,7 +403,7 @@ fn native_index_bounds_trap_after_effects_before_addresses_without_unwind() {
         };
         let base = if view { "xs.view()" } else { "xs" };
         let source = format!(
-            "struct Token{{}};impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_int(99)}}}};fn main()->I64{{var xs:List[{element}]=list();{push};let _=&{base}[{{let _=print_int(1);{index}}}]{tail}}}"
+            "struct Token{{}};impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_int(99)}}}};fn main()->I64{{var xs:List[{element}]=list();{push};let _=&{base}[{{let _=print_int(1);{index}}}]{tail}}}"
         );
         let directory = Directory::new();
         let file = directory.write("bounds.vro", &source);

@@ -32,8 +32,8 @@ fn generic_disposal_preserves_conditional_scalar_and_member_publication() {
     directory.write(
         "dispose.vro",
         r#"
-pub fn clear[T](items:List[T])->Unit{}
-pub fn finish[T](items:List[T])->Unit{clear(items)}
+pub fn clear[T](items:List[T])->void{}
+pub fn finish[T](items:List[T])->void{clear(items)}
 "#,
     );
     let binary = directory.build(
@@ -105,7 +105,7 @@ let _=items
 #[test]
 fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
     let declarations = format!(
-        "{}\nfn dispose[T](items:List[T])->Unit{{}}",
+        "{}\nfn dispose[T](items:List[T])->void{{}}",
         include_str!("../../examples/resources/pool.vro")
     );
     let setup = r#"

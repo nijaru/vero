@@ -20,6 +20,23 @@ mod tests {
     use crate::ast::{Binary, Decl, ExprKind, StmtKind};
 
     #[test]
+    fn formatting_preserves_omitted_and_written_result_annotations() {
+        for (source, expected) in [
+            ("fn action(){}", "fn action() {\n}\n"),
+            ("fn action()->void{}", "fn action() -> void {\n}\n"),
+            ("fn action()->(){}", "fn action() -> () {\n}\n"),
+        ] {
+            let formatted = format(source).unwrap();
+            assert_eq!(formatted, expected);
+            assert_eq!(format(&formatted).unwrap(), formatted);
+        }
+        let source = "impl Drop for Item{fn drop(self:&mut Item)->void{}}";
+        let formatted = format(source).unwrap();
+        assert!(formatted.contains("-> void"));
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn contextual_cases_use_prefix_spacing_without_changing_member_dots() {
         let source = "fn f()->E{let .Some(.A)=E.Some(.A);return (.Some(.A))}";
         let expected =

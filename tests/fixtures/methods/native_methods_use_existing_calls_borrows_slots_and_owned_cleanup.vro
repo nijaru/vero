@@ -6,11 +6,11 @@ impl Counter {
     pub fn new(value:I64)->Counter { Counter{value:value} }
     pub fn get(self:Counter)->I64 { self.value }
     pub fn snapshot(self:Counter,n:I64)->I64 { self.value+n }
-    pub fn add(self:&mut Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn add(self:&mut Counter,n:I64)->void { self.value=self.value+n }
     pub fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
-    pub fn bump['a](self:&'a mut Counter,n:I64)->Unit { self.value=self.value+n }
+    pub fn bump['a](self:&'a mut Counter,n:I64)->void { self.value=self.value+n }
     pub fn inspect['a](self:&'a Counter)->I64 { self.value }
-    pub fn redirect['a](slot:&mut &'a mut Counter,other:&'a mut Counter)->Unit { *slot=move other }
+    pub fn redirect['a](slot:&mut &'a mut Counter,other:&'a mut Counter)->void { *slot=move other }
     fn hidden(self:Counter)->I64 { self.value }
 }
 pub struct Bag { data:Bytes }

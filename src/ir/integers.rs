@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn checked_literal_defaults_keep_native_identity_and_contextual_types() {
-        let program = crate::check_source("fn fixed(n:I64)->Unit{}\nfn main()->Unit{let native=1;let converted=U64.from(native);let decimal=1.0;let byte=b'A';let unsigned:uint=1;let single:F32=1.0;let negative=-1;let contextual=1;fixed(contextual)}").unwrap();
+        let program = crate::check_source("fn fixed(n:I64)->void{}\nfn main()->void{let native=1;let converted=U64.from(native);let decimal=1.0;let byte=b'A';let unsigned:uint=1;let single:F32=1.0;let negative=-1;let contextual=1;fixed(contextual)}").unwrap();
         let locals = &program.functions[program.entry.as_ref().unwrap().function].locals;
         for (name, expected) in [
             ("native", Ty::Integer(IntegerType::Int)),

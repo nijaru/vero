@@ -69,7 +69,7 @@ impl FunctionChecker<'_> {
         let result = self.function_effects(&header, &[operand], site)?;
         assert!(
             result.is_empty(),
-            "Drop returns Unit without borrowed output"
+            "Drop returns void without borrowed output"
         );
         Ok(())
     }

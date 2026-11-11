@@ -4,12 +4,12 @@ use support::{Directory, expect};
 
 const EDIT: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
 "#;
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{target:&'slot mut ByteView['data],source:&'data Bytes}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->Unit{*self.target=self.source.view()}
+    fn drop(self:&mut Publish['slot,'data])->void{*self.target=self.source.view()}
 }
 "#;
 
@@ -20,14 +20,14 @@ fn native_field_hooks_mutate_referents_and_preserve_slot_results_across_exits() 
 {EDIT}
 {PUBLISH}
 struct Read['a]{{value:&'a I64}}
-impl['a] Drop for Read['a]{{fn drop(self:&mut Read['a])->Unit{{let _=print_i64(*self.value)}}}}
-fn take['a](edit:Edit['a])->Unit{{}}
-fn error()->Result[Unit,IoError]{{Err(IoError.Read)}}
-fn fail['a](edit:Edit['a])->Result[Unit,IoError]{{error()?;Ok(())}}
-fn unfinished['a](edit:Edit['a],value:I64)->Unit{{let _=print_i64(99)}}
+impl['a] Drop for Read['a]{{fn drop(self:&mut Read['a])->void{{let _=print_i64(*self.value)}}}}
+fn take['a](edit:Edit['a])->void{{}}
+fn error()->Result[void,IoError]{{Err(IoError.Read)}}
+fn fail['a](edit:Edit['a])->Result[void,IoError]{{error()?;Ok(())}}
+fn unfinished['a](edit:Edit['a],value:I64)->void{{let _=print_i64(99)}}
 fn number_error()->Result[I64,IoError]{{Err(IoError.Read)}}
-fn abandon['a](value:&'a mut I64)->Result[Unit,IoError]{{unfinished(Edit{{value:move value}},number_error()?);Ok(())}}
-fn publish_error['slot,'data](publish:Publish['slot,'data])->Result[Unit,IoError]{{error()?;Ok(())}}
+fn abandon['a](value:&'a mut I64)->Result[void,IoError]{{unfinished(Edit{{value:move value}},number_error()?);Ok(())}}
+fn publish_error['slot,'data](publish:Publish['slot,'data])->Result[void,IoError]{{error()?;Ok(())}}
 fn snapshot['a](view:&mut ByteView['a],source:&'a Bytes)->ByteView['a]{{
     let before=*view
     let publish=Publish{{target:&mut *view,source:source}}
@@ -86,7 +86,7 @@ fn implicit_field_cleanup_requires_supplied_unsuspended_referents() {
     }
     let read = r#"
 struct Read['a]{value:&'a I64}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=print_i64(*self.value)}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=print_i64(*self.value)}}
 "#;
     // The child's implicit last use occurs before the parent's cleanup.
     vero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}};n}}")).unwrap();
@@ -101,7 +101,7 @@ impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{let _=print_i64(*se
     }
     let preparations = r#"
 impl['a] Edit['a]{fn read(self:&Edit['a])->I64{*self.value}}
-fn take_later['a](edit:Edit['a],value:I64)->Unit{}
+fn take_later['a](edit:Edit['a],value:I64)->void{}
 fn add(a:I64,b:I64)->I64{a+b}
 "#;
     for expression in [
@@ -126,9 +126,9 @@ fn add(a:I64,b:I64)->I64{a+b}
     vero::check_source(&ghost).unwrap();
     let grow = r#"
 struct Read['a]{value:ByteView['a]}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->Unit{}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{}}
 struct Grow['a]{value:&'a mut Bytes}
-impl['a] Drop for Grow['a]{fn drop(self:&mut Grow['a])->Unit{self.value.push(66)}}
+impl['a] Drop for Grow['a]{fn drop(self:&mut Grow['a])->void{self.value.push(66)}}
 fn main()->I64{
     var data=bytes()
     var read=Read{value:b"S"}
@@ -176,7 +176,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
     );
     assert_eq!(vero::check_source(&immutable).err().unwrap().code, "B004");
     let taken = format!(
-        "{PUBLISH}\nfn bad['a](view:&mut ByteView['a],source:Bytes)->Unit{{let publish=Publish{{target:&mut *view,source:&source}}}}\nfn main()->I64{{0}}"
+        "{PUBLISH}\nfn bad['a](view:&mut ByteView['a],source:Bytes)->void{{let publish=Publish{{target:&mut *view,source:&source}}}}\nfn main()->I64{{0}}"
     );
     assert_eq!(vero::check_source(&taken).err().unwrap().code, "B003");
     // Immediate disposal shortens the guard's storage, not the caller slot
@@ -199,16 +199,16 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
 fn field_cleanup_accepts_independent_exclusive_and_shared_collection_routes() {
     let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
     let read = format!(
-        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->Unit{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
     );
     vero::check_source(&read).unwrap();
     let write = format!(
-        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->Unit{{*self.inner.value=1}}}}\nfn main()->I64{{0}}"
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{*self.inner.value=1}}}}\nfn main()->I64{{0}}"
     );
     assert_eq!(vero::check_source(&write).err().unwrap().code, "B004");
     for declarations in [
-        "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->Unit{}}",
-        "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->Unit{}}",
+        "struct R['a,'b]{value:&'a mut List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->void{}}",
+        "struct R['a,'b]{value:&'a mut I64,shared:&'b List[ByteView['b]]}\nimpl['a,'b] Drop for R['a,'b]{fn drop(self:&mut R['a,'b])->void{}}",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{0}}"))
             .unwrap_or_else(|error| panic!("{declarations}\n{error:?}"));
@@ -218,21 +218,21 @@ fn field_cleanup_accepts_independent_exclusive_and_shared_collection_routes() {
 const COLLECTION_FIELDS: &str = r#"
 struct Mixed['a]{counter:&'a mut I64,views:List[&'a I64]}
 impl['a] Drop for Mixed['a]{
-    fn drop(self:&mut Mixed['a])->Unit{
+    fn drop(self:&mut Mixed['a])->void{
         *self.counter=*self.counter+I64.from(self.views.len())
         let _=print_i64(*self.views[0])
     }
 }
 struct Rows['slot,'data]{views:&'slot mut List[&'data I64]}
 impl['slot,'data] Drop for Rows['slot,'data]{
-    fn drop(self:&mut Rows['slot,'data])->Unit{
+    fn drop(self:&mut Rows['slot,'data])->void{
         self.views.push(self.views[0])
     }
 }
 "#;
 
 const COLLECTION_NATIVE: &str = r#"
-fn discard[T](value:T)->Unit{}
+fn discard[T](value:T)->void{}
 fn main()->I64{
     let first=7
     let second=9
@@ -306,7 +306,7 @@ struct Carrier['slot,'data] {
     item:ByteView['data],
 }
 impl['slot,'data] Drop for Carrier['slot,'data]{
-    fn drop(self:&mut Carrier['slot,'data])->Unit{
+    fn drop(self:&mut Carrier['slot,'data])->void{
         *self.target=replace(&mut self.item,b"")
     }
 }

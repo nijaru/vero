@@ -4,7 +4,7 @@ fn less(left: &int, right: &int) -> Bool {
     *left < *right
 }
 
-fn main() -> Result[Unit, IoError] {
+fn main() -> Result[void, IoError] {
     var values: List[int] = list()
     values.push(1)
     values.push(1)

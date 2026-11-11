@@ -95,14 +95,14 @@ fn sparse['a](var r:Result[&'a mut I64,IoError])->Result[I64,IoError]{let p=r?;O
 
 const CLEANUP: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
 struct Outer['a]{work:Work['a]}
-impl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->Unit{let old=replace(&mut self.work,Work.Empty);let _=move old}}
+impl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->void{let old=replace(&mut self.work,Work.Empty);let _=move old}}
 enum Direct['a]{Empty,Full(&'a mut I64)}
-impl['a] Drop for Direct['a]{fn drop(self:&mut Direct['a])->Unit{match &mut *self{Direct.Empty=>{},Direct.Full(p)=>{**p=**p+1}}}}
-fn error()->Result[Unit,IoError]{Err(IoError.Read)}
-fn fail['a](work:Work['a])->Result[Unit,IoError]{error()?;Ok(())}
+impl['a] Drop for Direct['a]{fn drop(self:&mut Direct['a])->void{match &mut *self{Direct.Empty=>{},Direct.Full(p)=>{**p=**p+1}}}}
+fn error()->Result[void,IoError]{Err(IoError.Read)}
+fn fail['a](work:Work['a])->Result[void,IoError]{error()?;Ok(())}
 "#;
 
 #[test]

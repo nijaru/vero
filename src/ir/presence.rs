@@ -313,7 +313,7 @@ mod tests {
     use super::*;
     use crate::ir::{Expr, Stmt};
 
-    const TYPES: &str = "struct Leaf{n:I64}\nimpl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}\nenum Choice{Empty,Full(Leaf)}";
+    const TYPES: &str = "struct Leaf{n:I64}\nimpl Drop for Leaf{fn drop(self:&mut Leaf)->void{}}\nenum Choice{Empty,Full(Leaf)}";
 
     fn tags(value: &Expr) -> BTreeSet<usize> {
         value
@@ -347,10 +347,10 @@ mod tests {
     fn empty_collections_survive_value_flow_but_not_population_or_opaque_effects() {
         let program = crate::check_source(
             r#"
-fn grow['a](target:&mut List[&'a I64],value:&'a I64)->Unit{target.push(value)}
+fn grow['a](target:&mut List[&'a I64],value:&'a I64)->void{target.push(value)}
 fn empty['a](value:&'a I64)->List[&'a I64]{list()}
 struct Saved['a]{items:List[&'a I64]}
-fn probe['a](value:&'a I64,flag:Bool)->Unit{
+fn probe['a](value:&'a I64,flag:Bool)->void{
     let fresh:List[&'a I64]=list()
     let moved=move fresh
     var changed:List[&'a I64]=list()
@@ -371,7 +371,7 @@ fn probe['a](value:&'a I64,flag:Bool)->Unit{
     var looped:List[&'a I64]=list()
     while flag{looped.push(value)}
     let after_loop=move looped
-    let choice:Result[List[&'a I64],Unit]=if flag{Ok(list())}else{Err(())}
+    let choice:Result[List[&'a I64],void]=if flag{Ok(list())}else{Err(())}
 }
 fn main()->I64{0}
 "#,
@@ -459,8 +459,8 @@ fn main()->I64{0}
         let program = crate::check_source(
             r#"
 enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
-fn change['a](values:&mut List[Choice['a]],anchor:&'a I64)->Unit{values.push(Choice.A(anchor))}
-fn probe['a](anchor:&'a I64,flag:Bool)->Unit{
+fn change['a](values:&mut List[Choice['a]],anchor:&'a I64)->void{values.push(Choice.A(anchor))}
+fn probe['a](anchor:&'a I64,flag:Bool)->void{
     var one:List[Choice['a]]=list()
     one.push(Choice.Empty)
     while flag{one.push(Choice.B(anchor))}
@@ -478,9 +478,9 @@ fn probe['a](anchor:&'a I64,flag:Bool)->Unit{
     let opaque=move unknown
 }
 struct Leaf{n:I64}
-impl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}
+impl Drop for Leaf{fn drop(self:&mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
-fn recursive(flag:Bool)->Unit{
+fn recursive(flag:Bool)->void{
     var forest:List[Node]=list()
     while flag{let previous=move forest;forest=list();forest.push(Node.Many(move previous))}
     let bounded=move forest
@@ -574,7 +574,7 @@ where 'a:'slot{
 fn pick['a,'slot](flag:Bool,left:&'slot mut List[&'a I64],
     right:&'slot mut List[&'a I64])->&'slot mut List[&'a I64]
 where 'a:'slot{if flag{left}else{right}}
-fn probe['a](value:&'a I64,flag:Bool)->Unit{
+fn probe['a](value:&'a I64,flag:Bool)->void{
     var left:List[&'a I64]=list()
     var right:List[&'a I64]=list()
     right.push(value)
@@ -619,8 +619,8 @@ fn main()->I64{0}
         let program = crate::check_source(&format!(
             r#"
 {TYPES}
-fn mutate(choice:&mut Choice)->Unit{{*choice=Choice.Full(Leaf{{n:1}})}}
-fn write(target:&mut Choice)->Unit{{*target=Choice.Full(Leaf{{n:2}})}}
+fn mutate(choice:&mut Choice)->void{{*choice=Choice.Full(Leaf{{n:1}})}}
+fn write(target:&mut Choice)->void{{*target=Choice.Full(Leaf{{n:2}})}}
 fn probe()->I64{{
     var choice=Choice.Empty
     let old=replace(&mut choice,Choice.Full(Leaf{{n:0}}))
@@ -673,7 +673,7 @@ fn main()->I64{{0}}
     fn enclosing_retention_is_not_an_exact_subobject_shape() {
         let program=crate::check_source(r#"
 struct Leaf{n:I64}
-impl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}
+impl Drop for Leaf{fn drop(self:&mut Leaf)->void{}}
 enum Inner{Empty,Full(Leaf)}
 enum Outer{A(Inner),B(Inner),C(Inner)}
 fn get(value:&Outer)->&Inner{match value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
@@ -741,7 +741,7 @@ fn main()->I64{
         let program = crate::check_source(
             r#"
 struct Leaf{n:I64}
-impl Drop for Leaf{fn drop(self:&mut Leaf)->Unit{}}
+impl Drop for Leaf{fn drop(self:&mut Leaf)->void{}}
 enum Node{Empty,Many(List[Node]),Full(Leaf)}
 fn first(value:&Node)->&Node{
     match value{Node.Empty=>{value},Node.Many(nodes)=>{&nodes[0]},Node.Full(leaf)=>{value}}
@@ -781,7 +781,7 @@ fn main()->I64{0}
         let program = crate::check_source(&format!(
             r#"
 {TYPES}
-fn probe(target:&mut &mut Choice,flag:Bool)->Unit{{
+fn probe(target:&mut &mut Choice,flag:Bool)->void{{
     if flag{{**target=Choice.Empty}}
     match &mut **target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
 }}

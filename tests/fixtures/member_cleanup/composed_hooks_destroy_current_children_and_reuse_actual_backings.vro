@@ -2,7 +2,7 @@
 import "line.vro"
 struct Counted['a,'b]{writer:line.Line['a],count:&'b mut I64}
 impl['a,'b] Drop for Counted['a,'b]{
-    fn drop(self:&mut Counted['a,'b])->Unit{
+    fn drop(self:&mut Counted['a,'b])->void{
         self.writer.finish()
         *self.count=*self.count+1
     }
@@ -10,14 +10,14 @@ impl['a,'b] Drop for Counted['a,'b]{
 fn forward['a,'b](xs:List[Counted['a,'b]])->List[Counted['a,'b]]{xs}
 struct Child['a]{value:&'a mut I64}
 impl['a] Drop for Child['a]{
-    fn drop(self:&mut Child['a])->Unit{
+    fn drop(self:&mut Child['a])->void{
         *self.value=*self.value+10
         let _=print_i64(*self.value)
     }
 }
 enum Choice['a]{First(Child['a]),Last(Child['a]),Empty}
 impl['a] Drop for Choice['a]{
-    fn drop(self:&mut Choice['a])->Unit{
+    fn drop(self:&mut Choice['a])->void{
         match self{
             Choice.First(child)=>{*child.value=*child.value+1},
             Choice.Last(child)=>{*child.value=*child.value+1},
@@ -27,7 +27,7 @@ impl['a] Drop for Choice['a]{
 }
 struct Pair['a]{first:Choice['a],second:Choice['a]}
 impl['a] Drop for Pair['a]{
-    fn drop(self:&mut Pair['a])->Unit{
+    fn drop(self:&mut Pair['a])->void{
         let first=replace(&mut self.first,Choice.Empty)
         self.first=replace(&mut self.second,Choice.Empty)
         self.second=first

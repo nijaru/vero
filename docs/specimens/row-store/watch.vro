@@ -14,7 +14,7 @@ impl[origin counter, T] Watched[origin counter, T] {
 }
 
 impl[origin counter, T] Drop for Watched[origin counter, T] {
-    fn drop(self: mut Self) -> unit {
+    fn drop(self: mut Self) -> void {
         deref self.counter = deref self.counter + 1
     }
 }

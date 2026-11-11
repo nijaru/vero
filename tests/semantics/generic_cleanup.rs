@@ -5,9 +5,9 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const HELPERS: &str = r#"
-fn discard[T](value:T)->Unit{}
+fn discard[T](value:T)->void{}
 fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}
-fn overwrite[T](target:&mut T,value:T)->Unit{*target=value}
+fn overwrite[T](target:&mut T,value:T)->void{*target=value}
 "#;
 
 #[test]
@@ -18,15 +18,15 @@ fn native_unknown_cleanup_preserves_owners_order_and_abandoned_inputs() {
             r#"
 {HELPERS}
 struct Token{{id:I64}}
-impl Drop for Token{{fn drop(self:&mut Token)->Unit{{let _=print_i64(self.id)}}}}
+impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_i64(self.id)}}}}
 struct Pair[T]{{first:T,second:T}}
-fn discard_pair[T](pair:Pair[T])->Unit{{}}
-fn discard_result[T](value:Result[T,I64])->Unit{{}}
-fn discard_list[T](values:List[T])->Unit{{}}
-fn ignore[T](value:T)->Unit{{let _=value}}
-fn later[T](value:T,number:I64)->Unit{{let _=print_i64(99)}}
+fn discard_pair[T](pair:Pair[T])->void{{}}
+fn discard_result[T](value:Result[T,I64])->void{{}}
+fn discard_list[T](values:List[T])->void{{}}
+fn ignore[T](value:T)->void{{let _=value}}
+fn later[T](value:T,number:I64)->void{{let _=print_i64(99)}}
 fn fail()->Result[I64,IoError]{{Err(IoError.Read)}}
-fn interrupted[T](value:T)->Result[Unit,IoError]{{later(value,fail()?);Ok(())}}
+fn interrupted[T](value:T)->Result[void,IoError]{{later(value,fail()?);Ok(())}}
 fn main()->I64{{
     discard(Token{{id:1}})
     {{let selected=choose(true,Token{{id:2}},Token{{id:3}})}}
@@ -66,9 +66,9 @@ fn native_cleanup_of_borrowed_owners_releases_only_ended_occurrences() {
 {HELPERS}
 struct Edit['a]{{counter:&'a mut I64}}
 impl['a] Drop for Edit['a]{{
-    fn drop(self:&mut Edit['a])->Unit{{*self.counter=*self.counter+1}}
+    fn drop(self:&mut Edit['a])->void{{*self.counter=*self.counter+1}}
 }}
-fn discard_result[T](value:Result[T,I64])->Unit{{}}
+fn discard_result[T](value:Result[T,I64])->void{{}}
 fn main()->I64{{
     var first=0
     var second=0
@@ -120,7 +120,7 @@ fn opaque_hook_publication_releases_only_the_ended_destination_backing() {
         r#"
 struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
-fn consume_pair[T](var values:Pair[T])->Unit{swap(&mut values.left,&mut values.right)}
+fn consume_pair[T](var values:Pair[T])->void{swap(&mut values.left,&mut values.right)}
 fn main()->Result[I64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
@@ -190,7 +190,7 @@ fn whole_family_pointee_transport_retains_children_and_current_storage() {
 struct Slot[T]{item:T}
 struct Handle['a,T]{slot:&'a mut Slot[T]}
 fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}
-fn discard[T](value:T)->Unit{}
+fn discard[T](value:T)->void{}
 fn main()->I64{
  var a=bytes()
  var b=bytes()
@@ -226,7 +226,7 @@ fn main()->I64{
 #[test]
 fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inputs() {
     let setup = r#"
-fn consume[T](left:T,right:T)->Unit{}
+fn consume[T](left:T,right:T)->void{}
 fn main()->I64 {
  var a=bytes();var b=bytes()
  var first=Pool.new(&mut a);var second=Pool.new(&mut b)
@@ -262,7 +262,7 @@ fn main()->I64 {
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->Unit{*self.slot=self.item}
+    fn drop(self:&mut Publish['slot,'data])->void{*self.slot=self.item}
 }
 "#;
 
@@ -285,7 +285,7 @@ fn generic_destruction_keeps_publication_and_historical_copies() {
 {HELPERS}
 {PUBLISH}
 struct Wrap[T]{{value:T}}
-fn consume[T,U](plain:T,wrapped:U)->Unit{{}}
+fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->I64{{
     let initial=7
     var item=9
@@ -339,7 +339,7 @@ fn hook_free_disposal_does_not_skip_an_independent_owned_publisher() {
         r#"
 {PUBLISH}
 struct Wrap[T]{{value:T}}
-fn consume[T,U](plain:T,wrapped:U)->Unit{{}}
+fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->I64{{
     let initial=7
     var item=9
@@ -367,7 +367,7 @@ fn opaque_cleanup_does_not_skip_known_siblings_or_held_results() {
     let declarations = r#"
 struct Mixed[T,'a]{value:T,view:&'a I64}
 struct Edit['a]{p:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.p=7}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.p=7}}
 struct Both[U,'a]{unknown:U,guard:Edit['a]}
 fn bad['a,T,U](out:T,discarded:U,p:&'a mut I64)->Mixed[T,'a]{
     let both=Both{unknown:discarded,guard:Edit{p:p}}

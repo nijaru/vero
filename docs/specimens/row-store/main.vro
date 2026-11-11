@@ -16,7 +16,7 @@ fn row(value: u8) -> Result[store.Row, alloc.AllocationError] {
     Ok(store.Row { value, payload })
 }
 
-fn insert[T, S: store.Store[T]](state: mut S, item: T) -> Result[unit, store.Refused[T]] {
+fn insert[T, S: store.Store[T]](state: mut S, item: T) -> Result[void, store.Refused[T]] {
     state.insert(item)
 }
 

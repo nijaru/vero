@@ -1,8 +1,8 @@
 
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->Unit{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
 struct Node{n:I64,guard:Log,children:List[Node]}
-impl Drop for Node{fn drop(self:&mut Node)->Unit{let _=print_i64(self.n)}}
+impl Drop for Node{fn drop(self:&mut Node)->void{let _=print_i64(self.n)}}
 fn make(n:I64)->Node{
     var children:List[Node]=list()
     if n>0{children.push(make(n-1));children.push(make(n-1))}

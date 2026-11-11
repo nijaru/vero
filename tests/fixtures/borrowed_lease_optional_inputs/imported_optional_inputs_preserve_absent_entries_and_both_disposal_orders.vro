@@ -2,7 +2,7 @@
 import "pool.vro"
 import "chooser.vro"
 struct Wrap[T]{marker:I64,item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->Unit{let _=print_i64(self.marker)}}
+impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{let _=print_i64(self.marker)}}
 fn exercise(left_present:Bool,right_present:Bool,keep:Bool,first:Bool,left_first:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     {

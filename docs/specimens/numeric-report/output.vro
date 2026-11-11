@@ -9,7 +9,7 @@ const CAPACITY: int = 2 * decimal.CAPACITY + 12
 pub struct Report { bytes: Array[u8, CAPACITY], length: int, cursor: int }
 
 impl Report {
-    fn append(self: mut Self, input: ByteView) -> unit {
+    fn append(self: mut Self, input: ByteView) -> void {
         var index: int = 0
         while index < input.len() {
             self.bytes[self.length] = input[index]
@@ -33,7 +33,7 @@ impl Report {
     pub fn sent(self: ref Self) -> int { self.cursor }
 
     pub fn send[W: io.Writer](self: mut Self, writer: mut W)
-        -> Result[unit, io.WriteError] {
+        -> Result[void, io.WriteError] {
         match io.write_all(writer, self.bytes.view().slice(self.cursor, self.length)) {
             Ok(_) => {
                 self.cursor = self.length

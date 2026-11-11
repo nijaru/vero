@@ -297,7 +297,7 @@ fn empty_buffer_retries_flush() -> bool {
 struct CompletionGuard[origin a] { count: mut[a] int }
 
 impl[origin a] Drop for CompletionGuard[origin a] {
-    fn drop(self: mut Self) -> unit { deref self.count = deref self.count + 1 }
+    fn drop(self: mut Self) -> void { deref self.count = deref self.count + 1 }
 }
 
 fn completion_failure_destroys_success() -> bool {

@@ -19,7 +19,7 @@ fn native_scalar_payload_tests_select_before_transfer_and_cleanup() {
     let mut source = String::from(
         r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 enum Event['a]{Byte(&'a mut U8),Other(Trace)}
 enum Choice[T]{Empty,Value(T)}
 fn root_remaining(flag:Bool)->U8{
@@ -162,7 +162,7 @@ fn scalar_payload_patterns_check_domains_coverage_and_remaining_limits() {
             "fn f(value:Result[U8,I64])->I64{match value{Ok(true)=>{1},_=>{2}}}",
             "T001",
         ),
-        ("fn f()->Unit{let true=true}", "T004"),
+        ("fn f()->void{let true=true}", "T004"),
         (
             "fn f(value:Result[U8,I64])->I64{match value{Ok(8..=3)=>{missing},_=>{2}}}",
             "N002",
@@ -172,7 +172,7 @@ fn scalar_payload_patterns_check_domains_coverage_and_remaining_limits() {
             "N002",
         ),
         (
-            "fn f()->Unit{var n:U8=7;let r=&mut n;let value:Result[&mut U8,I64]=Ok(r);let _=match value{Ok(0..=9)=>{0},_=>{1}};let again=value}",
+            "fn f()->void{var n:U8=7;let r=&mut n;let value:Result[&mut U8,I64]=Ok(r);let _=match value{Ok(0..=9)=>{0},_=>{1}};let again=value}",
             "B001",
         ),
     ] {

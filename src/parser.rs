@@ -524,9 +524,12 @@ impl<'a> Parser<'a> {
         }
         self.expect(&Kind::RParen, "')'")?;
         self.newlines();
-        self.expect(&Kind::Arrow, "'->' and an explicit return type")?;
-        self.newlines();
-        let result = self.ty(true)?;
+        let result = if self.eat(&Kind::Arrow).is_some() {
+            self.newlines();
+            Some(self.ty(true)?)
+        } else {
+            None
+        };
         bounds.extend(self.outlives_bounds(true)?);
         self.newlines();
         let body = self.block()?;
@@ -2040,6 +2043,32 @@ fn binary(kind: &Kind<'_>) -> Option<(Binary, u8)> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn named_result_annotations_preserve_omission_and_written_types() {
+        let module = parse(
+            "fn omitted() {}\nfn named() -> void {}\nfn structural() -> () {}\nfn bounded['a,'b](value:&'a I64) where 'a:'b {}",
+            0,
+        ).unwrap();
+        let functions = module
+            .declarations
+            .iter()
+            .map(|declaration| {
+                let Decl::Function(function) = declaration else {
+                    panic!("function")
+                };
+                function
+            })
+            .collect::<Vec<_>>();
+        assert!(functions[0].result.is_none());
+        assert_eq!(named(functions[1].result.as_ref().unwrap()).0, ["void"]);
+        assert!(
+            matches!(&functions[2].result.as_ref().unwrap().kind, TypeExprKind::Tuple(items) if items.is_empty())
+        );
+        assert!(functions[3].result.is_none());
+        assert_eq!(functions[3].bounds.len(), 1);
+        assert!(parse("type Callback=fnptr()", 0).is_err());
+    }
+
     fn body(text: &str) -> Block {
         let module = parse(&format!("fn test() -> Int {{ {text} }}"), 0).unwrap();
         let Decl::Function(function) = module.declarations.into_iter().next().unwrap() else {
@@ -2072,7 +2101,7 @@ mod tests {
 
     #[test]
     fn tuples_have_structural_nodes_and_grouping_has_no_extra_semantic_identity() {
-        let module = parse("type T=(int,);type U=();type G=(int);fn f()->Unit{let (a,(b,),())=(1,(2,),());let _=((a,b),).0.1;()}", 0).unwrap();
+        let module = parse("type T=(int,);type U=();type G=(int);fn f()->void{let (a,(b,),())=(1,(2,),());let _=((a,b),).0.1;()}", 0).unwrap();
         let Decl::Alias { ty, .. } = &module.declarations[0] else {
             panic!()
         };
@@ -2100,7 +2129,7 @@ mod tests {
             matches!(&value.kind, ExprKind::Field(base, name) if name == "1" && matches!(&base.kind, ExprKind::Field(_, name) if name == "0"))
         );
         let neutral = parse(
-            "fn f()->Unit{let _=id[(int,(Bool,),())]((1,(true,),()));()}",
+            "fn f()->void{let _=id[(int,(Bool,),())]((1,(true,),()));()}",
             0,
         )
         .unwrap();
@@ -2266,7 +2295,7 @@ mod tests {
 
     #[test]
     fn loops_are_operands_and_labeled_whiles_are_statements() {
-        let text = "fn f()->Unit{let value = 1 + 'outer: loop\n{break 'outer (2\n+ 3)}; 'scan: while ready\n{continue 'scan}}";
+        let text = "fn f()->void{let value = 1 + 'outer: loop\n{break 'outer (2\n+ 3)}; 'scan: while ready\n{continue 'scan}}";
         let module = parse(text, 8).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -2399,12 +2428,12 @@ mod tests {
             "let x = continue",
             "let x = 'outer: while true {}",
         ] {
-            let text = format!("fn f()->Unit{{{source}}}");
+            let text = format!("fn f()->void{{{source}}}");
             let error = parse(&text, 0).unwrap_err();
             assert_eq!(error.code, "parse", "{source}");
             assert!(error.span.end <= text.len(), "{source}");
         }
-        let text = "fn f()->Unit{'outer: loop {while true {break 'outer f(loop {continue})}}}";
+        let text = "fn f()->void{'outer: loop {while true {break 'outer f(loop {continue})}}}";
         for (end, _) in text.char_indices() {
             if let Err(error) = parse(&text[..end], 0) {
                 assert!(error.span.end <= end);
@@ -2607,7 +2636,7 @@ pub fn handle(var
         );
         assert!(function.parameters.is_empty());
         assert!(function.bounds.is_empty());
-        assert_eq!(named(&function.result).1.len(), 2);
+        assert_eq!(named(function.result.as_ref().unwrap()).1.len(), 2);
         let StmtKind::Let {
             value, annotation, ..
         } = &function.body.statements[0].kind
@@ -2667,7 +2696,7 @@ pub fn handle(var
             "value\nother: 2,",
             "value, # kept\nother: 2",
         ] {
-            let source = format!("fn f()->Unit{{items.Holder[I64]{{{fields}}}}}");
+            let source = format!("fn f()->void{{items.Holder[I64]{{{fields}}}}}");
             let module = parse(&source, 3).unwrap();
             let Decl::Function(function) = &module.declarations[0] else {
                 panic!("function");
@@ -2691,7 +2720,7 @@ pub fn handle(var
             assert!(matches!(fields[1].1.kind, ExprKind::Number(_)));
         }
         for fields in ["value other", "value.other", "value = 2", "value:"] {
-            assert!(parse(&format!("fn f()->Unit{{Holder{{{fields}}}}}"), 0).is_err());
+            assert!(parse(&format!("fn f()->void{{Holder{{{fields}}}}}"), 0).is_err());
         }
     }
 
@@ -2809,7 +2838,7 @@ pub fn handle(var
         ));
         assert_eq!(named(type_arg(&args[1])).0, ["E"]);
         assert!(
-            matches!(&named(&function.result).1[0], TypeArg::Origin(origin) if origin.name == "_")
+            matches!(&named(function.result.as_ref().unwrap()).1[0], TypeArg::Origin(origin) if origin.name == "_")
         );
     }
 
@@ -2842,7 +2871,7 @@ pub fn handle(var
             [("a", "out"), ("b", "out")]
         );
         assert!(function.params[0].mutable);
-        assert_eq!(named(&function.result).0, ["ByteView"]);
+        assert_eq!(named(function.result.as_ref().unwrap()).0, ["ByteView"]);
         assert_eq!(&text[function.span.start..function.span.end], text);
         let ExprKind::Borrow {
             exclusive: true,
@@ -3131,7 +3160,7 @@ pub fn handle(var
             "&&get().field",
             "&mut &&value",
         ] {
-            let source = format!("fn f()->Unit{{{expression}}}");
+            let source = format!("fn f()->void{{{expression}}}");
             let module = parse(&source, 7).unwrap();
             let Decl::Function(function) = &module.declarations[0] else {
                 panic!("function")
@@ -3177,7 +3206,7 @@ pub fn handle(var
         ));
         for expression in ["&&", "&&mut", "a &&", "a && || b", "&&\nvalue"] {
             assert!(
-                parse(&format!("fn f()->Unit{{{expression}}}"), 0).is_err(),
+                parse(&format!("fn f()->void{{{expression}}}"), 0).is_err(),
                 "{expression}"
             );
         }
@@ -3229,7 +3258,7 @@ pub fn handle(var
         ));
         for expression in ["&\nvalue", "&mut\nvalue", "*\nreference"] {
             assert!(
-                parse(&format!("fn f() -> Unit {{ {expression} }}"), 0).is_err(),
+                parse(&format!("fn f() -> void {{ {expression} }}"), 0).is_err(),
                 "{expression}"
             );
         }
@@ -3237,7 +3266,7 @@ pub fn handle(var
 
     #[test]
     fn call_origin_arguments_preserve_order_spans_and_list_continuations() {
-        let source = "fn f()->Unit{module.forward[\n'a,\n'_,\n'static,\n](1)}";
+        let source = "fn f()->void{module.forward[\n'a,\n'_,\n'static,\n](1)}";
         let program = parse(source, 0).unwrap();
         let Decl::Function(function) = &program.declarations[0] else {
             panic!("function")
@@ -3274,7 +3303,7 @@ pub fn handle(var
             &source[expression.span.start..expression.span.end],
             "module.forward[\n'a,\n'_,\n'static,\n](1)"
         );
-        assert!(parse("fn f()->Unit{(g['static]\n(1))}", 0).is_ok());
+        assert!(parse("fn f()->void{(g['static]\n(1))}", 0).is_ok());
         let separated = body("g['static]\n(x)");
         assert!(matches!(
             &separated.statements[0].kind,
@@ -3289,7 +3318,7 @@ pub fn handle(var
     #[test]
     fn value_type_applications_preserve_nested_types_and_newline_boundaries() {
         let text = "replace[\nResult[Bytes,IoError],\n](slot,Ok(bytes()))";
-        let source = format!("fn f()->Unit{{{text}}}");
+        let source = format!("fn f()->void{{{text}}}");
         let Decl::Function(function) = parse(&source, 0).unwrap().declarations.remove(0) else {
             panic!("function")
         };
@@ -3305,13 +3334,13 @@ pub fn handle(var
             matches!(&ty.kind, TypeExprKind::Named { path, args } if path == &["Result"] && args.as_ref().unwrap().len() == 2)
         );
         assert_eq!(&source[ty.span.start..ty.span.end], "Result[Bytes,IoError]");
-        assert!(parse("fn f()->Unit{(replace[I64]\n(x,1))}", 0).is_ok());
-        assert!(parse("fn f()->Unit{replace[I64][I64](x,1)}", 0).is_ok());
+        assert!(parse("fn f()->void{(replace[I64]\n(x,1))}", 0).is_ok());
+        assert!(parse("fn f()->void{replace[I64][I64](x,1)}", 0).is_ok());
     }
 
     #[test]
     fn empty_applications_remain_distinct_from_absent_arguments() {
-        let module = parse("fn f(x:Holder,y:Holder[])->Unit{g[]()}", 0).unwrap();
+        let module = parse("fn f(x:Holder,y:Holder[])->void{g[]()}", 0).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!("function")
         };
@@ -3339,7 +3368,7 @@ pub fn handle(var
     #[test]
     fn retired_parameter_modes_reject_at_the_source_boundary() {
         for prefix in ["move", "mut", "move mut", "mut move", "read", "take"] {
-            let text = format!("fn f({prefix} x:I64)->Unit{{}}");
+            let text = format!("fn f({prefix} x:I64)->void{{}}");
             assert_eq!(parse(&text, 0).unwrap_err().code, "parse", "{text}");
         }
     }
@@ -3347,13 +3376,13 @@ pub fn handle(var
     #[test]
     fn origin_syntax_rejects_unimplemented_or_incomplete_forms() {
         for text in [
-            "fn f[]() -> Unit {}",
-            "fn f() -> Unit where {}",
-            "fn f() -> Unit where 'a {}",
-            "fn f() -> Unit where 'a: {}",
-            "fn f() -> Unit where 'a:'b 'c:'d {}",
-            "fn f(x: &&) -> Unit {}",
-            "fn f(x: &mut 'a Item) -> Unit {}",
+            "fn f[]() -> void {}",
+            "fn f() -> void where {}",
+            "fn f() -> void where 'a {}",
+            "fn f() -> void where 'a: {}",
+            "fn f() -> void where 'a:'b 'c:'d {}",
+            "fn f(x: &&) -> void {}",
+            "fn f(x: &mut 'a Item) -> void {}",
         ] {
             assert!(parse(text, 0).is_err(), "{text}");
         }
@@ -3493,7 +3522,7 @@ pub fn handle(var
     #[test]
     fn malformed_and_unsupported_forms_fail_without_panicking() {
         for text in [
-            "fn f() {}",
+            "fn f() -> {}",
             "fn f() -> Int {",
             "fn f() -> Int { let x = }",
             "fn f() -> Int { f(1 2) }",

@@ -12,7 +12,7 @@ fn record_match_checks_products_inference_and_uninhabited_heads() {
         "struct R{};fn f(v:R)->I64{match v{R{}=>{4}}}",
         "struct R{b:Bool,never:Never};fn f(v:R)->I64{match v{R{b:true,..}=>{false}}};fn empty(v:R)->Never{match v{}}",
         "struct Pair[A,B]{a:A,b:B};fn f()->I64{let v=Pair{a:7,b:8};match v{Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807}=>{1},_=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn witness(v:&Pair[U8,U16])->Unit{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(&v);out}",
+        "#[copy] struct Pair[A,B]{a:A,b:B};fn witness(v:&Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(&v);out}",
         "struct Box[T]{n:T};fn empty[T]()->Box[List[T]]{Box{n:list()}};fn identity[T](v:T)->T{v};fn f()->I64{match identity(empty()){Box[List[U8]]{n}=>{I64.from(n.len())}}}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
@@ -84,7 +84,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "missing",
         ),
         (
-            "struct R{a:Bytes};impl Drop for R{fn drop(self:&mut R)->Unit{}};fn f(v:R)->Bytes{match v{R{a}=>{a}}}",
+            "struct R{a:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(v:R)->Bytes{match v{R{a}=>{a}}}",
             "B001",
             "custom Drop",
         ),
@@ -94,7 +94,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "",
         ),
         (
-            "struct R{n:I64};fn f(v:&R)->Unit{match v{R{n:var value}=>{*value=1}}}",
+            "struct R{n:I64};fn f(v:&R)->void{match v{R{n:var value}=>{*value=1}}}",
             "B004",
             "",
         ),
@@ -114,7 +114,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->Unit{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Bag{first:Trace,flag:Bool,code:U8,last:Trace}
 fn head(count:&mut I64)->Bag{*count=*count+1;Bag{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}}}
 fn select(v:Bag)->I64{
@@ -130,7 +130,7 @@ fn whole(v:Bag)->I64{
 struct Wrap[T]{flag:Bool,item:T}
 fn extract[T](v:Wrap[T])->T{match v{Wrap{flag:true,item}=>{item},Wrap{flag:false,item}=>{item}}}
 struct R{flag:Bool,n:I64}
-impl Drop for R{fn drop(self:&mut R)->Unit{let _=print_i64(self.n)}}
+impl Drop for R{fn drop(self:&mut R)->void{let _=print_i64(self.n)}}
 struct Holder['d]{inner:&'d mut R}
 fn detached['d](v:Holder['d])->&'d mut I64{
     match v{Holder{inner:R{flag:true,n}}=>{n},Holder{inner:R{flag:false,n}}=>{n}}

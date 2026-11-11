@@ -16,7 +16,7 @@ enum Maybe['a] {
     Found(Envelope['a])
 }
 fn forward['a,'b](link:&Link['a,'b])->ByteView['b]{link.first}
-fn rebind['a,'b](link:&mut Link['a,'b],piece:ByteView['a])->Unit{link.first=piece}
+fn rebind['a,'b](link:&mut Link['a,'b],piece:ByteView['a])->void{link.first=piece}
 fn take['a](value:Maybe['a])->Result[I64,IoError] {
     match value {
         Maybe.Empty=>{Ok(0)},

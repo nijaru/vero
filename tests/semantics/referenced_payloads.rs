@@ -13,7 +13,7 @@ fn rebind['slot,'data](var original:&'slot mut Pick['data],other:&'slot mut Pick
 fn result_child['slot,'data](value:&'slot mut Result[&'data mut I64,IoError])->Pick['slot]{match &mut *value{Ok(p)=>{Pick.Full(&mut **p)},Err(_)=>{Pick.Empty}}}
 enum Pointer['slot,'data]{Empty,Full(&'slot mut Pick['data])}
 fn deep['slot,'data](value:Pointer['slot,'data])->Pick['slot]{match value{Pointer.Empty=>{Pick.Empty},Pointer.Full(p)=>{child(move p)}}}
-fn touch['outer,'slot,'data](value:&'outer mut Pointer['slot,'data])->Unit{}
+fn touch['outer,'slot,'data](value:&'outer mut Pointer['slot,'data])->void{}
 struct Picks['data]{original:Pick['data],selected:Pick['data]}
 fn rebind_owned['data](var original:Pick['data],other:Pick['data])->Picks['data]{let previous=replace(&mut original,move other);Picks{original:move previous,selected:move original}}
 fn increment_choice['data](var left:Pick['data],var right:Pick['data],first:Bool)->Picks['data]{let selected=if first{&mut left}else{&mut right};match &mut *selected{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}};Picks{original:move left,selected:move right}}
@@ -51,12 +51,12 @@ fn referenced_payloads_preserve_original_slots_and_displaced_children() {
 fn referenced_payload_access_preserves_readonly_and_ownership_limits() {
     for (declaration, body, code) in [
         (
-            "fn bad['slot,'data](value:&'slot Pick['data])->Unit{match &mut *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
+            "fn bad['slot,'data](value:&'slot Pick['data])->void{match &mut *value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
             "0",
             "B004",
         ),
         (
-            "fn bad['slot,'data](value:&'slot mut Pick['data])->Unit{match &*value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
+            "fn bad['slot,'data](value:&'slot mut Pick['data])->void{match &*value{Pick.Empty=>{},Pick.Full(p)=>{**p=9}}}",
             "0",
             "B004",
         ),
@@ -110,18 +110,18 @@ fn finite_descriptor_choices_waive_only_their_current_reflexive_holder() {
     // objects' tags stay unknown; choosing one does not refine every owner.
     vero::check_source(r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->Unit{let dest=if first{&mut *left}else{&mut *right};*dest=Work.Empty}
+fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->void{let dest=if first{&mut *left}else{&mut *right};*dest=Work.Empty}
 fn main()->I64{0}
 "#).unwrap();
 }
 
 const CHOSEN_REPLACEMENT: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->Unit{*self.value=*self.value+1;let _=print_i64(*self.value)}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1;let _=print_i64(*self.value)}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
-fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->Unit{
+fn clear['a](first:Bool,left:&mut Work['a],right:&mut Work['a])->void{
     let destination=if first{&mut *left}else{&mut *right}
     *destination=Work.Empty
 }
@@ -143,7 +143,7 @@ fn chosen_replacement_keeps_cleanup_and_installation_on_one_original_owner() {
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {CHOSEN_REPLACEMENT}
-fn exercise(first:Bool,replace:Bool)->Unit{{
+fn exercise(first:Bool,replace:Bool)->void{{
     var n=0
     var m=10
     var k=20
@@ -176,7 +176,7 @@ fn main()->I64{{exercise(true,false);exercise(false,false);exercise(true,true);e
     vero::check_source(
         r#"
 struct Item{n:I64}
-impl Drop for Item{fn drop(self:&mut Item)->Unit{}}
+impl Drop for Item{fn drop(self:&mut Item)->void{}}
 struct Slots['a]{left:&'a mut Item,right:&'a mut Item}
 fn probe(first:Bool)->I64{
     var left=Item{n:1};var right=Item{n:2}
@@ -230,8 +230,8 @@ fn selected_recursive_references_preserve_supplied_data() {
     let declarations = format!(
         "{CHOSEN_REPLACEMENT}\n\
          fn relay['a,'b](value:&'a mut Work['b])->&'a mut Work['b]{{relay(move value)}}\n\
-         fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}\n\
-         fn clear_ref['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}"
+         fn clear_one['a](value:&mut Work['a])->void{{*value=Work.Empty}}\n\
+         fn clear_ref['a](value:&mut Work['a])->void{{*value=Work.Empty}}"
     );
     for operation in [
         "*selected=Work.Empty",
@@ -254,9 +254,9 @@ fn selected_mutable_calls_correlate_original_slots_and_returned_owners() {
     let binary = directory.build(&format!(r#"
 {CHOSEN_REPLACEMENT}
 struct Envelope['a]{{item:Work['a]}}
-fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
+fn clear_one['a](value:&mut Work['a])->void{{*value=Work.Empty}}
 fn take_one['a](value:&mut Work['a])->Work['a]{{replace(value,Work.Empty)}}
-fn exercise(first:Bool,take:Bool)->Unit{{
+fn exercise(first:Bool,take:Bool)->void{{
     var n=0;var m=10
     {{
         var left=Envelope{{item:Work.Left(Edit{{value:&mut n}})}}
@@ -271,7 +271,7 @@ fn via_owned['data](first:Bool,var left:Work['data],var right:Work['data])->Work
     clear_one(&mut *selected)
     WorkPair{{left:move left,right:move right}}
 }}
-fn exercise_owned(first:Bool)->Unit{{
+fn exercise_owned(first:Bool)->void{{
     var n=0;var m=10
     {{let left=Work.Left(Edit{{value:&mut n}});let right=Work.Left(Edit{{value:&mut m}});let WorkPair{{left:left,right:right}}=via_owned(first,move left,move right)}}
     let _=print_i64(n);let _=print_i64(m)
@@ -341,9 +341,9 @@ fn selected_calls_preserve_preparation_data_and_live_child_obligations() {
     let declarations = format!(
         r#"
 {CHOSEN_REPLACEMENT}
-fn clear_one['a](value:&mut Work['a])->Unit{{*value=Work.Empty}}
-fn both['a](left:&mut Work['a],right:&mut Work['a])->Unit{{*left=Work.Empty;*right=Work.Empty}}
-fn later['a](value:&mut Work['a],n:I64)->Unit{{*value=Work.Empty}}
+fn clear_one['a](value:&mut Work['a])->void{{*value=Work.Empty}}
+fn both['a](left:&mut Work['a],right:&mut Work['a])->void{{*left=Work.Empty;*right=Work.Empty}}
+fn later['a](value:&mut Work['a],n:I64)->void{{*value=Work.Empty}}
 fn child['slot,'data](value:&'slot mut Work['data])->Work['slot]{{match &mut *value{{Work.Empty=>{{Work.Empty}},Work.Left(e)=>{{Work.Left(Edit{{value:&mut *e.value}})}},Work.Right(e)=>{{Work.Right(Edit{{value:&mut *e.value}})}}}}}}
 "#
     );
@@ -365,7 +365,7 @@ fn child['slot,'data](value:&'slot mut Work['data])->Work['slot]{{match &mut *va
 // These outputs own whole displaced Work values, not children lent through a
 // continuing descriptor slot. Their data origins can therefore survive rebinding.
 const SELECTED_REFERENCES: &str = r#"
-fn clear_ref['slot,'data](value:&'slot mut Work['data])->Unit{*value=Work.Empty}
+fn clear_ref['slot,'data](value:&'slot mut Work['data])->void{*value=Work.Empty}
 fn rebind_ref['slot,'data](value:&mut &'slot mut Work['data],replacement:&'slot mut Work['data])->Work['data]{
     **value=Work.Empty
     *value=move replacement
@@ -384,8 +384,8 @@ fn native_selected_reference_calls_clear_both_finite_choices() {
         &format!(
             r#"
 {CHOSEN_REPLACEMENT}
-fn clear_ref['slot,'data](value:&'slot mut Work['data])->Unit{{*value=Work.Empty}}
-fn exercise(first:Bool)->Unit{{
+fn clear_ref['slot,'data](value:&'slot mut Work['data])->void{{*value=Work.Empty}}
+fn exercise(first:Bool)->void{{
     var n=0;var m=10
     {{
         var left=Work.Left(Edit{{value:&mut n}})
@@ -417,7 +417,7 @@ fn native_descriptor_rebinding_preserves_acquisition_and_actual_result_owners() 
     for helper in ["rebind_ref", "take_previous_ref"] {
         source.push_str(&format!(
             r#"
-fn exercise_{helper}(first:Bool)->Unit{{
+fn exercise_{helper}(first:Bool)->void{{
     var n=0;var m=10;var k=20
     {{
         var left=Work.Left(Edit{{value:&mut n}})
@@ -493,11 +493,11 @@ fn selected_reference_calls_preserve_aliases_and_backing_retention() {
 
 const CLEANUP: &str = r#"
 struct Watch['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->Unit{match &mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
+impl['slot,'data] Drop for Watch['slot,'data]{fn drop(self:&mut Watch['slot,'data])->void{match &mut *self.target{Pick.Empty=>{},Pick.Full(p)=>{**p=**p+1}}}}
 struct Clear['slot,'data]{target:&'slot mut Pick['data]}
-impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->Unit{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
+impl['slot,'data] Drop for Clear['slot,'data]{fn drop(self:&mut Clear['slot,'data])->void{let old=replace(&mut *self.target,Pick.Empty);let _=move old}}
 struct Observe['slot,'data]{value:&'slot Pick['data]}
-impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->Unit{}}
+impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->void{}}
 "#;
 
 #[test]
@@ -569,7 +569,7 @@ fn native_referenced_payloads_install_and_rebind_without_retargeting_children() 
     let directory = Directory::new();
     let binary = directory.build(&format!(r#"
 {TYPES}
-fn increment['data](value:Pick['data])->Unit{{match value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
+fn increment['data](value:Pick['data])->void{{match value{{Pick.Empty=>{{}},Pick.Full(p)=>{{*p=*p+1}}}}}}
 fn main()->I64{{
     var empty:Pick['static]=Pick.Empty
     let _=print_i64(read(child(&mut empty)))

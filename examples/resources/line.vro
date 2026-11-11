@@ -12,7 +12,7 @@ impl ['data] Line['data] {
         & *self.output
     }
 
-    pub fn finish(self: &mut Line['data]) -> Unit {
+    pub fn finish(self: &mut Line['data]) {
         if !self.finished {
             self.output.push(10)
             self.finished = true
@@ -21,7 +21,7 @@ impl ['data] Line['data] {
 }
 
 impl ['data] Drop for Line['data] {
-    fn drop(self: &mut Line['data]) -> Unit {
+    fn drop(self: &mut Line['data]) {
         self.finish()
     }
 }

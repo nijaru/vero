@@ -19,7 +19,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         "fn f(x:Result[Never,I64])->I64{loop{match x{Err(n)=>{return n},_=>{break true}}}}\nfn main()->I64{f(Err(7))}",
         "enum Empty{}\nfn f(x:Empty)->Never{match x{_=>{()}}}\nfn main()->I64{0}",
         "fn main()->I64{match 7{_=>{0}}}",
-        "enum E{A}\nimpl Drop for E{fn drop(self:&mut E)->Unit{}}\nfn main()->I64{match E.A{E.A=>{0},_=>{0}}}",
+        "enum E{A}\nimpl Drop for E{fn drop(self:&mut E)->void{}}\nfn main()->I64{match E.A{E.A=>{0},_=>{0}}}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
         let formatted = vero::format_source(source).unwrap();
@@ -67,7 +67,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         rejects(source, code);
     }
     check_source(
-        "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->Unit{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match e{_=>{let taken=move owner;()}};0}",
+        "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match e{_=>{let taken=move owner;()}};0}",
     ).unwrap();
 }
 

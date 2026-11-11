@@ -1,12 +1,12 @@
 
 struct Mark { n: I64 }
 impl Drop for Mark {
-    fn drop(self: &mut Mark) -> Unit { let _ = print_i64(self.n) }
+    fn drop(self: &mut Mark) -> void { let _ = print_i64(self.n) }
 }
 enum Choice { Full(Mark), Empty }
 struct Owner { tag: I64, child: Mark, choice: Choice }
 impl Drop for Owner {
-    fn drop(self: &mut Owner) -> Unit {
+    fn drop(self: &mut Owner) -> void {
         let _ = print_i64(self.tag)
         self.child = Mark { n: self.tag + 20 }
         self.choice = Choice.Empty

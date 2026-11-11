@@ -25,7 +25,7 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[I64];f(7)}",
         "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id;f(7)}",
         "fn make['a]()->I64{42}\nfn main()->I64{let f=make['static];f()}",
-        "struct Factory{next:fnptr()->Factory}\nfn accept(f:fnptr()->Factory)->Unit{}\nfn main()->I64{0}",
+        "struct Factory{next:fnptr()->Factory}\nfn accept(f:fnptr()->Factory)->void{}\nfn main()->I64{0}",
         "fn plus(x:I64)->I64{x+1}\nfn apply(f:fnptr(I64)->I64)->I64{let plus=f;plus(7)}\nfn main()->I64{let f=plus;apply(f)}",
         "struct Maker{}\nimpl Maker{fn answer()->I64{42}}\nfn main()->I64{let f=Maker.answer;f()}",
         "struct Maker[T]{}\nimpl[T] Maker[T]{fn id(value:T)->T{value}}\nfn main()->I64{let f=Maker[I64].id;f(8)}",
@@ -119,10 +119,10 @@ fn indirect_calls_preserve_acquisition_and_interrupted_preparation_cleanup() {
     let binary = directory.build(
         r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_i64(self.id)}}
-fn consume(value:Token,n:I64)->Unit{let _=print_i64(n)}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+fn consume(value:Token,n:I64)->void{let _=print_i64(n)}
 fn attempt()->Result[I64,I64]{
-    let f:fnptr(Token,I64)->Unit=consume
+    let f:fnptr(Token,I64)->void=consume
     ({let _=print_i64(6);f})(Token{id:7},Err(1)?)
     Ok(0)
 }
@@ -162,15 +162,15 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "owned opaque",
         ),
         (
-            "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->Unit{}",
+            "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->void{}",
             "repeated descriptor",
         ),
         (
-            "fn bad[T](f:fnptr(&mut T)->Unit)->Unit{}",
+            "fn bad[T](f:fnptr(&mut T)->void)->void{}",
             "writable opaque-family",
         ),
         (
-            "type Dependent=for[origin a] fnptr(fnptr(&'a I64)->I64)->Unit",
+            "type Dependent=for[origin a] fnptr(fnptr(&'a I64)->I64)->void",
             "outer invocation origin",
         ),
     ] {
@@ -187,7 +187,7 @@ fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
     let contract = "for[origin s] fnptr(&'s mut Slice[Row['d]],int)->(&'s mut Slice[Row['d]],&'s mut Slice[Row['d]])";
     // This is a type-admission boundary, before any function-value adaptation.
     let source =
-        format!("struct Row['d]{{key:&'d int}};fn bad['d]()->Unit{{let f:{contract}=loop{{}}}}");
+        format!("struct Row['d]{{key:&'d int}};fn bad['d]()->void{{let f:{contract}=loop{{}}}}");
     crate::rejected_at(
         &source,
         "T010",
@@ -199,10 +199,10 @@ fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
 #[test]
 fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
     for source in [
-        "fn accept(f:fnptr(&I64)->I64)->Unit{}",
+        "fn accept(f:fnptr(&I64)->I64)->void{}",
         "type Factory=fnptr()->ByteView['static]",
-        "struct Hidden{view:ByteView['static]}\nfn accept(f:fnptr()->Hidden)->Unit{}",
-        "struct Factory{make:fnptr()->ByteView['static]}\nfn accept(f:fnptr()->Factory)->Unit{}",
+        "struct Hidden{view:ByteView['static]}\nfn accept(f:fnptr()->Hidden)->void{}",
+        "struct Factory{make:fnptr()->ByteView['static]}\nfn accept(f:fnptr()->Factory)->void{}",
         "type Erase[T]=I64\nfn main()->I64{let n:Erase[fnptr()->ByteView['static]]=0;n}",
         "fn view()->ByteView['static]{b\"A\"}\nfn main()->I64{let f=view;I64.from(f().len())}",
     ] {
@@ -214,7 +214,7 @@ fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
 fn indirect_acquisition_preserves_the_source_owners_live_loans() {
     for target in ["consume", "f"] {
         let source = format!(
-            "fn consume(b:Bytes)->Unit{{}}\nfn main()->I64{{let b=bytes();let v=b.view();let f=consume;{target}(b);let _=print_view(v);0}}"
+            "fn consume(b:Bytes)->void{{}}\nfn main()->I64{{let b=bytes();let v=b.view();let f=consume;{target}(b);let _=print_view(v);0}}"
         );
         let error = check_source(&source)
             .err()
@@ -241,7 +241,7 @@ fn imported_function_values_preserve_privacy_and_survive_generic_forwarding() {
         .err()
         .expect("formed a pointer to a private function");
     assert!(error.contains("N003"), "{error}");
-    let error = check_source("struct Hidden{n:I64}\npub fn leak(f:fnptr(Hidden)->I64)->Unit{}")
+    let error = check_source("struct Hidden{n:I64}\npub fn leak(f:fnptr(Hidden)->I64)->void{}")
         .err()
         .expect("public pointer exposed a private type");
     assert_eq!(error.code, "N003", "{error:?}");

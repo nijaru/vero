@@ -8,8 +8,8 @@ use vero::check_source;
 fn declarations_freeze_access_and_check_unused_bodies() {
     for source in [
         "fn id[T](value:T)->T{value}\nfn main()->I64{id(7)}",
-        "fn ignored[T:Copy](value:T)->Unit{value;}\nfn main()->I64{0}",
-        "fn inspect[T](value:&T)->Unit{}\nfn main()->I64{let data=bytes();inspect(&data);I64.from(data.len())}",
+        "fn ignored[T:Copy](value:T)->void{value;}\nfn main()->I64{0}",
+        "fn inspect[T](value:&T)->void{}\nfn main()->I64{let data=bytes();inspect(&data);I64.from(data.len())}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let n:U8=id(7);I64.from(n)}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let n=id[_](7);I64.from(n)}",
         "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->I64{let p=dup(7);p.first+p.second}",
@@ -51,7 +51,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
         ),
         (
             "T010",
-            "fn growing[T](value:T)->Unit{growing[List[T]](list())}\nfn main()->I64{0}",
+            "fn growing[T](value:T)->void{growing[List[T]](list())}\nfn main()->I64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -74,7 +74,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->Unit{let _=print_int(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
         ),
         (
             "B004",
@@ -151,17 +151,17 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
             .message
             .contains("protects borrowed descriptor storage")
     );
-    check_source("enum Either['a]{Parent(&'a mut I64),Read(&'a &'a I64)}\nfn id[T](value:T)->T{value}\nfn test(first:Bool)->Unit{var n=1;let parent=&mut n;let child=&*parent;let value=if first{Either.Parent(parent)}else{Either.Read(&child)};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").unwrap();
+    check_source("enum Either['a]{Parent(&'a mut I64),Read(&'a &'a I64)}\nfn id[T](value:T)->T{value}\nfn test(first:Bool)->void{var n=1;let parent=&mut n;let child=&*parent;let value=if first{Either.Parent(parent)}else{Either.Read(&child)};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").unwrap();
     for header in [
         "fn id[T](value:T)->T{value}",
-        "fn id['a](value:Graph['a])->Unit{}",
+        "fn id['a](value:Graph['a])->void{}",
     ] {
         let source = format!(
-            "enum Parent['a]{{Empty,Full(&'a mut I64)}}\nenum Child['a]{{Empty,Full(&'a &'a I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->Unit{{var n=1;let parent=&mut n;let child=&*parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(&child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
+            "enum Parent['a]{{Empty,Full(&'a mut I64)}}\nenum Child['a]{{Empty,Full(&'a &'a I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->void{{var n=1;let parent=&mut n;let child=&*parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(&child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
         );
         check_source(&source).expect("cross-field branches preserve frontier correlation");
     }
-    check_source("enum Child['s]{Empty,Full(&'s &'s I64)}\nenum Parent['s,'d]{Empty,Full(&'s mut &'d mut I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->Unit{}\nfn test(first:Bool)->Unit{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(&child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
+    check_source("enum Child['s]{Empty,Full(&'s &'s I64)}\nenum Parent['s,'d]{Empty,Full(&'s mut &'d mut I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->void{}\nfn test(first:Bool)->void{var n=1;var slot=&mut n;let parent=&mut slot;let child=&**parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(&child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
 }
 
 #[test]

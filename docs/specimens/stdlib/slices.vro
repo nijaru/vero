@@ -20,13 +20,13 @@ where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
 
 # The caller establishes 0 < slot < data.len(). Splitting, not index inequality,
 # supplies the disjoint references required by ordinary swap.
-fn exchange_previous[T](mut data: Slice[T], slot: int) -> unit {
+fn exchange_previous[T](mut data: Slice[T], slot: int) -> void {
     let (left, right) = data.split_at_mut(slot)
     swap(mut left[slot - 1], mut right[0])
 }
 
 pub fn try_insertion_sort[origin data, T, E, C](mut[data] data: Slice[T], var compare: C)
-    -> Result[unit, E]
+    -> Result[void, E]
 where C: mut fn(left: ref T, right: ref T) -> Result[ops.Ordering, E] {
     var index: int = 1
     while index < data.len() {
@@ -46,7 +46,7 @@ where C: mut fn(left: ref T, right: ref T) -> Result[ops.Ordering, E] {
     Ok(())
 }
 
-pub fn insertion_sort[T, C](data: mut Slice[T], compare: C) -> unit
+pub fn insertion_sort[T, C](data: mut Slice[T], compare: C) -> void
 where C: mut fn(left: ref T, right: ref T) -> ops.Ordering {
     let adapt = fn[var compare](left: ref T, right: ref T) -> Result[ops.Ordering, never] {
         Ok(compare(left, right))

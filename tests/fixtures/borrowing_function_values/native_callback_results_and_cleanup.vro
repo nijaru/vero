@@ -1,7 +1,7 @@
 struct Row['data]{key:ByteView['data]}
 struct Edit['a]{counter:&'a mut I64,id:I64}
 impl['a] Drop for Edit['a]{
-    fn drop(self:&mut Edit['a])->Unit{*self.counter=*self.counter+1;let _=print_i64(self.id)}
+    fn drop(self:&mut Edit['a])->void{*self.counter=*self.counter+1;let _=print_i64(self.id)}
 }
 fn borrow[T](value:&T)->&T{value}
 fn relay[T](f:fnptr(&T)->&T,value:&T)->&T{f(value)}
@@ -12,13 +12,13 @@ fn reader()->fnptr(&I64)->I64{read}
 fn identity[T](value:T)->T{value}
 fn discard[T](value:T)->I64{11}
 fn invoke[T](f:fnptr(T)->I64,value:T)->I64{f(value)}
-fn consume(value:Edit,n:I64)->Unit{let _=print_i64(n)}
-fn abandon(counter:&mut I64)->Result[Unit,I64]{
-    let f:fnptr(Edit,I64)->Unit=consume
+fn consume(value:Edit,n:I64)->void{let _=print_i64(n)}
+fn abandon(counter:&mut I64)->Result[void,I64]{
+    let f:fnptr(Edit,I64)->void=consume
     f(Edit{counter,id:7},Err(1)?)
     Ok(())
 }
-fn main()->Result[Unit,IoError]{
+fn main()->Result[void,IoError]{
     let n=3
     print_i64(*relay(borrow,&n))?
     var value=4

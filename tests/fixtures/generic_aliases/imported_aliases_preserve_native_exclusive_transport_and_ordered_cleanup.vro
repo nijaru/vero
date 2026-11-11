@@ -2,7 +2,7 @@
 import "aliases.vro" as types
 struct Guard { value:I64 }
 impl Drop for Guard {
-    fn drop(self:&mut Guard)->Unit { let _=print_i64(self.value) }
+    fn drop(self:&mut Guard)->void { let _=print_i64(self.value) }
 }
 fn forward['a](x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
 fn main()->I64 {

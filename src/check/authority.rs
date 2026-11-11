@@ -331,9 +331,9 @@ enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
 fn forward['a](input:List[&'a I64])->List[&'a I64]{move input}
 fn empty_forward['a](anchor:&'a I64)->List[&'a I64]{forward(empty(anchor))}
-fn append['a](target:&mut List[&'a I64],value:&'a I64)->Unit{target.push(value)}
+fn append['a](target:&mut List[&'a I64],value:&'a I64)->void{target.push(value)}
 fn install['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append(&mut target,value);target}
-fn append_ref['a,'slot](target:&'slot mut List[&'a I64],value:&'a I64)->Unit
+fn append_ref['a,'slot](target:&'slot mut List[&'a I64],value:&'a I64)->void
 where 'a:'slot{target.push(value)}
 fn install_ref['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append_ref(&mut target,value);target}
 fn make['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{
@@ -503,7 +503,7 @@ fn never['a](anchor:&'a I64)->List[&'a I64]{loop{}}
 fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
 fn select['a](left:List[&'a I64],right:List[&'a I64],flag:Bool)->List[&'a I64]{if flag{left}else{right}}
 fn mixed['a](anchor:&'a I64)->List[&'a I64]{select(empty(anchor),unknown(anchor),true)}
-fn clear['a](target:&mut List[&'a I64])->Unit{*target=list()}
+fn clear['a](target:&mut List[&'a I64])->void{*target=list()}
 fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(&mut target);target}
 fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
@@ -751,7 +751,7 @@ fn empty_forward['a]()->Opt['a]{let v:Opt['a]=Opt.None;identity(v)}
 fn selected['a](v:Opt['a])->&'a I64{match forward(v){Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
 fn early['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{if flag{return Err(IoError.Read)};Ok(forward(v))}
 fn propagate['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{early(v,flag)?;Ok(forward(v))}
-fn clear['a](v:&mut Opt['a])->Unit{*v=Opt.None}
+fn clear['a](v:&mut Opt['a])->void{*v=Opt.None}
 fn rebind['r,'a](var p:&'r mut Opt['a],next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{*p=Opt.None;p=move next;result}
 fn ghost()->&'static I64{ghost()}
 fn loop_value()->Opt['static]{loop_value()}
@@ -807,7 +807,7 @@ fn main()->I64{0}
         let program = crate::check_source(
             "#[copy] enum Opt['a]{None,Some(&'a I64)}\n\
              fn ghost()->&'static I64{ghost()}\n\
-             fn install(v:&mut Opt['static])->Unit{*v=Opt.Some(ghost())}\n\
+             fn install(v:&mut Opt['static])->void{*v=Opt.Some(ghost())}\n\
              fn main()->I64{0}",
         )
         .unwrap();
@@ -927,7 +927,7 @@ fn cleared['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Re
     step(first)?
     Ok(0)
 }
-fn fallthrough['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->Unit{
+fn fallthrough['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->void{
     *saved=parent.view()
 }
 fn main()->I64{0}

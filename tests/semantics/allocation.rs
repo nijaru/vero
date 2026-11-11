@@ -6,8 +6,8 @@ use support::{Directory, expect};
 fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
     for source in [
         "fn main()->I64{var b=bytes();let _=b.try_reserve(8);0}",
-        "import std.alloc\nfn grow['a](b:&'a mut Bytes)->Result[Unit,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow(&mut b)}",
-        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(&mut b,0)}",
+        "import std.alloc\nfn grow['a](b:&'a mut Bytes)->Result[void,alloc.AllocationError]{b.try_reserve(8)}\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();grow(&mut b)}",
+        "import std.alloc\ntype Buffer=Bytes\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();Buffer.try_reserve(&mut b,0)}",
     ] {
         vero::check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -44,11 +44,11 @@ fn bytes_reservation_uses_ordinary_receivers_counts_and_result_obligations() {
             "N",
         ),
         (
-            "impl Bytes{fn try_reserve(self:&mut Bytes,n:int)->Unit{let _=n}}\nfn main()->I64{0}",
+            "impl Bytes{fn try_reserve(self:&mut Bytes,n:int)->void{let _=n}}\nfn main()->I64{0}",
             "T",
         ),
         (
-            "type Buffer=Bytes\nimpl Buffer{fn extra(self:Buffer)->Unit{}}\nfn main()->I64{0}",
+            "type Buffer=Bytes\nimpl Buffer{fn extra(self:Buffer)->void{}}\nfn main()->I64{0}",
             "N",
         ),
     ] {
@@ -77,10 +77,10 @@ fn allocation_library_identity_is_shared_and_its_intrinsic_cannot_be_forged() {
     let directory = Directory::new();
     directory.write(
         "grow.vro",
-        "import std.alloc as memory\npub fn grow(b:&mut Bytes)->Result[Unit,memory.AllocationError]{b.try_reserve(1)}",
+        "import std.alloc as memory\npub fn grow(b:&mut Bytes)->Result[void,memory.AllocationError]{b.try_reserve(1)}",
     );
     let binary = directory.build(
-        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[Unit,alloc.AllocationError]{var b=bytes();grow.grow(&mut b)}",
+        "import std.alloc\nimport \"grow.vro\" as grow\nfn main()->Result[void,alloc.AllocationError]{var b=bytes();grow.grow(&mut b)}",
         "allocation-identity",
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -162,7 +162,7 @@ fn negative_capacity_requests_trap_after_operands_without_unwinding() {
     );
     for additional in ["-1", "int.MIN"] {
         let source = format!(
-            "struct Guard{{n:I64}}\nimpl Drop for Guard{{fn drop(self:&mut Guard)->Unit{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->I64{{let _guard=Guard{{n:9}};var b=bytes();b.push(65);let _=b.try_reserve(additional());0}}"
+            "struct Guard{{n:I64}}\nimpl Drop for Guard{{fn drop(self:&mut Guard)->void{{let _=print_i64(self.n)}}}}\nfn additional()->int{{let _=print_i64(1);{additional}}}\nfn main()->I64{{let _guard=Guard{{n:9}};var b=bytes();b.push(65);let _=b.try_reserve(additional());0}}"
         );
         let binary = directory.build(&source, "negative-capacity");
         expect(

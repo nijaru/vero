@@ -1,6 +1,6 @@
 
 import "slots.vro"
-fn apply['s,'a](left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64])->Unit{
+fn apply['s,'a](left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64])->void{
  slots.exchange_populations(left,right)
 }
 fn main()->Result[I64,IoError]{

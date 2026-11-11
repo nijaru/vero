@@ -133,6 +133,23 @@ annotation was compiled.
 
 ## Contracts the corpus cannot falsify
 
+- **No-data results and empty tuples.** Primary-source review on 2026-11-11:
+  [Rust's unit type](https://doc.rust-lang.org/std/primitive.unit.html) uses `()`
+  and makes an omitted function result that fixed type;
+  [Swift's type reference](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/ReferenceManual/Types.md#tuple-type)
+  identifies Void with the empty tuple, distinguishing a single Void argument
+  from no arguments; [Zig 0.15.2](https://ziglang.org/documentation/0.15.2/#void)
+  gives ordinary void a zero-byte size, distinct from opaque and noreturn.
+  These are viable countermodels, not measured Vero usability results. The
+  [Vero contract](../docs/core-design.md#1-scope-and-source-conventions) uses the named
+  spelling `void` and structural `()` for one type, with fixed no-data result
+  omission outside trait implementations. Naming distinguishes roles in
+  `Result[void,E]` and `fnptr(void) -> void`; tuple notation preserves structural
+  composition without a special case for arity zero. An empty-tuple-only surface
+  needs less vocabulary but makes these interfaces more punctuation-heavy.
+  Keeping both does not require conversion, a second runtime type, or legacy
+  Unit/unit keyword aliases. Formatting preserves the written choice. This is
+  source/contract reasoning, not new execution or an authoring-superiority claim.
 - **Uniform READY acquisition.** The ports do not exercise Vero's single readiness
   rule across all acquisition forms. Rust's check-once generic bodies provide
   precedent for preserving symbolic transfer under specialization, not qualification

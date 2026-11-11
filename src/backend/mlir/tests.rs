@@ -10,7 +10,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
             level - 1
         ));
     }
-    source.push_str("fn f(value:D8)->Unit{()};fn main()->I64{let pointer=f;0}");
+    source.push_str("fn f(value:D8)->void{()};fn main()->I64{let pointer=f;0}");
     let graph = crate::load::memory(&source).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let instances = Instances::build(&program).unwrap();

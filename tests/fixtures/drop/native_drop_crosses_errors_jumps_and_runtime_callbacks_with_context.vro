@@ -1,7 +1,7 @@
 
 import "resource.vro" as r
 fn fail()->Result[I64,IoError]{let l=r.Resource.new(1);Err(IoError.Read)}
-fn prepare(a:r.Resource,b:I64)->Unit{}
+fn prepare(a:r.Resource,b:I64)->void{}
 fn early()->Result[I64,IoError]{prepare(r.Resource.new(2),fail()?);Ok(0)}
 fn returned()->r.Resource{let a=r.Resource.new(3);return move a}
 fn main()->I64{

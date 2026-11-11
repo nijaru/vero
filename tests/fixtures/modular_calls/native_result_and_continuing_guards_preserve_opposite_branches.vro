@@ -2,8 +2,8 @@ enum Child['s]{Empty,Full(&'s mut I64)}
 fn conditional['s,'d](parent:&'s mut &'d mut I64,out:&mut Child['s],first:Bool)->Result[&'s mut &'d mut I64,IoError]{
  if first{Ok(parent)}else{*out=Child.Full(&mut **parent);Err(IoError.Read)}
 }
-fn show(n:I64)->Unit{let _=print_i64(n);}
-fn exercise(first:Bool)->Unit{
+fn show(n:I64)->void{let _=print_i64(n);}
+fn exercise(first:Bool)->void{
  var n=1;var m=2;var parent=&mut n;var child=Child.Empty;
  let result=conditional(&mut parent,&mut child,first);
  match result{

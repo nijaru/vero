@@ -39,7 +39,7 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
         "fn main()->I64{let x=(1 #inner\n+2);x}",
         "fn main()->I64{1\n(2)}",
         "fn main()->I64{return\n1}",
-        "fn main()->Unit{1;}",
+        "fn main()->void{1;}",
         "# only a comment without a final newline",
         "",
     ] {
@@ -97,7 +97,7 @@ fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() 
 fn compact_references_format_idempotently_without_changing_logical_and() {
     let source = concat!(
         "type Nested['a]=&&'a mut Item\n",
-        "fn f(x:&&Item)->Unit{let Wrap[&&Item]{value: binding}=x;",
+        "fn f(x:&&Item)->void{let Wrap[&&Item]{value: binding}=x;",
         "&&value;&&mut *slot;&&&value;",
         "a&&&&value||b;match x{Wrap[&&Item].Some(value)=>{value}}}\n",
     );
@@ -194,10 +194,10 @@ fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects
     let source = r#"
 #[must_use]struct Resource{n:I64}
 impl Resource{fn new(n:I64)->Resource{Resource{n:n}}}
-impl Drop for Resource{fn drop(self:&mut Resource)->Unit{let _=print_i64(self.n);}}
+impl Drop for Resource{fn drop(self:&mut Resource)->void{let _=print_i64(self.n);}}
 fn forward['a](x:&'a I64)->&'a I64{x}
 fn marked(n:I64)->I64{let _=print_i64(n);n}
-fn unit()->Unit{99;}
+fn unit()->void{99;}
 fn main()->Result[I64,IoError]{
 let first=Resource.new(1);let second=Resource.new(2);
 var n=0;let inner=&n;let r=&inner;print_i64(**r)?;

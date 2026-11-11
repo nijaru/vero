@@ -48,7 +48,7 @@ on a single line, with optional spaces/tabs around the name. `#[copy]` and
 order. The accepted design instead uses @-prefixed attributes, including `@equal`
 and `@debug`; those spellings and derivations are not current support. Current
 checking implements the accepted shallow must-use rule and the general unused-value
-warning: an unused inhabited non-Unit, non-Never expression statement reports W001,
+warning: an unused inhabited non-void, non-Never expression statement reports W001,
 and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
 attributes diagnose in checking and formatting. `#[no_copy]` is unknown. Other #
 forms remain line comments, so `# #[other]` is a comment.
@@ -77,7 +77,7 @@ symlinks to a regular file, preserves permissions, and detects changed contents 
 installation, but is not a concurrent-editor lock. No line-width wrapping is promised.
 
 ```vero
-fn write(input: ByteView) -> Result[Unit, IoError] { print_view(input) }
+fn write(input: ByteView) -> Result[void, IoError] { print_view(input) }
 fn main() -> Result[I64, IoError] {
     var data = bytes()
     data.push(75)
@@ -86,14 +86,23 @@ fn main() -> Result[I64, IoError] {
 }
 ```
 
-Named functions have explicit parameter/result types. `let` defaults named bindings
-to immutable storage; `var` defaults them to writable storage. A `var name` pattern
+Named functions have explicit parameter types. An omitted result annotation fixes
+the result to `void` before body checking, rather than inferring it from the body or
+callers. Written `-> void` and `-> ()` have the same contract; function-pointer types
+still require their result annotation. The supported Drop hook has this same void
+result when omitted; general trait signature inheritance is not implemented.
+
+`let` defaults named bindings to immutable storage; `var` defaults them to writable storage. A `var name` pattern
 leaf makes that local writable even in a `let` or match arm. Local type/component/
 origin/numeric inference uses initializers, later uses, and declared call contracts
 within one body.
 A binding keeps one type; conflicting, infinitely recursive, or unresolved component
 constraints diagnose. Only numeric literals default. `return` without a value returns
-Unit; `()` is its value. Sequential shadowing resolves an initializer before creating
+void; `()` is its sole value and also its structural empty-tuple type spelling.
+Both denote one zero-sized Copy type, usable in ordinary arguments and generic
+containers. `fnptr(void) -> void` takes one value; `fnptr() -> void` takes none.
+Diagnostics use `void`; formatting preserves omission and either written spelling.
+There is no builtin `Unit` compatibility alias. Sequential shadowing resolves an initializer before creating
 the new binding and does not destroy the old owner or release its loans.
 
 Records and enums are nominal. Record fields are private unless individually pub;
@@ -166,11 +175,11 @@ or imports.
 fn identity[T](value: T) -> T { value }
 fn reference[T](value: &T) -> &T { value }
 fn copied[T: Copy](value: &T) -> T { *value }
-fn discard[T](value: T) -> Unit {}
+fn discard[T](value: T) -> void {}
 fn choose[T](first: Bool, left: T, right: T) -> T {
     if first { left } else { right }
 }
-fn overwrite[T](target: &mut T, value: T) -> Unit { *target = value }
+fn overwrite[T](target: &mut T, value: T) -> void { *target = value }
 fn main() -> I64 {
     var data = choose(true, bytes(), bytes())
     overwrite(&mut data, bytes())
@@ -244,18 +253,18 @@ Known wrapper hooks and independent families remain checked; this is not purity.
 
 A separate disposal rule applies when neither results nor continuing slots
 can retain an affine opaque occurrence, including an unbounded input population. For example,
-`fn consume[T](left:T,right:T)->Unit` and `fn consume_pair[T](values:Pair[T])->Unit`
+`fn consume[T](left:T,right:T)->void` and `fn consume_pair[T](values:Pair[T])->void`
 cannot splice hidden fields between their
 original whole values. Their hidden writes are therefore bounded by each captured
 occurrence's own reachable graph, even if the body swaps whole values first.
 Occurrences with owned hooks still invalidate tags and writable contents; published
-children and backing loans survive when retained. There is no ready-on-Unit or
+children and backing loans survive when retained. There is no ready-on-void or
 release-on-Drop promise. Unqualified reference inventories and possibly retained affine
 outputs do not qualify for this occurrence-isolation rule.
 
-With one owning operand, Unit result and no declaration-visible reference ports,
+With one owning operand, void result and no declaration-visible reference ports,
 complete generic disposal uses the actual type's checked cleanup interfaces.
-`fn dispose[T](items:List[T])->Unit{}` therefore composes with borrowed-Exclusive
+`fn dispose[T](items:List[T])->void{}` therefore composes with borrowed-Exclusive
 lease collections, including generic wrappers with borrowing child hooks and imported
 helper calls. The pools keep published backing loans; held getter views still prevent
 acquiring the collection. This does not qualify partial `List[T] -> List[T]` survival.
@@ -441,14 +450,14 @@ outside this finite bound.
 One continuing optional slot also supports this bound:
 
 ```vero
-fn retain[T](keep:Bool,slot:&mut Result[T,I64])->Unit{
+fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{
     if !keep{*slot=Err(0)}
 }
 ```
 
 The only non-Copy or borrowing parameter must be that exclusive reference. Its
 referent must have exactly two variants, with one direct rigid T payload and an
-absent or known borrow-free, cleanup-free alternate; the result must be Unit.
+absent or known borrow-free, cleanup-free alternate; the result must be void.
 Mirrored Result payloads and nominal enums qualify. On normal return the original
 whole slot either remains unchanged or its old payload receives complete checked
 destruction before
@@ -458,7 +467,7 @@ Imported/repeated helpers, swapped lease pairs and whole lease collections have
 native coverage, including nominal Drop hooks and pool reuse in a borrowed empty
 arm. Hook execution and current post-hook field cleanup remain ordered; surviving
 backing loans, external shared copies and suspended observing payloads retain their
-ordinary restrictions. A literal caller Bool or a Unit result proves no loan release.
+ordinary restrictions. A literal caller Bool or a void result proves no loan release.
 Multiple optional slots, extra owner/reference inputs and other escaping results
 remain outside this continuing-slot bound.
 
@@ -537,7 +546,7 @@ Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-val
 subset without Copy/static/borrow-free bounds. This includes disposal inside supported
 record, sum-payload, and List carriers. Cleanup checks the current owned occurrence
 and real storage loans, preserves checked call dependencies, and still runs known
-hooks and remaining fields in order. A generic Unit-returning call may publish loans
+hooks and remaining fields in order. A generic void-returning call may publish loans
 through its inputs; ending its argument owner does not release those surviving loans.
 Supplier-backed finite variant family output and publication are supported,
 including conditional absence, error propagation, and aliased alternative destinations.
@@ -598,7 +607,7 @@ recursive borrowed schemas remain restricted.
 
 ## Types and access
 
-Current types include Unit, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
+Current types include void, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
 Bytes, List[T], Slice[T], Result[T,E], structural tuples, nominal records/enums,
 ByteView, TextView, shared and exclusive references, and the builtin error types below. Text is a shipped
 ordinary record, not a primitive. Slice[T] has no owned value layout: use `&Slice[T]`
@@ -635,7 +644,7 @@ application rules. Further adapters such as map are not delivered.
 
 Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
 a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
-group one type or expression; `()` is the same Unit type/value, not another
+group one type or expression; `()` is the same void type/value, not another
 zero-tuple identity. Nested and multiline forms allow trailing commas. Every
 component must be Sized, including in unused interfaces; references to unsized
 Slice[T] components are allowed. Tuples have no nominal identity, inherent
@@ -648,7 +657,7 @@ diagnoses rather than overflowing. Projection alone cannot infer an unknown
 tuple's arity or expose a rigid T. Ordinary type constraints can resolve local
 holes before projection. Neutral application brackets accept structural type
 forms such as `identity[(int, Bool)]((1, true))`, including nested singleton
-and Unit types. The same tuple/Unit expressions used as runtime List/Slice
+and void types. The same tuple/void expressions used as runtime List/Slice
 indices reject: indexing still requires native int.
 
 Scalars and shared references/views are Copy. User structs/enums are affine by
@@ -678,7 +687,7 @@ The retired `mut`, `move`, and `move mut` parameter prefixes reject.
 
 ```vero
 fn size(input: &Bytes) -> int { input.len() }
-fn append(input: &mut Bytes, byte: U8) -> Unit { input.push(byte) }
+fn append(input: &mut Bytes, byte: U8) -> void { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
 fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
@@ -763,7 +772,7 @@ implemented: their place-first in-place call contract is distinct from plain =.
 
 `replace[T](target: &mut T,value: T) -> T` returns the initialized target's old
 owner while installing the new owner without destruction. `swap[T](left: &mut T,
-right: &mut T) -> Unit` exchanges nonoverlapping initialized storage. Supply explicit
+right: &mut T) -> void` exchanges nonoverlapping initialized storage. Supply explicit
 references: `replace(&mut value,next)` or a final owned `target` descriptor; use
 `&mut *target` when retaining that descriptor. Exchanging reference descriptor slots
 uses `swap(&mut first,&mut second)`, not a pointee exchange.
@@ -1056,7 +1065,7 @@ references, must be jointly usable on every exit,
 including against continuing caller slots. Returning a child while its stored parent
 is suspended is allowed; returning that suspended parent is rejected even in an
 uncalled definition. This grants no inverse permission to exercise caller slots while
-holding results, and no special post-slot privilege for a Unit-returning helper.
+holding results, and no special post-slot privilege for a void-returning helper.
 Calls can preserve existing peer relationships when closed mandatory descriptor
 storage permits only whole transport at the declared origins. Repeated helpers on
 split borrowed parts can therefore retain those peers without returning the context.
@@ -1128,7 +1137,7 @@ whole collection receivers. For example, an ordinary helper can repeatedly excha
 two borrowed descriptor slots without making their referents appear to alias:
 
 ```vero
-fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I64) -> Unit {
+fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I64) -> void {
     swap(&mut *left, &mut *right)
 }
 ```
@@ -1207,11 +1216,11 @@ Only that region ends: earlier prepared outer arguments remain alive. Ordinary
 Bool-valued arguments do not gain an early-cleanup boundary. Loans published by
 cleanup remain in their surviving holders.
 
-`while` requires Bool and a Unit-valued continuing body; `loop` takes its result from
-agreeing break values and has a Unit continuing body. With no structurally reachable
+`while` requires Bool and a void-valued continuing body; `loop` takes its result from
+agreeing break values and has a void continuing body. With no structurally reachable
 break it is Never. While breaks carry no written value. Apostrophe labels select
 outer loops; break/continue unwind only crossed lexical/expression regions. Constant
-branches still check: `while true` remains Unit and an `if false { break 1 }` still
+branches still check: `while true` remains void and an `if false { break 1 }` still
 contributes a structurally possible loop result. Diverging operands skip the unfinished
 operation while preserving earlier completed effects. Never uses no dummy value.
 
@@ -1338,7 +1347,7 @@ reference shells around the initializer.
 Result has explicit Ok/Err construction. `?` acquires a Result once and yields its
 actual success payload in the surrounding expression region. If public type facts
 prove its error uninhabited, extraction also works in functions returning plain T
-or Unit. Generic errors without that proof remain possibly inhabited: they require
+or void. Generic errors without that proof remain possibly inhabited: they require
 an enclosing Result with the same physical error type, allowing ordinary safe
 origin adaptation. A known Ok tag, private body or favorable specialization does
 not supply an empty-error proof. Ordinary inference must determine the operand's
@@ -1383,7 +1392,7 @@ directly marked nominal values, including transparent aliases, require handling,
 binding, return, propagation, or explicit discard; a
 semicolon is not acknowledgement. The marker does not propagate through fields,
 payloads, List elements, references, or substitution of an abstract T. Unused unmarked
-non-Unit values receive the separate general warning. Affinity alone does not require
+non-void values receive the separate general warning. Affinity alone does not require
 use or binding: an expression statement acquires its value and cleans it up at the
 full expression. Copy sources remain initialized; affine sources transfer and cannot
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
@@ -1508,16 +1517,16 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 
 | Free operation | Current result |
 |---|---|
-| assert(condition) | Bool input, Unit on true; defined trap on false |
+| assert(condition) | Bool input, void on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
 | argument(index) | Result[Bytes,IoError], int index, executable at zero |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
-| print_view(view) | Result[Unit,IoError], exact bytes then flush |
-| print_i64(value) | Result[Unit,IoError], signed decimal plus LF then flush |
-| print_u64(value) | Result[Unit,IoError], U64 decimal plus LF then flush |
-| print_int(value) | Result[Unit,IoError], native signed decimal plus LF then flush |
-| print_uint(value) | Result[Unit,IoError], native unsigned decimal plus LF then flush |
+| print_view(view) | Result[void,IoError], exact bytes then flush |
+| print_i64(value) | Result[void,IoError], signed decimal plus LF then flush |
+| print_u64(value) | Result[void,IoError], U64 decimal plus LF then flush |
+| print_int(value) | Result[void,IoError], native signed decimal plus LF then flush |
+| print_uint(value) | Result[void,IoError], native unsigned decimal plus LF then flush |
 
 The accepted [container constructors](core-design.md#4-nominal-data-and-ordinary-containers)
 use `List[T].new()` and `Bytes.new()`; the current compiler still uses the free
@@ -1548,9 +1557,9 @@ original input may duplicate it. Structured native causes/writers are not delive
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (&mut Slice[T], &mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
-| try_reserve(additional) | Mutable Bytes only, int additional count -> Result[Unit,alloc.AllocationError] |
-| try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[Unit,alloc.AllocationError] |
-| try_push(value) | Mutable Bytes only -> Result[Unit,alloc.PushError[U8]], carrying the uninserted byte on refusal |
+| try_reserve(additional) | Mutable Bytes only, int additional count -> Result[void,alloc.AllocationError] |
+| try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
+| try_push(value) | Mutable Bytes only -> Result[void,alloc.PushError[U8]], carrying the uninserted byte on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
@@ -1744,7 +1753,7 @@ These delivered boundaries do not qualify the complete
 Its remaining, not-yet-implemented pattern-control forms are still migration work.
 
 A defining module may implement the compiler-known Drop trait with
-`fn drop(self: &mut Type) -> Unit`. It makes the type affine and runs before automatic
+`fn drop(self: &mut Type) -> void`. It makes the type affine and runs before automatic
 field/payload cleanup. The hook owns an exclusive descriptor to the exact dying
 storage, not ownership of Type. It cannot be directly called, extract the referent,
 leave holes, or return an error; initialized replacement is allowed. Cleanup has
@@ -1817,8 +1826,8 @@ proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
 termination, and process termination promise no cleanup/unwind. The shadowable prelude
-`assert(condition: Bool) -> Unit` is an ordinary eagerly evaluated std.core function,
-not a macro. True returns Unit; false invokes a defined trap. Its function value and
+`assert(condition: Bool) -> void` is an ordinary eagerly evaluated std.core function,
+not a macro. True returns void; false invokes a defined trap. Its function value and
 qualified import follow ordinary calls. Argument cancellation occurs before invocation.
 Source-defined hosted traps report best-effort reason and path:line:column
 (byte column), then exit 70. Ordinary assert/unwrap wrappers report the checked trap
@@ -1831,8 +1840,8 @@ and imports. Imported functions named main are ordinary functions, not entry poi
 If the root declares main, its hosted signature is checked; native build/run require
 that root entry before invoking native tools or replacing an output.
 
-Current main has no parameters and returns Unit, I64, Result[Unit,E], or Result[I64,E].
-Unit success is zero; I64 must be 0-255 or trap. E must be closed/sized and cannot be a
+Current main has no parameters and returns void, I64, Result[void,E], or Result[I64,E].
+void success is zero; I64 must be 0-255 or trap. E must be closed/sized and cannot be a
 top-level reference/view, although aggregates containing actually static borrowing
 are allowed. The top-level exclusion is a compiler limitation; the new contract permits
 real static descriptors without a wrapper. A type bound alone is not static provenance.

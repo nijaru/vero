@@ -1,6 +1,6 @@
 pub struct Diagnostic['data] { pub code:I64, pub message:ByteView['data] }
 impl ['data] Drop for Diagnostic['data] {
-    fn drop(self:&mut Diagnostic['data])->Unit {
+    fn drop(self:&mut Diagnostic['data])->void {
         let _=print_view(self.message)
         let _=print_view(b"\n")
     }
