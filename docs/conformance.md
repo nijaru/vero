@@ -342,12 +342,37 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | 9bc0c70 | Stable 1.99.1 / 23.1.5 | Required gates, records/query, callback/search/slice/index/owned-field, structural-tuple, temporary-identity and slice-splitting routes below |
+| macOS arm64 | 29e8714 | Stable 1.99.1 / 23.1.5 | Required gates, records/query, callback/search/shared-search, ordinary Option and optional Slice lookup/cursor routes below; prior tuple/splitting evidence retained |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At 9bc0c70, the workspace suites passed 932 tests in each profile: 251 library,
+At 29e8714, the workspace suites passed 948 tests in each profile: 253 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 632 semantic tests.
+Generated programs used optimization level 2 in both profiles. Workspace formatting
+and strict all-target Clippy, separate runtime rustfmt/clippy-driver checks and the
+standalone allocator/I/O launcher passed. Relative documentation links and anchors
+also passed checking.
+
+Both CLI profiles checked, built and ran tests/fixtures/lookup/{cursor-use,
+cursor-elements,preparation,cell-exchange}.vro, separately executed the built binaries,
+and checked and ran formatter round trips with the cursor import preserved.
+The int cursor printed 33/30/103; the borrowing-referent Cell exchange printed 366.
+The varied-element cursor retained exclusive-reference rows across successive calls,
+ran affine and logical-ZST cleanup once per owner, and handled empty Never and tuple
+elements. Lookup preparation retained the selected referent across descriptor
+retargeting, cancelled an unfinished call with exactly-once prefix cleanup, and
+returned None without destroying elements. Native tests separately exercised ordinary
+Option payload cleanup, as_ref/as_mut and lookup bounds/closed function values.
+All intended lifetime/ownership rejections remained checker-only.
+
+Both profiles also checked and ran records main/query, borrowed callbacks, generic
+helpers, search and shared-search. Records printed 3/name/mode/limit; query printed
+cpu plus LF. This is macOS arm64 evidence only, not Linux/native32 qualification,
+full Iterator/lending-specimen support or a soundness proof. General nested lending
+and borrowed repeated/opaque callable ports retain their documented limits.
+
+At the prior 9bc0c70 checkpoint, the workspace suites passed 932 tests in each profile: 251 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 618 semantic tests.
 Native programs used optimization level 2 in both profiles. Formatting, strict
 workspace Clippy and separate runtime rustfmt/clippy-driver checks passed. The prior bbac2ef macOS
