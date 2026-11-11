@@ -343,6 +343,20 @@ impl Frame {
                 self.storage.insert((held.clone(), target.clone()));
             }
         }
+        // Joint declaration roles carry the producer's separate storage check,
+        // not an implication from Q. Only new current peers receive it; an old
+        // outside holder's actual guard remains an independent obstruction.
+        for held in &outgoing {
+            for target in &outgoing {
+                if held.position != target.position
+                    && matches!((&held.role, &target.role),
+                        (Some(a), Some(b)) if a.joint_with(b))
+                {
+                    self.storage
+                        .insert((held.position.clone(), target.position.clone()));
+                }
+            }
+        }
         self.permissions
             .retain(|(held, exercised), _| !fresh.contains(held) && !fresh.contains(exercised));
         self.permissions.extend(pairs);

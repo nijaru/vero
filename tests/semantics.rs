@@ -10,6 +10,8 @@ mod temporary_identity;
 #[path = "semantics/tuples.rs"]
 mod tuples;
 
+#[path = "semantics/nested_displacement.rs"]
+mod nested_displacement;
 #[path = "semantics/slice_lookup.rs"]
 mod slice_lookup;
 #[path = "semantics/slices.rs"]

@@ -614,6 +614,10 @@ now compose through replace, matching and splitting. The bounded caller retains 
 items across calls and covers affine Drop, nonstatic shared/exclusive-reference rows,
 ZSTs, empty Never slices and tuples. This qualifies that source helper, not Iterator
 traits, for-loop syntax, the complete lending specimens or general nested publication.
+Finite declared frontiers also carry separately checked descriptor-storage
+compatibility through imported generic nested displacement, including same-interface
+inner-descriptor swaps. Actual old slot leases and ordinary receiver-limited lending
+remain intact. This does not complete opaque-family lending or nested publication.
 Further Option adapters and ordinary trait-based iteration remain separate dependencies.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in

@@ -358,6 +358,7 @@ impl FunctionChecker<'_> {
         let mut old_groups =
             std::collections::BTreeMap::<Origin, Option<BTreeSet<Position>>>::new();
         let mut weak_groups = BTreeSet::new();
+        let mut frontier_types = std::collections::BTreeMap::new();
         for store in &stored {
             let Some(origin) = self.program.joint_storage_origin(signature, &store.source) else {
                 continue;
@@ -390,7 +391,12 @@ impl FunctionChecker<'_> {
                     break;
                 }
                 if let Some(group) = group {
-                    group.insert(Self::storage_position(&target.root, target.fields));
+                    let position = Self::storage_position(&target.root, target.fields);
+                    frontier_types.insert(
+                        position.clone(),
+                        self.program.incoming_type(signature, &store.source),
+                    );
+                    group.insert(position);
                 }
             }
         }
@@ -408,9 +414,18 @@ impl FunctionChecker<'_> {
             let Some(group) = group else {
                 continue;
             };
-            if !weak_groups.contains(&origin)
-                || (complete && self.capabilities.current_group_closed(&group, &exposed))
-            {
+            let closed = if complete && weak_groups.contains(&origin) {
+                let mut frontier = BTreeSet::new();
+                for position in &group {
+                    let formal = &frontier_types[position];
+                    let actual = header.ty(formal);
+                    frontier.extend(self.joint_current_frontier(formal, &actual, position, span));
+                }
+                self.capabilities.current_group_closed(&frontier, &exposed)
+            } else {
+                false
+            };
+            if !weak_groups.contains(&origin) || closed {
                 qualified_groups.insert(origin, group);
             } else if complete
                 && self
@@ -904,15 +919,41 @@ impl FunctionChecker<'_> {
             let mut results = BTreeSet::new();
             for (path, result_origins) in &result_groups {
                 if result_origins.contains(&origin) {
-                    results.extend(result.positions_at(path).cloned());
+                    let ty = self.program.component_type(&signature.result, path);
+                    for position in result.positions_at(path) {
+                        frontier_types.insert(position.clone(), ty.clone());
+                        results.insert(position.clone());
+                    }
                 }
             }
             if !results.is_empty() {
                 group.extend(results);
-                self.capabilities.qualify_joint_frontiers(&group);
+                let mut frontier = BTreeSet::new();
+                for position in group {
+                    let formal = &frontier_types[&position];
+                    let actual = header.ty(formal);
+                    frontier.extend(self.joint_current_frontier(formal, &actual, &position, span));
+                }
+                self.capabilities.qualify_joint_frontiers(&frontier);
             }
         }
         Ok(result)
+    }
+
+    fn joint_current_frontier(
+        &mut self,
+        formal: &Ty,
+        actual: &Ty,
+        position: &crate::ir::capabilities::Position,
+        span: crate::source::Span,
+    ) -> BTreeSet<crate::ir::capabilities::Position> {
+        let mut graph = Borrowing::default();
+        graph.insert(
+            vec![],
+            self.capabilities.value(position).loans.iter().copied(),
+        );
+        graph.locate(&[], [position.clone()]);
+        self.joint_frontier(formal, actual, &graph, span)
     }
 
     fn family_transport(

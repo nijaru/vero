@@ -6,6 +6,36 @@ use crate::ir::{
 use std::collections::BTreeMap;
 
 impl FunctionChecker<'_> {
+    // A fixed-data port promises acquisition of its finite declared reference
+    // frontier, not only access to its outer pointer. Keep current pointee views
+    // so the caller's minimum remains scoped to this value, never canonical MAY
+    // suppliers. Opening actual T for observation does not qualify hidden ports:
+    // only the declaration's schema contributes positions to the minimum.
+    pub(super) fn joint_frontier(
+        &mut self,
+        formal: &ir::Ty,
+        actual: &ir::Ty,
+        borrowing: &Borrowing,
+        span: crate::source::Span,
+    ) -> std::collections::BTreeSet<ir::capabilities::Position> {
+        self.capture_referents(actual, borrowing, span, false);
+        self.preparation_descriptors(
+            ir::Passing::Exclusive,
+            formal,
+            super::inputs::Operand {
+                ty: actual,
+                borrowing,
+                place: None,
+                temporary: None,
+                span,
+            },
+        )
+        .into_iter()
+        .filter(|input| input.family_graph.is_none())
+        .flat_map(|input| input.positions)
+        .collect()
+    }
+
     pub(super) fn observe_return(&mut self, value: &Expr) -> crate::source::Result<()> {
         if self.program.inhabited(&value.ty) {
             self.consume_temporary(value);
@@ -94,9 +124,10 @@ impl FunctionChecker<'_> {
                     .cloned()
                     .collect::<std::collections::BTreeSet<_>>();
                 if let Some(origins) = result_groups.get(&path) {
+                    let frontier = self.joint_frontier(&leaf, &leaf, &value.subtree(&path), span);
                     for origin in origins {
                         joint.entry(*origin).or_default().push((
-                            positions.clone(),
+                            frontier.clone(),
                             !value.may_contain(&path) || value.vacancy(&path).is_some(),
                         ));
                     }
@@ -151,16 +182,14 @@ impl FunctionChecker<'_> {
                 .positions_at(&path)
                 .cloned()
                 .collect::<std::collections::BTreeSet<_>>();
-            if let Port::Slot(source) = &port
-                && let Some(origin) = self
-                    .program
-                    .joint_storage_origin(&self.program.signatures[self.function], source)
-            {
-                joint.entry(origin).or_default().push((
-                    positions.clone(),
-                    missing || contents.vacancy(&path).is_some(),
-                ));
-            }
+            let Port::Slot(source) = &port else {
+                unreachable!()
+            };
+            let joint_origin = self
+                .program
+                .joint_storage_origin(&self.program.signatures[self.function], source);
+            let joint_graph = joint_origin.map(|_| contents.subtree(&path));
+            let vacant = missing || contents.vacancy(&path).is_some();
             if contents.contains_always(&path) {
                 present.insert(port.clone());
             }
@@ -175,10 +204,16 @@ impl FunctionChecker<'_> {
                 exclusive.insert(port.clone());
             }
             frame.insert(port, positions);
+            if let (Some(origin), Some(graph)) = (joint_origin, joint_graph) {
+                let frontier = self.joint_frontier(&leaf, &leaf, &graph, span);
+                joint.entry(origin).or_default().push((frontier, vacant));
+            }
         }
         // Check each rigid storage-origin group's UNION, including eligible
-        // owned long-result leaves, not each receiver alone. Distinct frontiers
-        // must be compatible even when their supplier sets overlap. Outside
+        // owned long-result leaves, not each receiver alone. Acquisition covers
+        // the declared finite pointee frontier as well as the root. Q and absence
+        // of descriptor-storage conflicts are independent obligations, checked
+        // after cleanup even when marginal supplier/guard sets overlap. Outside
         // holders are deliberately not part of this minimum.
         for frontiers in joint.values() {
             use crate::check::authority::{Access, Requirement, proof::Proof};
@@ -186,6 +221,17 @@ impl FunctionChecker<'_> {
             for (index, (positions, missing)) in frontiers.iter().enumerate() {
                 if *missing {
                     continue;
+                }
+                if positions.iter().any(|held| {
+                    positions.iter().any(|target| {
+                        held != target && !self.capabilities.storage_permitted(held, target)
+                    })
+                }) {
+                    return Err(crate::source::Diagnostic::new(
+                        span,
+                        "B002",
+                        "joint frontier contains a protected descriptor slot",
+                    ));
                 }
                 permission = permission.and(&if positions.is_empty() {
                     Proof::no()
@@ -198,6 +244,15 @@ impl FunctionChecker<'_> {
                     }
                     for a in positions {
                         for b in others {
+                            if !self.capabilities.storage_permitted(a, b)
+                                || !self.capabilities.storage_permitted(b, a)
+                            {
+                                return Err(crate::source::Diagnostic::new(
+                                    span,
+                                    "B002",
+                                    "joint caller-storage frontiers must preserve descriptor-storage compatibility",
+                                ));
+                            }
                             permission = permission
                                 .and(&self.capabilities.permission(a, b))
                                 .and(&self.capabilities.permission(b, a));

@@ -158,21 +158,30 @@ impl Frame {
                     .iter()
                     .filter(|other| *other != old)
                     .chain(exposed)
-                    .all(|other| self.current_compatibility(old, other) == Proof::yes())
+                    .all(|other| {
+                        self.current_compatibility(old, other) == Proof::yes()
+                            && self.storage_permitted(old, other)
+                            && self.storage_permitted(other, old)
+                    })
             })
     }
 
+    // Producers check both Q and descriptor-storage compatibility for these
+    // current typed observations. Preserve the guard sets themselves: this
+    // conditional relation says nothing about an unselected/outside holder.
     pub(in crate::check::body) fn qualify_joint_frontiers(
         &mut self,
         group: &std::collections::BTreeSet<Position>,
     ) {
         for held in group {
-            assert_eq!(self.value(held).access, crate::ir::loans::Access::Exclusive);
-            self.set_population(held, held, Proof::yes());
+            if self.value(held).access == crate::ir::loans::Access::Exclusive {
+                self.set_population(held, held, Proof::yes());
+            }
             for target in group {
                 if held != target {
                     self.permissions
                         .insert((held.clone(), target.clone()), Proof::yes());
+                    self.storage.insert((held.clone(), target.clone()));
                 }
             }
         }

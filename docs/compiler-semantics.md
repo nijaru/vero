@@ -1395,8 +1395,10 @@ Caller substitutions cannot strengthen the group or equate receiver addresses.
 Current in-place children retain the storage lease, so a child through any grouped
 receiver cannot populate another frontier's fixed longer data origin. Detached
 owners can lend longer, but a suspended parent cannot be installed alongside its
-child. Producers check each eligible population AND ordinary Q between all frontiers
-in the origin group after complete cleanup on every normal exit. Calls can preserve
+child. Producers check each eligible population, ordinary Q and descriptor-storage
+compatibility across the finite declared reference frontier after complete cleanup
+on every normal exit. The frontier includes current pointee observations, not just
+the outer pointer. Calls can preserve
 compatibility across independent receivers despite overlapping candidate pools.
 Receiver/data outlives bounds still limit eligibility; unrelated storage-origin
 classes remain separate.
@@ -1406,22 +1408,32 @@ its independent origin groups).
 A child of current storage cannot reach that result origin; a detached owner can
 lend longer, but its suspended parent cannot be reinstalled. Every cleaned exit
 checks the combined current/result group, including both permission directions
-and distinct-occurrence populations for each group independently. Observed pointees
-below returned references are not owned result leaves. A second eligible class
+and distinct-occurrence populations for each group independently. Eligibility belongs
+to owned result leaves; their declared finite pointee observations participate in
+checking acquisition, but are not independently eligible result ports. Opaque T is
+not projected to invent additional guarantees. A second eligible class
 neither erases the first guarantee nor establishes compatibility between the classes.
 
 Calls apply this minimum to actual post-store current slots and qualifying result
-positions. Weak scatters additionally require the old-target closure below; the
-directed result context is insufficient. Displaced values and outside holders
-receive no new permissions. This grants no DATA, exact address, external-loan recovery
-or result-style storage waiver. Nested whole-T transport keeps its enclosing occurrence scope rather than
-treating independently apart leaves as independent whole suppliers.
+positions. `joint_frontier` captures current pointee views and selects only finite
+reference ports exposed by the declaration's schema. Actual type arguments may
+supply observations, but never additional qualified ports hidden by opaque T.
+Both Q and the separately checked absence of storage conflicts attach to these
+current values. Guard sets remain intact: this is not a general waiver based on Q,
+nor a promise about canonical MAY suppliers or outside holders. It grants no DATA,
+exact address or external-loan recovery. Weak scatters additionally require the
+old-target closure below; the directed result context is insufficient. Nested
+whole-T transport keeps its enclosing occurrence scope rather than treating
+independently apart leaves as independent whole suppliers.
 
 An ambiguous store also retains unselected old slots. Its possible-address union
 does not prove that every target belongs to the producer's checked population.
 Before qualifying such a store, the caller closes the complete rigid-origin group
-of old canonical slots or Incoming pointee populations: they must be mutually
-compatible and compatible in both directions with every exposed input. Repeated
+of old canonical slots or Incoming pointee populations, including their finite
+declared pointee frontiers: they must be mutually compatible and compatible in both
+directions with every exposed input. Closure checks actual descriptor-storage
+obligations separately from Q; disjoint data regions cannot discharge inherited
+slot guards. Repeated
 coordinates additionally require distinct-occurrence population Q. Same-current
 roles are a transition premise only, with population Q required for repeated roles;
 every coexisting unequal pair still needs both directions of ordinary Q. The joint

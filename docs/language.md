@@ -1116,8 +1116,11 @@ fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I
 }
 ```
 
-Producers check the complete eligible group after cleanup on every normal exit.
-Receiver identities and addresses remain separate. This also covers concrete nested
+Producers check the complete eligible group after cleanup on every normal exit,
+including its finite declared pointee capabilities and descriptor-storage obligations.
+Q alone does not discharge a real slot guard; the separately checked compatibility
+belongs only to the qualified current values. Receiver identities and addresses
+remain separate. This also covers concrete nested
 descriptor lists through repeated and imported helpers:
 
 ```vero
@@ -1553,9 +1556,16 @@ replace, matching, split_at_mut and get_mut. It takes out its ready remainder,
 reinstalls only the tail, and can return successive exclusive elements while earlier
 ones remain live. Native callers cover affine Drop, nonstatic shared/exclusive-reference
 rows, logical ZSTs, empty Never slices and tuple elements. This is an ordinary helper,
-not an Iterator trait or for-loop implementation. General nested lending remains
-limited; in particular, displacing an inner descriptor through a borrowed Link can
-still retain an unnecessarily short outer lease at a subsequent call.
+not an Iterator trait or for-loop implementation.
+
+The [imported nested Link helper](../tests/fixtures/lookup/nested.vro) replaces a
+stored exclusive descriptor with a ready spare and lends from the displaced value.
+Its caller retains successive results with nonstatic shared/exclusive fields, also
+through a same-interface helper that swaps inner descriptors. The actual old inner
+slots remain protected after both carriers end. Without displacement, a child still
+retains the continuing receiver's lease; a suspended parent cannot be reinstalled.
+This qualifies the finite declared frontier, not general opaque-family lending or
+nested resource publication.
 
 Slice `split_at_mut(mid)` checks `0 <= mid <= len` before forming child addresses,
 then returns jointly usable exclusive references to [0,mid) and [mid,len).

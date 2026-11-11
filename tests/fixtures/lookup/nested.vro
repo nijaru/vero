@@ -1,0 +1,20 @@
+pub struct Link['last, 'data, T] {
+    pub slot: &'last mut &'data mut T,
+}
+
+pub fn advance['outer, 'last, 'data, T](
+    link: &'outer mut Link['last, 'data, T],
+    spare: &'last mut &'data mut T,
+) -> &'last mut T {
+    let old = replace(&mut link.slot, spare)
+    &mut * *old
+}
+
+pub fn advance_swapped['outer, 'last, 'data, T](
+    link: &'outer mut Link['last, 'data, T],
+    spare: &'last mut &'data mut T,
+) -> &'last mut T {
+    let old = replace(&mut link.slot, spare)
+    swap(&mut *old, &mut *link.slot)
+    &mut * *old
+}

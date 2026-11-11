@@ -1813,6 +1813,11 @@ mod tests {
         frame.guard_region(&inherited, &slot);
         assert!(!frame.storage_permitted(&inherited, &right));
         assert!(!frame.storage_permitted(&inherited, &left));
+
+        // A weak update retains untouched old alternatives. Q between their
+        // data regions cannot close that context past an inherited slot guard.
+        frame.partition(&inherited, &right);
+        assert!(!frame.current_group_closed(&[inherited].into(), &[right].into()));
     }
 
     #[test]
