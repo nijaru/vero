@@ -344,12 +344,36 @@ SSH connection timed out during that qualification; the expanded workload was no
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
-| macOS arm64 | c2d811a | Stable 1.99.1 / 23.1.5 | Required gates, imported nested displacement and records/query CLIs; prior optional lookup/cursor, callback/search, tuple and splitting evidence retained below |
+| macOS arm64 | 6f9487a | Stable 1.99.1 / 23.1.5 | Required gates, ordinary assert/unwrap, imported Option resources and records/query CLIs; prior nested displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
 | Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
-At c2d811a, the workspace suites passed 952 tests in each profile: 253 library,
+At 6f9487a, the workspace suites passed 961 tests in each profile: 253 library,
+28 bounded-model, 34 native, one standalone runtime launcher and 645 semantic tests.
+Generated programs used optimization level 2 in both profiles. Latest-stable update,
+workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
+and standalone allocator/I/O tests passed. Relative documentation links and anchors
+passed across eight maintained documents. After adding the checker-only Never-unwrap
+case to the existing ghost-publication unit, both complete library suites passed again;
+production code was unchanged. That control publishes no DATA, conditional DATA or
+independently derived facts.
+
+Both CLI profiles checked, built and ran tests/fixtures/option_resources/use.vro with
+its imported pool.vro helper, and separately executed the built binaries. The exact
+output was 11/0/13/42/42/42/1042/0, one number per line: mutations survived Drop and
+recheckout, detachment left the pool empty, and the affine nonstatic-key payload was
+destroyed once. Both source files and std/{core,option}.vro passed fmt --check;
+formatter round trips retained the import and native output. Both profiles also
+checked and ran ordinary assert/unwrap source; false assert and None unwrap exited
+70 with the checked standard-source location. Semantic tests additionally exercised
+ordinary function values, shadowing, eager argument effects and cancellation.
+Intended ownership/lifetime rejections remained checker-only.
+Both profiles checked records main and ran main/query with the supplied input:
+3/name/mode/limit and cpu plus LF. No Linux, x86-64 or native32 checkpoint advances,
+and this does not qualify the complete streaming pipeline or general lending.
+
+At the prior c2d811a checkpoint, the workspace suites passed 952 tests in each profile: 253 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 636 semantic tests.
 Generated programs used optimization level 2 in both profiles. Formatting, strict
 all-target workspace Clippy, separate runtime rustfmt/clippy-driver and allocator/I/O
