@@ -89,8 +89,8 @@ writable owner slot and returns a scalar status. A failed payload or metadata
 allocation never publishes a new owner. Backend lowering neither recognizes
 public error names nor reconstructs library policy.
 
-The prelude also loads keyed `std.option` and `std.slice` once for memory and file
-graphs. Option is an ordinary nominal enum, not a Ty variant or Result alias.
+The prelude also loads keyed `std.core`, `std.option` and `std.slice` once for memory
+and file graphs. Option is an ordinary nominal enum, not a Ty variant or Result alias.
 Unshadowed Option/Some/None resolve to that standard declaration; imports and user
 names retain ordinary identity and shadowing. Bare-name patterns still bind, while
 `.None` or a qualified case tests absence. Ordinary checked nullary-constructor facts
@@ -98,6 +98,17 @@ also drive Name/Bracket expression execution. Slice's inherent member namespace 
 to the actual embedded slice module, not a filename or alias. Its get/get_mut bodies
 use ordinary bounds conditions, indexed borrowing and enum construction; no lookup
 intrinsic, native Option emitter or cursor-specific checking is added.
+
+The shadowable assert prelude name resolves to the actual std.core function declaration,
+including ordinary function-value formation. Its source body and Option.unwrap share a
+private `_trap() -> Never` primitive admitted only in those two keyed embedded modules.
+Unwrap itself is an ordinary consuming enum match. Constructor lookup leaves registered
+inherent members to function-value resolution, including through enum aliases; method
+names are not mistaken for missing variants. Neither operation grants new ownership
+permissions. The trap lowers directly to the existing runtime trap ABI and an unreachable
+terminator, with no placeholder result, caller cleanup or alternate evaluator. Hosted
+precondition failure reports status 70 and its checked standard-source span. An explicit
+std.core import reuses its prelude identity; source counts include that embedded file.
 
 Structural tuples have a distinct `Ty::Tuple(Vec<Ty>)` identity, not generated
 record declarations. Type-term substitution, numeric/component inference, origin

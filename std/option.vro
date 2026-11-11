@@ -4,18 +4,37 @@ pub enum Option[T] {
     Some(T)
 }
 
-impl[T] Option[T] {
+impl [T] Option[T] {
+    pub fn unwrap(self: Option[T]) -> T {
+        match self {
+            Some(value) => {
+                value
+            },
+            .None => {
+                _trap()
+            }
+        }
+    }
+
     pub fn as_ref['s](self: &'s Option[T]) -> Option[&'s T] {
         match self {
-            Some(value) => { Some(value) },
-            .None => { None }
+            Some(value) => {
+                Some(value)
+            },
+            .None => {
+                None
+            }
         }
     }
 
     pub fn as_mut['s](self: &'s mut Option[T]) -> Option[&'s mut T] {
         match self {
-            Some(value) => { Some(value) },
-            .None => { None }
+            Some(value) => {
+                Some(value)
+            },
+            .None => {
+                None
+            }
         }
     }
 }

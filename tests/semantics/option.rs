@@ -1,6 +1,6 @@
 use crate::{
     rejected_at,
-    support::{Directory, expect},
+    support::{Directory, expect, trap},
 };
 use std::process::Command;
 use vero::check_source;
@@ -98,6 +98,72 @@ fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
         "live loan",
         "value=None",
     );
+}
+
+#[test]
+fn native_unwrap_transfers_affine_payloads_and_reference_origins() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(self.n)}};\
+         fn extract[T](value:Option[T])->T{value.unwrap()};\
+         fn main()->I64{\
+         let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;\
+         {let token=extract_token(Some(Token{n:41}));let _=print_int(token.n);let _=extract(Some(token));};\
+         var backing=7;let reference=extract(Some(&mut backing));*reference=8;let _=print_int(backing);0}",
+        "option-unwrap",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"41\n41\n8\n",
+        b"",
+    );
+    check_source("type Maybe[T]=Option[T];fn main()->I64{let extract:fnptr(Option[int])->int=Maybe[int].unwrap;let value=Some(7);assert(extract(value)==7);assert(value.unwrap()==7);0}").unwrap();
+}
+
+#[test]
+fn unwrap_keeps_payload_slot_leases_and_ordinary_affine_acquisition() {
+    rejected_at(
+        "fn main()->I64{var value=Some(7);let found=value.as_mut().unwrap();value=None;let _=*found;0}",
+        "B002",
+        "live loan",
+        "value=None",
+    );
+    rejected_at(
+        "fn main()->I64{let value=Some(bytes());let first=value.unwrap();let second=value.unwrap();0}",
+        "B001",
+        "moved",
+        "let second=value.unwrap()",
+    );
+}
+
+#[test]
+fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
+    let directory = Directory::new();
+    let stderr = trap::source_message(
+        "<std/option.vro>",
+        include_str!("../../std/option.vro"),
+        "_trap()",
+        "precondition failed",
+    );
+    for (name, source) in [
+        (
+            "none-affine",
+            "struct Token{};impl Drop for Token{fn drop(self:&mut Token)->Unit{let _=print_int(91)}};fn main()->I64{let token=Token{};let absent:Option[Token]=None;let _=absent.unwrap();0}",
+        ),
+        (
+            "none-never",
+            "fn main()->I64{let absent:Option[Never]=None;absent.unwrap()}",
+        ),
+    ] {
+        let binary = directory.build(source, name);
+        expect(
+            &Command::new(binary).output().unwrap(),
+            70,
+            b"",
+            stderr.as_bytes(),
+        );
+    }
 }
 
 #[test]

@@ -2,6 +2,10 @@
 mod indexing;
 #[path = "semantics/option.rs"]
 mod option;
+#[path = "semantics/option_resources.rs"]
+mod option_resources;
+#[path = "semantics/preconditions.rs"]
+mod preconditions;
 #[path = "semantics/shared_search.rs"]
 mod shared_search;
 mod support;

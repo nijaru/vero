@@ -1,0 +1,68 @@
+import "pool.vro" as resources
+
+struct Token['a] {
+    key: &'a int,
+    n: int
+}
+impl ['a] Drop for Token['a] {
+    fn drop(self: &mut Token['a]) -> Unit {
+        let _ = print_int(*self.key + self.n)
+    }
+}
+
+fn borrowed() -> Unit {
+    var backing = 10
+    {
+        var pool = resources.Pool.new(&mut backing)
+        {
+            var lease = pool.checkout().unwrap()
+            * *lease.get_mut() = 11
+        }
+        {
+            var lease = pool.checkout().unwrap()
+            let _ = print_int(* *lease.get())
+            * *lease.get_mut() = 12
+        }
+        let detached = pool.checkout().unwrap().detach()
+        *detached = 13
+        match pool.checkout() {
+            .None => {
+                let _ = print_int(0)
+            },
+            Some(_) => {
+                assert(false)
+            }
+        }
+    }
+    let _ = print_int(backing)
+}
+
+fn affine() -> Unit {
+    let key = 1000
+    var pool = resources.Pool.new(Token {key: &key, n: 41})
+    {
+        var lease = pool.checkout().unwrap()
+        lease.get_mut().n = 42
+        let _ = print_int(lease.get().n)
+    }
+    {
+        let lease = pool.checkout().unwrap()
+        let _ = print_int(lease.get().n)
+        let detached = lease.detach()
+        let _ = print_int(detached.n)
+    }
+    match pool.checkout() {
+        .None => {
+            let _ = print_int(0)
+        },
+        Some(_) => {
+            assert(false)
+        }
+    }
+}
+
+fn main() -> I64 {
+    borrowed()
+    affine()
+    0
+}

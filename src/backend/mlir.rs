@@ -1406,7 +1406,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 }
             }
             Call::Builtin(builtin) => {
-                let value = self.builtin(*builtin, &prepared, ty);
+                let value = self.builtin(*builtin, &prepared, ty)?;
                 if self.module.program.inhabited(ty) {
                     Some(value)
                 } else {
@@ -1521,7 +1521,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
         self.initialized(&value, true);
         value
     }
-    fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Value {
+    fn builtin(&mut self, builtin: Builtin, args: &[Value], ty: &Ty) -> Option<Value> {
         // Collection, byte, and initialized exchange targets own descriptors.
         // Their trusted implementation accesses the declared referent, never
         // interprets descriptor storage as the owner handle slot.
@@ -1559,7 +1559,11 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ]
         });
         let args = swap.as_deref().unwrap_or(args);
-        match builtin {
+        Some(match builtin {
+            Builtin::Trap => {
+                self.trap(12);
+                return None;
+            }
             Builtin::Replace => {
                 // Raw relocation is atomic: no destructor or fallible operation
                 // occurs between displacing the old value and installing the new.
@@ -1804,7 +1808,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 );
                 self.unit()
             }
-        }
+        })
     }
     fn drop_function(module: &'m mut Module<'p>, id: usize) -> String {
         let ty = module.types.entries[id].ty.clone();

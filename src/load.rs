@@ -48,6 +48,7 @@ struct Loader {
 
 impl Loader {
     fn prelude(&mut self) -> source::Result<()> {
+        self.standard(stdlib::Module::Core)?;
         self.standard(stdlib::Module::Alloc)?;
         self.standard(stdlib::Module::Option)?;
         self.standard(stdlib::Module::Slice)?;

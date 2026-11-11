@@ -109,9 +109,10 @@ Private fields may contain private types. Declaration order does not affect visi
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.alloc`, `std.option` and `std.slice` select keyed embedded source, not package search.
-The prelude loads alloc, option and slice once; explicit imports reuse those identities. Ordinary filenames
-or aliases cannot gain the standard module's trusted primitives. In-memory checking
+`std.core`, `std.alloc`, `std.option` and `std.slice` select keyed embedded source,
+not package search. The prelude loads core, alloc, option and slice once; explicit
+imports reuse those identities. Ordinary filenames or aliases cannot gain the
+standard module's trusted primitives. In-memory checking
 supports shipped modules; relative imports need a project path. There are no build
 scripts, top-level executable initialization, or package discovery.
 
@@ -552,8 +553,13 @@ ByteView and records with observing Drop hooks, also compose in collections.
 Copied shared views retain their backing loans independently of the leases and pools.
 Concrete collections of `Lease[&mut Bytes]` also forward and return borrowed buffers
 to reusable pools; the pools continue retaining the original backing loans.
-These routes do not execute the complete design-only Option-based Pool/Lease
-specimen; pattern syntax and its current limits are described below.
+The [current-spelling Option-based Pool/Lease](../tests/fixtures/option_resources/pool.vro)
+also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters, ready
+borrowed-resource return from Drop, recheckout with mutations preserved, and detachment
+that leaves the pool empty. Affine payloads with nonstatic keys are destroyed once.
+Getter descendants retain the actual lease storage; ending a lease does not release
+backing retained in the pool. This does not execute the full streaming pipeline or
+qualify repeated opaque family effects.
 Whole-family List[T] forwarding also supports plain concrete Exclusive member graphs
 through results and writable member slots. Mutable generic helpers may forward,
 insert, and exchange whole lists without Copy/static bounds. A whole-base call
@@ -613,8 +619,11 @@ Option copyable, and every application requires Sized T even when no payload exi
 `as_ref(self: &Option[T]) -> Option[&T]` and its exclusive `as_mut` counterpart
 borrow the existing payload for the receiver origin; they neither acquire T nor
 manufacture a payload for None. Some references and their descendants retain the
-carrier's real loans. Option has no special propagation or catch protocol; match
-absence explicitly. Further adapters such as unwrap, ok_or and map are not delivered.
+carrier's real loans. Ordinary consuming `unwrap(self: Option[T]) -> T` returns the
+actual Some payload or invokes a defined trap on None, without unwinding. It grants
+no descriptor-extraction privilege and adds no Copy or static bound. Option has no
+special propagation or catch protocol; match absence explicitly. Further adapters
+such as ok_or and map are not delivered.
 
 Tuples are by-value structural products: `(int, Bool)` is a type, `(1, true)`
 a value, and `(int,)` / `(1,)` singleton forms. Parentheses without a comma
@@ -1372,8 +1381,8 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Beyond Option.as_ref/as_mut, ordinary Option/Result adapters and conveniences,
-including ok_or, map_err and unwrap, are future work.
+Beyond Option.as_ref/as_mut/unwrap, ordinary Option/Result adapters and conveniences,
+including Option.ok_or, Result.map_err and Result.unwrap, are future work.
 
 ## Numbers and conversions
 
@@ -1491,6 +1500,7 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 
 | Free operation | Current result |
 |---|---|
+| assert(condition) | Bool input, Unit on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
 | argument(index) | Result[Bytes,IoError], int index, executable at zero |
@@ -1798,10 +1808,15 @@ limited as described above. Current detailed
 proof/data-flow rationale belongs in compiler-semantics.md.
 
 Explicit fallible finalization APIs are not implemented. Traps, host panic, allocator
-termination, and process termination promise no cleanup/unwind. Source-defined hosted
-traps report best-effort reason and path:line:column (byte column), then exit 70.
-Executable labels do not require reading source files at runtime. No test result is
-qualification of arbitrary unsafe runtime or native generated code.
+termination, and process termination promise no cleanup/unwind. The shadowable prelude
+`assert(condition: Bool) -> Unit` is an ordinary eagerly evaluated std.core function,
+not a macro. True returns Unit; false invokes a defined trap. Its function value and
+qualified import follow ordinary calls. Argument cancellation occurs before invocation.
+Source-defined hosted traps report best-effort reason and path:line:column
+(byte column), then exit 70. Ordinary assert/unwrap wrappers report the checked trap
+site in the embedded standard source, not an injected caller location. Executable
+labels do not require reading source files at runtime. No test result qualifies
+arbitrary unsafe runtime or native generated code.
 
 `check` and the checking APIs accept library roots without main and check all bodies
 and imports. Imported functions named main are ordinary functions, not entry points.

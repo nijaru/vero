@@ -644,31 +644,34 @@ mod tests {
 
     #[test]
     fn generic_joint_frontiers_do_not_establish_metadata_separation_or_ghost_data() {
-        let program = crate::check_source(
-            "fn ghost['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->Option[&'d mut T]{loop{}};fn main()->I64{0}"
-        ).unwrap();
-        let function = program
-            .signatures
-            .iter()
-            .position(|signature| signature.name == "ghost")
-            .unwrap();
-        let signature = &program.signatures[function];
-        let slots = program.writable_slots(signature);
-        assert!(!slots.is_empty());
-        let frontiers = slots
-            .iter()
-            .filter(|(_, ty)| ty.borrow().is_some())
-            .collect::<Vec<_>>();
-        assert_eq!(frontiers.len(), 1);
-        for (source, _) in frontiers {
-            assert!(program.joint_storage_origin(signature, source).is_some());
-            assert!(program.fixed_data_receiver(signature, source).is_none());
+        for body in ["loop{}", "None[Never].unwrap()"] {
+            let source = format!(
+                "fn ghost['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->Option[&'d mut T]{{{body}}};fn main()->I64{{0}}"
+            );
+            let program = crate::check_source(&source).unwrap();
+            let function = program
+                .signatures
+                .iter()
+                .position(|signature| signature.name == "ghost")
+                .unwrap();
+            let signature = &program.signatures[function];
+            let slots = program.writable_slots(signature);
+            assert!(!slots.is_empty());
+            let frontiers = slots
+                .iter()
+                .filter(|(_, ty)| ty.borrow().is_some())
+                .collect::<Vec<_>>();
+            assert_eq!(frontiers.len(), 1);
+            for (source, _) in frontiers {
+                assert!(program.joint_storage_origin(signature, source).is_some());
+                assert!(program.fixed_data_receiver(signature, source).is_none());
+            }
+            assert!(!program.joint_result_origins(signature).is_empty());
+            let guarantees = &program.functions[function].capabilities;
+            assert!(guarantees.data.is_empty());
+            assert!(guarantees.data_when_present.is_empty());
+            assert!(guarantees.derived.is_empty());
         }
-        assert!(!program.joint_result_origins(signature).is_empty());
-        let guarantees = &program.functions[function].capabilities;
-        assert!(guarantees.data.is_empty());
-        assert!(guarantees.data_when_present.is_empty());
-        assert!(guarantees.derived.is_empty());
     }
 
     #[test]

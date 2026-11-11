@@ -1,0 +1,5 @@
+pub fn assert(condition: Bool) -> Unit {
+    if !condition {
+        _trap()
+    }
+}

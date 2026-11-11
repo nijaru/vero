@@ -472,7 +472,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
     expect(
         &cli().arg("check").arg(&source).output().unwrap(),
         0,
-        b"checked 5 source file(s)\n",
+        b"checked 6 source file(s)\n",
         b"",
     );
     let binary = directory.build_file(&source, "origin-aliases");
@@ -548,7 +548,7 @@ fn transparent_aliases_use_defining_modules_and_native_owned_layouts() {
     expect(
         &cli().arg("check").arg(&source).output().unwrap(),
         0,
-        b"checked 5 source file(s)\n",
+        b"checked 6 source file(s)\n",
         b"",
     );
     let binary = directory.build_file(&source, "aliases");
@@ -1559,7 +1559,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         .arg(&source)
         .output()
         .unwrap();
-    expect(&output, 0, b"checked 4 source file(s)\n", b"");
+    expect(&output, 0, b"checked 5 source file(s)\n", b"");
     for invalid in [false, true] {
         fs::write(
             &source,
@@ -1600,7 +1600,7 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
             .output()
             .unwrap(),
         0,
-        b"checked 4 source file(s)\n",
+        b"checked 5 source file(s)\n",
         b"",
     );
     let failed = cli()
@@ -1640,7 +1640,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         "import \"./shared.vro\"\npub fn value() -> I64 { shared.value() }",
     );
     let main = directory.write("main.vro", "import \"left.vro\"\nimport \"right.vro\"\nfn main() -> I64 { left.value() + right.value() }");
-    assert_eq!(vero::compile(&main).unwrap().source_count(), 7);
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 8);
     fs::write(
         &main,
         "import \"shared.vro\"\nimport \"./shared.vro\"\nfn main() -> I64 { 0 }",
@@ -1681,7 +1681,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         "import \"main.vro\" as root\npub fn value()->I64{root.finish()}",
     );
     fs::write(&main, "import \"worker-file.vro\" as worker\npub fn finish()->I64{4}\nfn main()->I64{worker.value()}").unwrap();
-    assert_eq!(vero::compile(&main).unwrap().source_count(), 5);
+    assert_eq!(vero::compile(&main).unwrap().source_count(), 6);
     let binary = directory.build_file(&main, "cycle");
     expect(&Command::new(binary).output().unwrap(), 4, b"", b"");
     for source in [
@@ -1705,7 +1705,7 @@ fn module_privacy_preserves_opaque_records_and_checks_external_access() {
     );
     let main = directory.write("main.vro", include_str!("fixtures/native/module_privacy_preserves_opaque_records_and_checks_external_access-2.vro"));
     let checked = cli().arg("check").arg(&main).output().unwrap();
-    expect(&checked, 0, b"checked 5 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 6 source file(s)\n", b"");
     let binary = directory.build_file(&main, "privacy");
     expect(
         &Command::new(binary).output().unwrap(),

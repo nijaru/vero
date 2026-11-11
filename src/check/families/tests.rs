@@ -140,6 +140,7 @@ fn main()->I64{0}
                     | "with_list"
                     | "either"
                     | "optional_input"
+                    | "unwrap"
                     | "optional_copy"
                     | "shell_copy"
                     | "optional_choice_copy"
@@ -400,6 +401,8 @@ fn main()->I64{0}
                 | "indirect_message"
         ) {
             OpaqueEffects::Finite(FiniteEffects::Owned)
+        } else if signature.name == "unwrap" {
+            OpaqueEffects::Preserved
         } else if signature.name == "drop" && !signature.parameters.types.is_empty() {
             // HookOwner's borrowed Self must retain its only unsupplied T slot.
             OpaqueEffects::Preserved

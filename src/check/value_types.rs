@@ -150,7 +150,7 @@ impl ValueTypes<'_> {
                 .imports
                 .contains_key(&prefix[0])
             {
-                return self.names.prelude_type(&prefix[0]);
+                return self.names.prelude_symbol(&prefix[0]);
             }
             None
         } else if prefix.len() == 2 {
@@ -254,7 +254,13 @@ impl ValueTypes<'_> {
             }
             _ => return Ok(None),
         };
-        self.applied_constructor(application, path.last().expect("nonempty"), span)
+        let name = path.last().expect("nonempty");
+        if let Some(owner) = owner(&application.application.ty)
+            && self.names.member(owner, name, self.module, span)?.is_some()
+        {
+            return Ok(None);
+        }
+        self.applied_constructor(application, name, span)
     }
 
     pub fn contextual_constructor(&self, name: &str, ty: &Ty, span: Span) -> Result<Constructor> {

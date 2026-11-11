@@ -157,6 +157,7 @@ impl BuiltinHeader {
                     Ty::Integer(ir::IntegerType::Int),
                 ],
             ),
+            Builtin::Trap => (Ty::Never, vec![]),
             Builtin::Bytes => (Ty::Bytes, vec![]),
             Builtin::List => match expected {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),

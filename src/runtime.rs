@@ -79,6 +79,7 @@ fn report_trap(code: i64, location: &[u8]) -> ! {
         9 => "integer conversion outside the destination range",
         10 => "text slice boundary invalid",
         11 => "negative capacity request",
+        12 => "precondition failed",
         _ => "invalid internal ABI",
     };
     if ignore_sigpipe().is_ok() {

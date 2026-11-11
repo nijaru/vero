@@ -429,9 +429,10 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
-    fn prelude_type(&self, name: &str) -> Option<Symbol> {
+    fn prelude_symbol(&self, name: &str) -> Option<Symbol> {
         let standard = match name {
             "Option" => crate::stdlib::Module::Option,
+            "assert" => crate::stdlib::Module::Core,
             _ => return None,
         };
         let module = self
@@ -449,7 +450,7 @@ impl Names<'_> {
             return None;
         }
         match name {
-            "Some" | "None" => match self.prelude_type("Option")? {
+            "Some" | "None" => match self.prelude_symbol("Option")? {
                 Symbol::Enum(id) => Some(id),
                 _ => unreachable!("standard Option declaration is an enum"),
             },
@@ -521,7 +522,7 @@ impl Names<'_> {
         if path.len() == 1
             && !self.symbols[owner].contains_key(name)
             && !self.inputs[module].imports.contains_key(name)
-            && let Some(symbol) = self.prelude_type(name)
+            && let Some(symbol) = self.prelude_symbol(name)
         {
             return Ok(symbol);
         }

@@ -191,9 +191,10 @@ allocation or raw slice formation here:
   the core's capture/activation/cancellation distinction.
 - Option.as_ref/as_mut borrow a present payload through the receiver. Consuming
   Option.unwrap returns that actual payload or traps on None. They are ordinary
-  library methods with those required contracts, not delivered APIs or extra
-  privileged ownership mechanisms. The core owns their required surface; the current
-  compiler has not delivered it.
+  library methods, not privileged ownership mechanisms. The current compiler delivers
+  these three methods and qualifies a [current-spelling Pool/Lease](../../../tests/fixtures/option_resources/pool.vro)
+  with an imported caller. That does not execute this complete pipeline or its
+  accepted-design syntax; the [current reference](../../language.md) owns support.
 - Result.map_err consumes the result and prepared callable, invoking it only for Err;
   constructors select explicit error variants. Numeric conversion is explicit.
 

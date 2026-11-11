@@ -422,8 +422,11 @@ a restriction. Replace an inadequate representation; revise the contract when a
 concrete semantic conflict or a cost comparison with a coherent alternative warrants
 it, before widening the affected slice. Existing field-publication and
 Result-based Pool/Lease qualification is cataloged in
-[conformance](conformance.md#coverage-and-evidence-navigation); it does not execute
-the Option design specimen or qualify repeated family effects.
+[conformance](conformance.md#coverage-and-evidence-navigation). The current-spelling
+Option-based Pool/Lease now also runs with ordinary borrowing getters, consuming
+unwrap, ready Drop return, recheckout and empty-pool detachment. The accepted eager
+assert and fatal unwrap use a defined trap, not a fabricated failure value. This does
+not qualify the full streaming pipeline or repeated opaque family effects.
 
 ## 2. Complete acquisition, calls, and cleanup together
 
@@ -618,7 +621,9 @@ Finite declared frontiers also carry separately checked descriptor-storage
 compatibility through imported generic nested displacement, including same-interface
 inner-descriptor swaps. Actual old slot leases and ordinary receiver-limited lending
 remain intact. This does not complete opaque-family lending or nested publication.
-Further Option adapters and ordinary trait-based iteration remain separate dependencies.
+Option.unwrap and the ordinary eager assert now support the imported Option-based
+Pool/Lease witness without a Result stand-in. Further Option adapters and ordinary
+trait-based iteration remain separate dependencies.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.
