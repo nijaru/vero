@@ -1,5 +1,12 @@
 # Native backend
 
+This describes the current native implementation, internal ABI and target limits,
+not additional source-language restrictions. [Core design](core-design.md) owns
+intended meaning, [language](language.md) current support, and
+[conformance](conformance.md) source-specific qualification. Use the
+[implementation route](README.md#implement-or-qualify-an-accepted-contract) when
+changing this machinery.
+
 ## One checked input
 
 `src/backend/mlir.rs` lowers the opaque `CheckedProgram` to MLIR's LLVM,

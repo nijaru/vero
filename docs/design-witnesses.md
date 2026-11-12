@@ -8,7 +8,10 @@ and [conformance](conformance.md) owns actual evidence.
 
 Each witness protects a meaningful interaction. Implementations may consolidate
 existing tests that cover it; this is neither a test-count target nor permission
-to change expectations to whatever the compiler currently does.
+to change expectations to whatever the compiler currently does. Proposed alternative
+outcomes belong to [open contract evaluations](roadmap.md#open-design-evaluations)
+until accepted at the core contract; reconcile the affected witness when adopting
+that change, not merely when a reviewer prefers it.
 
 ## Integrated stress test
 

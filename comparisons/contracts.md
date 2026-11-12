@@ -1,15 +1,17 @@
 # Contract review against the corpus
 
-This page asks one question per accepted Vero contract: what do the external
-implementations actually demonstrate, what contradicts the choice, and what can the
-corpus not falsify? Per-language source, versions, routes and remaining failures stay
-in the [implementation table](README.md#read-the-implementations) and each project's
-README. This is not another capability list and not a language ranking.
+This page owns comparative findings and their limits: what external models
+demonstrate, what challenges a Vero choice, and what the evidence cannot falsify.
+It does not adopt Vero semantics or rank languages. Per-language source, versions,
+routes and failures stay in the [reference map](README.md#select-reference-models)
+and each project's README; [roadmap](../docs/roadmap.md#open-design-evaluations) owns
+unsettled Vero evaluations.
 
-Evidence behind the cells: 45 shared CLI cases per full port, each project's focused
-controls and intended rejections, and the focused kernels. No Vero program was
-executed; the manual Rust lowerings model individual operations, not Vero syntax,
-reservation checking, or native lowering.
+Evidence behind the matrices: 45 shared CLI cases per full port, each project's
+focused controls and intended rejections, and the focused kernels. This comparative
+route does not execute Vero; the manual Rust lowerings model individual operations,
+not Vero syntax, reservation checking or native lowering. The separately labeled
+syntax review below uses primary documentation, not new execution or measurement.
 
 ## Models
 
@@ -125,11 +127,26 @@ annotation was compiled.
   item transport. This is a design correction motivated by that authoring cost,
   not corpus execution of Vero's new preparation rules or proof that every implicit
   reborrowing policy is equivalent.
-- **Linearity is not borrowing.** Granule and Linear Haskell both enforce single
-  consumption (including list elements) and preserve the actual refused owner, yet
-  neither supplies a reference type, stale-view invalidation, or destruction order.
-  This separates affine reuse from the loan/cleanup contracts rather than treating
-  them as one feature.
+- **Linearity is not borrowing.** Bend 2, Granule and Linear Haskell execute
+  selection/refusal with single-owner values and no reference type. Inspection
+  consumes or rebuilds values; retained views, lease invalidation, in-place recovery
+  and borrowed Drop are absent by construction. Bend's explicit kind quantities
+  and helper definitions for local matches expose the cost of no traits or inference
+  in that kernel. ATS instead retains borrowing helpers and same-allocation recovery;
+  Valen's owned kernel leaves borrowed routes unqualified. These are different
+  contracts, not one reference-free ownership model.
+- **Static view invalidation is a separate axis.** C++/Swift generation checks,
+  Mojo origins and Hylo scoped projections preserve or reject views by different
+  mechanisms. Noncopyable ownership plus runtime generation does not yield Vero's
+  static backing guarantee, and Vero's loans do not supply their runtime reuse or
+  reclaim-on-drop policies.
+- **Storage reclamation and resource completion differ.** OCaml, Haskell, Go,
+  Gleam, Elixir, Pony, Roc and Koka localize cleanup through scopes, defer, try/after
+  or effects; those APIs supply contracts beyond storage reclamation. Lean's RC
+  closes file handles when the last reference disappears, including escaped
+  references, rather than promising Vero's lexical Drop order. Immutable storage
+  (Gleam, Elixir, Roc) returns replacements instead of recovering an owner in place;
+  Swift COW permits escaping slices and can move mutation cost later.
 
 ## Contracts the corpus cannot falsify
 
@@ -269,6 +286,52 @@ annotation was compiled.
   explicit `destroy`. The corpus establishes that the *API* shape survives without
   lexical destruction; it never produces an observation that requires
   reverse-declaration order or a hook before field cleanup.
+
+## Syntax and authoring evidence
+
+**Primary-source review, 2026-11-12; not new execution or an authoring study.**
+The [source map](README.md#syntax-and-authoring-sources) identifies editions, rolling
+pages and local counterparts. These observations constrain comparisons; they do not
+select the outcomes of the [open Vero evaluations](../docs/roadmap.md#open-design-evaluations).
+
+- **Names and abstraction need not imply wrappers.** Rust use declarations preserve
+  identity through re-exports; Haskell export lists/module exports and OCaml
+  signatures, inclusion and local opens offer different facade boundaries. Rust's
+  argument-position impl Trait is an anonymous generic parameter, not mandatory
+  boxing. Its explicit generic-argument surface differs from a named parameter.
+  These are viable ways to reduce repeated qualification or bounds, not proof that
+  their complete module/coherence/inference rules should be imported into Vero.
+- **Propagation notation and failure policy are separate.** Rust postfix ? and Zig
+  prefix try permit ordinary expression sequencing under different carrier/type
+  rules. Either placement can express Vero's selected owner transfer without an
+  inherent runtime penalty. That does not settle the reading/writing benefit of
+  supporting both, their operand grouping, or their interaction with catch. Swift's
+  try, try? and try! are not synonym evidence: the latter forms change failure
+  behavior. Elixir's with guidance warns that flattened else handling loses stage
+  context and recommends normalizing failures at their source. Explicit error
+  wrapping can carry useful recovery information rather than being mere verbosity.
+- **Flat callback syntax retains a function boundary.** Gleam use makes the remaining
+  block a callback; its guide warns against excessive use. Vero's
+  [flat composition](../docs/specimens/closures/README.md#explicit-flat-callback-boundaries)
+  deliberately retains an explicit fn header. Swift trailing closures and Ruby
+  blocks reduce call ceremony, but Ruby lambda/proc distinctions show why return
+  destination and arity still matter: a nonlambda proc can return from its defining
+  method or fail after that context has ended. None of these surfaces alone supplies
+  Vero's capture, lending or deterministic-cleanup contract.
+- **Capture construction and invocation are different choices.** Go method values
+  evaluate and save their receiver at construction; the receiver's value/pointer
+  type affects what is retained. A mutating closure body does not by itself decide
+  whether a language should borrow external state or own a snapshot. Vero's
+  [inferred invocation access](../docs/core-design.md#contextual-closures-and-captures)
+  does not infer capture ownership. Compare source reuse, escaped state and cleanup
+  when evaluating a different capture policy, not just the closure body.
+- **Output convenience does not determine an I/O failure contract.** Rust println
+  [panics on stdout write failure](https://doc.rust-lang.org/std/macro.println.html).
+  Swift's [print implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Print.swift)
+  supplies a nonthrowing, newline-default convenience, but that file alone does not
+  establish the underlying stdout failure policy. Neither source chooses Vero's
+  policy or proves allocation-free generic formatting. Compare message authoring,
+  exact bytes, error handling and external completion separately.
 
 ## Writer progress invariants and native schedules
 
@@ -545,6 +608,10 @@ exposes `Insertion[T: Type]` and `LinearInsertion[T: Linear]` separately because
 unified generic carrier is a recorded compiler failure; Mojo's stored `Row` is
 `Copyable`, so "owned row" means an owned payload allocation, not an affine row.
 
+Shared regressions also exposed a delimiter-first Rust parser bug and Go/OCaml
+SIGPIPE-policy mismatches. Those were corrected port adapters, not findings about
+the languages themselves.
+
 Source-level nuances the matrix compresses:
 
 - **Success disposal is a library capability, not a CLI behavior.** OCaml
@@ -576,12 +643,11 @@ Source-level nuances the matrix compresses:
    Vero's declared interface guarantee. This motivates an abstract retained-item
    witness, not a restriction on its accepted outcome. The [roadmap](../docs/roadmap.md)
    owns migration dependencies and sequencing.
-2. **Extend bounded generic borrowed `Drop` publication.** The current-syntax
-   Result-based Pool/Lease and unknown-T cleanup have source/native coverage;
-   [conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns the
-   exact routes and limits. Repeated publication, ungrounded source-less cycles and
-   the wider interface-only DATA boundary remain. Generic hook instantiation or pure variant
-   disposal alone is not qualification of those broader contracts.
+2. **Borrowed-resource publication needs Vero evidence.** External cleanup and generic
+   hook instantiation do not qualify transferred-loan publication in Vero.
+   [Conformance](../docs/conformance.md#coverage-and-evidence-navigation) owns actual
+   source/routes and gaps; the [roadmap](../docs/roadmap.md) owns remaining dependencies.
+   Do not derive either support or a new restriction from the comparison matrix.
 3. **Determinism is a stated goal, not a workload outcome.** If lexical order and hook
    sequencing are load-bearing, one observable-ordering workload (a device or file
    handle whose close effects are visible) would support it; the current corpus cannot.

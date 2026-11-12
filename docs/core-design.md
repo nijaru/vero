@@ -8,7 +8,10 @@ This document owns intended syntax and semantics, including breaking changes;
 [conformance](conformance.md) evidence.
 Examples below use the accepted language and are design examples until the
 language reference explicitly declares their support. Acceptance of this design
-is not a soundness proof or a stability milestone.
+is not a soundness proof or a stability milestone. The
+[documentation routes](README.md#start-with-the-readers-task) separate contract review
+from compiler migration; [open evaluations](roadmap.md#open-design-evaluations)
+identify unchosen alternatives without amending this baseline.
 
 ## Contents
 

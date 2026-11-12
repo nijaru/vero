@@ -1,113 +1,102 @@
 # Documentation
 
-The accepted language has been redesigned; the current compiler has not yet completed
-that migration. Choose the owner for the question rather than treating every example
-as currently executable. Research and old commits do not override these owners.
+The accepted language and the partially migrated compiler are different subjects.
+Choose a route below; research, reviewer reports and historical commits do not
+override the maintained contracts. A design example is not a support claim.
 
 ## Start with the reader's task
 
-- **Run and learn:** [build and run](../README.md#build-and-run), then the
-  [standalone basics](../examples/README.md#start-small),
-  [ownership walkthrough](learn.md), [borrowed resources and retry](../examples/README.md#borrowed-resources-and-owned-recovery),
-  [collections of checked-out buffers](../examples/README.md#checked-out-buffers-in-a-collection),
-  [leases of shared views](../examples/README.md#leases-of-shared-buffer-views),
-  [collection writer cleanup](../examples/README.md#borrowed-writers-in-a-collection),
-  and [records program](../examples/README.md#records-parser-and-queries).
-- **Look up a current rule:** [language reference](language.md). Use its topic links
-  rather than assuming an accepted-design snippet is supported.
-- **Choose an argument contract:** [types and acquisition](language.md#types-and-access)
-  and [receiver adjustment](language.md#inherent-methods).
-- **Return or retain a view:** [references and origins](language.md#references-and-function-origins).
-  Check the difference between descriptor-slot children and whole displacement.
-- **Review what inference means:** the [chosen checked-interface view](core-design.md#checked-interface-inspection)
-  exposes resolved contracts without body privileges. The inspect command is not
-  implemented yet; the [numeric example](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference)
-  specifies its required output. [Generic application rules](core-design.md#declaration-scoped-applications)
-  distinguish local inference/fallback from fixed named interfaces.
-- **Extract a helper or debug borrowing:** [authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks)
-  describe required behavior; the language reference describes today's limits.
-- **Understand cleanup and failures:** [current cleanup](language.md#cleanup-and-execution-limits)
-  and the [accepted completion contract](core-design.md#8-cleanup-and-fallible-completion).
-- **Stress the chosen borrowing model:** [borrowed-buffer pipeline](specimens/streaming-pipeline/README.md)
-  contains design-only library/driver source and refactoring/failure mutations, not
-  compiler support or execution evidence.
-- **Stress collection ownership:** [row-store source](specimens/row-store/README.md)
-  combines retained mutable elements, owned remainders, initialized optional slots,
-  and fallible array construction. It is design-only, not compiler support.
-- **Stress text and byte boundaries:** [UTF-8 document/report source](specimens/text-records/README.md)
-  combines owner-preserving rejection, temporary lookup keys, byte-coordinate edits,
-  explicit text publication and a bounded stable metadata index. It is design-only,
-  not compiler support.
-- **Stress numeric composition:** [decimal report source](specimens/numeric-report/README.md)
-  combines checked parsing/totals, generic failure ownership, affine operator outputs,
-  named/piped call preparation, explicit size conversions and resumable byte output.
-  It is design-only, not compiler support.
-- **Design reference-heavy APIs:** [bounded reference inspection](core-design.md#reference-inspection)
-  keeps known shared/scalar use separate from reference transport. The
-  [iterator caller](specimens/stdlib/iteration.vro) and
-  [negative controls](design-witnesses.md#reference-inspection-controls) are
-  design-only; the [current reference](language.md#types-and-access) owns support.
-- **Audit standard-library algorithms:** [slice search/sort, iterator adapters and lending selection](specimens/stdlib/README.md)
-  provide complete generic bodies, integer boundaries, and affine borrowed-record
-  callers with comparison failure and cleanup. They are design-only, not compiler support.
-- **Stress closure APIs:** [local, returned, stateful, consuming and lending callbacks](specimens/closures/README.md)
-  combine ordinary callable ownership, trait factory outputs and result relationships. This is design-only,
-  not compiler support.
-- **Stress error composition:** [typed loading and owned recovery](specimens/error-composition/README.md)
-  combines explicit error wrapping, lexical recovery, infallible extraction and retry
-  with actual input/state. Handler heads use ordinary match cleanup, not try's region. This is design-only, not compiler support.
-- **Compare language alternatives:** the [reference map](../comparisons/README.md#select-reference-models)
-  connects complete programs, focused kernels and source/documentation-only models,
-  including storage and GPU alternatives. [Contract review](../comparisons/contracts.md)
-  owns findings from the executable corpus and its limits. Compare the relevant
-  implementations and refactorings, not just surface examples or whether another
-  language reproduces Vero's choices; external execution does not establish Vero
-  pipeline support or a performance ranking.
-- **Review storage and optimization:** [effects and hosted storage](core-design.md#optimization-effects-and-hosted-storage)
-  distinguish physical allocation from source ownership, failure and cleanup. The
-  [comparative review](../comparisons/contracts.md#storage-staging-and-optimization-review)
-  examines persistent data and static computation without adopting a managed-data default
-  or const-function syntax.
-- **Evaluate a design change:** start with the [goals and trade-offs](constitution.md#decision-priorities),
-  the [semantic invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices),
-  the affected core contract, and a complete program or refactor
-  whose expected behavior is independently specified. Compare syntax, semantics,
-  source complexity, runtime costs, and compiler costs together. A current rejection
-  may expose a checker limit rather than a language-design failure.
-- **Choose an implementation slice:** start with the [readiness and qualification focus](roadmap.md#readiness-and-qualification-focus)
-  with the current reference and conformance evidence. Establish the required source
-  behavior before choosing checker machinery; architecture describes the current
-  implementation, not requirements to preserve.
+### Develop or review the language contract
 
-The walkthrough teaches supported behavior, the reference owns its exact rules,
-and the design owns intended meaning. None is a second capability inventory.
+1. Read the [goals and trade-offs](constitution.md#decision-priorities) and the
+   [invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices).
+2. Read the full affected [core contracts](core-design.md), then the connected
+   [complete programs](#contract-topics-and-combined-programs) and
+   [witness outcomes](design-witnesses.md). Evaluate ordinary authoring and refactors,
+   not just consistency or compiler acceptance.
+3. Select relevant countermodels through the [reference map](../comparisons/README.md#select-reference-models)
+   and [comparative evidence](../comparisons/contracts.md). Distinguish source review,
+   external execution and measured cost; compare changed guarantees as well as syntax.
+4. Check [open evaluations](roadmap.md#open-design-evaluations). A proposal stays open
+   until deliberately reconciled at the semantic owner; implementation gaps alone
+   do not establish a design flaw.
+
+For agent procedure, use [language-contracts](../.agents/skills/language-contracts/SKILL.md).
+Independent reviews should start from the same pinned revision, goals and source
+map, not another model's conclusions. Findings need a concrete consequence under
+full interacting contracts. Accepted policies are revisable; reviews are evidence,
+not votes or automatic amendments.
+
+### Implement or qualify an accepted contract
+
+1. Establish the intended behavior from the affected core contract and witnesses.
+2. Read [current support and gaps](language.md) and the
+   [dependency/qualification focus](roadmap.md#readiness-and-qualification-focus).
+3. Inspect relevant [compiler architecture](compiler-semantics.md),
+   [backend](backend.md) and source. Existing representation is not a source-language
+   constraint to preserve.
+4. Follow [required verification](conformance.md#required-commands). Update actual
+   support and source-specific evidence only for the route delivered.
+
+For agent procedure, use [compiler-implementation](../.agents/skills/compiler-implementation/SKILL.md).
+Resolve an unsettled contract before implementing the affected behavior; independent
+accepted work need not wait. A migration slice updates checking, native lowering,
+diagnostics, standard APIs, callers and the implemented reference together.
+
+### Run, learn or look up supported behavior
+
+Start with [build and run](../README.md#build-and-run),
+[standalone basics](../examples/README.md#start-small) and the
+[ownership walkthrough](learn.md). The [example guide](../examples/README.md)
+includes borrowed resources/retry, collections of checked-out buffers and shared
+views, writer cleanup, and the records parser/query workload.
+
+The [language reference](language.md) owns exact current rules, including
+[types/acquisition](language.md#types-and-access),
+[receiver adjustment](language.md#inherent-methods),
+[references/origins](language.md#references-and-function-origins), and
+[cleanup/execution limits](language.md#cleanup-and-execution-limits).
+Walkthroughs explain that subset; they are not another capability inventory.
 
 ## Maintained owners
 
 | Question | Owner | Status |
 |---|---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) | Accepted priorities and constraints |
-| What does the intended language mean? | [Core design](core-design.md) | Chosen scoped CPU language, including breaking contracts |
-| Which interactions must that design support? | [Design witnesses](design-witnesses.md) | Expected behavior, not execution evidence |
+| What does the intended language mean? | [Core design](core-design.md) | Accepted CPU-core contract, revisable through explicit reconciliation |
+| Which combined outcomes must it support? | [Design witnesses](design-witnesses.md) and linked specimens | Expected behavior and complete design programs, not execution evidence |
+| What do other models establish? | [Comparison map](../comparisons/README.md), [contract review](../comparisons/contracts.md), per-project pages | Source/evidence boundaries, findings, versions and route limits; not adopted Vero decisions |
+| Which choices remain under evaluation? | [Roadmap open evaluations](roadmap.md#open-design-evaluations) | Unchosen alternatives and discriminating questions |
+| Which implementation dependencies come next? | [Roadmap](roadmap.md) | Sequencing of dependency-closed slices, not a second support inventory |
 | What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
-| What should be reviewed or implemented next? | [Roadmap](roadmap.md) | Qualify existing programs through dependency-closed compiler slices; refine contracts for concrete problems |
-| How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR implementation, not future language requirements |
-| How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI, runtime/target limits |
-| What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints, gaps |
-| How do I run examples? | [Example guide](../examples/README.md) | Standalone basics and the records CPU workload; current source and output/error behavior |
+| How does the current compiler work? | [Compiler architecture](compiler-semantics.md) | Existing checker/IR machinery |
+| How is native code built? | [Backend](backend.md) | Existing tooling, internal ABI and runtime/target limits |
+| What has actually been verified? | [Conformance](conformance.md) | Required commands, exact source/route checkpoints and historical gaps |
+| How do I run examples? | [Example guide](../examples/README.md) | Current source, commands and output/error behavior |
 
-The language reference owns compiler support and remaining gaps. Internal checker
-authority machinery is not another source-level protocol or a compatibility
-commitment. Core-design examples may use still-unimplemented facilities;
-README/records and walkthrough examples target the current compiler.
+## Contract topics and combined programs
 
-A migration slice updates source checking, complete native lowering, diagnostics,
-callers, and the implemented reference together. Passing an earlier subset or reading
-an accepted witness does not establish new support. Conformance alone owns platform
-claims. Changes to an accepted contract need explicit reconciliation, not an alternative
-private specification or an appended contradictory plan.
+The specimens below exercise the **accepted design**, often beyond current compiler
+support. Their expected outcomes guide review and implementation; neither reading
+nor editing them establishes execution. Use the language reference for support and
+conformance for qualification.
 
-Repository documentation serves language users, reviewers, and implementers. Keep
-contracts, usage, reproducible evidence, and rationale needed to understand a
-trade-off here. Personal workflow, session state, and private research are not
-prerequisites for understanding or contributing to the design.
+| Topic | Contract and complete program |
+|---|---|
+| Inference and visible interfaces | [Declaration-scoped applications](core-design.md#declaration-scoped-applications), [checked-interface inspection](core-design.md#checked-interface-inspection), and [numeric inference views](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference); the inspect command is planned, not implemented |
+| Helper extraction and ordinary authoring | [Numeric/layout authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) and [cohesive refactors](design-witnesses.md#cohesive-surface-refactors) |
+| References and input preparation | [Bounded reference inspection](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
+| Borrowed-buffer processing | [Streaming pipeline](specimens/streaming-pipeline/README.md): refusal, retained-item retry, cleanup and completion |
+| Collection ownership | [Row store](specimens/row-store/README.md): retained mutable elements, owned remainders, optional initialized slots and fallible arrays |
+| Text/byte boundaries | [UTF-8 document/report](specimens/text-records/README.md): actual-owner refusal, temporary keys, edits, publication and bounded indexing |
+| Numeric composition | [Decimal report](specimens/numeric-report/README.md): parsing/totals, generic errors, affine operators, named/piped preparation, sizes and resumable output |
+| Generic algorithms and lending | [Standard-library algorithms](specimens/stdlib/README.md): search/sort, adapters, lending selection, integer boundaries and failure cleanup |
+| Callable values | [Closure programs](specimens/closures/README.md): local, returned, stateful, consuming and lending callbacks, factory outputs and result relationships |
+| Error composition | [Typed loading and owned recovery](specimens/error-composition/README.md): explicit wrapping, lexical handlers, infallible extraction and retry with actual state |
+| Cleanup and external completion | [Completion contract](core-design.md#8-cleanup-and-fallible-completion) and streaming/closure programs; handler-head cleanup is distinct from successful propagation's region |
+| Storage and optimization | [Effects/hosted storage](core-design.md#optimization-effects-and-hosted-storage) and [comparative review](../comparisons/contracts.md#storage-staging-and-optimization-review): source ownership versus allocation, destruction, persistence and static computation |
+
+Reconcile an adopted correction at these owners rather than appending contradictory
+plans or creating a second specification. Keep contracts, usage, reproducible
+evidence and necessary rationale self-contained here; personal workflow, session
+state and private research are not prerequisites for reviewing the language.

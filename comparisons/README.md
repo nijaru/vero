@@ -185,6 +185,31 @@ capabilities or limitations. Vero's intended meaning remains in
 [device-boundary witnesses](../docs/design-witnesses.md#parallel-and-device-boundary-compatibility)
 are requirements, not GPU execution evidence.
 
+## Syntax and authoring sources
+
+Use these primary sources alongside the local programs, not as a feature checklist.
+Source review on **2026-11-12** covered the selected topics below, not every facility
+or the whole current release. Pinned editions are identified; rolling documentation
+must be rechecked when a recommendation depends on current behavior. Source-only
+review neither qualifies a local port nor demonstrates an authoring or runtime win.
+[Contract review](contracts.md#syntax-and-authoring-evidence) owns the resulting
+observations; [open evaluations](../docs/roadmap.md#open-design-evaluations) own
+unsettled Vero questions.
+
+| Model / source route | Useful comparison and evidence boundary |
+|---|---|
+| Rust: [use declarations](https://doc.rust-lang.org/reference/items/use-declarations.html), [anonymous bounded parameters](https://doc.rust-lang.org/reference/types/impl-trait.html), [propagation](https://doc.rust-lang.org/reference/expressions/operator-expr.html) | Re-export identity, named versus anonymous generic slots, postfix sequencing; rolling reference, with the [local program](rust/README.md) owning its execution route |
+| Zig [0.15.2 reference](https://ziglang.org/documentation/0.15.2/) | Prefix try/catch, explicit cleanup and structural specialization; compare the [local pipeline](zig/README.md), without attributing static loan guarantees to it |
+| Haskell [2010 modules](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html) and [local program](haskell/README.md) | Export lists, module facades, typeclass abstraction and functional sequencing; distinguish Haskell 2010 from compiler extensions and the Linear Haskell kernel |
+| OCaml [5.4 modules](https://ocaml.org/manual/5.4/moduleexamples.html), [polymorphism](https://ocaml.org/manual/5.4/polymorphism.html), [local program](ocaml/README.md) | Signatures, inclusion/local opens, functors and value restriction; lightweight functional abstraction is not an affine resource contract |
+| Go [specification](https://go.dev/ref/spec) and [local program](go/README.md) | Method-value receiver capture, interfaces, explicit errors and constants; rolling spec, not static lifetime evidence |
+| Gleam [use](https://tour.gleam.run/advanced-features/use/), [pipelines](https://tour.gleam.run/functions/pipelines/), [local program](gleam/README.md) | Flat callback composition and argument placement; official use guidance also discusses readability costs, not just concision |
+| Elixir [special forms](https://elixir.hexdocs.pm/Kernel.SpecialForms.html) and [local program](elixir/README.md) | with sequencing and stage-specific failure context; rolling documentation, BEAM/macros rather than Vero control or ownership |
+| Ruby [4.0 Proc](https://docs.ruby-lang.org/en/4.0/Proc.html) | Lightweight blocks, lambda/proc arity and return destinations; documentation-only, **no local port or execution** |
+| Swift [closure guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Closures.md), [typed throws proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), [local program](swift/README.md) | Trailing closures, capture and typed failure modes; the local program is not a typed-throws affine witness, and the guide is rolling |
+| Mojo [local program](mojo/README.md) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Access conventions versus reference values; the proposal is an implemented **October 2024 historical design** (excluding its future directions), not a current-version syntax specification |
+| Koka [book](https://koka-lang.github.io/koka/doc/book.html), [local program](koka/README.md), and [focused models](probes/README.md) | Effect/handler composition, scoped projections, uniqueness and linear alternatives; select the relevant model and its exact evidence route rather than treating newer syntax as a benefit itself |
+
 ## What is and is not matched
 
 Compare observable application behavior separately from interface guarantees:
@@ -202,35 +227,13 @@ Compare observable application behavior separately from interface guarantees:
 
 ## Findings
 
-Corpus-level findings below concern differences between evidence routes and actual
-adapter defects. [Contract review](contracts.md) owns per-contract verdicts, including
-refused-owner return, helper extraction, progress and reborrowing. Per-project pages
-own versions, commands, focused controls and remaining failures.
-
-- **Affine reuse without borrowing is viable.** Bend 2, Granule and Linear Haskell
-  execute shared selection/refusal kernels with single-owner values and no reference
-  type. In those models inspection consumes or rebuilds the value, so retained
-  views, lease invalidation, in-place recovery and borrowed Drop are absent by
-  construction; Bend 2's explicit kind quantities and helper defs for local matches
-  are the observable cost of no traits or inference in that kernel. ATS instead
-  retains borrowing helpers and same-allocation recovery, and Valen's owned kernel
-  leaves borrowed routes unqualified; both differ from Vero's contract without being
-  reference-free.
-- **Static view invalidation is a separate axis.** C++/Swift generation checks,
-  Mojo origins and Hylo scoped projections preserve or reject views by different
-  mechanisms. Noncopyable ownership plus runtime generation does not yield Vero's
-  static backing guarantee, and Vero's loans do not supply their runtime reuse or
-  reclaim-on-drop policies.
-- **Storage reclamation and resource completion differ.** OCaml, Haskell, Go,
-  Gleam, Elixir, Pony, Roc and Koka localize cleanup through scopes, defer, try/after
-  or effects; those APIs supply contracts beyond storage reclamation. Lean's RC
-  closes file handles when the last reference disappears, including escaped
-  references, rather than promising Vero's lexical Drop order. Immutable storage
-  (Gleam, Elixir, Roc) returns replacements instead of recovering an owner in place;
-  Swift COW permits escaping slices and can move mutation cost later.
-- **Concrete ports expose real adapter defects.** Shared regressions found a
-  delimiter-first Rust parser bug and Go/OCaml SIGPIPE-policy mismatches. Those were
-  fixes in the ports, not evidence about the corresponding languages.
+[Contract review](contracts.md) owns comparative findings: ownership versus
+borrowing, view invalidation, cleanup versus reclamation, actual refused owners,
+helper extraction and progress. Its [source verification](contracts.md#source-verification)
+separates port adapter defects from language properties, and its
+[syntax review](contracts.md#syntax-and-authoring-evidence) records documentation-only
+observations. Per-project pages own versions, commands and focused failures;
+this map does not maintain a second set of verdicts.
 
 The corpus is not an authoring study or performance comparison. No human/agent
 superiority, Vero execution of the pipeline, general soundness, native OOM behavior,

@@ -43,6 +43,31 @@ design-only source needs a named contract, composition or comparative question,
 not simply an unimplemented feature. A hash map is not a prerequisite for qualifying
 the existing collection/recovery programs.
 
+### Open design evaluations
+
+These questions are **open, not adopted changes or an implementation queue**.
+The linked core contracts remain the baseline until an alternative is deliberately
+accepted and reconciled there. Prior recommendations and reviewer agreement do not
+settle them. Research a question when it affects a concrete design task; independent
+implementation of accepted behavior need not wait for this list to be exhausted.
+
+| Question and current contract | Comparison that can resolve it |
+|---|---|
+| **Propagation spelling:** [Result propagation](core-design.md#11-errors-hosted-entry-and-io) selects prefix try; [current support](language.md#accepted-core-work-not-yet-implemented) differs. Should the intended surface use postfix ?, prefix try, or both? | Compare the complete [loader](specimens/error-composition/README.md) and [numeric report](specimens/numeric-report/README.md), including chained projections/calls, error adaptation, binary operands, pipes, nested Results, formatting and temporary cleanup. Keep lexical catch separate; aliases need a concrete authoring benefit, not an invented runtime penalty. |
+| **Printing and message formatting:** [hosted I/O](core-design.md#11-errors-hosted-entry-and-io) specifies conveniences and explicit failure policies. Which text-first print/newline/error policy and streamable formatting API best serve ordinary messages? | Compare a greeting and a real multi-field report, including output/flush failure, borrowed temporaries and allocation. Separate diagnostic Debug, exact bytes and user-facing messages; assess ordinary library solutions before requiring new syntax. Neither fatal void-returning print nor interpolation is adopted by this question. |
+| **Names and library facades:** [module lookup](core-design.md#declarations-modules-and-lookup) excludes item imports/re-exports; [function-value application](core-design.md#declaration-scoped-applications) selects one instantiation. Would explicit facades or static declaration aliases avoid repeated wrappers and qualification? | Refactor a public library and an imported generic callback. Compare selective imports, explicit re-exports and static declaration aliases while tracking canonical type/trait identity, coherence, labels, defaults and opaque result identity. This does not require deciding a package system. |
+| **Capture and reference preparation:** [captures](core-design.md#contextual-closures-and-captures) default to shared places; [reference inspection](core-design.md#reference-inspection) is bounded. Would borrow-strength inference, an owning capture remainder, or additional type-directed preparation reduce routine ceremony? | Compare stored, escaping and lending callbacks with Copy snapshots, affine resources, mutable slots and transported references. Separate capture acquisition from inferred invocation access; expose changed dependencies, source usability and destruction timing rather than inferring ownership from escape. |
+| **Inference under refactoring:** [declaration applications](core-design.md#declaration-scoped-applications) combine local inference, fallback defaults and contextual constructors. Is their source predictability worth the interaction? | Use the [loader's contextual-default controls](specimens/error-composition/main.vro): qualification can change snapshot preparation into reference retention. Compare operand freezing and alternative contextual rules across direct calls, factories and function values; freezing may reject rather than retarget a default. No replacement is selected. |
+| **Expression and local type notation:** [control](core-design.md#5-matching-destructuring-and-control-flow) and [generic interfaces](core-design.md#6-generics-methods-and-requirements) choose explicit blocks and named bounds. Would expression arms, local ascription/numeric shorthand or anonymous bounded parameters improve complete code? | Refactor matching, checked arithmetic and generic callbacks. Distinguish typing an operand from converting a result, preserve place identity and cleanup regions, and compare named generic application against anonymous parameter slots. Constant evaluation is a separate question below. |
+| **Optional sequencing:** [propagation](core-design.md#11-errors-hosted-entry-and-io) is Result-only. Would Option-to-Option propagation improve lookup pipelines enough to justify another carrier? | Compare nested lookups, let-else and ordinary ok_or, including affine payload cleanup and the Result boundary. Do not invent an error for absence or silently convert Option to Result. |
+| **Lending loop authoring:** [iteration](core-design.md#5-matching-destructuring-and-control-flow) distinguishes independent iterator items from invocation-indexed lending. Can a declaration-selected protocol or explicit adapter improve lending loops? | Compare while-let, callback and loop forms over the existing [lending selection](specimens/stdlib/README.md), including retained rejection and reborrowing. Preserve the per-invocation loan and opaque family contract; do not guess permissions from use. |
+
+The [reference map](../comparisons/README.md#select-reference-models) selects
+countermodels; [comparative findings](../comparisons/contracts.md) own evidence and
+its limits. Keep conclusions there and adopted semantics in core-design, not in
+parallel proposal specifications. Storage/staging questions below and later boundary
+probes retain their existing owners.
+
 ### Storage and staging questions
 
 The [source/research comparison](../comparisons/contracts.md#storage-staging-and-optimization-review)
@@ -218,34 +243,13 @@ The main dependency tracks are:
    abstraction, and borrowing follow only after their witnesses are admitted.
 
 Prioritize the CPU acquisition/call/cleanup track: extend generic resource
-publication, retained-result validity, and ordinary helper composition from a
-concrete missing public fact and its program. The imported two-pool recovery route
-now preserves whole-owner fates across one-owner success and two-owner refusal
-products, including a subsequent generic recovery helper, shared closed-data
-controls and borrowed diagnostics carried in refusal envelopes, including owned
-or borrowed diagnostic records with borrowed byte/text messages. Copied message
-data can outlive local diagnostic and intermediate descriptor storage. Exclusive
-diagnostics now compose through the same helpers, with scalar/enum writes,
-Shared-message slot replacement, explicit parent reborrowing and jointly usable
-known results beside T. Previously absent message slots use the same closed-source
-accounting as known results. Mixed opaque/known results publish in one invocation
-transition across named helper boundaries. Shared-only metadata subtrees retain
-ordinary guarded presence without Cartesian expansion of their optional fields.
-Swapped Shared fields and conditional diagnostic targets preserve message backing
-independently of matching opaque owner types;
-copied data can outlive intermediate descriptor storage. Borrowed nominal observing
-guards also compose through recovery and initialized referent replacement: their
-own later Drop and copied message dependencies remain live independently of T.
-Exclusive descendants, opaque or owning-primitive referents, owned hooked shells
-and extractor capabilities remain outside this extension. Implicit reference field
-access validates the descriptor slot before using its referent, so transferred bindings remain moved rather than gaining
-access through surviving data. Recovery
-releases metadata loans independently of surviving opaque owners, while outside
-holders and republished resource loans remain protected. Its exact bounds and negative
-controls live in the
-[evidence catalog](conformance.md#coverage-and-evidence-navigation).
-This does not complete general resource-bearing envelopes or the larger retained
-completion specimens. The later
+publication, retained-result validity and ordinary helper composition from a
+concrete missing public fact and its program. Use the
+[current recovery bounds](language.md#references-and-function-origins) and
+[evidence catalog](conformance.md#coverage-and-evidence-navigation) to preserve
+qualified routes without repeating their status here. Complete general
+resource-bearing envelopes and retained completion only through their actual
+missing dependencies. The later
 [parallel/device compatibility checks](design-witnesses.md#parallel-and-device-boundary-compatibility)
 identify no required CPU-core rewrite; GPU implementation is not a prerequisite for
 this work. Revisit an affected core contract immediately if a concrete boundary
@@ -457,13 +461,15 @@ invocation through new generic capabilities.
 Preserve whole-affine-value relationships at generic transport boundaries before
 broadening destruction. Per-descriptor supplier unions can retain every possible loan
 while losing which hidden payload and destination belong to the same current value.
-Later cleanup cannot reconstruct that relation. Fixed-port transport now preserves
-whole component functions, current typed pointee observations, and finite canonical
-selection. Pointwise current roles also retain new children's guard/address incidence
-without granting an Exclusive diagonal. Keep these relationships while extending
-ordinary declared descriptor effects beyond conservative supplier summaries and
-broadening canonical publication. Track coherent alternatives and nonduplication
-across coexisting outputs, including returned owners and continuing
+Later cleanup cannot reconstruct that relation. Preserve the relationship between
+an entire transported value, its current referents and its possible destinations.
+A newly borrowed child must retain its actual storage guard without making a sibling
+appear to alias merely because their separate possible-address sets overlap; neither
+may acquire conflicting exclusive access. The
+[architecture](compiler-semantics.md#loans-and-storage-contents) owns the representation
+of these relationships. Extend declared descriptor effects and unbounded publication
+without flattening them into independent supplier unions. Track coherent alternatives
+and nonduplication across coexisting outputs, including returned owners and continuing
 mutable whole-value slots, through ordinary bindings, wrapping, initialized exchange,
 joins, and loops. Concrete mutation must update or invalidate
 affected relationships without dropping real dependencies. Old pointer snapshots and
@@ -592,7 +598,9 @@ Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
 public dependency/variance properties, always-shared inferred structural-place
 captures, explicit owned/writable/shared/exclusive entries and owned initializers
-with an optional shared remainder, inferred borrowed literal receivers but explicit public/consuming access, first-order origin binders, full-domain interface adaptation,
+with an optional shared remainder, inferred shared/exclusive/owning literal receivers,
+explicit public callable bounds and optional forced consuming cleanup, first-order
+origin binders, full-domain interface adaptation,
 and no hidden heap promotion. Lower selected capture places from the checked
 program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
 not private callee-body precision. Receiver lending uses actual environment storage.
@@ -604,34 +612,15 @@ output refinements remain public, and generic clients use only requirement guara
 Named associated outputs remain available for extra downstream bounds; anonymous
 method outputs do not imply broader associated-type opacity.
 
-Structural tuples now use the shared owned-product machinery through typing,
-patterns, borrowing, cleanup and native lowering. Slice.split_at_mut now returns
-jointly usable exclusive regions through that tuple pipeline, including nested
-splits, imported generic helpers, affine Drop elements and nonstatic borrowed rows.
-Its current-value permissions preserve parent suspension, backing-owner retention
-and actual descriptor-slot guards without requiring distinct physical addresses.
-Finite helper function-value routes are covered; borrowed repeated-descriptor ports
-and coarse Element-write precision remain limited. Ordinary Option with borrowing
-adapters, source-defined Slice.get/get_mut and an imported generic mutable cursor
-now compose through replace, matching and splitting. The bounded caller retains two
-items across calls and covers affine Drop, nonstatic shared/exclusive-reference rows,
-ZSTs, empty Never slices and tuples. This qualifies that source helper, not Iterator
-traits, for-loop syntax, the complete lending specimens or general nested publication.
-Finite declared frontiers also carry separately checked descriptor-storage
-compatibility through imported generic nested displacement, including same-interface
-inner-descriptor swaps. Actual old slot leases and ordinary receiver-limited lending
-remain intact. This does not complete opaque-family lending or nested publication.
-Option.unwrap and the ordinary eager assert now support the imported Option-based
-Pool/Lease witness without a Result stand-in. Ordinary Option.ok_or now connects
-optional lookup to explicit Result errors, including eager error construction,
-interrupted preparation and unused-error Drop publication while protecting Some's
-payload. Named functions now support the declaration-fixed void result default,
-with `void` and `()` sharing one ordinary empty-tuple identity. The builtin Unit
-spelling is retired; formatting preserves explicit versus omitted result annotations.
-General trait implementation signature inheritance remains a separate support gap:
-its omitted result inherits the requirement, not the ordinary void default.
-Further adapters, consuming callbacks and ordinary trait-based iteration remain
-separate dependencies.
+Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
+displacement routes without treating them as delivery of Iterator traits, for-loop
+syntax or general opaque-family lending/publication. Their exact admitted shapes
+belong to the [current reference](language.md), with source-specific routes in
+[conformance](conformance.md#coverage-and-evidence-navigation). Preserve actual
+slot leases, suspended parents, backing owners and eager argument cleanup while
+adding adapters and consuming callbacks. Complete general trait implementation
+signature inheritance separately: an omitted implementation result inherits the
+selected requirement, not the ordinary declaration-fixed void default.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

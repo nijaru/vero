@@ -516,11 +516,13 @@ reachable through exclusive references hidden inside an actual T, including nest
 references. Shared paths do not supply that mutation authority. Finite exact hidden
 descriptor slots are now reconstructed from frozen caller-typed suppliers, including
 unchanged contents and compatible inputs/lending paths. Caller origin assumptions,
-access clamps, actual guards and DATA constrain those suppliers. Typed absence stops
-reachability through historical targets; old loaded copies keep their original data.
-Unknown writes may populate an absent slot, but missing suppliers do not establish
-its DATA. Element/coarse hidden destinations reject T010. This bounded caller effect
-model does not complete interface-only DATA or general hidden descriptor effects.
+access clamps, actual storage guards and descriptor validity constrain those suppliers.
+Typed absence stops reachability through historical targets; old loaded copies keep
+their original data. Unknown writes may populate an absent slot, but a missing
+supplier does not prove valid contents. Hidden descriptor writes into collection
+elements or imprecisely selected destinations beyond these finite cases report T010.
+This bounded caller-effect model does not complete general descriptor validity from
+public interfaces or general hidden descriptor effects.
 Ordinary declared descriptor outputs can still merge supplier choices outside
 transported whole-family graphs.
 Finite whole-family outputs retain every declaration-compatible occurrence of the
@@ -532,16 +534,17 @@ the opaque whole-value subset, affine source correlation also preserves peers
 through distinct whole-T outputs/slots. Current typed pointee observations follow
 that same whole-value selection: generic exchange of hook-free exclusive handles
 can read both old/new metadata and recombine the handles. A write invalidates
-affected observations; their canonical MAY targets gain no readiness promise.
+affected observations; a set of possible targets is not a promise that each target
+is usable.
 This does not apply to a returned borrow of T. A private field layout does not narrow
 retention; discarding one result may leave the other dependent on either original
 supplier. Readonly Copy inputs retain their access clamp. New children still retain
 their storage guards. A child of one exchanged handle no longer blocks its sibling's
-distinct metadata merely because their marginal address sets overlap: current
-canonical identity and separation are checked under the same choices as DATA.
-Replacing even equal DATA revokes old current identity, without retargeting old
-children or dropping their loans. General unbounded canonical publication remains
-incomplete.
+distinct metadata merely because their separate possible-address sets overlap.
+The checker relates the selected current contents to the same whole-value choice.
+Replacing even equal contents invalidates observations of the previous stored value,
+without retargeting old children or dropping their loans. Preserving these
+relationships through general unbounded publication remains incomplete.
 Unknown non-Copy T can now be discarded, chosen, or overwritten in the whole-value
 subset without Copy/static/borrow-free bounds. This includes disposal inside supported
 record, sum-payload, and List carriers. Cleanup checks the current owned occurrence
@@ -586,8 +589,8 @@ Unknown owned payloads mixed with a known Exclusive frontier still need general
 recovery. See [cleanup](#cleanup-and-execution-limits).
 Coarse family destinations and Element/coarse hidden descriptor writes remain T010.
 Grounded supplier-less finite empty/error outputs carry checked vacancy rather than
-invented DATA; source-less recursive proof cycles remain unsupported. Mutable shape
-invalidation can conservatively forget vacancy. Generic whole replacement can also
+invented descriptor contents; source-less recursive proof cycles remain unsupported.
+Mutable shape invalidation can conservatively forget vacancy. Generic whole replacement can also
 use checked replace/swap within these limits.
 
 Current recursive function cycles must preserve type instantiations. Finite type-
@@ -1056,7 +1059,7 @@ Empty/cleared typed storage does not silently erase its type's outlives requirem
 or permit arbitrary retyping. An absent alternative adds no competing borrow to a
 value whose actual descriptors have stronger validity. Entirely absent payloads
 still retain their declared lifetimes for hypothetical source checking; missing
-DATA alone does not establish absence.
+information about descriptor contents alone does not establish absence.
 
 Calls conservatively retain every compatible input allowed by declared result origins,
 not the private body's chosen input. Private body permission matrices no longer grant
@@ -1089,9 +1092,9 @@ these contracts on every cleaned exit; named and pointer calls use the same
 contracts and retain every compatible actual supplier. Recursive calls may assume
 the normal-return contract, not termination, physical presence or supplier identity.
 Independently established publication remains grounded: a source-less recursive
-cycle does not establish extra DATA/lineage facts merely by being well typed.
-Repeated Shared DATA and whole-family promises retain their existing proof limits;
-recursive borrowed schemas remain staged. The complete modular interface policy is
+cycle does not establish extra descriptor validity or lineage merely by being well
+typed. Repeated shared-descriptor validity and whole-value promises retain their
+existing proof limits; recursive borrowed schemas remain staged. The complete modular interface policy is
 not implemented. Origins alone supply neither actual data nor usable authority.
 Unknown mutable calls invalidate affected refinements, not actual loans.
 
@@ -1113,8 +1116,9 @@ adds its guard unconditionally; it cannot reuse that earlier absence guarantee.
 Grounded, supplier-less generic outputs such as
 `fn empty[T]() -> Result[T, I64] { Err(0) }` and flat `List[T]` factories now work
 through whole-value wrappers and cleanup, including borrowed T. This proves only
-that the T occurrence is vacant; it imports no private tag, fabricated DATA, or
-supplier. Real supplied values and later population still retain their backing loans.
+that the T occurrence is vacant; it imports no private tag, fabricated descriptor
+contents or supplier. Real supplied values and later population still retain their
+backing loans.
 Whole-family collection forwarding such as `fn pass[T](values: List[T]) -> List[T]`
 now works for opaque T, borrow-free graphs, and captured Shared descriptors, including
 through Result and `?`, without Copy/static bounds or a ban on Drop. Every eligible formal
@@ -1144,9 +1148,9 @@ fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I
 
 Producers check the complete eligible group after cleanup on every normal exit,
 including its finite declared pointee capabilities and descriptor-storage obligations.
-Q alone does not discharge a real slot guard; the separately checked compatibility
-belongs only to the qualified current values. Receiver identities and addresses
-remain separate. This also covers concrete nested
+Joint referent usability alone does not discharge a real descriptor-storage loan;
+the separately checked compatibility belongs only to the qualified current values.
+Receiver identities and addresses remain separate. This also covers concrete nested
 descriptor lists through repeated and imported helpers:
 
 ```vero
@@ -1168,8 +1172,9 @@ general nested resource publication remain limited.
 Owned Exclusive result leaves also join each eligible current storage group when
 its rigid receiver origin cannot outlive the result origin. The compiler checks
 each combined group independently after cleanup; a short result that borrows
-through current storage does not qualify. This does not equate unrelated groups. This minimum supplies neither missing DATA nor exact
-member addresses, and does not release outside children or restore general readiness.
+through current storage does not qualify. This does not equate unrelated groups.
+The promise supplies neither missing descriptor contents nor exact member addresses,
+and does not release outside children or make suspended values generally usable.
 
 Grounded concrete empty-list and error factories also compose through helpers,
 insertion, and cleanup within the borrow-free-referent boundary, including composed
@@ -1859,13 +1864,13 @@ proposal. The following are **not current compiler capabilities**:
 
 | Area | Accepted replacement / unfinished work |
 |---|---|
-| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; full interface-only DATA, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
+| Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
 | Call preparation | Bounded reference inspection for known shared/bool/numeric inputs and scalar operator targets; finite borrowing function pointers and fresh invocation domains are implemented; opaque-family/repeated-port/dependent higher-ranked callable contracts and complete modular invocation remain |
 | Match/control | Prefix `try` in place of current postfix `?`; multi/named-payload patterns; if-let/while-let/for forms |
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive literal invocation with explicit consuming/public contracts, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values and general opaque returns (including anonymous trait-method result families), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Named constants (including scalar bytes), named payloads/arrays/const subset, operators, iteration, named arguments, explicit argument-slot pipes and use-fn tail composition; contextual enum constructor function values; std.io.Write and std.fmt.Debug/bytes |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

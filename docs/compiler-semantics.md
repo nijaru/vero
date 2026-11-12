@@ -153,10 +153,12 @@ inhabited marked types, independently of affinity; other inhabited non-void,
 non-Never statements emit W001 unless explicitly discarded or bound.
 Unmarked values use ordinary checked acquisition, followed by full-expression cleanup:
 Copy leaves the source initialized; Move transfers it into temporary owned storage.
-Cleanup still checks referent permissions and retained results, and rejects unknown
-owned destruction rather than manufacturing a must-use obligation. The attribute
-does not change Passing, native layout, or Copy eligibility. Field and payload access instantiate templates
-from checked declarations. Nominal types retain their full typed argument vectors,
+Cleanup still checks referent permissions and retained results. Unknown non-Copy
+destruction is checked within the supported whole-value closure described below;
+the [language reference](language.md#generic-functions) owns its admitted source
+shapes. Unsupported cleanup diagnoses rather than manufacturing a must-use
+obligation. The attribute does not change Passing, native layout, or Copy eligibility.
+Field and payload access instantiate templates from checked declarations. Nominal types retain their full typed argument vectors,
 including phantom positions. Effective requirements combine explicit bounds
 with well-formedness of every field and variant, independent of active payloads
 or stored loans. Their finite closure precedes body checking. Body requirements
