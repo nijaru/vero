@@ -370,6 +370,25 @@ Naming/access and type identity are also distinct in
 justify exposing a private capability constructor. Vero must keep canonical
 construction rights even when type identity is reachable through inference/aliases.
 
+Polymorphic callable types do not alone settle default-family quantification.
+Scala 3's [polymorphic functions](https://docs.scala-lang.org/scala3/reference/new-types/polymorphic-function-types.html)
+retain type binders; its [dependent functions](https://docs.scala-lang.org/scala3/reference/new-types/dependent-function-types.html)
+add result refinements. Neither page establishes retention of implementation-provided
+default arguments. OCaml's [optional-argument types](https://ocaml.org/docs/labels)
+retain omission and support forwarding, but default application interacts with
+currying/partial application; that is not Vero's affine heterogeneous callback model.
+C++ also forbids potentially evaluated use of another parameter in a default argument,
+so directly lifting Vero's owned-threshold initializer is not a faithful C++ control.
+
+Rust's [anonymous associated return types](https://doc.rust-lang.org/reference/types/impl-trait.html#return-position-impl-trait-in-traits-and-trait-implementations)
+are a narrower representation countermodel. The [focused native control](rust/README.md#anonymous-result-family-control)
+uses a generic factory with an owned, non-Clone threshold and nonstatic borrowed log,
+preserves repeated applied identity and checks capture cleanup. Returning the closure
+as an arbitrary caller-selected F rejects. This supports distinguishing a stable
+provider family from universal choice, not adopting general higher-kinded source
+syntax or claiming that Vero's unresolved dependent-result interfaces are expressible.
+The control has no value defaults and measures no allocation or editing cost.
+
 These reference facilities do not execute or qualify Vero defaults, the guarded
 checker, interleaved default cleanup, UTF-8 Display or native output shutdown. Required outcomes remain in
 [design witnesses](../docs/design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).

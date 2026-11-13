@@ -1822,6 +1822,29 @@ generic callable-alias forwarding must preserve defaults and allow supplied pred
 types to vary per call. No Copy/static/environment boxing workaround is permitted.
 The Document and decimal parser are reused, not duplicated.
 
+The same source's counter_shapes helper projects two views of one generic target:
+omitted keep for every Ranked T, and supplied keep for every suitable F. The default
+owns minimum: T, so its type genuinely varies with T. Test scalar and affine inputs
+through direct and projected calls, empty input, a stateful supplied predicate,
+exactly-once minimum cleanup and retained
+input ownership. Affine record counters are inspected only after their owners end.
+An empty traversal still constructs and destroys the omitted default; a supplied
+predicate skips that capture but does not skip minimum's cleanup. The projected
+interface does not promise an exposed dependent result or arbitrary explicit F on
+omitted calls; [downstream naming remains open](roadmap.md#open-design-evaluations).
+
+Projection controls must reject a provider whose omitted domain is narrower than
+required, an unresolved hidden type with only a trait bound, and incompatible
+overlapping views. Redundant requirements, including an already implied access
+adaptation or monomorphic projection, must not introduce ambiguity or change cleanup.
+They must not infer a type by searching implementations or retry another view after
+an access failure. Exercise skipped middle defaults through named
+slot matching as well as positional-prefix projection. In a mixed requirement, an
+unnamed slot after a named one selects the next provider position, not a later
+defaultable slot chosen by its type. Preserve original initializer, parameter and
+auxiliary cleanup ordering. These are conformance obligations, not
+executed acceptance/rejection results.
+
 Required default-region outcomes, under
 [Core's ordered rules](core-design.md#value-defaults-and-call-shape-contracts):
 

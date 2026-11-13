@@ -85,6 +85,41 @@ ends the observed Rc version lifetime. See the
 [acquisition comparison](../contracts.md#snapshot-acquisition-through-helpers-and-captures)
 for the distinct implicit-copying alternatives.
 
+## Anonymous result-family control
+
+The separate [positive control](controls/default_family.rs) forwards a generic
+factory at u64 and a non-Clone record with owned text and a borrowed destruction
+log. Repeated results at the same provider/type application have the same type;
+threshold ownership survives until each closure is dropped, without boxing the
+callback or requiring static input. The [negative control](controls/default_family_universal.rs)
+tries to return that closure as an arbitrary caller-selected F and rejects E0308.
+This distinguishes a provider-associated family from a universal caller choice.
+
+From the repository root, with the same stable rustc identified below:
+
+```sh
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+rustfmt --edition 2024 --check comparisons/rust/controls/default_family*.rs
+for optimization in 0 2; do
+  rustc --edition=2024 -D warnings -C opt-level=$optimization \
+    comparisons/rust/controls/default_family.rs -o "$out/family"
+  "$out/family"
+done
+if rustc --edition=2024 -D warnings comparisons/rust/controls/default_family_universal.rs \
+    -o "$out/universal" 2>"$out/diagnostic"; then
+  echo 'unexpected universal-F acceptance' >&2
+  exit 1
+fi
+grep 'error\[E0308\]' "$out/diagnostic"
+```
+
+Verified on 2026-11-13, debug and optimized, macOS arm64. These programs have **no
+value defaults**. They test anonymous associated return families, applied identity
+and capture cleanup—not Vero's callable projection, omission inference, source
+expressibility or allocation performance. The log uses explicit RefCell mutation;
+its observations do not establish Vero's static borrowing implementation.
+
 ## Returning-filter boundary and results
 
 Verified on **rustc 1.99.1 (58cf8f9c3 2026-10-13)**, LLVM 23.1.1,

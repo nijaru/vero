@@ -18,7 +18,10 @@ No current compiler invocation is claimed.
   explicit flush failure. Retrying flush does not rerender the report.
 - [calls.vro](calls.vro) extracts helpers, retains defaults through indirect calls,
   preserves owned text through shared printing, and uses Option propagation.
-- [interfaces.vro](interfaces.vro) names a transparent generic callable constraint;
+- [interfaces.vro](interfaces.vro) names transparent generic callable constraints.
+  Its counter_shapes helper uses one target at scalar and affine record inputs,
+  projecting omitted/supplied callback shapes and checking actual threshold cleanup.
+  The ordinary report main does not invoke this additional design witness.
   [api.vro](api.vro) re-exports canonical identities rather than wrappers.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 

@@ -188,7 +188,7 @@ are requirements, not GPU execution evidence.
 ## Syntax and authoring sources
 
 Use these primary sources alongside the local programs, not as a feature checklist.
-Source review on **2026-11-12** covered the selected topics below, not every facility
+Source review on **2026-11-12/13** covered the selected topics below, not every facility
 or the whole current release. Pinned editions are identified; rolling documentation
 must be rechecked when a recommendation depends on current behavior. Source-only
 review neither qualifies a local port nor demonstrates an authoring or runtime win.
@@ -201,7 +201,8 @@ unsettled Vero questions.
 | Rust: [use declarations](https://doc.rust-lang.org/reference/items/use-declarations.html), [anonymous bounded parameters](https://doc.rust-lang.org/reference/types/impl-trait.html), [propagation](https://doc.rust-lang.org/reference/expressions/operator-expr.html) | Re-export identity, named versus anonymous generic slots, postfix sequencing; rolling reference, with the [local program](rust/README.md) owning its execution route |
 | Zig [0.15.2 reference](https://ziglang.org/documentation/0.15.2/) | Prefix try/catch, explicit cleanup and structural specialization; compare the [local pipeline](zig/README.md), without attributing static loan guarantees to it |
 | Haskell [2010 modules](https://www.haskell.org/onlinereport/haskell2010/haskellch5.html) and [local program](haskell/README.md) | Export lists, module facades, typeclass abstraction and functional sequencing; distinguish Haskell 2010 from compiler extensions and the Linear Haskell kernel |
-| OCaml [5.4 modules](https://ocaml.org/manual/5.4/moduleexamples.html), [polymorphism](https://ocaml.org/manual/5.4/polymorphism.html), [local program](ocaml/README.md) | Signatures, inclusion/local opens, functors and value restriction; lightweight functional abstraction is not an affine resource contract |
+| OCaml [5.4 modules](https://ocaml.org/manual/5.4/moduleexamples.html), [polymorphism](https://ocaml.org/manual/5.4/polymorphism.html), [optional arguments](https://ocaml.org/docs/labels), [local program](ocaml/README.md) | Signatures, inclusion/local opens, functors, value restriction and retained optional-argument types; lightweight functional abstraction is not an affine resource contract |
+| Scala 3 [polymorphic function types](https://docs.scala-lang.org/scala3/reference/new-types/polymorphic-function-types.html) and [dependent function types](https://docs.scala-lang.org/scala3/reference/new-types/dependent-function-types.html) | First-class type binders and dependent result refinements are distinct mechanisms; documentation review, no local port or affine/default-family qualification |
 | Go [specification](https://go.dev/ref/spec) and [local program](go/README.md) | Method-value receiver capture, interfaces, explicit errors and constants; rolling spec, not static lifetime evidence |
 | Gleam [use](https://tour.gleam.run/advanced-features/use/), [pipelines](https://tour.gleam.run/functions/pipelines/), [local program](gleam/README.md) | Flat callback composition and argument placement; official use guidance also discusses readability costs, not just concision |
 | Elixir [special forms](https://elixir.hexdocs.pm/Kernel.SpecialForms.html) and [local program](elixir/README.md) | with sequencing and stage-specific failure context; rolling documentation, BEAM/macros rather than Vero control or ownership |

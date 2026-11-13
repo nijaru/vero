@@ -1771,6 +1771,44 @@ pub trait SummaryCall[D] = (
 The provider's public contract can infer D; it is not chosen by hidden representation
 inspection. Public aliases preserve binder/label/default identity.
 
+A callable requirement may instead project a supplied/omitted shape of one provider
+contract. Retained ordinary parameters match its public slots in declaration order;
+written labels must agree. An unnamed retained slot selects the immediately next provider
+position after the preceding retained slot, or the first position initially. A named
+slot may skip only defaultable positions. Thus mixed requirements have one mapping;
+a wholly positional projection retains a prefix. Every absent provider parameter
+must be defaultable. Its initializer still executes in the
+original invocation/storage, with the provider's parameter and auxiliary cleanup
+order. Projection does not synthesize a replacement default or reorder evaluation.
+
+Match the required invocation domain and result against the public provider contract.
+Generic arguments hidden by the projection must be uniquely resolved by those
+constraints, including exact default types or applicable declared fallbacks. A bound
+alone does not select an arbitrary implementing type. Prove compatibility throughout
+the required domain, not by rechecking source at selected examples. For example,
+a default whose type depends on T can resolve a hidden F separately for each T;
+one outer constant D is not required. A value initializer F.make() at an already
+selected F does not by itself make an unresolved F inferable.
+
+Intersect callable requirements with + to expose several shapes of that same target.
+Normalize duplicate or entailed views using ordinary public interface adaptation;
+adding an implied requirement does not change call meaning. For example, shared
+invocation already admits compatible consuming invocation, and a universal view can
+entail its monomorphic projection. Select a remaining view by supplied argument
+positions/labels before input preparation or access checking. Overlapping views
+must determine the same checked call plan, including
+parameter mapping, generic instantiation, result and access; otherwise diagnose
+ambiguity. Do not search input types, return context or failed access for a preferred
+view. This does not introduce independent overload implementations.
+
+Only the view's binders and parameters are exposed for invocation through that bound.
+An omitted-shape view can hide F when neither its remaining inputs nor result need F;
+it does not provide notation for a dependent result or an equation with another
+parameter containing F. An unguarded = _ on a universal F does not silently introduce
+a type-selecting family witness. Such relationships still need an expressible public
+contract. Callable-bound projection is not an implicit conversion of a runtime pointer
+to a different pointer ABI or a universal type-polymorphic runtime value.
+
 ### Typed packs
 
 A trailing type-pack binder ...T ranges over a statically sized list of types; bounds
