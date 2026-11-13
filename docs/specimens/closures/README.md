@@ -8,15 +8,15 @@ owns the meaning; [design witnesses](../../design-witnesses.md#closures-and-opaq
 owns the failure controls and required interactions.
 
 [main.vro](main.vro) combines the authoring groups with the nested/flat
-resource-composition comparison in [scoped.vro](scoped.vro), and the separate
-[factory library](factory.vro)/[consumer](factory_calls.vro).
+resource-composition comparison in [scoped/lib.vro](scoped/lib.vro), and the separate
+[factory library](factory/lib.vro)/[consumer](factory_calls/lib.vro).
 Once implemented, the required outcome is exit zero with no stdout or stderr.
 
 | Case | Source | Required observation |
 |---|---|---|
 | Local predicate | `local_predicate` | The omitted capture list borrows the array and threshold; index evaluation happens during invocation |
 | Returned predicate | `above`, `returned_predicate` | Explicit `[limit]` snapshots the scalar, so the callback survives its factory's parameter slot |
-| Trait factories | `factory.vro`, `factory_calls.vro` | Generic clients use anonymous outputs without Copy; inherited conjunction accepts only 4 and 5; repeated calls to one implementation share a type; explicit implementation Copy is visible without exposing private Copy |
+| Trait factories | `factory/lib.vro`, `factory_calls/lib.vro` | Generic clients use anonymous outputs without Copy; inherited conjunction accepts only 4 and 5; repeated calls to one implementation share a type; explicit implementation Copy is visible without exposing private Copy |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves the owned counter's sequence 1, 2, 3; a caller-owned counter reaches 2 without transferring its storage |
 | Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and initialized affine exchange returns 7 while installing 9 |
 | Mixed capture construction | `capture_remainder` | Explicit initializer selects second.end before inferred address formation; later pointer rebinding changes first.end to 1 without retargeting the callback; its unused owned guard still drops once |
@@ -48,7 +48,7 @@ once per call: its backing descriptor lends the same caller-owned counter on bot
 invocations. The counter reaches 2 with one construction. This does not infer an
 exclusive capture from body use.
 A final `..` admits inferred shared captures alongside explicit entries. The
-[iterator caller](../stdlib/iteration.vro) explicitly borrows its mutable call counter
+[iterator caller](../stdlib/iteration/lib.vro) explicitly borrows its mutable call counter
 while inferring only settings.minimum, so an unrelated field remains writable.
 Explicit names are already bound in the body and are not inferred again. Removing
 all overrides leaves valid `fn[..]`, with the same shared inference as an omitted list.
@@ -69,7 +69,7 @@ not a stronger access demand.
 
 ## Trait factories
 
-[Predicate](factory.vro) has a reference-only interface and a default borrowed
+[Predicate](factory/lib.vro) has a reference-only interface and a default borrowed
 factory. Its `fn[self]` copies the shared input descriptor, not Self or the local
 parameter slot. Input well-formedness supplies Self:origin view. The returned
 predicate retains that actual borrow; neither its Sized environment nor the

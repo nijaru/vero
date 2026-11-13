@@ -1,0 +1,6 @@
+# Design-only source for the accepted contract; not executable compiler qualification.
+
+import "../../text-records/document" as records
+pub import records.{Document, Rejected}
+import "../decimal" as numbers
+pub import numbers.ParseError as NumberError

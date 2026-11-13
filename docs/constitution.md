@@ -67,10 +67,10 @@ stabilizing it. Necessary advanced relationships remain explicit, not silently e
 Judge shorthand by where it applies, what behavior it can change, and how much context
 is needed to understand it. Explicitness is not an end in itself: infer routine,
 locally determined details while keeping consequential ownership and cost predictable.
-Known reference inputs should support ordinary inspection without manual layer
-choreography. Prepare the declared shared or primitive input without changing a
-reference-transport operation into borrowing, inventing owner autoborrowing, or
-erasing actual storage dependencies.
+Known public input types should support ordinary inspection and borrowing without
+manual layer choreography. Type-directed preparation can borrow matching owners or
+reborrow descriptors; unconstrained value acquisition still transports values.
+Do not choose another type after an access failure or erase actual dependencies.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
 contracts matter more than spelling every internal step at each call. Evaluate those
 choices on complete tasks and realistic refactors, not isolated syntax examples.
@@ -143,7 +143,7 @@ unrelated function. Performance claims require representative measurements.
 Fixed-width data and native arithmetic are distinct. Signed int serves ordinary
 collection lengths, capacities, positions and differences; uint serves explicitly
 unsigned native quantities. Fixed-width integers serve portable data and aggregates.
-Collection counts and object byte extents are bounded by int.MAX, including the
+Collection counts and object byte extents are bounded by int.max, including the
 logical count of zero-sized elements. This deliberately sacrifices the upper half
 of an unsigned native count domain for one ordinary index/difference type. Invalid
 indices still fail. Positive growth beyond count/layout limits must report refusal

@@ -1,10 +1,11 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.alloc
-import "../numeric-report/fold.vro"
-import "../streaming-pipeline/store.vro"
-import "cursor.vro"
-import "watch.vro"
+import "../numeric-report/fold"
+import "../streaming-pipeline/store"
+import "cursor"
+import "watch"
+import store.{Store}
 
 fn row(value: u8) -> Result[store.Row, alloc.AllocationError] {
     var payload = Bytes.new()

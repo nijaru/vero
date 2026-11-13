@@ -1,0 +1,24 @@
+# Design-only source for the accepted contract; not executable compiler qualification.
+# = _ promises an implementation-provided default, not a default expression.
+# omitted(keep) is a call-shape predicate, not a runtime Boolean function.
+
+import "../../text-records/document" as records
+import records.Document
+
+pub trait SummaryCall[D] = (
+    for[P: mut fn(u64) -> bool]
+        fn(document: ref Document, keep: P = _) -> Result[Summary, SummaryFailure]
+        where omitted(keep) => P = D
+) where D: mut fn(u64) -> bool
+
+fn through[C, D](compute: C, document: ref Document) -> Result[void, SummaryFailure]
+where D: mut fn(u64) -> bool, C: SummaryCall[D] {
+    let all = compute(document)?
+    let selected = compute(document, fn(value: u64) -> bool { value >= 20 })?
+    assert(selected.count <= all.count)
+    Ok(())
+}
+
+fn use_interface(document: ref Document) -> Result[void, SummaryFailure] {
+    through(summarize, document)
+}

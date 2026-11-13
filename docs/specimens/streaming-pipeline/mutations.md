@@ -11,7 +11,7 @@ Keep each mutation's intended reason distinct from missing implementation suppor
   not a helper-local descriptor slot. No private-body privilege is needed.
 - Extract the post-accounting checksum into a function taking ByteView by value.
   Do not add a needless reference-to-descriptor layer or clone the payload.
-- Expand with_buffer's two `try` steps into explicit success/error matches. Preserve
+- Expand with_buffer's two `?` steps into explicit success/error matches. Preserve
   the actual body error, no helper-initiated flush on body failure, and exactly-once
   held-success disposal before a completion error is delivered. Do not add Copy/static
   bounds or destroy the live failed buffer returned for retry. Custom cleanup effects

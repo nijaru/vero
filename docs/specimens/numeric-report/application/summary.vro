@@ -1,0 +1,48 @@
+# Design-only source for the accepted contract; not executable compiler qualification.
+# Same-directory files form one module; this file's imports are file-local.
+
+import "../../text-records/document" as records
+import records.Document
+import "../decimal" as numbers
+
+pub struct Summary { pub count: int, pub sum: u64 }
+
+pub enum SummaryCause {
+    Number(numbers.ParseError),
+    Count(NumericError),
+    Sum(NumericError),
+}
+
+pub struct SummaryFailure {
+    pub partial: Summary,
+    pub row: int,
+    pub cause: SummaryCause,
+}
+
+fn add(state: mut Summary, value: u64) -> Result[void, SummaryCause] {
+    let count = state.count.try_add(1).map_err(.Count)?
+    let sum = state.sum.try_add(value).map_err(.Sum)?
+    deref state = Summary { count, sum }
+    Ok(())
+}
+
+pub fn summarize[F](document: ref Document,
+    var keep: F = fn(_value: u64) -> bool { true })
+    -> Result[Summary, SummaryFailure]
+where F: mut fn(u64) -> bool {
+    var partial = Summary { count: 0, sum: 0 }
+    var row_number = 0
+    for row in document.rows() {
+        row_number += 1
+        let value = numbers.parse(row.value) catch cause => {
+            return Err(SummaryFailure {
+                partial, row: row_number, cause: .Number(cause)
+            })
+        }
+        if not keep(value) { continue }
+        add(mut partial, value) catch cause => {
+            return Err(SummaryFailure { partial, row: row_number, cause })
+        }
+    }
+    Ok(partial)
+}

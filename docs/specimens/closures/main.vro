@@ -1,7 +1,7 @@
 # Design-only source; see README.md. Not currently runnable.
 
-import "scoped.vro"
-import "factory_calls.vro"
+import "scoped"
+import "factory_calls"
 
 fn local_predicate() -> bool {
     let data: Array[u8, 4] = [3, 8, 13, 21]
@@ -179,7 +179,7 @@ enum CompletionError[E] { Body(E), Completion }
 
 fn with_completion[U, E, F](body: F, completes: bool) -> Result[U, CompletionError[E]]
 where F: consume fn() -> Result[U, E] {
-    let value = try body().map_err(CompletionError.Body)
+    let value = body().map_err(CompletionError.Body)?
     if not completes { return Err(CompletionError.Completion) }
     Ok(value)
 }

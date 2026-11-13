@@ -1,0 +1,36 @@
+# Design-only application policy; see ../README.md. Not currently runnable.
+
+import "../io"
+import io.{Writer}
+
+pub struct Pending[U, W: io.Writer] {
+    pub value: U,
+    pub failure: io.FinishError[W],
+}
+
+pub enum RunError[U, W: io.Writer, E] {
+    Body(E),
+    Incomplete(Pending[U, W]),
+}
+
+fn finish[U, W: io.Writer](value: U, output: io.Buffered[W])
+    -> Result[io.Completed[U, W], Pending[U, W]] {
+    let sink = output.into_flushed() catch failure => {
+        return Err(Pending { value, failure })
+    }
+    Ok(io.Completed { value, sink })
+}
+
+pub fn run[U, W: io.Writer, E, F](var output: io.Buffered[W], body: F)
+    -> Result[io.Completed[U, W], RunError[U, W, E]]
+where F: for[origin w] consume fn(writer: mut[w] io.Buffered[W]) -> Result[U, E] {
+    let value = body(mut output).map_err(RunError.Body)?
+    finish(value, output).map_err(RunError.Incomplete)
+}
+
+pub fn retry[U, W: io.Writer](pending: Pending[U, W])
+    -> Result[io.Completed[U, W], Pending[U, W]] {
+    let Pending { value, failure } = pending
+    let io.FinishError { output, error: _ } = failure
+    finish(value, output)
+}

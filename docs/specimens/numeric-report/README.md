@@ -1,12 +1,15 @@
 # Decimal input, checked totals, and resumable output
 
-**Design-only source, not runnable or compiler-qualified.** The complete caller in
+**Design-only source, not runnable or compiler-qualified.** The
+[everyday application](application/README.md) gives the ordinary readable route;
+the controls below retain distinct arithmetic, ownership and resumable-output risks.
+ The complete caller in
 [main.vro](main.vro) combines the existing
-[document loader](../text-records/document.vro), [decimal library](decimal.vro),
-[aggregation](totals.vro), [generic fold alternative](fold.vro), and
-[owned report](output.vro), with [ordinary operator implementations](operators.vro),
-[compound updates](updates.vro), [diagnostic formatting](debug.vro) and
-[call-sequencing helpers](calls.vro).
+[document loader](../text-records/document/lib.vro), [decimal library](decimal/lib.vro),
+[aggregation](totals/lib.vro), [generic fold alternative](fold/lib.vro), and
+[owned report](output/lib.vro), with [ordinary operator implementations](operators/lib.vro),
+[compound updates](updates/lib.vro), [diagnostic formatting](debug/lib.vro) and
+[call-sequencing helpers](calls/lib.vro).
 Numeric meaning belongs to [core §9](../../core-design.md#9-numbers-and-bit-operations);
 the [fixed interfaces](../../core-design.md#specialization-operators-and-interface-identity)
 belong to std.ops; [diagnostic formatting](../../core-design.md#diagnostic-formatting)
@@ -65,7 +68,7 @@ Errors retain no input. Source literal grammar is separate from this parser gram
 Totals deliberately remains affine by default. add computes count first, sum second,
 then replaces the scalar record only after both succeed. Failure preserves both
 fields; if both overflow, Count is first. This property follows the algorithm and
-absence of intervening fallible/user cleanup, not `try` or a general rollback rule.
+absence of intervening fallible/user cleanup, not `?` or a general rollback rule.
 
 The concrete loop is the normal read path. read_via_fold is a full behavior-preserving
 abstraction comparison, not a reason to standardize another helper. Neither requires
@@ -99,7 +102,7 @@ after substituting a convenient numeric primitive.
 
 ## Encoded bytes, not character arithmetic
 
-The [decimal library](decimal.vro) writes `b'0'`/`b'9'` for ASCII digit bytes.
+The [decimal library](decimal/lib.vro) writes `b'0'`/`b'9'` for ASCII digit bytes.
 Radix 10, the twenty-byte `decimal.CAPACITY` and resident cursors remain numbers. The spellings
 have fixed u8 type, so subtracting `b'0'` produces a u8 digit; advance explicitly
 widens only that digit to u64 before checked accumulation. Formatting narrows the
@@ -171,7 +174,7 @@ until explicit recovery/disposal. Neither cleanup is a completion guarantee.
 
 ## Compound updates
 
-[updates.vro](updates.vro) uses all ten compound-assignment forms for primitive
+[updates/lib.vro](updates/lib.vro) uses all ten compound-assignment forms for primitive
 updates and the separate AddAssign capability for affine Numbers. The generic
 accumulate needs no Copy or owning Add bound; Counter implements only AddAssign.
 A Number RHS is acquired once and destroyed after use, while the target retains
@@ -196,7 +199,7 @@ operator lowering or native qualification.
 
 ## Diagnostic formatting is not the report encoder
 
-[debug.vro](debug.vro) compares a handwritten field formatter with the generated
+[debug/lib.vro](debug/lib.vro) compares a handwritten field formatter with the generated
 `@debug` implementation for Envelope[T], using the same actual affine Refused
 value and fixed memory sinks. Both must produce the same diagnostic bytes and keep
 its Number live until explicit disposal. Conditional T:Debug belongs to the generated
@@ -318,7 +321,7 @@ The independent take helper converts wire u64 to int only at a real slicing boun
 then checks bounds. Conversion failure precedes bounds checking. The u64 maximum
 is Representation(OutOfRange) on both native32 and native64. Wire value 2_147_483_648
 is a representation refusal on native32 but Bounds against three bytes on native64.
-The driver selects that expectation from int.MAX; source review or a simulated
+The driver selects that expectation from int.max; source review or a simulated
 narrow conversion does not qualify native32 execution. Destination types do not
 select conversion source widths: `u8.try_from(300)` checks a default int, not an
 invalid u8 literal.
@@ -336,7 +339,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `concrete_and_generic` | Both full readers return count 2/sum 42, usable after Document disposal | Frozen callback/helper abstraction and no retained input |
 | `fold_recovers_borrowing_state` | Sum overflow returns actual affine watched state with count 7/sum MAX and remainder 2; state is not destroyed until explicit disposal; counter then 1 | Actual borrowed state recovery, no unnecessary Copy/static bound, preflight update preservation |
 | `fold_returns_mutated_state` | Returned state is 1, failed owned item 1 is in the error, next owned item is 2; both live counters read through their carriers, parent counters only after all owners die | Generic fold is not rollback; failed item ownership and real retainer cleanup |
-| `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; u64.MAX is representation refusal; 2^31 selects the native-width boundary; u8.try_from(300) is OutOfRange | u64/int boundary and independent source inference |
+| `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; u64.max is representation refusal; 2^31 selects the native-width boundary; u8.try_from(300) is OutOfRange | u64/int boundary and independent source inference |
 | `format_limits` | Zero is `0`; maximum is exactly twenty ASCII digits; maximum count/sum report is 52 bytes | Zero loop, endpoint/capacity reasoning, no whole-value narrowing to int |
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |
 | `operator_borrowed_report` | Generic and qualified borrowed addition of 19/23 give 42; equality/heterogeneous order preserve both Numbers; their counters reach 1 before the same owned report/retry route runs | Associated Output is Result, independent origins, public supertrait requirement, no owner Copy or retained input |

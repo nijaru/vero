@@ -1,0 +1,136 @@
+# Design-only source; see ../README.md. Not currently runnable.
+
+import std.alloc
+import "../stream"
+import "../store"
+import "../io"
+import stream.{Message, Source}
+import store.{Store}
+import io.{Writer}
+
+pub enum Error {
+    Read(stream.ReadError),
+    Parse(stream.ParseError),
+    Own(alloc.AllocationError),
+    Refused(store.Refused[store.Row]),
+    Write(io.WriteError),
+}
+
+@copy
+pub enum Phase { Before, Accepted }
+
+pub struct Stats { pub accepted: int, pub sum: u64 }
+
+pub struct Audit { pub calls: int }
+
+@copy
+pub struct Config { pub minimum: u8, pub enabled: bool }
+
+pub struct Report { pub accepted: int, pub sum: u64, pub checksum: u64 }
+
+pub fn next_selected[origin s, S: stream.Source, F](source: mut[s] S, select: ref F)
+    -> Result[Option[S.Item[origin s]], Error]
+where F: fn(record: ref stream.Record) -> bool {
+    while let Some(item) = source.next().map_err(Error.Read)? {
+        let record = item.decode().map_err(Error.Parse)?
+        if select(ref record) { return Ok(Some(item)) }
+    }
+
+    Ok(None)
+}
+
+pub fn process[S: stream.Source, B: store.Store[store.Row], W: io.Writer, F, A](
+    source: mut S,
+    stats: mut Stats,
+    config: ref Config,
+    var account: A,
+    select: F,
+    target: mut B,
+    output: mut io.Buffered[W],
+) -> Result[Report, Error]
+where F: fn(record: ref stream.Record) -> bool,
+      A: mut fn(stats: mut Stats, config: ref Config, phase: Phase, value: u8) -> void {
+    var checksum: u64 = 0
+
+    while let Some(item) = next_selected(mut deref source, ref select)? {
+        let record = item.decode().map_err(Error.Parse)?
+        account(mut deref stats, config, Phase.Before, record.value)
+
+        let row = store.own(ref record).map_err(Error.Own)?
+        target.insert(row).map_err(Error.Refused)?
+
+        let one: Array[u8, 1] = [record.value]
+        io.write_all(mut deref output, one.view()).map_err(Error.Write)?
+        account(mut deref stats, config, Phase.Accepted, record.value)
+
+        var index: int = 0
+        while index < record.payload.len() {
+            checksum = checksum + u64.from(record.payload[index])
+            index = index + 1
+        }
+    }
+
+    Ok(Report { accepted: stats.accepted, sum: stats.sum, checksum })
+}
+
+pub struct Processor[S: stream.Source] {
+    source: S,
+    stats: Stats,
+    audit: Audit,
+    config: Config,
+}
+
+impl[S: stream.Source] Processor[S] {
+    pub fn new(source: S, config: Config) -> Self {
+        Self { source, stats: Stats { accepted: 0, sum: 0 }, audit: Audit { calls: 0 }, config }
+    }
+
+    pub fn stats(self: ref Self) -> ref Stats { ref self.stats }
+
+    pub fn audit_calls(self: ref Self) -> int { self.audit.calls }
+
+    pub fn source(self: ref Self) -> ref S { ref self.source }
+
+    pub fn run[B: store.Store[store.Row], W: io.Writer](
+        self: mut Self,
+        target: mut B,
+        sink: W,
+    ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
+        io.with_buffer(io.Buffered[W].new(sink),
+            consume fn [self, target](output: mut io.Buffered[W])
+                -> Result[Report, Error] {
+                let minimum = self.config.minimum
+                let select = fn(record: ref stream.Record) -> bool {
+                    record.kind == 1 and record.value >= minimum
+                }
+
+                let audit = mut self.audit
+                let account = fn [audit](
+                    stats: mut Stats, config: ref Config, phase: Phase, value: u8,
+                ) -> void {
+                    audit.calls = audit.calls + 1
+
+                    match phase {
+                        Phase.Before => {},
+                        Phase.Accepted => {
+                            if config.enabled {
+                                stats.accepted = stats.accepted + 1
+                                stats.sum = stats.sum + u64.from(value)
+                            }
+                        }
+                    }
+                }
+
+                process(
+                    source: mut self.source,
+                    stats: mut self.stats,
+                    config: ref self.config,
+                    account: account,
+                    select: select,
+                    target: target,
+                    output: output,
+                )
+            }
+        )
+    }
+}

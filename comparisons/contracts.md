@@ -120,13 +120,13 @@ annotation was compiled.
   only a character-count difference. This corpus does not compare a Vero reborrowing
   alternative under the same reservation contract. Automatic reborrowing of an
   existing reference and borrowing an owner are separate policies; neither inherently
-  requires giving up direct-call reservations. Vero now chooses bounded
-  [shared/scalar inspection](../docs/core-design.md#reference-inspection) while
-  retaining exact owning exclusive inputs and explicit owner borrowing. The
-  complete iterator caller removes nested shared-helper spelling without changing
-  item transport. This is a design correction motivated by that authoring cost,
-  not corpus execution of Vero's new preparation rules or proof that every implicit
-  reborrowing policy is equivalent.
+  requires giving up direct-call reservations. Vero's selected
+  [public-type preparation](../docs/core-design.md#reference-inspection) now includes
+  shared owner borrowing, exclusive descriptor reborrowing and selected Copy reads,
+  with exact move as an escape hatch. These are adopted contracts, not corpus
+  execution of the guarded checker or proof that every preparation policy is
+  equivalent. Generic ownership without independent destination context still
+  transports its operand.
 - **Linearity is not borrowing.** Bend 2, Granule and Linear Haskell execute
   selection/refusal with single-owner values and no reference type. Inspection
   consumes or rebuilds values; retained views, lease invalidation, in-place recovery
@@ -289,10 +289,11 @@ annotation was compiled.
 
 ## Syntax and authoring evidence
 
-**Primary-source review, 2026-11-12; not new execution or an authoring study.**
+**Primary-source review, 2026-11-12/13; not an authoring or performance study.**
 The [source map](README.md#syntax-and-authoring-sources) identifies editions, rolling
 pages and local counterparts. These observations constrain comparisons; they do not
-select the outcomes of the [open Vero evaluations](../docs/roadmap.md#open-design-evaluations).
+replace the [adopted Core contracts](../docs/core-design.md) or settle the remaining
+[open evaluations](../docs/roadmap.md#open-design-evaluations).
 
 - **Names and abstraction need not imply wrappers.** Rust use declarations preserve
   identity through re-exports; Haskell export lists/module exports and OCaml
@@ -332,6 +333,76 @@ select the outcomes of the [open Vero evaluations](../docs/roadmap.md#open-desig
   establish the underlying stdout failure policy. Neither source chooses Vero's
   policy or proves allocation-free generic formatting. Compare message authoring,
   exact bytes, error handling and external completion separately.
+
+### Printing, defaults and callable contracts
+
+Python's [print signature](https://docs.python.org/3/library/functions.html#print)
+combines multiple values with separator/end/file/flush defaults. Its
+[function defaults](https://docs.python.org/3/tutorial/controlflow.html#default-argument-values)
+are evaluated once at definition, including mutable defaults: familiar call syntax
+does not imply that evaluation policy is desirable for affine resources.
+[Kotlin's call rules](https://kotlinlang.org/spec/expressions.html#function-calls-and-property-access)
+provide the contrasting explicit-operand written order followed by default evaluation.
+Vero's selected invocation-time policy belongs to Core, not an inferred Python rule.
+
+Swift's [print source](https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Print.swift)
+uses Any variadics and separator/terminator defaults; its
+[typed pack proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0393-parameter-packs.md)
+and [pack iteration](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0408-pack-iteration.md)
+show a different mechanism retaining element types. Neither observation proves
+Vero's proposed static expansion allocation-free. Node's
+[console documentation](https://github.com/nodejs/node/blob/main/doc/api/console.md)
+documents ignoreErrors=true and platform/stream-dependent behavior; easy syntax is
+not evidence for adopting error suppression.
+
+Python [f-strings](https://docs.python.org/3/reference/lexical_analysis.html#formatted-string-literals)
+provide familiar expression interpolation, distinct from a deferred borrowed plan.
+Its [exit documentation](https://docs.python.org/3/library/sys.html#sys.exit)
+identifies buffered cleanup failure as an exit-status failure. That motivates checking
+late output errors, not adopting Python's numeric status or proving a Vero runtime.
+
+[C++ defaults](https://eel.is/c++draft/dcl.fct.default) are not part of ordinary
+function-pointer types. [Rust function items](https://doc.rust-lang.org/reference/types/function-item.html)
+identify selected generic arguments. These are coherent countermodels, not requirements
+that Vero discard defaults or binders when an ordinary helper becomes a value.
+Naming/access and type identity are also distinct in
+[C++ access control](https://eel.is/c++draft/class.access.general); this does not
+justify exposing a private capability constructor. Vero must keep canonical
+construction rights even when type identity is reachable through inference/aliases.
+
+These reference facilities do not execute or qualify Vero defaults, the guarded
+checker, interleaved default cleanup, UTF-8 Display or native output shutdown. Required outcomes remain in
+[design witnesses](../docs/design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).
+No whole-language soundness or measured authoring/optimization conclusion follows.
+
+### Import spelling, scope and file splitting
+
+The word import is common to Python, Go, Swift, Kotlin, Java, JavaScript/TypeScript,
+Haskell and Gleam. Rust uses use, C# using, OCaml/F# open, and Zig @import. Spelling
+alone predicts neither loading effects nor privacy. Vero's choice and grammar belong
+to [Core](../docs/core-design.md#declarations-modules-and-lookup).
+
+[Rust use declarations](https://doc.rust-lang.org/reference/items/use-declarations.html)
+show canonical aliases, grouped paths, explicit re-exports and wildcard precedence.
+[Gleam modules](https://tour.gleam.run/basics/modules/) and
+[unqualified imports](https://tour.gleam.run/basics/unqualified-imports/) recommend
+qualified module calls as a readable default while permitting selected names.
+[OCaml module examples](https://ocaml.org/manual/5.4/moduleexamples.html) demonstrate
+open-induced shadowing, local opens and include; opening everything is not cost-free
+name lookup. [C# using](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/using-directive)
+distinguishes file/global import scopes and also reuses the word for resource syntax.
+[Elixir](https://hexdocs.pm/elixir/alias-require-and-import.html) distinguishes alias,
+lexical import, macro require and use-driven code injection. None is evidence that
+Vero needs import-time execution or several synonymous import keywords.
+
+[Go organization](https://go.dev/doc/code) provides a same-directory package model;
+Go's larger module concept is different. Rust's
+[module model](https://doc.rust-lang.org/reference/items/modules.html) is a contrasting
+explicit tree, not a prohibition on cross-file inherent implementations. Directory
+privacy makes helper-file splitting stable but loses implicit one-file isolation.
+The specimen migration preserves intentional old module boundaries as directories;
+the report application demonstrates several files inside one module. This is source
+organization evidence, not qualification of build discovery or package distribution.
 
 ## Writer progress invariants and native schedules
 
@@ -400,7 +471,7 @@ rather than requiring every alternative to reproduce Vero's selected lifetime co
 
 ### Persistent data and document reload
 
-The [Vero document](../docs/specimens/text-records/document.vro) returns borrowed
+The [Vero document](../docs/specimens/text-records/document/lib.vro) returns borrowed
 views; the [Swift records](swift/Sources/Records.swift) returns ArraySlice values
 that retain COW backing. Swift's [ArraySlice source documentation](https://raw.githubusercontent.com/swiftlang/swift/main/stdlib/public/core/ArraySlice.swift)
 explicitly warns that a small retained slice keeps the whole backing allocation alive.

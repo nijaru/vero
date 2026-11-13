@@ -1,7 +1,7 @@
 # Owned text, borrowed queries, and report edits
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro),
-[document.vro](document.vro) and [index.vro](index.vro) with the
+[document/lib.vro](document/lib.vro) and [index/lib.vro](index/lib.vro) with the
 [chosen text contract](../../core-design.md#10-bytes-and-validated-text).
 This is a separate UTF-8 workload, not a change to the runnable records example or
 the comparison corpus's ASCII protocol.

@@ -1,13 +1,13 @@
 # Standard-library algorithms
 
-**Design-only source; not compiler-checked or runnable.** [slices.vro](slices.vro)
+**Design-only source; not compiler-checked or runnable.** [slices/lib.vro](slices/lib.vro)
 contains the complete generic algorithms. [main.vro](main.vro) supplies integer
 controls, including negative/extreme optional lookups, negative slicing and empty
-reverse traversal using len-1; [records.vro](records.vro) uses affine, Drop-bearing records with keys
-borrowed from local backing storage. The [text index](../text-records/index.vro)
+reverse traversal using len-1; [records/lib.vro](records/lib.vro) uses affine, Drop-bearing records with keys
+borrowed from local backing storage. The [text index](../text-records/index/lib.vro)
 uses these same algorithms rather than maintaining another implementation.
-[iter.vro](iter.vro) adds complete lazy iterator adapters and selection kernels;
-[iteration.vro](iteration.vro) exercises affine owners, mutable references, and
+[iter/lib.vro](iter/lib.vro) adds complete lazy iterator adapters and selection kernels;
+[iteration/lib.vro](iteration/lib.vro) exercises affine owners, mutable references, and
 buffer-reusing lenders. All callers share the driver, not a separate test protocol.
 
 ## Slice algorithm contracts
@@ -46,7 +46,7 @@ precondition, not an optimizer axiom. Traps retain the language's no-unwind poli
 Search maintains `0 <= low <= high <= n`. Its midpoint is
 `low + (high - low) / 2`, not `(low + high) / 2`; when the interval is nonempty,
 `low <= middle < high <= n`. Consequently both middle + 1 and the midpoint sum
-fit int, including n = int.MAX. An empty range makes no callback or element
+fit int, including n = int.max. An empty range makes no callback or element
 access. There are at most floor(log2(n)) + 1 comparisons for n > 0, with O(1)
 index/descriptor storage. Slice indexing is random access; no iterator traversal
 is hidden in that bound. Comparator work and cleanup have their own costs.
@@ -207,14 +207,14 @@ at fresh invocation origins, and items retain its actual wrapper/storage lease.
 It cannot replace a free selector whose temporary predicate/configuration ends
 before the selected item. This is not a prohibition on persistent lending adapters;
 a generic consumer needing one would earn a separate composition case. The existing
-[fallible pipeline selector](../streaming-pipeline/pipeline.vro) still returns actual
+[fallible pipeline selector](../streaming-pipeline/pipeline/lib.vro) still returns actual
 frames with read/parse errors. It is not replaced with a pure Lender or a count loop.
 
 ### Iterator caller outcomes
 
 These are design obligations, not execution results:
 
-| Caller in iteration.vro | Expected outcome | Distinct risk |
+| Caller in iteration/lib.vro | Expected outcome | Distinct risk |
 |---|---|---|
 | `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both addition orders produce i64 5 and a referenced u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
@@ -237,7 +237,7 @@ all retaining owners end; a private predicate does not identify which parent is 
 The existing [PieceSource witness](../../design-witnesses.md#ordinary-iteration-versus-lending)
 separately protects associated-family trait bounds and their complete domain.
 
-For example, inserting this mutation into iteration.vro must reject at the capture
+For example, inserting this mutation into iteration/lib.vro must reject at the capture
 assignment: the fresh call origin does not outlive the fixed origin s slot. With a fixed
 Item[origin s] predicate instead, the assignment would type-check and obstruct retry.
 

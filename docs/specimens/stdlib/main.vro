@@ -1,9 +1,9 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.ops
-import "slices.vro"
-import "records.vro"
-import "iteration.vro"
+import "slices"
+import "records"
+import "iteration"
 
 fn integer_order(left: ref i64, right: ref i64) -> ops.Ordering {
     if deref left < deref right { return ops.Ordering.Less }
@@ -52,7 +52,7 @@ fn integer_boundaries() -> bool {
 
 fn signed_bounds() -> bool {
     var values: Array[i64, 2] = [4, 9]
-    let invalid: Array[int, 3] = [-1, int.MIN, int.MAX]
+    let invalid: Array[int, 3] = [-1, int.min, int.max]
     for index in invalid {
         if let Some(_) = values.get(index) { return false }
         if let Some(_) = values.get_mut(index) { return false }

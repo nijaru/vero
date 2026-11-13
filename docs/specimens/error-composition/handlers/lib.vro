@@ -1,0 +1,68 @@
+# Design-only lexical handlers; see ../README.md. Not currently runnable.
+
+struct Guard[origin a] { count: mut[a] int }
+
+impl[origin a] Drop for Guard[origin a] {
+    fn drop(self: mut Self) -> void { self.count += 1 }
+}
+
+impl[origin a] Guard[origin a] {
+    fn attempt(self: ref Self, fail: bool) -> Result[int, void] {
+        if fail { Err(()) } else { Ok(7) }
+    }
+}
+
+fn observe(value: int, count: ref int) -> int { value + count }
+
+fn head_cleanup(fail: bool) -> int {
+    var cleaned: int = 0
+    observe(
+        (Guard { count: mut cleaned }).attempt(fail) catch _ => { cleaned },
+        ref cleaned,
+    )
+}
+
+fn accept(earlier: Guard, value: int) -> int {
+    if earlier.count != 0 { return -1 }
+    value
+}
+
+fn nested_head() -> bool {
+    var outer: int = 0
+    var inner: int = 0
+    let answer = accept(Guard { count: mut outer },
+        (Guard { count: mut inner }).attempt(true) catch _ => { inner })
+    answer == 1 and outer == 1 and inner == 1
+}
+
+fn only_error() -> i64 {
+    let refused: Result[never, i64] = Err(4)
+    refused catch _ => { 7 }
+}
+
+fn lexical_exits() -> bool {
+    var attempts: int = 0
+    loop {
+        attempts += 1
+        let ready: Result[void, void] = if attempts == 1 { Err(()) } else { Ok(()) }
+        ready catch _ => { continue }
+        break
+    }
+    attempts == 2
+}
+
+fn propagated() -> Result[int, int] {
+    let first: Result[int, int] = Err(5)
+    let value = {
+        let actual = first?
+        let completed: Result[int, void] = Ok(actual)
+        completed
+    } catch _ => { 9 }
+    Ok(value)
+}
+
+pub fn check() -> bool {
+    let Err(error) = propagated() else { return false }
+    (head_cleanup(true) == 2 and head_cleanup(false) == 8
+        and nested_head() and only_error() == 7 and lexical_exits() and error == 5)
+}

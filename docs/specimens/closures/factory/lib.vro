@@ -1,0 +1,48 @@
+# Design-only library; see ../README.md. Not currently runnable.
+
+pub trait Predicate {
+    fn includes(self: ref Self, value: i64) -> bool
+
+    fn borrowed[origin view](self: ref[view] Self)
+        -> opaque[origin view] fn(value: i64) -> bool {
+        fn[self](value) { self.includes(value) }
+    }
+}
+
+pub trait SelectorFactory where Self: Predicate {
+    fn make(self: Self) -> opaque fn(value: i64) -> bool
+
+    fn both[G: SelectorFactory](self: Self, other: G)
+        -> opaque[Self, G] fn(value: i64) -> bool {
+        let left = self.make()
+        let right = other.make()
+        fn[left, right](value) { left(value) and right(value) }
+    }
+}
+
+pub struct Threshold { pub minimum: i64 }
+pub struct Interval { pub lower: i64, pub upper: i64 }
+
+impl Predicate for Threshold {
+    fn includes(self, value) { value >= self.minimum }
+}
+
+impl SelectorFactory for Threshold {
+    fn make(self) -> opaque Copy + fn(value: i64) -> bool {
+        fn[minimum = self.minimum](value) { value >= minimum }
+    }
+}
+
+impl Predicate for Interval {
+    fn includes(self, value) {
+        value >= self.lower and value < self.upper
+    }
+}
+
+impl SelectorFactory for Interval {
+    fn make(self) {
+        fn[lower = self.lower, upper = self.upper](value) {
+            value >= lower and value < upper
+        }
+    }
+}

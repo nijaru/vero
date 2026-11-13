@@ -1,14 +1,17 @@
 # Design-only source; see README.md. Not currently runnable.
 
-import "pool.vro"
-import "stream.vro"
-import "store.vro"
-import "io.vro"
-import "faults.vro"
-import "pipeline.vro"
-import "retained.vro"
-import "collection.vro"
-import "../row-store/watch.vro"
+import "pool"
+import "stream"
+import "store"
+import "io"
+import "faults"
+import "pipeline"
+import "retained"
+import "collection"
+import "../row-store/watch"
+import stream.{Message, Source}
+import store.{Store}
+import io.{Writer}
 
 fn collection_refusal() -> bool {
     let input: Array[u8, 9] = [2, 1, 10, 2, 1, 20, 2, 1, 30]
@@ -310,7 +313,7 @@ fn completion_failure_destroys_success() -> bool {
     let failed = match io.with_buffer(io.Buffered.new(sink),
         consume fn [guard](writer) {
             let one: Array[u8, 1] = [9]
-            try io.write_all(writer, one.view()).map_err(pipeline.Error.Write)
+            io.write_all(writer, one.view()).map_err(pipeline.Error.Write)?
             Ok(guard)
         }
     ) {
@@ -331,7 +334,7 @@ fn retained_completion(abandon: bool) -> bool {
         consume fn [guard, mut body_calls](writer) {
             body_calls += 1
             let one: Array[u8, 1] = [9]
-            try io.write_all(writer, one.view()).map_err(pipeline.Error.Write)
+            io.write_all(writer, one.view()).map_err(pipeline.Error.Write)?
             Ok(guard)
         }
     ) else { return false }

@@ -2,21 +2,21 @@
 
 **Design-only source, not runnable or compiler-qualified.** Read [main.vro](main.vro)
 with the [chosen collection contract](../../core-design.md#4-nominal-data-and-ordinary-containers).
-This extends the [streaming store](../streaming-pipeline/store.vro), rather than
+This extends the [streaming store](../streaming-pipeline/store/lib.vro), rather than
 inventing another row or bounded-insertion abstraction. The new caller uses one-byte
 owned payloads, not the streaming protocol's two-byte decoded records.
 
 ## Library and caller
 
-- [cursor.vro](cursor.vro) implements ordinary mutable iteration from one consuming
+- [cursor/lib.vro](cursor/lib.vro) implements ordinary mutable iteration from one consuming
   slice split, initialized replacement, and direct indexed borrowing. Generic peel
   and take_two use only Iterator; neither inspects Elements or a concrete element.
-- [watch.vro](watch.vro) owns arbitrary T and an exclusive borrowed destruction
+- [watch/lib.vro](watch/lib.vro) owns arbitrary T and an exclusive borrowed destruction
   counter. Its hook increments the counter, then normal field cleanup destroys T.
   No Copy/static bound, shared mutable cell, global counter, or hidden clone is used.
 - [main.vro](main.vro) inserts rows, retains independent mutable elements, extracts
   actual owners, abandons an iterator, handles a fallible array factory, and composes
-  the existing [generic fold](../numeric-report/fold.vro) with fallible insertion.
+  the existing [generic fold](../numeric-report/fold/lib.vro) with fallible insertion.
 
 Bounded.view_mut lends initialized elements without exposing a mutable List that
 could bypass the insertion limit. Bounded.into_items consumes that policy wrapper
@@ -105,7 +105,8 @@ head would acquire it and must reject while its child remains needed.
 | Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-An explicit free-function reborrow is `helper(mut deref window)`; a dot call reborrows
+A selected exclusive input reborrows through `helper(window)`; the explicit
+`helper(mut deref window)` also remains valid. A dot call reborrows
 its referent automatically. Neither extends an incoming short origin. There is no
 new split syntax, transport exception, unsafe block or restoration trait. The checked
 standard split is a trusted raw-region boundary, not an allocation; this source does

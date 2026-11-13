@@ -3,15 +3,17 @@
 import std.alloc
 import std.text
 import std.ops
-import "../row-store/watch.vro"
-import "document.vro"
-import "index.vro"
-import "../stdlib/slices.vro"
-import "../streaming-pipeline/io.vro"
+import "../row-store/watch"
+import "document"
+import "index"
+import "../stdlib/slices"
+import "../streaming-pipeline/io"
+import io.{Writer}
+import std.ops.Equal
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
-    try bytes.try_extend_from_slice(input)
+    bytes.try_extend_from_slice(input)?
     Ok(bytes)
 }
 
@@ -39,13 +41,13 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
         Option.None => { return Err(RenderError.Missing) }
     }
     var output = text.Text.new()
-    try output.try_append("one=").map_err(RenderError.Allocation)
-    try output.try_append(value).map_err(RenderError.Allocation)
-    try observe(output.view()).map_err(RenderError.Observe)
-    try output.try_append("\ntwo=").map_err(RenderError.Allocation)
-    try output.try_append(value).map_err(RenderError.Allocation)
-    try observe(output.view()).map_err(RenderError.Observe)
-    try output.try_append("\n").map_err(RenderError.Allocation)
+    output.try_append("one=").map_err(RenderError.Allocation)?
+    output.try_append(value).map_err(RenderError.Allocation)?
+    observe(output.view()).map_err(RenderError.Observe)?
+    output.try_append("\ntwo=").map_err(RenderError.Allocation)?
+    output.try_append(value).map_err(RenderError.Allocation)?
+    observe(output.view()).map_err(RenderError.Observe)?
+    output.try_append("\n").map_err(RenderError.Allocation)?
     Ok(output)
 }
 
@@ -402,7 +404,7 @@ fn range_failures() -> bool {
         Err(SliceError.Bounds) => { output.len() == 3 },
         _ => { false }
     }
-    let negative = match output.try_slice(int.MIN, 0) {
+    let negative = match output.try_slice(int.min, 0) {
         Err(SliceError.Bounds) => { output.len() == 3 },
         _ => { false }
     }

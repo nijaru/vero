@@ -84,8 +84,9 @@ conformance for qualification.
 | Topic | Contract and complete program |
 |---|---|
 | Inference and visible interfaces | [Declaration-scoped applications](core-design.md#declaration-scoped-applications), [checked-interface inspection](core-design.md#checked-interface-inspection), and [numeric inference views](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference); the inspect command is planned, not implemented |
+| Everyday application | [Complete report application](specimens/numeric-report/application/README.md), with shared printing, defaults, generic callable values and recoverable output; not current compiler execution |
 | Helper extraction and ordinary authoring | [Numeric/layout authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) and [cohesive refactors](design-witnesses.md#cohesive-surface-refactors) |
-| References and input preparation | [Bounded reference inspection](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
+| References and input preparation | [Type-directed reference preparation](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration/lib.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
 | Borrowed-buffer processing | [Streaming pipeline](specimens/streaming-pipeline/README.md): refusal, retained-item retry, cleanup and completion |
 | Collection ownership | [Row store](specimens/row-store/README.md): retained mutable elements, owned remainders, optional initialized slots and fallible arrays |
 | Text/byte boundaries | [UTF-8 document/report](specimens/text-records/README.md): actual-owner refusal, temporary keys, edits, publication and bounded indexing |

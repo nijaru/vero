@@ -1,0 +1,82 @@
+# Design-only source; see ../README.md. Not currently runnable.
+
+import "../totals"
+import "../operators"
+
+pub struct Trace { bytes: Array[u8, 16], length: int }
+
+impl Trace {
+    pub fn new() -> Self { Self { bytes: [0; 16], length: 0 } }
+
+    pub fn mark[T](self: mut Self, tag: u8, value: T) -> T {
+        self.bytes[self.length] = tag
+        self.length = self.length + 1
+        value
+    }
+
+    pub fn view(self: ref Self) -> ByteView { self.bytes.view().slice(0, self.length) }
+}
+
+pub fn keep_second[A, B](first: A, second: B) -> B { second }
+
+pub struct Relay[F] { pub forward: F }
+
+fn add_into(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
+    let sum = destination.sum.try_add(amount)?
+    destination.sum = sum
+    Ok(())
+}
+
+fn subtract_from(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
+    let sum = destination.sum.try_sub(amount)?
+    destination.sum = sum
+    Ok(())
+}
+
+pub fn choose(use_add: bool)
+    -> fnptr(destination: mut totals.Totals, amount: u64) -> Result[void, NumericError] {
+    if use_add { add_into } else { subtract_from }
+}
+
+pub fn expect_sum(value: u64) -> opaque fn(destination: mut totals.Totals) -> bool {
+    fn[value](destination: mut totals.Totals) -> bool { destination.sum == value }
+}
+
+fn commit[origin counter](destination: mut totals.Totals,
+    token: operators.Number[origin counter], amount: u64) -> Result[void, NumericError] {
+    let amount = token.value.try_add(amount)?
+    add_into(destination, amount)
+}
+
+struct OnDrop[origin state, origin drops] {
+    target: mut[state] totals.Totals,
+    drops: mut[drops] int,
+}
+
+impl[origin state, origin drops] Drop for OnDrop[origin state, origin drops] {
+    fn drop(self: mut Self) -> void {
+        self.target.count = self.target.count + 1
+        deref self.drops = deref self.drops + 1
+    }
+}
+
+fn refuse[T]() -> Result[T, NumericError] { Err(NumericError.Overflow) }
+
+pub fn interrupted(target: mut totals.Totals, number_drops: mut int,
+    guard_drops: mut int, trace: mut Trace) -> Result[void, NumericError] {
+    var guard = OnDrop { target, drops: guard_drops }
+    commit(destination: mut deref guard.target,
+        token: trace.mark(1, operators.Number.new(9, mut deref number_drops)),
+        amount: trace.mark(2, refuse())?)
+}
+
+pub fn abandoned_callable(held_drops: mut int, first_drops: mut int,
+    trace: mut Trace) -> Result[u64, NumericError] {
+    let held = operators.Number.new(7, held_drops)
+    let release = for[origin a, origin b] consume fn[held](
+        first: operators.Number[origin a], second: operators.Number[origin b]) -> u64 {
+        first.value + second.value + held.value
+    }
+    Ok(release(first: trace.mark(1, operators.Number.new(19, first_drops)),
+        second: trace.mark(2, refuse())?))
+}

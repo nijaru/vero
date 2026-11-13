@@ -1,0 +1,56 @@
+# Design-only source; see ../README.md. Not currently runnable.
+
+import std.alloc
+import "../stream"
+
+pub struct Row {
+    pub value: u8,
+    pub payload: Bytes,
+}
+
+pub fn own(record: ref stream.Record) -> Result[Row, alloc.AllocationError] {
+    var payload = Bytes.new()
+    payload.try_extend_from_slice(record.payload)?
+
+    Ok(Row { value: record.value, payload })
+}
+
+pub enum Cause { Allocation(alloc.AllocationError), Policy }
+
+pub struct Refused[T] { pub item: T, pub cause: Cause }
+
+pub trait Store[T] {
+    fn insert(self: mut Self, item: T) -> Result[void, Refused[T]]
+}
+
+pub struct Bounded[T] { items: List[T], limit: int }
+
+impl[T] Bounded[T] {
+    pub fn new(limit: int) -> Self {
+        assert(limit >= 0)
+        Self { items: List[T].new(), limit }
+    }
+
+    pub fn items(self: ref Self) -> ref List[T] { ref self.items }
+
+    pub fn view_mut[origin s](self: mut[s] Self) -> mut[s] Slice[T] {
+        self.items.view_mut()
+    }
+
+    pub fn into_items(self: Self) -> List[T] { self.items }
+}
+
+impl[T] Store[T] for Bounded[T] {
+    fn insert(self: mut Self, item: T) -> Result[void, Refused[T]] {
+        if self.items.len() == self.limit {
+            return Err(Refused { item, cause: Cause.Policy })
+        }
+
+        match self.items.try_push(item) {
+            Ok(_) => { Ok(()) },
+            Err(error) => {
+                Err(Refused { item: error.item, cause: Cause.Allocation(error.error) })
+            }
+        }
+    }
+}

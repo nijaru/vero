@@ -1,0 +1,58 @@
+# Design-only source for the accepted contract; not executable compiler qualification.
+
+import "../../text-records/document" as records
+import records.Document
+import std.text.Text
+import std.fmt
+
+fn compare_routes(document: ref Document) -> Result[void, SummaryFailure] {
+    let direct = summarize(document)?
+    let compute = summarize
+    let indirect = compute(document)?
+    assert(direct.count == indirect.count and direct.sum == indirect.sum)
+    let minimum = 20u64
+    let selected = compute(document, fn [minimum](value: u64) -> bool {
+        value >= minimum
+    })?
+    print("selected:", selected.count, "sum:", selected.sum)
+    Ok(())
+}
+
+fn greet[N: fmt.Display](name: ref N, greeting: TextView = "Hello") {
+    print(greeting, name)
+}
+
+fn greet_twice[N: fmt.Display, F](greet: F, name: ref N)
+where F: fn(name: ref N, greeting: TextView = _) {
+    greet(name)
+    greet(name, greeting: "Welcome")
+}
+
+fn messages() {
+    let name = Text.from_view("Ada")
+    greet_twice(greet, name)
+    print(name)  # The shared reads above did not consume the owned Text.
+    print("left", "right", sep: ", ", end: "!\n")
+    let count = 2
+    let message = f"count={count}, maximum={u64.max}"
+    print(message)
+}
+
+fn required_fields(document: ref Document) -> Option[(TextView, TextView)] {
+    Some((document.find("left")?, document.find("right")?))
+}
+
+fn parse_locally(input: TextView) -> Result[u64, NumberError] {
+    import "../decimal" as numbers
+    import numbers.parse as parse_number
+    parse_number(input)
+}
+
+fn transfer[origin a, T](pointer: mut[a] T) -> mut[a] T {
+    move pointer
+}
+
+fn polymorphic_values() -> (u8, u64) {
+    let preserve = for[T] fn(value: T) -> T { value }
+    (preserve(1u8), preserve(2u64))
+}

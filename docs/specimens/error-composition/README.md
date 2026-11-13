@@ -5,7 +5,7 @@ consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. It depends on accepted closures, inference-first generic
 defaults, lexical Result handlers and constructor function values that the compiler
 does not yet support. Contextual enum expressions/patterns, early-exit declarations
-and named-function infallible `try` extraction have support in the
+and named-function infallible `?` extraction have support in the
 [current reference](../../language.md#expressions-control-flow-and-errors).
 Ordinary Option.ok_or also has a qualified
 [current-spelling caller](../../../tests/fixtures/option_resources/ok-or.vro), including
@@ -27,7 +27,7 @@ own the rejection and refactoring controls.
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
 | `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; a default-unlocked case snapshots 7 while the qualified constructor retains a reference observing 8 |
 | `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
-| [Handler controls](handlers.vro) | Head cleanup yields 2/8 on error/success; nested cleanup retains an earlier argument owner; continue retries the enclosing loop; an operand's try propagates 5 past the handler; an empty success type permits recovery to 7 |
+| [Handler controls](handlers/lib.vro) | Head cleanup yields 2/8 on error/success; nested cleanup retains an earlier argument owner; continue retries the enclosing loop; an operand's try propagates 5 past the handler; an empty success type permits recovery to 7 |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
 
 Each recovery retains the same affine state and completed progress through failure
@@ -56,14 +56,14 @@ spelling. Simple Read/Limit wrappers retain ordinary map_err.
 [Early-exit declarations](../../core-design.md#early-exit-declarations) use the existing
 control-head cleanup policy. Returning a view into an unnamed head-local owner still
 rejects. A borrowed success retains its real container/descriptor-slot lease; ending
-a head does not erase loans published by Drop. A possibly successful try in else is
+a head does not erase loans published by Drop. A possibly successful propagation in else is
 not sufficient divergence. Success names are unavailable in else, and guards remain
 match-only. Ignoring a selected payload and failing to select a pattern have separate,
 specified disposal paths; the two counters exercise both.
 
 [Contextual cases](../../core-design.md#contextual-enum-cases) also work through the
 actual error wrappers and constructor function values, not just adjacent annotations:
-`try map_err(.Read)` resolves through the public map_err/try constraints, `.Utf8 { ... }`
+`map_err(.Read)?` resolves through the public map_err/try constraints, `.Utf8 { ... }`
 uses the already-applied function error type, and `.BadDigit(index)` tests cause's
 enum. An isolated `.Case` with no determined nominal context rejects even if its name
 is globally unique. For generic defaults, `.Item` selects a member of the already
@@ -96,14 +96,14 @@ through its own reference, not through an inaccessible parent counter.
 
 ## Handler regions and control
 
-[handlers.vro](handlers.vro) borrows a temporary Guard for its attempt. Both success
+[handlers/lib.vro](handlers/lib.vro) borrows a temporary Guard for its attempt. Both success
 and failure end that head before the next argument: the hook increments cleaned,
 so the error path recovers 1 and observe adds 1 (result 2); success forwards 7 and
 observe adds 1 (result 8). In nested_head, only the inner guard is destroyed before
 recovery. The earlier prepared outer guard reaches accept intact and is destroyed
 after that invocation. Finishing a nested head must not clean an outer call region.
 
-These are match-head regions, not successful try's ordinary expression region.
+These are match-head regions, not successful propagation's ordinary expression region.
 Returning a view into an unnamed head-local owner rejects before either a handler or
 outer consumer can use it, even with a scalar expected result. An explicit owning
 scope can retain that owner; it is a deliberate region change, not automatic

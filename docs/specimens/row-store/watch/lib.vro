@@ -1,0 +1,20 @@
+# Design-only source; see ../README.md. Not currently runnable.
+
+pub struct Watched[origin counter, T] {
+    pub value: T,
+    counter: mut[counter] int,
+}
+
+impl[origin counter, T] Watched[origin counter, T] {
+    pub fn new(value: T, counter: mut[counter] int) -> Self {
+        Self { value, counter }
+    }
+
+    pub fn drop_count(self: ref Self) -> int { deref self.counter }
+}
+
+impl[origin counter, T] Drop for Watched[origin counter, T] {
+    fn drop(self: mut Self) -> void {
+        deref self.counter = deref self.counter + 1
+    }
+}

@@ -45,28 +45,24 @@ the existing collection/recovery programs.
 
 ### Open design evaluations
 
-These questions are **open, not adopted changes or an implementation queue**.
-The linked core contracts remain the baseline until an alternative is deliberately
-accepted and reconciled there. Prior recommendations and reviewer agreement do not
-settle them. Research a question when it affects a concrete design task; independent
-implementation of accepted behavior need not wait for this list to be exhausted.
+Only unchosen alternatives belong here. The approved cohesive direction is now
+reconciled in [Core](core-design.md), not maintained as a parallel proposal.
+Implementation limits and missing qualification do not turn selected contracts back
+into open choices.
 
-| Question and current contract | Comparison that can resolve it |
+| Open question | Discriminating program or comparison |
 |---|---|
-| **Propagation spelling:** [Result propagation](core-design.md#11-errors-hosted-entry-and-io) selects prefix try; [current support](language.md#accepted-core-work-not-yet-implemented) differs. Should the intended surface use postfix ?, prefix try, or both? | Compare the complete [loader](specimens/error-composition/README.md) and [numeric report](specimens/numeric-report/README.md), including chained projections/calls, error adaptation, binary operands, pipes, nested Results, formatting and temporary cleanup. Keep lexical catch separate; aliases need a concrete authoring benefit, not an invented runtime penalty. |
-| **Printing and message formatting:** [hosted I/O](core-design.md#11-errors-hosted-entry-and-io) specifies conveniences and explicit failure policies. Which text-first print/newline/error policy and streamable formatting API best serve ordinary messages? | Compare a greeting and a real multi-field report, including output/flush failure, borrowed temporaries and allocation. Separate diagnostic Debug, exact bytes and user-facing messages; assess ordinary library solutions before requiring new syntax. Neither fatal void-returning print nor interpolation is adopted by this question. |
-| **Names and library facades:** [module lookup](core-design.md#declarations-modules-and-lookup) excludes item imports/re-exports; [function-value application](core-design.md#declaration-scoped-applications) selects one instantiation. Would explicit facades or static declaration aliases avoid repeated wrappers and qualification? | Refactor a public library and an imported generic callback. Compare selective imports, explicit re-exports and static declaration aliases while tracking canonical type/trait identity, coherence, labels, defaults and opaque result identity. This does not require deciding a package system. |
-| **Capture and reference preparation:** [captures](core-design.md#contextual-closures-and-captures) default to shared places; [reference inspection](core-design.md#reference-inspection) is bounded. Would borrow-strength inference, an owning capture remainder, or additional type-directed preparation reduce routine ceremony? | Compare stored, escaping and lending callbacks with Copy snapshots, affine resources, mutable slots and transported references. Separate capture acquisition from inferred invocation access; expose changed dependencies, source usability and destruction timing rather than inferring ownership from escape. |
-| **Inference under refactoring:** [declaration applications](core-design.md#declaration-scoped-applications) combine local inference, fallback defaults and contextual constructors. Is their source predictability worth the interaction? | Use the [loader's contextual-default controls](specimens/error-composition/main.vro): qualification can change snapshot preparation into reference retention. Compare operand freezing and alternative contextual rules across direct calls, factories and function values; freezing may reject rather than retarget a default. No replacement is selected. |
-| **Expression and local type notation:** [control](core-design.md#5-matching-destructuring-and-control-flow) and [generic interfaces](core-design.md#6-generics-methods-and-requirements) choose explicit blocks and named bounds. Would expression arms, local ascription/numeric shorthand or anonymous bounded parameters improve complete code? | Refactor matching, checked arithmetic and generic callbacks. Distinguish typing an operand from converting a result, preserve place identity and cleanup regions, and compare named generic application against anonymous parameter slots. Constant evaluation is a separate question below. |
-| **Optional sequencing:** [propagation](core-design.md#11-errors-hosted-entry-and-io) is Result-only. Would Option-to-Option propagation improve lookup pipelines enough to justify another carrier? | Compare nested lookups, let-else and ordinary ok_or, including affine payload cleanup and the Result boundary. Do not invent an error for absence or silently convert Option to Result. |
-| **Lending loop authoring:** [iteration](core-design.md#5-matching-destructuring-and-control-flow) distinguishes independent iterator items from invocation-indexed lending. Can a declaration-selected protocol or explicit adapter improve lending loops? | Compare while-let, callback and loop forms over the existing [lending selection](specimens/stdlib/README.md), including retained rejection and reborrowing. Preserve the per-invocation loan and opaque family contract; do not guess permissions from use. |
+| Capture construction | Compare current shared-place inference with borrow-strength inference or an owning remainder on stored/escaping/lending callbacks. Capture acquisition is distinct from the now-selected per-call-shape invocation access. Preserve actual cleanup and source reuse; escape cannot choose ownership. |
+| Contextual generic inference predictability | Keep the current joint fallback/contextual-case rules while comparing the loader's snapshot-versus-retained-reference controls. Qualification changing inference is intentional but still an authoring cost worth evaluating; freezing must not silently retarget defaults. |
+| Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
+| Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
+| Naming input-dependent anonymous default families | The SummaryCall[D] witness has an input-independent D. Compare how handwritten polymorphic interfaces can name or retain a default type varying with another type/const argument, without mandatory wrapper boilerplate or private-body inspection. Exact inferred identities do not by themselves establish source expressibility; no general associated-type function or new projection syntax is adopted. |
+| Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
 
 The [reference map](../comparisons/README.md#select-reference-models) selects
 countermodels; [comparative findings](../comparisons/contracts.md) own evidence and
-its limits. Keep conclusions there and adopted semantics in core-design, not in
-parallel proposal specifications. Storage/staging questions below and later boundary
-probes retain their existing owners.
+its limits. Adopted semantics stay in Core. Storage/staging and later boundary probes
+retain their existing owners.
 
 ### Storage and staging questions
 
@@ -105,62 +101,32 @@ baseline is frozen nor a reason to design a universal memory/effect/staging syst
 
 ### Cohesive syntax and semantics refinement
 
-Use the [semantic invariants](core-design.md#0-semantic-invariants-and-design-choices)
-as the common boundary, not as a reason to freeze every current convenience policy.
-Refine the surface in dependency order:
+The [semantic invariants](core-design.md#0-semantic-invariants-and-design-choices)
+and selected contracts are one implementation target. Qualify connected slices in
+dependency order rather than accepting signatures as delivered features:
 
-1. Establish value acquisition, initialized storage, access, actual dependencies,
-   cleanup and failure independently of spelling. Separate these invariants from
-   chosen rules such as explicit call borrowing or capture defaults.
-2. Design bindings and reference values together with calls, patterns, captures,
-   receiver adjustment and result origins. The selected `ref name` / `mut name` place-binding leaves
-   use ordinary reference inputs; descriptor transport remains a plain binding.
-   Known shared and primitive inputs now admit bounded reference inspection, with
-   jointly resolved inference fallbacks and primitive literal context. Exclusive
-   descriptor inputs remain exact. Qualify direct, generic, pointer and piped
-   preparation, scalar reads versus comparison borrows, and real slot leases
-   together; this is not default borrowing or a second parameter protocol.
-3. Review anonymous-function inference, declaration applications and opaque contracts
-   against that same model. Owning invocation inference now follows
-   checked capture demands, not capture upgrades or escape requirements. Explicit
-   capture overrides can keep a shared-inference remainder; local generic arguments
-   infer before jointly arbitrated fallback defaults. Trait implementation headers
-   may inherit components only from their selected declared requirement; qualify
-   binder alpha-renaming, labels, reference binding and opaque refinements together.
-   Preserve independently declared named interfaces, one function-value instantiation
-   and exact descriptor transport. Keep explicit consuming cleanup available for read-only guards. Mutability-polymorphic
-   access remains a separate design question; it does not follow from place binding.
-4. Review control, error composition and resource APIs with actual success/refusal/
-   retry state. Distinguish source indentation from callback boundaries, error routing,
-   destruction and external completion. A shorter type is not a substitute for a
-   clear recovery contract. The selected lexical Result handler now uses ordinary
-   irrefutable patterns and match-head cleanup, not an exception scope or successful
-   try's temporary region. Qualify operand exits, earlier prepared arguments and
-   actual retained completion values together. Current subset catch has
-   [native ownership and control-flow evidence](conformance.md#coverage-and-evidence-navigation),
-   not qualification of prefix try, pipes or the complete retained-completion
-   specimen. Text.try_append keeps recoverable
-   growth under the existing valid-Text abstraction; qualify borrowed-prefix inspection,
-   pure errors, later refusal and source reuse without adding self-range permission.
-   Fallible observers preserve actual generic errors and capture cleanup; distinguish
-   per-callback progress from retained report cursors, not an inferred retry policy.
-5. Review numeric shorthand, defaults and other convenience against known public
-   types and policies. In particular, any proposed conversion shorthand must specify
-   whether it changes an already typed arithmetic operation, not merely its result.
-   The selected scalar byte spelling b'A' has fixed u8 type, not a contextual
-   codepoint value; qualify consts, generic inference, integer patterns and explicit
-   widening through the decimal parser/formatter and UTF-8 document grammar.
-   Do not add an overload, arbitrary evaluation or hidden sharing system to save
-   routine argument spelling without a corresponding whole-program benefit.
+1. Resolve public types and generic applications, then freeze acquisition/preparation.
+   Exercise direct, qualified, generic, pointer and piped routes, including exact
+   move versus reborrow and actual descriptor-storage leases.
+2. Register directory modules and canonical aliases before body checking; qualify
+   file splitting, private constructor/field rights, re-export cycles and named-trait
+   lookup. Keep the current file-based compiler route documented until replacement.
+3. Carry value-default omission requirements, static function-item binders and typed
+   packs in the checked program. Qualify final parameter storage, per-parameter
+   auxiliary cleanup, default refusal and per-shape closure access together.
+4. Qualify the public early-exit protocols and Result/Option boundaries with actual
+   errors and owners. Existing finite postfix propagation/catch evidence does not
+   qualify generic protocols or the complete loader/fold/completion programs.
+5. Qualify shared multi-value presentation, text-typed Display, owned interpolation,
+   standard-stream shutdown and recoverable output separately from resumable encoders.
+   Then exercise numeric suffixes, ranges and public-protocol lending loops through
+   the complete [application](specimens/numeric-report/application/README.md) and
+   existing resource controls. No documentation edit establishes runtime cost.
 
-For each connected correction, specify syntax and input types, name/place meaning,
-argument and capture acquisition, evaluation/control edges, origins, cleanup and
-failure before adopting its surface. Check direct and indirect invocation and a
-relevant helper extraction. Reconcile affected contracts and complete programs
-in one design change, rather than accepting isolated attractive signatures. The
-[cohesive refactor witnesses](design-witnesses.md#cohesive-surface-refactors) select
-existing programs and observable outcomes; they are not another test quota or a
-requirement to migrate the compiler before evaluating the design.
+Each slice includes causal diagnostics, checked lowering, real CLI paths, current
+support documentation and source-specific evidence. Independent accepted work need
+not wait for every open evaluation. The [witnesses](design-witnesses.md) own expected
+outcomes; they are not another implementation inventory or test quota.
 
 ### Refine through programs and API changes
 
@@ -554,8 +520,8 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Unmarked affine `x: T` reads | Choose `x: ref T`, a borrowed view by value, or genuine owned T from intent |
 | Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
-| General `move value` expression | Ordinary value position; acquisition is implicit. Current examples still spell it, so removal waits for their migration |
-| Earlier automatic free-function reference adjustment | Borrow non-reference owners and form exclusive children explicitly; use the accepted bounded inspection for existing references at known shared/scalar inputs, not the retired caller-dependent mode protocol |
+| General move expression | Keep when exact-value acquisition rather than implicit preparation is intended; Copy-or-Move and readiness still apply. Remove only redundant uses, not the selected escape hatch |
+| Earlier automatic free-function adjustment | Replace with the selected public-type preparation, including shared owner borrowing and exclusive descriptor reborrowing. Do not restore caller-dependent parameter modes or infer types after access failure |
 | Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
@@ -648,7 +614,7 @@ cleanup when finish fails, and target-correct released-versus-retryable handles.
 The [text report](specimens/text-records/README.md#resumable-text-delivery) also
 requires retry at an interior-scalar byte cursor without Text slicing, replacement,
 rerendering or losing the continuing buffer's accepted bytes.
-The separate [retained-result policy](specimens/streaming-pipeline/retained.vro)
+The separate [retained-result policy](specimens/streaming-pipeline/retained/lib.vro)
 keeps U across repeated completion failure; retry never reruns the body. Qualify
 abandonment without flush as well as successful delivery. Do not change with_buffer's
 intentional destruction of U to make this alternative pass.

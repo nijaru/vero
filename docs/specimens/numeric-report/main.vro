@@ -1,17 +1,19 @@
 # Design-only source; see README.md. Not currently runnable.
 
-import "../text-records/document.vro"
-import "../row-store/watch.vro"
-import "../streaming-pipeline/io.vro"
-import "decimal.vro"
-import "fold.vro"
-import "totals.vro"
-import "output.vro"
-import "operators.vro"
-import "updates.vro"
-import "debug.vro"
-import "calls.vro"
+import "../text-records/document"
+import "../row-store/watch"
+import "../streaming-pipeline/io"
+import "decimal"
+import "fold"
+import "totals"
+import "output"
+import "operators"
+import "updates"
+import "debug"
+import "calls"
 import std.ops
+import io.{Writer}
+import std.ops.Equal
 
 fn load(input: ByteView) -> Option[document.Document] {
     var bytes = Bytes.new()
@@ -184,16 +186,16 @@ fn wire_sizes() -> bool {
         Err(NumericError.OutOfRange) => { true },
         _ => { false }
     }
-    let maximum = match decimal.take(b"abc", u64.MAX) {
+    let maximum = match decimal.take(b"abc", u64.max) {
         Err(decimal.LimitError.Representation(NumericError.OutOfRange)) => { true },
         _ => { false }
     }
     let boundary: u64 = 2_147_483_648
     let native_width = match decimal.take(b"abc", boundary) {
         Err(decimal.LimitError.Representation(NumericError.OutOfRange)) => {
-            u64.from(int.MAX) < boundary
+            u64.from(int.max) < boundary
         },
-        Err(decimal.LimitError.Bounds) => { u64.from(int.MAX) >= boundary },
+        Err(decimal.LimitError.Bounds) => { u64.from(int.max) >= boundary },
         _ => { false }
     }
     document.equal(all, b"abc") and bounds and source_not_destination and maximum and native_width

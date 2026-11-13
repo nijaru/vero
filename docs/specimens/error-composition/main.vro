@@ -1,8 +1,8 @@
 # Design-only source; see README.md. Not currently runnable.
 
 import std.text
-import "../numeric-report/decimal.vro"
-import "handlers.vro"
+import "../numeric-report/decimal"
+import "handlers"
 
 struct Ticket[origin drops] { drops: mut[drops] int }
 
@@ -50,7 +50,7 @@ fn refusing_reader[T](input: Input[T])
 
 fn read_infallible[T, F](read: F) -> Input[T]
 where F: consume fn() -> Result[Input[T], never] {
-    try read()
+    read()?
 }
 
 fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T, E]] {
@@ -71,7 +71,7 @@ fn validate[T](document: Document[T], limit: u64) -> Result[Document[T], LimitEr
 
 fn load[T, E, F](read: F, limit: u64) -> Result[Document[T], LoadError[T, E]]
 where F: consume fn() -> Result[Input[T], E] {
-    let input = try read().map_err(.Read)
+    let input = read().map_err(.Read)?
     finish(input, limit)
 }
 

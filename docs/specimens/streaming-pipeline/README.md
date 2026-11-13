@@ -12,14 +12,14 @@ Start with [the driver](main.vro), then follow the implementations:
 
 | Module | Responsibility |
 |---|---|
-| [pipeline](pipeline.vro) | Generic filtering/processing, direct consuming capture, repeated accounting callback |
-| [stream](stream.vro) | Length-prefixed input, borrowed frame family, borrowed decoding |
-| [pool](pool.vro) | Generic checkout, automatic return, explicit detachment |
-| [store](store.vro) | Owned row construction, generic fallible insertion, actual refused owner |
-| [io](io.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
-| [collection](collection.vro) | Borrowed-source collection with current-candidate errors and an owned-row insertion callback; a separate application recovery policy |
-| [retained](retained.vro) | Application-level completion retry that keeps the actual successful value; not another standard API |
-| [faults](faults.vro) | Adapter returning an accepted prefix and error in the same write |
+| [pipeline](pipeline/lib.vro) | Generic filtering/processing, direct consuming capture, repeated accounting callback |
+| [stream](stream/lib.vro) | Length-prefixed input, borrowed frame family, borrowed decoding |
+| [pool](pool/lib.vro) | Generic checkout, automatic return, explicit detachment |
+| [store](store/lib.vro) | Owned row construction, generic fallible insertion, actual refused owner |
+| [io](io/lib.vro) | Short-writing sink, buffering, progress, retry and explicit buffer completion |
+| [collection](collection/lib.vro) | Borrowed-source collection with current-candidate errors and an owned-row insertion callback; a separate application recovery policy |
+| [retained](retained/lib.vro) | Application-level completion retry that keeps the actual successful value; not another standard API |
+| [faults](faults/lib.vro) | Adapter returning an accepted prefix and error in the same write |
 
 A packet is one u8 length followed by that many bytes. A valid message has exactly
 two payload bytes: kind and value. Kind 1 with value at least the configured minimum
@@ -94,7 +94,7 @@ not compiler flags or alternate semantic rules.
 
 ## Collection recovery policy
 
-[collection.run](collection.vro) borrows the caller's Source and acquires an insertion
+[collection.run](collection/lib.vro) borrows the caller's Source and acquires an insertion
 callable by value. It decodes each frame, explicitly copies its payload into an owned
 Row, then passes only that Row to the callable. It is not process with a different
 error alias: it performs no selection, accounting or output. Processor.run keeps its
@@ -158,7 +158,7 @@ an exception/transaction mechanism or implicit error conversion.
 
 Retrying the returned buffer cannot recover the destroyed success value. An
 application requiring both completion retry and that actual value must choose an
-explicit retained-result policy. [retained.vro](retained.vro) implements the
+explicit retained-result policy. [retained/lib.vro](retained/lib.vro) implements the
 [witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result)
 with an ordinary Pending owning both U and FinishError. Its lexical handler moves
 value into Pending only on failure; success moves it into Completed. Retry discards
