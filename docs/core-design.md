@@ -1802,12 +1802,15 @@ ambiguity. Do not search input types, return context or failed access for a pref
 view. This does not introduce independent overload implementations.
 
 Only the view's binders and parameters are exposed for invocation through that bound.
-An omitted-shape view can hide F when neither its remaining inputs nor result need F;
-it does not provide notation for a dependent result or an equation with another
-parameter containing F. An unguarded = _ on a universal F does not silently introduce
-a type-selecting family witness. Such relationships still need an expressible public
-contract. Callable-bound projection is not an implicit conversion of a runtime pointer
-to a different pointer ABI or a universal type-polymorphic runtime value.
+An omitted-shape view can hide F. When its result needs that exact dependent type,
+use a [provider-result constraint and projection](#public-invocation-results).
+An unguarded = _ on a universal F still does not introduce a type-selecting default
+witness. A default expression calling an independent producer can instead relate F
+to that producer's projected result through an ordinary omission-specific equality.
+Projecting a call that already requires previous:ref F does not independently name
+its inline default or resolve a circular F equation. Callable-bound projection is
+not an implicit conversion of a runtime pointer to a different pointer ABI or a
+universal type-polymorphic runtime value.
 
 ### Typed packs
 
@@ -1892,8 +1895,9 @@ Each trait implementation selects its ordinary associated types. Named associate
 families may bind origins with an explicit admissible domain. Type-parameterized
 named families and unrestricted higher-kinded types are outside the initial subset.
 The compiler-generated families for [opaque method returns](#trait-method-return-families)
-are indexed by their method arguments; they do not add a user-defined type-constructor
-parameter or general higher-kinded inference.
+and [callable result constraints](#public-invocation-results) can be indexed by
+invocation arguments. Naming those existing results does not add user-defined
+type-constructor parameters, arbitrary type functions or general higher-kinded inference.
 
 ```vero
 trait Iterator {
@@ -2871,11 +2875,104 @@ layout rules, not a trait-specific escape or capture policy.
 The [factory library and separate consumer](specimens/closures/README.md#trait-factories)
 return anonymous predicates, compose two producers in a generic default method and
 lend a predicate through a shared receiver. No named environment, erasure or allocation
-is required by the opacity mechanism. Anonymous results cannot be named to impose
-new downstream bounds or equations between method results. Use an ordinary named
-associated output when those relationships are part of the API. Naming such a result
-may require a nominal representation; this subset does not add associated-type
-opacity or return-type projection notation to remove that trade-off.
+is required by the opacity mechanism. [Public result projections](#public-invocation-results)
+name these existing families for downstream bounds, storage and result contracts
+without exposing their representations. A named associated output remains an API
+choice, not a prerequisite for naming an anonymous environment. Projection does not
+add associated definitions of opaque types.
+
+### Public invocation results
+
+A callable requirement can constrain a provider-associated result with
+`type[indices] Bound`, at a result position, including a leaf inside an ordinary
+return constructor. The indices name distinct existing invocation type, const or
+origin binders; `origin a` retains its kind. This form binds no new invocation
+parameter and is not a value type, an opaque declaration or a capture-permission
+list. For example:
+
+```vero
+trait DefaultMaker = for[T: Ranked]
+    fn(minimum: T) -> type[T] fn(ref T) -> bool
+
+type Selection[C, T: Ranked] =
+    type[C as fn(minimum: T) -> _].Output
+where C: DefaultMaker
+```
+
+For each subject and fixed surrounding arguments, the provider must publish one
+existing result type per index tuple, uniform across every other invocation binder
+throughout the admissible domain. Compare admissible assignments at the same index
+tuple using each assignment's input well-formedness and declared assumptions; no
+inadmissible static invocation is required. `type[T]` promises the same result across
+fresh receiver origins; `type[origin a, T]` may distinguish a. `type[]` requires one
+result across the entire invocation domain. All invocation binders still share the
+ordinary flat domain; this is an additional result equality obligation, not a new
+quantifier scope inferred from which origins happen to be written.
+
+Prove uniformity from the checked public result scheme and its declared constraints.
+A default returning its exact closure family D[T] can supply that witness. A public
+opaque family H[origin a,T] does not become uniform in a merely because it retains
+no receiver borrowing or has identical hidden layouts. An unresolved phantom index
+also cannot be discarded. The witness is the selected public result itself, not a
+compatible common supertype chosen from its bounds; variance alone is not equality.
+A provider that cannot establish that equality fails conformance; do not restrict
+its invocation domain or inspect specialized bodies to make it conform.
+
+The constraint introduces no new result identity or opacity boundary. Equivalent
+views and transparent aliases refer to the provider's same checked result. Generic
+clients receive the stated bounds and ordinary associated-family dependency/domain
+obligations, including the subject's and indices' carried families. The index list
+is not a permission to capture a receiver borrow or a promise that nothing is
+retained. An actual opaque-producing declaration still exposes only its published
+bounds, dependencies and variance: private Copy never leaks through a projection.
+A concrete default's already-public structural Copy predicate, by contrast, remains
+available after public normalization. Unknown result families remain invariant.
+
+`type[C as fn(arguments) -> _].Output` projects the whole result of an applied public
+invocation. The subject can be a callable type or a statically resolved function or
+qualified method declaration item. It is not an arbitrary runtime expression.
+The signature is a selector, not a standalone function value type. Select a public
+view by supplied positions and labels before matching its input types; those types
+then instantiate the selected public scheme, including omission requirements.
+The sole result `_` is filled from that scheme, never an expected output or private
+body. Hidden provider arguments must have a unique public solution under the
+ordinary call-shape rules. Unresolved or incompatible overlapping plans diagnose;
+input types, output context and failed access cannot choose another view. Check
+selectors once in their declaration/body context. Alias expansion and substitution
+preserve that selected plan, including any public result adaptation; stronger later
+facts may normalize its families, not redo view selection or origin elision.
+
+A unique symbolic result suffices; it need not expose a concrete representation.
+Unfixed invocation origins may remain quantified only when public evidence proves
+that every admissible completion yields the same result type. Otherwise fix them
+in the selector: `fn(self:ref[a] Env) -> _` applies a callable's environment receiver,
+while `fn(ref[a] F) -> _` applies the first ordinary argument of an unbound method
+whose receiver is ref F. Substitute the method's already-checked origin relationship;
+do not rerun elision against the declaration item's own invocation receiver.
+Elision introduces no invisible explicit argument slots, and no unbound invocation
+origin may escape into an ordinary result type.
+
+For a qualified method, `type[F as Trait].method[args].Output` is the concise form
+when its declaration arguments and public scheme already determine that whole
+result. Apply required type/const arguments by the ordinary named-interface rules;
+apply declared origins without inventing slots for elided inputs. For example,
+`type[F as SelectorFactory].both[G].Output` preserves G, and
+`type[F as Predicate].borrowed[origin a].Output` preserves a. If an elided input origin
+matters, use the same signature operation on the resolved method declaration:
+`type[type[F as Field].minimum as fn(ref[a] F) -> _].Output`. This also supports APIs
+whose elided receiver/result relationship cannot be applied through method brackets.
+Qualified declarations must pass ordinary visibility and member resolution.
+
+Projection performs no invocation, acquisition, construction, default evaluation
+or cleanup, and grants no constructor or field rights. Real calls still use their
+original frame, actual owners, loans and cleanup. A whole result containing opaque
+leaves retains those leaves and can participate in ordinary associated projections
+or public result contracts. Equality of projected outputs does not imply equality
+of subjects or input arguments: a provider returning u64 for every input is a simple
+counterexample. Normalize only by grounded public schemes/equalities with occurs,
+cycle and resource-limit checks; recursive goals do not prove themselves. Pointer
+subjects retain their existing monomorphic/origin signature and ABI; this mechanism
+adds no universal runtime pointer, boxing or specialized source rechecking.
 
 ## 8. Cleanup and fallible completion
 

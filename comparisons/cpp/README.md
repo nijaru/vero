@@ -97,3 +97,46 @@ API also shows why failure propagation must preserve accumulated earlier success
 plus the error's own prefix, while keeping old drain progress distinct from new
 input acceptance. These are concrete interface obligations for Vero, not evidence
 of Vero execution, soundness, or performance superiority.
+
+## Result-projection control
+
+[controls/result_projection.cpp](controls/result_projection.cpp) names an applied
+anonymous callback type with `std::invoke_result_t` and stores it in `Saved<C,T>`.
+Scalar captures permit a downstream copy-construction bound; the Entry capture
+owns a noncopyable unique_ptr payload. The actual payload survives helper return
+and storage, then releases once. Compile-time checks distinguish two lambda
+identities and reject copying that resource-bearing callback. Naming/instantiating
+the result types makes no runtime producer call.
+
+From the repository root:
+
+```sh
+(
+set -eu
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+for level in 0 2; do
+    "${CXX:-/usr/bin/clang++}" -std=c++23 -Wall -Wextra -Wpedantic -Werror \
+        -O"$level" comparisons/cpp/controls/result_projection.cpp -o "$out/result"
+    "$out/result"
+done
+"${CXX:-/usr/bin/clang++}" -std=c++23 -Wall -Wextra -Wpedantic -Werror \
+    -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
+    comparisons/cpp/controls/result_projection.cpp -o "$out/sanitized"
+"$out/sanitized"
+clang-format --dry-run --Werror \
+    -style='{BasedOnStyle: LLVM, IndentWidth: 4, ColumnLimit: 100}' \
+    comparisons/cpp/controls/result_projection.cpp
+)
+```
+
+Verified **2026-11-13**, macOS arm64, Apple clang 21.0.0
+(`clang-2100.4.1.1`), libc++, C++23: -O0, -O2 and ASan/UBSan runs exit zero;
+clang-format 23.1.5 passes the shown style check. This is separate from the older
+full-CLI checkpoint above. Other compilers/platforms and LeakSanitizer are unrun.
+
+The control has **no value defaults**, static origin checking or Vero-style public
+opacity. C++ auto-return deduction can instantiate a template body to obtain the
+type; it is not Vero's checked-once public result scheme. unique_ptr/string payload
+storage allocates. No allocation, normalization-cost, editing-speed, lifetime
+uniformity or Vero frontend/native qualification follows from this control.

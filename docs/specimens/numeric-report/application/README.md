@@ -23,6 +23,13 @@ No current compiler invocation is claimed.
   projecting omitted/supplied callback shapes and checking actual threshold cleanup.
   The ordinary report main does not invoke this additional design witness.
   [api.vro](api.vro) re-exports canonical identities rather than wrappers.
+- [results.vro](results.vro) returns the exact default callback through a generic
+  producer, stores it in Saved, and relates a replacement to a previous callback.
+  Its explicit result-family indices promise uniform identity across receiver
+  borrows; they are not capture permissions. A scalar default supports the extra
+  public Copy bound; hidden_selector deliberately does not publish Copy. The affine
+  minimum and comparison row each drop once, after their actual owners end.
+  default_results is another design helper, not invoked by the report main.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 
 The module is this directory, not each file. Imports are file-local. The existing

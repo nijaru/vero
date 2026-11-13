@@ -1,0 +1,107 @@
+# Design-only public result-family contracts; not executable compiler qualification.
+# Ranked and CounterEntry belong to this same application module (interfaces.vro).
+
+import std.text.Text
+
+fn make_selector[T: Ranked, F](
+    minimum: T,
+    keep: F = fn[minimum](value: ref T) -> bool {
+        value.rank() >= minimum.rank()
+    },
+) -> F where F: fn(ref T) -> bool { keep }
+
+# One existing result per T, uniform across other invocation binders, including
+# receiver origins. type[T] is not an opaque declaration or capture permission.
+trait DefaultMaker = for[T: Ranked]
+    fn(minimum: T) -> type[T] fn(ref T) -> bool
+trait Maker = DefaultMaker + (
+    for[T: Ranked, F: fn(ref T) -> bool] fn(minimum: T, keep: F) -> F
+)
+
+type Selection[C, T: Ranked] =
+    type[C as fn(minimum: T) -> _].Output
+where C: DefaultMaker
+
+# The same operation also accepts a statically resolved function declaration.
+type DirectSelection[T: Ranked] =
+    type[make_selector as fn(minimum: T) -> _].Output
+
+struct Saved[C, T: Ranked] where C: DefaultMaker { selected: Selection[C, T] }
+
+fn forward_selector[C, T: Ranked](make: ref C, minimum: T) -> Selection[C, T]
+where C: Maker { make(minimum) }
+
+fn save_selector[C, T: Ranked](make: ref C, minimum: T) -> Saved[C, T]
+where C: DefaultMaker { Saved { selected: make(minimum) } }
+
+fn copy_selector[C, T: Ranked](make: ref C, minimum: T, value: ref T) -> bool
+where C: DefaultMaker, Selection[C, T]: Copy {
+    let selected = make(minimum)
+    let again = selected
+    selected(value) == again(value)
+}
+
+# D's ordinary result contract must promise the same existing family as C.
+fn pick_selector[C, D, T: Ranked](first: ref C, second: ref D,
+                                left: T, right: T, choose_first: bool) -> Selection[C, T]
+where C: DefaultMaker,
+      D: for[U: Ranked] fn(minimum: U) -> Selection[C, U] {
+    if choose_first { first(left) } else { second(right) }
+}
+
+# A supplied keep skips the real producer call and cleans minimum ordinarily.
+# Omission cannot change the rigid F already constrained by previous.
+fn replace_selector[C, T: Ranked, F](
+    make: ref C, minimum: T, previous: ref F, value: ref T,
+    keep: F = make(minimum),
+) -> (bool, F)
+where C: DefaultMaker, F: fn(ref T) -> bool,
+      omitted(keep) => F = Selection[C, T] {
+    (previous(value), keep)
+}
+
+# Declaration opacity still hides Copy even for a scalar instantiation.
+fn hidden_selector[T: Ranked](minimum: T)
+    -> opaque[T] fn(ref T) -> bool {
+    fn[minimum](value) { value.rank() >= minimum.rank() }
+}
+
+fn through_results[C](make: C) where C: Maker {
+    let selected = forward_selector(ref make, 20u64)
+    assert(not selected(19u64) and selected(20u64))
+    let supplied = make(100u64, fn(value: ref u64) -> bool { value == 7 })
+    assert(supplied(7u64) and not supplied(100u64))
+    let previous = make(10u64)
+    let (old, next) = replace_selector(ref make, 20u64, ref previous, 15u64)
+    assert(old and not next(15u64) and next(20u64))
+    let replacement = make(25u64)
+    let (old, supplied_next) = replace_selector(
+        ref make, 99u64, ref previous, 15u64, replacement)
+    assert(old and not supplied_next(24u64) and supplied_next(25u64))
+    let picked = pick_selector(ref make, ref make, 4u64, 8u64, false)
+    assert(not picked(5u64) and picked(9u64))
+
+    var minimum_drops: int = 0
+    var value_drops: int = 0
+    let value = CounterEntry {
+        score: 30, label: Text.from_view("actual row"), drops: mut value_drops,
+    }
+    let saved = save_selector(ref make, CounterEntry {
+        score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
+    })
+    assert(saved.selected(ref value))
+    let _ = saved
+    assert(minimum_drops == 1)
+    let _ = value
+    assert(value_drops == 1)
+}
+
+fn default_results() {
+    through_results(make_selector)
+    let make = make_selector
+    assert(copy_selector(ref make, 20u64, 30u64))
+    let pair: Array[DirectSelection[u64], 2] = [
+        make_selector(4u64), forward_selector(ref make, 8u64),
+    ]
+    assert(pair[0](4u64) and not pair[1](7u64) and pair[1](8u64))
+}

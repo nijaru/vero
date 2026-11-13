@@ -1830,8 +1830,26 @@ exactly-once minimum cleanup and retained
 input ownership. Affine record counters are inspected only after their owners end.
 An empty traversal still constructs and destroys the omitted default; a supplied
 predicate skips that capture but does not skip minimum's cleanup. The projected
-interface does not promise an exposed dependent result or arbitrary explicit F on
-omitted calls; [downstream naming remains open](roadmap.md#open-design-evaluations).
+interface needs neither an exposed dependent result nor arbitrary explicit F on
+omitted calls. The same module's [result-family source](specimens/numeric-report/application/results.vro)
+adds that separate contract: make_selector returns its actual default closure;
+forward_selector preserves its exact projected type and Saved stores it. A scalar
+result supports an extra public Copy bound; hidden_selector must reject that same
+bound despite scalar private captures. The affine minimum retains its actual Text
+and counter until Saved ends; both it and the independent comparison row drop once.
+These helper checks do not change the ordinary report main's output.
+
+DefaultMaker's type[T] result constraint requires one existing public result per T,
+uniform across other invocation binders. It is not an opaque capture permission or
+a fresh existential per call. pick_selector relates two producers by an ordinary
+result contract; the same producer accepts and a different literal/result identity
+rejects. replace_selector relates a rigid previous:F to an independent producer's
+output when keep is omitted. The default invokes that actual producer; supplying a
+25-threshold callback instead of the default 99-threshold callback must retain 25.
+A mismatching previous literal cannot retarget the omitted default. This refactor
+does not independently name the inline default of a declaration whose application
+already requires that F; that narrower operation remains an
+[open evaluation](roadmap.md#open-design-evaluations).
 
 Projection controls must reject a provider whose omitted domain is narrower than
 required, an unresolved hidden type with only a trait bound, and incompatible
@@ -2192,25 +2210,41 @@ Required controls:
   annotation must not expose its representation. Recursive family normalization
   cannot prove an otherwise unsupported hidden type or obligation.
 
-A named associated-output countermodel can state an extra result Copy bound:
+### Public result families and applied origins
 
-```vero
-trait NamedFactory {
-    type Output: fn(value: i64) -> bool
-    fn make(self: Self) -> Self.Output
-}
-fn fork[F: NamedFactory](factory: F) -> (F.Output, F.Output)
-where F.Output: Copy {
-    let selected = factory.make()
-    (selected, selected)
-}
-```
+The consumer's Made[F] names the existing make result. Saved retains an Interval
+predicate; generic fork requires Made[F]:Copy and returns two owned Threshold
+copies. Passing Interval to fork rejects for missing public Copy, not inaccessible
+spelling or a private-body decision. combine_exact names both[G]'s existing output;
+repeated applied calls do not mint identities. Projection of a whole Result with
+opaque leaves must preserve its shape and leaves, rather than accept only direct
+opaque results.
 
-It returns two owned copies under an explicit guarantee; an anonymous method output
-has no member to name for that additional bound. Retain that deliberate API choice without forcing a nominal wrapper on every
-ordinary factory or treating absent return-type projection notation as permission
-to inspect an implementation. These controls specify semantics, not execution or a
-soundness proof.
+The stored Live predicate retains the actual source borrow and ends before the
+threshold mutation. FieldView explicitly applies ref[a] F to an unbound method
+whose input/result origin is elided. Its result is ref[a] i64. View instead applies
+self:ref[a] Env to a callable environment; HeldView must end before its Bytes owner.
+Do not rerun the method's result elision against the declaration item's invocation
+receiver. A bare method.Output with an unresolved result-relevant origin rejects;
+method brackets cannot apply an origin slot the declaration never exposed.
+
+A type[T] result requirement must reject a provider whose public opaque identity is
+H[origin a,T] when a varies independently of T, even if no receiver borrow is
+retained. For example, an owning-threshold nominal call method can declare
+call[origin a,T](self:ref[a]Self, minimum:T)->opaque[T] fn(ref T)->bool. Its public
+family keeps a as an applied declaration argument. Neither absent borrowing nor
+favorable variance proves H[a,T] = H[b,T]. An explicitly indexed type[origin a,T]
+constraint may preserve that distinction. Check every admissible assignment at the
+same index tuple; do not demand a static invocation excluded by the domain.
+
+Metadata projection must execute no constructor, producer, default or destructor,
+acquire no receiver, and grant no private construction/field rights. Equivalent
+views preserve their checked call plan; input types or an expected result cannot
+select an otherwise ambiguous plan. Reject unsupported cyclic equations rather
+than prove their own bounds, and do not infer provider/input equality from equal
+outputs. Origins carried in subject/index types, phantom validation requirements,
+unknown-family invariance and actual cleanup remain intact. These controls specify
+semantics, not execution, an allocation guarantee or a soundness proof.
 
 ### Shared capture places and helper boundaries
 

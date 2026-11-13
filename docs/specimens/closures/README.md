@@ -95,14 +95,22 @@ Implementation headers use [inherited method contracts](../../core-design.md#imp
 Threshold keeps its explicit Copy return refinement while omitting the known self
 type; Interval omits the result and inherits precisely the requirement's opaque
 permissions/bounds, not every property its private closure happens to satisfy.
-The complete trait/default declarations and imported consumer remain unchanged.
+The consumer's Made[F] names the existing make result, and Saved retains that
+actual predicate. Generic fork adds Made[F]:Copy and returns two owned copies;
+Threshold can satisfy it, while Interval and an unconstrained SelectorFactory cannot.
+combine_exact names both[G]'s existing result without wrapping it in another opaque
+identity. A named associated output remains useful when it deserves an API name,
+but no nominal callback environment is required merely for downstream naming.
 
-Anonymous outputs deliberately have no source member name for extra downstream
-bounds. A generic API that must require its producer's output to be Copy, or equate
-two producers' output types, should declare a named associated output. That may
-require a nominal callable representation. Ordinary factories and default-method
-composition need not pay that naming cost. The [contract](../../core-design.md#trait-method-return-families)
-keeps this bounded choice separate from associated-type opacity and erasure.
+Borrowed[origin a,F] applies the borrowed method's declared origin. Live stores that
+selector and ends before the source mutation. FieldView uses a signature selector
+on an unbound method with an elided receiver/result relationship: its first ordinary
+argument is ref[a] F. View instead fixes a callable's implicit environment receiver
+as self:ref[a] Env. HeldView borrows the actual Bytes-owning viewer and must end
+before destroying it. Neither form invents an implicit method argument slot or
+reruns result elision against a function-item environment. The
+[projection contract](../../core-design.md#public-invocation-results) keeps these
+applications separate from evaluation, representation access and erasure.
 
 These are specified outcomes and source-level relationships. No Vero frontend,
 cleanup execution, native layout or allocation behavior has been qualified.

@@ -57,8 +57,8 @@ where F: mut fn(ref T) -> bool {
     count
 }
 
-# Both views adapt the same declaration. The omitted view hides the default's
-# input-dependent type; it cannot expose that type in another parameter/result.
+# Both views adapt the same declaration. Neither needs to name the default's
+# input-dependent type; results.vro exercises explicit result-family constraints.
 trait CounterCall = (
     for[T: Ranked]
         fn(values: ref Slice[T], minimum: T) -> int

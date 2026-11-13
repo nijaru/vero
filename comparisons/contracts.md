@@ -386,13 +386,62 @@ uses a generic factory with an owned, non-Clone threshold and nonstatic borrowed
 preserves repeated applied identity and checks capture cleanup. Returning the closure
 as an arbitrary caller-selected F rejects. This supports distinguishing a stable
 provider family from universal choice, not adopting general higher-kinded source
-syntax or claiming that Vero's unresolved dependent-result interfaces are expressible.
-The control has no value defaults and measures no allocation or editing cost.
+syntax or qualifying Vero's dependent-result interfaces. The control has no value
+defaults and measures no allocation or editing cost.
 
 These reference facilities do not execute or qualify Vero defaults, the guarded
 checker, interleaved default cleanup, UTF-8 Display or native output shutdown. Required outcomes remain in
 [design witnesses](../docs/design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).
 No whole-language soundness or measured authoring/optimization conclusion follows.
+
+### Naming provider results
+
+Rust's [return-type notation RFC](https://rust-lang.github.io/rfcs/3654-return-type-notation.html)
+shows downstream bounds on anonymous method results without naming environments.
+Its accepted scope is bounds/where clauses and direct `impl Trait`/async results;
+field types, ordinary `u32` outputs and nested `Option<impl Trait>` are not covered by
+that scope. Method lifetimes become higher-ranked bounds; type/const higher-rank
+support is prospective in the RFC. The [unstable book](https://doc.rust-lang.org/stable/unstable-book/language-features/return-type-notation.html)
+still lists `return_type_notation` as unstable at the 2026-11-13 source review.
+An accepted RFC is not stabilization or evidence that Saved[C,T] can use that
+notation as a field type today.
+
+C++ [decltype](https://eel.is/c++draft/dcl.type.decltype) supplies the broader
+unevaluated-type countermodel: a queried prvalue need not have result storage or
+run a destructor. The [native result-projection control](cpp/README.md#result-projection-control)
+uses an applied std::invoke_result_t alias to store an anonymous callback in
+Saved<C,T>, require copy construction only for a scalar capture, distinguish two
+literal identities and destroy an actual noncopyable owned payload once. Naming
+the types executes no producer. C++ auto-return deduction may instantiate a template
+body, however; this is not Vero's checked-once public-scheme rule. The control has
+no value defaults or static origin system, allocates its payload explicitly and
+establishes no Vero identity-uniformity, opacity or allocation guarantee.
+
+Swift's [opaque-type guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/OpaqueTypes.md)
+distinguishes stable opaque identity from boxed any and permits a generic underlying
+return type while requiring producing paths to agree. That guide establishes
+identity/representation abstraction, not the field-type projection or conditional
+Copy contract needed here; it is not evidence of Vero's affinity rules.
+TypeScript's [ReturnType examples](https://www.typescriptlang.org/docs/handbook/utility-types.html#returntypetype)
+provide a different warning: extracting from `<T>() => T` yields `unknown`, and an
+overloaded function uses its last signature, not an argument-selected application.
+Raw return extraction need not preserve the relationship a generic cache needs.
+GHC's [type-family guide](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/type_families.html)
+provides the broader named type-function alternative, including normalization
+restrictions and possible divergence when those checks are relaxed. Those facilities
+are not all needed to name an existing checked invocation result.
+
+For the complete Vero factory/default programs, named associated outputs remain a
+useful API choice. Before projection, preserving an anonymous environment while
+adding downstream Copy/storage constraints could require a nominal representation
+or another opacity facility. General typeof could also work, but type-only fields
+need hypothetical typed operands and explicit receiver relationships; it still needs
+canonical public selection and opacity rules. The applied signature projection
+avoids those runtime-expression questions for this use case. Its explicit type[T]
+result constraint separates identity uniformity from capture permissions: absence
+of a receiver loan cannot prove equality of origin-indexed opaque identities.
+These are source/contract comparisons, not measurements of authoring speed,
+normalization cost, performance or whole-language soundness.
 
 ### Import spelling, scope and file splitting
 
