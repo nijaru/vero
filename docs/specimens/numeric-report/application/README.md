@@ -35,6 +35,12 @@ No current compiler invocation is claimed.
   equation, not from uses of the alias. Named and positional parameter projections
   preserve the same identity and public Copy facts. The comparison reuses the
   separate make_selector producer rather than making extraction mandatory.
+  PolicyCache retains an installer and its callback through InstallCall[T,F]; T/F
+  are outer arguments, not a promise that every F has a default. Calls infer F from
+  each known provider's public omission equation. The affine driver uses the same
+  generic helper for inline and produced defaults, preserving construction order
+  and the trace below. The scalar helper requests Copy explicitly at its abstract
+  boundary. No Copy bound on the installer or private-body inference is needed.
   default_cache_shapes is an additional helper, not invoked by the report main.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 
@@ -56,7 +62,8 @@ drop: actual row
 Both installers destroy the replaced callback inside their body, before ordinary
 cleanup of the unused supplied minimum. Returning the old callback for the caller
 to destroy would change that order. The replacement remains installed through its
-checkpoint. Drop counters are read only after the relevant caches/owners end;
+checkpoint. PolicyCache destroys its callback before its installer. Drop counters
+are read only after the generic helper and its relevant owners end;
 metadata does not prove that a mut-Self method released an earlier dependency.
 
 The module is this directory, not each file. Imports are file-local. The existing

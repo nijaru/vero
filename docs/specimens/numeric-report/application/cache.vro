@@ -60,6 +60,32 @@ type HiddenInstalledSelection[T: Ranked] =
     type[install_hidden as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
 # HiddenInstalledSelection[u64] does not publish Copy; InlineSelection[u64] does.
 
+# T and F are outer arguments, not universally quantified invocation binders.
+# The known provider's public omitted-default equation can infer F at a call site.
+trait InstallCall[T, F] =
+    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
+where T: Ranked, F: fn(ref T) -> bool
+
+struct PolicyCache[I, T: Ranked, F]
+where I: InstallCall[T, F], F: fn(ref T) -> bool {
+    # Finish the callback before destroying its retained installation policy.
+    slot: Option[F],
+    installer: I,
+}
+impl[I, T: Ranked, F] PolicyCache[I, T, F]
+where I: InstallCall[T, F], F: fn(ref T) -> bool {
+    fn new(installer: I) -> Self { Self { installer, slot: None } }
+    fn install(self: mut Self, minimum: T) {
+        self.installer(mut self.slot, minimum)
+    }
+    fn accepts(self: ref Self, value: ref T) -> bool {
+        match self.slot.as_ref() {
+            Some(selected) => selected(value),
+            None => false,
+        }
+    }
+}
+
 fn cache_scalars() -> bool {
     var inline = InlineCache[u64].new()
     if inline.accepts(30u64) { return false }
@@ -84,6 +110,17 @@ fn cache_scalars() -> bool {
     not produced.accepts(30u64)
 }
 
+# Copy is an explicit extra requirement at the abstract boundary. Callers can
+# prove it for either concrete scalar default, but not for hidden_selector's result.
+fn copy_policy[I, F](installer: I) -> bool
+where I: InstallCall[u64, F], F: fn(ref u64) -> bool, F: Copy {
+    var cache = PolicyCache[I, u64, F].new(installer)
+    cache.install(20u64)
+    let selected: F = deref cache.slot.as_ref().unwrap()
+    let again = selected
+    selected(30u64) and again(30u64)
+}
+
 # The trace observes destruction while another callback lives. Counter reads must
 # wait until the cache ends: its mut-Self interface could retain old dependencies.
 struct CachedEntry[origin counter] {
@@ -101,6 +138,38 @@ impl[origin counter] Drop for CachedEntry[origin counter] {
     }
 }
 
+# Keep construction order inside the helper: the next/unused Text owners are not
+# evaluated early as caller arguments. Transfer the counter descriptors themselves.
+fn cache_affine_policy[origin counter, I, F](
+    installer: I,
+    old: mut[counter] int, next: mut[counter] int, unused: mut[counter] int,
+    row: ref CachedEntry[origin counter], checkpoint: TextView,
+) -> bool
+where I: InstallCall[CachedEntry[origin counter], F],
+      F: fn(ref CachedEntry[origin counter]) -> bool {
+    var cache = PolicyCache[I, CachedEntry[origin counter], F].new(installer)
+    cache.install(CachedEntry {
+        score: 20, label: Text.from_view("old threshold"), drops: move old,
+    })
+    if not cache.accepts(row) { return false }
+    var donor: Option[F] = None
+    cache.installer(mut donor, CachedEntry {
+        score: 40, label: Text.from_view("new threshold"), drops: move next,
+    })
+    # This query sees only InstallCall's public view. Its keep type is the rigid F,
+    # not a fresh choice of a lambda or an inspection of the actual installer's body.
+    let replacement: type[I as fn(
+        slot: mut Option[_], minimum: CachedEntry[origin counter],
+    ) -> _].Parameters.keep = replace(mut donor, None).unwrap()
+    cache.installer(mut cache.slot, CachedEntry {
+        score: 99, label: Text.from_view("unused minimum"), drops: move unused,
+    }, replacement)
+    if cache.accepts(row) { return false }
+    print(checkpoint)
+    let _ = cache
+    true
+}
+
 fn cache_affine(use_inline: bool) -> bool {
     var old_drops: int = 0
     var new_drops: int = 0
@@ -109,41 +178,14 @@ fn cache_affine(use_inline: bool) -> bool {
     let row = CachedEntry {
         score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
     }
-    if use_inline {
-        var cache = InlineCache[CachedEntry].new()
-        cache.install(CachedEntry {
-            score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,
-        })
-        if not cache.accepts(ref row) { return false }
-        var donor = InlineCache[CachedEntry].new()
-        donor.install(CachedEntry {
-            score: 40, label: Text.from_view("new threshold"), drops: mut new_drops,
-        })
-        let replacement = replace(mut donor.slot, None).unwrap()
-        install_inline(mut cache.slot, CachedEntry {
-            score: 99, label: Text.from_view("unused minimum"), drops: mut unused_drops,
-        }, replacement)
-        if cache.accepts(ref row) { return false }
-        print("installed inline")
-        let _ = cache
+    let accepted = if use_inline {
+        cache_affine_policy(install_inline, mut old_drops, mut new_drops,
+                            mut unused_drops, ref row, "installed inline")
     } else {
-        var cache = ProducedCache[CachedEntry].new()
-        cache.install(CachedEntry {
-            score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,
-        })
-        if not cache.accepts(ref row) { return false }
-        var donor = ProducedCache[CachedEntry].new()
-        donor.install(CachedEntry {
-            score: 40, label: Text.from_view("new threshold"), drops: mut new_drops,
-        })
-        let replacement = replace(mut donor.slot, None).unwrap()
-        install_produced(mut cache.slot, CachedEntry {
-            score: 99, label: Text.from_view("unused minimum"), drops: mut unused_drops,
-        }, replacement)
-        if cache.accepts(ref row) { return false }
-        print("installed produced")
-        let _ = cache
+        cache_affine_policy(install_produced, mut old_drops, mut new_drops,
+                            mut unused_drops, ref row, "installed produced")
     }
+    if not accepted { return false }
     if old_drops != 1 or new_drops != 1 or unused_drops != 1 { return false }
     let _ = row
     row_drops == 1
@@ -157,5 +199,6 @@ type DiscardedCachedInput = type[discard_cached_input as fn(value: _) -> _].Outp
 # An additional witness, not called by ordinary report main. Its expected trace
 # and negative cases belong to the application README and design-witnesses.
 fn default_cache_shapes() {
-    assert(cache_scalars() and cache_affine(true) and cache_affine(false))
+    assert(cache_scalars() and copy_policy(install_inline) and
+           copy_policy(install_produced) and cache_affine(true) and cache_affine(false))
 }

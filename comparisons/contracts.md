@@ -444,10 +444,11 @@ restrictions and possible divergence when those checks are relaxed. Those facili
 are not all needed to name an existing checked invocation result.
 
 For the complete Vero factory/default programs, named associated outputs remain a
-useful API choice. Before projection, preserving an anonymous environment while
-adding downstream Copy/storage constraints could require a nominal representation
-or another opacity facility. General typeof could also work, but type-only fields
-need hypothetical typed operands and explicit receiver relationships; it still needs
+useful API choice. An ordinary generic F already supports storage and downstream
+bounds when the API carries that F. Projection instead lets an alias, field or
+result name the provider's selected type without threading another F through its
+interface; it is not a prerequisite for every generic callback container. General
+typeof could also work, but type-only fields need hypothetical typed operands and explicit receiver relationships; it still needs
 canonical public selection and opacity rules. The applied signature projection
 avoids those runtime-expression questions for this use case. Its explicit type[T]
 result constraint separates identity uniformity from capture permissions: absence
@@ -465,6 +466,17 @@ could also name D[T], but would need its own application, visibility and cycle r
 general parameter metadata serves the already-public signature without that extra
 operation. Input holes apply only after public view selection, and residual binders
 require grounded identity uniformity, not arbitrary implementation search.
+
+The same source's PolicyCache preserves ordinary helper extraction with outer
+T/F arguments: matching either known installer's full default-bearing public
+contract determines F, after which the body uses only its declared bound. No new
+family binder is needed for that refactor. A universal constraint can also expose
+the already-known InlineSelection[T] family. Abstracting instead over an otherwise
+unknown family K[I,T] needs a public way to introduce that input/default relationship;
+a tautological parameter query cannot ground itself. Compare a provider-family
+constraint, parameterized traits/associated outputs and broader named families on
+that stronger program. Adding an otherwise unnecessary producer or returning the
+old callback does not establish a lifecycle-preserving solution.
 
 These are source/contract comparisons, not measurements of authoring speed,
 normalization cost, performance or whole-language soundness.

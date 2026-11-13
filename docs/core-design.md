@@ -1772,6 +1772,25 @@ pub trait SummaryCall[D] = (
 The provider's public contract can infer D; it is not chosen by hidden representation
 inspection. Public aliases preserve binder/label/default identity.
 
+Outer alias arguments are fixed for each helper application, not universal
+invocation binders. For example:
+
+```vero
+trait InstallCall[T, F] =
+    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
+where T: Ranked, F: fn(ref T) -> bool
+```
+
+Matching a known provider against InstallCall[T,F] must establish both supplied
+and omitted shapes. Its public omission equation F = D[T] can therefore infer an
+outer helper argument F; the helper body then checks with that rigid F and its
+public bound. No producer or metadata query is required merely to keep F generic.
+This differs from `for[T,F] ... keep:F = _`, which promises omission for every
+admitted F. Nor does = _ alone make every provider determine a unique unknown F.
+An abstract bound that discarded omission cannot recover it by inspecting the
+actual implementation. The [cache helper](specimens/numeric-report/application/cache.vro)
+exercises this inference, retained installer ownership and supplied replacement.
+
 A callable requirement may instead project a supplied/omitted shape of one provider
 contract. Retained ordinary parameters match its public slots in declaration order;
 written labels must agree. An unnamed retained slot selects the immediately next provider

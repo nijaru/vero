@@ -1879,12 +1879,34 @@ using actual owned Text payloads and borrowed destruction counters. A supplied
 the unused minimum's trace, then the installed checkpoint, then replacement cleanup
 and actual-row cleanup. Returning the old callback merely for type naming changes
 that responsibility/order. Each payload drops once. Counter assertions wait until
-both the cache and donor end: its mut-Self interface could retain an old dependency,
-so a live read of old_drops must reject rather than importing private-body release
+the generic helper returns and its owners end: its mut-Self interface could retain
+an old dependency, so a live read of old_drops must reject rather than importing private-body release
 knowledge. The external trace observes actual early destruction without that read.
 A default borrowing minimum's callee-owned storage still cannot be installed in
 continuing caller storage; naming its type moves no backing region. These are
 expected design outcomes, not executed Vero acceptance/rejection or trace evidence.
+
+PolicyCache factors the same installation algorithm through an owned I and an
+outer T/F bound. The inline and produced providers infer different F identities
+from their public omission equations, without changing the generic body. Both
+omitted and supplied shapes must remain available. Its installer value survives
+all three invocations without requiring Copy, and the callback ends before that
+installer. Keep Text construction inside the helper; eagerly constructing all later
+minimums as caller arguments is not a generally cleanup/failure-neutral extraction.
+Move the incoming mutable counter descriptors into the actual entries rather than
+creating backing in parameter storage. Querying the abstract I's Parameters.keep
+must yield its already-fixed F, not rediscover a private literal. The separate
+copy_policy helper requires public F:Copy: scalar inline/produced instances satisfy
+it; an affine record or hidden-selector instance must not. A supplied-only bound,
+an arbitrary same-signature lambda or a type chosen just to satisfy Copy cannot
+supply the missing omitted-default promise.
+
+This outer-F extraction is distinct from a single bound abstracting over every T
+and an otherwise unknown default family K[I,T]. A known family can already be
+exposed with `for[T,F] ... where omitted(keep) => F = InlineSelection[T]` and queried
+through I. General provider-dependent input-family introduction remains an
+[open comparison](roadmap.md#open-design-evaluations), not a restriction inferred
+from missing compiler support.
 
 Projection controls must reject a provider whose omitted domain is narrower than
 required, an unresolved hidden type with only a trait bound, and incompatible
