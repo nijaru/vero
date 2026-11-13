@@ -42,9 +42,17 @@ The query exits zero and prints cpu plus LF. [The example guide](../examples/REA
 owns malformed input, limits, lookup, and statuses. Use independent expected results,
 not current compiler output as the oracle.
 
-Documentation-only changes require relative-link/anchor checks and review against
-maintained owners. Changed runnable examples require source/CLI checks. Accepted-design
-snippets that the compiler cannot yet parse must be explicitly labeled, not reported
+Documentation-only changes require review against maintained owners and the offline
+local-link/anchor check:
+
+```sh
+python3 -B tests/check_docs.py
+```
+
+When changing that checker, run `python3 -B -m unittest discover -s tests -p 'test_check_docs.py'`.
+These checks do not parse, type-check or execute Vero. Changed runnable examples
+require source/CLI checks. Accepted-design snippets that the compiler cannot yet
+parse must be explicitly labeled, not reported
 as passing or silently substituted into runnable examples. Changes to claimed delivered
 behavior require the affected semantic/native gates. Missing tools are unrun checks,
 not passes; no capability status changes merely to match a documentation patch.

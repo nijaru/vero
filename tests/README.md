@@ -14,6 +14,9 @@ Design-only programs belong in `docs/specimens/`, not this executable corpus.
 - `runtime.rs` compiles and exercises the standalone Rust allocator/I/O boundary.
 - `core_model.rs` and `core_model/` provide an independent bounded transition model,
   not another source checker or evidence that a Vero program executes.
+- `check_docs.py` checks maintained Markdown links and anchors offline;
+  `test_check_docs.py` protects code-span handling, URI decoding and anchor collisions.
+  These are documentation checks, not Vero acceptance or execution evidence.
 - Internal algorithm and representation tests stay beside their Rust implementation
   under `src/` when source-level tests cannot directly expose the invariant.
 

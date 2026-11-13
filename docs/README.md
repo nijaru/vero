@@ -84,7 +84,7 @@ conformance for qualification.
 | Topic | Contract and complete program |
 |---|---|
 | Inference and visible interfaces | [Declaration-scoped applications](core-design.md#declaration-scoped-applications), [checked-interface inspection](core-design.md#checked-interface-inspection), and [numeric inference views](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference); the inspect command is planned, not implemented |
-| Everyday application | [Complete report application](specimens/numeric-report/application/README.md), with shared printing, defaults, generic callable values and recoverable output; not current compiler execution |
+| Everyday application | [Printing and presentation](core-design.md#ordinary-printing-and-text-presentation) through the [complete report application](specimens/numeric-report/application/README.md), including recoverable output; not current compiler execution |
 | Helper extraction and ordinary authoring | [Numeric/layout authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) and [cohesive refactors](design-witnesses.md#cohesive-surface-refactors) |
 | References and input preparation | [Type-directed reference preparation](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration/lib.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
 | Borrowed-buffer processing | [Streaming pipeline](specimens/streaming-pipeline/README.md): refusal, retained-item retry, cleanup and completion |
@@ -92,7 +92,7 @@ conformance for qualification.
 | Text/byte boundaries | [UTF-8 document/report](specimens/text-records/README.md): actual-owner refusal, temporary keys, edits, publication and bounded indexing |
 | Numeric composition | [Decimal report](specimens/numeric-report/README.md): parsing/totals, generic errors, affine operators, named/piped preparation, sizes and resumable output |
 | Generic algorithms and lending | [Standard-library algorithms](specimens/stdlib/README.md): search/sort, adapters, lending selection, integer boundaries and failure cleanup |
-| Callable values | [Closure programs](specimens/closures/README.md): local, returned, stateful, consuming and lending callbacks, factory outputs and result relationships |
+| Callable values and defaults | [Call-shape contracts](core-design.md#value-defaults-and-call-shape-contracts), [typed packs](core-design.md#typed-packs), [generic interfaces](specimens/numeric-report/application/interfaces.vro), and [closure programs](specimens/closures/README.md) for capture, lending and factory relationships |
 | Error composition | [Typed loading and owned recovery](specimens/error-composition/README.md): explicit wrapping, lexical handlers, infallible extraction and retry with actual state |
 | Cleanup and external completion | [Completion contract](core-design.md#8-cleanup-and-fallible-completion) and streaming/closure programs; handler-head cleanup is distinct from successful propagation's region |
 | Storage and optimization | [Effects/hosted storage](core-design.md#optimization-effects-and-hosted-storage) and [comparative review](../comparisons/contracts.md#storage-staging-and-optimization-review): source ownership versus allocation, destruction, persistence and static computation |
