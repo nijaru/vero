@@ -157,6 +157,13 @@ with separately identified [native reload/cache controls](contracts.md#native-re
 and [generic acquisition/capture controls](contracts.md#snapshot-acquisition-through-helpers-and-captures).
 Source-only research references are not execution evidence; the controls are not cost measurements.
 
+The [effects, failure-control and suspension assessment](contracts.md#effects-failure-control-and-suspension)
+compares the current Result model, behavioral rows, contextual capabilities, typed
+abortive failures and resumable handlers against actual recovery and cleanup. It
+uses the local Koka route alongside primary Koka/Effekt, Swift, OCaml and Affect
+sources. External implementations and narrower calculus proofs do not qualify Vero
+continuations, public purity guarantees or native costs.
+
 Additional primary-source routes are documentation/source review, not locally
 executed comparisons:
 

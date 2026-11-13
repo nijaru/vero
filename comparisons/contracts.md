@@ -510,6 +510,273 @@ The specimen migration preserves intentional old module boundaries as directorie
 the report application demonstrates several files inside one module. This is source
 organization evidence, not qualification of build discovery or package distribution.
 
+## Effects, failure control and suspension
+
+**Assessment: 2026-11-13, against Vero ea2f1ec.** Keep ordinary Result, public
+Try/FromResidual and lexical returned-value recovery as the CPU baseline. Do not
+add general handlers, a second throwing-function model, or general public effect
+rows from this assessment. This is a design recommendation, not evidence that
+those alternatives are impossible or that current compiler support is complete.
+The [open evaluations](../docs/roadmap.md#open-design-evaluations) retain concrete
+comparisons that could change it.
+
+The strongest case for effects is not shorter error punctuation. Effect-polymorphic
+algorithms can forward independent failure channels without choosing their combined
+carrier; resumptions can continue a recursive producer after a contextual request
+without restarting it. Neither benefit follows from merely putting IO in a type.
+For the existing loader, owned fold and completion policy, however, the actual
+recovery data and cleanup boundaries remain necessary under all these models.
+
+### Separate guarantees and competing designs
+
+| Strategy | Useful change | Cost or limitation in the existing programs |
+|---|---|---|
+| Current Result/control | Ordinary stored errors and explicit actual-state recovery; no captured execution | Fallible traversals interpret a carrier; independent errors need explicit packaging/adaptation |
+| Public effects without handlers | Modular restrictions such as no host IO, with callback-effect polymorphism | Must include implicit cleanup, defaults and indirect calls; does not make ordinary map stop on an Err |
+| Typed abortive failures | A traversal can forward several typed failure channels without aggregating them | Crossed frames still need cleanup; consumed local recovery state must be explicitly transferred, not lost on abort |
+| Scoped one-shot handlers | Contextual repair and push-to-pull control inversion without replaying completed work | Suspended loans, reentrant handlers, abandonment and frame storage need new contracts even without escape |
+| General resumable handlers | Stored resumptions, backtracking and checkpointing | Duplicating captured affine ownership is not stack-byte copying; internal state restoration does not undo external IO |
+
+Read-only access is not purity. Public behavioral bounds, available capabilities,
+algebraic operations, and compiler-internal transformation facts answer different
+questions. An operation interpreted by an in-memory handler need not perform host
+IO; conversely, a callable with no unhandled operation requirement can already
+capture an IO capability.
+
+[Koka's book](https://koka-lang.github.io/koka/doc/book.html), identifying 3.2.8 at
+review time, gives row-polymorphic map and explains duplicate labels, divergence,
+local-state encapsulation and handler layering. Its mutable-state allocation label
+is not a guarantee that immutable list construction performs no backing allocation.
+The independently qualified [local Koka 3.2.9 program](koka/README.md) already uses
+[effect-polymorphic writer callbacks](koka/writer.kk) and
+[generic selection](koka/source.kk). It also retains explicit progress/results and
+release policy. Those executions qualify that program, not Vero borrowing or a
+performance comparison.
+
+[Effekt's contextual polymorphism](https://effekt-lang.org/docs/concepts/effect-polymorphism)
+is a stronger source-level alternative than mechanically threading row variables
+through every helper: a scoped block can use capabilities from its lexical context
+without each traversal naming them. Its
+[effect-safety contract](https://effekt-lang.org/docs/concepts/effect-safety)
+explicitly says an empty requirement set does not make a callback referentially
+transparent. Returned/stored computations expose captured capability dependencies;
+the [boxes paper](https://plg.uwaterloo.ca/~e45lee/publication/boxes/boxes.pdf)
+explains this trade-off. Capability scope is not exclusive-borrow safety, and this
+typing distinction does not itself imply heap allocation.
+
+### Actual recovery, not just transparent propagation
+
+The complete [loader](../docs/specimens/error-composition/main.vro) owns Bytes and
+an affine Ticket. On invalid UTF-8 it returns those actual bytes with the same state;
+on parse failure it recovers the actual source storage; validation returns the
+actual Document. The caller edits or revalidates that owner, and Ticket drops once.
+An abortive UTF-8 operation carrying only InvalidText cannot simply pass through
+finish to an outer handler: finish still owns state, which crossed cleanup would
+destroy. It must package that state before aborting, handle locally, or change the
+API to keep state caller-owned. The last option is legitimate but changes ownership
+and failure responsibilities. Effects do not eliminate this choice.
+
+The [owned fold](../docs/specimens/numeric-report/fold/lib.vro) similarly returns
+remaining iterator, accumulated state and actual callback E. An effect-polymorphic
+fold that merely lets callback failure escape would destroy its owned iterator and
+state before the outer handler runs. Preserve them with a local recovery policy or
+a different borrowed-state interface; do not call the two contracts equivalent.
+For a traversal borrowing caller-owned state instead, independent parse and write
+failure operations can pass through a callback without teaching the traversal their
+error vocabulary. The same effect-polymorphic algorithm can accept a non-failing
+callback without success wrappers, rather than requiring separate ordinary/fallible
+traversals. These are real benefits of abortive effects, not ownership counterexamples.
+Compare them with a Result callback whose explicit error enum wraps both causes,
+retaining each actual input/progress payload.
+
+A stronger owning alternative intercepts failures *inside* the fold and transfers
+its recovery record. In illustrative notation only:
+
+```text
+step: mutable callback(S&, Item) -> void raises R
+fold: (I, S, step) -> S raises FoldError<I, S, Failure<R>>
+```
+
+Here Failure<R> would be a row-derived tagged carrier preserving each channel's
+actual payload, not a universal boxed error or a conversion between error types.
+It is not an existing Vero type facility. Suppose the callback acquires item 1,
+changes state from 0 to 1, then fails with item 1 in its payload. Protect that error,
+finish callback-invocation cleanup, and catch locally before destroying the fold's
+iterator/state. Transfer the actual remaining iterator, state 1 and error into
+FoldError; destroy the owned callback environment once before the outer handler
+receives the record. The returned iterator next produces item 2. No work is replayed,
+and no state is rolled back. This retains the existing ownership policy while
+potentially removing handwritten aggregation at failure-producing boundaries.
+
+Current Result forwarding helpers already abstract over an ordinary E: adding a
+cause does not inherently require editing every helper. The stronger alternative
+must therefore demonstrate benefits at leaf composition and ordinary/fallible API
+boundaries, not claim that all current forwarding code repeats error enums. It also
+needs typed row reification and local interception rules. A callback capturing a
+fixed lexical outer failure capability is not automatically intercepted by a newly
+installed inner handler; the effect must support catchable abort propagation or an
+appropriately abstracted capability. Cleanup must remain compatible with every
+protected payload and recovered owner. This is a plausible competing design and
+preservation trace, not adopted syntax or a proof.
+
+[Swift SE-0413](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md)
+provides a useful middle model: one typed failure on a callable, generic propagation
+and explicit Result conversion, without general resumable handlers. It is implemented
+in Swift 6.0; the rolling proposal separates deferred closure-inference work from
+that implementation. It deliberately does not supply arbitrary error unions.
+[SE-0437](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0437-noncopyable-stdlib-primitives.md)
+leaves noncopyable Error/throw/catch integration as further work; these proposals do
+not establish Vero's arbitrary affine error-payload contract.
+
+If Vero later selects abortive control, choose one normal propagation/handling
+model and explicit reification to ordinary Result at storage and foreign boundaries.
+Do not layer implicit throwing over today's ? and catch: ? currently exits its
+function through Try, while catch handles a returned value and ends its head
+auxiliaries. Replacing either with a throwing scope changes control and temporary
+lifetimes. Specify outgoing payload protection, abandoned call reservations, partial
+initialization, handler selection during cleanup, and a failure raised by cleanup.
+Drop cannot silently acquire a new recoverable-abort path that skips remaining
+normal destruction. Typed abortive edges could use explicit return/cleanup blocks;
+they need not use host unwinding or change the no-unwind trap contract.
+
+The [retained completion program](../docs/specimens/streaming-pipeline/retained/lib.vro)
+is already a control-inversion alternative with a precise live state: Pending owns
+the actual successful U and failed output. Two failed flushes followed by success
+run the body once and emit byte 9 once. A handler can encode this policy too, but
+resuming or retrying the whole body is not equivalent. An Err that accepted a prefix
+must advance that attempt's cursor before retrying only its suffix on the same live
+output. Abandonment discards pending bytes; neither cancellation nor Drop certifies
+flush, release or external completion.
+
+### Public effects must account for destruction
+
+This complete illustrative baseline program never invokes its callback, yet prints
+`unused callback` on normal completion. This is a source-level expectation, not a
+compiler-qualified specimen:
+
+```vero
+struct Trace { label: TextView[origin static] }
+impl Drop for Trace {
+    fn drop(self: mut Self) { print(self.label) }
+}
+fn visit[F](items: ref Slice[int], callback: F)
+where F: fn(int) -> void {
+    var index: int = 0
+    while index < items.len() {
+        callback(items[index])
+        index = index + 1
+    }
+}
+fn main() {
+    let items: Array[int, 0] = []
+    let trace = Trace { label: "unused callback" }
+    visit(items.view(), fn[trace](value: int) {})
+}
+```
+
+A row relating visit only to callback *invocation* would miss environment destruction.
+The same issue occurs for replaced accumulators, unused defaults, partial output and
+discarded error payloads. A useful public restriction must include type-dependent
+cleanup or a conservative allowance; borrowing the callback instead is a different
+ownership interface. Construction, invocation and destruction are separate effects.
+Neither a capability set alone nor a private optimizer summary establishes a public
+no-IO/no-backing-acquisition guarantee.
+
+A rows-only comparison should start with a generic numeric scan requiring those
+specific guarantees, not an undefined pure marker. Include unknown T destruction,
+a closure that logs only on Drop, a fallible allocating callback, an opaque callable,
+trait/function-value forwarding, and recursive helpers. Public bounds must determine
+acceptance after extraction, including supplied versus omitted defaults; inference
+must not silently widen a closed exported promise. A stored callable needs its
+latent invocation and cleanup facts, not just the effects of constructing it.
+Traps, divergence and local mutation need separately stated policies: no IO is not
+termination, no allocation, or permission to reorder defined traps. Compare actual
+annotation/diagnostic burden and checking cost, not just an attractive map signature.
+
+### Suspension retains resources and pending execution
+
+A discriminating scoped program starts with an external buffer B and a surviving
+pool P. Inside the producer, a Lease owns exclusive access to B and a return slot in
+P; its Drop logs and publishes that descriptor into P. After mutating a byte, the
+producer pauses and intends to use the lease again. Compare a scoped handler with
+an explicit lending generator/state machine on this same protocol:
+
+- While suspended, the continuation retains the lease, initialized locals and
+  prepared operands. The handler cannot resize B or reacquire P merely because the
+  producer stopped running. It gets the operation's actual payload, not the saved
+  computation's authority. Explicitly transferring a ready capability in that
+  payload is a useful alternative, with a corresponding reply/cancellation policy.
+- Resuming consumes a one-shot continuation, but does not release its loans. A new
+  pause can reenter the same handler while its previous clause still holds borrowed
+  handler state. One-shot continuation use is not one-shot handler invocation.
+- Normal abandonment must destroy actual initialized ownership once, in defined
+  order, without running the ordinary post-pause body. If Lease.Drop publishes into
+  P, B remains borrowed after the continuation is gone. Trap is not cancellation
+  cleanup. Cleanup that itself performs an operation needs a defined handler context.
+- A yielded view into suspended frame storage blocks incompatible resume, movement
+  or disposal. Escaping resumptions retain backing and handler dependencies; moving
+  them across threads adds transfer/sharing obligations, not merely a one-shot flag.
+  Partial aggregates and reserved outer calls must survive suspension or be cancelled
+  only on actual abandonment. A continuation is not automatically an ordinary ready
+  value merely because its stack can be relocated.
+
+[Affect](https://robbertkrebbers.nl/research/articles/affect.pdf), POPL 2025, is strong
+positive evidence for statically checked one-/multi-shot control, higher-order
+mutable cells and control inversion. Its references model Cell-like storage, not
+exclusive Vero borrowing; affine weakening discards continuations without supplying
+Vero's observable ordered destruction. Its mechanized calculus result is not a
+proof of these extra contracts. The
+[2026 OBEff abstract](https://prg.comp.isct.ac.jp/papers/bibtexbrowser.php?bib=prg-e.bib%3Bthesis-b.bib%3Bthesis-m.bib%3Bthesis-d.bib%3Bprg-j.bib&key=peien-ppl2026)
+directly investigates borrowing with handlers, but its linked paper was inaccessible
+at review time; no rule or proof claim here rests on that abstract.
+
+The [OCaml 5.4 manual](https://ocaml.org/manual/5.4/effects.html) demonstrates useful
+push-to-pull conversion and segmented-stack resumption without copying frames. It
+also leaves eventual continue/discontinue to the user, documents resource leakage
+otherwise, provides no static effect safety, and prevents propagation across
+caml_callback. Discontinue injects an exception at the suspended operation; it is
+not evidence for Vero's destructor-only abandonment or trap unwinding.
+
+### Costs, boundaries and decision reversals
+
+Efficient implementations are real, but their fast paths have conditions.
+[Generalized Evidence Passing](https://www.microsoft.com/en-us/research/wp-content/uploads/2021/08/genev-icfp21.pdf)
+(ICFP 2021) specializes handler evidence and tail-resumptive operations while
+retaining general-control yield checks/continuation construction.
+[Effekt's LLVM implementation](https://steuwer.info/files/publications/2025/ICFP-Multiple-Resumptions-and-Local-Mutable-State-Directly.pdf)
+(ICFP 2025) supports constant-time unique capture/resumption with movable segments
+and stable prompts, copying shared continuations and traversing discarded ones.
+Neither establishes allocation-free Vero execution, bounded refusal behavior,
+lexical Drop order, or numeric-loop performance. Its state indirection and rejection
+of resuming a still-running continuation also matter; that restriction is distinct
+from nested invocation of a handler with a fresh continuation. General one-shot use
+is not automatically a tail-resumptive fast path.
+
+Rows-only might erase at runtime, but adds inference, recursive constraints,
+interface compatibility and diagnostics. Handler lowering additionally needs defined
+frame storage/address stability, allocation refusal, stack traces and code-size
+behavior. Measure direct Result branches, scoped callbacks/generators and handlers
+on the same complete loop/producer with optimized and debug paths; do not extrapolate
+external benchmark rankings. Compiling to C or LLVM does not make arbitrary native
+frames captureable. A foreign callback needs a checked non-suspending boundary or an
+explicit supported bridge; abortive failures can instead be reified as return data.
+Freestanding and device targets need explicit supported operations, not a universal
+capturing runtime inferred from ordinary function syntax.
+
+Confidence is high that the current recovery/completion witnesses do not require
+general continuations, and that at-most-once use alone is insufficient. Confidence
+is lower that the current source trade-off will remain preferable for recursive
+visitor inversion or APIs requiring enforceable no-IO/no-allocation guarantees.
+The strongest next authoring comparison is typed abortive forwarding with local
+owned recovery, including its potential to unify ordinary and fallible traversal
+APIs; public no-IO/no-allocation contracts are a separate question, not preparation
+for an assumed general-handler destination. These are reasons to retain bounded
+evaluations, not to claim effects cannot coexist with affine ownership. Reopen the
+choice when complete alternatives materially improve source/refactoring while
+preserving actual recovery and cleanup; a coherent contract can justify adoption
+before compiler delivery. Native measurements qualify
+cost claims, not permission to make that language decision.
+
 ## Writer progress invariants and native schedules
 
 Checked on 2026-11-03 with Z3 5.3.3 and the Rust route documented in
