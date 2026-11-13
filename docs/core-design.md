@@ -1745,8 +1745,9 @@ explicit fixed origins and correlations with other inputs cannot silently shorte
 A declaration advertising omission must implement its result contract for that shape;
 an invalid local-borrow escape cannot be hidden by deleting the omitted shape.
 
-Publish the exact checked type of a default, including anonymous closure identity,
-public properties and origins. Omission requires the supplied/rigid type to agree
+Publish the exact checked type of a default, including
+[anonymous closure identity](#contextual-closures-and-captures), public properties
+and origins. Omission requires the supplied/rigid type to agree
 with it; do not recheck an anonymous default as arbitrary F or fnptr. A private name
 does not hide identity or Copy. Use an ordinary producer with an explicit opaque
 return when representation independence is desired. Changing a concrete default's
@@ -1807,10 +1808,13 @@ use a [provider-result constraint and projection](#public-invocation-results).
 An unguarded = _ on a universal F still does not introduce a type-selecting default
 witness. A default expression calling an independent producer can instead relate F
 to that producer's projected result through an ordinary omission-specific equality.
-Projecting a call that already requires previous:ref F does not independently name
-its inline default or resolve a circular F equation. Callable-bound projection is
-not an implicit conversion of a runtime pointer to a different pointer ABI or a
-universal type-polymorphic runtime value.
+When an inline default independently determines F, a public parameter-type query
+can name it even if another input already contains F. This does not solve a genuine
+recursive F equation or expose a slot absent from the selected public view.
+Naming F also constructs no initial previous:F; such an API still needs an ordinary
+seed or base case. Callable-bound projection is not an implicit conversion of a
+runtime pointer to a different pointer ABI or a universal type-polymorphic runtime
+value.
 
 ### Typed packs
 
@@ -2487,6 +2491,15 @@ Construction happens once in the enclosing scope; each invocation
 instantiates the call contract anew. An outer origin used by a capture initializer
 remains that fixed outer origin, even when the invocation binder shadows its name.
 
+Each literal introduces a distinct type family applied to its checked free
+type/const/origin dependencies: capture types, signature, domain, typed-body
+dependencies and retained validation, not every binder lexically surrounding it.
+Its own invocation binders are not free indices. Publishing that application is
+part of checking the provider, not permission for clients to inspect its body.
+Preserve genuine phantom indices. An enclosing F absent from that scheme cannot
+manufacture a recursive F = D[T,F]; a default actually retaining F must pass the
+ordinary occurs and cycle checks.
+
 An independently available expected callable interface supplies omitted parameter/
 result types and omitted origins inside written types of an anonymous literal.
 Match the written type structure and preserve the expected interface's fresh
@@ -2934,40 +2947,101 @@ qualified method declaration item. It is not an arbitrary runtime expression.
 The signature is a selector, not a standalone function value type. Select a public
 view by supplied positions and labels before matching its input types; those types
 then instantiate the selected public scheme, including omission requirements.
-The sole result `_` is filled from that scheme, never an expected output or private
-body. Hidden provider arguments must have a unique public solution under the
-ordinary call-shape rules. Unresolved or incompatible overlapping plans diagnose;
-input types, output context and failed access cannot choose another view. Check
-selectors once in their declaration/body context. Alias expansion and substitution
-preserve that selected plan, including any public result adaptation; stronger later
-facts may normalize its families, not redo view selection or origin elision.
+Match normalized public input types, not hypothetical operand expressions on which
+to retry reference preparation. Input type patterns may contain `_`, including
+inside a constructor such as `mut Option[_]`. These holes and hidden provider arguments are local to the query.
+Apply the selected public scheme's equations, including exact omitted-default
+types, and eligible declared generic fallbacks under the ordinary call rules.
+The result `_` comes from that scheme, never an expected output or private body.
+Do not fill holes from uses of an enclosing alias or search for an arbitrary type
+satisfying a bound. Incompatible overlapping plans diagnose even when they all
+return void; input patterns, output context and failed access cannot choose another
+view. This pattern syntax does not introduce holes into arbitrary named interfaces.
+Check selectors once in their declaration/body context. Alias expansion and
+substitution preserve that selected plan, including any public result adaptation;
+stronger later facts may normalize its families, not redo view selection or origin
+elision.
 
-A unique symbolic result suffices; it need not expose a concrete representation.
-Unfixed invocation origins may remain quantified only when public evidence proves
-that every admissible completion yields the same result type. Otherwise fix them
-in the selector: `fn(self:ref[a] Env) -> _` applies a callable's environment receiver,
-while `fn(ref[a] F) -> _` applies the first ordinary argument of an unbound method
-whose receiver is ref F. Substitute the method's already-checked origin relationship;
-do not rerun elision against the declaration item's own invocation receiver.
-Elision introduces no invisible explicit argument slots, and no unbound invocation
-origin may escape into an ordinary result type.
+The same applied selector's `.Parameters.name` projects a parameter's normalized
+input type in that public view. The name is its public label, not an implementation's
+local binding name. Decimal selectors such as `.Parameters.0` use zero-based public
+declaration order, including omitted defaultable parameters; a value pack is one
+parameter with its applied structural-tuple type. Only ordinary inputs belong to this namespace;
+a callable's environment receiver is not one. An unbound method's receiver is its
+first ordinary input. Missing labels or positions diagnose. A defaultable slot
+remains queryable when omitted from the selector if it belongs to the subject's public
+view. An omitted-only bound hiding keep cannot reveal the provider's keep slot.
+View adaptation does not substitute a more revealing implementation parameter type.
+`.Parameters` is a metadata namespace, not a runtime object or standalone value type.
 
-For a qualified method, `type[F as Trait].method[args].Output` is the concise form
-when its declaration arguments and public scheme already determine that whole
-result. Apply required type/const arguments by the ordinary named-interface rules;
+For example, a void installer can keep its inline default while a generic cache
+names the exact stored type:
+
+```vero
+fn install[T: Ranked, F](
+    mut slot: Option[F], minimum: T,
+    keep: F = fn[minimum](value: ref T) -> bool {
+        value.rank() >= minimum.rank()
+    },
+) where F: fn(ref T) -> bool {
+    let _ = replace(mut slot, Some(keep))
+}
+type Installed[T: Ranked] =
+    type[install as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
+```
+
+Omitting keep supplies the independent public equation F = D[T]. The slot pattern
+can therefore resolve to mut Option[D[T]] without first naming D[T] or inventing a
+producer. The projected keep type is F, whereas slot's normalized input type is a
+mutable reference to Option[F], not its body-local target-place type. Querying the
+latter also needs its input origin fixed or proved uniform. Returning the replaced
+callback merely to name it would instead change destruction responsibility/timing.
+The [cache witness](specimens/numeric-report/application/cache.vro) compares inline
+and producer-based installation with scalar and affine owners.
+
+A unique symbolic metadata type suffices; it need not expose a concrete
+representation. Validate the application and retain its domain/alias requirements
+before projecting. Residual invocation type, const and origin binders may remain
+quantified inside the query only when grounded public evidence proves that every
+admissible completion yields the same selected metadata type. For
+`discard[T](value: T) -> void`, `fn(value: _) -> _` can project Output = void;
+Parameters.value still depends on T and cannot become an ordinary type. A known
+invalid application does not become valid because its output is void. Do not
+manufacture a uniformity proof from contradictory assumptions or an empty trait
+domain; a normalized public result such as void needs no proof that its abstract
+input domain has an inhabitant. Nor does this query choose an input for a runtime
+call. Preserve genuine phantom and validation dependencies, not just layout uses.
+
+Fix origins when the selected type depends on them: `fn(self:ref[a] Env) -> _`
+applies a callable's environment receiver, while `fn(ref[a] F) -> _` applies the
+first ordinary argument of an unbound method whose receiver is ref F. Substitute
+the method's already-checked origin relationship; do not rerun elision against the
+declaration item's own invocation receiver. Elision introduces no invisible
+explicit argument slots. No residual query binder or invocation-local default
+backing witness may escape into an ordinary projected type.
+
+For a qualified method, `type[F as Trait].method[args].Output` and the corresponding
+`.Parameters` selections are concise forms when declaration arguments and the
+public scheme already determine the selected type, independently of call shape.
+Apply required type/const arguments by the ordinary named-interface rules;
 apply declared origins without inventing slots for elided inputs. For example,
 `type[F as SelectorFactory].both[G].Output` preserves G, and
-`type[F as Predicate].borrowed[origin a].Output` preserves a. If an elided input origin
-matters, use the same signature operation on the resolved method declaration:
+`type[F as Predicate].borrowed[origin a].Output` preserves a. If a supplied/omitted
+shape or an elided input origin matters, use the signature operation on the resolved
+method declaration:
 `type[type[F as Field].minimum as fn(ref[a] F) -> _].Output`. This also supports APIs
 whose elided receiver/result relationship cannot be applied through method brackets.
 Qualified declarations must pass ordinary visibility and member resolution.
 
 Projection performs no invocation, acquisition, construction, default evaluation
-or cleanup, and grants no constructor or field rights. Real calls still use their
-original frame, actual owners, loans and cleanup. A whole result containing opaque
-leaves retains those leaves and can participate in ordinary associated projections
-or public result contracts. Equality of projected outputs does not imply equality
+or cleanup, and grants no constructor or field rights. A parameter query names the
+input type, not an initializer value or its backing auxiliaries. Real calls still
+use their original frame, actual owners, loans and cleanup. Naming an owned default
+capture does not make a default borrowing callee-owned storage safe to install in
+continuing caller storage. Nor does metadata promise that a mut-Self call released
+an old dependency: the caller cannot infer that from a private replacement body.
+A whole result containing opaque leaves retains those leaves and can participate
+in ordinary associated projections or public result contracts. Equality of projected outputs does not imply equality
 of subjects or input arguments: a provider returning u64 for every input is a simple
 counterexample. Normalize only by grounded public schemes/equalities with occurs,
 cycle and resource-limit checks; recursive goals do not prove themselves. Pointer

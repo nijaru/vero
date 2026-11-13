@@ -30,7 +30,34 @@ No current compiler invocation is claimed.
   public Copy bound; hidden_selector deliberately does not publish Copy. The affine
   minimum and comparison row each drop once, after their actual owners end.
   default_results is another design helper, not invoked by the report main.
+- [cache.vro](cache.vro) names an inline default through public parameter metadata
+  even though its installer returns void. Input holes resolve from the omission
+  equation, not from uses of the alias. Named and positional parameter projections
+  preserve the same identity and public Copy facts. The comparison reuses the
+  separate make_selector producer rather than making extraction mandatory.
+  default_cache_shapes is an additional helper, not invoked by the report main.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
+
+If default_cache_shapes is invoked successfully, its expected stdout is:
+
+```text
+drop: old threshold
+drop: unused minimum
+installed inline
+drop: new threshold
+drop: actual row
+drop: old threshold
+drop: unused minimum
+installed produced
+drop: new threshold
+drop: actual row
+```
+
+Both installers destroy the replaced callback inside their body, before ordinary
+cleanup of the unused supplied minimum. Returning the old callback for the caller
+to destroy would change that order. The replacement remains installed through its
+checkpoint. Drop counters are read only after the relevant caches/owners end;
+metadata does not prove that a mut-Self method released an earlier dependency.
 
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and

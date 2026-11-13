@@ -417,6 +417,14 @@ body, however; this is not Vero's checked-once public-scheme rule. The control h
 no value defaults or static origin system, allocates its payload explicitly and
 establishes no Vero identity-uniformity, opacity or allocation guarantee.
 
+The current C++ draft's [reflection queries](https://eel.is/c++draft/meta.reflection.queries)
+separately provide parameters_of, parameter type_of, return_type_of and
+default-presence queries. parameters_of requires a function or function type;
+this does not infer an unknown template specialization from a dependent default.
+It is a source-level countermodel for signature metadata, not Vero's public-label,
+privacy or checked-once inference contract. The 2026-11-13 draft review is not a
+compiler-availability claim; the C++23 native control does not exercise reflection.
+
 Swift's [opaque-type guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/OpaqueTypes.md)
 distinguishes stable opaque identity from boxed any and permits a generic underlying
 return type while requiring producing paths to agree. That guide establishes
@@ -425,7 +433,11 @@ Copy contract needed here; it is not evidence of Vero's affinity rules.
 TypeScript's [ReturnType examples](https://www.typescriptlang.org/docs/handbook/utility-types.html#returntypetype)
 provide a different warning: extracting from `<T>() => T` yields `unknown`, and an
 overloaded function uses its last signature, not an argument-selected application.
-Raw return extraction need not preserve the relationship a generic cache needs.
+Its [Parameters examples](https://www.typescriptlang.org/docs/handbook/utility-types.html#parameterstype)
+also extract `[arg: unknown]` from `<T>(arg: T) => T`. Raw parameter or return
+extraction need not preserve the applied relationship a generic cache needs.
+These are documentation comparisons, not local TypeScript execution or affine
+ownership evidence.
 GHC's [type-family guide](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/type_families.html)
 provides the broader named type-function alternative, including normalization
 restrictions and possible divergence when those checks are relaxed. Those facilities
@@ -440,6 +452,20 @@ canonical public selection and opacity rules. The applied signature projection
 avoids those runtime-expression questions for this use case. Its explicit type[T]
 result constraint separates identity uniformity from capture permissions: absence
 of a receiver loan cannot prove equality of origin-indexed opaque identities.
+The [inline cache](../docs/specimens/numeric-report/application/cache.vro) adds a
+related countercase: installation returns void and already requires slot:mut
+Option[F], so result projection alone does not name F. A separate producer works,
+but preserving its unsealed conditional Copy currently needs the exact-return
+pattern or a named callable representation. Either can be a useful API choice;
+neither should be mandatory merely for naming an inline default. Returning the
+old callback instead changes cleanup ownership and its order relative to the
+unused minimum. The applied parameter query reuses the public omission equation
+F = D[T] while leaving installation unchanged. A default-slot-specific operation
+could also name D[T], but would need its own application, visibility and cycle rules;
+general parameter metadata serves the already-public signature without that extra
+operation. Input holes apply only after public view selection, and residual binders
+require grounded identity uniformity, not arbitrary implementation search.
+
 These are source/contract comparisons, not measurements of authoring speed,
 normalization cost, performance or whole-language soundness.
 

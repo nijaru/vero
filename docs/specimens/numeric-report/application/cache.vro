@@ -1,0 +1,161 @@
+# Accepted-design signature metadata; not executable compiler qualification.
+# Ranked, make_selector, DirectSelection and hidden_selector are in this module.
+
+import std.text.Text
+
+# This API destroys the old callback inside installation and returns void.
+fn install_inline[T: Ranked, F](
+    mut slot: Option[F], minimum: T,
+    keep: F = fn[minimum](value: ref T) -> bool {
+        value.rank() >= minimum.rank()
+    },
+) where F: fn(ref T) -> bool {
+    let _ = replace(mut slot, Some(keep))
+}
+
+type InlineSelection[T: Ranked] =
+    type[install_inline as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
+
+struct InlineCache[T: Ranked] { slot: Option[InlineSelection[T]] }
+impl[T: Ranked] InlineCache[T] {
+    fn new() -> Self { Self { slot: None } }
+    fn install(self: mut Self, minimum: T) {
+        install_inline(mut self.slot, minimum)
+    }
+    fn accepts(self: ref Self, value: ref T) -> bool {
+        match self.slot.as_ref() {
+            Some(selected) => selected(value),
+            None => false,
+        }
+    }
+}
+
+# A separate actual producer is still useful when wanted as an API. Reuse the
+# existing producer/result witness rather than duplicate its default literal.
+fn install_produced[T: Ranked, F](
+    mut slot: Option[F], minimum: T, keep: F = make_selector(minimum),
+) where F: fn(ref T) -> bool {
+    let _ = replace(mut slot, Some(keep))
+}
+struct ProducedCache[T: Ranked] { slot: Option[DirectSelection[T]] }
+impl[T: Ranked] ProducedCache[T] {
+    fn new() -> Self { Self { slot: None } }
+    fn install(self: mut Self, minimum: T) {
+        install_produced(mut self.slot, minimum)
+    }
+    fn accepts(self: ref Self, value: ref T) -> bool {
+        match self.slot.as_ref() {
+            Some(selected) => selected(value),
+            None => false,
+        }
+    }
+}
+
+fn install_hidden[T: Ranked, F](
+    mut slot: Option[F], minimum: T, keep: F = hidden_selector(minimum),
+) where F: fn(ref T) -> bool {
+    let _ = replace(mut slot, Some(keep))
+}
+type HiddenInstalledSelection[T: Ranked] =
+    type[install_hidden as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
+# HiddenInstalledSelection[u64] does not publish Copy; InlineSelection[u64] does.
+
+fn cache_scalars() -> bool {
+    var inline = InlineCache[u64].new()
+    if inline.accepts(30u64) { return false }
+    inline.install(20u64)
+    if not inline.accepts(30u64) { return false }
+    let selected: InlineSelection[u64] = deref inline.slot.as_ref().unwrap()
+    let again: type[install_inline as fn(mut Option[_], u64) -> _].Parameters.2 = selected
+    if not selected(30u64) or not again(30u64) { return false }
+
+    # Obtain a value from the SAME default slot. A repeated literal or the
+    # independent make_selector producer has a different type identity.
+    var donor = InlineCache[u64].new()
+    donor.install(50u64)
+    let replacement = replace(mut donor.slot, None).unwrap()
+    install_inline(mut inline.slot, 99u64, replacement)
+    if inline.accepts(49u64) or not inline.accepts(50u64) { return false }
+
+    var produced = ProducedCache[u64].new()
+    produced.install(20u64)
+    if not produced.accepts(30u64) { return false }
+    produced.install(40u64)
+    not produced.accepts(30u64)
+}
+
+# The trace observes destruction while another callback lives. Counter reads must
+# wait until the cache ends: its mut-Self interface could retain old dependencies.
+struct CachedEntry[origin counter] {
+    score: u64,
+    label: Text,
+    drops: mut[counter] int,
+}
+impl[origin counter] Ranked for CachedEntry[origin counter] {
+    fn rank(self: ref Self) -> u64 { self.score }
+}
+impl[origin counter] Drop for CachedEntry[origin counter] {
+    fn drop(self: mut Self) {
+        deref self.drops += 1
+        print("drop:", self.label)
+    }
+}
+
+fn cache_affine(use_inline: bool) -> bool {
+    var old_drops: int = 0
+    var new_drops: int = 0
+    var unused_drops: int = 0
+    var row_drops: int = 0
+    let row = CachedEntry {
+        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+    }
+    if use_inline {
+        var cache = InlineCache[CachedEntry].new()
+        cache.install(CachedEntry {
+            score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,
+        })
+        if not cache.accepts(ref row) { return false }
+        var donor = InlineCache[CachedEntry].new()
+        donor.install(CachedEntry {
+            score: 40, label: Text.from_view("new threshold"), drops: mut new_drops,
+        })
+        let replacement = replace(mut donor.slot, None).unwrap()
+        install_inline(mut cache.slot, CachedEntry {
+            score: 99, label: Text.from_view("unused minimum"), drops: mut unused_drops,
+        }, replacement)
+        if cache.accepts(ref row) { return false }
+        print("installed inline")
+        let _ = cache
+    } else {
+        var cache = ProducedCache[CachedEntry].new()
+        cache.install(CachedEntry {
+            score: 20, label: Text.from_view("old threshold"), drops: mut old_drops,
+        })
+        if not cache.accepts(ref row) { return false }
+        var donor = ProducedCache[CachedEntry].new()
+        donor.install(CachedEntry {
+            score: 40, label: Text.from_view("new threshold"), drops: mut new_drops,
+        })
+        let replacement = replace(mut donor.slot, None).unwrap()
+        install_produced(mut cache.slot, CachedEntry {
+            score: 99, label: Text.from_view("unused minimum"), drops: mut unused_drops,
+        }, replacement)
+        if cache.accepts(ref row) { return false }
+        print("installed produced")
+        let _ = cache
+    }
+    if old_drops != 1 or new_drops != 1 or unused_drops != 1 { return false }
+    let _ = row
+    row_drops == 1
+}
+
+# Residual T stays inside the query; no T is chosen for a runtime call. Querying
+# Parameters.value instead would leave unresolved T and reject as an ordinary type.
+fn discard_cached_input[T](value: T) {}
+type DiscardedCachedInput = type[discard_cached_input as fn(value: _) -> _].Output
+
+# An additional witness, not called by ordinary report main. Its expected trace
+# and negative cases belong to the application README and design-witnesses.
+fn default_cache_shapes() {
+    assert(cache_scalars() and cache_affine(true) and cache_affine(false))
+}

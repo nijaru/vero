@@ -1846,10 +1846,45 @@ result contract; the same producer accepts and a different literal/result identi
 rejects. replace_selector relates a rigid previous:F to an independent producer's
 output when keep is omitted. The default invokes that actual producer; supplying a
 25-threshold callback instead of the default 99-threshold callback must retain 25.
-A mismatching previous literal cannot retarget the omitted default. This refactor
-does not independently name the inline default of a declaration whose application
-already requires that F; that narrower operation remains an
-[open evaluation](roadmap.md#open-design-evaluations).
+A mismatching previous literal cannot retarget the omitted default.
+
+The same module's [cache source](specimens/numeric-report/application/cache.vro)
+names the original inline default without extracting a producer. install_inline
+returns void and requires slot:mut Option[F]. Its selector leaves the slot element
+as a hole; omission independently supplies F = D[T], and Parameters.keep names
+that existing type. The scalar copy check uses both its public label and position 2.
+A donor cache supplies an actual callback of that identity; repeating the literal
+or using make_selector's distinct family must not substitute for it. The supplied
+50-threshold callback wins over minimum=99. InlineSelection[CachedEntry] remains
+affine, and HiddenInstalledSelection[u64] must not acquire private Copy.
+
+Parameter-metadata controls must distinguish the normalized mut Option[F] input
+from slot's body-local target-place type. Public labels survive implementation
+renaming; positional access must work for unnamed public inputs. Omission does not
+hide a declared defaultable slot, but a projected bound with no public keep slot
+cannot reveal it. Select the public view before solving holes; compatible-looking
+input types or uniform void results cannot resolve incompatible overlapping plans.
+A residual T may remain inside a `discard[T](T)->void` output query, not escape as
+`Parameters.value`. A known invalid application, phantom/alias requirement or
+result-relevant origin cannot be ignored. Empty domains and recursive goals cannot
+manufacture equality. An unresolved keep:F with only a callable bound cannot be
+selected by implementation search or a later use of the enclosing alias. Preserve
+genuine F = D[T,F] occurs failures without inventing such a dependency from an
+unrelated enclosing binder.
+
+The affine cache controls compare inline and independent-producer installation
+using actual owned Text payloads and borrowed destruction counters. A supplied
+40-threshold callback replaces the old 20-threshold callback; the unused minimum
+99 still cleans up ordinarily. Require the old callback's destructor trace before
+the unused minimum's trace, then the installed checkpoint, then replacement cleanup
+and actual-row cleanup. Returning the old callback merely for type naming changes
+that responsibility/order. Each payload drops once. Counter assertions wait until
+both the cache and donor end: its mut-Self interface could retain an old dependency,
+so a live read of old_drops must reject rather than importing private-body release
+knowledge. The external trace observes actual early destruction without that read.
+A default borrowing minimum's callee-owned storage still cannot be installed in
+continuing caller storage; naming its type moves no backing region. These are
+expected design outcomes, not executed Vero acceptance/rejection or trace evidence.
 
 Projection controls must reject a provider whose omitted domain is narrower than
 required, an unresolved hidden type with only a trait bound, and incompatible
