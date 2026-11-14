@@ -29,7 +29,11 @@ No current compiler invocation is claimed.
   borrows; they are not capture permissions. A scalar default supports the extra
   public Copy bound; hidden_selector deliberately does not publish Copy. The affine
   minimum and comparison row each drop once, after their actual owners end.
-  default_results is another design helper, not invoked by the report main.
+  SnapshotMaker publishes precise opaque[T] identity and a guarded Copy promise;
+  snapshot_results stores outputs across local maker scopes/configurations, snapshots
+  a scalar adjustment, and retains an affine minimum independently of its maker. CopyMaker carries the conditional property
+  through an unknown producer without restricting every input to Copy.
+  default_results and snapshot_results are not invoked by the report main.
 - [cache.vro](cache.vro) names an inline default through public parameter metadata
   even though its installer returns void. Input holes resolve from the omission
   equation, not from uses of the alias. Named and positional parameter projections
@@ -41,7 +45,14 @@ No current compiler invocation is claimed.
   generic helper for inline and produced defaults, preserving construction order
   and the trace below. The scalar helper requests Copy explicitly at its abstract
   boundary. No Copy bound on the installer or private-body inference is needed.
-  default_cache_shapes is an additional helper, not invoked by the report main.
+  Installer additionally introduces one unknown provider-dependent input/default
+  family through the checked `omitted(keep) => F = type[T] ...` relationship.
+  drive_installer names it at scalar and locally borrowed affine T while owning one
+  stateful installer; an independently supplied callback remains arbitrary F.
+  factory_cache_shapes compares unchanged functions, a stateful method and FromMaker
+  with SnapshotMaker's opaque output. Both policies run five times without copying
+  their captured mutable counter. A producer is useful in FromMaker, not compulsory
+  for inline installation. Neither helper is invoked by the report main.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 
 If default_cache_shapes is invoked successfully, its expected stdout is:
@@ -65,6 +76,14 @@ to destroy would change that order. The replacement remains installed through it
 checkpoint. PolicyCache destroys its callback before its installer. Drop counters
 are read only after the generic helper and its relevant owners end;
 metadata does not prove that a mut-Self method released an earlier dependency.
+
+If factory_cache_shapes succeeds, each of its four routes prints the same five-line
+pattern above, with checkpoints `installed generic inline`, `installed generic
+produced`, `installed generic policy`, and `installed generic opaque`, respectively.
+Its scalar/snapshot checks print nothing. The complete owned installer ends before
+counter assertions; forwarding a borrowed descriptor does not certify release.
+The exact/opaque routes may have different type identities, but both preserve the
+published scalar Copy contract and affine ownership/cleanup behavior.
 
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and

@@ -1901,12 +1901,25 @@ it; an affine record or hidden-selector instance must not. A supplied-only bound
 an arbitrary same-signature lambda or a type chosen just to satisfy Copy cannot
 supply the missing omitted-default promise.
 
-This outer-F extraction is distinct from a single bound abstracting over every T
-and an otherwise unknown default family K[I,T]. A known family can already be
-exposed with `for[T,F] ... where omitted(keep) => F = InlineSelection[T]` and queried
-through I. General provider-dependent input-family introduction remains an
-[open comparison](roadmap.md#open-design-evaluations), not a restriction inferred
-from missing compiler support.
+The same source's Installer uses `omitted(keep) => F = type[T] fn(ref T)->bool`
+to introduce the otherwise unknown default family K[I,T]. drive_installer owns one
+I and names InstalledSelection[I,T] at both u64 and CachedEntry[origin counter].
+Reference forwarding through mut installer must preserve that family and the actual
+original frame; it does not erase the descriptor's storage leases. The scalar helper
+requires K[I,u64]:Copy explicitly. The supplied independent seven-test lambda must
+remain accepted even though it is not K[I,u64]. Unconditional omission for every F,
+a self-referential query, or implementation search cannot substitute for the witness.
+
+factory_cache_shapes applies this unchanged driver to inline and exact-producing
+functions, a stateful WithPolicy method, and FromMaker with SnapshotMaker's opaque
+result. Each route preserves old/unused/checkpoint/new/row trace order. Both stateful
+policies run five times: scalar omission, independent supplied replacement, and
+three affine installations. Supplying keep skips the producer, not installation's
+policy. The entire owned installer ends before counter reads; merely ending a
+borrowed descriptor is not proof of dependency release. No installer Copy or static
+bound is allowed. A provider restricted to Copy inputs, a default family indexed by
+an unlisted receiver/slot origin, or a genuinely recursive F=D[T,F] must fail this
+full-domain conformance, not fail only at an unrelated unsupported spelling.
 
 Projection controls must reject a provider whose omitted domain is narrower than
 required, an unresolved hidden type with only a trait bound, and incompatible
@@ -2285,14 +2298,34 @@ Do not rerun the method's result elision against the declaration item's invocati
 receiver. A bare method.Output with an unresolved result-relevant origin rejects;
 method brackets cannot apply an origin slot the declaration never exposed.
 
-A type[T] result requirement must reject a provider whose public opaque identity is
-H[origin a,T] when a varies independently of T, even if no receiver borrow is
-retained. For example, an owning-threshold nominal call method can declare
-call[origin a,T](self:ref[a]Self, minimum:T)->opaque[T] fn(ref T)->bool. Its public
-family keeps a as an applied declaration argument. Neither absent borrowing nor
-favorable variance proves H[a,T] = H[b,T]. An explicitly indexed type[origin a,T]
-constraint may preserve that distinction. Check every admissible assignment at the
-same index tuple; do not demand a static invocation excluded by the domain.
+The application's SnapshotMaker.call[origin a,T] returns opaque[T], so its checked
+public identity H[SnapshotMaker,T] excludes the fresh receiver origin. snapshot_results
+stores two callbacks created under different local maker scopes/configurations in
+one scalar array. Construction snapshots the maker's scalar adjustment, not a
+reference to its slot; thresholds 20 and 40+10 remain distinct runtime behavior
+without becoming different types. The affine minimum also survives its local maker, but retains its own actual counter
+loan and drops exactly once. Changing the return to opaque[origin a,T] publishes
+H[a,T] and must fail DefaultMaker's type[T] uniformity when a varies independently.
+Neither absent runtime borrowing nor covariance then proves H[a,T]=H[b,T]. An
+explicitly indexed type[origin a,T] constraint can preserve that distinction.
+
+Reject a hidden Stamp[origin a] phantom or callable typed-body/domain dependency
+on a when a is unlisted, even with no stored reference. Reject an unlisted T in a
+borrowed target, signature or phantom index. The borrowed Predicate factory lists
+both origin view and Self: context identity alone does not authorize hidden Self
+use. Reject an escaping factory-local borrow; permit an origin bound entirely inside
+the returned callable's own invocation. Check every admissible assignment at the
+same indices, not a static invocation excluded by the domain.
+
+SnapshotMaker explicitly publishes `(T:Copy => Copy)` on its opaque result;
+CopyMaker carries that guarantee through an unknown producer. Scalar copying works
+without restricting affine inputs. Adding a non-Copy hidden capture invalidates the
+promise; an unconditional Copy promise for an owned unknown T also rejects.
+Unpromised hidden_selector remains non-Copy to clients even at u64. The guard is
+proved against the representation under T:Copy, never by assuming its own public
+consequent. An unknown C:DefaultMaker alone must not recover a guarded guarantee
+absent from that view. A different provider may return
+a Copy callback even for affine T; there is no converse implication.
 
 Metadata projection must execute no constructor, producer, default or destructor,
 acquire no receiver, and grant no private construction/field rights. Equivalent

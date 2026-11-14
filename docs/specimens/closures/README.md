@@ -102,8 +102,10 @@ combine_exact names both[G]'s existing result without wrapping it in another opa
 identity. A named associated output remains useful when it deserves an API name,
 but no nominal callback environment is required merely for downstream naming.
 
-Borrowed[origin a,F] applies the borrowed method's declared origin. Live stores that
-selector and ends before the source mutation. FieldView uses a signature selector
+The borrowed factory lists `origin view, Self`: a hidden reference depends on both
+its origin and referent type, without owning Self. Its context identifies the family
+but does not grant that dependency permission. Borrowed[origin a,F] applies the
+method's declared origin. Live stores that selector and ends before source mutation. FieldView uses a signature selector
 on an unbound method with an elided receiver/result relationship: its first ordinary
 argument is ref[a] F. View instead fixes a callable's implicit environment receiver
 as self:ref[a] Env. HeldView borrows the actual Bytes-owning viewer and must end

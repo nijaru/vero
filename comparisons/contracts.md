@@ -451,14 +451,15 @@ interface; it is not a prerequisite for every generic callback container. Genera
 typeof could also work, but type-only fields need hypothetical typed operands and explicit receiver relationships; it still needs
 canonical public selection and opacity rules. The applied signature projection
 avoids those runtime-expression questions for this use case. Its explicit type[T]
-result constraint separates identity uniformity from capture permissions: absence
-of a receiver loan cannot prove equality of origin-indexed opaque identities.
+witness requires public identity uniformity: absence of a receiver loan alone cannot
+prove equality of origin-indexed opaque identities.
 The [inline cache](../docs/specimens/numeric-report/application/cache.vro) adds a
 related countercase: installation returns void and already requires slot:mut
 Option[F], so result projection alone does not name F. A separate producer works,
-but preserving its unsealed conditional Copy currently needs the exact-return
-pattern or a named callable representation. Either can be a useful API choice;
-neither should be mandatory merely for naming an inline default. Returning the
+and an exact-return producer preserves the default's structural Copy predicate.
+An opaque producer instead needs an explicit conditional public guarantee to keep
+that scalar/affine API. Neither a named callable representation nor a producer
+should be mandatory merely for naming an inline default. Returning the
 old callback instead changes cleanup ownership and its order relative to the
 unused minimum. The applied parameter query reuses the public omission equation
 F = D[T] while leaving installation unchanged. A default-slot-specific operation
@@ -468,15 +469,74 @@ operation. Input holes apply only after public view selection, and residual bind
 require grounded identity uniformity, not arbitrary implementation search.
 
 The same source's PolicyCache preserves ordinary helper extraction with outer
-T/F arguments: matching either known installer's full default-bearing public
-contract determines F, after which the body uses only its declared bound. No new
-family binder is needed for that refactor. A universal constraint can also expose
-the already-known InlineSelection[T] family. Abstracting instead over an otherwise
-unknown family K[I,T] needs a public way to introduce that input/default relationship;
-a tautological parameter query cannot ground itself. Compare a provider-family
-constraint, parameterized traits/associated outputs and broader named families on
-that stronger program. Adding an otherwise unnecessary producer or returning the
-old callback does not establish a lifecycle-preserving solution.
+T/F arguments inferred from known providers. Its stronger drive_installer owns one
+unknown I and uses a family K[I,T] at both scalar and locally borrowed affine T.
+The selected contract extends the existing provider witness to checked signature
+equalities: omission relates F to `type[T] Bound`, while supplied F stays universal.
+The provider's independently checked default scheme grounds the family; the
+parameter query only names it. This is one associated-witness model for input and
+result relationships, not an additional default-slot selector.
+
+### Factory identity and conditional properties
+
+The integrated [factory/cache source](../docs/specimens/numeric-report/application/cache.vro)
+compares unchanged function installers, stateful methods and an actual opaque
+producer through the same driver. A callback must survive its local maker while
+retaining a borrowed affine threshold, and a scalar callback must remain copyable
+when its public contract promises that fact. Installation still destroys the old
+callback before the unused supplied minimum, retaining the new callback through a
+checkpoint. These requirements distinguish the alternatives; matching signatures
+or shorter spelling alone does not.
+
+For opaque identity, Rust's [precise-capture reference](https://doc.rust-lang.org/reference/types/impl-trait.html#precise-capturing)
+and [RFC 3617](https://rust-lang.github.io/rfcs/3617-precise-capturing.html) distinguish
+hidden-type dependencies from outlives requirements. Phantom parameters count even
+without stored references. The current Reference still requires all in-scope type
+and const parameters, including trait context; it does not establish full selective
+Vero indexing. Swift's [SE-0244 uniqueness rule](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0244-opaque-result-types.md#uniqueness-of-opaque-result-types)
+supplies the coherent all-generic-arguments alternative.
+
+Vero selects explicit dependency indexing: an opaque[T] method result is independent
+of an unlisted receiver origin, while the whole hidden scheme must respect that
+promise. The prior all-arguments identity could instead retain H[a,T] and publish a
+separate uniformity equation with a common representative. That separates capture
+and equality controls, but makes this producer state its intended independence
+twice. Precise dependencies make the existing boundary do useful equality work.
+The cost is a stricter whole-scheme check and listing both the origin and referent
+type for a generic borrowed capture; canonical Self context grants no hidden-use
+permission. Full application domains and actual loans remain separate from identity.
+
+For conditional properties, an exact nominal @copy predicate is a strong simple
+alternative when publishing representation identity is acceptable. Opacity cannot
+silently inherit private Copy, and unconditional opaque Copy would exclude affine
+thresholds. Vero therefore uses an explicit guarded public bound, shared with
+ordinary type/witness bounds rather than an opaque-specific flag. GHC's
+[quantified constraints](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/quantified_constraints.html)
+illustrate public conditional evidence and its overlap/termination costs; they are
+not evidence of Vero Copy or destruction semantics. The selected finite positive
+guards introduce no new binders or negative reasoning. They still add proof and
+diagnostic work that must be qualified, not declared free.
+
+For the unknown input family, Rust's [associated-family rules](https://doc.rust-lang.org/reference/items/associated-items.html#associated-types)
+and GHC's type families supply the strongest broader named alternative. A named
+Keep[T] can be clearer when multiple real operations share that concept. A
+parameterized InstallAt[T] trait can instead carry an ordinary associated Keep,
+with a quantified requirement over T. Neither alone automatically forms the family
+for an unchanged generic function or anonymous literal. Requiring per-provider
+implementations merely moves the authoring burden. Structural named-family
+matching can avoid it, but needs the same independently grounded witness formation
+plus rules distinguishing structural contracts from ordinary nominal traits.
+The existing signature witness is selected for this one-operation program; broader
+named families remain revisable when they eliminate concrete multi-operation friction.
+
+A mandatory producer is also weaker here: it changes an already adequate void
+installer and its default identity. It is useful in FromMaker because callback
+production is genuinely reused. It must stay inside the omitted initializer;
+precomputing through another call can destroy the unused minimum before installation
+destroys the old callback. Neither named families nor signature witnesses provide
+a general executable omission-forwarding decorator: `=_` promises a default, it
+does not run or forward one. Existing intrinsic forwarding preserves the original
+frame rather than copying arbitrary initializer code.
 
 These are source/contract comparisons, not measurements of authoring speed,
 normalization cost, performance or whole-language soundness.

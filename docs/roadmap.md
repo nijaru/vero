@@ -56,7 +56,6 @@ into open choices.
 | Contextual generic inference predictability | Keep the current joint fallback/contextual-case rules while comparing the loader's snapshot-versus-retained-reference controls. Qualification changing inference is intentional but still an authoring cost worth evaluating; freezing must not silently retarget defaults. |
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
-| Unknown installer input/default families | The [cache helper](specimens/numeric-report/application/cache.vro) already works with outer T/F arguments inferred from a known provider. A universal callable bound can expose a known InlineSelection[T] family. Compare public provider-family constraints, parameterized traits/associated outputs and broader named families for a driver generic in I that uses both scalar and locally borrowed affine T, names K[I,T] without choosing either provider's concrete family, and preserves the void installer, supplied/omitted calls and old/unused/new cleanup order. Do not treat = _ on universal F as an implicit type witness, a self-referential query as grounding, or the initial named-family boundary as evidence of fundamental impossibility. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
 | Public effect contracts | Keep the current ordinary callable boundary while comparing behavioral rows with contextual capabilities on a generic numeric scan requiring no host IO or backing acquisition. Include an empty scan whose owned callback logs only on Drop, opaque/trait/function-value forwarding, recursion and supplied/omitted defaults. Define the actual guarantees and public cleanup effects; neither readonly access nor an empty capability requirement proves purity. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 | Typed abortive failures | Compare Result callbacks with independent parse/write failure channels through one ordinary/fallible traversal, then preserve the owned fold's actual iterator/state by local interception and a typed row-derived failure carrier. Preserve the loader's affine recovery payloads. Generic forwarding over E already works; establish the additional leaf/API benefit. Select one propagation/handling model with explicit Result reification if it wins; do not silently reinterpret ?/catch, erase cleanup failures, or confuse traps with recoverable abort. No throwing-function model is adopted. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
@@ -253,15 +252,21 @@ design](core-design.md) remains the eventual-meaning owner.
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
-| Return-position `opaque Trait` for predicates/adapters, including method result families and actual dependencies; public result/parameter projection and uniform provider-result constraints for the factory/default/cache witnesses | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
+| Return-position `opaque Trait` with precise hidden dependency indices and guarded public bounds; public result/parameter projection and provider signature witnesses for the factory/default/cache programs | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
 | Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases, early-exit declarations and lexical Result recovery | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
 These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
 needs ordinary associated equality; reusable callbacks need fresh invocation borrows;
 resource completion needs consuming invocation; and returned anonymous predicates or
-adapters need opacity. The generic lender remains a qualification gate even though
-more advanced family facilities are staged. Pipes select one eager call argument
+adapters need opacity. The factory/cache program also needs one result identity
+across unrelated receiver borrows, conditional public Copy without excluding affine
+inputs, and a grounded input/default-family witness for unknown installers. These
+are reconciled in Core, not independent selectors or an open unknown-family row.
+Broader named families remain a useful comparison when multiple real operations
+share a family; merely permitting their indices does not supply structural family
+formation for unchanged functions and literals. The generic lender remains a
+qualification gate even though more advanced family facilities are staged. Pipes select one eager call argument
 with an explicit marker and add a specified preparation order, not another ownership
 or error model; implement them after the shared call lifecycle
 is coherent, rather than weakening that lifecycle for pipeline syntax.

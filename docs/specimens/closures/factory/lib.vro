@@ -4,7 +4,7 @@ pub trait Predicate {
     fn includes(self: ref Self, value: i64) -> bool
 
     fn borrowed[origin view](self: ref[view] Self)
-        -> opaque[origin view] fn(value: i64) -> bool {
+        -> opaque[origin view, Self] fn(value: i64) -> bool {
         fn[self](value) { self.includes(value) }
     }
 }

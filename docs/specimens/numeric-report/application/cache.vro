@@ -66,6 +66,40 @@ trait InstallCall[T, F] =
     mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
 where T: Ranked, F: fn(ref T) -> bool
 
+# The witness relates the existing omitted default to F; supplied F stays universal.
+trait Installer = for[T: Ranked, F: fn(ref T) -> bool]
+    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
+    where omitted(keep) => F = type[T] fn(ref T) -> bool
+
+type InstalledSelection[I: Installer, T: Ranked] =
+    type[I as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
+
+struct WithPolicy[P] where P: mut fn() -> void { policy: P }
+impl[P] WithPolicy[P] where P: mut fn() -> void {
+    pub fn call[T: Ranked, F](
+        self: mut Self, mut slot: Option[F], minimum: T,
+        keep: F = fn[minimum](value: ref T) -> bool {
+            value.rank() >= minimum.rank()
+        },
+    ) where F: fn(ref T) -> bool {
+        self.policy()
+        let _ = replace(mut slot, Some(keep))
+    }
+}
+
+# This adapter has a genuine reusable producer, not a type-naming workaround.
+struct FromMaker[C: CopyMaker, P] where P: mut fn() -> void { make: C, policy: P }
+impl[C: CopyMaker, P] FromMaker[C, P] where P: mut fn() -> void {
+    pub fn call[T: Ranked, F](
+        self: mut Self, mut slot: Option[F], minimum: T,
+        keep: F = self.make(minimum),
+    ) where F: fn(ref T) -> bool,
+            omitted(keep) => F = Selection[C, T] {
+        self.policy()
+        let _ = replace(mut slot, Some(keep))
+    }
+}
+
 struct PolicyCache[I, T: Ranked, F]
 where I: InstallCall[T, F], F: fn(ref T) -> bool {
     # Finish the callback before destroying its retained installation policy.
@@ -189,6 +223,59 @@ fn cache_affine(use_inline: bool) -> bool {
     if old_drops != 1 or new_drops != 1 or unused_drops != 1 { return false }
     let _ = row
     row_drops == 1
+}
+
+# One owned, potentially stateful I; its family is not fixed to either known producer.
+fn drive_installer[origin counter, I](
+    var installer: I,
+    old: mut[counter] int, next: mut[counter] int, unused: mut[counter] int,
+    row: ref CachedEntry[origin counter], checkpoint: TextView,
+) where I: Installer, InstalledSelection[I, u64]: Copy {
+    assert(copy_policy[_, InstalledSelection[I, u64]](mut installer))
+
+    # An independently authored supplied callback need not belong to I's family.
+    var supplied = None
+    installer(mut supplied, 99u64, fn(value: ref u64) -> bool { value == 7 })
+    assert(supplied.as_ref().unwrap()(7u64))
+    let _ = supplied
+
+    assert(cache_affine_policy[
+        origin counter, _, InstalledSelection[I, CachedEntry[origin counter]],
+    ](mut installer, move old, move next, move unused, row, checkpoint))
+    let _ = installer
+}
+
+fn check_installer[I](installer: I, checkpoint: TextView)
+where I: Installer, InstalledSelection[I, u64]: Copy {
+    var old_drops: int = 0
+    var new_drops: int = 0
+    var unused_drops: int = 0
+    var row_drops: int = 0
+    let row = CachedEntry {
+        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+    }
+    drive_installer(move installer, mut old_drops, mut new_drops,
+                    mut unused_drops, ref row, checkpoint)
+    # The owned installer, not just a borrowed descriptor, has ended before reads.
+    assert(old_drops == 1 and new_drops == 1 and unused_drops == 1)
+    let _ = row
+    assert(row_drops == 1)
+}
+
+fn factory_cache_shapes() {
+    snapshot_results()
+    check_installer(install_inline, "installed generic inline")
+    check_installer(install_produced, "installed generic produced")
+    var calls: int = 0
+    check_installer(WithPolicy {
+        policy: fn[mut calls]() { calls += 1 },
+    }, "installed generic policy")
+    assert(calls == 5)
+    calls = 0
+    check_installer(FromMaker {
+        make: SnapshotMaker { adjustment: 0 }, policy: fn[mut calls]() { calls += 1 },
+    }, "installed generic opaque")
+    assert(calls == 5)
 }
 
 # Residual T stays inside the query; no T is chosen for a runtime call. Querying

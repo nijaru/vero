@@ -14,6 +14,20 @@ fn make_selector[T: Ranked, F](
 # receiver origins. type[T] is not an opaque declaration or capture permission.
 trait DefaultMaker = for[T: Ranked]
     fn(minimum: T) -> type[T] fn(ref T) -> bool
+trait CopyMaker = for[T: Ranked]
+    fn(minimum: T) -> type[T] (fn(ref T) -> bool + (T: Copy => Copy))
+
+# An explicit opaque boundary retains the same useful conditional public fact.
+struct SnapshotMaker { adjustment: u64 }
+impl SnapshotMaker {
+    pub fn call[origin a, T: Ranked](self: ref[a] Self, minimum: T)
+        -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
+        fn[minimum, extra = self.adjustment](value: ref T) -> bool {
+            value.rank() >= minimum.rank() + extra
+        }
+    }
+}
+
 trait Maker = DefaultMaker + (
     for[T: Ranked, F: fn(ref T) -> bool] fn(minimum: T, keep: F) -> F
 )
@@ -94,6 +108,40 @@ fn through_results[C](make: C) where C: Maker {
     assert(minimum_drops == 1)
     let _ = value
     assert(value_drops == 1)
+}
+
+fn snapshot_results() {
+    let left = {
+        let make = SnapshotMaker { adjustment: 0 }
+        save_selector(ref make, 20u64)
+    }
+    let right = {
+        let make = SnapshotMaker { adjustment: 10 }
+        save_selector(ref make, 40u64)
+    }
+    let pair: Array[Selection[SnapshotMaker, u64], 2] = [
+        left.selected, right.selected,
+    ]
+    assert(pair[0](30u64) and not pair[1](45u64) and pair[1](50u64))
+    let make = SnapshotMaker { adjustment: 0 }
+    assert(copy_selector(ref make, 20u64, 30u64))
+
+    var minimum_drops: int = 0
+    var row_drops: int = 0
+    let saved = {
+        let local_make = SnapshotMaker { adjustment: 5 }
+        save_selector(ref local_make, CounterEntry {
+            score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
+        })
+    }
+    let row = CounterEntry {
+        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+    }
+    assert(saved.selected(ref row))
+    let _ = saved
+    assert(minimum_drops == 1)
+    let _ = row
+    assert(row_drops == 1)
 }
 
 fn default_results() {

@@ -489,7 +489,8 @@ Copy may move many bytes; it does not imply cheapness, borrow-freedom, lifetime
 independence, or cloning of pointed-to storage. A nominal permit needs controlled
 construction as well as nonduplication. Standard Option/Result opt into
 conditional Copy. Anonymous closure types use structural capture eligibility;
-opaque returns expose Copy only through an explicit public Copy bound.
+opaque returns expose Copy only through an explicit public bound, including a
+checked [guarded bound](#guarded-bounds) when Copy is conditional.
 
 `@must_use` is independent of affinity and cleanup. Result is marked. An unused
 expression statement whose type is a marked nominal type, or an alias of one, diagnoses;
@@ -1889,6 +1890,31 @@ invent missing element/error types. An unconstrained `.Case` diagnoses rather th
 falling back to a prelude constructor. This changes only name elaboration, not
 acquisition, execution order, temporary regions, or error/cleanup ownership.
 
+### Guarded bounds
+
+A bound intersection may contain `(predicates => Bound)`. The consequent applies
+to the intersection's subject; the antecedent is a finite conjunction of positive
+ordinary trait or outlives predicates over already scoped parameters. For example,
+`F: fn(ref T) -> bool + (T: Copy => Copy)` promises F:Copy when T:Copy is proved.
+It does not require T:Copy to form F or invoke the function. There are no new
+binders, negative tests, runtime branches or type-selection rules in this form.
+A comma-separated antecedent means conjunction; parentheses delimit the implication.
+
+A producer publishing such an output bound must prove the consequent for its
+actual representation under the antecedent, throughout the admitted domain.
+A generic consumer may use a given implication only after proving its antecedent
+from public facts. It cannot assume the consequent to establish that same promise,
+infer the antecedent backward, or infer its negation when proof is unavailable.
+Cycle detection and ordinary proof/normalization resource limits still apply.
+This is also a bound on associated witnesses or ordinary generic parameters, not
+an opaque-only Copy flag. Unconditional bounds remain unconditional.
+
+Keep output guarantees separate from input requirements: a function's top-level
+where clause constrains its caller, whereas a guarded bound inside its opaque
+result constrains the producer. Guards do not weaken dependency validation or
+permit favorable-specialization body checking. A guard used in a hidden result's
+public contract is part of its free dependency scheme.
+
 ### Traits and associated families
 
 Traits have complete signatures and declared bounds. Implementations are coherent:
@@ -1918,8 +1944,8 @@ Each trait implementation selects its ordinary associated types. Named associate
 families may bind origins with an explicit admissible domain. Type-parameterized
 named families and unrestricted higher-kinded types are outside the initial subset.
 The compiler-generated families for [opaque method returns](#trait-method-return-families)
-and [callable result constraints](#public-invocation-results) can be indexed by
-invocation arguments. Naming those existing results does not add user-defined
+and [callable signature witnesses](#public-invocation-results) can be indexed by
+invocation arguments. Naming those existing types does not add user-defined
 type-constructor parameters, arbitrary type functions or general higher-kinded inference.
 
 ```vero
@@ -2833,18 +2859,36 @@ bound list. There are no argument-position opaque parameters or associated
 definitions of the form `type Item = opaque Trait`.
 An equality in an opaque bound, such as `opaque Iterator[Item = u8]`, uses section 6's
 ordinary associated-equality rules; it constrains the exposed contract rather than
-defining another opaque type. Each opaque position has one hidden identity per
-declaration/instantiation; all producing paths agree. An absent Err/never position
-contributes no alternate type. Different closure literals are not one type just because their methods match.
+defining another opaque type. Each opaque position has one hidden identity keyed by
+its canonical declaration/result position, enclosing implementation/trait/Self
+context, and explicitly listed invocation arguments; all producing paths agree.
+Listed but unused indices remain public indices, not body-pruned implementation
+details. An absent Err/never position contributes no alternate type. Different
+closure literals are not one type just because their methods match.
 Use an explicit enum for runtime alternatives; dynamic erasure is outside this baseline.
 
-`opaque[origin saved, T] Trait` lists permitted dependencies, naming existing origins/type
-parameters rather than binding new ones. Origin entries permit retained borrowing;
-type entries permit retained owned families. An explicit ref[a] T capture needs its
-origin a dependency and T: origin a validity, not a redundant owned-T permission. Const parameters
-used in the hidden representation must likewise be listed. A closed form permits
-no nonstatic captured origins or unlisted parameter families. The public method
-signatures do not silently authorize capturing every in-scope parameter.
+`opaque[origin saved, T] Trait` bounds the free dependencies of the whole hidden
+scheme, naming existing origin, type or const parameters rather than binding new
+ones. This includes representation, phantom indices, callable signatures and typed
+bodies, nested families, public guarded bounds and retained alias validation—not
+just runtime fields. A ref[a] T capture requires both `origin a, T`, plus T:origin a
+validity; the T entry permits type dependence, not necessarily ownership of a T.
+An owned T preserves dependencies carried inside T without separately listing them.
+Canonical context identifies a family but does not authorize hidden use of an
+unlisted Self or other contextual parameter.
+
+A closed form permits no free nonstatic origins or unlisted generic dependencies.
+Origins bound wholly inside the returned callable's invocation are not free factory
+indices; an escaping factory-local origin remains invalid. Merely consulting an
+input to construct an independent scalar output does not make the output scheme
+depend on that input. Conversely, returning a phantom Stamp[origin a] requires a
+even with no stored reference. Public signatures do not silently grant permission.
+
+Thus a method call[origin a,T](self:ref[a]Self, minimum:T) returning opaque[T]
+fn(ref T)->bool has identity H[context,T], independent of its receiver borrow a.
+Listing a would instead publish H[context,a,T]. Validate the full applied method
+domain, including input-implied Self:origin a, before projecting either result.
+Index omission establishes type equality, not an outlives or release theorem.
 
 Dependencies are permissions, not proof of actual presence, outlives, independent
 exclusive access, harmless cleanup, or allocation. A generic captured guard may
@@ -2855,9 +2899,11 @@ family for a use; a capture-list entry is not itself Hidden: origin a.
 Publish ordinary bounds, associated-type equalities needed by users, domains,
 conditional properties expressly exposed, and checked origin variance. Do not
 expose private Copy automatically. An explicit Copy bound holds for every admitted
-instantiation; no conditional opaque-bound syntax is included. A public marked nominal
-wrapper can expose a conditional structural Copy predicate when needed. Infer variance
-from stored representation and
+instantiation. For example, `opaque[T] (fn(ref T) -> bool + (T: Copy => Copy))`
+accepts affine T while promising Copy for Copy T; check that implication against
+the hidden representation. An unpromised opaque predicate still hides Copy even
+at u64. An exact marked nominal return is another API choice, not a required
+wrapper for conditional properties. Infer variance from stored representation and
 public contracts, treating a distinguished self receiver as the environment,
 not an unrelated negative input that makes all lenders invariant. Hidden fields
 remain inaccessible. Opaque field/alias types and associated definitions of opaque
@@ -2872,8 +2918,8 @@ exposure, and dispatch ABI must be specified before that feature is implemented.
 
 Trait requirements and default methods may use the same return-position opaque
 leaves. Each position denotes an anonymous associated result family, keyed by the
-selected implementation, trait/method identity, position and applied generic
-arguments. Repeated calls with the same arguments produce the same applied type,
+selected implementation, trait/method identity, position and listed invocation
+arguments. Repeated calls with the same indices produce the same applied type,
 not a fresh hidden identity per invocation. Runtime configuration does not change
 that identity. The family inherits the method's published well-formedness
 requirements and admissible domain, including input-implied origin validity.
@@ -2898,10 +2944,11 @@ requires an explicit published Copy bound. Unknown-Self result projections are
 invariant; when public implementation selection normalizes one to its opaque
 identity, that identity's published checked variance applies.
 
-Self can appear in the dependency list to permit its retained owned families.
-A borrowed ref[a] Self needs the origin a permission and Self:origin a validity,
-not an extra owned-Self permission. An opaque value result is Sized; a reference-only
-method does not thereby require Sized Self. These are the ordinary dependency and
+Self can appear in the dependency list to permit dependence on that type.
+A borrowed ref[a] Self needs `origin a, Self` and Self:origin a validity, even
+though the callback does not own Self. Context identity is not hidden-use permission.
+An opaque value result is Sized; a reference-only method does not thereby require
+Sized Self. These are the ordinary dependency and
 layout rules, not a trait-specific escape or capture policy.
 
 The [factory library and separate consumer](specimens/closures/README.md#trait-factories)
@@ -2915,11 +2962,11 @@ add associated definitions of opaque types.
 
 ### Public invocation results
 
-A callable requirement can constrain a provider-associated result with
-`type[indices] Bound`, at a result position, including a leaf inside an ordinary
-return constructor. The indices name distinct existing invocation type, const or
-origin binders; `origin a` retains its kind. This form binds no new invocation
-parameter and is not a value type, an opaque declaration or a capture-permission
+A callable requirement can introduce a provider-associated signature witness with
+`type[indices] Bound`, at a result position (including a leaf inside an ordinary
+return constructor) or as the right-hand side of a signature type equality. The
+indices name distinct existing invocation type, const or origin binders;
+`origin a` retains its kind. This form binds no new invocation parameter and is not a value type, an opaque declaration or a capture-permission
 list. For example:
 
 ```vero
@@ -2943,8 +2990,10 @@ quantifier scope inferred from which origins happen to be written.
 
 Prove uniformity from the checked public result scheme and its declared constraints.
 A default returning its exact closure family D[T] can supply that witness. A public
-opaque family H[origin a,T] does not become uniform in a merely because it retains
-no receiver borrowing or has identical hidden layouts. An unresolved phantom index
+opaque[T] result of call[origin a,T] supplies H[T], uniform in the omitted a by
+its checked dependency contract. An explicitly a-indexed opaque family H[origin a,T]
+does not become uniform in a merely because it retains no receiver borrowing or
+has identical hidden layouts. An unresolved phantom index
 also cannot be discarded. The witness is the selected public result itself, not a
 compatible common supertype chosen from its bounds; variance alone is not equality.
 A provider that cannot establish that equality fails conformance; do not restrict
@@ -2959,6 +3008,48 @@ retained. An actual opaque-producing declaration still exposes only its publishe
 bounds, dependencies and variance: private Copy never leaks through a projection.
 A concrete default's already-public structural Copy predicate, by contrast, remains
 available after public normalization. Unknown result families remain invariant.
+
+The same witness formation applies to an input/default relationship:
+
+```vero
+trait Installer = for[T: Ranked, F: fn(ref T) -> bool]
+    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
+    where omitted(keep) => F = type[T] fn(ref T) -> bool
+
+type InstalledSelection[I: Installer, T: Ranked] =
+    type[I as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
+```
+
+For fixed I and T, matching introduces one existing public default family K[I,T].
+Supplied calls still admit arbitrary suitable F; omitted calls require F=K[I,T].
+The guarded equality restricts that shape, not every universally quantified F.
+K must be grounded independently in the provider's checked public scheme, such as
+its omission equation F=D[T]. The witness clause introduces the relationship;
+the alias merely names it. A trait bound alone cannot choose a convenient type.
+
+More generally, a signature equality `F = type[indices] Bound`, guarded or not,
+relates that invocation type variable to one provider-associated witness over the
+stated domain. Bounds may include guarded guarantees. Establish its type from the
+provider scheme before using the new equality; neither that equality itself nor
+a self-referential metadata query can certify formation. Require uniformity across
+admissible assignments at the same indices, including receiver and slot origins
+when unlisted. Preserve occurs checks: F=D[T,F] with a genuine F dependency is
+not grounded by assigning it a witness name. Independently checked literal schemes
+do not acquire a dependency on every ambient F merely because it is in scope.
+
+Each witness occurrence denotes an existing type, not a new nominal identity.
+Equivalent/entailed views must agree on the same public operation and its types;
+adding a redundant witness view cannot freshen them. Intrinsic reference forwarding
+preserves the original scheme and its witness equations. For a non-receiver-indexed
+default this proves K[mut[a] I,T]=K[I,T], without erasing the reference's storage
+leases or dependencies carried by I and T. No initializer is copied or evaluated
+by conformance, and no implementation is searched for to satisfy a desired Copy bound.
+
+The [whole cache driver](specimens/numeric-report/application/cache.vro) retains
+one installer while instantiating this relationship at scalar and locally borrowed
+affine inputs. Named associated families remain useful when several operations
+share one domain concept; they are not mandatory declarations for unchanged
+functions or literals to supply this checked signature relationship.
 
 `type[C as fn(arguments) -> _].Output` projects the whole result of an applied public
 invocation. The subject can be a callable type or a statically resolved function or
@@ -4291,8 +4382,8 @@ Checking failures exit 1, invalid CLI usage 2, successful inspection 0.
 The declaration projection contains resolved parameter/result types and labels,
 explicit declaration arguments/defaults, implicit invocation binders, origin/domain
 requirements (including intrinsic Sized requirements), associated members, conditional Copy/Debug/variance/inhabitation facts,
-must-use, opaque exposed bounds/dependencies and callable contracts. Distinguish
-implicit invocation origins from explicit origin argument slots: printing a fresh
+must-use, opaque exposed bounds/dependency indices, guarded guarantees and callable
+contracts. Distinguish implicit invocation origins from explicit origin argument slots: printing a fresh
 name must not suggest a replacement declaration that adds a new caller argument.
 Preserve selected defaults and retained requirements, including those whose alias
 arguments were erased. Private field paths and hidden opaque representations are
