@@ -825,6 +825,13 @@ facts, never the target's private implementation. A common-origin comparator may
 accept two independently borrowed inputs by shortening them together; a
 common-origin result cannot thereby become a result tied only to the first input.
 
+A publicly uninhabited result can adapt to another result type: for example,
+`stop[T](&T) -> Never` can form `fnptr(&I64) -> I64`, with T inferred as I64.
+This does not equate Never with I64 or use a private body's divergence as proof.
+Ordinary context still infers unresolved source arguments, including components
+of an uninhabited result. Nested callback inputs adapt in the opposite direction
+to results; reference referents and stored nominal/container arguments remain invariant.
+
 The implemented boundary includes finite borrowed reference/view/record contracts,
 generic read-only shells such as `fnptr(&T) -> &T`, finite exclusive references,
 owning Bytes/List and nominal values with Drop, structural tuple inputs/results,

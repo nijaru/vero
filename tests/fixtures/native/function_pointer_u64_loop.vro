@@ -1,0 +1,23 @@
+fn left(value:U64)->U64{
+    let a=value^(value<<13)
+    let b=a^(a>>7)
+    b^(b<<17)
+}
+fn right(value:U64)->U64{
+    let a=value^(value<<13)
+    let b=a^(a>>7)
+    b^(b<<19)
+}
+fn main()->Result[I64,IoError]{
+    let mode=argument(1)?
+    let callback:fnptr(U64)->U64=if mode.len()>3{left}else{right}
+    var value:U64=1
+    var i=0
+    loop{
+        if i>=50000000{break}
+        value=callback(value)
+        i=i+1
+    }
+    print_u64(value)?
+    Ok(0)
+}

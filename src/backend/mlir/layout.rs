@@ -245,6 +245,24 @@ impl Types {
     }
 }
 
+// Coercions are already checked. Callable contracts describe code, not stored
+// fields; changing one preserves its code pointer and any enclosing tuple's
+// offsets/ownership flags. Keep instance keys and all other stored types intact.
+pub(super) fn coercion_preserves_storage(actual: &Ty, expected: &Ty) -> bool {
+    let actual = actual.physical();
+    let expected = expected.physical();
+    let mut pending = vec![(&actual, &expected)];
+    while let Some((actual, expected)) = pending.pop() {
+        match (actual, expected) {
+            (Ty::FunctionPointer(_), Ty::FunctionPointer(_)) => {}
+            (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => pending.extend(a.iter().zip(b)),
+            _ if actual == expected => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
 fn product_layout(fields: impl IntoIterator<Item = (u64, u64)>) -> Option<(Vec<u64>, u64, u64)> {
     let mut offsets = Vec::new();
     let mut size = 0;

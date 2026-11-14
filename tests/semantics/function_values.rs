@@ -1,4 +1,4 @@
-use crate::support::{Directory, expect};
+use crate::support::{Directory, expect, trap};
 use std::process::Command;
 use vero::check_source;
 
@@ -71,6 +71,145 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
 }
 
 #[test]
+fn uninhabited_function_results_adapt_without_equating_return_types() {
+    for source in [
+        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop;0}",
+        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop[I64];0}",
+        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let original=stop[I64];let adapted:fnptr(&I64)->I64=original;0}",
+        "enum Empty{Dead(Never)}\nfn stop[T](value:&T)->Empty{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop;0}",
+        "fn stop[T](value:&T)->Never{loop{}}\nfn direct(value:&I64)->I64{stop(value)}",
+        "fn empty[T]()->(T,Never){loop{}}\nfn main()->I64{let f:fnptr()->(I64,Never)=empty;0}",
+        "fn empty[T]()->(T,Never){loop{}}\nfn relay[F](value:F)->F{value}\nfn main()->I64{let original=empty;let f:fnptr()->(I64,Never)=relay(original);0}",
+        "fn accept[T](callback:fnptr(&T)->I64)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(&U8)->Never)->I64=accept;0}",
+        "fn stop()->Never{loop{}}\nfn factory[T](value:&T)->fnptr()->Never{stop}\nfn main()->I64{let f:fnptr(&I64)->fnptr()->I64=factory;0}",
+    ] {
+        check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
+    }
+}
+
+#[test]
+fn uninhabited_pointer_adaptation_preserves_direction_and_storage_invariance() {
+    for (source, operation) in [
+        (
+            "fn integer(value:&I64)->I64{0}\nfn main()->I64{let f:fnptr(&I64)->Never=integer;0}",
+            "=integer",
+        ),
+        (
+            "fn hidden(value:&I64)->I64{loop{}}\nfn main()->I64{let f:fnptr(&I64)->Never=hidden;0}",
+            "=hidden",
+        ),
+        (
+            "fn require[T](callback:fnptr(&T)->Never)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(&U8)->I64)->I64=require;0}",
+            "=require",
+        ),
+        (
+            "fn stop()->Never{loop{}}\nfn integer()->I64{0}\nfn set_pointer(slot:&mut fnptr()->I64)->void{*slot=integer}\nfn main()->I64{var f:fnptr()->Never=stop;set_pointer(&mut f);0}",
+            "set_pointer(&mut f)",
+        ),
+    ] {
+        crate::rejected_at(source, "T001", "expected", operation);
+    }
+}
+
+#[test]
+fn native_adapted_never_function_pointers_keep_the_target_and_trap() {
+    let directory = Directory::new();
+    for (name, text, stdout) in [
+        (
+            "never-function-pointer",
+            r#"fn stop[T](value:&T)->Never{assert(false);loop{}}
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+fn invoke(callback:fnptr(&I64)->I64)->I64{callback(&7)}
+fn main()->I64{
+    {
+        let original=(stop[I64],Token{id:11})
+        let adapted:(fnptr(&I64)->I64,Token)=original
+        let callback=adapted.0
+    }
+    let callback:fnptr(&I64)->I64=stop
+    let _=print_i64(17)
+    invoke(callback)
+}
+"#,
+            "11\n17\n",
+        ),
+        (
+            "nested-never-function-pointer",
+            r#"fn stop()->Never{assert(false);loop{}}
+fn factory[T](value:&T)->fnptr()->Never{stop}
+fn main()->I64{
+    let make:fnptr(&I64)->fnptr()->I64=factory
+    let callback=make(&7)
+    callback()
+}
+"#,
+            "",
+        ),
+        (
+            "wide-never-function-pointer",
+            r#"fn stop(value:&I64)->Never{let _=print_i64(*value);assert(false);loop{}}
+fn main()->I64{
+    let callback:fnptr(&I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop
+    let _=callback(&73)
+    0
+}
+"#,
+            "73\n",
+        ),
+        (
+            "affine-returning-function-pointer",
+            r#"fn stop()->Never{assert(false);loop{}}
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+fn factory()->(fnptr()->Never,Token){(stop,Token{id:29})}
+fn main()->I64{
+    var callback:fnptr()->I64=stop
+    {
+        let make:fnptr()->(fnptr()->I64,Token)=factory
+        let pair=make()
+        let _=print_i64(pair.1.id)
+        callback=pair.0
+    }
+    callback()
+}
+"#,
+            "29\n29\n",
+        ),
+        (
+            "contravariant-tuple-function-pointer",
+            r#"fn stop()->Never{assert(false);loop{}}
+struct Token{id:I64}
+impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+fn consume(pair:(fnptr()->I64,Token))->I64{
+    let _=print_i64(pair.1.id)
+    pair.0()
+}
+fn main()->I64{
+    let callback:fnptr((fnptr()->Never,Token))->I64=consume
+    callback((stop,Token{id:42}))
+}
+"#,
+            "42\n",
+        ),
+    ] {
+        let binary = directory.build(text, name);
+        let message = trap::source_message(
+            "<std/core.vro>",
+            include_str!("../../std/core.vro"),
+            "_trap()",
+            "precondition failed",
+        );
+        expect(
+            &Command::new(binary).output().unwrap(),
+            70,
+            stdout.as_bytes(),
+            message.as_bytes(),
+        );
+    }
+}
+
+#[test]
 fn native_indirect_callees_are_frozen_before_arguments_and_factories_return_owned_values() {
     let directory = Directory::new();
     let binary = directory.build(
@@ -90,6 +229,16 @@ fn main()->I64{
     let _=print_i64(f({f=minus;10}))
     let _=print_i64(f(10))
     let _=print_i64(({let _=print_i64(1);f})({let _=print_i64(2);10}))
+    let byte:fnptr(U8)->U8=id
+    let signed:fnptr(I8)->I8=id
+    let flag:fnptr(Bool)->Bool=id
+    let real32:fnptr(F32)->F32=id
+    let real64:fnptr(F64)->F64=id
+    assert(byte(255)==255)
+    assert(signed(-127)==-127)
+    assert(flag(true))
+    assert(real32(1.25)==1.25)
+    assert(real64(-1.25)==-1.25)
     let factory=Factory{produce:select()}
     let xs=factory.produce()
     let _=print_i64(xs[0])

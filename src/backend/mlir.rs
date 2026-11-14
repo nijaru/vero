@@ -11,6 +11,7 @@ mod float_conversions;
 mod layout;
 mod matching;
 mod numerics;
+mod pointers;
 #[cfg(test)]
 mod tests;
 mod views;
@@ -23,7 +24,7 @@ use crate::ir::{
     instances::{Instance, Instances},
 };
 use layout::Types;
-use std::fmt::Write;
+use std::{collections::BTreeSet, fmt::Write};
 
 const PTR: &str = "!llvm.ptr";
 
@@ -42,6 +43,7 @@ pub(crate) fn emit(
         types: Types::checked(program, &instances)?,
         globals: String::new(),
         literals: 0,
+        pointer_entries: BTreeSet::new(),
     };
     let mut functions = String::new();
     for (id, function) in instances.functions.iter().enumerate() {
@@ -53,6 +55,13 @@ pub(crate) fn emit(
         if program.needs_drop(&module.types.entries[id].ty) {
             functions.push_str(&Emitter::drop_function(&mut module, id));
         }
+    }
+    for id in std::mem::take(&mut module.pointer_entries) {
+        functions.push_str(&Emitter::pointer_entry(
+            &mut module,
+            id,
+            &instances.functions[id],
+        ));
     }
     Ok(format!(
         "{}module attributes {{ llvm.target_triple = {}, llvm.data_layout = {} }} {{\n{}{}{}\n}}\n",
@@ -73,6 +82,7 @@ struct Module<'a> {
     types: Types,
     globals: String,
     literals: usize,
+    pointer_entries: BTreeSet<usize>,
 }
 
 impl Module<'_> {
@@ -947,7 +957,8 @@ impl<'m, 'p> Emitter<'m, 'p> {
             ExprKind::Unit => self.unit(),
             ExprKind::Local(id) => self.locals[*id].clone(),
             ExprKind::Function { function, .. } => {
-                let address = self.op(format!("llvm.mlir.addressof @k_fn_{function} : {PTR}"));
+                self.module.pointer_entries.insert(*function);
+                let address = self.op(format!("llvm.mlir.addressof @k_fp_{function} : {PTR}"));
                 self.materialize(&expr.ty, &address)
             }
             ExprKind::Copy(inner) => {
@@ -962,10 +973,9 @@ impl<'m, 'p> Emitter<'m, 'p> {
             }
             ExprKind::Coerce(inner) => {
                 let mut value = self.expr(inner)?;
-                assert_eq!(
-                    value.ty.physical(),
-                    expr.ty.physical(),
-                    "checked origin coercion"
+                assert!(
+                    layout::coercion_preserves_storage(&value.ty, &expr.ty),
+                    "checked representation-preserving coercion"
                 );
                 value.ty = expr.ty.clone();
                 value
@@ -1379,6 +1389,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             .collect::<Vec<_>>();
         match target {
             Call::Function(_) | Call::Pointer(_) => {
+                let indirect = matches!(target, Call::Pointer(_));
                 let target = match target {
                     Call::Function(id) => format!("@k_fn_{id}"),
                     Call::Pointer(_) => pointer.expect("evaluated indirect callee"),
@@ -1389,13 +1400,22 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     "activated source inputs are owned"
                 );
                 let mut arguments = vec![("%ctx".into(), PTR.into())];
+                let output = if indirect {
+                    let (output, address) = self.pointer_output(ty);
+                    arguments.push((address, PTR.into()));
+                    Some(output)
+                } else {
+                    None
+                };
                 for value in &prepared {
                     arguments.push((self.load(value), self.module.llvm(&value.ty)));
                 }
                 for value in &prepared {
                     self.initialized(value, false);
                 }
-                if self.module.program.inhabited(ty) {
+                if let Some(output) = output {
+                    self.pointer_call(&target, &arguments, ty, output)
+                } else if self.module.program.inhabited(ty) {
                     let llvm = self.module.llvm(ty);
                     let result = self.call_target(&target, &arguments, Some(&llvm)).unwrap();
                     Some(self.materialize(ty, &result))

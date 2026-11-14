@@ -1,0 +1,16 @@
+fn left(value:F32)->F32{value+1.0}
+fn right(value:F32)->F32{value+2.0}
+fn main()->Result[I64,IoError]{
+    let mode=argument(1)?
+    let callback:fnptr(F32)->F32=if mode.len()>3{left}else{right}
+    var value:F32=1.0
+    var i=0
+    loop{
+        if i>=50000000{break}
+        value=callback(value)
+        i=i+1
+    }
+    assert(value==if mode.len()>3{16777216.0}else{33554432.0})
+    print_i64(0)?
+    Ok(0)
+}

@@ -86,10 +86,31 @@ value layout. A reference to ByteView/TextView still points to its descriptor an
 is thin. ByteView/TextView values contain their own data pointer and length.
 Function pointers contain an LLVM code pointer, without an environment or stored
 argument/result values. Invocation binders, domains and proof-local regions have
-no runtime fields; checked contracts erase before native instance/layout identity
-is selected. Formation emits a concrete function address; invocation
-emits a genuine indirect LLVM call with the same leading hosted context and
-parameter/result ABI as a direct source call, including inline aggregate descriptors.
+no runtime fields; those checking-only terms erase before native instance/layout
+identity is selected, while parameter/result shapes remain in specialization keys.
+
+`src/backend/mlir/pointers.rs` owns the indirect-entry ABI. Formation addresses a
+private bridge for the selected source instance. Every bridge has the same result
+convention: `{ i64, f64 }(context, output_pointer, arguments...)`. Primitive scalar
+and pointer-valued results use the appropriate register lane; other results use
+caller-owned output storage. F32 bits occupy one vector lane of the floating
+carrier without numeric widening, preserving their bits and register class. The output argument is always present and is an ordinary pointer, never
+`sret`; it is null when unused. This prevents a wide aggregate destination from
+shifting arguments when the actual target's public result is uninhabited. The
+current hosted64 targets have integral 64-bit pointers; this register carrier is not a
+portable public ABI or a change to opaque runtime-object layouts.
+
+The bridge calls the actual source instance with its unchanged direct-call ABI.
+It forwards raw arguments/results without introducing another owner or cleanup
+frame. A nonreturning target writes no output and reaches `unreachable`. The caller
+marks aggregate result storage initialized only after normal return. Scalars use
+register lanes rather than an output-memory round trip or crossing register classes. Nested callback adaptations
+therefore preserve one environment-free code pointer, including inside tuples;
+no captured adapter state, allocation or result-type-dependent hidden argument
+is introduced. Direct calls, hosted entry and runtime destructor callbacks retain
+their existing ABIs. [Conformance](conformance.md#indirect-call-result-abi-cost)
+records the bounded cost comparison, not a universal zero-overhead claim.
+
 Checked origins erase from native layouts and signatures, not from source
 checks. Records and structural tuples use naturally aligned fields in declaration/
 position order; enums and results use an integer tag and aligned payload storage sized for their

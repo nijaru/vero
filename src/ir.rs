@@ -871,6 +871,7 @@ pub(crate) enum ExprKind {
     },
     Copy(Box<Expr>),
     Move(Box<Expr>),
+    // Checked origin/callable adaptation; storage and acquisition are unchanged.
     Coerce(Box<Expr>),
     Borrow(Box<Expr>),
     Deref(Box<Expr>),

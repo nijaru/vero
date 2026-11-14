@@ -6,6 +6,12 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+#[derive(Clone, Copy)]
+enum Relation {
+    Shape,
+    Forward,
+}
+
 enum Context {
     Value,
     Receiver,
@@ -149,14 +155,20 @@ impl Elaborator<'_> {
             self.defer_constraint(actual, expected, span, Context::Value);
             return Ok(());
         }
-        self.constrain_shape(&actual, &expected, span)
+        self.constrain_components(&actual, &expected, span, Relation::Forward)
     }
 
-    // A matching context can fill unresolved source arguments without claiming
-    // that its producer returns. Only fill source holes; do not constrain the
-    // continuing context or reject fixed mismatches on an impossible edge.
-
     pub(super) fn constrain_shape(&mut self, actual: &Ty, expected: &Ty, span: Span) -> Result<()> {
+        self.constrain_components(actual, expected, span, Relation::Shape)
+    }
+
+    fn constrain_components(
+        &mut self,
+        actual: &Ty,
+        expected: &Ty,
+        span: Span,
+        relation: Relation,
+    ) -> Result<()> {
         let actual = self.resolved(actual);
         let expected = self.resolved(expected);
         let (actual, expected) = (&actual, &expected);
@@ -192,9 +204,21 @@ impl Elaborator<'_> {
                 if a.params.len() == c.params.len() =>
             {
                 for (a, c) in a.params.iter().zip(&c.params) {
-                    self.constrain_shape(a, c, span)?;
+                    match relation {
+                        Relation::Shape => self.constrain_shape(a, c, span)?,
+                        Relation::Forward => {
+                            self.constrain_components(c, a, span, Relation::Forward)?;
+                        }
+                    }
                 }
-                self.constrain_shape(&a.result, &c.result, span)?;
+                if matches!(relation, Relation::Forward) && self.inhabited(&a.result) == Some(false)
+                {
+                    // No result crosses this edge. Context may still fill the
+                    // source's generic holes, but cannot equate unlike results.
+                    self.defer_hint(a.result.clone(), c.result.clone(), span);
+                } else {
+                    self.constrain_components(&a.result, &c.result, span, relation)?;
+                }
                 true
             }
             (Ty::List(t), Ty::List(u)) | (Ty::Slice(t), Ty::Slice(u)) => {
@@ -203,7 +227,7 @@ impl Elaborator<'_> {
             }
             (Ty::Tuple(a), Ty::Tuple(b)) if a.len() == b.len() => {
                 for (a, b) in a.iter().zip(b) {
-                    self.constrain_shape(a, b, span)?;
+                    self.constrain_components(a, b, span, relation)?;
                 }
                 true
             }
@@ -310,6 +334,8 @@ impl Elaborator<'_> {
         }
     }
 
+    // Matching context may fill source holes without claiming that an
+    // impossible producer returns or constraining its continuing destination.
     fn infer_producer_arguments(
         &mut self,
         actual: Ty,
@@ -489,11 +515,12 @@ impl Elaborator<'_> {
                 && !matches!(expected, Ty::TypeVariable(_))
             {
                 let (actual, expected) = receiver_contents(&actual, &expected);
-                self.constrain_shape(actual, expected, constraint.span)?;
+                self.constrain_components(actual, expected, constraint.span, Relation::Forward)?;
             } else {
-                self.constrain_shape(&actual, &expected, constraint.span)?;
+                self.constrain_components(&actual, &expected, constraint.span, Relation::Forward)?;
             }
         }
+        hints.append(&mut self.constraints);
         self.constraints = hints;
         Ok(revision != (self.components.revision, self.numbers.revision))
     }

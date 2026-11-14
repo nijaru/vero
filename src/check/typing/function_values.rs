@@ -186,7 +186,7 @@ impl Elaborator<'_> {
         };
         self.prepare_use(&application)?;
         if let Some(expected) = expected {
-            self.constrain_shape(&ty, expected, span)?;
+            self.constrain(&ty, expected, span)?;
         }
         self.facts.uses.insert(span, application);
         self.facts.function_values.insert(

@@ -22,6 +22,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
         types: Types::checked(&program, &instances).unwrap(),
         globals: String::new(),
         literals: 0,
+        pointer_entries: Default::default(),
     };
     let mut emitter = Emitter::new(&mut module, Ty::Unit);
     let ty = &program.signatures[0].params[0].ty;
@@ -68,10 +69,33 @@ fn function_values_emit_addresses_and_real_indirect_calls() {
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
-    assert!(text.contains("llvm.mlir.addressof @k_fn_"), "{text}");
+    assert!(text.contains("llvm.mlir.addressof @k_fp_"), "{text}");
     assert!(
         text.lines().any(|line| line.contains("llvm.call %")
-            && line.contains(": !llvm.ptr, (!llvm.ptr, i64) -> i64")),
+            && line
+                .contains(": !llvm.ptr, (!llvm.ptr, !llvm.ptr, i64) -> !llvm.struct<(i64, f64)>")),
         "{text}"
     );
+}
+
+#[test]
+fn never_pointer_adaptation_has_no_result_dependent_hidden_argument() {
+    let graph = crate::load::memory(
+        "fn stop(value:&I64)->Never{loop{}}\nfn main()->I64{let callback:fnptr(&I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop;let _=callback(&73);0}",
+    ).unwrap();
+    let program = crate::check::check(&graph.inputs).unwrap();
+    let text = emit(&program, &graph.sources, "x86_64-unknown-linux-gnu", "").unwrap();
+    assert!(
+        text.lines().any(|line| line.contains("llvm.call %")
+            && line.contains(
+                ": !llvm.ptr, (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> !llvm.struct<(i64, f64)>"
+            )),
+        "{text}"
+    );
+    let bridge = text.split("llvm.func internal @k_fp_").nth(1).unwrap();
+    assert!(bridge.contains("%ctx: !llvm.ptr, %out: !llvm.ptr, %arg0: !llvm.ptr"));
+    assert!(bridge.contains("llvm.call @k_fn_"));
+    assert!(bridge.contains("llvm.unreachable"));
+    assert!(!bridge.contains("llvm.store"));
+    assert!(!bridge.contains("sret"));
 }
