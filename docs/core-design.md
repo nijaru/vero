@@ -2970,13 +2970,20 @@ indices name distinct existing invocation type, const or origin binders;
 list. For example:
 
 ```vero
+trait MakeCall[T: Ranked] = fn(minimum: T) -> type[] fn(ref T) -> bool
 trait DefaultMaker = for[T: Ranked]
     fn(minimum: T) -> type[T] fn(ref T) -> bool
 
 type Selection[C, T: Ranked] =
     type[C as fn(minimum: T) -> _].Output
-where C: DefaultMaker
+where C: MakeCall[T]
 ```
+
+MakeCall[T] fixes an outer T; its type[] witness is uniform across remaining
+invocation binders, not across different outer arguments. DefaultMaker promises
+the operation for every admitted T and entails each corresponding fixed-T view.
+A helper storing or forwarding a result at one T needs only MakeCall[T], so an
+ordinary monomorphic producer can participate without implementing a universal API.
 
 For each subject and fixed surrounding arguments, the provider must publish one
 existing result type per index tuple, uniform across every other invocation binder
@@ -3026,6 +3033,9 @@ The guarded equality restricts that shape, not every universally quantified F.
 K must be grounded independently in the provider's checked public scheme, such as
 its omission equation F=D[T]. The witness clause introduces the relationship;
 the alias merely names it. A trait bound alone cannot choose a convenient type.
+Matching this public scheme against a helper's outer InstallCall[T,F] can infer
+F=K[I,T], just as for a statically known provider. Prove additional bounds such as
+Copy after that equality determines F; those bounds do not select another family.
 
 More generally, a signature equality `F = type[indices] Bound`, guarded or not,
 relates that invocation type variable to one provider-associated witness over the

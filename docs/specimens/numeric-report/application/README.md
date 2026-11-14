@@ -31,8 +31,11 @@ No current compiler invocation is claimed.
   minimum and comparison row each drop once, after their actual owners end.
   SnapshotMaker publishes precise opaque[T] identity and a guarded Copy promise;
   snapshot_results stores outputs across local maker scopes/configurations, snapshots
-  a scalar adjustment, and retains an affine minimum independently of its maker. CopyMaker carries the conditional property
-  through an unknown producer without restricting every input to Copy.
+  a scalar adjustment, and retains an affine minimum independently of its maker.
+  CopyPreservingMaker promises conditional Copy of results, not Copy of the maker.
+  Fixed-T helpers need only MakeCall[T], so a u64-only producer can use Saved and
+  forward_selector does not demand a supplied operation or universal factory.
+  pick_selector accepts a monomorphic second producer returning the same family.
   default_results and snapshot_results are not invoked by the report main.
 - [cache.vro](cache.vro) names an inline default through public parameter metadata
   even though its installer returns void. Input holes resolve from the omission
@@ -47,12 +50,15 @@ No current compiler invocation is claimed.
   boundary. No Copy bound on the installer or private-body inference is needed.
   Installer additionally introduces one unknown provider-dependent input/default
   family through the checked `omitted(keep) => F = type[T] ...` relationship.
-  drive_installer names it at scalar and locally borrowed affine T while owning one
-  stateful installer; an independently supplied callback remains arbitrary F.
-  factory_cache_shapes compares unchanged functions, a stateful method and FromMaker
-  with SnapshotMaker's opaque output. Both policies run five times without copying
-  their captured mutable counter. A producer is useful in FromMaker, not compulsory
-  for inline installation. Neither helper is invoked by the report main.
+  drive_installer uses it at scalar and locally borrowed affine T while owning one
+  stateful installer. Helper calls infer F from the public default equation; they
+  need not repeat projected type arguments. An independently supplied callback
+  remains arbitrary F. factory_cache_shapes is generic in a CopyPreservingMaker;
+  using SnapshotMaker compares unchanged functions, a stateful method and FromMaker
+  with the opaque output. FromMaker itself needs only DefaultMaker: it does not
+  copy results. The consumer requests Copy where it actually duplicates them.
+  Both policies run five times without copying their captured mutable counter.
+  A producer is useful in FromMaker, not compulsory for inline installation. Neither helper is invoked by the report main.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 
 If default_cache_shapes is invoked successfully, its expected stdout is:
@@ -77,9 +83,10 @@ checkpoint. PolicyCache destroys its callback before its installer. Drop counter
 are read only after the generic helper and its relevant owners end;
 metadata does not prove that a mut-Self method released an earlier dependency.
 
-If factory_cache_shapes succeeds, each of its four routes prints the same five-line
-pattern above, with checkpoints `installed generic inline`, `installed generic
-produced`, `installed generic policy`, and `installed generic opaque`, respectively.
+For `factory_cache_shapes(SnapshotMaker { adjustment: 0 })`, each of the four
+successful routes prints the same five-line pattern above, with checkpoints
+`installed generic inline`, `installed generic produced`, `installed generic policy`,
+and `installed generic opaque`, respectively.
 Its scalar/snapshot checks print nothing. The complete owned installer ends before
 counter assertions; forwarding a borrowed descriptor does not certify release.
 The exact/opaque routes may have different type identities, but both preserve the

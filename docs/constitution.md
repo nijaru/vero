@@ -1,9 +1,11 @@
 # Language constitution
 
 Vero is a native, statically typed, expression-oriented systems language for
-humans and agents. The goal is useful high-level composition with predictable
-resource use and an explicit path to low-level control, not novelty or the
-smallest possible feature list.
+humans and agents. The goal is a language that is easy to read and write, but
+powerful: ordinary tasks should read naturally, and demanding abstractions should
+remain expressible without fighting the language. Useful high-level composition,
+predictable resource use and an explicit path to low-level control serve that goal,
+not novelty or the smallest possible feature list.
 
 [Core design](core-design.md) owns the accepted language contracts.
 [Language reference](language.md) owns implemented behavior, which still differs
@@ -21,11 +23,13 @@ a useful language. Debugging and bounded compiler memory/disk use are product
 requirements, not costs excused by static safety. Measure ordinary edit/check/run
 workflows as well as optimized execution.
 
-Complexity needs a concrete benefit in programs people should be able to write,
-read, refactor, and maintain. Compare coherent alternatives, including their source
-ceremony, reasoning burden, runtime behavior, and implementation cost; moving the
-burden from one layer to another does not remove it. Prefer common mechanisms where
-they compose well, but do not preserve an inadequate abstraction merely to avoid a
+Judge coherence, elegance, consistency and expressiveness by whether they help
+people read, write, understand and refactor useful programs, not as independent
+boxes to check. Complexity needs a concrete benefit in those programs. Compare
+coherent alternatives, including their source ceremony, reasoning burden, runtime
+behavior, and implementation cost; moving the burden from one layer to another
+does not remove it. Prefer common mechanisms where they compose well, but do not
+preserve an inadequate abstraction merely to avoid a
 justified change. Familiarity and concise syntax help when their meaning remains
 predictable, not when they hide consequential ownership changes.
 
@@ -163,6 +167,13 @@ readonly, or arithmetic assumptions merely from source spelling. The checked
 contract, target representation, and trusted runtime must justify them together.
 
 ## Delivery and evidence
+
+Prioritize improving the language design, then aligning and improving the current
+implementation, then adding missing implementation parts. This is a priority order,
+not three project-wide phases: do not polish superseded behavior or wait for a
+perfectly validated language before qualifying useful code. A new implementation
+piece can come earlier when it is a necessary dependency of the chosen correction
+or qualification program.
 
 Choose a complete, bounded language baseline before feature-by-feature compiler
 delivery. Resolve ownership, abstraction, mutation, cleanup, and failure as one model,

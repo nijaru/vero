@@ -9,11 +9,17 @@ delivered, or assign release dates.
 ## Design priority and implementation order
 
 The accepted baseline is the implementation target, not a claim that the language
-is fully validated or stable. Prioritize end-to-end qualification of existing
-programs over expanding the design-only specimen set. Resolve a concrete semantic
-conflict or material authoring cost at its contract owner before implementing the
-**affected behavior**; independent migration can continue. There is no project-wide
-design sign-off gate, and compiler limitations do not by themselves reopen a choice.
+is fully validated or stable. Follow the [constitution's priority order](constitution.md#delivery-and-evidence):
+improve the design where concrete programs expose problems; align and improve the
+existing implementation next; add missing implementation parts as needed. Do not
+polish behavior the chosen design replaces. A necessary new dependency may precede
+improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
+
+Prioritize end-to-end qualification of existing programs over expanding the
+design-only specimen set. Resolve a concrete semantic conflict or material authoring
+cost at its contract owner before implementing the **affected behavior**; independent
+migration can continue. There is no project-wide design sign-off gate, and compiler
+limitations do not by themselves reopen a choice.
 
 ### Readiness and qualification focus
 
@@ -581,10 +587,20 @@ not private callee-body precision. Receiver lending uses actual environment stor
 General opaque returns and associated type equalities must support ordinary library
 adapters, not just closures with fixed scalar signatures. Include the
 [trait factory library and imported consumer](specimens/closures/README.md#trait-factories):
-default-method result families retain method arguments/domains, explicit implementation
-output refinements remain public, and generic clients use only requirement guarantees.
+default-method result families retain published dependency indices and full domains,
+explicit implementation output refinements remain public, and generic clients use
+only requirement guarantees.
 Named associated outputs remain available for extra downstream bounds; anonymous
 method outputs do not imply broader associated-type opacity.
+
+Qualify the existing [factory/cache program](specimens/numeric-report/application/cache.vro)
+with ordinary inferred helper calls as well as explicit metadata controls. A
+minimum-only producer must survive forwarding without an unused supplied-callback
+requirement; a monomorphic alternate producer need only match the current input.
+Copy requirements belong where values are duplicated, not on adapters that only
+construct, transfer and store them. Preserve the scalar/affine distinction and
+old/unused/checkpoint/new cleanup order. These are outcomes for the existing
+program, not a reason to expand the unexecuted corpus before delivering its dependencies.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
 displacement routes without treating them as delivery of Iterator traits, for-loop

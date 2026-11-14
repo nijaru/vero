@@ -475,7 +475,18 @@ The selected contract extends the existing provider witness to checked signature
 equalities: omission relates F to `type[T] Bound`, while supplied F stays universal.
 The provider's independently checked default scheme grounds the family; the
 parameter query only names it. This is one associated-witness model for input and
-result relationships, not an additional default-slot selector.
+result relationships, not an additional default-slot selector. Ordinary helper
+calls can infer their outer F from that public equation rather than repeat a
+projected type argument. The explicit metadata controls test naming separately;
+they are not prescribed application scaffolding.
+
+The source also distinguishes necessary output relationships from excess input
+requirements. Fixed-T storage/forwarding uses MakeCall[T], so neither a universal
+factory nor a supplied-callback operation is required; selecting between two results
+at T does not require the second producer to accept every unrelated type. FromMaker
+constructs/transfers callbacks without copying them, so its producer needs no conditional Copy promise until a consumer
+actually duplicates a result. These API corrections preserve the same public type
+identity and cleanup contracts; no new language mechanism is needed for them.
 
 ### Factory identity and conditional properties
 

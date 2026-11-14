@@ -88,8 +88,8 @@ impl[P] WithPolicy[P] where P: mut fn() -> void {
 }
 
 # This adapter has a genuine reusable producer, not a type-naming workaround.
-struct FromMaker[C: CopyMaker, P] where P: mut fn() -> void { make: C, policy: P }
-impl[C: CopyMaker, P] FromMaker[C, P] where P: mut fn() -> void {
+struct FromMaker[C: DefaultMaker, P] where P: mut fn() -> void { make: C, policy: P }
+impl[C: DefaultMaker, P] FromMaker[C, P] where P: mut fn() -> void {
     pub fn call[T: Ranked, F](
         self: mut Self, mut slot: Option[F], minimum: T,
         keep: F = self.make(minimum),
@@ -231,7 +231,7 @@ fn drive_installer[origin counter, I](
     old: mut[counter] int, next: mut[counter] int, unused: mut[counter] int,
     row: ref CachedEntry[origin counter], checkpoint: TextView,
 ) where I: Installer, InstalledSelection[I, u64]: Copy {
-    assert(copy_policy[_, InstalledSelection[I, u64]](mut installer))
+    assert(copy_policy(mut installer))
 
     # An independently authored supplied callback need not belong to I's family.
     var supplied = None
@@ -239,9 +239,8 @@ fn drive_installer[origin counter, I](
     assert(supplied.as_ref().unwrap()(7u64))
     let _ = supplied
 
-    assert(cache_affine_policy[
-        origin counter, _, InstalledSelection[I, CachedEntry[origin counter]],
-    ](mut installer, move old, move next, move unused, row, checkpoint))
+    assert(cache_affine_policy(
+        mut installer, move old, move next, move unused, row, checkpoint))
     let _ = installer
 }
 
@@ -262,7 +261,7 @@ where I: Installer, InstalledSelection[I, u64]: Copy {
     assert(row_drops == 1)
 }
 
-fn factory_cache_shapes() {
+fn factory_cache_shapes[C: CopyPreservingMaker](make: C) {
     snapshot_results()
     check_installer(install_inline, "installed generic inline")
     check_installer(install_produced, "installed generic produced")
@@ -273,7 +272,7 @@ fn factory_cache_shapes() {
     assert(calls == 5)
     calls = 0
     check_installer(FromMaker {
-        make: SnapshotMaker { adjustment: 0 }, policy: fn[mut calls]() { calls += 1 },
+        make, policy: fn[mut calls]() { calls += 1 },
     }, "installed generic opaque")
     assert(calls == 5)
 }

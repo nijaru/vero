@@ -1833,7 +1833,15 @@ predicate skips that capture but does not skip minimum's cleanup. The projected
 interface needs neither an exposed dependent result nor arbitrary explicit F on
 omitted calls. The same module's [result-family source](specimens/numeric-report/application/results.vro)
 adds that separate contract: make_selector returns its actual default closure;
-forward_selector preserves its exact projected type and Saved stores it. A scalar
+forward_selector preserves its exact projected type and Saved stores it.
+Fixed-T storage and forwarding need only MakeCall[T], not a universal producer
+or a supplied-keep operation. The local u64-only fixed producer must work with
+save_selector, and SnapshotMaker must work with forward_selector. MakeCall[T]'s
+empty witness index list does not erase outer T: it fixes T before quantifying
+remaining invocation origins. The universal DefaultMaker entails that fixed-T view.
+pick_selector's second producer may be monomorphic at the current T; requiring it to accept unrelated types rejects
+a valid helper extraction. The source's explicitly u64 second producer exercises
+that case while preserving the exact Selection[C,u64] output. A scalar
 result supports an extra public Copy bound; hidden_selector must reject that same
 bound despite scalar private captures. The affine minimum retains its actual Text
 and counter until Saved ends; both it and the independent comparison row drop once.
@@ -1903,16 +1911,25 @@ supply the missing omitted-default promise.
 
 The same source's Installer uses `omitted(keep) => F = type[T] fn(ref T)->bool`
 to introduce the otherwise unknown default family K[I,T]. drive_installer owns one
-I and names InstalledSelection[I,T] at both u64 and CachedEntry[origin counter].
+I and uses its family at both u64 and CachedEntry[origin counter]. Helper calls
+infer their outer F from the public omission equation, without explicit family/type
+arguments. Keep the metadata annotation on replacement as a distinct projection
+control, not a requirement that ordinary code repeat its already determined type.
 Reference forwarding through mut installer must preserve that family and the actual
 original frame; it does not erase the descriptor's storage leases. The scalar helper
 requires K[I,u64]:Copy explicitly. The supplied independent seven-test lambda must
 remain accepted even though it is not K[I,u64]. Unconditional omission for every F,
 a self-referential query, or implementation search cannot substitute for the witness.
 
-factory_cache_shapes applies this unchanged driver to inline and exact-producing
-functions, a stateful WithPolicy method, and FromMaker with SnapshotMaker's opaque
-result. Each route preserves old/unused/checkpoint/new/row trace order. Both stateful
+factory_cache_shapes is generic in C:CopyPreservingMaker, not in a Copy maker value.
+With SnapshotMaker { adjustment:0 }, it applies the driver to inline and
+exact-producing functions, a stateful WithPolicy method, and FromMaker's opaque
+result route. FromMaker requires only DefaultMaker: construction/installation do
+not duplicate callbacks. An unpromised hidden_selector may therefore supply an
+affine-only FromMaker use, but cannot satisfy the scalar-copy driver. Conversely,
+the generic factory_cache_shapes body must derive scalar result Copy from C's
+public conditional guarantee, without knowing SnapshotMaker's representation.
+Each route preserves old/unused/checkpoint/new/row trace order. Both stateful
 policies run five times: scalar omission, independent supplied replacement, and
 three affine installations. Supplying keep skips the producer, not installation's
 policy. The entire owned installer ends before counter reads; merely ending a
@@ -2318,8 +2335,8 @@ the returned callable's own invocation. Check every admissible assignment at the
 same indices, not a static invocation excluded by the domain.
 
 SnapshotMaker explicitly publishes `(T:Copy => Copy)` on its opaque result;
-CopyMaker carries that guarantee through an unknown producer. Scalar copying works
-without restricting affine inputs. Adding a non-Copy hidden capture invalidates the
+CopyPreservingMaker carries that guarantee through an unknown producer. Scalar
+copying works without restricting affine inputs. Adding a non-Copy hidden capture invalidates the
 promise; an unconditional Copy promise for an owned unknown T also rejects.
 Unpromised hidden_selector remains non-Copy to clients even at u64. The guard is
 proved against the representation under T:Copy, never by assuming its own public
