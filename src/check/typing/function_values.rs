@@ -16,7 +16,9 @@ impl Elaborator<'_> {
         syntax: &ast::Expr,
         expected: Option<&Ty>,
     ) -> Result<Option<Ty>> {
-        self.classify_brackets(syntax)?;
+        if !self.classify_brackets(syntax)? {
+            return Ok(Some(self.deferred(syntax.span)));
+        }
         if self.facts.indices.contains(&syntax.span) || self.flow.local(syntax).is_some() {
             return Ok(None);
         }

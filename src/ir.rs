@@ -209,6 +209,7 @@ impl Signature {
 
 pub(crate) struct Implementation {
     pub parameters: parameters::Parameters,
+    pub type_requirements: Vec<parameters::TypeRequirement>,
     pub bounds: origins::Bounds,
     pub ty: Ty,
 }
@@ -354,7 +355,7 @@ impl CheckedProgram {
             Owner::Record(id) => &self.records[id].parameters,
             Owner::Enum(id) => &self.enums[id].parameters,
             Owner::Function(id) => &self.signatures[id].parameters,
-            Owner::Implementation(_) => unreachable!("implementation type parameters"),
+            Owner::Implementation(id) => &self.implementations[id].parameters,
             Owner::Invocation(_) => {
                 unreachable!("invocation parameters belong to elaboration scope")
             }

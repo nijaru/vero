@@ -126,7 +126,12 @@ impl Elaborator<'_> {
         expected: Option<&Ty>,
         admitted: bool,
     ) -> Result<Ty> {
-        self.classify_brackets(callee)?;
+        if !self.classify_brackets(callee)? {
+            for argument in args {
+                self.expr(argument, None, true, admitted)?;
+            }
+            return Ok(self.deferred(span));
+        }
         if self.facts.indices.contains(&callee.span) {
             return self.pointer_call(callee, args, span, expected, admitted);
         }

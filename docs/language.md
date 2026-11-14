@@ -973,10 +973,26 @@ Methods live in impl blocks in the nominal type's defining module. Members canno
 collide with fields/variants or each other. They are private unless pub. Associated
 functions have no self argument; dot methods declare self first. Implementations
 and members may bind type/origin parameters; their bodies are checked once under
-their declared contracts, including closed generic owner instantiations. Inline
-implementation type-parameter bounds are not yet parsed. Type/implementation and
-member applications retain their separate vectors. The lexical `Self` type shorthand
-is not implemented yet; repeat the implementation target type.
+their declared contracts, including closed generic owner instantiations.
+Implementation bounds accept Copy, Sized and type/origin outlives requirements,
+inline or in a where clause, just like function bounds. Members inherit those
+requirements and the target's type-formation requirements. Dot calls, qualified
+calls and unbound function values must prove them, even when the bounded parameter
+does not occur in the member's value signature. Bounds do not affect other impl
+blocks or make the nominal type Copy. Drop may repeat nominal bounds but cannot
+add stronger requirements.
+
+```vero
+struct Cell[T] { value: T }
+impl[T: Copy] Cell[T] {
+    fn duplicate(self: &Cell[T]) -> (T, T) { (self.value, self.value) }
+}
+```
+
+Cell[Bytes] remains a valid affine type; only duplicate requires a Copy element.
+Type/implementation and member applications retain their separate vectors. The
+lexical `Self` type shorthand is not implemented yet; repeat the implementation
+target type.
 
 Only dot receivers have implicit reference adjustment. Qualified calls such as
 `Counter.peek(&counter)` supply their receiver as an ordinary explicit argument.
@@ -1877,7 +1893,7 @@ proposal. The following are **not current compiler capabilities**:
 | Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Parameterized impl bounds, coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [public result/parameter projections, selector input holes and provider signature witnesses for results and input/default relationships](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [public result/parameter projections, selector input holes and provider signature witnesses for results and input/default relationships](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
 | Source/library | Directory modules, member/group/block imports and identity-preserving re-exports with named-trait lookup; invocation-time value defaults and their auxiliary cleanup, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges, expression match arms and owned interpolation; ordinary buffered multi-value print/try_print, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, pipes/use-fn, contextual constructor values and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |

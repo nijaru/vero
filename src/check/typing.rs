@@ -960,8 +960,9 @@ impl Elaborator<'_> {
                 self.field(syntax, base, name, expected, admitted)?
             }
             ast::ExprKind::Bracket { base, arguments } => {
-                self.classify_brackets(syntax)?;
-                if self.facts.indices.contains(&span) {
+                if !self.classify_brackets(syntax)? {
+                    self.deferred(span)
+                } else if self.facts.indices.contains(&span) {
                     self.index_type(base, arguments, span)?
                 } else if self.flow.local(syntax).is_none()
                     && let Some(path) = syntax.path()

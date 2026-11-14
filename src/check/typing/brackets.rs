@@ -8,11 +8,13 @@ use crate::{
 impl Elaborator<'_> {
     /// Bind the head before elaborating any bracket argument. No failed
     /// application is retried as indexing (or vice versa).
-    pub(super) fn classify_brackets(&mut self, syntax: &ast::Expr) -> Result<()> {
+    pub(super) fn classify_brackets(&mut self, syntax: &ast::Expr) -> Result<bool> {
         match &syntax.kind {
-            ast::ExprKind::Field(base, _) => self.classify_brackets(base)?,
+            ast::ExprKind::Field(base, _) => return self.classify_brackets(base),
             ast::ExprKind::Bracket { base, arguments } => {
-                self.classify_brackets(base)?;
+                if !self.classify_brackets(base)? {
+                    return Ok(false);
+                }
                 if matches!(base.kind, ast::ExprKind::ContextualCase(_)) {
                     return Err(Diagnostic::new(
                         syntax.span,
@@ -27,6 +29,11 @@ impl Elaborator<'_> {
                     // member declarations select application instead.
                     let ty = self.expr(receiver, None, true, true)?;
                     let ty = self.resolved(&ty);
+                    if matches!(ty, Ty::TypeVariable(_)) {
+                        // A pending receiver cannot select indexing: its member
+                        // may still resolve to a declaration on the next pass.
+                        return Ok(false);
+                    }
                     self.values.member(&ty, name, base.span)?.is_some()
                 } else {
                     false
@@ -54,7 +61,7 @@ impl Elaborator<'_> {
             }
             _ => {}
         }
-        Ok(())
+        Ok(true)
     }
 
     pub(super) fn declaration_path<'s>(&self, syntax: &'s ast::Expr) -> Result<ast::ValuePath<'s>> {

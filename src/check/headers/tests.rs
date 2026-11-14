@@ -8,6 +8,7 @@ use crate::{
     },
     ir::{
         IntegerType, Ty,
+        origins::Origin,
         parameters::{Parameter, TypeParameter, TypeRequirement},
     },
     source::Result,

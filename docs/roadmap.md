@@ -558,10 +558,11 @@ a source/native change.
 
 ## 3. Complete ordinary abstraction and borrowing
 
-Complete parameterized implementation bounds, coherent traits, ordinary associated
-types, and origin-indexed families with recursive finite layouts. Check
-bodies once with rigid parameters. Complete omitted literal origins from independently
-expected callable interfaces before declaration defaults; annotations must preserve
+Extend implementation bounds beyond Copy/Sized/outlives with coherent traits,
+ordinary associated types, and origin-indexed families with recursive finite
+layouts. Check bodies once with rigid parameters. Complete omitted literal origins
+from independently expected callable interfaces before declaration defaults;
+annotations must preserve
 those fixed/fresh relationships. Family well-formedness and higher-ranked bounds
 must use the declared invocation domain, not force borrowed values to static.
 Separate source validity from the finite native instance closure reachable from

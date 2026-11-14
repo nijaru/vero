@@ -3,6 +3,12 @@ use crate::ast;
 use crate::ir::{CheckedProgram, Ty, origins::Owner as OriginOwner};
 use crate::source::{Diagnostic, Result, Span};
 
+pub(super) struct ImplementationScope {
+    pub span: Span,
+    pub scope: Scope,
+    pub implementation: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Member {
     pub function: usize,
@@ -37,7 +43,7 @@ impl<'a> Names<'a> {
         &mut self,
         program: &mut CheckedProgram,
         functions: &mut Vec<FunctionDefinition<'a>>,
-    ) -> Result<Vec<super::parameters::RequiredTypes>> {
+    ) -> Result<Vec<ImplementationScope>> {
         let mut required = Vec::new();
         for (module, Input { syntax, .. }) in self.inputs.iter().enumerate() {
             for declaration in &syntax.declarations {
@@ -87,9 +93,15 @@ impl<'a> Names<'a> {
                 let implementation = program.implementations.len();
                 let (mut origins, implementation_parameters) =
                     Scope::generic(OriginOwner::Implementation(implementation), binders)?;
-                let mut bounds = origins.bounds(declared_bounds)?;
+                self.generic_bounds(program, module, declared_bounds, &mut origins)?;
+                let mut bounds = std::mem::take(&mut origins.requirements);
                 let ty = self.type_in(program, module, ty, &mut origins, Position::Declaration)?;
                 for argument in &origins.type_arguments {
+                    // Alias templates precede nominal closure. Erased terms
+                    // still contribute the completed declaration's domain.
+                    origins
+                        .type_requirements
+                        .extend(program.type_requirements(argument));
                     super::types::supported(program, argument, *span)?;
                     super::well_formed::requirements(program, argument, &mut origins.requirements);
                 }
@@ -174,14 +186,14 @@ impl<'a> Names<'a> {
                 }
                 super::well_formed::check_bounds(&origins.requirements, &mut bounds, false, *span)?;
                 super::well_formed::check(program, &ty, &mut bounds, false, *span)?;
-                required.push(super::parameters::RequiredTypes {
+                required.push(ImplementationScope {
                     span: *span,
-                    requirements: origins.type_requirements,
-                    pointer_wf: origins.pointer_wf,
+                    scope: origins,
                     implementation,
                 });
                 program.implementations.push(crate::ir::Implementation {
                     parameters: implementation_parameters,
+                    type_requirements: vec![],
                     bounds,
                     ty,
                 });

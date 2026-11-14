@@ -34,17 +34,166 @@ fn main() -> I64 {
 }
 
 #[test]
-fn inline_implementation_bounds_report_the_unimplemented_boundary() {
+fn bounded_members_copy_scalars_without_restricting_affine_container_uses() {
+    let source = r#"
+struct Box[T] { value: T }
+impl[T] Box[T] {
+    fn into(self: Box[T]) -> T { self.value }
+}
+impl[T: Copy] Box[T] {
+    fn duplicate(self: &Box[T]) -> (T, T) { (self.value, self.value) }
+    fn pair[U: Copy](self: &Box[T], other: U) -> (T, U, U) {
+        (self.value, other, other)
+    }
+    fn echo(value: T) -> (T, T) { (value, value) }
+    fn answer() -> I64 { 7 }
+}
+struct Bounded[T: Copy] { value: T }
+impl[T] Bounded[T] {
+    fn echo(value: T) -> (T, T) { (value, value) }
+}
+struct Marker[T] {}
+impl[T] Marker[T] where T: Sized {
+    fn transfer(value: T) -> T { value }
+}
+struct Token { value: I64 }
+impl Drop for Token {
+    fn drop(self: &mut Token) -> void { let _ = print_i64(self.value) }
+}
+fn main() -> I64 {
+    let b = Box { value: 21 }
+    let a = b.duplicate()
+    let q = Box[I64].duplicate(&b)
+    let f: fnptr(&Box[I64]) -> (I64, I64) = Box[I64].duplicate
+    let p = f(&b)
+    let m = b.pair[Bool](true)
+    let echo = Box[I64].echo
+    let e = echo(13)
+    assert(a.0 == 21 && a.1 == 21 && q.1 == 21 && p.0 == 21)
+    assert(m.0 == 21 && m.1 && m.2 && e.0 == 13 && e.1 == 13)
+    let answer = Box[I64].answer
+    assert(answer() == 7)
+    let inherited = Bounded[I64].echo(9)
+    assert(inherited.0 == 9 && inherited.1 == 9)
+    let owned = Box { value: Token { value: 42 } }
+    let token = Marker[Token].transfer(owned.into())
+    0
+}
+"#;
+    check_source(source).unwrap();
+    let formatted = vero::format_source(source).unwrap();
+    check_source(&formatted).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    let directory = Directory::new();
+    let binary = directory.build(source, "bounded-impls");
+    expect(&Command::new(binary).output().unwrap(), 0, b"42\n", b"");
+}
+
+#[test]
+fn every_member_use_proves_bounds_even_for_phantom_signature_parameters() {
+    for use_site in [
+        "let b=Marker[Bytes]{};b.fixed()",
+        "Marker[Bytes].fixed(&Marker[Bytes]{})",
+        "Marker[Bytes].answer()",
+        "let f:fnptr()->I64=Marker[Bytes].answer;f()",
+        "let f:fnptr(&Marker[Bytes])->I64=Marker[Bytes].fixed;0",
+    ] {
+        let source = format!(
+            "struct Marker[T]{{}}\nimpl[T:Copy] Marker[T]{{fn fixed(self:&Marker[T])->I64{{7}};fn answer()->I64{{7}}}}\nfn main()->I64{{{use_site}}}"
+        );
+        rejects(&source, "T001", "Copy requirement");
+    }
+    rejects(
+        "type RequireCopy[T:Copy]=void\nstruct Marker[T]{}\nimpl[T] Marker[T] where RequireCopy[T]:Copy {fn answer()->I64{7}}\nfn main()->I64{Marker[Bytes].answer()}",
+        "T001",
+        "Copy requirement",
+    );
+    rejects(
+        "struct Marker[T]{}\nimpl[T:Sized] Marker[T]{fn answer()->I64{7}}\nfn main()->I64{Marker[Slice[U8]].answer()}",
+        "T001",
+        "Sized requirement",
+    );
+}
+
+#[test]
+fn implementation_facts_do_not_leak_to_other_members_or_nominal_copy() {
+    rejects(
+        "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn ok(self:&Box[T])->T{self.value}}\nimpl[T] Box[T]{fn bad(self:&Box[T])->T{self.value}}\nfn main()->I64{0}",
+        "B001",
+        "borrowed storage",
+    );
+    rejects(
+        "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn bad(value:Box[T])->(Box[T],Box[T]){(value,value)}}\nfn main()->I64{0}",
+        "B001",
+        "moved",
+    );
+    rejects(
+        "struct Marker[T]{}\nimpl[T:Copy] Marker[T]{fn answer()->I64{7}}\nfn caller[T]()->I64{Marker[T].answer()}\nfn main()->I64{caller[I64]()}",
+        "T001",
+        "Copy requirement",
+    );
+    rejects(
+        "type Callback[T]=for[where T:Copy] fnptr()->Bool\nstruct Marker[T]{}\nimpl[T] Marker[T] where Callback[T]:Copy {fn bad(value:T)->(T,T){(value,value)}}\nfn main()->I64{0}",
+        "B001",
+        "moved",
+    );
+    rejects(
+        "struct Marker{}\nimpl Marker where Bytes:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+        "T001",
+        "Copy",
+    );
+}
+
+#[test]
+fn implementation_outlives_bounds_reparent_independent_member_binders() {
     check_source(
-        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nfn main()->I64{0}",
+        "struct Marker[T,'a]{}\nimpl['a,T:'a] Marker[T,'a]{fn carry['b,U:'b](value:T,other:U,tag:&'b I64)->(T,U){(value,other)};fn answer()->I64{7}}\nfn caller['a,T:'a,'b,U:'b](value:T,other:U,tag:&'b I64)->(T,U){Marker[T,'a].carry['b,U](value,other,tag)}\nfn main()->I64{let p=caller['static,I64,'_,Bool](1,true,&2);p.0}",
     )
     .unwrap();
+    rejects(
+        "struct Marker[T,'a]{}\nimpl['a,T] Marker[T,'a] where T:'a {fn answer()->I64{7}}\nfn caller['a,T](tag:&'a I64)->I64{Marker[T,'a].answer()}\nfn main()->I64{0}",
+        "T001",
+        "requirement",
+    );
+}
 
-    let error = check_source(
-        "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn get(self:&Box[T])->&T{&self.value}}\nfn main()->I64{0}",
+#[test]
+fn implementation_domains_revisit_erased_targets_and_expand_pointer_wf_facts() {
+    rejects(
+        "struct Need[T]{value:T}\nstruct Marker[T]{}\ntype Erase[X,Y]=Marker[Y]\ntype Target[T]=Erase[Need[T],T]\nimpl[T] Target[T]{fn answer()->I64{7}}\nfn main()->I64{Marker[Slice[U8]].answer()}",
+        "T001",
+        "Sized requirement",
+    );
+    check_source(
+        "struct Holder[T]{value:T}\nstruct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where Holder[T]:'a,fnptr()->&'a T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
     )
-    .err()
-    .expect("implementation bounds are not implemented");
-    assert_eq!(error.code, "parse");
-    assert!(error.message.contains("bounds"), "{}", error.message);
+    .unwrap();
+    check_source(
+        "struct Holder[T]{value:T}\nstruct Marker[T,'a,'b]{}\nimpl[T,'a,'b] Marker[T,'a,'b] where Holder[&'b T]:'a,fnptr()->&'a &'b T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+    )
+    .unwrap();
+    rejects(
+        "struct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where fnptr()->&'a T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+        "T001",
+        "T does not satisfy",
+    );
+}
+
+#[test]
+fn drop_bounds_may_repeat_but_not_narrow_the_nominal_domain() {
+    check_source(
+        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nstruct Bounded[T:Copy]{value:T}\nimpl[T:Copy] Drop for Bounded[T]{fn drop(self:&mut Bounded[T])->void{let x=self.value;let y=self.value}}\nfn main()->I64{let guard=Bounded{value:7};0}",
+    )
+    .unwrap();
+    rejects(
+        "struct Guard[T]{value:T}\nimpl[T:Copy] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nfn main()->I64{0}",
+        "T001",
+        "Copy requirement",
+    );
+}
+
+fn rejects(source: &str, code: &str, message: &str) {
+    let error = check_source(source).err().expect("invalid bounded member");
+    assert_eq!(error.code, code, "{source}\n{error:?}");
+    assert!(error.message.contains(message), "{source}\n{error:?}");
 }

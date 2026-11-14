@@ -8,12 +8,6 @@ pub struct OriginExpr {
 }
 
 #[derive(Clone, Debug)]
-pub struct OriginBound {
-    pub longer: OriginExpr,
-    pub shorter: OriginExpr,
-}
-
-#[derive(Clone, Debug)]
 pub struct GenericBound {
     pub subject: TypeArg,
     pub requirement: TypeArg,
@@ -64,6 +58,7 @@ impl TypeArg {
         }
     }
 
+    #[cfg(test)]
     pub fn origin(&self) -> crate::source::Result<&OriginExpr> {
         match self {
             Self::Origin(origin) => Ok(origin),
@@ -176,7 +171,7 @@ pub enum Decl {
     Implementation {
         destructor: bool,
         parameters: Vec<TypeArg>,
-        bounds: Vec<OriginBound>,
+        bounds: Vec<GenericBound>,
         ty: TypeExpr,
         functions: Vec<Function>,
         span: Span,

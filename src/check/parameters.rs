@@ -354,13 +354,6 @@ pub(super) fn prove_requirements(
     Ok(())
 }
 
-pub(super) struct RequiredTypes {
-    pub span: Span,
-    pub requirements: Vec<TypeRequirement>,
-    pub pointer_wf: Vec<super::invocation::PointerWf>,
-    pub implementation: usize,
-}
-
 pub(super) struct Scope {
     owner: Owner,
     named: BTreeMap<String, Origin>,
@@ -680,14 +673,6 @@ impl Scope {
             requirements: Bounds::default(),
             alias_arguments: BTreeSet::new(),
         }
-    }
-
-    pub fn bounds(&self, syntax: &[ast::OriginBound]) -> Result<Bounds> {
-        let mut bounds = Bounds::default();
-        for bound in syntax {
-            bounds.require(self.named(&bound.longer)?, self.named(&bound.shorter)?);
-        }
-        Ok(bounds)
     }
 
     pub fn named(&self, syntax: &ast::OriginExpr) -> Result<Origin> {

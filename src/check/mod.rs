@@ -285,7 +285,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
         Owner::Enum(id) => &enum_defs[id].3.type_arguments,
         _ => unreachable!("nominal requirements"),
     });
-    let implementation_requirements = names.register_methods(&mut program, &mut functions)?;
+    let implementation_scopes = names.register_methods(&mut program, &mut functions)?;
     // Drop hooks change affinity, including every enclosing aggregate. Freeze
     // final properties before any parameter Passing or body is checked.
     classify::nominals(&mut program, &record_spans, &enum_spans)?;
@@ -352,17 +352,35 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
             enum_spans[id],
         )?;
     }
-    for site in implementation_requirements {
+    for mut site in implementation_scopes {
+        // Close the whole implementation domain before publishing member facts.
+        // Structural outlives contributes both typed facts and origin edges;
+        // nested pointer domains remain private to their own closure.
+        let expanded = parameters::expand_requirements(&program, &site.scope.type_requirements);
+        site.scope.type_requirements.clear();
+        for required in expanded {
+            site.scope.require(required);
+        }
+        let header = &mut program.implementations[site.implementation];
+        for (longer, shorter) in site.scope.requirements.iter() {
+            header.bounds.require(longer, shorter);
+        }
         let header = &program.implementations[site.implementation];
         let replacements = invocation::finish(
             &program,
-            site.pointer_wf,
+            site.scope.pointer_wf,
             &header.bounds,
-            &site.requirements,
+            &site.scope.type_requirements,
         )?;
-        program.implementations[site.implementation].ty =
-            invocation::replace(&header.ty, &replacements);
-        parameters::validate_requirements(&program, &site.requirements, site.span)?;
+        invocation::replace_requirements(&mut site.scope.type_requirements, &replacements);
+        let header = &mut program.implementations[site.implementation];
+        header.ty = invocation::replace(&header.ty, &replacements);
+        header.type_requirements = site.scope.type_requirements;
+        parameters::validate_requirements(
+            &program,
+            &program.implementations[site.implementation].type_requirements,
+            site.span,
+        )?;
     }
     headers::check(&mut program, &names, &functions)?;
     names.check_receivers(&program, &functions)?;

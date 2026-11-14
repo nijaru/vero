@@ -195,19 +195,7 @@ impl<'a> Parser<'a> {
         Ok((BracketArgs::new(terms), end))
     }
 
-    fn origin_bounds(&mut self) -> Result<Vec<OriginBound>> {
-        self.outlives_bounds(false)?
-            .into_iter()
-            .map(|bound| {
-                Ok(OriginBound {
-                    longer: bound.subject.origin()?.clone(),
-                    shorter: bound.requirement.origin()?.clone(),
-                })
-            })
-            .collect()
-    }
-
-    fn outlives_bounds(&mut self, types: bool) -> Result<Vec<GenericBound>> {
+    fn where_bounds(&mut self) -> Result<Vec<GenericBound>> {
         if !self
             .tokens
             .as_slice()
@@ -222,15 +210,11 @@ impl<'a> Parser<'a> {
         let mut bounds = Vec::new();
         loop {
             self.newlines();
-            let longer = if types {
-                self.type_arg()?
-            } else {
-                TypeArg::Origin(self.origin()?)
-            };
+            let longer = self.type_arg()?;
             self.newlines();
             self.expect(&Kind::Colon, "':' between outlives bounds")?;
             self.newlines();
-            let requirement = if types && !matches!(self.peek().kind, Kind::Origin(_)) {
+            let requirement = if !matches!(self.peek().kind, Kind::Origin(_)) {
                 TypeArg::Type(self.ty(false)?)
             } else {
                 TypeArg::Origin(self.origin()?)
@@ -392,10 +376,7 @@ impl<'a> Parser<'a> {
 
     fn implementation(&mut self, start: Span) -> Result<Decl> {
         self.bump(); // impl
-        let (parameters, generic_bounds) = self.generic_binders()?;
-        if !generic_bounds.is_empty() {
-            return Err(self.error("bounds on implementation parameters are not supported yet"));
-        }
+        let (parameters, mut bounds) = self.generic_binders()?;
         let destructor = if matches!(self.peek().kind, Kind::Ident("Drop")) {
             self.bump();
             self.newlines();
@@ -406,7 +387,7 @@ impl<'a> Parser<'a> {
         };
         let ty = self.ty(true)?;
         self.newlines();
-        let bounds = self.origin_bounds()?;
+        bounds.extend(self.where_bounds()?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before implementation functions")?;
         self.separators();
@@ -471,7 +452,7 @@ impl<'a> Parser<'a> {
         self.newlines();
         self.expect(&Kind::Assign, "'=' after type alias name or parameters")?;
         let ty = self.ty(true)?;
-        bounds.extend(self.outlives_bounds(true)?);
+        bounds.extend(self.where_bounds()?);
         let end = bounds
             .last()
             .map_or(ty.span, |bound| ty.span.join(bound.requirement.span()));
@@ -530,7 +511,7 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        bounds.extend(self.outlives_bounds(true)?);
+        bounds.extend(self.where_bounds()?);
         self.newlines();
         let body = self.block()?;
         let span = start.join(body.span);
@@ -557,7 +538,7 @@ impl<'a> Parser<'a> {
         self.newlines();
         let (name, _) = self.name()?;
         let (parameters, mut bounds) = self.generic_binders()?;
-        bounds.extend(self.outlives_bounds(true)?);
+        bounds.extend(self.where_bounds()?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before fields")?;
         self.newlines();
@@ -599,7 +580,7 @@ impl<'a> Parser<'a> {
         self.newlines();
         let (name, _) = self.name()?;
         let (parameters, mut bounds) = self.generic_binders()?;
-        bounds.extend(self.outlives_bounds(true)?);
+        bounds.extend(self.where_bounds()?);
         self.newlines();
         self.expect(&Kind::LBrace, "'{' before variants")?;
         self.newlines();
@@ -2213,7 +2194,10 @@ mod tests {
             ["data", "short"]
         );
         assert_eq!(
-            (&bounds[0].longer.name[..], &bounds[0].shorter.name[..]),
+            (
+                bounds[0].subject.origin().unwrap().name.as_str(),
+                bounds[0].requirement.origin().unwrap().name.as_str(),
+            ),
             ("data", "short")
         );
         assert!(

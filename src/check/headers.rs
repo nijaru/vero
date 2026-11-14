@@ -6,10 +6,7 @@ use super::{
     well_formed,
 };
 use crate::{
-    ir::{
-        self, CheckedProgram,
-        origins::{Origin, Owner},
-    },
+    ir::{self, CheckedProgram, origins::Owner, parameters::Substitution},
     source::{Diagnostic, Result},
 };
 use std::collections::BTreeSet;
@@ -37,11 +34,17 @@ pub(super) fn check(
         names.generic_bounds(program, *module, &function.bounds, &mut scope)?;
         let mut bounds = std::mem::take(&mut scope.requirements);
         if let Some(id) = implementation {
-            for (longer, shorter) in program.implementations[*id].bounds.iter() {
-                let reparent = |origin: Origin| {
-                    origin.reparent(Owner::Implementation(*id), Owner::Function(function_id))
-                };
-                bounds.require(reparent(longer), reparent(shorter));
+            let header = &program.implementations[*id];
+            let arguments = header
+                .parameters
+                .rigid_arguments(Owner::Function(function_id));
+            let substitution =
+                Substitution::new(Owner::Implementation(*id), &header.parameters, &arguments);
+            for required in &header.type_requirements {
+                scope.require(required.substitute(&substitution));
+            }
+            for (longer, shorter) in header.bounds.iter() {
+                bounds.require(substitution.origin(longer), substitution.origin(shorter));
             }
         }
         let mut params = Vec::new();
