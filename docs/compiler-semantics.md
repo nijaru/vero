@@ -4,7 +4,28 @@ The checker produces one `CheckedProgram` for source checking and native
 execution. This document describes the current implementation;
 [core-design.md](core-design.md) specifies the accepted language beyond it.
 
+## Navigation
+
+- **Frontend:** [loading/parsing/formatting](#loading-parsing-and-formatting),
+  [standard modules and structural types](#standard-modules-and-structural-types),
+  [local typing and function values](#local-typing-and-function-values),
+  [aliases and generic headers](#type-aliases-and-generic-headers).
+- **Call effects:** [generic classification](#generic-call-effect-classification),
+  [origins/inference](#origins-and-inference), [call contracts](#call-contracts).
+- **State and cleanup:** [access/acquisition](#access-and-acquisition),
+  [loans/storage](#loans-and-storage-contents), [control flow](#control-flow),
+  [owned shape](#owned-shape), [Drop](#custom-drop).
+- **Operations and emission:** [methods/indexing](#methods-and-indexed-places),
+  [numerics/text](#numeric-and-text-elaboration), [recursive data](#recursive-owned-data),
+  [hosted entry](#hosted-entry), [lowering boundary](#lowering-boundary).
+
+The sections describe machinery, not a second support inventory. Use the
+[language reference](language.md) for admitted source shapes and
+[conformance](conformance.md#coverage-and-evidence-navigation) for qualified routes.
+
 ## Pipeline
+
+### Loading, parsing and formatting
 
 `check`, `build`, and `run` share loading, parsing, resolution, and checking.
 Only `build` and `run` invoke the native toolchain.
@@ -75,6 +96,8 @@ Only the checker constructs the opaque public `CheckedProgram`. Lowering
 consumes resolved operations and checked facts; it does not reparse source or
 supply missing semantics. Unknown names and unsupported operations are source
 diagnostics.
+
+### Standard modules and structural types
 
 `std.text` is embedded source with an explicit loader-owned module key. Its
 records and methods use the ordinary declaration and body passes. Private
@@ -166,6 +189,9 @@ are obligations, not new assumptions for callers. Local annotations and nominal
 or alias applications elaborate type terms without reading operand storage.
 Their collected bounds and unresolved application origins are admitted at the
 actual use site; they are not unconditional origin facts or loan suppliers.
+
+### Local typing and function values
+
 Each function elaborates its original AST before access checking. Local component
 holes resolve through structural equations and deferred contextual demands in
 `typing/components.rs` and `typing/constraints.rs`. Revisit lexical types while
@@ -231,6 +257,8 @@ outputs/writable slots and dependent nested invocation binders remain rejected.
 Specializing an owned-family result to a reference does not establish the missing
 descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.
+
+### Type aliases and generic headers
 
 Alias headers share declaration visibility and resolve their targets in the
 owning module. Resolution memoizes canonical types, rejects expansion cycles
@@ -299,6 +327,9 @@ body-only layout operations prove Sized against the frozen enclosing signature.
 Slice referents are unsized, with Sized elements; their shared/exclusive references
 are Sized. Every owning acquisition proves the required kind, including an
 unannotated dereference result, before native lowering.
+
+### Generic call-effect classification
+
 Source parameter ownership is structural, with no Passing flag in signatures or
 local metadata. Ordinary argument inference matches the complete written type;
 there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`
@@ -753,6 +784,8 @@ summary. Owner expiration or installation retires the destroyed occurrence, not
 supplier history or loans now retained by surviving caller storage. Borrowed-resource
 publication therefore does not become a universal release or readiness reset.
 
+### Methods and indexed places
+
 Inherent members register before function headers and bodies. Each implementation
 owns its origin template and bounds in the checked program; it does not borrow a
 nominal or function namespace. Targets must prove well-formedness from declared
@@ -835,6 +868,8 @@ raw loads/stores and initialization-flag transfers without destruction or alloca
 between displacement and installation; ordinary assignment still destroys its
 old value. Primitive identity and concrete operand types are checked facts, not
 native spelling dispatch or a generic-body specialization.
+
+### Numeric and text elaboration
 
 Numeric syntax retains unsigned digits, radix, and integer/floating literal
 class without machine-range clipping. Expression minus is an ordinary prefix AST

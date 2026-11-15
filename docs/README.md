@@ -32,8 +32,9 @@ not votes or automatic amendments.
 1. Establish the intended behavior from the affected core contract and witnesses.
 2. Read [current support and gaps](language.md) and the
    [dependency/qualification focus](roadmap.md#readiness-and-qualification-focus).
-3. Inspect relevant [compiler architecture](compiler-semantics.md),
-   [backend](backend.md) and source. Existing representation is not a source-language
+3. Use [checker navigation](compiler-semantics.md#navigation) to load the affected
+   subsystem, or the [native boundary](backend.md#one-checked-input), then inspect
+   its source. Existing representation is not a source-language
    constraint to preserve.
 4. Follow [required verification](conformance.md#required-commands). Update actual
    support and source-specific evidence only for the route delivered.

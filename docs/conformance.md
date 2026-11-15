@@ -51,8 +51,11 @@ python3 -B tests/check_docs.py
 
 When changing that checker, run `python3 -B -m unittest discover -s tests -p 'test_check_docs.py'`.
 These checks do not parse, type-check or execute Vero. Changed runnable examples
-require source/CLI checks. Accepted-design snippets that the compiler cannot yet
-parse must be explicitly labeled, not reported
+require source/CLI checks. For the ownership program in docs/learn.md, run
+`cargo test --locked --test native current_ownership_walkthrough_checks_and_runs_from_documentation`;
+it checks and runs the actual Markdown program rather than a copied fixture.
+
+Accepted-design snippets that the compiler cannot yet parse must be explicitly labeled, not reported
 as passing or silently substituted into runnable examples. Changes to claimed delivered
 behavior require the affected semantic/native gates. Missing tools are unrun checks,
 not passes; no capability status changes merely to match a documentation patch.

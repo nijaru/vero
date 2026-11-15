@@ -105,173 +105,35 @@ Resolve a concrete conflict before implementing the affected behavior, not befor
 all independent CPU work. These comparisons are neither a declaration that the
 baseline is frozen nor a reason to design a universal memory/effect/staging system.
 
-### Cohesive syntax and semantics refinement
+### Qualification paths through existing programs
 
-Review the shared core across programming styles and hardware, not one subsystem's
-preferred idiom. Result-first recoverable failure is settled at its
-[contract owner](core-design.md#11-errors-hosted-entry-and-io), including explicit
-propagation and lexical recovery; a separate throwing model is not another open
-default. The remaining high-impact review areas are:
+The [program map](README.md#contract-topics-and-combined-programs) owns topic-to-source
+navigation; [witnesses](design-witnesses.md) own expected outcomes. Reuse those programs
+rather than expanding the design-only corpus or adding another review procedure.
+The [current reference](language.md) owns support, and [conformance](conformance.md#coverage-and-evidence-navigation)
+owns exact source/route evidence.
 
-- **Acquisition and references:** direct, qualified, generic and callback routes
-  must agree on duplication, transfer, target binding and descriptor transport.
-  Compare readable mutation bodies and realistic helper extraction, not just
-  reference punctuation.
-- **Capture and resource lifecycles:** construction-time snapshots, affine transfer,
-  explicit borrowing, callback reuse and skipped-callback cleanup must compose with
-  delayed or parallel work. Capture by value alone proves neither concurrent access
-  nor device-safe storage.
-- **Abstraction and authoring:** defaults, inference, named result families, traits,
-  methods and optional pipelines must support imperative and higher-order APIs
-  without private-body facts, shape-dependent ownership or mandatory frameworks.
-- **Storage and cost:** managed immutable values and controlled mutable owners must
-  support compaction, actual-buffer recovery, allocation refusal and target-legal
-  cleanup. Shared ownership is not a promise that atomic retains or a host allocator
-  exist on every accelerator.
-- **Parallel and heterogeneous execution:** CPU, GPU and TPU-class workloads must
-  expose compatible data, numerical and completion contracts while allowing
-  different execution models. Use the [hardware review](#ordinary-code-gpu-authoring)
-  and existing combined witnesses, not new ports or measurements merely to choose
-  a language surface.
+| Required flow | Dependencies to qualify together |
+|---|---|
+| Shared search → mutable sort | Generic slices and indexed shared borrowing, comparator function values, then exclusive splitting, initialized exchange and stateful/fallible callbacks |
+| Owned fold → collection continuation | Coherent traits and Iterator, callable bounds, actual advanced iterator/state/error, fallible insertion preserving the uninserted owner and accepted prefix |
+| Returning filter → lending collection | Origin-indexed item families, full-domain predicates, real source/storage loans, candidate-preserving errors and readiness after actual cleanup |
+| Callback/resource completion | Value-capture construction, shared/exclusive/consuming invocation, ordered skipped-callback cleanup, actual held U and output suffix through completion-only retry |
+| Named producer → stored family/cache | Applied result identity independent of unrelated receiver borrows, guarded public Copy, affine inputs and producer-before-policy/replacement ordering |
+| Text reload → managed snapshots | Affine byte/builders, independent compact copies versus retaining ranges, root/claim/lease transitions, actual-buffer recovery and fallible freeze metadata |
 
-These are connected review areas, not declarations that every selected rule is
-unresolved. Record a supported correction at its existing semantic owner and keep
-only actual unchosen alternatives in the open-evaluation table.
+Prioritize CPU acquisition, calls and cleanup. Preserve qualified routes while
+extending the concrete missing relationship; unsupported syntax is neither a
+semantic counterexample nor evidence of execution. Broader collections, hash maps,
+new language ports and accelerator implementation are not prerequisites for these
+flows. A concrete device-boundary conflict still requires immediate contract review,
+not deferral until a backend exists.
 
-The [semantic invariants](core-design.md#0-semantic-invariants-and-design-choices)
-and selected contracts are one implementation target. Qualify connected slices in
-dependency order rather than accepting signatures as delivered features:
-
-1. Resolve public types and generic applications, then freeze acquisition/preparation.
-   Exercise direct, qualified, generic, pointer and piped routes, including exact
-   move versus reborrow and actual descriptor-storage leases.
-2. Register directory modules and canonical aliases before body checking; qualify
-   file splitting, private constructor/field rights, re-export cycles and named-trait
-   lookup. Keep the current file-based compiler route documented until replacement.
-3. Carry declaration-default prologues, full-arity static function-item binders and
-   typed packs in the checked program. Qualify final jointly ready parameter storage,
-   per-parameter auxiliary cleanup, default refusal and fixed receiver access together.
-4. Qualify the public early-exit protocols and Result/Option boundaries with actual
-   errors and owners. Existing finite postfix propagation/catch evidence does not
-   qualify generic protocols or the complete loader/fold/completion programs.
-5. Qualify shared multi-value presentation, text-typed Display, owned interpolation,
-   standard-stream shutdown and recoverable output separately from resumable encoders.
-   Then exercise numeric suffixes, ranges and public-protocol lending loops through
-   the complete [application](specimens/numeric-report/application/README.md) and
-   existing resource controls. No documentation edit establishes runtime cost.
-
-Each slice includes causal diagnostics, checked lowering, real CLI paths, current
-support documentation and source-specific evidence. Independent accepted work need
-not wait for every open evaluation. The [witnesses](design-witnesses.md) own expected
-outcomes; they are not another implementation inventory or test quota.
-
-### Refine through programs and API changes
-
-Use an existing complete program and a concrete authoring change as the unit of
-refinement, not a feature count or isolated spelling. The streaming pipeline,
-text/report, row-store, numeric, error and closure specimens provide those tasks.
-
-1. Specify the behavior to preserve: success, relevant refusal/retry paths, actual
-   ownership and progress, retained results, cleanup, and permitted costs. Apply
-   relevant helper extraction, generic wrapping, callback substitution or longer
-   result retention; do not impose every mutation on every task.
-2. Locate the friction in the library API, syntax/inference, semantic contract,
-   checker representation or tooling. Unsupported syntax is not a semantic
-   counterexample. Compare coherent alternatives on the same task before changing
-   a rule; neither the fewest annotations nor the current implementation wins by
-   default.
-3. Review the public contracts and complete affected flows. Compare reading and
-   editing effort, required ownership repairs, diagnostic explanations, runtime
-   costs and checking time/memory. Use actual authoring trials where possible;
-   prescribed mutations alone do not establish that authors can discover a repair.
-4. Reconcile the chosen correction at its maintained owner, then implement a
-   dependency-closed slice through checking, lowering, diagnostics and callers.
-   Prefer ordinary library operations when they express the intended relationship;
-   do not normalize scaffolding or add a private permission to rescue a helper.
-
-Keep evidence distinct: an accepted contract, reviewed source, compiler checking,
-native execution and observed authoring/cost results establish different things.
-Design-only source can expose a contract or API problem before its prerequisites
-are implemented; it cannot establish compiler support. Native success does not
-prove usability or soundness. The current reference and conformance retain those
-boundaries. Keep the bounded CPU scope rather than adding specimens, language
-ports or process documents merely to grow the evaluation corpus.
-
-Use the existing substantial standard-library implementations as qualification
-pressure, not as a reason to keep growing an unexecuted corpus. The [slice-algorithm specimen](specimens/stdlib/README.md)
-provides complete lower-bound and stable insertion-sort source, integer controls,
-and affine borrowed-record callers, sharing its algorithms with the text index.
-Its first executable algorithm slice is shared search: int, generic shared slices,
-indexed borrowing and environment-free comparator values; sorting adds mutable
-slice references, disjoint split and initialized exchange. The compiler now has
-native int, generic slice referents and checked indexed places. The executable
-[shared-search module](../examples/basics/search_algorithm.vro) is qualified with
-int and affine borrowed-row callers, an extracted comparator helper, unsized keys,
-and results that outlive temporary query configuration. This is the named
-function-pointer route, not delivery of the full trait-based specimen or sorting.
-The same specimen now supplies complete lazy iterator adapters and borrowing selection, including affine refusal
-and lending results that outlive temporary query configuration. These additionally
-need coherent traits, standard reference forwarding, callable bounds and location-
-sensitive cleanup; source review does not deliver them. The
-[row-store collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
-now composes affine list growth/refusal with the same owned fold, preserving prefix,
-uninserted item and tail. The separate
-[lending collection policy](specimens/streaming-pipeline/README.md#collection-recovery-policy)
-keeps the producer caller-owned: candidate errors retain its loan, independent-row
-errors do not. Qualify both recovery/allocation disciplines before treating these
-source-only cases as delivered collection support. Broader growable collections,
-consumer-required lending adapters and a hash map remain later consumer-driven work,
-not the next default design exercise.
-Audit full algorithms and callers against independent
-behavior and complexity expectations; missing allocation or indexing primitives are
-not permission for unexplained helpers or a second ownership model.
-
-The main dependency tracks are:
-
-1. Use the [bounded ownership model](conformance.md#bounded-ownership-model) as an
-   independent transition oracle, not another source checker or production evaluator.
-   The compiler must qualify source acquisition, patterns, and cleanup separately.
-2. Preserve uniform readiness across supported acquisition and exchange while
-   completing calls and cleanup beyond the bounded
-   [current borrowing/resource support](language.md#references-and-function-origins).
-   Preserve concrete Exclusive population transport and composed-hook member
-   cleanup while completing general resource-bearing envelopes, Element/coarse
-   hidden descriptor effects, source-less recursion boundaries, and interface-only DATA. Preserve
-   qualified cases from the [evidence catalog](conformance.md#coverage-and-evidence-navigation)
-   without treating finite routes as delivery of the larger design-only specimens.
-3. Preserve qualified guarded recursive matching, contextual case patterns and
-   expressions, and joint-irrefutable/early-exit declarations when adding constructor
-   function values. Keep selected cleanup
-   order and actual retry loans intact. Fixed operator traits, `@derive(Equal)`, advanced
-   abstraction, and borrowing follow only after their witnesses are admitted.
-
-Prioritize the CPU acquisition/call/cleanup track: extend generic resource
-publication, retained-result validity and ordinary helper composition from a
-concrete missing public fact and its program. Use the
-[current recovery bounds](language.md#references-and-function-origins) and
-[evidence catalog](conformance.md#coverage-and-evidence-navigation) to preserve
-qualified routes without repeating their status here. Complete general
-resource-bearing envelopes and retained completion only through their actual
-missing dependencies. The later
-[parallel/device compatibility checks](design-witnesses.md#parallel-and-device-boundary-compatibility)
-identify no required CPU-core rewrite; GPU implementation is not a prerequisite for
-this work. Revisit an affected core contract immediately if a concrete boundary
-witness contradicts it, rather than deferring that conflict to a future backend.
-
-The tracks overlap; the numbered sections below group work rather than require
-finishing every item in one section before starting another. Select a bounded slice
-from an accepted source contract and its observable outcomes, then identify the
-missing checker, library, or surface prerequisites. If a witness is design-only,
-its unsupported syntax is not evidence against its semantics; qualification must
-wait for or include that prerequisite.
-
-Broad gap labels are not standalone implementation specifications. For example,
-interface-only DATA means descriptor validity established through public contracts
-rather than stronger private-body facts. For each use, identify the missing public
-fact, its producer and consumer, and the program that needs it. Existing finite
-routes, hidden writes, and future trait/callable operations can have different
-prerequisites; neither blanket deferral nor a new proof representation follows from
-the label alone.
+The numbered sections below group overlapping work, not project-wide phase gates.
+Select a bounded route from its required behavior and include its missing syntax,
+library and checker prerequisites. Broad labels such as Element/coarse hidden writes
+or interface-only DATA are not implementation specifications: identify the missing
+public fact and its producer/consumer before choosing a representation change.
 
 ### First-delivery admission
 
@@ -296,8 +158,9 @@ needs ordinary associated equality; reusable callbacks need fresh invocation bor
 resource completion needs consuming invocation; and returned anonymous predicates or
 adapters need opacity. The factory/cache program also needs one result identity
 across unrelated receiver borrows, conditional public Copy without excluding affine
-inputs, and a grounded input/default-family witness for unknown installers. These
-are reconciled in Core, not independent selectors or an open unknown-family row.
+inputs, and a publicly grounded result family for a named producer without requiring
+the producer itself to be Copy. These are reconciled in Core, not default-slot
+reflection or an open unknown-installer family mechanism.
 Broader named families remain a useful comparison when multiple real operations
 share a family; merely permitting their indices does not supply structural family
 formation for unchanged functions and literals. The generic lender remains a
@@ -663,6 +526,15 @@ Bytes.try_extend_from_slice and Bytes.try_push now provide standard bulk append 
 fallible insertion in ordinary source; the generic List/Slice forms follow alias
 migration. Fallible growth covers payload plus metadata and packages failure without
 allocation.
+
+Migrate immutable managed Text and persistent storage alongside affine TextBuilder,
+not by treating existing structural Copy as a retain/release implementation. The
+[root/claim/lease contract](core-design.md#managed-backing-and-recovery) requires
+conditional payload cleanup, weak-upgrade/extraction ordering and retained loans
+through final release. Current Copy-family shortcuts cannot assume managed cleanup
+is effect-free; resolve those transitions in checked IR before emission. Qualify
+compaction, full-backing recovery and freeze refusal through the existing text
+program before claiming managed storage delivered.
 
 Implement explicit writers and buffered/scoped completion APIs. Qualify nested
 acceptance accounting, repeated flush after an inner flush failure, success-value

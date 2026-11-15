@@ -15,7 +15,7 @@ spell that choice explicitly.
 Save this as `ownership.vro`:
 
 ```vero
-fn measure(data: &Bytes) -> U64 {
+fn measure(data: &Bytes) -> int {
     data.len()
 }
 
@@ -29,8 +29,8 @@ fn main() -> Result[I64, IoError] {
     data.push(65)
     let length = measure(&data)
     let result = finish(data)
-    print_u64(length)?
-    print_u64(result.len())?
+    print_int(length)?
+    print_int(result.len())?
     Ok(0)
 }
 ```

@@ -10,7 +10,8 @@ Design-only programs belong in `docs/specimens/`, not this executable corpus.
 - `semantics.rs` loads topic modules from `semantics/`: source acceptance/rejection,
   ownership and cleanup, and native behavior required by those contracts.
 - `native.rs` covers end-to-end compiler/CLI and lowering, toolchain independence,
-  failed-build artifact preservation, and output/source protection.
+  failed-build artifact preservation, output/source protection, and the current
+  ownership walkthrough compiled directly from its Markdown source.
 - `runtime.rs` compiles and exercises the standalone Rust allocator/I/O boundary.
 - `core_model.rs` and `core_model/` provide an independent bounded transition model,
   not another source checker or evidence that a Vero program executes.

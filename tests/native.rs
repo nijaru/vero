@@ -8,6 +8,32 @@ fn cli() -> Command {
 }
 
 #[test]
+fn current_ownership_walkthrough_checks_and_runs_from_documentation() {
+    let lesson = include_str!("../docs/learn.md")
+        .split_once("## Own a value or borrow access\n")
+        .expect("ownership lesson section")
+        .1;
+    let source = lesson
+        .split_once("```vero\n")
+        .expect("ownership program opening fence")
+        .1
+        .split_once("\n```")
+        .expect("ownership program closing fence")
+        .0;
+    let directory = Directory::new();
+    let path = directory.write("ownership.vro", source);
+    let checked = cli().arg("check").arg(&path).output().unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    assert!(checked.stderr.is_empty(), "{checked:?}");
+    expect(
+        &cli().arg("run").arg(&path).output().unwrap(),
+        0,
+        b"1\n2\n",
+        b"",
+    );
+}
+
+#[test]
 fn native_evaluation_and_affine_transfers_preserve_checked_meaning() {
     let directory = Directory::new();
     let binary = directory.build(
