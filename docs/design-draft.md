@@ -26,9 +26,17 @@ composition, not preserving every default-argument trick or minimizing feature
 count for its own sake.
 
 The accepted design is a candidate, not a constraint to defend. This proposal
-changes reference syntax, acquisition, closure captures, failure control, and
-callable/default contracts together. It does not assume that the current compiler
-or its implementation investment determines the best source language.
+reconsiders acquisition, reference ergonomics, closure captures, failure control,
+and callable/default contracts together. It does not assume that the current
+compiler or its implementation investment determines the best source language.
+
+Choose syntax and semantics by their effect on complete programs: what readers can
+predict, what authors must write, how refactors behave, which guarantees survive,
+and what execution and checking cost. Familiarity can reduce initial learning, but
+similarity to an established language is not evidence that a choice is clearer or
+better. Neither preserving an earlier decision nor adopting a newer one is a reason
+by itself. State the benefit, cost, and discriminating program for pivotal choices;
+keep working choices revisable.
 
 ## Ordinary source
 
@@ -39,7 +47,7 @@ struct Row {
     score: int,
 }
 
-fn names_above(rows: &Seq[Row], minimum: int) -> Seq[Text] {
+fn names_above(ref rows: Seq[Row], minimum: int) -> Seq[Text] {
     rows.iter()
         .filter(fn(row) { row.score >= minimum })
         .map(fn(row) { row.name })
@@ -50,7 +58,7 @@ fn names_above(rows: &Seq[Row], minimum: int) -> Seq[Text] {
 In this proposal:
 
 - Text and Seq are reusable values.
-- &Seq[Row] borrows the input.
+- ref rows: Seq[Row] borrows the input and names the sequence's target place.
 - The closures capture minimum by value.
 - Iterator adapters are lazy library objects, not intermediate collections.
 - Acquiring a selected name may retain its backing.
@@ -68,8 +76,8 @@ An ordinary value position owns its value:
 | Acquire a Dup value | Duplicate its value representation |
 | Acquire another value | Transfer ownership |
 | move value | Force transfer, invalidating the source |
-| &place | Borrow shared access |
-| &mut place | Borrow exclusive access |
+| ref place | Borrow shared access |
+| mut place | Borrow exclusive access |
 
 The rule applies to bindings, arguments, fields, returns, and captures.
 
@@ -160,37 +168,77 @@ Sharing is not a substitute for compact storage. A cached seven-byte selection c
 retain an entire 8192-byte document. Independent copies or compaction remain needed
 when the application requires small retained storage or unique old-buffer recovery.
 
-## 3. Conventional references
+## 3. Borrowed places and reference values
 
-Use ordinary reference types rather than separate borrowed-place parameter syntax:
+Use borrowed-place binders as the working candidate for ordinary access. Keep
+first-class reference values when the reference itself is being manipulated:
 
 ```vero
-fn increment(value: &mut int) {
-    *value += 1
+fn increment(mut value: int) {
+    value += 1
 }
 
 var count = 0
-increment(&mut count)
+increment(mut count)
 ```
 
-- let prevents replacing a binding.
-- var permits replacing it.
-- &T grants shared access.
-- &mut T grants exclusive access.
-- *reference names the referent.
+| Form | Meaning |
+|---|---|
+| value: T | Own a T |
+| ref value: T | Receive ref T and name its read-only target place |
+| mut value: T | Receive mut T and name its exclusive target place |
+| value: ref T | Own a shared reference descriptor |
+| value: mut T | Own an exclusive reference descriptor |
 
-An immutable binding containing &mut T can still modify T. Binding writability and
-referent permission are separate facts.
+A borrowed-place binder normalizes to its reference input type. It changes how the
+body names its input, not the calling convention or the ownership rule. Direct,
+generic, and indirect calls use that same normalized interface. Reference transport
+remains expressible without binding the target:
+
+```vero
+fn relay[origin a, T](value: mut[a] T) -> mut[a] T {
+    move value
+}
+```
+
+let prevents replacing an owned binding; var permits it. ref T grants shared access,
+mut T grants exclusive access, and deref reference names the referent when operating
+on a descriptor. An immutable binding containing mut T can still modify T. Replacing
+the descriptor itself requires a writable slot. Binding writability and referent
+permission remain separate.
+
+### Why this is the working candidate
+
+Borrowed-place binders put the access requirement at the boundary and let ordinary
+bodies name the data they operate on. Mutation such as value += 1 needs no repeated
+dereference notation. Descriptor transport, replacement, and nested references
+remain available through plain reference-typed bindings; convenient target access
+does not remove those capabilities.
+
+The cost is real: authors must distinguish mut value:T from value:mut T. This is not
+proved easier merely because it uses words instead of symbols, or because Vero
+previously chose it. The symbolic-reference candidate removed that distinction but
+added dereference and reborrow notation. Compare them on scalar mutation, repeated
+buffer calls, descriptor rebinding, closure capture, helper extraction, and lending
+adapters, including generic and pointer forwarding.
+
+Keep one eventual canonical surface rather than both competing spellings. A
+transparent-reference or access-convention alternative can replace this candidate
+if it improves those programs without hiding ownership changes, losing descriptor
+operations, or shifting the burden into callable contracts.
 
 ### No implicit reference-to-value conversion
 
 ```vero
-identity(&number)        // transports a reference
-identity[int](&number)   // type error
-identity(*pointer)      // explicitly acquires the referent
+identity(ref number)        // transports a reference
+identity[int](ref number)   // type error
+identity(deref pointer)     // explicitly acquires the referent
 ```
 
 Expected types must not silently change reference transport into a snapshot.
+Keeping the earlier notation does not restore its destination-driven reference
+inspection. A borrowed-place name already denotes its target by the written binder;
+that is distinct from implicitly peeling an ordinary reference-valued operand.
 
 Method receivers may automatically borrow or reborrow under their declared
 receiver contract. Ordinary argument borrowing remains explicit. A named exclusive
@@ -212,7 +260,7 @@ A closure captures free bindings using ordinary acquisition:
 
 ```vero
 let minimum = 20
-let accepts = fn(row: &Row) {
+let accepts = fn(ref row: Row) {
     row.score >= minimum
 }
 ```
@@ -223,8 +271,8 @@ let accepts = fn(row: &Row) {
 - Private mutable closure state is explicit.
 
 ```vero
-var update = fn[&mut count]() {
-    *count += 1
+var update = fn[mut count]() {
+    count += 1
 }
 ```
 
@@ -244,19 +292,19 @@ those captures. Escape analysis cannot choose a different source capture policy.
 Choose one typed failure channel per callable:
 
 ```vero
-fn parse(input: &Text) -> Document throws ParseError
+fn parse(ref input: Text) -> Document throws ParseError
 ```
 
 A failing call requires explicit admission:
 
 ```vero
-let document = try parse(&input)
+let document = try parse(ref input)
 ```
 
 Local recovery is visibly attached to the operation:
 
 ```vero
-let document = try parse(&input) catch error {
+let document = try parse(ref input) catch error {
     return fallback(error)
 }
 ```
@@ -300,9 +348,9 @@ fn fold[I: Iterator, S, E, F](
     var state: S,
     var step: F,
 ) -> S throws FoldError[I, S, E]
-where F: FnMut(&mut S, I.Item) -> void throws E {
+where F: FnMut(mut S, I.Item) -> void throws E {
     while let .Some(item) = items.next() {
-        try step(&mut state, item) catch error {
+        try step(mut state, item) catch error {
             throw FoldError {
                 remaining: move items,
                 state: move state,
@@ -371,8 +419,8 @@ A predicate can publish duplicability without exposing its environment:
 
 ```vero
 fn at_least(minimum: int)
-    -> opaque Fn(&Row) -> bool + Dup {
-    fn(row: &Row) { row.score >= minimum }
+    -> opaque Fn(ref Row) -> bool + Dup {
+    fn(ref row: Row) { row.score >= minimum }
 }
 ```
 
@@ -424,10 +472,10 @@ Keep:
 Infer ordinary origins from public signatures. Ambiguous relationships need names:
 
 ```vero
-fn lookup['a](
-    document: &'a Document,
-    key: &Text,
-) -> Option[&'a Text]
+fn lookup[origin a](
+    ref[a] document: Document,
+    ref key: Text,
+) -> Option[ref[a] Text]
 ```
 
 Inference may determine types and validity relationships. It cannot invent deep
@@ -495,10 +543,12 @@ explicit replacement guarantee and rationale.
 The direction above is a working choice. Refine these boundaries before treating it
 as a complete replacement contract:
 
-- **Borrow ergonomics:** settle the precise receiver adjustment, ordinary reborrow,
-  nested descriptor, field projection, and reservation rules across direct, generic,
-  method-item, and pointer calls. Compare authoring cost without restoring
-  context-dependent snapshots.
+- **Borrow ergonomics:** compare the borrowed-place candidate with explicit
+  descriptor access and transparent-reference/access-convention alternatives on
+  the same complete programs. Settle receiver adjustment, ordinary reborrow, nested
+  descriptors, field projection, and reservations across direct, generic,
+  method-item, and pointer calls. Neither familiarity nor continuity settles the
+  choice; preserve predictable value/reference meaning.
 - **Storage:** specify each managed type's duplication, allocation, reclamation,
   cycle, and thread-sharing contracts. Specify builder conversions and unique versus
   copying recovery; do not assume sharing or COW preserves reservation guarantees.

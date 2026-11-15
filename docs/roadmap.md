@@ -54,8 +54,8 @@ the existing collection/recovery programs.
 Only unchosen alternatives belong here. Accepted decisions are reconciled in
 [Core](core-design.md), not maintained as a parallel implementation target.
 The [from-scratch working design](design-draft.md) records a proposed replacement
-for refinement, including managed duplication, conventional references, value
-capture, typed failures, and simpler callable contracts. It is not adopted;
+for refinement, including managed duplication, borrowed-place reference ergonomics,
+value capture, typed failures, and simpler callable contracts. It is not adopted;
 Core remains the implementation target until affected contracts are deliberately
 reconciled. Implementation limits and missing qualification do not by themselves
 turn selected contracts back into open choices.
