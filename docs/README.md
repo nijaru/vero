@@ -21,6 +21,10 @@ override the maintained contracts. A design example is not a support claim.
    until deliberately reconciled at the semantic owner; implementation gaps alone
    do not establish a design flaw.
 
+The [from-scratch working design](design-draft.md) records the candidate being
+refined: values, resources, explicit access, and typed failure. It is a proposal,
+not an adopted amendment or an additional implementation target.
+
 For agent procedure, use [language-contracts](../.agents/skills/language-contracts/SKILL.md).
 Independent reviews should start from the same pinned revision, goals and source
 map, not another model's conclusions. Findings need a concrete consequence under
@@ -66,6 +70,7 @@ Walkthroughs explain that subset; they are not another capability inventory.
 | What does the intended language mean? | [Core design](core-design.md) | Accepted CPU-core contract, revisable through explicit reconciliation |
 | Which combined outcomes must it support? | [Design witnesses](design-witnesses.md) and linked specimens | Expected behavior and complete design programs, not execution evidence |
 | What do other models establish? | [Comparison map](../comparisons/README.md), [contract review](../comparisons/contracts.md), per-project pages | Source/evidence boundaries, findings, versions and route limits; not adopted Vero decisions |
+| Which whole-language candidate are we refining? | [Working design](design-draft.md) | Proposed direction and unresolved boundaries; not accepted semantics |
 | Which choices remain under evaluation? | [Roadmap open evaluations](roadmap.md#open-design-evaluations) | Unchosen alternatives and discriminating questions |
 | Which implementation dependencies come next? | [Roadmap](roadmap.md) | Sequencing of dependency-closed slices, not a second support inventory |
 | What works in the compiler today? | [Language reference](language.md) | Partially migrated implementation and gaps |
