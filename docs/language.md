@@ -726,12 +726,14 @@ Initialized exchange uses the same address preparation and activation protocol.
 The old proposal to unify nonowning reads is superseded, not pending work to implement.
 
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
-consuming matches acquire values: Copy copies; affine owners and eligible owned
-record fields transfer. Explicit
-expression `move` is accepted in these owning positions. That support does not
-qualify the accepted forced-transfer contract across all Copy/managed-value positions,
-including unique-backing recovery. Later use cannot
-change an invalid transfer into a clone or borrow. Every acquisition must provide
+consuming matches ordinarily acquire values by copying Copy values or transferring
+affine owners and eligible owned record fields. Explicit `move` forces transfer even
+for scalars, shared descriptors, structural Copy products and `T:Copy` parameters;
+it invalidates the original owned place. Borrowed Copy targets, non-taking indexed
+storage, fields beneath custom Drop, and transfers conflicting with live loans reject.
+A computed owned value forwards without another acquisition. This qualifies current
+structural Copy, not managed retain/release or unique-backing recovery. Later use
+cannot change an invalid transfer into a clone or borrow. Every acquisition must provide
 the value's promised access: shared readability for Copy, full embedded exclusive
 access where the owned type promises it. A suspended parent cannot be parked in
 another local, constructor, pattern or explicit discard while its child survives.
@@ -1894,7 +1896,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded shared-input borrowing with joint type-plan selection; borrowed target binders and their initializer requests; forced move across value positions. Owning scalar inputs preserve exact types and matching exclusive descriptors transfer unless explicitly reborrowed. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Bounded shared-input borrowing with joint type-plan selection; borrowed target binders and their initializer requests. Owning scalar inputs preserve exact types and matching exclusive descriptors transfer unless explicitly reborrowed. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |

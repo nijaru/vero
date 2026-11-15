@@ -1023,10 +1023,13 @@ cleanup, then checks current readiness before installation in each selected-addr
 world. That validation does not treat the RHS's own preparation guard as a second
 owner. Type coercion preserves a place's current capability identities until genuine
 Copy/Move acquisition; adapting an origin is not an earlier snapshot.
-Explicit `move` uses that same rule. Owning arguments acquire before reservation,
-so subsequent argument evaluation observes the transfer exactly as with an
-explicit source move. Record fields and list elements denote storage until checked
-acquisition. Affine extraction follows owned record/tuple-field edges only; borrowed and
+Ordinary acquisition may choose Copy; explicit `move` selects forced transfer in
+the same validator, including for Copy sources and rigid `T:Copy` parameters. It
+still requires owned storage and retires the selected source subtree only after
+freezing its actual DATA and guards. Fresh owned results forward unchanged.
+Owning arguments acquire before reservation, so subsequent argument evaluation
+observes acquisition before the call. Record fields and list elements denote storage
+until checked acquisition. Transfer follows owned record/tuple-field edges only; borrowed and
 indexed storage cannot acquire holes. A strict custom-Drop ancestor stays intact,
 while a whole Drop-bearing field may transfer.
 
@@ -1039,7 +1042,8 @@ stops at custom Drop, unknown parameters, variants and indirections, independent
 of whether the path already has an explicit fact. Presence is distinct from readiness:
 field-address selection needs present ancestors; reading/acquiring a subtree also
 needs every descendant initialized. Missing subtrees require whole-subtree repair,
-including empty affine leaves. Copy leaves do not lose presence. Local/parameter
+including empty affine leaves. Ordinary Copy acquisition leaves presence unchanged;
+forced moves retire Copy leaves too. Local/parameter
 binding and completed temporary acquisition reset the root and existing overrides
 before emission; this state is independent of liveness demand and descriptor DATA.
 Whole-subtree changes update their tracked overrides in one relational operation.

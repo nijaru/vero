@@ -199,15 +199,19 @@ fn specialization_preserves_acquired_operands_and_abandoned_prefixes() {
          fn forward[T](value:T)->T{id(value)}\n\
          fn first[T:Copy](value:T,n:I64)->T{value}\n\
          fn copied[T:Copy](value:T)->T{first(value,0)}\n\
+         fn forced[T:Copy](value:T)->T{first(move value,0)}\n\
          fn interrupted[T:Copy](value:T)->T{first(value,{return value})}\n\
-         fn main()->I64{forward(1)+copied(2)+interrupted(3)}",
+         fn interrupted_forced[T:Copy](value:T,other:T)->T{first(move value,{return other})}\n\
+         fn main()->I64{forward(1)+copied(2)+forced(3)+interrupted(4)+interrupted_forced(5,6)}",
     )
     .unwrap();
     let instances = Instances::build(&program).unwrap();
     for (name, copy, prefix) in [
         ("forward", false, false),
         ("copied", true, false),
+        ("forced", false, false),
         ("interrupted", true, true),
+        ("interrupted_forced", false, true),
     ] {
         let declaration = program
             .signatures

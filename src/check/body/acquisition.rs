@@ -7,6 +7,11 @@ use crate::{
     source::{Diagnostic, Result},
 };
 
+enum Acquisition {
+    Ordinary,
+    ForcedMove,
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn acquisition(&mut self, value: Expr, kind: fn(Box<Expr>) -> ExprKind) -> Expr {
         let ty = value.ty.clone();
@@ -17,9 +22,17 @@ impl FunctionChecker<'_> {
         acquired
     }
 
-    // Every ownership-receiving context uses the same acquisition rule.
-    // Borrowed affine storage and incomplete subtrees are not transferable values.
     pub(super) fn own(&mut self, value: Expr) -> Result<Expr> {
+        self.acquire(value, Acquisition::Ordinary)
+    }
+
+    pub(super) fn force_move(&mut self, value: Expr) -> Result<Expr> {
+        self.acquire(value, Acquisition::ForcedMove)
+    }
+
+    // Both forms validate the same readiness and storage invariants. Only
+    // ordinary acquisition may duplicate a place instead of transferring it.
+    fn acquire(&mut self, value: Expr, acquisition: Acquisition) -> Result<Expr> {
         if value.ty.known_sized() != Some(true) {
             let signature = &self.program.signatures[self.function];
             crate::check::parameters::prove_requirements(
@@ -39,16 +52,17 @@ impl FunctionChecker<'_> {
         if value.is_value() {
             return Ok(value);
         }
+        let copy = matches!(acquisition, Acquisition::Ordinary) && self.program.copyable(&value.ty);
         if let Some(place) = &value.place {
             // Receiver and argument adjustment can expose storage without
             // reading it. Acquisition must validate that original place before
             // freezing its address/roles into an owned value.
             self.available(place, value.span)?;
-            if self.program.copyable(&value.ty) {
+            if copy {
                 self.conflict(place, false, value.span)?;
             }
         }
-        if self.program.copyable(&value.ty) {
+        if copy {
             return Ok(self.acquisition(value, ExprKind::Copy));
         }
         let place = value.place.as_ref().ok_or_else(|| {

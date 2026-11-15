@@ -1104,7 +1104,7 @@ impl<'a> FunctionChecker<'a> {
                 let inner = self.expr_context(inner, expected, true, required)?;
                 let mut inner = inner;
                 inner.span = span;
-                self.own(inner)?
+                self.force_move(inner)?
             }
             ast::ExprKind::Unary(operator, inner) => self.unary(*operator, inner, span)?,
             ast::ExprKind::Binary(operator, left, right) => {

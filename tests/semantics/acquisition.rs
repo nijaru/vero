@@ -277,6 +277,189 @@ fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = ot
 }
 
 #[test]
+fn explicit_move_invalidates_copy_sources_in_value_positions() {
+    for (source, operation) in [
+        (
+            "fn bad(value:I64)->I64{let acquired=move value;let again = value;acquired}",
+            "let again = value",
+        ),
+        (
+            "fn id[T](value:T)->T{value};fn bad(value:I64)->I64{let acquired=id(move value);let again = value;acquired}",
+            "let again = value",
+        ),
+        (
+            "struct Hold{value:I64};fn bad(value:I64)->I64{let acquired=Hold{value:move value};let again = value;acquired.value}",
+            "let again = value",
+        ),
+        (
+            "fn bad(value:I64)->I64{let acquired=match move value{n=>{n}};let again = value;acquired}",
+            "let again = value",
+        ),
+        (
+            "fn bad[T:Copy](value:T)->T{let acquired=move value;let again = value;acquired}",
+            "let again = value",
+        ),
+        (
+            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:Pair)->I64{let acquired=move value.left;let again = value.left;acquired}",
+            "let again = value.left",
+        ),
+        (
+            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:Pair)->Pair{let acquired=move value.left;let again = value;again}",
+            "let again = value",
+        ),
+        (
+            "fn bad(value:I64,flag:Bool)->I64{let acquired=if flag{move value}else{value};let again = value;acquired}",
+            "let again = value",
+        ),
+        (
+            "fn bad()->I64{let value=7;let pointer=&value;let acquired=move pointer;let again = pointer;*acquired}",
+            "let again = pointer",
+        ),
+        (
+            "fn id(value:I64)->I64{value};fn bad()->I64{let pointer=id;let acquired=(move pointer)(7);let again = pointer;acquired}",
+            "let again = pointer",
+        ),
+    ] {
+        crate::rejected_at(source, "B001", "moved", operation);
+    }
+    crate::rejected_at(
+        "fn bad(value:I64,again:Bool)->void{while again{let acquired=move value}}",
+        "B001",
+        "moved",
+        "move value",
+    );
+    vero::check_source(
+        "fn ordinary[T:Copy](value:T)->T{let copied=value;let again=value;copied}; \
+         fn main()->I64{let n=7;let copied=n;ordinary(copied)+n}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
+    for (source, message, operation) in [
+        (
+            "fn bad(value:&I64)->I64{move *value}",
+            "borrowed storage",
+            "move *value",
+        ),
+        (
+            "fn bad(value:&mut I64)->I64{move *value}",
+            "borrowed storage",
+            "move *value",
+        ),
+        (
+            "fn bad['a,'b](value:&'b &'a I64)->&'a I64{move *value}",
+            "borrowed storage",
+            "move *value",
+        ),
+        (
+            "#[copy] struct Pair{left:I64,right:I64};fn bad(value:&Pair)->I64{move value.left}",
+            "borrowed storage",
+            "move value.left",
+        ),
+        (
+            "struct Guard{n:I64};impl Drop for Guard{fn drop(self:&mut Guard)->void{}};fn bad(value:Guard)->I64{move value.n}",
+            "custom Drop",
+            "move value.n",
+        ),
+        (
+            "fn bad(values:List[I64])->I64{move values[0]}",
+            "indexed sequence storage",
+            "move values[0]",
+        ),
+    ] {
+        crate::rejected_at(source, "B001", message, operation);
+    }
+    vero::check_source(
+        "struct Guard{n:I64};impl Drop for Guard{fn drop(self:&mut Guard)->void{}}; \
+         fn read(value:&I64)->I64{*value};fn read_mut(value:&mut I64)->I64{*value}; \
+         fn field(value:Guard)->I64{value.n};fn element(values:List[I64])->I64{values[0]}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn forced_copy_transfers_preserve_backing_loans_and_descriptor_storage_guards() {
+    crate::rejected_at(
+        "fn bad()->I64{var n=7;let pointer=&n;let acquired=move pointer;n=9;*acquired}",
+        "B002",
+        "loan",
+        "n=9",
+    );
+    crate::rejected_at(
+        "fn bad()->I64{let n=7;let pointer=&n;let metadata=&pointer;let acquired=move pointer;**metadata+*acquired}",
+        "B002",
+        "loan",
+        "move pointer",
+    );
+    crate::rejected_at(
+        "#[copy] struct Pair{left:I64,right:I64};fn bad()->I64{let pair=Pair{left:1,right:2};let observed=&pair.left;let acquired=move pair.left;*observed+acquired}",
+        "B002",
+        "loan",
+        "move pair.left",
+    );
+}
+
+#[test]
+fn forced_copy_transfers_execute_reinitialization_generics_and_fresh_forwarding() {
+    let directory = Directory::new();
+    let source = r#"
+#[copy]
+struct Pair { left: I64, right: I64 }
+struct Item { id: I64 }
+impl Drop for Item {
+    fn drop(self: &mut Item) -> void { let _ = print_i64(self.id) }
+}
+struct Envelope { left: I64, item: Item }
+fn force[T:Copy](value:T)->T { move value }
+fn add(left:I64,right:I64)->I64 { left+right }
+fn make(calls:&mut I64)->Pair {
+    *calls = *calls+1
+    Pair { left:13, right:21 }
+}
+fn main()->Result[I64,IoError] {
+    var n=7
+    let old=move n
+    n=9
+    print_i64(old+n)?
+    var pair=Pair { left:1, right:2 }
+    let left=move pair.left
+    let right=pair.right
+    pair.left=4
+    let whole=move pair
+    print_i64(left+right+whole.left)?
+    let target=11
+    let pointer=&target
+    let forwarded=force(move pointer)
+    print_i64(*forwarded)?
+    var calls=0
+    let selected=(move move make(&mut calls)).left
+    print_i64(calls)?
+    print_i64(selected)?
+    let function=add
+    print_i64((move function)(20,22))?
+    {
+        let envelope=Envelope { left:5, item:Item { id:90 } }
+        let selected=move envelope.left
+        print_i64(selected)?
+    }
+    var original=3
+    print_i64(add(original,{let acquired=move original;original=8;acquired}))?
+    print_i64(original)?
+    Ok(0)
+}
+"#;
+    let executable = directory.build(source, "forced-copy-transfers");
+    expect(
+        &Command::new(executable).output().unwrap(),
+        0,
+        b"16\n7\n11\n1\n13\n42\n5\n90\n6\n8\n",
+        b"",
+    );
+}
+
+#[test]
 fn native_implicit_and_explicit_transfers_preserve_cleanup_and_reborrowing() {
     let directory = Directory::new();
     let source = r#"

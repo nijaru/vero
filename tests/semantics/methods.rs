@@ -29,7 +29,7 @@ impl Counter {
         "var c=Counter.new(1);let r=&c;r.get()",
         "var c=Counter.new(1);let r=&mut c;r.inspect();r.bump(2);0",
         "let c=Counter.new(1);let p=c.peek['_]();*p",
-        "let c=Counter.new(1);let n=(move c).take();c.get()+n",
+        "let c=Counter.new(1);let n=c.take();c.get()+n",
         "let c=Counter.new(1);c.take()",
         "let c=Counter.new(1);Counter.read_ref(&c)",
         "var c=Counter.new(1);Counter.add(&mut c,2);Counter.get(c)",
@@ -44,6 +44,14 @@ impl Counter {
     }
     vero::check_source(&format!("{declarations}\nfn forward(s:&'static I64)->&'static I64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->I64{{0}}" )).unwrap();
     vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->I64{{let n=2;let a=Gate.from(&n);let b=Gate['static].from(&n);let c=Gate.from['_](&n);a.get()+b.get()+c.get()}}" )).unwrap();
+    crate::rejected_at(
+        &format!(
+            "{declarations}\nfn main()->I64{{let c=Counter.new(1);let n=(move c).take();c.get()+n}}"
+        ),
+        "B001",
+        "moved",
+        "c.get()",
+    );
     for (body, code) in [
         ("let c=Counter.new(1);c.add(2);0", "B004"),
         ("let c=Counter.new(1);c.bump(2);0", "B004"),
