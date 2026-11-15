@@ -16,14 +16,14 @@ pub enum Error {
     Write(io.WriteError),
 }
 
-@copy
+@derive(Copy)
 pub enum Phase { Before, Accepted }
 
 pub struct Stats { pub accepted: int, pub sum: u64 }
 
 pub struct Audit { pub calls: int }
 
-@copy
+@derive(Copy)
 pub struct Config { pub minimum: u8, pub enabled: bool }
 
 pub struct Report { pub accepted: int, pub sum: u64, pub checksum: u64 }

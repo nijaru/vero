@@ -1,290 +1,139 @@
-# Accepted-design signature metadata; not executable compiler qualification.
-# Ranked, make_selector, DirectSelection and hidden_selector are in this module.
+# Accepted-design producer/result-family cache; not executable qualification.
+# Ranked, Selection, make_selector and SnapshotMaker are in this module.
 
 import std.text.Text
 
-# This API destroys the old callback inside installation and returns void.
-fn install_inline[T: Ranked, F](
-    mut slot: Option[F], minimum: T,
-    keep: F = fn[minimum](value: ref T) -> bool {
-        value.rank() >= minimum.rank()
-    },
-) where F: fn(ref T) -> bool {
-    let _ = replace(mut slot, Some(keep))
+struct PolicyCache[C, P, T: Ranked]
+where C: MakeCall[T], P: mut fn() -> void {
+    # The selection ends before its producer and installation policy.
+    selected: Option[Selection[C, T]],
+    make: C,
+    policy: P,
 }
-
-type InlineSelection[T: Ranked] =
-    type[install_inline as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
-
-struct InlineCache[T: Ranked] { slot: Option[InlineSelection[T]] }
-impl[T: Ranked] InlineCache[T] {
-    fn new() -> Self { Self { slot: None } }
-    fn install(self: mut Self, minimum: T) {
-        install_inline(mut self.slot, minimum)
+impl[C, P, T: Ranked] PolicyCache[C, P, T]
+where C: MakeCall[T], P: mut fn() -> void {
+    fn new(make: C, policy: P) -> Self {
+        Self { selected: None, make, policy }
     }
-    fn accepts(self: ref Self, value: ref T) -> bool {
-        match self.slot.as_ref() {
-            Some(selected) => selected(value),
-            None => false,
-        }
+    fn install(mut self: Self, minimum: T) {
+        let selected = self.make(minimum)
+        self.install_with(selected)
     }
-}
-
-# A separate actual producer is still useful when wanted as an API. Reuse the
-# existing producer/result witness rather than duplicate its default literal.
-fn install_produced[T: Ranked, F](
-    mut slot: Option[F], minimum: T, keep: F = make_selector(minimum),
-) where F: fn(ref T) -> bool {
-    let _ = replace(mut slot, Some(keep))
-}
-struct ProducedCache[T: Ranked] { slot: Option[DirectSelection[T]] }
-impl[T: Ranked] ProducedCache[T] {
-    fn new() -> Self { Self { slot: None } }
-    fn install(self: mut Self, minimum: T) {
-        install_produced(mut self.slot, minimum)
-    }
-    fn accepts(self: ref Self, value: ref T) -> bool {
-        match self.slot.as_ref() {
-            Some(selected) => selected(value),
-            None => false,
-        }
-    }
-}
-
-fn install_hidden[T: Ranked, F](
-    mut slot: Option[F], minimum: T, keep: F = hidden_selector(minimum),
-) where F: fn(ref T) -> bool {
-    let _ = replace(mut slot, Some(keep))
-}
-type HiddenInstalledSelection[T: Ranked] =
-    type[install_hidden as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
-# HiddenInstalledSelection[u64] does not publish Copy; InlineSelection[u64] does.
-
-# T and F are outer arguments, not universally quantified invocation binders.
-# The known provider's public omitted-default equation can infer F at a call site.
-trait InstallCall[T, F] =
-    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
-where T: Ranked, F: fn(ref T) -> bool
-
-# The witness relates the existing omitted default to F; supplied F stays universal.
-trait Installer = for[T: Ranked, F: fn(ref T) -> bool]
-    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
-    where omitted(keep) => F = type[T] fn(ref T) -> bool
-
-type InstalledSelection[I: Installer, T: Ranked] =
-    type[I as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
-
-struct WithPolicy[P] where P: mut fn() -> void { policy: P }
-impl[P] WithPolicy[P] where P: mut fn() -> void {
-    pub fn call[T: Ranked, F](
-        self: mut Self, mut slot: Option[F], minimum: T,
-        keep: F = fn[minimum](value: ref T) -> bool {
-            value.rank() >= minimum.rank()
-        },
-    ) where F: fn(ref T) -> bool {
+    fn install_with(mut self: Self, selected: Selection[C, T]) {
         self.policy()
-        let _ = replace(mut slot, Some(keep))
+        let _ = replace(mut self.selected, Some(selected))
     }
-}
-
-# This adapter has a genuine reusable producer, not a type-naming workaround.
-struct FromMaker[C: DefaultMaker, P] where P: mut fn() -> void { make: C, policy: P }
-impl[C: DefaultMaker, P] FromMaker[C, P] where P: mut fn() -> void {
-    pub fn call[T: Ranked, F](
-        self: mut Self, mut slot: Option[F], minimum: T,
-        keep: F = self.make(minimum),
-    ) where F: fn(ref T) -> bool,
-            omitted(keep) => F = Selection[C, T] {
-        self.policy()
-        let _ = replace(mut slot, Some(keep))
-    }
-}
-
-struct PolicyCache[I, T: Ranked, F]
-where I: InstallCall[T, F], F: fn(ref T) -> bool {
-    # Finish the callback before destroying its retained installation policy.
-    slot: Option[F],
-    installer: I,
-}
-impl[I, T: Ranked, F] PolicyCache[I, T, F]
-where I: InstallCall[T, F], F: fn(ref T) -> bool {
-    fn new(installer: I) -> Self { Self { installer, slot: None } }
-    fn install(self: mut Self, minimum: T) {
-        self.installer(mut self.slot, minimum)
-    }
-    fn accepts(self: ref Self, value: ref T) -> bool {
-        match self.slot.as_ref() {
-            Some(selected) => selected(value),
+    fn accepts(ref self: Self, value: ref T) -> bool {
+        match self.selected.as_ref() {
+            Some(ref selected) => selected(value),
             None => false,
         }
     }
 }
 
 fn cache_scalars() -> bool {
-    var inline = InlineCache[u64].new()
-    if inline.accepts(30u64) { return false }
-    inline.install(20u64)
-    if not inline.accepts(30u64) { return false }
-    let selected: InlineSelection[u64] = deref inline.slot.as_ref().unwrap()
-    let again: type[install_inline as fn(mut Option[_], u64) -> _].Parameters.2 = selected
-    if not selected(30u64) or not again(30u64) { return false }
-
-    # Obtain a value from the SAME default slot. A repeated literal or the
-    # independent make_selector producer has a different type identity.
-    var donor = InlineCache[u64].new()
-    donor.install(50u64)
-    let replacement = replace(mut donor.slot, None).unwrap()
-    install_inline(mut inline.slot, 99u64, replacement)
-    if inline.accepts(49u64) or not inline.accepts(50u64) { return false }
-
-    var produced = ProducedCache[u64].new()
-    produced.install(20u64)
-    if not produced.accepts(30u64) { return false }
-    produced.install(40u64)
-    not produced.accepts(30u64)
-}
-
-# Copy is an explicit extra requirement at the abstract boundary. Callers can
-# prove it for either concrete scalar default, but not for hidden_selector's result.
-fn copy_policy[I, F](installer: I) -> bool
-where I: InstallCall[u64, F], F: fn(ref u64) -> bool, F: Copy {
-    var cache = PolicyCache[I, u64, F].new(installer)
+    var cache = PolicyCache[_, _, u64].new(make_selector, fn() {})
+    if cache.accepts(ref 30u64) { return false }
     cache.install(20u64)
-    let selected: F = deref cache.slot.as_ref().unwrap()
+    if not cache.accepts(ref 30u64) { return false }
+    let selected: DirectSelection[u64] = deref cache.selected.as_ref().unwrap()
     let again = selected
-    selected(30u64) and again(30u64)
+    if not selected(ref 30u64) or not again(ref 30u64) { return false }
+
+    # Use the same producer's family, not a same-signature unrelated literal.
+    let replacement = make_selector(50u64)
+    cache.install_with(replacement)
+    not cache.accepts(ref 49u64) and cache.accepts(ref 50u64)
 }
 
-# The trace observes destruction while another callback lives. Counter reads must
-# wait until the cache ends: its mut-Self interface could retain old dependencies.
 struct CachedEntry[origin counter] {
     score: u64,
     label: Text,
     drops: mut[counter] int,
 }
 impl[origin counter] Ranked for CachedEntry[origin counter] {
-    fn rank(self: ref Self) -> u64 { self.score }
+    fn rank(ref self: Self) -> u64 { self.score }
 }
 impl[origin counter] Drop for CachedEntry[origin counter] {
-    fn drop(self: mut Self) {
+    fn drop(mut self: Self) {
         deref self.drops += 1
         print("drop:", self.label)
     }
 }
 
-# Keep construction order inside the helper: the next/unused Text owners are not
-# evaluated early as caller arguments. Transfer the counter descriptors themselves.
-fn cache_affine_policy[origin counter, I, F](
-    installer: I,
-    old: mut[counter] int, next: mut[counter] int, unused: mut[counter] int,
+# Construct each Text only at its real installation step. Counter descriptors
+# transfer into entries, not into backing owned by these parameter slots.
+fn cache_affine_policy[origin counter, C, P](
+    make: C, policy: P, old: mut[counter] int, next: mut[counter] int,
     row: ref CachedEntry[origin counter], checkpoint: TextView,
 ) -> bool
-where I: InstallCall[CachedEntry[origin counter], F],
-      F: fn(ref CachedEntry[origin counter]) -> bool {
-    var cache = PolicyCache[I, CachedEntry[origin counter], F].new(installer)
+where C: MakeCall[CachedEntry[origin counter]], P: mut fn() -> void {
+    var cache = PolicyCache[C, P, CachedEntry[origin counter]].new(make, policy)
     cache.install(CachedEntry {
         score: 20, label: Text.from_view("old threshold"), drops: move old,
     })
     if not cache.accepts(row) { return false }
-    var donor: Option[F] = None
-    cache.installer(mut donor, CachedEntry {
+    let replacement: Selection[C, CachedEntry[origin counter]] = cache.make(CachedEntry {
         score: 40, label: Text.from_view("new threshold"), drops: move next,
     })
-    # This query sees only InstallCall's public view. Its keep type is the rigid F,
-    # not a fresh choice of a lambda or an inspection of the actual installer's body.
-    let replacement: type[I as fn(
-        slot: mut Option[_], minimum: CachedEntry[origin counter],
-    ) -> _].Parameters.keep = replace(mut donor, None).unwrap()
-    cache.installer(mut cache.slot, CachedEntry {
-        score: 99, label: Text.from_view("unused minimum"), drops: move unused,
-    }, replacement)
+    # There is deliberately no unused 99-threshold owner on this supplied path.
+    cache.install_with(replacement)
     if cache.accepts(row) { return false }
     print(checkpoint)
     let _ = cache
     true
 }
 
-fn cache_affine(use_inline: bool) -> bool {
-    var old_drops: int = 0
-    var new_drops: int = 0
-    var unused_drops: int = 0
-    var row_drops: int = 0
-    let row = CachedEntry {
-        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
-    }
-    let accepted = if use_inline {
-        cache_affine_policy(install_inline, mut old_drops, mut new_drops,
-                            mut unused_drops, ref row, "installed inline")
-    } else {
-        cache_affine_policy(install_produced, mut old_drops, mut new_drops,
-                            mut unused_drops, ref row, "installed produced")
-    }
-    if not accepted { return false }
-    if old_drops != 1 or new_drops != 1 or unused_drops != 1 { return false }
-    let _ = row
-    row_drops == 1
-}
-
-# One owned, potentially stateful I; its family is not fixed to either known producer.
-fn drive_installer[origin counter, I](
-    var installer: I,
-    old: mut[counter] int, next: mut[counter] int, unused: mut[counter] int,
+# One owned producer supports scalar and affine inputs without requiring C:Copy.
+# The scalar result needs Copy; no such promise is required for affine thresholds.
+fn drive_maker[origin counter, C, P](
+    make: C, var policy: P, old: mut[counter] int, next: mut[counter] int,
     row: ref CachedEntry[origin counter], checkpoint: TextView,
-) where I: Installer, InstalledSelection[I, u64]: Copy {
-    assert(copy_policy(mut installer))
-
-    # An independently authored supplied callback need not belong to I's family.
-    var supplied = None
-    installer(mut supplied, 99u64, fn(value: ref u64) -> bool { value == 7 })
-    assert(supplied.as_ref().unwrap()(7u64))
-    let _ = supplied
-
+) where C: CopyPreservingMaker, P: mut fn() -> void {
+    {
+        var cache = PolicyCache[ref C, mut P, u64].new(ref make, mut policy)
+        cache.install(20u64)
+        let selected: Selection[C, u64] = deref cache.selected.as_ref().unwrap()
+        let again = selected
+        assert(selected(ref 30u64) and again(ref 30u64))
+        cache.install_with(make(50u64))
+        assert(not cache.accepts(ref 49u64) and cache.accepts(ref 50u64))
+    }
     assert(cache_affine_policy(
-        mut installer, move old, move next, move unused, row, checkpoint))
-    let _ = installer
+        make, policy, move old, move next, row, checkpoint))
 }
 
-fn check_installer[I](installer: I, checkpoint: TextView)
-where I: Installer, InstalledSelection[I, u64]: Copy {
+fn check_maker[C, P](make: C, policy: P, checkpoint: TextView)
+where C: CopyPreservingMaker, P: mut fn() -> void {
     var old_drops: int = 0
     var new_drops: int = 0
-    var unused_drops: int = 0
     var row_drops: int = 0
     let row = CachedEntry {
         score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
     }
-    drive_installer(move installer, mut old_drops, mut new_drops,
-                    mut unused_drops, ref row, checkpoint)
-    # The owned installer, not just a borrowed descriptor, has ended before reads.
-    assert(old_drops == 1 and new_drops == 1 and unused_drops == 1)
+    drive_maker(make, policy, mut old_drops, mut new_drops, ref row, checkpoint)
+    # The selection, producer and policy have ended before these reads.
+    assert(old_drops == 1 and new_drops == 1)
     let _ = row
     assert(row_drops == 1)
 }
 
 fn factory_cache_shapes[C: CopyPreservingMaker](make: C) {
     snapshot_results()
-    check_installer(install_inline, "installed generic inline")
-    check_installer(install_produced, "installed generic produced")
     var calls: int = 0
-    check_installer(WithPolicy {
-        policy: fn[mut calls]() { calls += 1 },
-    }, "installed generic policy")
-    assert(calls == 5)
+    check_maker(make_selector, fn[mut calls]() { calls += 1 }, "installed producer")
+    assert(calls == 4)
     calls = 0
-    check_installer(FromMaker {
-        make, policy: fn[mut calls]() { calls += 1 },
-    }, "installed generic opaque")
-    assert(calls == 5)
+    check_maker(make, fn[mut calls]() { calls += 1 }, "installed opaque")
+    assert(calls == 4)
 }
 
-# Residual T stays inside the query; no T is chosen for a runtime call. Querying
-# Parameters.value instead would leave unresolved T and reject as an ordinary type.
+# Residual T stays inside the output query; no runtime input is chosen.
 fn discard_cached_input[T](value: T) {}
 type DiscardedCachedInput = type[discard_cached_input as fn(value: _) -> _].Output
 
-# An additional witness, not called by ordinary report main. Its expected trace
-# and negative cases belong to the application README and design-witnesses.
-fn default_cache_shapes() {
-    assert(cache_scalars() and copy_policy(install_inline) and
-           copy_policy(install_produced) and cache_affine(true) and cache_affine(false))
+# Additional design witnesses, not called by ordinary report main.
+fn cache_shapes() {
+    assert(cache_scalars())
+    factory_cache_shapes(SnapshotMaker { adjustment: 0 })
 }

@@ -45,8 +45,9 @@ A required block or immediately associated else may start on the next line.
 `#[` starts an attribute, never a comment. Attributes contain one ASCII identifier
 on a single line, with optional spaces/tabs around the name. `#[copy]` and
 `#[must_use]` apply to struct/enum declarations before `pub` when present, in either
-order. The accepted design instead uses @-prefixed attributes, including `@equal`
-and `@debug`; those spellings and derivations are not current support. Current
+order. The accepted design instead uses @-prefixed attributes, including the closed
+`@derive(Copy, Equal, Debug)` list; its syntax and Equal/Debug derivations are not
+current support. Current
 checking implements the accepted shallow must-use rule and the general unused-value
 warning: an unused inhabited non-void, non-Never expression statement reports W001,
 and `let _ =` or a binding acknowledges it. Unknown, malformed, duplicate, and misplaced
@@ -701,9 +702,11 @@ reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as
 An `&mut T` input transfers an existing descriptor unless the caller creates a child;
 its written reference type does not request an automatic reborrow.
 The accepted [reference-inspection contract](core-design.md#reference-inspection)
-additionally prepares known shared and primitive inputs from existing references,
-including scalar operator targets. That inspection is not implemented here; these
-current explicit-argument rules still describe compiler behavior.
+additionally admits bounded borrowing at independently known shared-reference inputs
+and target-binding leaves for readable bodies. It does not implicitly copy reference
+targets into owning scalar inputs or insert exclusive reborrows. Those adjustments
+and bindings are not implemented here; current explicit-argument rules still describe
+compiler behavior.
 Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
 argument (including parentheses) and for an exclusive dot-receiver adjustment.
 `set_to(&mut n,n+1)` can read n while its address is reserved. Writes, moves,
@@ -725,8 +728,9 @@ The old proposal to unify nonowning reads is superseded, not pending work to imp
 Bindings, constructor fields, arguments, returns, break/block results, ?, and
 consuming matches acquire values: Copy copies; affine owners and eligible owned
 record fields transfer. Explicit
-expression `move` is accepted in these owning positions as a current migration
-convenience; the accepted surface has no general move expression. Later use cannot
+expression `move` is accepted in these owning positions. That support does not
+qualify the accepted forced-transfer contract across all Copy/managed-value positions,
+including unique-backing recovery. Later use cannot
 change an invalid transfer into a clone or borrow. Every acquisition must provide
 the value's promised access: shared readability for Copy, full embedded exclusive
 access where the owned type promises it. A suspended parent cannot be parked in
@@ -1754,9 +1758,11 @@ consuming complete destructuring recovers them. It is not a view into self-owned
 storage. Source and destination of append must not overlap; a live same-Text view
 rejects rather than being secretly copied. Explicit Text.from_view can create an
 independent source. Append does not revalidate existing text.
-The accepted [Text.try_append contract](core-design.md#text-storage-and-views) adds
-recoverable, complete-preflight growth; it is not implemented. The current append
-and from_view conveniences do not provide that typed refusal policy.
+The accepted [text storage contract](core-design.md#text-storage-and-views) instead
+separates immutable managed Text from affine TextBuilder. Builder.try_append adds
+recoverable complete-preflight growth; try_freeze preserves its actual builder on
+managed-metadata refusal. Neither that split nor those policies are implemented.
+The current append/from_view conveniences do not provide typed growth refusal.
 
 ## Cleanup and execution limits
 
@@ -1888,14 +1894,14 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Complete type-directed shared owner borrowing, exclusive descriptor reborrowing, selected Copy inspection and exact move across value positions; finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete chosen preparation contract or opaque-family/repeated-port/dependent interfaces |
-| Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual and Option propagation remain, along with multi/named-payload patterns and the complete iterator/lender for protocols |
-| Attributes | @-prefixed attributes, including `@equal` structural equality and `@debug` shared diagnostic formatting; current checking implements shallow must-use and the general unused-value warning with the current syntax |
+| Call preparation | Bounded shared-input borrowing with joint type-plan selection; borrowed target binders and their initializer requests; forced move across value positions. Owning scalar inputs preserve exact types and matching exclusive descriptors transfer unless explicitly reborrowed. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
+| Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
-| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types/origin families, shared inferred captures with optional explicit overrides and a shared remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [public result/parameter projections, selector input holes and provider signature witnesses for results and input/default relationships](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Directory modules, member/group/block imports and identity-preserving re-exports with named-trait lookup; invocation-time value defaults and their auxiliary cleanup, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges, expression match arms and owned interpolation; ordinary buffered multi-value print/try_print, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, pipes/use-fn, contextual constructor values and Debug/bytes also remain incomplete |
-| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; Text.try_append and other fallible growth/recovery, buffered/scoped completion, static descriptor entry errors |
+| Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types/origin families, default value captures of static owned field paths with explicit borrowed/forced-transfer/private-writable entries and an optional inferred remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [public applied result-family projection, selector input holes and named producer witnesses](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
+| Source/library | Directory modules, member/group/block imports and identity-preserving re-exports with named-trait lookup; declaration-only fixed-shape value defaults and their invocation-time auxiliary cleanup, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges, expression match arms and owned interpolation; ordinary buffered multi-value print/try_print, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
+| Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; managed immutable Text and persistent data, affine TextBuilder/Bytes/List storage, strong/weak leases and conditional payload cleanup, checked unique-backing recovery and recoverable freeze metadata allocation; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 
 Old nonowning unified reads, no_copy opt-out, default-read match, callable-only opacity,

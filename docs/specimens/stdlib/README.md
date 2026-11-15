@@ -129,8 +129,8 @@ swaps. No borrowing is erased by moving a descriptor.
 ## Iterator adapters and lending selection
 
 `filter_map`, `map`, `filter`, `find_map`, `try_find_map`, and `find` acquire their
-iterator and callback by value. Affine inputs transfer; Copy acquisition copies the
-value, not its referents. This gives owning pipelines one composition rule through
+iterator and callback by value. Affine inputs transfer; Copy acquisition duplicates
+the value, including any managed claims, without deep-cloning referents. This gives owning pipelines one composition rule through
 their terminal selector, without staging a writable cursor solely for that call.
 Pass mut iterator to advance the actual cursor while retaining it and its
 unconsumed remainder. This uses the standard [Iterator forwarding implementation](../../core-design.md#traits-and-associated-families),
@@ -167,20 +167,21 @@ themselves own allocations. No adapter allocation or cloning is introduced here.
 
 Filter/find inspect ref I.Item, retaining affine candidates until the decision.
 For Item = mut T this is genuinely ref mut T, not a flattened associated item.
-The named large(ref i64) caller now writes `fn(item) { large(item) }` under bounded
-[reference inspection](../../core-design.md#reference-inspection); its odd predicate
-can likewise read `item % 2`. A known shared input selects a read-only projection;
-it does not acquire the affine item or recover a longer data loan. No Borrow-target
-protocol, overlapping identity/reference blanket, or Copy requirement is needed.
+The named large(ref i64) caller requests the target with
+`fn(ref item: mut i64) { large(item, settings.minimum) }`. Its odd predicate uses
+`read_scalar(item) % 2`. Those independently known shared i64 inputs select a
+shared view through the stored exclusive descriptor, still clamped by the outer
+shared input. Neither route acquires the affine item nor lengthens its data loan. No Borrow-target protocol, overlapping blanket
+or Copy requirement is needed.
 
-The same rule permits primitive reads, known scalar arguments/results and compound
-updates without manually spelling every dereference. Plain descriptor bindings and
-ordinary exclusive inputs still transport reference values. Inference does not
-search a reference path to satisfy a generic bound: an unconstrained generic
-arithmetic helper may require an explicit primitive type or independently expected
-result. That is an acknowledged abstraction cost, not evidence that inspection
-changes generic ownership. Shared paths still reject compound writes, and actual
-exclusive-descriptor storage leases survive projection.
+Value arguments and operators keep their actual types; independently known shared
+inputs can borrow. Helpers use target binders for readable bodies, or descriptor
+bindings when they transport or replace references. An owning int input does not
+peel a reference into an int. reference_inputs requests an i64 target alias through
+three reference layers, and also passes its original outer descriptor across direct,
+pointer, generic and pipe shared inputs. All routes read 4 without repeated ref or
+deref markers. Shared paths still reject writes, and real descriptor-storage leases
+survive the selection.
 
 `find_lending` and `try_find_lending` return L.Item[origin s] from one mut[s] L input,
 but require their predicate at fresh family origins over the full L: origin call domain.
@@ -216,10 +217,10 @@ These are design obligations, not execution results:
 
 | Caller in iteration/lib.vro | Expected outcome | Distinct risk |
 |---|---|---|
-| `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both addition orders produce i64 5 and a referenced u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
+| `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both target addition orders produce i64 5 and a target-bound u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
 | `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
-| `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus shared inferred field, named reference inspection, affine mut items independent of metadata |
+| `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus inferred scalar snapshot, public shared-input target selection, affine mut items independent of metadata |
 | `borrowed_adapter` | Only the first item is mapped; cursor resumes after adapter disposal, and two retained references produce `[111,22,3]` | Generic mut I forwarding, direct next through an immutable reference binding, no invented wrapper lease |
 | `owned_chain` | Only owners 2 and 9 are mapped; 2 is rejected, 9 returned intact, 7/11 destroyed without mapping; all four counters end at 1 | Lazy composition, tuple extraction without partial custom Drop, remainder and selected cleanup |
 | `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
@@ -280,7 +281,7 @@ The [roadmap](../../roadmap.md#design-priority-and-implementation-order) retains
 broader implementation priorities; this batch is not a global design gate.
 
 Iterator callers additionally require coherent traits, associated families,
-standard reference forwarding, bounded shared/scalar inspection and location-sensitive
+standard reference forwarding, target bindings, bounded shared-input borrowing and location-sensitive
 retry checking. The revised reference callers are design obligations, not newly
 checked compiler behavior. Returning the
 candidate on predicate error preserves resource recovery without a separate error-

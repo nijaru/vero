@@ -5,9 +5,9 @@ import "slices"
 import "records"
 import "iteration"
 
-fn integer_order(left: ref i64, right: ref i64) -> ops.Ordering {
-    if deref left < deref right { return ops.Ordering.Less }
-    if deref left > deref right { return ops.Ordering.Greater }
+fn integer_order(ref left: i64, ref right: i64) -> ops.Ordering {
+    if left < right { return ops.Ordering.Less }
+    if left > right { return ops.Ordering.Greater }
     ops.Ordering.Equal
 }
 

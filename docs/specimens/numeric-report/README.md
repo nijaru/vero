@@ -153,8 +153,9 @@ Number equality compares payloads, not counter identity. Its heterogeneous order
 against u64 publishes Equal[u64] as a requirement, so observe can call both methods
 through one PartialOrder bound with independent input origins. Reverse heterogeneous
 implementations are not implied. The qualified Add call and Band equality function
-value use explicit reference arguments; function-value Self comes from the receiver
-parameter, not an expected bool result or private body.
+value can use explicit reference arguments or the selected shared-input adjustment;
+function-value Self comes from the receiver parameter, not an expected bool result
+or private body.
 
 Affine Band supplies a genuinely partial relation: identical closed intervals are
 Equal, disjoint intervals are ordered, and distinct overlapping intervals are
@@ -200,7 +201,7 @@ operator lowering or native qualification.
 ## Diagnostic formatting is not the report encoder
 
 [debug/lib.vro](debug/lib.vro) compares a handwritten field formatter with the generated
-`@debug` implementation for Envelope[T], using the same actual affine Refused
+`@derive(Debug)` implementation for Envelope[T], using the same actual affine Refused
 value and fixed memory sinks. Both must produce the same diagnostic bytes and keep
 its Number live until explicit disposal. Conditional T:Debug belongs to the generated
 impl, not to construction of every Envelope[T]. No Copy bound or error allocation

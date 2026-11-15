@@ -11,7 +11,7 @@ impl[origin drops] Drop for Ticket[origin drops] {
 }
 
 struct Input[T] { bytes: Bytes, state: T }
-struct Document[T] { source: text.Text, state: T, value: u64 }
+struct Document[T] { source: text.TextBuilder, state: T, value: u64 }
 struct ReadError[T] { input: Input[T], code: i64 }
 struct LimitError[T] { document: Document[T], limit: u64 }
 struct Missing[T] { state: T }
@@ -55,7 +55,7 @@ where F: consume fn() -> Result[Input[T], never] {
 
 fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T, E]] {
     let Input { bytes, state } = input
-    let source = text.Text.from_bytes(bytes) catch text.InvalidText { bytes, error } => {
+    let source = text.TextBuilder.from_bytes(bytes) catch text.InvalidText { bytes, error } => {
         return Err(.Utf8 { input: Input { bytes, state }, cause: error })
     }
     let value = decimal.parse(source.view()) catch cause => {
@@ -184,7 +184,7 @@ fn round_trip[T](value: T) -> T {
 fn generic_owner_recovery() -> bool {
     var drops: int = 0
     let actual = round_trip(Ticket { drops: mut drops })
-    let live = actual.drops == 0
+    let live = deref actual.drops == 0
     let _ = actual
     live and drops == 1
 }
@@ -205,11 +205,11 @@ fn contextual_defaults() -> bool {
     let byte: u8 = 11
     let .Item(third) = Mark.Item(byte) else { return false }
     var number: i64 = 7
-    let snapshot = keep(.Item(ref number))
+    let snapshot = keep(.Item(number))
     number = 8
     let descriptor = keep(Mark.Item(ref number))
     let .Item(saved) = snapshot else { return false }
-    let .Item(reference) = descriptor else { return false }
+    let .Item(ref reference) = descriptor else { return false }
     (first == 7 and second == 9 and third == 11 and defaulted == 1
         and saved == 7 and reference == 8)
 }

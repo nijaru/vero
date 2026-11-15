@@ -6,7 +6,7 @@ import "../../row-store/watch"
 
 fn large(ref value: i64, minimum: i64) -> bool { value >= minimum }
 
-fn read_scalar(value: ref i64) -> i64 { value }
+fn read_scalar(ref value: i64) -> i64 { value }
 
 fn apply_scalar[F](value: ref i64, read: F) -> i64
 where F: fn(ref i64) -> i64 { read(value) }
@@ -19,21 +19,22 @@ fn reference_inputs() -> bool {
     let inner = ref parent
     let outer = ref inner
     let read: fnptr(ref i64) -> i64 = read_scalar
+    let ref observed: i64 = outer
     let direct = read_scalar(outer)
     let indirect = read(outer)
     let generic = apply_scalar(outer, read)
     let piped = outer |> read_scalar(_)
-    let snapshot: i64 = outer
-    let forward = outer + 1
-    let reverse = 1 + outer
+    let snapshot: i64 = observed
+    let forward = observed + 1
+    let reverse = 1 + observed
     let shift: u8 = 9
-    let count_ref = ref shift
-    let bits: u64 = 1 << count_ref
-    parent += 1
+    let ref shift_count = shift
+    let bits: u64 = 1 << shift_count
+    deref parent += 1
     # No expected scalar input: generic carry transports the exclusive descriptor.
     let transported = carry(parent)
-    transported += 1
-    let final_value: i64 = transported
+    deref transported += 1
+    let final_value: i64 = deref transported
     let _ = transported
     (direct == 4 and indirect == 4 and generic == 4 and piped == 4
         and snapshot == 4 and forward == 5 and reverse == 5 and bits == 512
@@ -44,7 +45,7 @@ fn compound_target() -> bool {
     var a: i64 = 7
     var b: i64 = 9
     var parent = mut a
-    parent += { parent = mut b; parent }
+    deref parent += { parent = mut b; deref parent }
     let _ = parent
     a == 16 and b == 9
 }
@@ -52,7 +53,7 @@ fn compound_target() -> bool {
 fn arithmetic_snapshot() -> bool {
     var count: i64 = 4
     let parent = mut count
-    let answer = parent + { deref parent = 7; 1 }
+    let answer = deref parent + { deref parent = 7; 1 }
     let _ = parent
     answer == 5 and count == 7
 }
@@ -64,13 +65,14 @@ fn borrowed_chain() -> bool {
     var settings = SelectionSettings { minimum: 4, unrelated: 0 }
     var calls: int = 0
     let filtered = iter.filter(cursor.Elements.new(data.view_mut()),
-        fn[mut calls, ..](item) {
+        fn[mut calls, ..](ref item: mut i64) {
             calls += 1
             large(item, settings.minimum)
         })
     settings.unrelated = 9
     {
-        let mut selected = iter.find(filtered, fn(item) { item % 2 == 1 }).unwrap()
+        let mut selected = iter.find(filtered,
+            fn(ref item: mut i64) { read_scalar(item) % 2 == 1 }).unwrap()
         selected = 70
     }
     (calls == 3 and settings.unrelated == 9 and data[0] == 1
@@ -81,8 +83,8 @@ fn borrowed_adapter() -> bool {
     var data: Array[i64, 3] = [1, 2, 3]
     var source = cursor.Elements.new(data.view_mut())
     let first = iter.find_map(
-        iter.map(mut source, fn(item) {
-            item += 10
+        iter.map(mut source, fn(item: mut i64) {
+            deref item += 10
             item
         }),
         fn(item) { Some(item) },
@@ -93,8 +95,8 @@ fn borrowed_adapter() -> bool {
     let second = reference.next().unwrap()
     let _ = reference
     let _ = source
-    first += 100
-    second += 20
+    deref first += 100
+    deref second += 20
     let _ = first
     let _ = second
     data[0] == 111 and data[1] == 22 and data[2] == 3
@@ -136,7 +138,7 @@ impl[origin drops, I: Iterator] Iterator for Observed[origin drops, I] {
 }
 
 impl[origin drops, I] Drop for Observed[origin drops, I] {
-    fn drop(self: mut Self) -> void { self.drops += 1 }
+    fn drop(self: mut Self) -> void { deref self.drops += 1 }
 }
 
 fn owned_cleanup(refuse: bool) -> bool {
@@ -168,7 +170,7 @@ fn owned_cleanup(refuse: bool) -> bool {
     retained and a == 1 and b == 1 and c == 1
 }
 
-@copy
+@derive(Copy)
 struct Count { cursor: int, end: int }
 
 impl Iterator for Count {
@@ -242,13 +244,13 @@ struct Loan[origin a] {
 }
 
 impl[origin a] Loan[origin a] {
-    fn value(self: ref Self) -> u8 { self.byte }
-    fn released(self: ref Self) -> int { self.releases }
+    fn value(self: ref Self) -> u8 { deref self.byte }
+    fn released(self: ref Self) -> int { deref self.releases }
 }
 
 impl[origin a] Drop for Loan[origin a] {
     fn drop(self: mut Self) -> void {
-        self.releases += 1
+        deref self.releases += 1
     }
 }
 

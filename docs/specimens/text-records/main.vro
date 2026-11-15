@@ -28,6 +28,16 @@ fn load(input: ByteView) -> Option[document.Document] {
     }
 }
 
+fn freeze(builder: text.TextBuilder) -> Result[text.Text, alloc.AllocationError] {
+    match builder.try_freeze() {
+        Ok(text) => { Ok(move text) },
+        Err(text.FreezeError { builder, error }) => {
+            let _ = builder
+            Err(error)
+        }
+    }
+}
+
 enum RenderError[E = never] {
     Missing,
     Allocation(alloc.AllocationError),
@@ -40,7 +50,7 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
         Some(value) => { value },
         Option.None => { return Err(RenderError.Missing) }
     }
-    var output = text.Text.new()
+    var output = text.TextBuilder.new()
     output.try_append("one=").map_err(RenderError.Allocation)?
     output.try_append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
@@ -48,7 +58,7 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
     output.try_append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
     output.try_append("\n").map_err(RenderError.Allocation)?
-    Ok(output)
+    freeze(output).map_err(RenderError.Allocation)
 }
 
 fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
@@ -63,16 +73,16 @@ fn render_existing(doc: ref document.Document) -> Option[text.Text] {
         Some(value) => { value },
         Option.None => { return None }
     }
-    var output = text.Text.new()
+    var output = text.TextBuilder.new()
     output.append("one=")
-    let start = output.len()
+    let start = output.view().len()
     output.append(value)
-    let end = output.len()
-    let copied = text.Text.from_view(output.slice(start, end))
+    let end = output.view().len()
+    let copied = text.Text.from_view(output.view().slice(start, end))
     output.append("\ntwo=")
     output.append(copied.view())
     output.append("\n")
-    Some(output)
+    Some(output.freeze())
 }
 
 fn report_and_temporary_key() -> bool {
@@ -180,7 +190,7 @@ fn observer_ownership() -> bool {
 struct TextReport { text: text.Text, cursor: int }
 
 impl TextReport {
-    fn new(source: text.Text) -> Self { Self { text: source, cursor: 0 } }
+    fn new(source: text.Text) -> Self { Self { text: move source, cursor: 0 } }
 
     fn send[W: io.Writer](self: mut Self, writer: mut W) -> Result[void, io.WriteError] {
         match io.write_all(writer, self.text.as_bytes().slice(self.cursor, self.text.len())) {
@@ -206,7 +216,7 @@ fn resumable_report() -> bool {
         Err(_) => { return false }
     }
     let _ = doc
-    var report = TextReport.new(text)
+    var report = TextReport.new(move text)
     var storage: Array[u8, 14] = [0; 14]
     var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(11), 1))
     let first = match report.send(mut buffered) {
@@ -305,10 +315,18 @@ fn reload_with_copied_cache() -> bool {
         Err(_) => { return false }
     }
 
-    var first = text.Text.new()
+    var first = text.TextBuilder.new()
     if let Err(_) = first.try_append(current.find("a").unwrap()) { return false }
-    var second = text.Text.new()
+    let first = match freeze(first) {
+        Ok(first) => { move first },
+        Err(_) => { return false }
+    }
+    var second = text.TextBuilder.new()
     if let Err(_) = second.try_append(current.find("b").unwrap()) { return false }
+    let second = match freeze(second) {
+        Ok(second) => { move second },
+        Err(_) => { return false }
+    }
     if first.len() + second.len() != 7 { return false }
 
     let incoming = match copy(b"a=broken") {
@@ -345,9 +363,9 @@ fn reload_with_copied_cache() -> bool {
         and document.equal(second.as_bytes(), b"keep")
         and document.equal(current.find("a").unwrap().as_bytes(), b"new")
         and document.equal(current.find("b").unwrap().as_bytes(), b"fresh"))
-    let _ = first
+    let _ = move first
     let remaining = document.equal(second.as_bytes(), b"keep")
-    let _ = second
+    let _ = move second
     (old_size and independent and remaining
         and document.equal(current.find("a").unwrap().as_bytes(), b"new")
         and document.equal(refused.view(), b"a=Broken"))
@@ -388,31 +406,31 @@ fn text_boundaries() -> bool {
 }
 
 fn range_failures() -> bool {
-    var output = text.Text.new()
+    var output = text.TextBuilder.new()
     if let Err(_) = output.try_append("é") { return false }
-    let error = match output.try_slice(1, 1) {
+    let error = match output.view().try_slice(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
-    let unchanged = output.len() == 2
+    let unchanged = output.view().len() == 2
     if let Err(_) = output.try_append("x") { return false }
     let pure = match error {
         SliceError.Boundary(offset) => { offset == 1 },
         _ => { false }
     }
-    let bounds = match output.try_slice(0, 99) {
-        Err(SliceError.Bounds) => { output.len() == 3 },
+    let bounds = match output.view().try_slice(0, 99) {
+        Err(SliceError.Bounds) => { output.view().len() == 3 },
         _ => { false }
     }
-    let negative = match output.try_slice(int.min, 0) {
-        Err(SliceError.Bounds) => { output.len() == 3 },
+    let negative = match output.view().try_slice(int.min, 0) {
+        Err(SliceError.Bounds) => { output.view().len() == 3 },
         _ => { false }
     }
-    let empty = output.slice(2, 2).len() == 0
+    let empty = output.view().slice(2, 2).len() == 0
     if let Err(_) = output.try_append("") { return false }
-    var copied = text.Text.new()
+    var copied = text.TextBuilder.new()
     {
-        let part = output.slice(0, 3)
+        let part = output.view().slice(0, 3)
         if let Err(_) = copied.try_append(part) { return false }
     }
     if let Err(_) = output.try_append(copied.view()) { return false }
@@ -459,8 +477,8 @@ fn watched_order[origin left, origin right](left: ref watch.Watched[origin left,
     right: ref watch.Watched[origin right, Keyed])
     -> ops.Ordering { integer_order(left.value.key, right.value.key) }
 
-fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], right: ref i64)
-    -> ops.Ordering { integer_order(left.value.key, deref right) }
+fn watched_key[origin counter](left: ref watch.Watched[origin counter, Keyed], ref right: i64)
+    -> ops.Ordering { integer_order(left.value.key, right) }
 
 fn affine_ordering() -> bool {
     var a: int = 0
@@ -480,10 +498,10 @@ fn affine_ordering() -> bool {
 
 enum CompareError { Unordered }
 
-fn float_order(left: ref f64, right: ref f64) -> Result[ops.Ordering, CompareError] {
-    if deref left < deref right { return Ok(ops.Ordering.Less) }
-    if deref left > deref right { return Ok(ops.Ordering.Greater) }
-    if deref left == deref right { return Ok(ops.Ordering.Equal) }
+fn float_order(ref left: f64, ref right: f64) -> Result[ops.Ordering, CompareError] {
+    if left < right { return Ok(ops.Ordering.Less) }
+    if left > right { return Ok(ops.Ordering.Greater) }
+    if left == right { return Ok(ops.Ordering.Equal) }
     Err(CompareError.Unordered)
 }
 

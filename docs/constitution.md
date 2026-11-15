@@ -33,11 +33,13 @@ preserve an inadequate abstraction merely to avoid a
 justified change. Familiarity and concise syntax help when their meaning remains
 predictable, not when they hide consequential ownership changes.
 
-The accepted direction is an affine value language. Ordinary value positions
-copy when Copy is proved and otherwise transfer ownership. Shared and exclusive
-access use explicit borrowed types. Local binding writability is separate from
-referent access. Nominal Copy is a positive checked promise; affinity does not
-imply a destructor, compulsory completion, or a must-use obligation.
+The accepted direction is an affine value language. Ordinary place acquisition
+duplicates when Copy is proved and otherwise transfers ownership; fresh values
+flow without another acquisition. Copy includes scalar copying and managed retains,
+not arbitrary implicit cloning. Shared and exclusive access use explicit borrowed
+types. Local binding writability is separate from referent access. Nominal Copy is
+a positive checked promise; affinity does not imply a destructor, compulsory
+completion, or a must-use obligation.
 
 Ordinary function acceptance depends on the declared interface and the caller's
 local state, not stronger permission inferred from a private body. Type-derived
@@ -61,6 +63,14 @@ references, exhaustive matching, loops, and expression results. Use one canonica
 surface for a construct rather than accumulating aliases. Formatting cannot
 change evaluation, ownership, statement boundaries, or destruction timing.
 
+Support imperative loops and local mutation, expression-oriented composition,
+higher-order functions and pipelines, records and trait methods, and data-oriented
+compute. These are ways to organize programs, not separate ownership or failure
+languages. Libraries may offer different useful abstractions without requiring
+one preferred style everywhere. A cohesive core does not require every programmer
+to structure an application alike; adding synonymous syntax alone does not supply
+that flexibility.
+
 Ordinary code should be understandable through a small, consistent model of values,
 access, validity, and cleanup, without learning checker-internal proof protocols.
 Explicit operations should reveal consequential behavior or cost, not obscure the
@@ -71,10 +81,19 @@ stabilizing it. Necessary advanced relationships remain explicit, not silently e
 Judge shorthand by where it applies, what behavior it can change, and how much context
 is needed to understand it. Explicitness is not an end in itself: infer routine,
 locally determined details while keeping consequential ownership and cost predictable.
-Known public input types should support ordinary inspection and borrowing without
-manual layer choreography. Type-directed preparation can borrow matching owners or
-reborrow descriptors; unconstrained value acquisition still transports values.
-Do not choose another type after an access failure or erase actual dependencies.
+Prefer target-oriented inspection and mutation without repeated reference plumbing,
+while keeping reference values compositional. Brevity is useful when ordinary reads,
+snapshots, retained aliases, descriptor transfer and rebinding have clear contracts.
+Specify those rules together across bindings, calls, operators, captures and generic
+helpers; do not let a destination or failed access check guess the intended operation.
+Transparency must preserve actual dependencies and expose consequential ownership
+and cost, not merely replace explicit dereference words with hidden conversions.
+Use borrowed target bindings for routine inspection and mutation while preserving
+reference values in ordinary binding, capture and generic forwarding. Known shared
+inputs can borrow without repeated markers; a fresh exclusive borrow needs a visible
+request. This [bounded adjustment](core-design.md#reference-inspection) is not
+permission to infer target snapshots, deep cloning or a more permissive interpretation
+after an access error.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
 contracts matter more than spelling every internal step at each call. Evaluate those
 choices on complete tasks and realistic refactors, not isolated syntax examples.
@@ -92,12 +111,23 @@ or borrow-free workarounds. Associated types, bounded origin-indexed families,
 closures, and opaque returns must share that model. Useful borrowed iteration
 and lending are qualification requirements, not syntax-only features.
 
-Future GPU programming should feel like ordinary Vero, preserving functions,
-structured data, generics, and helper composition without making launch geometry,
-manual transfers, or synchronization routine authoring requirements. Design for
-common compute hardware broadly, with specialized control when justified. This is
-an authoring goal, not a promise that arbitrary sequential code is parallel or that
-every operation is available on every device; CPU-first bounds delivery, not that goal.
+Design across CPUs, GPUs, TPU-class tensor accelerators and other compute targets,
+not a CPU language with incompatible device dialects added afterward. Preserve
+ordinary functions, structured data, generics and helper composition without making
+launch geometry, manual transfers or synchronization routine authoring requirements.
+Keep specialized control available when useful. Shared source semantics do not
+require identical execution models, every operation on every target, or a
+lowest-common-denominator library.
+
+Memory spaces, layout and tensor shapes, target operations, parallel access,
+synchronization, numerical behavior and actual asynchronous completion constrain
+core choices now. Target requirements must account for indirect calls, captures
+and cleanup as well as visible arithmetic. A shared reference, Copy value or empty
+error type proves neither device eligibility nor absence of allocation or host IO.
+Transfers and scheduling must preserve ownership and stated costs; dropping a
+submission handle cannot authorize reuse of storage still in use. CPU-first bounds
+delivery, not this design review. This is a design goal, not implemented portability
+or a selected capability syntax, scheduler or accelerator backend.
 
 Libraries own collection, text, I/O, serialization, and application policy.
 Compiler-known primitives must have explicit checked contracts and ordinary
@@ -124,8 +154,10 @@ have a separate no-unwind contract. A safe API
 must not pretend that a fallible destructor or a callback it cannot control
 establishes an external completion guarantee.
 
-Recoverable errors are typed values with explicit success/error construction
-and propagation. Allocation refusal must be reportable without another
+Recoverable failure is Result-first: ordinary typed outcomes with explicit
+success/error construction, concise propagation and lexical recovery. There is no
+second throwing-function model. Sequential and higher-order code use the same
+contracts; storing an outcome does not require converting a control channel. Allocation refusal must be reportable without another
 successful allocation. Error paths preserve actual resource ownership and
 specified progress, not a reconstructed placeholder. A returned resource is
 retryable only when the API promises an appropriate live state.

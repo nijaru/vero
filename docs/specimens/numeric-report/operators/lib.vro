@@ -35,17 +35,17 @@ impl[origin counter] Drop for Number[origin counter] {
 
 # Diagnostic policy deliberately omits the private borrowed counter.
 impl[origin counter] fmt.Debug for Number[origin counter] {
-    fn debug[Out: stdio.Write](self: ref Self, writer) {
+    fn debug[Out: stdio.Write](self: ref Self, mut writer: Out) {
         let emit: for[origin call, origin data where Out: origin call]
             fnptr(self: mut[call] Out, input: ByteView[origin data]) -> Result[void, Out.Error]
             = stdio.Write.write_all
-        emit(mut deref writer, b"Number { value: ")?
-        self.value.debug(mut deref writer)?
-        emit(mut deref writer, b" }")
+        emit(mut writer, b"Number { value: ")?
+        self.value.debug(mut writer)?
+        emit(mut writer, b" }")
     }
 }
 
-@debug
+@derive(Debug)
 pub struct Refused[origin counter] { pub number: Number[origin counter], pub error: NumericError }
 
 impl[origin counter] ops.Add[u64] for Number[origin counter] {

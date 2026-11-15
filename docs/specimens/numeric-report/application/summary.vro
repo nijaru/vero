@@ -26,8 +26,13 @@ fn add(state: mut Summary, value: u64) -> Result[void, SummaryCause] {
     Ok(())
 }
 
-pub fn summarize[F](document: ref Document,
-    var keep: F = fn(_value: u64) -> bool { true })
+fn keep_all(_value: u64) -> bool { true }
+
+pub fn summarize(document: ref Document) -> Result[Summary, SummaryFailure] {
+    summarize_with(document, keep_all)
+}
+
+pub fn summarize_with[F](document: ref Document, var keep: F)
     -> Result[Summary, SummaryFailure]
 where F: mut fn(u64) -> bool {
     var partial = Summary { count: 0, sum: 0 }

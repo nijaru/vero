@@ -3,7 +3,7 @@
 struct Guard[origin a] { count: mut[a] int }
 
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(self: mut Self) -> void { self.count += 1 }
+    fn drop(mut self: Self) -> void { deref self.count += 1 }
 }
 
 impl[origin a] Guard[origin a] {
@@ -12,7 +12,7 @@ impl[origin a] Guard[origin a] {
     }
 }
 
-fn observe(value: int, count: ref int) -> int { value + count }
+fn observe(value: int, ref count: int) -> int { value + count }
 
 fn head_cleanup(fail: bool) -> int {
     var cleaned: int = 0
@@ -23,7 +23,7 @@ fn head_cleanup(fail: bool) -> int {
 }
 
 fn accept(earlier: Guard, value: int) -> int {
-    if earlier.count != 0 { return -1 }
+    if deref earlier.count != 0 { return -1 }
     value
 }
 

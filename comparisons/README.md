@@ -179,6 +179,13 @@ executed comparisons:
   [Slang](https://shader-slang.org/slang/user-guide/capabilities),
   [Triton](https://triton-lang.org/main/programming-guide/chapter-1/introduction.html)
   and [Gluon](https://triton-lang.org/main/gluon/index.html).
+- **Tensor compilation and GPU/TPU kernels:**
+  [StableHLO](https://openxla.org/stablehlo) provides a high-level operation-set
+  portability boundary between frameworks and compilers.
+  [JAX Pallas](https://docs.jax.dev/en/latest/pallas/index.html) combines shared
+  kernel concepts with distinct GPU and TPU APIs. These primary pages were checked
+  on 2026-11-15; neither selects a Vero backend nor establishes universal operation,
+  layout or performance portability.
 - **Established offload models:** [CUDA](https://docs.nvidia.com/cuda/cuda-programming-guide/index.html),
   [HIP](https://rocm.docs.amd.com/projects/HIP/en/latest/),
   [SYCL](https://www.khronos.org/sycl/), [OpenMP](https://www.openmp.org/specifications/)
@@ -193,6 +200,11 @@ capabilities or limitations. Vero's intended meaning remains in
 are requirements, not GPU execution evidence.
 
 ## Syntax and authoring sources
+
+The [reference-transparency comparison](contracts.md#reference-transparency-and-source-clarity)
+adds a 2026-11-15 review of target access, descriptor identity and binding rules,
+including Mojo's historical changes versus its current 1.2.0 documentation index.
+It records source contracts, not new native runs or performance results.
 
 Use these primary sources alongside the local programs, not as a feature checklist.
 Source review on **2026-11-12/13** covered the selected topics below, not every facility

@@ -8,10 +8,13 @@ the comparison corpus's ASCII protocol.
 
 ## Document and caller
 
-Document owns Text plus a List of numeric line offsets. It stores no views into its
-own text. Loading transfers actual Bytes into Text after strict validation; UTF-8,
-syntax, or offset-list allocation failure returns those actual input bytes in
-Rejected. Its cause contains no input borrowing or allocated diagnostic message.
+Document owns a private affine TextBuilder plus a List of numeric line offsets.
+Its public API exposes only borrowed validated text and stores no self-derived
+views. Loading transfers actual Bytes into TextBuilder after strict validation;
+UTF-8, syntax or offset-list allocation failure returns those actual input bytes
+in Rejected. The document does not freeze its backing into managed Text: direct
+buffer recovery is part of its controlled-owner contract. Rejected's cause contains
+no input borrowing or allocated diagnostic message.
 Successful lookup scans keys in input order and returns a document-backed value,
 not the query key. The free lookup wrapper preserves those two independent origins
 when materialized as a function value. A temporary owned key can therefore end at
@@ -41,7 +44,7 @@ fails the driver; main returns 0 only when all cases pass.
 
 | Case | Expected | Distinct risk |
 |---|---|---|
-| `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; two observed prefixes have `(6 bytes, 5 scalars)` and `(13, 11)`; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins, continuing validated Text inspection, nonretaining higher-ranked observer, copied output with no document loan |
+| `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; two observed prefixes have `(6 bytes, 5 scalars)` and `(13, 11)`; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins, continuing validated builder inspection, nonretaining higher-ranked observer, copied output with no document loan |
 | `recover_utf8` | Invalid byte at 5 returns actual Bytes; hold pure Utf8Error while replacing that byte; reload finds `a` | No replacement decoding, hidden owner reconstruction or error-to-input loan |
 | `recover_syntax` | Missing LF at 7 returns actual Bytes after successful UTF-8 validation; append LF and reload `ok` | Source-owner recovery after the offset parser fails |
 | `reload_with_copied_cache` | Two fallible Text copies retain `old` and `keep` (7 payload bytes). Failed reload returns actual `a=broken` bytes with MissingNewline(8), leaving current/cache values unchanged. Successful replacement installs `new`/`fresh`; the old 8192-byte input is recovered, mutated and disposed before both caches are read. Disposing the first cache leaves the second and current document usable | Parse before publication, actual refused-owner recovery, independent copies rather than retained document views, separate cache lifetimes; no physical-memory measurement |
@@ -58,21 +61,29 @@ fails the driver; main returns 0 only when all cases pass.
 
 Input-copy helpers in the driver are explicit fixture setup. Temporary-key creation
 uses the fatal Text.from_view convenience; it is not credited with recoverable OOM.
-The render path uses a static key and Text.try_append's fallible growth. Native allocator
-failure injection and all Vero execution remain unqualified.
+The render path uses a static key, TextBuilder.try_append's fallible growth and
+recoverable freezing into immutable Text. Its private freeze helper deliberately
+discards the returned builder on refusal and reports the allocation cause; it does
+not promise partial-report recovery. Native allocator failure injection and all
+Vero execution remain unqualified.
 
 ## Document reload and retained copies
 
 reload_with_copied_cache anchors the [storage comparison](../../../comparisons/contracts.md#persistent-data-and-document-reload)
-in the same Document API. It uses Text.new plus try_append for independent selected
-copies, parses each replacement before publishing it, and consumes the old Document
-only after successful replacement. The copied values survive mutation and disposal
-of its recovered input. They are not copied TextView descriptors or implicitly
-retaining handles. The malformed input owner is separately recovered and mutated.
+in the same Document API. It copies selected views into separate TextBuilders and
+uses try_freeze to obtain independent immutable Text values. Freezing may allocate
+metadata but does not revalidate or need a second byte copy. Each replacement is
+parsed before publication; only a successful replacement consumes the old Document.
+The caches survive mutation and disposal of its recovered input. They are managed
+values with independent selected backing, not TextView descriptor copies or ranges
+retaining the old document. Explicit move disposal releases each named Copy cache.
+The malformed input owner is separately recovered and mutated.
 
 Seven selected bytes versus an 8192-byte old input describe logical payloads, not
-capacities, allocator calls or resident memory. This caller adopts no shared-handle,
-COW or managed-data default and does not claim that copying is always preferable.
+capacities, allocator calls or resident memory. The cached Text values use managed
+backing, but no claim retains the old 8192-byte input. A shared range of that input
+would not meet the recovery requirement. This does not claim that independent
+copying is always preferable, or introduce implicit COW.
 It is design-only source; the Rust/Swift controls in the comparison have their own
 recorded native routes.
 
@@ -120,16 +131,18 @@ changing the lookup strategy is not equivalent for unrestricted documents.
 
 | Library/caller | Benefit | Cost or limitation |
 |---|---|---|
-| Original document view plus Text.try_append | Recoverable growth, valid Text between edits, constant-time borrowed prefix views; no temporary substring or final validation | The independent source must remain available; scalar counting still scans explicitly |
-| Text.append plus explicit Text.from_view of its own substring | Valid Text throughout; works when only the output range is available | Temporary substring owner and two copies; these conveniences remain fatal on refusal |
+| Original document view plus TextBuilder.try_append and try_freeze | Recoverable growth and freezing, valid UTF-8 between edits, constant-time borrowed prefix views; no temporary substring or final validation | The independent source must remain available; scalar counting still scans explicitly |
+| TextBuilder.append plus explicit Text.from_view of its own substring and freeze | Valid UTF-8 throughout; works when only the output range is available | Temporary substring owner and two copies; these conveniences remain fatal on refusal |
 | Private Bytes plus validation | Ordinary byte construction is useful for one-shot publication | Every TextView publication validates; observing growing prefixes repeats scans and finish validates again |
 
 Use the first route here. The second value is still available from Document; deriving
-it from output introduced an unnecessary self-range problem. Only Text.try_append is
-added to the standard contract. This does not justify Text.try_append_range or a
-trusted application text constructor. The former one-shot Bytes builder is retired:
-continuing inspection should use Text's existing validity abstraction, not maintain
-an application invariant and then ask validation to rediscover it at every preview.
+it from output introduced an unnecessary self-range problem. Standard TextBuilder
+maintains validated UTF-8 between edits, then freezes into immutable Text. This does
+not justify a self-range append API or a trusted application text constructor.
+The former application-specific Bytes builder is retired: continuing inspection
+uses the standard validity abstraction instead of rescanning the prefix at every
+preview. Freeze may allocate managed metadata; try_freeze keeps that refusal
+recoverable without another validation pass.
 
 render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
 observer, then appends further text. The driver retains only the totals: two calls, 19 bytes
@@ -141,14 +154,15 @@ is introduced.
 
 A later allocation refusal preserves earlier observer effects. A callback failure
 returns its actual E in RenderError.Observe before local output and remaining observer
-cleanup. E may own transferred captures, but neither local Text nor the remaining
+cleanup. E may own transferred captures, but neither the local builder nor the remaining
 callback environment is returned. This is explicit application policy, not a
 transaction or completion guarantee. Traps retain the separate no-unwind contract.
 
 For a genuinely output-derived range, range_failures uses an explicit independent
-Text.new()/try_append copy before destination append. This route is fallible too,
-but still pays for the temporary and two copies. Its source view ends before the
-exclusive destination call. Copy descriptors or scalar offsets do not grant an
+TextBuilder.new()/try_append copy before destination append. This route is fallible
+too, but still pays for the temporary and two copies; that temporary needs no freeze
+because it is used only as an independent borrowed source. Its source view ends
+before the exclusive destination call. Copy descriptors or scalar offsets do not grant an
 aliasing exception, owner identity, grapheme boundary or normalization.
 
 ## Fallible observers and cleanup
@@ -180,7 +194,9 @@ callback-owned storage that the renderer is about to destroy.
 
 The private TextReport in [main.vro](main.vro) consumes render's actual owned Text
 and stores only that owner and a byte cursor, never a self-derived view. Rendering
-reuses the document view through fallible validated Text appends. Sending
+reuses the document view through fallible validated TextBuilder appends and freezes
+once before publication. TextReport receives the resulting named Copy Text by an
+explicit move, rather than retaining an unnecessary second claim. Sending
 starts after Document cleanup; no lookup, copy or formatting is repeated on retry.
 The [numeric report](../numeric-report/README.md#output-and-resident-sizes) uses the
 same delivery rule with inline ASCII storage rather than owned Text.

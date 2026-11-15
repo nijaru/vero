@@ -151,9 +151,9 @@ fn fold_recovers_borrowing_state() -> bool {
     sum_failed and tail and ended and held and drops == 1
 }
 
-fn keep_failed[origin counter](state: mut u64, item: watch.Watched[origin counter, u64])
+fn keep_failed[origin counter](mut state: u64, item: watch.Watched[origin counter, u64])
     -> Result[void, watch.Watched[origin counter, u64]] {
-    deref state = deref state + 1
+    state += 1
     Err(item)
 }
 

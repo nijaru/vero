@@ -4,9 +4,10 @@ import "scoped"
 import "factory_calls"
 
 fn local_predicate() -> bool {
-    let data: Array[u8, 4] = [3, 8, 13, 21]
+    var data: Array[u8, 4] = [3, 8, 13, 21]
     let minimum: u8 = 10
     let selected = fn(index: int) -> bool { data[index] >= minimum }
+    data[2] = 0  # Inference snapshots the whole Copy array before deferred indexing.
     not selected(1) and selected(2)
 }
 
@@ -147,22 +148,22 @@ fn capture_remainder() -> bool {
     var drops: int = 0
     var first = Limits { end: 4 }
     var second = Limits { end: 7 }
-    var pointer = mut first
+    var pointer = ref first
     let correct = {
         let selected = fn[
             kept = Guard { value: 99, drops: mut drops },
-            version = { pointer = mut second; 1 },
+            version = { pointer = ref second; 1 },
             ..
         ](value: int) -> bool {
             version == 1 and value >= pointer.end
         }
-        # The remainder selected second.end after the explicit initializer.
-        # Rebinding this owned descriptor does not retarget that capture.
-        pointer = mut first
-        pointer.end = 1
+        # The remainder duplicates the shared descriptor after explicit initializers.
+        # Its target stays second; it does not borrow the outer pointer slot.
+        pointer = ref first
+        let _ = move pointer
+        first.end = 1
         not selected(6) and selected(7)
     }
-    let _ = pointer
     correct and first.end == 1 and second.end == 7 and drops == 1
 }
 

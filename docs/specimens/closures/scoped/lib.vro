@@ -32,29 +32,13 @@ fn nested[origin drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt[o
     })
 }
 
-fn flat[origin drops, W: io.Writer](output: io.Buffered[W], receipt: Receipt[origin drops], refuse: bool)
-    -> Result[io.Completed[Receipt[origin drops], W], io.OutputError[W, WorkError]] {
-    use fn[receipt, refuse](mut writer) = io.with_buffer(output, _)
-    use fn[receipt, mut writer, refuse](mut scratch) = with_scratch(_)
-    scratch[0] = 65
-    scratch[1] = 66
-    io.write_all(mut writer, scratch.view().slice(0, 1)).map_err(.Write)?
-    if refuse { return Err(.Refused) }
-    io.write_all(mut writer, scratch.view().slice(1, 2)).map_err(.Write)?
-    Ok(receipt)
-}
-
-fn output_case(flat_form: bool, refuse: bool, flush_failure: bool) -> bool {
+fn output_case(refuse: bool, flush_failure: bool) -> bool {
     var storage: Array[u8, 2] = [0; 2]
     var drops: int = 0
     let receipt = Receipt { value: 42, drops: mut drops }
     let failures: int = if flush_failure { 1 } else { 0 }
     let output = io.Buffered.new(io.Memory.new(storage.view_mut(), None, failures))
-    let result = if flat_form {
-        flat(output, receipt, refuse)
-    } else {
-        nested(output, receipt, refuse)
-    }
+    let result = nested(output, receipt, refuse)
     match result {
         Ok(io.Completed { value, sink }) => {
             let written = sink.written()
@@ -84,10 +68,7 @@ fn skip[F](body: F) -> bool where F: consume fn() -> void { false }
 
 fn skipped(drops: mut int) -> bool {
     let receipt = Receipt { value: 7, drops: mut deref drops }
-    let result = {
-        use consume fn [receipt]() = skip(_)
-        let _ = receipt
-    }
+    let result = skip(consume fn[receipt]() { let _ = receipt })
     not result and deref drops == 1
 }
 
@@ -97,11 +78,10 @@ fn repeat[F](var body: F) -> (int, int) where F: mut fn() -> int {
 
 fn repeated() -> bool {
     var count: int = 0
-    let pair = {
-        use fn [mut count]() -> int = repeat(_)
+    let pair = repeat(fn[mut count]() -> int {
         count += 1
         count
-    }
+    })
     pair.0 == 1 and pair.1 == 2 and count == 2
 }
 
@@ -109,19 +89,17 @@ fn twice_owned[F: Copy](body: F) -> (u8, u8) where F: consume fn() -> u8 {
     (body(), body())
 }
 
-fn copied_consuming() -> bool {
-    let pair = {
-        use consume fn []() -> u8 = twice_owned(_)
-        7
-    }
-    pair.0 == 7 and pair.1 == 7
+fn duplicated_consuming() -> bool {
+    let body = consume fn[]() -> u8 { 7 }
+    let pair = twice_owned(body)
+    let final = (move body)()
+    pair.0 == 7 and pair.1 == 7 and final == 7
 }
 
 pub fn check() -> bool {
     var skipped_drops: int = 0
-    (output_case(false, false, false) and output_case(true, false, false)
-        and output_case(false, true, false) and output_case(true, true, false)
-        and output_case(false, false, true) and output_case(true, false, true)
+    (output_case(false, false) and output_case(true, false)
+        and output_case(false, true)
         and skipped(mut skipped_drops) and skipped_drops == 1 and repeated()
-        and copied_consuming())
+        and duplicated_consuming())
 }

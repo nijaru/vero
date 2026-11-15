@@ -53,22 +53,18 @@ the existing collection/recovery programs.
 
 Only unchosen alternatives belong here. Accepted decisions are reconciled in
 [Core](core-design.md), not maintained as a parallel implementation target.
-The [from-scratch working design](design-draft.md) records a proposed replacement
-for refinement, including managed duplication, borrowed-place reference ergonomics,
-value capture, typed failures, and simpler callable contracts. It is not adopted;
-Core remains the implementation target until affected contracts are deliberately
-reconciled. Implementation limits and missing qualification do not by themselves
-turn selected contracts back into open choices.
+Implementation limits and missing qualification do not by themselves turn selected
+contracts back into open choices. Revisit a selected rule when a concrete whole-
+program benefit or conflict justifies it, not to preserve an obsolete draft.
 
 | Open question | Discriminating program or comparison |
 |---|---|
-| Capture construction | Compare current shared-place inference with borrow-strength inference or an owning remainder on stored/escaping/lending callbacks. Capture acquisition is distinct from the now-selected per-call-shape invocation access. Preserve actual cleanup and source reuse; escape cannot choose ownership. |
-| Contextual generic inference predictability | Keep the current joint fallback/contextual-case rules while comparing the loader's snapshot-versus-retained-reference controls. Qualification changing inference is intentional but still an authoring cost worth evaluating; freezing must not silently retarget defaults. |
+| Broader reference transparency | Core now selects target bindings and [bounded shared-input borrowing](core-design.md#reference-inspection), preserving ordinary reference-value acquisition and explicit fresh exclusive requests. Broader operator read-through, automatic target snapshots and replacement descriptor syntax remain unchosen. Reopen that boundary only for concrete remaining friction in the iterator/resource program: nested reference inspection, stored/replaced references, generic identity/helper extraction, captures, actual storage leases and target address spaces. Compare complete semantics, not punctuation or a primitive-only exception. The [primary-source comparison](../comparisons/contracts.md#reference-transparency-and-source-clarity) distinguishes current Mojo from its historical proposals and the different reference, projection and pointer models. |
+| Contextual generic inference predictability | Compare fallback-unlocked contextual constructors with qualified constructors and explicit annotations through the loader. Qualification may expose nominal identity earlier, but must not change reference acquisition or snapshot a payload. Compare diagnostic and editing costs while preserving fixed generic plans and exact operand types. |
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
 | Public effect contracts | Keep the current ordinary callable boundary while comparing behavioral rows with contextual capabilities on a generic numeric scan requiring no host IO or backing acquisition. Include an empty scan whose owned callback logs only on Drop, opaque/trait/function-value forwarding, recursion and supplied/omitted defaults. Define the actual guarantees and public cleanup effects; neither readonly access nor an empty capability requirement proves purity. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
-| Typed abortive failures | Compare Result callbacks with independent parse/write failure channels through one ordinary/fallible traversal, then preserve the owned fold's actual iterator/state by local interception and a typed row-derived failure carrier. Preserve the loader's affine recovery payloads. Generic forwarding over E already works; establish the additional leaf/API benefit. Select one propagation/handling model with explicit Result reification if it wins; do not silently reinterpret ?/catch, erase cleanup failures, or confuse traps with recoverable abort. No throwing-function model is adopted. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 | Scoped resumable control | Compare a recursive push producer converted to lending pull access by a scoped one-shot handler versus a generator/state machine. Preserve suspended loans, handler reentrancy, yielded-view validity and ordered abandonment whose Drop publishes into a surviving pool. Include actual pending-prefix/completion retry without replaying the body and an explicit foreign callback barrier. General handlers are not the assumed destination; establish source/refactoring benefit and coherent ownership before adoption, then measure native costs. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 
 The [reference map](../comparisons/README.md#select-reference-models) selects
@@ -81,20 +77,18 @@ retain their existing owners.
 The [source/research comparison](../comparisons/contracts.md#storage-staging-and-optimization-review)
 separates three concerns:
 
-- **Persistent data:** compare affine owners with selected copies, explicit shared
-  immutable backing/owned ranges, reusable managed data by default, and region/version
-  owners on document reload and cached-result retention. Include failed reloads,
-  old/new version use, eventual release, small slices retaining large backing, and
-  mutable-owner recovery. The [native reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls)
-  distinguish compact selected copies, shared slices and whole versions. The accepted
-  Text APIs already specify independent owned copies. The
+- **Persistent data:** Core selects managed immutable values with Copy acquisition
+  alongside controlled affine owners. Qualify failed reloads, old/new version use,
+  eventual release, actual-owner refusal, full-backing uniqueness and small ranges
+  retaining large allocations. The [native reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls)
+  distinguish compact selected copies, shared slices and whole versions; they do
+  not qualify Vero's managed implementation. The
   [generic acquisition/capture controls](../comparisons/contracts.md#snapshot-acquisition-through-helpers-and-captures)
-  separate repeated borrowing from an ownership fork and distinguish duplicability
-  from parameter/capture policy and generic-domain defaults. Compare explicit affine
-  shared handles, opt-in retaining acquisition and managed-data defaults with the same
-  compaction, actual-owner refusal and unique-versus-copy recovery. Retaining Copy
-  must account for source-owner release/extraction and reservation guarantees, not
-  merely change a marker. No shared-data API or default change is adopted yet.
+  separate repeated borrowing from an ownership fork and parameter/capture policy.
+  Account for retain traffic, destruction depth, source release and reservations,
+  not merely a renamed marker. Compare further region/version or copy-on-write APIs
+  when a concrete retention or cost problem motivates them, without treating
+  retention as compaction or introducing implicit deep copies.
 - **Static computation:** named decimal capacity and ordinary arithmetic suffice for
   the current formatter/report bounds. Keep the operator-only constant contract.
   Explicit closed-scalar const functions are a candidate when a consumer needs one
@@ -113,6 +107,37 @@ baseline is frozen nor a reason to design a universal memory/effect/staging syst
 
 ### Cohesive syntax and semantics refinement
 
+Review the shared core across programming styles and hardware, not one subsystem's
+preferred idiom. Result-first recoverable failure is settled at its
+[contract owner](core-design.md#11-errors-hosted-entry-and-io), including explicit
+propagation and lexical recovery; a separate throwing model is not another open
+default. The remaining high-impact review areas are:
+
+- **Acquisition and references:** direct, qualified, generic and callback routes
+  must agree on duplication, transfer, target binding and descriptor transport.
+  Compare readable mutation bodies and realistic helper extraction, not just
+  reference punctuation.
+- **Capture and resource lifecycles:** construction-time snapshots, affine transfer,
+  explicit borrowing, callback reuse and skipped-callback cleanup must compose with
+  delayed or parallel work. Capture by value alone proves neither concurrent access
+  nor device-safe storage.
+- **Abstraction and authoring:** defaults, inference, named result families, traits,
+  methods and optional pipelines must support imperative and higher-order APIs
+  without private-body facts, shape-dependent ownership or mandatory frameworks.
+- **Storage and cost:** managed immutable values and controlled mutable owners must
+  support compaction, actual-buffer recovery, allocation refusal and target-legal
+  cleanup. Shared ownership is not a promise that atomic retains or a host allocator
+  exist on every accelerator.
+- **Parallel and heterogeneous execution:** CPU, GPU and TPU-class workloads must
+  expose compatible data, numerical and completion contracts while allowing
+  different execution models. Use the [hardware review](#ordinary-code-gpu-authoring)
+  and existing combined witnesses, not new ports or measurements merely to choose
+  a language surface.
+
+These are connected review areas, not declarations that every selected rule is
+unresolved. Record a supported correction at its existing semantic owner and keep
+only actual unchosen alternatives in the open-evaluation table.
+
 The [semantic invariants](core-design.md#0-semantic-invariants-and-design-choices)
 and selected contracts are one implementation target. Qualify connected slices in
 dependency order rather than accepting signatures as delivered features:
@@ -123,9 +148,9 @@ dependency order rather than accepting signatures as delivered features:
 2. Register directory modules and canonical aliases before body checking; qualify
    file splitting, private constructor/field rights, re-export cycles and named-trait
    lookup. Keep the current file-based compiler route documented until replacement.
-3. Carry value-default omission requirements, static function-item binders and typed
-   packs in the checked program. Qualify final parameter storage, per-parameter
-   auxiliary cleanup, default refusal and per-shape closure access together.
+3. Carry declaration-default prologues, full-arity static function-item binders and
+   typed packs in the checked program. Qualify final jointly ready parameter storage,
+   per-parameter auxiliary cleanup, default refusal and fixed receiver access together.
 4. Qualify the public early-exit protocols and Result/Option boundaries with actual
    errors and owners. Existing finite postfix propagation/catch evidence does not
    qualify generic protocols or the complete loader/fold/completion programs.
@@ -217,7 +242,7 @@ The main dependency tracks are:
 3. Preserve qualified guarded recursive matching, contextual case patterns and
    expressions, and joint-irrefutable/early-exit declarations when adding constructor
    function values. Keep selected cleanup
-   order and actual retry loans intact. Fixed operator traits, `@equal`, advanced
+   order and actual retry loans intact. Fixed operator traits, `@derive(Equal)`, advanced
    abstraction, and borrowing follow only after their witnesses are admitted.
 
 Prioritize the CPU acquisition/call/cleanup track: extend generic resource
@@ -257,12 +282,12 @@ design](core-design.md) remains the eventual-meaning owner.
 | Admit to the first delivery | Later delivery after its prerequisites are qualified |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Broader recursive shapes beyond admitted matching |
-| `@copy`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed `@equal`/`@debug` derivation |
+| Positive `@derive(Copy)`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed Equal/Debug entries in `@derive` |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
 | Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
-| Function pointers, explicit-capture closures with shared/exclusive/consuming invocation, local contextual typing, explicit use-fn tail composition and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
-| Return-position `opaque Trait` with precise hidden dependency indices and guarded public bounds; public result/parameter projection and provider signature witnesses for the factory/default/cache programs | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
+| Function pointers, value-capture closures with explicit capture control and shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
+| Return-position `opaque Trait` with precise hidden dependency indices and guarded public bounds; public result-family projection and named-provider witnesses for the factory/default/cache programs | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
 | Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases, early-exit declarations and lexical Result recovery | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
@@ -539,7 +564,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
 | General move expression | Keep when exact-value acquisition rather than implicit preparation is intended; Copy-or-Move and readiness still apply. Remove only redundant uses, not the selected escape hatch |
-| Earlier automatic free-function adjustment | Replace with the selected public-type preparation, including shared owner borrowing and exclusive descriptor reborrowing. Do not restore caller-dependent parameter modes or infer types after access failure |
+| Earlier automatic free-function adjustment | Use bounded shared-input borrowing and ordinary exact value acquisition. A matching exclusive descriptor transfers; request its reborrow explicitly. Do not restore caller-dependent parameter modes or retry after access failure |
 | Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
@@ -548,8 +573,8 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
 | Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
-| Copy-else-shared inferred capture | Shared structural-place captures; `[x]`/`[var x]` explicitly acquire whole-binding owned storage |
-| Capture `[move x]` / `[move var x]` | `[x]` / `[var x]`; `consume fn` means consuming invocation only |
+| Copy-else-shared inferred capture | Default value acquisition of static owned field paths: Copy or transfer, never an implicit borrowing fallback. Explicit ref/mut entries borrow targets |
+| Capture `[move var x]` | `[var x = move x]`; `[move x]` remains forced transfer, while `[x]` acquires ordinarily and `consume fn` controls invocation only |
 | Explicit-only consuming literals and `mut fn` literal prefixes | Plain `fn` infers shared/exclusive/owning environment access from checked capture demands; bounds still publish their invocation contract. Explicit `consume fn` forces owning cleanup even for a read-only body; capture ownership and slot writability remain explicit |
 | Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
 | Container `at`/`set` methods | Checked indexing and indexed assignment; preserve method-call effects explicitly when RHS-first replacement changes their order |
@@ -562,7 +587,7 @@ a source/native change.
 
 ## 3. Complete ordinary abstraction and borrowing
 
-Extend implementation bounds beyond Copy/Sized/outlives with coherent traits,
+Complete public Copy/Sized/outlives requirements with coherent traits,
 ordinary associated types, and origin-indexed families with recursive finite
 layouts. Check bodies once with rigid parameters. Complete omitted literal origins
 from independently expected callable interfaces before declaration defaults;
@@ -581,13 +606,13 @@ not merely because a construct is unimplemented.
 
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, always-shared inferred structural-place
-captures, explicit owned/writable/shared/exclusive entries and owned initializers
-with an optional shared remainder, inferred shared/exclusive/owning literal receivers,
+public dependency/variance properties, ordinary value acquisition of inferred owned
+places, explicit writable/shared/exclusive/forced-move entries and initializers
+with an optional value-acquired remainder, inferred shared/exclusive/owning invocation,
 explicit public callable bounds and optional forced consuming cleanup, first-order
 origin binders, full-domain interface adaptation,
 and no hidden heap promotion. Lower selected capture places from the checked
-program and qualify the [capture/helper boundary witnesses](design-witnesses.md#shared-capture-places-and-helper-boundaries),
+program and qualify the [capture/helper boundary witnesses](design-witnesses.md#capture-places-and-helper-boundaries),
 not private callee-body precision. Receiver lending uses actual environment storage.
 General opaque returns and associated type equalities must support ordinary library
 adapters, not just closures with fixed scalar signatures. Include the
@@ -604,7 +629,9 @@ minimum-only producer must survive forwarding without an unused supplied-callbac
 requirement; a monomorphic alternate producer need only match the current input.
 Copy requirements belong where values are duplicated, not on adapters that only
 construct, transfer and store them. Preserve the scalar/affine distinction and
-old/unused/checkpoint/new cleanup order. These are outcomes for the existing
+old/checkpoint/new/row cleanup order. The supplied installation has no unused
+minimum; neither its construction/drop nor the retired fifth policy invocation
+is preserved. These are outcomes for the existing
 program, not a reason to expand the unexecuted corpus before delivering its dependencies.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
@@ -619,7 +646,7 @@ selected requirement, not the ordinary declaration-fixed void default.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.
-`@equal` joins the fixed equality surface with its closed structural
+`@derive(Equal)` joins the fixed equality surface with its closed structural
 implementation and recursive/generic requirement rules.
 They do not justify arbitrary compile-time user execution or operator overloading.
 Complete named-argument and explicit-slot pipe elaboration only with their
@@ -679,7 +706,7 @@ constrain a future adoption decision; they are not unresolved core source forms.
 | Foreign embedding | Small explicit C import/export, layout, lifetime, allocator pairing, callbacks, no-unwind and FP environment policy | Native-language package imports or stable Vero ABI |
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |
 | Concurrency | One queue/resource handoff with transfer/sharing and cancellation semantics | Universal scheduler, actors, async syntax |
-| External/GPU access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
+| External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
 | Dynamic erasure | Explicit borrowed versus owning storage, object validity and dispatch compatibility | Implicit boxing or unrestricted family erasure |
 | Editor/package tooling | Shared syntax/checked facts, deterministic no-user-code checking | Persistent semantic platform or self-hosting |
 
@@ -705,11 +732,14 @@ than import another language's access conventions piecemeal.
 
 ### Ordinary-code GPU authoring
 
-The [authoring goal](constitution.md#source-and-abstraction) is ordinary functions,
+The [authoring goal](constitution.md#source-and-abstraction) spans CPUs, GPUs,
+TPU-class tensor accelerators and other compute targets using ordinary functions,
 structured data, generics and helper composition, with routine hardware mechanics
-handled where safe. Broad hardware intent does not require simultaneous backend
-delivery or lowest-common-denominator semantics. No GPU source model, scheduler,
-capability syntax, or backend is selected by that goal.
+handled where safe. Shared semantics need not force CPU tasks, GPU parallel work
+and tensor/graph compilation into one execution model. Broad hardware intent does
+not require simultaneous backend delivery or lowest-common-denominator semantics.
+No accelerator source model, scheduler, capability syntax or backend is selected
+by that goal.
 
 Before stabilizing parallel/device interfaces, compare complete programs for
 map/reduction, stencils or simulation, structured-data processing, and irregular
@@ -718,6 +748,17 @@ check the shared core: public generic/callback requirements, actual disjoint acc
 capture and consuming-environment cleanup, reduction/error ordering, and owned or
 scoped external-storage retention. Address-space/layout and numeric capabilities
 must not silently change ordinary source permissions or strict arithmetic.
+
+Include a tensor composition and matrix multiplication with explicit shape/dtype
+requirements alongside these array and irregular workloads. Compare host versus
+device residency, transfer and aliasing, static versus dynamic shape admission,
+layout specialization, and transitive legality through generics and cleanup.
+Specify precision, accumulation, reduction grouping and relaxed arithmetic before
+claiming equivalent results across targets. Compare immediate submission refusal,
+execution failure, synchronization and cancellation while the runtime may still
+retain storage; a Result error is not a quiescence proof. Device error payloads
+need target-legal representations and an explicit host reporting boundary, not
+an assumption that arbitrary Vero resources can travel off-device.
 
 A concrete conflict blocks the affected core decision, not independent CPU work.
 The present bounded assessment finds extension requirements, not such a conflict;

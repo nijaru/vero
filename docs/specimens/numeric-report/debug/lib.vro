@@ -17,7 +17,7 @@ impl[W: io.Writer] stdio.Write for Sink[W] {
     }
 }
 
-@debug
+@derive(Debug)
 struct Envelope[T] { value: T, stage: u8 }
 
 # The manual baseline for Envelope's generated implementation, not a second impl.

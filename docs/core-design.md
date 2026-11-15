@@ -118,13 +118,13 @@ adding an alternative interpretation beside it.
 |---|---|
 | Values and references | Ordinary values copy or move; `ref T` and `mut T` are compositional reference values, including when stored or returned |
 | Binding syntax | `let`/`var` control owned slots; `ref name`/`mut name` bind borrowed places; plain reference-typed bindings retain descriptor values |
-| Reference preparation | Selected shared inputs borrow matching owners; selected exclusive inputs reborrow descriptors; selected Copy inputs inspect referents; unknown destinations transport values |
-| Capture construction | Omission or final .. shared-borrows inferred structural places; explicit entries select ownership, exclusive borrowing, snapshots, or writable state |
+| Reference operands | Value inputs preserve types; declared shared-reference inputs admit bounded borrowing; target binders avoid repeated dereferencing; fresh exclusive borrowing is explicit |
+| Capture construction | Omission or final .. acquires inferred owned field paths by value; explicit entries select forced transfer, borrowed targets or private writable state |
 | Invocation inference | A plain literal infers required shared, exclusive or owning environment access; explicit consume forces owning cleanup; capture acquisition stays independent |
 | Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
 | Generic completion | Local constraints precede joint declared fallback defaults; named interfaces fix their applications independently of bodies |
 | Destruction | Owners have specified lexical/temporary cleanup regions; last use of a borrow is not last-use destruction of its owner |
-| Failure and numerics | Result propagation preserves the error type; numeric conversions and arithmetic failure policies are explicit |
+| Failure and numerics | Recoverable outcomes are ordinary Result values; propagation is explicit and recovery lexical; traps and numeric policies remain explicit |
 
 The [place-binding leaf](#place-binding-leaves) is one such design choice: a body
 can name the target without changing the reference input or adding a calling
@@ -135,24 +135,42 @@ and parameter defaults are separate policies, not consequences of place binding.
 review; [design witnesses](design-witnesses.md#cohesive-surface-refactors) own the
 required complete-program observations.
 
+
 ### Why this surface and acquisition model
 
-Ordinary acquisition remains Copy-or-Move. Preparation follows independently
-selected public destination types, not private bodies or a borrow-failure retry.
-This makes shared APIs ordinary without turning unconstrained generic ownership
-into a read mode. General invocation-time defaults, typed packs and static generic
-function items let printing and helper extraction use that same model.
+Ordinary data should compose without making every owner duplicable. Positive Copy
+combines scalar copying and managed retains; affine builders, buffers and resources
+keep controlled ownership. Generic bodies acquire under declared evidence once.
+True move relinquishes a named Copy owner, including for unique recovery. Fresh
+values flow without an artificial second owner.
 
-Directory modules preserve privacy and nominal ownership across file splitting.
-Postfix propagation keeps explicit error adaptation adjacent to the affected call.
-These choices trade richer public callable contracts and guarded analysis for less
-routine source choreography; they do not imply boxing, cloning or source rechecking.
+Borrowed-place binders name targets directly; plain reference-valued bindings keep
+descriptors for storage and transport. Shared-reference inputs can borrow without
+a repeated ref argument marker. These are complementary roles, not two ownership
+models: a value position preserves its operand's type, a shared input requests a
+view, and a target binder exposes that view's target. Fresh exclusive borrowing
+requires a visible request. Ordinary binding and capture never guess between a
+target snapshot and reference transport. Explicit deref remains useful when the
+operation genuinely selects a descriptor's target, particularly in metadata code;
+it is not required in routine target-bound function bodies.
+
+Value captures make returned ordinary callbacks useful without routine capture
+choreography. Large inline snapshots and affine transfers remain real costs.
+Fixed-shape callables and declaration-only defaults replace omission-indexed type
+selection. Naming a producer is a real API restructure, not lossless reflection.
+
+Result-first failure keeps immediate, stored and retained outcomes in the same
+ordinary value and ownership model. Explicit propagation keeps sequential code
+direct; lexical recovery need not introduce a callback or capture. Independent
+errors use ordinary domain types and explicit mapping. Pure callbacks sometimes
+need Result wrappers or separate adapters; that cost does not introduce a second
+callable channel or implicit output lifting.
+
+These are whole-model trade-offs, not usability or performance measurements.
 [Comparative evidence](../comparisons/contracts.md#syntax-and-authoring-evidence)
-owns outside observations and their limits. The
-[complete report application](specimens/numeric-report/application/README.md),
+owns outside observations. The [report application](specimens/numeric-report/application/README.md),
 [resource loader](specimens/error-composition/README.md) and
-[generic algorithms](specimens/stdlib/README.md) supply composition witnesses,
-not measurements of authoring quality, native performance or soundness.
+[generic algorithms](specimens/stdlib/README.md) own combined source outcomes.
 
 ## 1. Scope and source conventions
 
@@ -172,14 +190,15 @@ underscores, not starting with a digit. Space/tab and LF or CRLF separate tokens
 CRLF is one newline. There are no block comments. Braces delimit blocks; indentation is formatting. Keep
 `#` line comments and closed `@name` attributes. The retired `#[...]` spelling
 must diagnose rather than disappear as a comment. Unknown, malformed, duplicate,
-or misplaced attributes diagnose. The nominal attributes
-are `@copy`, `@must_use`, `@equal`, and `@debug`, on structs/enums before
-`pub` when present, in any order. Aliases cannot introduce them. There are no attribute
-arguments, general derives, conditional compilation, arbitrary attribute execution,
-or macros. `@equal` is a closed structural-equality marker, not a macro;
-[section 6](#specialization-operators-and-interface-identity) owns its generated
-implementation. `@debug` is the corresponding closed diagnostic-formatting
-marker; section 11 owns its ordinary library protocol and disclosure policy.
+
+or misplaced attributes diagnose. Nominal structs/enums accept
+`@derive(Copy, Equal, Debug)` with any nonempty, distinct subset of these resolved
+standard identities, in any order. Each property must check. `@must_use` is separate;
+attributes precede pub when present. Aliases cannot introduce them. These are closed
+compiler-supported derives, not arbitrary attribute execution, user macros or a
+general derive system. The old individual marker spellings are not aliases.
+[Equality](#specialization-operators-and-interface-identity) and
+[diagnostic formatting](#diagnostic-formatting) own their generated implementations.
 
 Newlines or semicolons separate statements. A newline ends a completed expression.
 Line breaking is formatting: the formatter prefers operators at the end of the
@@ -291,10 +310,11 @@ Origins have their own explicit namespace: origin a in binders/applications and 
 in ref[a] T/mut[a] T. Runtime names do not shadow origins. Capitalization has no
 lookup meaning; primitive spellings and keywords are reserved.
 
-A shadowable fixed prelude supplies resolved standard identities: Copy/Drop/Sized,
-Array/Box/List, Slice, Bytes/ByteView/ByteViewMut, Text/TextView/Utf8Error/SliceError/
-NumericError, Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender,
-Try/FromResidual and drop/replace/swap/assert/print/try_print. Operator traits live
+A shadowable fixed prelude supplies resolved standard identities: Copy/Drop/Sized/
+Uninhabited, Array/Box/List/Shared/Weak/Seq, Slice, Bytes/ByteView/ByteViewMut,
+Text/TextBuilder/TextView/Utf8Error/SliceError/NumericError,
+Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender,
+and drop/replace/swap/assert/print/try_print. Operator traits live
 in std.ops; other library names require imports. There are no executable top-level
 owner initializers, mutable globals or source static-owner declarations. Only
 literal text/byte backing is implicitly static; constants are values, not owner slots.
@@ -333,9 +353,11 @@ implementations preserve public labels/visibility. Self is the lexical implement
 type; Env is the concrete callable environment, not another Self. Bounds combine
 with +; independent where predicates are comma-separated.
 
-All ordinary value types are sized. Tuple/unit structs, associated constants/type
-defaults, overloads, nested named items and user-defined unsized values remain
-outside this baseline. Value defaults do not settle these separate evaluations.
+All ordinary value types are sized. Tuple/unit structs, associated constants,
+overloads, nested named items and user-defined unsized values remain outside this
+baseline. Associated type/family defaults are checked type definitions under their
+trait's declared domain; implementations may inherit or replace them with a
+conforming type. They execute no code or invocation-time type selection.
 Local const/import are allowed; blocks otherwise contain initialized let/var
 patterns, assignments and expressions/control flow. No uninitialized-local or
 record-update spread is included. Record construction supplies each field once;
@@ -356,18 +378,20 @@ selected through a method counts as used.
 
 ### Acquisition and binding permissions
 
-An owning value position acquires its operand: copy when Copy is proved in the
-current declaration context, otherwise transfer ownership. This one rule applies
-to bindings, parameters, constructor fields, returns, block/break results,
-consuming patterns, and explicit owning captures. Local type inference includes
-later-use constraints before freezing preparation; subsequent execution or
-specialization cannot change that checked transfer into borrowing. A generic caller without Copy evidence keeps its transfer plan
-under specialization, even if an eventual concrete type is Copy. One acquisition
-rule applies to bindings, arguments, fields, and results, rather than making direct
-and abstract calls use different read/transport contracts. Independently typed positions first use
-[reference preparation](#reference-inspection), including shared owner borrowing and
-exclusive descriptor reborrowing, then ordinary acquisition. Without that context,
-an operand transports its own value.
+
+An owning position reading a place duplicates when Copy is proved in the declaration
+context, otherwise transfers ownership. This applies to bindings, parameters,
+fields, results, consuming patterns and captures. A fresh constructed or returned
+value already owns its contents and flows onward without another duplicate.
+Grouping, try and pipe delivery do not reacquire an already prepared value.
+
+Inference freezes the acquisition before execution. A rigid T without Copy evidence
+transfers even when a later substitution is duplicable; specialization cannot change
+that plan. Value inputs retain their operands' types: an int destination cannot
+silently read through a reference. Independently known shared-reference inputs use
+the bounded borrowing rules below. They create views, not copied targets. Unknown
+T is not a borrowing convention; operand inference cannot turn its value acquisition
+into a borrow after discovering a reference-shaped substitution.
 
 Every acquisition requires the usable capabilities its type promises, including
 embedded owners and references. This applies equally to a local binding, literal
@@ -392,13 +416,14 @@ check merely because the result is immediately projected instead of bound whole.
 `var` affects the callee's slot only and is not part of callable compatibility.
 An immutable binding containing `mut T` may modify T through that descriptor;
 replacing the descriptor itself requires a writable slot. `let` is not deep
-immutability. Unmarked T parameters do not read-borrow. The old `mut x: T`,
-`move x: T`, and `move mut x: T` conventions are removed from the intended language.
-The expression move value suppresses implicit preparation and requests exact-value
-acquisition: Copy when proved, otherwise transfer. It bypasses neither readiness nor
-borrowed-storage restrictions. An owned capture entry uses ordinary acquisition.
-The `consume fn` prefix means consuming invocation of an environment, not construction
-of that environment.
+immutability. Unmarked T parameters do not read-borrow. There are no separate read/mut/take ownership conventions.
+
+`move place` forces transfer and invalidates its source even when Copy. It requires
+owned storage: it cannot invalidate a borrowed target, including a Copy target.
+Ordinary target acquisition may duplicate; initialized exchange can return its old
+owner while leaving borrowed storage initialized. Move bypasses neither readiness,
+field-transfer restrictions nor actual loans. Moving a computed owned value forwards
+that value. consume fn controls environment invocation, not capture construction.
 
 ```vero
 fn identity[T](value: T) -> T { value }
@@ -422,7 +447,7 @@ fn install[T](mut target: T, value: T) -> T { replace(mut target, value) }
 
 var count: int = 0
 increment(mut count)
-let mut alias: int = mut count
+let mut alias: int = count
 alias += 1
 ```
 
@@ -433,16 +458,24 @@ call uses the same ordinary value acquisition. The prefix fixes reference kind;
 ordinary type inference resolves omitted anonymous target types. It cannot change
 shared to exclusive access to satisfy the body.
 
-In a local declaration or pattern, first establish the leaf input after ordinary
-reference-matching adjustment. A ref leaf requires a shared reference, a mut leaf
-an exclusive reference; acquire it at the ordinary acquisition position and expose
-exactly one target layer. An expression initializer can use reference inspection
-against the leaf's selected input type; matching itself does not insert another
-conversion at a pattern leaf. A shared initializer may borrow an owner under its
-selected ref input; exclusive owner borrowing remains explicit. A symbolic unknown T
-is not reference-shaped because of later specialization. Writing
-`let mut alias: T = item` cannot implicitly borrow owned item:T exclusively; write
-`let mut alias = mut item` when borrowing that place is intended.
+A single borrowed leaf in a local declaration fixes its initializer's reference
+input. `let ref alias = owner` uses ordinary shared-input borrowing. The explicit
+mut leaf also requests exclusive borrowing: `let mut alias: T = item` may borrow
+writable item:T without repeating mut on the initializer. An already matching
+reference initializer is acquired ordinarily; an affine descriptor transfers rather
+than silently reborrowing. Otherwise the mut leaf may borrow its written initializer
+place only at the requested target type; it does not peel a reference-valued
+initializer to invent an exclusive reborrow. Write
+`let mut alias = mut deref descriptor` to retain
+that parent descriptor. An explicit `ref owner` or `mut owner` initializer remains
+valid and keeps its ordinary meaning.
+
+In a pattern, establish leaf inputs after reference-matching adjustment. A ref leaf
+requires a shared reference, a mut leaf an exclusive one; acquire it ordinarily and
+expose exactly one target layer. Nested pattern leaves do not insert fresh borrows
+of consumed head-owned fields. A symbolic unknown T is not reference-shaped because
+of later specialization. Prefixes fix access kind; neither inference nor failed
+access checking changes a shared leaf into an exclusive one.
 
 The hidden backing descriptor has the leaf's ordinary ownership and cleanup
 position, but no replaceable slot is exposed by name. No target storage, temporary
@@ -474,23 +507,42 @@ normalized borrowed receiver kind, not owning-Self or private capture-field priv
 
 ### Copy and must-use
 
-Scalars, shared references, shared slices/views, static function items and function
-pointers are Copy.
-Exclusive descriptors and owning List/Box containers are not. Tuples and arrays
-are Copy when their elements are Copy. User nominal structs/enums are affine by
-default.
-`@copy` publishes a conditional structural Copy promise: each stored field and
-all variant payloads must be Copy, and the type cannot have custom Drop. A generic
-marked type's Copy predicate follows its actual stored types, not every phantom
-parameter. A marker with a known inherently non-Copy field or custom Drop
-diagnoses rather than pretending to opt in. No user hook implements implicit Copy.
+Copy permits ordinary value copying, not necessarily bitwise copying or independent
+storage. Its compiler-defined structural operations are:
 
-Copy may move many bytes; it does not imply cheapness, borrow-freedom, lifetime
-independence, or cloning of pointed-to storage. A nominal permit needs controlled
-construction as well as nonduplication. Standard Option/Result opt into
-conditional Copy. Anonymous closure types use structural capture eligibility;
-opaque returns expose Copy only through an explicit public bound, including a
-checked [guarded bound](#guarded-bounds) when Copy is conditional.
+- Duplicate scalar bits.
+- Duplicate shared reference descriptors without erasing their loans.
+- Retain managed backing.
+- Compose those operations through fields.
+
+It does not invoke arbitrary user-defined copy constructors or recursively clone
+pointed-to objects. Duplication can still copy a large inline representation; it
+is not a universal cheapness guarantee.
+
+User records opt in through a checked derive. A custom Drop implementation excludes
+structural Copy. An explicit shared wrapper can deliberately share one resource and
+release it when the last owning handle ends.
+
+Keep duplicability, shared identity, thread safety, and representation distinct.
+Do not require an everyday data/copyability hierarchy. A public conditional Copy promise
+is checked against the representation, not assumed because duplication would be
+convenient at a call site.
+
+The closed derives are `@derive(Copy, Equal, Debug)`, with any nonempty subset in
+that order or another order. Each requested identity must be distinct and supported;
+unknown entries reject. `@must_use` remains separate. Copy is compiler-known evidence,
+not a user-implementable copying method. A conditional derive follows the stored
+field types rather than requiring every phantom parameter to be Copy.
+
+For a rigid T without Copy evidence, two uses that acquire T reject even when every
+current caller happens to supply an int. A public `(T: Copy => Copy)` output promise
+can expose an existing structural fact; it cannot change an earlier transfer into
+an implicit duplication. Explicit deep copying remains an ordinary named operation.
+
+Scalars, shared descriptors/views, function items and pointers are Copy. Exclusive
+descriptors and affine List/Box/builders are not. Tuples/arrays compose element Copy.
+Option/Result opt in conditionally; anonymous environments compose captures. Opaque
+returns expose Copy only through a checked published bound.
 
 `@must_use` is independent of affinity and cleanup. Result is marked. An unused
 expression statement whose type is a marked nominal type, or an alias of one, diagnoses;
@@ -546,52 +598,77 @@ optional field with None before consuming the ready old resource; neither operat
 permits borrowed holes. Direct overwrite is different: it destroys the old value,
 rather than acquiring it, under that value's actual cleanup requirements.
 
+
 ### Reference inspection
 
-There is no nonowning read parameter mode. Resolve independently available public
-types/constraints first, then prepare under the destination below and acquire the
-result by ordinary Copy-or-Move. The rule applies uniformly to arguments, annotated
-bindings, fields, assignment RHSs and function/block/branch results.
+**Value inputs preserve values; shared-reference inputs request views.** Ordinary
+binding, value captures and generic identity preserve reference type and identity.
+`identity(reference)` transports its descriptor; `identity[int](reference)` rejects
+instead of copying its referent. An int annotation cannot select a snapshot. Use
+a target binder for routine target access, or deref for an explicit target read.
+A Copy target may be acquired ordinarily; an affine borrowed target cannot be
+extracted. There is no implicit clone, target-value conversion or exclusive reborrow.
 
-| Independently selected destination | Preparation |
-|---|---|
-| ref T | Copy a matching shared descriptor, derive a shared view through safe-reference shells, or shared-borrow a matching owner |
-| mut T | Reborrow a matching exclusive descriptor through its usable exclusive path; ordinary owner borrowing still requires explicit mut |
-| A selected Copy type T | Read/copy that exact T through safe-reference shells; no nominal/numeric conversion |
-| Unknown destination or other owned type | Infer/acquire the operand itself; no peeling to discover T |
+A shared-reference input `ref[a] U` admits the following bounded adjustment. Its
+reference constructor must be independently exposed by the declared interface,
+explicit type arguments, annotation or expected contract, not discovered by first
+inferring an otherwise unknown value input from this operand. Establish independently
+known target constraints for the whole inference region first. If U is still an
+inference hole, each operand supplies its immediate reference target, or its own
+storage type when it is not reference-shaped. Unify those choices jointly; an earlier
+operand must not select a deeper view for a later one. Conflicting choices diagnose
+in either argument order. With an independently known U, select the first
+type-compatible plan in this order, before checking access:
 
-A ref input can infer its immediate target from a matching owner or reference.
-Resolve explicit arguments, annotations, expected results and other independent
-constraints first. For unresolved targets collect unprojected fallbacks jointly,
-not in traversal order. For observe[T](a: ref T,b: ref T), operands ref int and
-ref ref int conflict without independent T context; observe[int] can prepare both.
-Bounds/permissions never trigger deeper search. Public Copy evidence permits
-inspection of an independently selected symbolic T, not discovery of an unknown T.
+1. Acquire an already matching shared reference ordinarily. Its data dependencies
+   are preserved; a new target borrow is unnecessary.
+2. For an operand with known safe-reference shells, form a shared view of the
+   nearest reachable target whose type matches U. Follow only the shells needed
+   for that match; shared shells clamp all nested access. With U still an inference
+   hole, use the immediate referent, not a speculative deeper target.
+3. Otherwise borrow the operand's own storage if its type matches U. A non-place
+   result first occupies its normal anonymous owning temporary. The borrow does
+   not extend that owner's cleanup region.
 
-`identity(reference)` without independent context transports its descriptor;
-`identity[i64](reference)`, or an independent i64 result context, selects scalar
-inspection. let saved = pointer transports it; let saved: mut T = pointer reborrows.
-move pointer transports exactly even at a reference destination. Generic checking
-freezes these operations; specialization cannot turn transport into preparation.
+Match types under public equalities and ordinary origin constraints, not desired
+trait implementations, Copy eligibility or failed permissions. Once selected, a
+plan cannot retry a deeper target or storage borrow after an access error. If no
+plan matches, diagnose the type mismatch. Box, managed handles and arbitrary user
+protocols are not safe-reference shells.
 
-Choose the nearest matching type structure before origin/access checks. Expand
-transparent aliases and follow only safe ref/mut shells, not Box, collections,
-nominal conversions or private representation. Failure never retries a deeper layer,
-type, implementation or acquisition policy. ref mut T can select descriptor storage
-while ref T reaches its target. Explicit ref/mut expressions must first be valid for
-their written operand/kind; mut pointer does not mean mut deref pointer.
+This applies to independently known shared inputs in calls, function values,
+constructors, fields, results and local initializers. A single ref binding leaf
+provides such an input; it then names the resulting target. It does not make every
+reference-valued expression a target value. Inferred plain `let p = reference`
+still binds a reference, and value capture still acquires that reference. A rigid
+unknown T keeps its checked plan under specialization. Operand-driven inference
+and generic fallback do not reopen a value input to insert borrowing.
 
-Evaluate once. Every projection/borrow retains actual ancestry, descriptor-storage
-leases and backing-data loans. Shared paths clamp nested exclusives. A shared
-descriptor can retain independently valid data after Copy; an affine descriptor in
-borrowed continuing storage cannot detach. Do not fabricate metadata leases, erase
-dependencies or lengthen origins. A narrow Copy read need not acquire its whole
-exclusive ancestor, but still conflicts with live children.
+```vero
+fn inspect(ref data: Bytes) -> int { data.len() }
+var data = Bytes.new()
+let length = inspect(data)          # Shared input borrows data; no transfer.
+let ref view = data                 # Shared target alias, not a Bytes snapshot.
+let other = view                   # Reject: Bytes is affine and view is borrowed.
+let descriptor = ref data           # Ordinary reference value.
+let same = identity(descriptor)     # Preserves the reference type.
+```
 
-Shared arguments borrow actual Copy scalars as well as affine owners. Thus
-print(x, change(mut x)) can reject; compute a before snapshot in a local when intended.
-No Copy-sensitive hidden read mode repairs this. Preparation allocates/clones nothing
-and extends no lifetime. Temporaries and outgoing loans retain their defined regions.
+A named exclusive descriptor transfers in a matching value input. Write
+`helper(mut deref descriptor)` to retain it; mut descriptor borrows its metadata
+slot and requires that slot writable. Borrowed target names avoid this plumbing:
+`fn relay(mut data: Bytes) { helper(mut data) }` names Bytes, not its descriptor.
+An explicit move always performs its promised source acquisition before any shared
+view of the acquired value; adjustment cannot cancel invalidation or move a target
+out of borrowed storage.
+
+Field selection may follow safe-reference shells to a nominal field, not extract
+its whole referent. Dot receivers have bounded adjustment; pattern decomposition
+follows the tested shape and stops at binding leaves. ref/mut/deref expressions each
+select one layer; shared-input adjustment is a separate, declared-input rule.
+Every operation evaluates once and preserves shared clamping, actual ancestry,
+descriptor-storage leases and backing loans. No adjustment grants affine extraction,
+host/device transfer or lifetime extension.
 
 ### Call preparation and exclusive activation
 
@@ -600,10 +677,20 @@ left-to-right in written order. Named arguments change positional mapping, not
 evaluation order. A pipe instead prepares its explicitly marked argument before
 any RHS evaluation, under the same direct-borrow eligibility below. The marker
 selects its receiving call; that call need not be the last call in the stage.
-An exclusive receiver adjustment, explicit mut place argument, or implicit exclusive
-reborrow of a direct descriptor place (ignoring parentheses) may prepare a reservation
-for this immediate call. This applies equally to direct and indirect calls, replace/swap, and the implicit
+An exclusive dot-receiver adjustment or direct outer `mut place` argument
+(ignoring parentheses) may reserve for this immediate call. This applies equally to direct and indirect calls, replace/swap, and the implicit
 direct target borrow of compound assignment (section 6).
+
+An explicit mut argument requests an exclusive borrow; it does not assert that
+its callee actually writes. Requiring that request at a non-receiver borrow site
+makes the access change reviewable instead of relying only on signature inspection.
+A single mut leaf likewise explicitly requests a local exclusive alias. Shared-input
+adjustment does not introduce an unmarked exclusive borrow. These requests add no
+runtime operation beyond the borrow and do not replace loan checking.
+Passing an already constructed reference is still ordinary value acquisition, not
+a fresh borrow request. Nor does absence of mut promise purity: owned resources,
+captures and cleanup may carry other effects. The separate dot-receiver adjustment
+uses its declared receiver contract.
 
 A reservation is an internal prepared operand, not a first-class `mut ` value.
 It freezes the resolved place/address and protects its initialization and identity.
@@ -613,14 +700,15 @@ writes, moves, replacement, destruction, active exclusives, and other overlappin
 reservations are not. Existing shared loans may persist only if they end before
 activation. Disjoint field reservations can coexist.
 
-After the callable/receiver and every argument have completed, check the complete
-promised access of every reserved reference, then activate all reservations together. Address formation does
+After the callable/receiver and all written arguments complete, check the complete
+promised access and activate reservations together. Direct declaration defaults
+then execute in the invocation prologue, never by inspecting a reservation value. Address formation does
 not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
 loan. Only then are exclusive descriptors delivered and invocation performed.
 Nested calls returning references and conditional reference expressions are not
-deferred merely because an enclosing call consumes them. A stored descriptor is
-eligible only for direct-place reborrowing, not arbitrary computation. A standalone `let p = mut place` creates an active loan. These are
+deferred merely because an enclosing call consumes them. A stored descriptor itself is not eligible; an explicit `mut deref descriptor`
+is eligible as a direct borrow. A standalone `let p = mut place` creates an active loan. These are
 bounded elaboration rules, not a claim that broader safe reservation forms are
 impossible.
 
@@ -646,7 +734,8 @@ References refer to initialized, aligned, valid storage under their permission
 contract. An empty slice supplies no element, addressable element permission,
 or proof that T is inhabited. Dropping a descriptor does not destroy its referent.
 
-`ref place` and `mut place` create loans; `deref reference` denotes a place.
+`ref place` and `mut place` each create one reference layer; `deref reference`
+denotes exactly one target layer.
 Borrowing also accepts a non-place operand: evaluate/acquire it into an anonymous
 owner in the applicable expression region, then borrow it. Explicit mut creates a
 writable anonymous owner, not permission to mutate an immutable named place. Thus `inspect(ref make_value())` and `inspect(ref 1)` keep their temporary owner
@@ -747,7 +836,9 @@ binders. These rules apply equally to ordinary records/enums, aliases and standa
 views; nominal fields and alias definitions cannot introduce unnamed origins.
 
 Resolve omitted and `origin _` result origins from the symbolic interface, not returned
-provenance or private call-specific facts. Anonymous literals first complete omissions from an
+provenance or private call-specific facts. A declared failure type is an owned outgoing
+result for layout, validity, dependency and origin-elision purposes too; it cannot
+hide a loan of a destroyed parameter or environment. Anonymous literals first complete omissions from an
 independently expected callable interface under section 7; the declaration defaults
 below apply where that context supplies no relationship. Explicit origins are never
 overwritten.
@@ -1014,22 +1105,24 @@ schemas. Unbounded inline layout is invalid. Type normalization and native insta
 finiteness are separate obligations in section 6.
 
 `Array[T, N]` owns N inline initialized elements; N is an int const parameter.
-Array literals `[a, b, c]` evaluate left-to-right. `[value; N]` evaluates value once
-and requires Copy even at zero length. `Array[T,N].from_fn(factory)` and
-`.try_from_fn(factory)` initialize non-Copy elements by an exclusive callable at
-indexes 0 through N-1 in ascending order. The fallible factory returns Result[T,E];
-first failure destroys the initialized prefix in ascending order before returning
-the actual E, with ordinary held-error checks. The factory is acquired even at zero
-length but not invoked. Zero-length arrays create no elements. Factory-environment
-cleanup remains real, including at zero length; on failure it follows prefix cleanup
-while protecting E. Array moves, borrowing, indexing, and cleanup use the same rules
+
+Array literals [a,b,c] evaluate left-to-right. [value;N] evaluates value once and
+requires Copy even at zero length. Array[T,N].from_fn(factory) uses an exclusive
+callback fn(int)->T and returns Array[T,N]. The fallible try_from_fn counterpart
+accepts fn(int)->Result[T,E] and returns Result[Array[T,N],E]. Visit indexes in
+ascending order; on failure protect the actual E, destroy the initialized prefix
+in ascending order, then clean the acquired factory. No later callback runs.
+Both constructors acquire the factory even at zero length but never invoke it;
+no elements exist. Neither implicitly lifts an arbitrary callback's output.
+
+Array moves, borrowing, indexing, and cleanup use the same rules
 as other owned data; no heap allocation is implied by the type. Array/list element
 cleanup runs in increasing current logical-index order, before relinquishing the
 owner's storage ownership.
 
 `List[T]` owns contiguous initialized elements; `Box[T]` owns one indirect value.
-`Box[T].new(value)` is the fatal-allocation convenience; `.try_new(value)` returns
-Result[Box[T],(T,AllocationError)] and the actual uninserted T on refusal without
+`Box[T].new(value)` is the fatal-allocation convenience; `.try_new(value)` returns Result[Box[T],(T,AllocationError)], preserving the actual
+uninserted T on refusal without
 allocating the error. `.as_ref()` / `.as_mut()` borrow its initialized T through the
 receiver; `.into_inner()` consumes the Box, transfers T, and relinquishes its storage
 ownership without destroying T. Normal Box destruction destroys T before relinquishing
@@ -1097,7 +1190,7 @@ impl[T] Slice[T] {
     pub fn view_mut[origin s](self: mut[s] Self) -> mut[s] Self
     pub fn slice[origin s](self: ref[s] Self, start: int, end: int) -> ref[s] Self
     pub fn try_slice[origin s](self: ref[s] Self, start: int, end: int)
-        -> Result[ref[s] Self, SliceError]
+        -> Result[ref[s] Self,SliceError]
     pub fn split_at_mut[origin s](self: mut[s] Self, mid: int)
         -> (mut[s] Self, mut[s] Self)
 }
@@ -1106,7 +1199,7 @@ impl[T] Slice[T] {
 An indexed value read requires T:Copy; a borrowed element does not.
 get/get_mut return None unless 0 <= index < len, without forming
 an element address. Slicing requires 0 <= start <= end <= len; try_slice returns
-SliceError.Bounds on failure, with no input borrowing. Empty slices are valid but
+Err(SliceError.Bounds) on failure, with no input borrowing. Empty slices are valid but
 provide no element permission. Shared access cannot call exclusive methods.
 ByteView uses this same interface at u8, not a separate lifetime policy.
 
@@ -1214,7 +1307,7 @@ A List also provides ordinary fallible bulk copying:
 ```vero
 impl[T] List[T] {
     pub fn try_extend_from_slice[origin src](self: mut Self, source: ref[src] Slice[T])
-        -> Result[void, AllocationError] where T: Copy
+        -> Result[void,AllocationError] where T: Copy
 }
 ```
 
@@ -1235,6 +1328,165 @@ affine owned elements instead require explicit ownership transfer. A source view
 the destination still conflicts at exclusive receiver activation, even when its
 metadata is Copy. Self-range duplication and fixed-buffer output keep their distinct
 algorithms; this API neither erases overlap nor silently allocates a temporary source.
+
+### Managed values and controlled storage
+
+Provide two complementary library layers:
+
+| Convenient values | Controlled owners |
+|---|---|
+| Text | Byte/text builders |
+| Persistent Seq and maps | Affine buffers and tables |
+| Shared[T] | Box[T] |
+| Owning text ranges | Borrowed slices |
+
+Reusable collections can require duplicable elements. General owning containers,
+inline options/results, and fixed-size aggregates must still accept arbitrary
+resource types; managed-data convenience must not constrain all generic storage.
+
+- Records remain inline unless their fields select indirection.
+- Recursive datatypes do not become silently boxed.
+- A builder's capacity guarantee cannot be invalidated by implicit sharing.
+- Recovering unique backing is explicit.
+- Retaining a small range may retain a large allocation.
+
+For example, sharing can be selected at the branching boundary:
+
+```vero
+@derive(Copy)
+enum Expr {
+    Name(Text),
+    Pair(Shared[(Expr, Expr)]),
+}
+```
+
+Algorithms reuse expressions through ordinary acquisition. The representation
+author chooses where allocation and sharing occur; constructors can encapsulate
+that choice without making every recursive helper manipulate handles.
+
+### Allocation policy
+
+Support two explicit library contracts:
+
+- **Hosted conveniences:** documented fatal-on-OOM allocation, keeping ordinary
+  programs straightforward.
+- **Recoverable allocation APIs:** explicit fallible operations under the same
+  recorded allocator policy, with recovery of actual owners and progress.
+
+These policies do not change between debug and release builds. Recoverable refusal
+must be representable without another successful allocation. Where an insertion
+promises to return an uninserted owner, it returns the actual owner.
+
+Sharing is not a substitute for compact storage. A cached seven-byte selection can
+retain an entire 8192-byte document. Independent copies or compaction remain needed
+when the application requires small retained storage or unique old-buffer recovery.
+
+### Managed backing and recovery
+
+Select reference counting, not tracing collection, for the initial managed values.
+A strong handle retains its backing; releasing the last strong handle immediately
+runs payload cleanup and releases that backing through its recorded allocator.
+Nested destruction follows the ordinary specified field order. It is not deferred
+to an unspecified collector, worker, or later allocation. Count overflow traps
+rather than wrapping. Duplication allocates no backing and calls no user copy hook;
+its retain may still require an atomic operation. Stack exhaustion has the fatal,
+no-unwind policy rather than a recoverable destructor channel.
+
+
+The managed root owns one T; each Shared[T] handle owns a strong claim on that root,
+not a duplicate T. A handle is Copy without T:Copy. Shared.new first acquires a ready T.
+Acquiring a handle requires its shared capabilities, not an exclusive acquisition
+of the hidden payload. Borrowing the payload ties that borrow and its descendants
+to a live strong handle, including real stored-descriptor leases. A weak handle is
+not such a liveness guarantee.
+
+Release is a trusted conditional cleanup operation: only the last strong release
+runs T's ordered cleanup. A live root borrow keeps a strong handle alive, so another
+handle can be released without destroying that borrowed payload. Unique extraction
+succeeds only when no other strong claim survives; together with the source handle's
+ordinary borrow check, that establishes a ready owned T on success. It does not
+silently remove a child loan or restore a suspended payload. Weak upgrades race
+through that same atomic transition and cannot revive an extracted payload.
+
+Track the root's embedded origins and possible T-cleanup uses through every handle.
+Last release may publish a borrowed resource into continuing storage exactly as T's
+Drop could. Ending a handle, or even the root, is not unconditional loan release.
+These are primitive checked root/claim/lease transitions, not private-body privilege
+or a user-defined Copy hook. They must be resolved before native emission.
+
+Shared[T] exposes only a shared borrow of T, including the ordinary clamp on
+embedded exclusives. It does
+not provide mutation of an aliased T or ownership of T through a borrowed handle.
+The trusted retain/release primitive is the explicitly contracted managed exception;
+user records compose it through ordinary fields and checked derives, not custom
+implicit-copy implementations. Generic handle cleanup follows this conditional-root
+contract, not unconditional destruction of an inaccessible T.
+
+```vero
+impl[T] Shared[T] {
+    pub fn new(value: T) -> Self
+    pub fn try_new(value: T) -> Result[Self,(T, alloc.AllocationError)]
+    pub fn as_ref[origin a](self: ref[a] Self) -> ref[a] T
+    pub fn try_unwrap(self: Self) -> Result[T, Self]
+    pub fn downgrade(self: ref Self) -> Weak[T]
+    pub fn ptr_equal(self: ref Self, other: ref Self) -> bool
+}
+impl[T] Weak[T] {
+    pub fn new() -> Self
+    pub fn upgrade(self: ref Self) -> Option[Shared[T]]
+}
+```
+
+Here alloc denotes std.alloc. try_new returns its actual uninserted T on allocation
+refusal without allocating the error; new is the fatal hosted convenience.
+
+Weak[T] is also Copy without T:Copy, retaining only its control block. Weak.new()
+creates an empty weak handle without allocation or a T. It does not keep T alive.
+Shared.downgrade borrows a strong handle to create a weak one. An upgrade either
+returns a new strong handle to the
+same live allocation or None. The control block survives until the last weak handle
+ends. Strong cycles are not collected and can retain resources indefinitely; weak
+edges or explicit cycle breaking are the application's responsibility. Weak upgrade
+and strong-count changes are synchronized. Ownership counts are atomic; this does
+not synchronize payload mutation or make arbitrary T safe to send or share.
+Concurrency APIs and their transfer proofs remain a later qualification boundary.
+
+Consuming `try_unwrap` returns the actual T when the caller owns the only strong
+handle; otherwise it returns the actual unchanged strong handle as refusal data.
+Because Shared[T] is Copy, write `(move shared).try_unwrap()` to relinquish a named
+handle. Calling `shared.try_unwrap()` instead acquires another handle and preserves
+the original, so uniqueness cannot be assumed. A freshly returned handle flows
+directly into the consuming operation without an extra duplicate.
+An outstanding weak handle need not prevent extraction: it cannot upgrade after
+extraction wins the strong-count transition. A live borrow of the consumed handle
+still blocks consumption. No implicit copy is a fallback for failed uniqueness.
+An explicitly copying extraction is a different operation and requires T:Copy or
+another explicit copying capability.
+
+Text is immutable validated UTF-8 backed by shared bytes. Its owning ranges may
+retain the whole backing allocation. Seq[T] requires T:Copy; persistent maps require duplicable keys/values. They share
+immutable nodes. Duplicating a root does not traverse its elements; updates may
+copy a path and duplicate affected values. Arbitrary-resource collections instead
+use affine List/table storage or explicit Shared elements. Updates and compaction are
+explicit library operations with allocation and traversal contracts; their internal
+reuse cannot change any old value. Shared identity is separate from value equality.
+
+Builders and buffers remain affine, mutable, contiguous owners. Freeze consumes the
+builder and may transfer compatible backing into a managed value without copying;
+its contract states validation, allocation and failure. Thawing does not silently
+copy: unique recovery either succeeds with the actual backing or refuses with the
+actual managed value. A range must cover the complete backing accepted by that
+conversion; uniqueness alone does not turn a seven-byte range into a whole-buffer
+owner. A named Copy value must be moved into recovery. Copying conversion has a
+separate name. A reservation belongs
+to the affine owner and cannot acquire aliases merely because a later operation
+would find COW convenient.
+
+The text reload witness therefore has two deliberately different operations:
+retain an owning range when retaining the old allocation is acceptable; copy the
+seven selected bytes into independent backing before replacing the document when
+recovering and mutating the old 8192-byte allocation is required. Duplicating a range
+never upgrades the first contract into the second.
 
 ## 5. Matching, destructuring, and control flow
 
@@ -1266,7 +1518,8 @@ exclusive slot lending still retains its real storage lease. Every shared shell
 clamps nested access read-only. Apply the same recursive adjustment to declaration,
 conditional, and yielded for-item patterns, not a separate match-only mode.
 Reference matching never extends a temporary or changes acquisition by specialization.
-The old `match move` and `match mut` forms are not retained as aliases.
+`match move value` explicitly forces transfer; `match mut value` borrows the
+written place. Neither introduces an extra matching mode.
 
 Patterns are `_`, a binding name, a writable binding leaf `var name`, a
 [place-binding leaf](#place-binding-leaves) `ref name` or `mut name`, tuples,
@@ -1430,8 +1683,7 @@ declaration admit a refutable pattern. The else block must have no continuing ed
 return, break/continue to an enclosing loop, propagation, or divergence must leave
 before the following statement. Check that property from the ordinary structural
 control flow and public inhabitation facts, not a private body's apparent behavior
-or a favorable instantiation. A possibly successful `?` alone is not divergence;
-its success path must also exit. The else remains source-checked when unreachable.
+or a favorable instantiation. A possibly successful try alone is not divergence; its success path must also exit. The else remains source-checked when unreachable.
 There is no pattern guard or failure binder; ordinary alternatives are permitted
 under the same per-name binding and ordered-selection rules as match.
 
@@ -1506,7 +1758,9 @@ operands preserve completed effects but do not perform the unfinished operation.
 Constant-condition branches still type-check. Reachability is structural, not
 prediction of runtime termination or favorable specialization.
 
-never is a reserved, uninhabited primitive type with no values or constructors.
+never is a reserved uninhabited primitive with no values or constructors. The sealed
+compiler property Uninhabited publishes checked positive emptiness; no unchecked
+user implementation asserts it.
 Records need inhabited fields; enums an inhabited variant; references/Box need
 inhabited referents; empty lists/slices/arrays can be inhabited
 without elements. Use least fixed points over recursive nominal declarations.
@@ -1604,10 +1858,13 @@ retain their separate rules; elided input origins create no extra explicit vecto
 
 Resolve each local inference region in these stages:
 
-1. Saturate available public argument, annotation, expected-result and callable
-   constraints, including the active omission requirements of value defaults. Prepare independently determined inspection destinations; collect
-   unresolved operands' unprojected fallbacks simultaneously as specified under
-   [reference inspection](#reference-inspection).
+1. Expose input shapes supplied independently by public declarations, explicit type
+   arguments, annotations and expected contracts. Select shared-input adjustment
+   under section 2; infer otherwise unknown value inputs from operands' own types,
+   including reference layers. Saturate the resulting public argument and callable
+   constraints. Operand-driven discovery of a reference type does not reclassify a
+   value input as a borrowing input. Direct declaration defaults check at fixed
+   types; they do not select an omitted F/W.
 2. At a fallback boundary, collect declared defaults for every eligible unresolved
    parameter before applying any of them. Install each declared fallback at most
    once and solve those equations together, including dependencies on earlier
@@ -1632,22 +1889,20 @@ imposed on every application.
 Thus `fn f[T = i64](value: T) -> T` infers u8 for a typed byte and preserves the
 descriptor type for an otherwise unconstrained reference argument. An untyped
 integer can use i64 before numeric literal defaulting; `_` permits the same fallback,
-not a second inference policy. An independent i64 result or explicit `f[i64]`
-instead fixes a scalar input that can inspect a reference. Two calls imposing i64
+not a second inference policy. An independent i64 result or explicit `f[i64]` fixes a scalar input; a reference
+operand then rejects instead of becoming a snapshot. Two calls imposing i64
 and u8 defaults on the same still-unbound local root reject together. Explicit
 arguments or independent constraints can fix that root before either default applies.
 
-A default may unlock a previously unavailable contextual case. With no independent
-result context and an outer parameter default Mark[i64], `keep(.Item(ref number))`
-can first obtain that public enum identity and then inspect the i64 payload. In
-`keep(Mark.Item(ref number))`, the qualified constructor already supplies its identity:
-payload inference retains the reference argument before fallback, so the result is
-Mark[ref i64], not a snapshot. An independent Mark[i64] result annotation instead
-fixes either payload path as scalar before operand fallback. Write explicit arguments
-or annotations when that ownership-relevant choice should be fixed.
 
-An unapplied named generic function preserves its declaration binders, labels,
-defaults and conditional requirements as a static function item. Each call
+A generic fallback may unlock a contextual enum identity, not convert a payload.
+With outer default Mark[i64], `keep(.Item(ref number))` rejects: ref i64 is not i64.
+Qualified `keep(Mark.Item(ref number))` may infer Mark[ref i64] before fallback
+and retains the actual loan. A Mark[i64] annotation rejects either reference payload.
+
+An unapplied named generic function preserves declaration binders, labels and
+requirements as a static function item. Value defaults are available only through
+direct declaration calls, not a local binding of that item. Each call
 instantiates them independently. Explicit brackets fix their written prefix;
 written _ requests a local inference hole, while unwritten binders remain universal.
 Thus an empty list retains all binders on an unapplied item, unlike completing a call.
@@ -1687,154 +1942,49 @@ known operands with the same overflow/rounding rules as runtime; known failing
 constant operations diagnose. Unsupported symbolic proofs diagnose distinctly.
 Const parameters and physical type arguments are not subtyped by origin variance.
 
+
 ### Value defaults and call-shape contracts
 
-A value parameter may declare name: Type = expression. Defaults run at invocation,
-not declaration or closure construction, and only when omitted. Explicit operands
-evaluate once in written order under the selected public contracts. Validate/activate
-their reservations, establish supplied values in final logical parameter storage,
-then initialize omitted parameters in declaration order. Defaults see earlier
-parameters and their lexical environment, not themselves or later parameters.
+A named declaration parameter may use name: Type = expression. Direct calls through
+that declaration, an import alias or a selected dot method may omit it. Defaults
+run only on omission, at invocation under fixed types, origins, requirements and result type.
+They cannot choose an omitted generic type, publish shape-specific equations,
+change callable arity or relax the body contract.
 
-Defaults and the body share initialization, permission and actual-loan state.
-Defaults can read/borrow/mutate permitted inputs, transfer earlier owners or return
-early. There is no second frame move or all-parameters-ready barrier. For example:
+Callable bounds, function pointers and local function values require complete arity,
+even when a local value denotes a known declaration. Anonymous literals have no
+value defaults. There are no = _ promises, omitted predicates, omission masks,
+intersection-selected call shapes, parameter metadata or default-type reflection.
+Callable-constraint aliases remain transparent names for a complete contract.
 
-```vero
-fn forward(first: Text, second: Text = first) -> Text { second }
-```
+Written operands evaluate once in source order. Activate their eligible reservations,
+then initialize omitted parameters in declaration order in the invocation prologue.
+Defaults see earlier final logical parameter slots and the declaration's lexical
+scope, not themselves/later parameters/caller locals. No second frame move may
+invalidate their loans. Every parameter must be initialized and jointly usable at
+body entry. A default cannot consume an affine earlier parameter while promising
+both, or retain a child that prevents an earlier input's promised access. Temporary
+reads or mutation through an earlier reference may finish before the body.
+Defaults cannot return/break into the body. A default may propagate through the
+declaration's ordinary return carrier under the same public protocol as its body;
+that return type remains the interface even when every argument is supplied.
 
-Omission transfers first into second; an unconditional later read of first rejects.
-Supplied second skips that effect. Early exits preserve completed effects and actual
-outgoing owners, not rollback.
+The root of each omitted initializer has an invocation-duration auxiliary region.
+Nested blocks/control heads retain their own regions. This is a construction-time
+rule, not use-directed extension. After protecting success/error and cleaning inner
+regions, destroy initialized parameters in reverse position, each followed by its
+remaining default auxiliaries in reverse completion order, then a consumed receiver.
+This also applies to prologue failure, including supplied later slots. Skip actual
+absent/transferred components. Supplied-argument auxiliaries keep their caller region.
+Moving a carrier does not move its backing region. No default view may escape dead
+invocation backing; cleanup must remain compatible with every outgoing holder.
 
-Each omitted parameter has an invocation-duration auxiliary region for anonymous
-owners formed at the ROOT of its initializer. Thus output: mut W = mut io.stdout()
-can borrow a freshly owned handle through the body. Nested blocks, control heads and
-nested invocation defaults retain their own cleanup boundaries: merely occurring
-inside a default does not hoist their locals. This assigns a region at construction,
-not lifetime extension inferred from later uses.
-
-After protecting the outgoing value and cleaning crossed inner/body-local regions,
-clean parameters in reverse declaration position. For EACH parameter, destroy its
-remaining initialized contents, then its remaining default auxiliaries in reverse
-completion order, before the preceding parameter. Include supplied later parameters
-even if an earlier initializer exits. Skip absent/transferred components, not an
-auxiliary whose borrower moved. Partial construction uses ordinary partial-aggregate
-cleanup. Finally clean a consumed environment. Caller-side supplied-argument
-auxiliaries retain their caller region.
-
-Check every cleanup step against outgoing values, continuing storage and actual
-post-transfer contents. Moving a borrowing carrier does not move its backing
-auxiliary's region. Moving a later carrier into earlier parameter storage may reject
-because that earlier owner's destructor would run after its backing default owner.
-Moving an earlier owned parameter forward remains valid when its dependencies allow.
-Ending a carrier can publish rather than release borrowing. Defaults cannot return
-views into frame-owned backing; externally backed defaults may return views under
-their declared relationship.
-
-The PUBLIC callable contract is indexed by supplied/omitted parameters. Publish
-omission-specific type equalities, bounds, origin relationships and invocation access.
-For output: mut W = mut io.stdout(), omitted(output) implies W = io.Stdout.
-This is not a generic fallback: supplied output selects its actual writer type;
-explicit W = File with omitted output rejects. A rigid outer W is not replaced.
-
-A supplied borrowed input retains its external quantification. An unfixed omitted-only
-origin may use an invocation-local witness. One symbolic body contract carries these
-conditional facts; do not recheck source per call mask. Existing invariant carriers,
-explicit fixed origins and correlations with other inputs cannot silently shorten.
-A declaration advertising omission must implement its result contract for that shape;
-an invalid local-borrow escape cannot be hidden by deleting the omitted shape.
-
-Publish the exact checked type of a default, including
-[anonymous closure identity](#contextual-closures-and-captures), public properties
-and origins. Omission requires the supplied/rigid type to agree
-with it; do not recheck an anonymous default as arbitrary F or fnptr. A private name
-does not hide identity or Copy. Use an ordinary producer with an explicit opaque
-return when representation independence is desired. Changing a concrete default's
-type can change the public interface.
-
-Handwritten callable requirements use parameter: Type = _ to promise an
-implementation-provided default; they do not copy its initializer. Guarded predicates
-where omitted(parameter) => predicate restrict that call shape. A callable must
-support every shape promised by its required interface, including origin domains and
-receiver access. Supplied-only interfaces may project one shape. A callable-constraint
-alias uses trait Name[binders] = requirement where bounds; it is transparent, not a
-new implementable nominal trait, object or wrapper. For example:
-
-```vero
-pub trait SummaryCall[D] = (
-    for[P: mut fn(u64) -> bool]
-        fn(document: ref Document, keep: P = _) -> Result[Summary, SummaryFailure]
-        where omitted(keep) => P = D
-) where D: mut fn(u64) -> bool
-```
-
-The provider's public contract can infer D; it is not chosen by hidden representation
-inspection. Public aliases preserve binder/label/default identity.
-
-Outer alias arguments are fixed for each helper application, not universal
-invocation binders. For example:
-
-```vero
-trait InstallCall[T, F] =
-    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
-where T: Ranked, F: fn(ref T) -> bool
-```
-
-Matching a known provider against InstallCall[T,F] must establish both supplied
-and omitted shapes. Its public omission equation F = D[T] can therefore infer an
-outer helper argument F; the helper body then checks with that rigid F and its
-public bound. No producer or metadata query is required merely to keep F generic.
-This differs from `for[T,F] ... keep:F = _`, which promises omission for every
-admitted F. Nor does = _ alone make every provider determine a unique unknown F.
-An abstract bound that discarded omission cannot recover it by inspecting the
-actual implementation. The [cache helper](specimens/numeric-report/application/cache.vro)
-exercises this inference, retained installer ownership and supplied replacement.
-
-A callable requirement may instead project a supplied/omitted shape of one provider
-contract. Retained ordinary parameters match its public slots in declaration order;
-written labels must agree. An unnamed retained slot selects the immediately next provider
-position after the preceding retained slot, or the first position initially. A named
-slot may skip only defaultable positions. Thus mixed requirements have one mapping;
-a wholly positional projection retains a prefix. Every absent provider parameter
-must be defaultable. Its initializer still executes in the
-original invocation/storage, with the provider's parameter and auxiliary cleanup
-order. Projection does not synthesize a replacement default or reorder evaluation.
-
-Match the required invocation domain and result against the public provider contract.
-Generic arguments hidden by the projection must be uniquely resolved by those
-constraints, including exact default types or applicable declared fallbacks. A bound
-alone does not select an arbitrary implementing type. Prove compatibility throughout
-the required domain, not by rechecking source at selected examples. For example,
-a default whose type depends on T can resolve a hidden F separately for each T;
-one outer constant D is not required. A value initializer F.make() at an already
-selected F does not by itself make an unresolved F inferable.
-
-Intersect callable requirements with + to expose several shapes of that same target.
-Normalize duplicate or entailed views using ordinary public interface adaptation;
-adding an implied requirement does not change call meaning. For example, shared
-invocation already admits compatible consuming invocation, and a universal view can
-entail its monomorphic projection. Select a remaining view by supplied argument
-positions/labels before input preparation or access checking. Overlapping views
-must determine the same checked call plan, including
-parameter mapping, generic instantiation, result and access; otherwise diagnose
-ambiguity. Do not search input types, return context or failed access for a preferred
-view. This does not introduce independent overload implementations.
-
-Only the view's binders and parameters are exposed for invocation through that bound.
-An omitted-shape view can hide F. When its result needs that exact dependent type,
-use a [provider-result constraint and projection](#public-invocation-results).
-An unguarded = _ on a universal F still does not introduce a type-selecting default
-witness. A default expression calling an independent producer can instead relate F
-to that producer's projected result through an ordinary omission-specific equality.
-When an inline default independently determines F, a public parameter-type query
-can name it even if another input already contains F. This does not solve a genuine
-recursive F equation or expose a slot absent from the selected public view.
-Naming F also constructs no initial previous:F; such an API still needs an ordinary
-seed or base case. Callable-bound projection is not an implicit conversion of a
-runtime pointer to a different pointer ABI or a universal type-polymorphic runtime
-value.
+Trait methods may declare concrete defaults checked under the trait contract.
+Overrides inherit that canonical initializer; no implementation-selected = _ exists.
+Full callable adaptation never synthesizes or evaluates defaults. A type-selecting
+API instead needs a named producer and separate full-arity operations. The
+[cache application](specimens/numeric-report/application/cache.vro) makes that
+restructure and its intentionally changed unused-argument cleanup observable.
 
 ### Typed packs
 
@@ -1862,9 +2012,9 @@ value lookup; leading dot explicitly requests a case and never searches local na
 The enum identity must be determined by ordinary public type constraints independently
 of the case name. An annotation, a scrutinee, a selected parameter/result contract,
 or later local uses may supply it. Constraints may flow through constructors and
-ordinary generic call/callable contracts: `lookup.ok_or(.Missing(name))?` and
-`result.map_err(.Read)?` are admitted when the enclosing Result and selected public
-interfaces determine that enum. Do not require textual adjacency or a particular
+ordinary generic call/callable contracts: `lookup.ok_or(.Missing(name))` and
+`result.map_err(.Read)` are admitted when the selected public Result interfaces
+determine that enum. These construct data, not failure control. Do not require textual adjacency or a particular
 inference traversal order. Do not search visible enums, choose an overload, inspect
 a hidden body, or invent an empty error to discover an identity. If it remains
 undetermined, require qualification even when only one visible enum has that case.
@@ -1940,13 +2090,15 @@ Bounds inside a higher-ranked contract retain that contract's domain and do not
 become unconditional outer assumptions. Default method bodies are checked once
 under the trait's assumptions, not by examining later implementations.
 
-Each trait implementation selects its ordinary associated types. Named associated
-families may bind origins with an explicit admissible domain. Type-parameterized
+Each trait implementation selects associated types or inherits their checked
+defaults. Named associated families may bind origins with an explicit admissible
+domain and may have a checked default throughout that same domain. Type-parameterized
 named families and unrestricted higher-kinded types are outside the initial subset.
 The compiler-generated families for [opaque method returns](#trait-method-return-families)
 and [callable signature witnesses](#public-invocation-results) can be indexed by
 invocation arguments. Naming those existing types does not add user-defined
 type-constructor parameters, arbitrary type functions or general higher-kinded inference.
+
 
 ```vero
 trait Iterator {
@@ -1960,7 +2112,8 @@ trait IntoIterator {
 }
 trait Lender {
     type Item[origin a] where Self: origin a
-    fn next[origin a](self: mut[a] Self) -> Option[Self.Item[origin a]]
+    fn next[origin a](self: mut[a] Self)
+        -> Option[Self.Item[origin a]]
 }
 impl[origin d] Lender for Lines[origin d] {
     type Item[origin a] = ByteView[origin a] where Self: origin a
@@ -1968,17 +2121,9 @@ impl[origin d] Lender for Lines[origin d] {
         self.next_line()
     }
 }
-```
-
-The standard library supplies ordinary exclusive-reference forwarding and the
-self-conversion blanket implementation:
-
-```vero
 impl[origin d, I: Iterator] Iterator for mut[d] I {
     type Item = I.Item
-    fn next(mut self: Self) -> Option[Self.Item] {
-        self.next()
-    }
+    fn next(mut self: Self) -> Option[Self.Item] { self.next() }
 }
 impl[I: Iterator] IntoIterator for I {
     type Item = type[I as Iterator].Item
@@ -1986,6 +2131,12 @@ impl[I: Iterator] IntoIterator for I {
     fn into_iter(self: Self) -> Self.Iter { self }
 }
 ```
+
+An ordinary Iterator's Item is independent of the fresh next-call receiver.
+Fallible sources may use Result[T,E] as that ordinary item. Lender may index its
+whole item by the receiver origin, including any success or error references.
+A retained error can therefore prevent retry just as a retained successful item can.
+For-loops do not implicitly propagate or discard Result items.
 
 The target-bound self names the stored mut I descriptor. Dot lookup selects its
 already matching I receiver before borrowing the wrapper's metadata slot; it does
@@ -2092,29 +2243,52 @@ may borrow a dead candidate-local slot. A stored lending adapter retains its
 actual adapter storage lease and is not a lifetime-neutral replacement for a free
 selector whose temporary predicate ends before the selected item.
 
+### Fallible iteration and owned recovery
+
+Iterator has one next/Item protocol. Result-valued items represent per-step
+outcomes without a second throwing next channel. Ordinary map preserves the
+callback's entire output, even when that output is itself Result data; it does
+not automatically flatten or propagate it. Fallible traversals and selectors
+explicitly interpret Result outcomes. Pure wrappers may use E=never; a pure
+callback returning T does not silently become a callback returning Result[T,E].
+
+Independent source and callback errors use ordinary domain types and explicit
+mapping. No root with_error adapter, automatic error sum, implicit boxing or
+private-body inspection selects a chain's error domain. An application may stop,
+recover, or continue after an error item only according to the source's published
+progress contract; an Err is neither automatic exhaustion nor proof of retryability.
+
+A state-recovering fold intercepts the returned error before destroying its
+surrounding iterator and state, then returns those actual progressed owners.
+On step failure the current item has already been acquired by the callback;
+recovering that item requires the callback's error contract to return it.
+Neither fold nor cleanup reconstructs an accepted prefix or replayable state.
+
+Lending selection may return an error containing the actual candidate. Fresh
+predicate-call borrows must end before moving that candidate into an outgoing
+payload. A callback that can retain such a borrow needs a different public
+contract. Dropping temporary predicate configuration does not end loans in the
+selected item or error. These obligations apply to ordinary Result payloads,
+not a separate error-origin family attached to the callable.
+
 ### Implementation method signatures
 
 A method in `impl Trait[Args] for Type` has one independently selected requirement.
 It may omit parameter types, its result annotation, or its whole method-binder list.
 Complete those parts from the substituted trait declaration, not body uses, actual
-callers or a choice among overloads. An omitted result is that requirement's result,
-not void. Defaults, bounds, domains, input/result correlations and public labels
+callers or a choice among overloads. An omitted result inherits that requirement's
+result, including its ordinary Result payloads, rather than defaulting to void. Defaults, bounds, domains, input/result correlations and public labels
 remain the trait's contract. Outside trait implementations, result omission instead
 means the fixed `void` result, including in trait requirements and default bodies;
 parameter types still declare the interface. Associated type/family definitions remain
 explicit.
 
-A trait requirement's value-default expressions belong to that canonical interface
-and are inherited by overrides, not replaced according to the caller's concrete
-versus trait spelling. A requirement may instead use = _ to promise an
-implementation-provided initializer under its explicit public omission requirements.
-The implementation must support every promised shape without stronger type/origin/
-access conditions. It cannot turn a universal default promise into a concrete-only
-one. Default code is checked in its defining lexical scope and uses its declared
-parameter permissions; inherited code maps to the same final parameter slots by
-position, independently of implementation-local names or slot writability. Its
-auxiliary regions and early returns use the ordinary invocation rules. Formatting preserves whether a result annotation was written: removing an
-explicit result on an implementation method could change its inherited contract.
+
+A trait requirement's concrete defaults belong to its canonical declaration and are
+inherited by overrides, not replaced by concrete versus trait spelling. They check
+at fixed types across the declared domain. Parameter slots map by public position,
+not body-local names. Auxiliary regions and failure exits follow ordinary invocation.
+Formatting preserves written versus inherited result annotations.
 
 An omitted method-binder list introduces fresh rigid binders without adding the
 trait's binder names to body scope. Existing implementation/enclosing names keep
@@ -2189,7 +2363,7 @@ pub trait BitNot {
     fn bit_not(self: Self) -> Self.Output
 }
 
-@copy
+@derive(Copy)
 pub enum Ordering { Less, Equal, Greater }
 
 pub trait Equal[Rhs = Self] {
@@ -2218,8 +2392,8 @@ Unary minus calls Neg.neg; ~ calls BitNot.bit_not. All value methods acquire the
 operands once, left-to-right. Self may itself be a reference: an implementation for
 ref Owner acquires descriptors, not Owner. There is no implicit borrowing fallback from
 owner + other to ref owner + ref other, or automatic nominal forwarding between those implementing
-types. Primitive reference inspection selects the primitive input before these
-ordinary trait operations; it does not add a reference implementation. Output is
+types. Reference operands retain their own types: deref or a target binder explicitly
+selects a primitive. Operator syntax does not insert scalar inspection. Output is
 sized but otherwise unconstrained; it may be a borrowing owner or
 an ordinary Result, with no success lifting or implicit error conversion.
 
@@ -2243,12 +2417,11 @@ nominal-reference forwarding, or fallback to `place = place + right`. Implementa
 use ordinary mutation/replacement; elaboration never extracts an affine value from
 borrowed storage, inserts a clone, or installs a placeholder.
 
-For a statically known numeric primitive behind safe-reference shells, first resolve
-the corresponding terminal place, exactly as with explicit dereferences. Shared
-clamping may reject mutation; it does not cause a retry at a descriptor slot.
-An immutable descriptor binding can therefore support parent += 1 without making
-its metadata writable. A nominal or symbolic target keeps its exact type; there is
-no generic AddAssign forwarding inferred from a later specialization.
+
+Compound assignment selects its written place's exact type. A target binder already
+denotes T; a reference binding denotes a descriptor slot. Write deref descriptor +=
+value for its target. There is no primitive-only implicit dereference or forwarding
+inferred from specialization.
 
 Resolve the target's place/type once under these rules. `place += right`
 then prepares exactly the call `ops.AddAssign[Rhs].add_assign(mut place, right)`:
@@ -2257,8 +2430,7 @@ access, activate and invoke once. Here Rhs is the right operand's resolved type,
 not an alias named Rhs in user scope. Temporary shared RHS reads can finish before
 activation, including `x += x` for a primitive. Retained overlapping references,
 conflicting writes, moves, growth and cleanup still reject. References created while
-evaluating the place do not become reservations retroactively. For a reference not
-subject to primitive inspection, Self remains that reference type. Explicit deref still selects a particular layer, including when a nominal
+evaluating the place do not become reservations retroactively. For a reference-typed written place, Self remains that reference type. Explicit deref still selects a particular layer, including when a nominal
 reference implementation rather than its referent is intended. Plain assignment
 always replaces its written place: parent = mut other rebinds a writable descriptor;
 parent = 1 does not assign through it. Use deref parent = 1 or a target binding for
@@ -2290,31 +2462,16 @@ context. Increment/decrement and logical compound assignments are not included.
 
 ### Operator selection and shared comparisons
 
-For a left operand statically known through safe-reference shells to a bool or
-numeric primitive, select that primitive's existing operation before trait lookup.
-Value arithmetic reads the primitive as with explicit dereferences; comparison
-prepares shared access to the terminal place, not an early snapshot. Compound
-assignment uses the terminal place as specified above. Primitive RHS contracts
-supply their ordinary expected scalar type. Before numeric literal defaults, a
-statically known primitive RHS, including its safe-reference terminal, may likewise
-type a numeric-literal left operand for homogeneous arithmetic or comparison.
-Thus both reference + 1 and 1 + reference use a known i64 target as i64; there is
-no width conversion or trait search. Conflicting primitive constraints diagnose.
-Shifts are different: their count retains its own resolved integer type and never
-types the left operand; absent other context, only that left literal defaults.
-This preparation is not a new implementation of Add or AddAssign for reference
-types. A qualified method or function value with the same selected
-primitive input contract uses the same inspection rule.
 
-Otherwise the left operand keeps its exact type, including nominal references and
-unknown generic types. No operator search follows arbitrary shells or a desired
-Output to find an implementation. An unconstrained generic `add[T](a: T, b: T)`
-therefore does not acquire reference Add implementations merely because inline
-primitive inspection is available. Passing known ref int operands can require
-`add[int]`, an independent int result context, or an explicitly borrowed helper
-contract; failure of a reference bound does not retry with int. The same defaults
-and fixed-identity selection rules then apply to value operators and compound
-assignment, with Self selected by that left value/place type.
+The left operand's own resolved type selects Self before trait/access checking.
+Value arithmetic acquires operands; a reference is not implicitly peeled to a
+primitive. Use deref or a target binder. Numeric literals may receive context from
+an independently known actual operand type, not its referent or implementation
+search. Shifts retain their count's own integer type and do not type the left literal.
+A generic add[T](a:T,b:T) needs its declared capability; ref int does not silently
+become int. Explicit add[int] with reference operands also rejects. Desired Output,
+failed bounds and failed access never select another type.
+
 Rhs = Self is an ordinary declaration default: the named interface T:Add[Output=T]
 selects homogeneous addition, while heterogeneous bounds supply Rhs. A qualified
 value application such as ops.Add.add(left, right) infers Rhs from ordinary input
@@ -2330,21 +2487,26 @@ from a desired Output. Ordinary local inference still constrains numeric literal
 A method function value likewise fixes Self through its receiver-parameter type,
 not its result; its calls require the declared explicit arguments.
 
-Equal/PartialOrder prepare shared operand access without acquiring non-Copy owners.
-Their two method origins are fresh and independent per invocation, including from
-origins embedded in Self/Rhs; input well-formedness supplies only necessary outlives
-bounds. Public labels are self and right. Qualified ordinary calls use the same
-expected shared-input preparation, including matching owner borrowing. Comparisons
-still retain shared access rather than taking early scalar snapshots.
+
+Comparison syntax elaborates to shared borrows at the operands' own Self/Rhs types,
+not affine acquisition or reference peeling. Both method origins are fresh and
+independent; well-formedness supplies only necessary bounds. Public labels remain
+self/right. Qualified calls admit the ordinary shared-input adjustment; explicit
+`ref left` and `ref right` select the same Self/Rhs types as the operator even when
+the operands are themselves references. This fixed operator elaboration retains
+access rather than taking early scalar snapshots.
+Standard homogeneous reference equality compares readable referents under their
+Equal requirements, not addresses. Shared[T] similarly compares T when T:Equal;
+Shared.ptr_equal is the separate explicit allocation-identity operation.
 
 | Comparison | Exactly one selected method call | True result |
 |---|---|---|
-| == | Equal.equal(left, right) | Returned bool |
-| != | Equal.equal(left, right) | Logical negation of returned bool |
-| < | PartialOrder.partial_compare(left, right) | Some(Less) |
-| <= | PartialOrder.partial_compare(left, right) | Some(Less) or Some(Equal) |
-| > | PartialOrder.partial_compare(left, right) | Some(Greater) |
-| >= | PartialOrder.partial_compare(left, right) | Some(Greater) or Some(Equal) |
+| == | Equal.equal(ref left, ref right) | Returned bool |
+| != | Equal.equal(ref left, ref right) | Logical negation of returned bool |
+| < | PartialOrder.partial_compare(ref left, ref right) | Some(Less) |
+| <= | PartialOrder.partial_compare(ref left, ref right) | Some(Less) or Some(Equal) |
+| > | PartialOrder.partial_compare(ref left, ref right) | Some(Greater) |
+| >= | PartialOrder.partial_compare(ref left, ref right) | Some(Greater) or Some(Equal) |
 
 None makes all four ordered comparisons false. In particular, <= does not expand
 into < or ==, > does not reverse operands, and >= is not not (left < right). A comparison
@@ -2358,7 +2520,7 @@ assumptions.
 IEEE NaN remains unequal to itself. Heterogeneous implementations imply no reverse
 implementation; Equal[Rhs] alone implies no ordering.
 
-`@equal` on a struct or enum declares one checked `Equal[Self]` implementation
+`@derive(Equal)` on a struct or enum declares one checked `Equal[Self]` implementation
 with field-wise structural equality. A record compares fields in declaration order;
 an enum first requires the same variant, then compares that variant's payload in
 declaration order; empty variants equal themselves. Comparison short-circuits at the
@@ -2376,14 +2538,14 @@ trait goals do not prove themselves. A concrete field with no usable Equal
 implementation diagnoses at the marker. A manual `Equal` implementation that
 overlaps the generated one conflicts and diagnoses. The standard library supplies
 ordinary `Equal` implementations for primitives, tuples, references, Option/Result, and its
-containers under their element requirements; `@equal` does not synthesize them for
-library types. `@equal` does not derive `PartialOrder`, ordering, hashing,
+containers under their element requirements; `@derive(Equal)` does not synthesize them for
+library types. `@derive(Equal)` does not derive `PartialOrder`, ordering, hashing,
 formatting, or a heterogeneous `Equal[Rhs]`.
 
 Unary logical not  and binary and/or remain bool operations. A generic arithmetic API
 declares its needed Output equality rather than assuming every Add returns Self.
 No implicit structural-equality/order implementation or allocation-freedom follows
-from implementing these ordinary methods; `@equal` is the explicit exception.
+from implementing these ordinary methods; `@derive(Equal)` is the explicit exception.
 The [numeric operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
 compares borrowed checked arithmetic with an owning, resource-preserving offset
 operation and a genuinely partial interval order.
@@ -2408,18 +2570,25 @@ silently strengthen an ordinary callable interface.
 
 ### Receiver adjustment and function values
 
-A named method declares its self parameter: owned `Self`, `ref Self`, or `mut Self`.
-Dot invocation prepares its declared receiver type, then acquires the prepared value:
-an owning receiver uses ordinary selected-type preparation, a shared receiver
-borrows/copies its descriptor, and an exclusive receiver elaborates a reborrow.
-A directly written move receiver suppresses that preparation just as in free calls. It does not
-invent a writable descriptor slot or take an affine value out of borrowed storage.
-The adjustment is fixed before access checking and follows ordinary reservations.
-Field/method lookup may follow reference shells. Ordinary arguments use type-directed
-[reference preparation](#reference-inspection). Dot syntax additionally permits
-exclusive owner borrowing for a declared exclusive receiver. A qualified call such as Type.method(mut value, ...)
-supplies its receiver as an ordinary argument. Qualified methods, free functions
-and function values therefore use the same selected-input preparation.
+
+A method declares owned Self, ref Self or mut Self. Dot lookup selects its public
+method and receiver adjustment before access checking; failure never retries.
+Shared/exclusive receivers may borrow an owner or reborrow their matching target
+through safe-reference shells, preserving clamps and actual leases. An exclusive
+receiver may reserve for that immediate call.
+
+An owned receiver needs an operand already of Self; it cannot peel a descriptor to
+duplicate its referent. Write deref explicitly. A target binder already names Self,
+so ordinary acquisition may duplicate a usable Copy target, not extract an affine
+one. True move still requires owned storage. Named managed values must be moved
+into uniqueness-sensitive recovery.
+
+Qualified methods supply their receiver as an ordinary argument. A known shared
+input may borrow in `Type.method(value,...)`; a fresh exclusive borrow still writes
+`Type.method(mut value,...)`. Free, generic and function-value calls apply the same
+public input rules. Helper extraction cannot invent target snapshots or implicit
+exclusive reborrows, and specialization cannot alter the checked plan. Dot lookup
+does not search for a reference-Self owning method as a borrowing fallback.
 
 When a reference and its referent both implement the same trait method, an already
 matching reference receiver is used before introducing a borrow of the reference's
@@ -2484,10 +2653,10 @@ Reference-shell callable lookup uses the same checked receiver adjustment for bo
 invocation and callable-bound satisfaction. A shared target receiver can forward
 through ref F or mut F. An exclusive target receiver can forward through mut F when
 the wrapper's invocation supplies exclusive access; shared wrapper access cannot
-upgrade it. An owning target receiver requires ordinary acquisition of F: a reference
-cannot move an affine pointee out of storage, while proved Copy acquisition remains
-allowed. Borrowed forwarding uses the actual target; it does not invent writable storage
-or allocate an adapter environment.
+upgrade it. An owning target receiver is not silently forwarded through a reference. Explicitly
+acquire a Copy target with deref if wanted; an affine pointee cannot be extracted. Borrowed forwarding uses the actual target; it does not invent writable storage
+or allocate an adapter environment. It preserves the target's existing result
+family and its published bounds, not a fresh wrapper-associated output identity.
 
 In particular, a mut-callable F admits an mut F subject for the corresponding
 mut-callable bound. Fresh target-call origins instantiate anew at each invocation;
@@ -2510,7 +2679,7 @@ An environment-lending helper instead exposes the necessary receiver/result rela
 ### Prepared-input boundary and native representation
 
 All invocation inputs are owned values or checked reference descriptors after any
-receiver/direct-borrow preparation. Target compatibility follows the interface,
+shared-input, receiver or direct-borrow preparation. Target compatibility follows the interface,
 including higher-ranked domain and result guarantees. No alternate Copy-sensitive
 read ABI is part of language semantics. Owned values may pass in registers or
 indirectly; borrowed descriptors retain their meaning. Checked ABI adaptations are
@@ -2520,11 +2689,11 @@ allocation, or altered destruction. This is an internal ABI, not public C/Vero A
 ### Contextual closures and captures
 
 A closure is a concrete anonymous environment plus an ordinary call contract.
-Capture slots represent lexical bindings or inferred borrowed parts, not publicly
+Capture slots hold acquired values or explicit borrowed capabilities, not publicly
 projectable/destructurable record fields, including through an explicit environment
 receiver.
 Write an optional `for[...]` invocation binder/domain, then `fn` or `consume fn`,
-an optional capture list, parameters, an optional result, and the body:
+an optional capture list, parameters, an optional result clause, and the body:
 `for[origin call] fn[value](item: ref[call] T) -> R { ... }` illustrates the order.
 The brackets immediately after fn always construct captures; `fn[]` explicitly
 captures nothing. The for-list may bind origins, types and const parameters. These invocation binders
@@ -2537,13 +2706,13 @@ instantiates the call contract anew. An outer origin used by a capture initializ
 remains that fixed outer origin, even when the invocation binder shadows its name.
 
 Each literal introduces a distinct type family applied to its checked free
-type/const/origin dependencies: capture types, signature, domain, typed-body
+type/const/origin dependencies: capture types, complete result signature, domain, typed-body
 dependencies and retained validation, not every binder lexically surrounding it.
 Its own invocation binders are not free indices. Publishing that application is
 part of checking the provider, not permission for clients to inspect its body.
-Preserve genuine phantom indices. An enclosing F absent from that scheme cannot
-manufacture a recursive F = D[T,F]; a default actually retaining F must pass the
-ordinary occurs and cycle checks.
+Preserve genuine phantom indices, but do not add unrelated enclosing binders to a
+literal's family. Real recursive type dependencies still pass the ordinary occurs
+and cycle checks; fixed-shape defaults add no omission-indexed family equations.
 
 An independently available expected callable interface supplies omitted parameter/
 result types and omitted origins inside written types of an anonymous literal.
@@ -2563,112 +2732,67 @@ or alter dependency permissions. For example a factory returning `opaque[origin 
 `fn [data]() -> ByteView { data }`: the written view type keeps the expected
 external-data relationship rather than borrowing the environment.
 
-An omitted capture list always shared-borrows the runtime places used from enclosing
-bindings, even for Copy reads. A final `..` in an explicit list applies that same
-inference to remaining free places; it does not change the explicit entries. Infer
-borrow granularity, never ownership, value snapshots, exclusive captures, or slot
-writability. Resolve captures from
-the checked source, not specialization, optimization, or escape requirements.
+A closure captures free bindings using ordinary acquisition:
 
-Copy decides what ordinary acquisition does, not whether capture should be an
-acquisition. Shared inference avoids turning a read-only array callback into an
-implicit array-sized snapshot, or transferring an affine owner merely to read it.
-Use an explicit owned entry when a snapshot or retained owner is intended; the
-ordinary acquisition rule still copies proved Copy values automatically.
+```vero
+let minimum = 20
+let accepts = fn(ref row: Row) {
+    row.score >= minimum
+}
+```
 
-For each use, select its longest structural place path: a resolved binding followed
-by stored record/tuple fields and safe-reference dereferences, including reference
-shells traversed by ordinary field lookup or reference inspection. Inspection does
-not snapshot a primitive during capture construction: capture its required place
-shared and perform the read during invocation. Stop before indexing, slicing, calls,
-computed projections, variant-payload selection, or raw-pointer dereferences. Capture
-the preceding place; the remaining operation executes during invocation. Thus
-`context.stats.sum` captures that field, while `context.rows[index()]` captures
-`context.rows`, not an element, and does not call index during construction. Collect
-free places used to compute indexes and call arguments separately. A method captures
-its receiver expression's structural prefix, not fields discovered inside its body.
-`inspect(ref context.stats)` borrows stats; `inspect(ref context)` borrows the whole context
-regardless of inspect's implementation.
+- Duplicable values are captured as owned snapshots.
+- Affine values transfer into the closure.
+- Borrowing an outer variable is explicit.
+- Private mutable closure state is explicit.
 
-Each capture is ordinary shared-reference construction. Its place must already be
-initialized, safely addressable, and usable for the promised access; a callback's
-conditional execution cannot defer that obligation. An initialized field need not
-acquire an unavailable whole ancestor. Resolve the address once at construction:
-`(deref pointer).stats` borrows the then-selected field, not pointer's descriptor slot or
-a copy of stats. Rebinding pointer, when ordinary loans permit it, does not retarget
-the closure. Preserve all actual data, descriptor-storage, and enclosing-owner
-loans; path selection grants no new lifetime or disjointness. Shared captures still
-clamp nested access read-only and cannot extract affine fields.
+```vero
+var update = fn[mut count]() {
+    count += 1
+}
+```
 
-Normalize paths by binding identity and checked structural projections. A used
-ancestor subsumes its descendants; other paths remain separate. Distinct paths
-through references need not denote distinct memory. Order surviving captures by the
-first lexical use contributing to each. The literal's own parameters/locals,
-constants, and function items are not free runtime captures; enclosing functions'
-parameters are eligible outer bindings. Nested literals contribute the outer places
-needed to construct their captures, not their own parameters/locals. An inner whole
-owned or exclusive entry cannot upgrade an implicitly shared outer capture.
+An explicitly captured reference remains a reference; value capture is not deep
+snapshotting. A shared mutable handle likewise retains its shared identity.
 
-An explicit list without `..` is exhaustive. Its entries have distinct environment
-binding names and construct left-to-right. With a single final `..`, construct all
-explicit entries first, then the normalized inferred shared captures in their first
-contributing lexical-use order. Resolve those inferred addresses after the explicit
-initializer effects. `fn[..]` is valid and uses omitted-list shared inference;
-`fn[]` still captures nothing.
+`fn`, `mut fn`, and `consume fn` bounds specify shared, exclusive, and owning
+environment invocation. A plain anonymous literal infers the least environment
+access its checked body needs; `consume fn` can require owning invocation even when
+the body only reads. Named functions and environment-free fnptr values need no
+owned environment. An opaque callable explicitly publishes its invocation bound.
+Repeated invocation and Copy of an environment remain different capabilities.
 
-Explicit entries bind their names in the body. Uses resolving to those bindings are
-not free outer uses and are not inferred again; ordinary parameter/local shadowing
-still applies. Thus `fn[mut calls, ..]` can update calls while inferring a shared
-settings.minimum capture, without listing settings or borrowing its unrelated fields.
-The remainder never upgrades an inferred capture to exclusive or owned access.
+Without a capture list, infer static free-place captures in first-use order.
+Capture a used owned record-field path rather than an unrelated whole record, but
+stop at a dereference, indexing operation, or method receiver. Those operations
+remain in the invocation body. A whole-root use subsumes its field captures. Each
+selected capture uses ordinary value acquisition and must satisfy the same custom
+Drop, borrowed-storage and joint-readiness restrictions as a local binding.
+Inference does not move an affine field out of a custom-Drop ancestor or borrow
+instead because a transfer failed.
 
-Shorthand entries name whole runtime lexical bindings; owned initializers can select
-or construct a value. There are no field-path entries. Do not prune unused owned
-captures or narrow an explicit whole-binding borrow based on the body:
+A written capture list is complete unless it ends in `..`. Its ordinary entries
+acquire values, `move name` forces transfer, `var name` constructs private writable
+state, and `ref name`/`mut name` borrow target places. Named initializers such as
+`threshold = config.minimum` select an explicit snapshot; `var state = initial`
+selects a writable owned slot. Initializers run once in written order in the outer
+scope, followed by inferred remainder captures in first-use order. Captured names
+do not become a temporary initializer scope. Explicit roots suppress overlapping
+inferred captures. Inferred owned captures are not writable merely because the
+closure is mut-callable.
 
-| Entry | Environment storage |
-|---|---|
-| `[x]` | Acquire x into an immutable owned slot |
-| `[var x]` | Acquire x into a writable owned slot |
-| `[name = expression]` | Acquire the expression into an immutable owned slot |
-| `[var name = expression]` | Acquire the expression into a writable owned slot |
-| `[ref x]` | Shared-borrow x's place |
-| `[mut x]` | Exclusively borrow x's place |
-| `[ref name = expression]` | Acquire a shared reference and bind its target place |
-| `[mut name = expression]` | Acquire an exclusive reference and bind its target place |
+A consuming invocation acquires the environment by the ordinary rule: it may
+invoke a duplicate when Copy is proved. `(move callback)(...)` explicitly invalidates
+even a Copy environment. A callback owns its captures even when never invoked;
+skipping it still destroys those captures. Capture slots clean up in
+construction order, like record fields, after outgoing values are protected. Escape analysis cannot
+choose a different source capture policy.
 
-Owned entries use ordinary ready Copy-or-Move acquisition, not forced transfer of
-Copy data. A writable owned slot needs no writable source binding; an exclusive
-borrowed entry does. A borrowed capture exposes a place, not ownership, and a shared
-entry clamps nested access read-only. Explicit `[x]` is construction, not documentation
-of omitted-list inference. A scalar factory returning a snapshot therefore writes
-`fn [limit](value: i64) -> bool { value > limit }`; omitting the list borrows the dead
-parameter slot and rejects. There are no `[move x]`/`[move var x]` aliases.
-
-The alias initializer follows the same one-layer binding rule as parameters and
-patterns. Its prefix fixes reference kind; ordinary constraints infer its target
-without choosing permissions from body use. `[ref x]` and `[mut x]` construct and
-place-bind whole-binding borrows. Their initializer forms acquire a renamed or
-computed reference under that selected input kind, including ordinary shared
-inspection of an existing reference, without implicitly borrowing a non-reference
-owner.
-A plain `[reference]` still acquires a reference value, not a place alias. Capturing
-an existing alias by `[alias]` acquires its referent, so an affine target requires
-an explicit borrowed entry instead. All receiver-relative storage leases remain.
-
-Initializer expressions resolve in the enclosing lexical scope; new capture names
-are visible only in the callback body, not in another entry's initializer. Each
-expression executes once at the literal's ordinary construction position, even if
-the helper never calls it. Effects and propagation in a capture initializer belong to that enclosing
-scope. The remainder cannot repair an earlier move, borrow conflict or failed
-initializer. Early exit cleans completed captures and applicable initializer
-temporaries, never an unconstructed remainder.
-Acquisition, partial moves, custom-Drop restrictions, joint readiness and cleanup
-are ordinary; `[payload = packet.payload]` grants no whole-record extraction
-privilege. Repeated reads of a Copy source may initialize distinct names; repeating
-an affine transfer rejects. `[var count = start, settings]` expresses fresh mutable
-state beside immutable configuration without staging locals or granting mutation
-to every owned capture.
+Explicit borrowed initializers acquire exactly their written reference layer, not
+an implicit owner borrow. A plain reference capture is still a descriptor. Capture
+initializer failure belongs to the surrounding admitted region, not the callback.
+Interrupted construction destroys completed captures in construction order while
+protecting the outgoing value; initializer auxiliaries keep ordinary region order.
 
 Capture permissions and invocation access serve different purposes. A plain
 anonymous `fn` without explicit self infers the required shared, exclusive or owning
@@ -2701,16 +2825,8 @@ grant owning extraction, even if the environment itself is consumed. Infer from
 access demands, not from escape requirements or a favorable result-origin choice;
 never upgrade a capture or retry a failed borrow as ownership.
 
-Default expressions also participate in capture discovery at construction, even
-when a supplied argument will skip them. For an inferred literal, required receiver
-access is public per call shape: join the body's demands with the demands of
-initializers executed by that omitted-parameter shape (shared < exclusive < consuming).
-Ordinary structural control-flow facts may exclude unreachable work; a supplied
-argument does not consume a capture used only by its skipped default. Do not infer
-different capture ownership per invocation. Explicit self fixes its receiver for
-every advertised shape; consume fn forces consuming invocation for every shape.
-Callable compatibility must satisfy the access/domain/result requirements of all
-promised shapes; intersections can require shared fn(Text) and consuming fn().
+The environment and invocation have one checked contract; there is no per-omission
+capture or receiver plan. Anonymous literals have complete input lists.
 
 A consuming call destroys remaining captures before returning even if its body only
 reads them. Write consume fn to force that cleanup choice when the body does not
@@ -2795,62 +2911,20 @@ The same interface-adaptation proof applies to generic forwarding and concrete
 function values, not nominal trait-implementation matching or private body inspection.
 Keep explicit correlations where necessary; matching apparent arity is insufficient.
 
-### Flat callback composition
 
-`use` gives an ordinary closure the rest of its containing brace block as its body:
+### Callback scope
 
-```vero
-use consume fn [var report](writer: mut BufferedOutput) -> Result[void, WriteError]
-    = with_output(output, _)
-report.send(writer)?
-Ok(())
-```
-
-The header is the ordinary literal header, including an optional for-list, without
-its opening body brace. Invocation access is inferred exactly as for an ordinary
-literal, including owning access when captured operations require it, unless self
-is explicit. Capture, origin/type/domain annotations have their existing meanings,
-and omitted captures remain shared borrows.
-After the initializer's statement separator, every remaining statement/tail in this
-brace block belongs to that closure. The initializer expression's result becomes
-this block's tail result. Statements before use stay outside the closure. Nested
-use composes inside the preceding callback; no source indentation changes scope.
-Use an explicit nested block when outer code must continue after the helper returns.
-
-The RHS has exactly one `_` complete positional/named argument of one eagerly reached
-call, with the same structural eligible positions and nested-marker scoping as a
-pipe. The slot explicitly selects the callback parameter; it need not be last.
-It is not a bound value, receiver placeholder, partial application or duplication
-request. Missing/multiple markers and markers under conditionals, blocks, lazy
-operands or function bodies reject; ordinary literals remain available for those
-construction scopes. Selected public parameter contracts provide ordinary contextual
-typing, not overload selection or context-selected invocation access.
-
-This elaborates to the exact RHS expression with an ordinary closure literal in
-that slot and the following source as its braced body. Unlike a pipe, do not prepare
-the closure before the RHS: evaluate the callable/receiver and arguments in their
-normal written order, acquiring captures exactly when that argument is prepared.
-Named-argument delivery, reservations, activation, RHS wrapping/map_err/propagation,
-parameter/environment cleanup and unused-callable destruction remain ordinary.
-No allocation, capture upgrade, reference reborrow or completion guarantee is added.
-
-A return or possibly failing `?` below the header targets this callback, not the
-outer function. RHS propagation still belongs to the outer scope. Loop labels and
-break/continue cannot cross this new function boundary. Parameters and callback
-locals have ordinary function scope, and borrowed results must survive the actual
-helper/environment cleanup. A helper may call zero, once or repeatedly as its
-interface/policy permits. Each consuming invocation acquires and consumes one
-environment instance; with Copy evidence, a caller may create copies and invoke
-those repeatedly. Without that evidence an affine environment transfers once.
-Neither case promises successful invocation. Unused acquired captures still clean
-up when the helper destroys the callback.
-The explicit fn header makes that boundary reviewable, but moving code across use
-is not a formatting-only or cleanup-neutral refactoring.
+Callbacks use ordinary explicit literals, including nested resource helpers. There
+is no flat use fn remainder-binding surface. Return, propagation and loop exits
+obey their actual function/block scopes. A lexical Result handler is not a callback
+boundary and acquires no outer captures. Moving work into a callback can change
+acquisition, cleanup and return scope; indentation alone is not that refactor.
 
 ### Concrete opaque returns
 
-Return-position `opaque Trait` hides one concrete type chosen by the callee,
-not only a callable. The opaque keyword identifies hidden type identity; impl
+Outgoing-position `opaque Trait` hides one concrete type chosen by the callee,
+not only a callable. An opaque leaf inside Result may hide a success or error type
+under the same dependency/domain rules. The opaque keyword identifies hidden type identity; impl
 introduces implementation declarations, not return types. Callable spellings are
 bounds using the same mechanism. Opaque leaves may occur inside ordinary return
 constructors, including Result. `opaque Trait + Other` is closed;
@@ -2963,8 +3037,9 @@ add associated definitions of opaque types.
 ### Public invocation results
 
 A callable requirement can introduce a provider-associated signature witness with
-`type[indices] Bound`, at a result position (including a leaf inside an ordinary
-return constructor) or as the right-hand side of a signature type equality. The
+`type[indices] Bound` at an outgoing position, including a success or error leaf
+inside an ordinary Result constructor. It names an existing family, not erasure
+or a default-type equation. The
 indices name distinct existing invocation type, const or origin binders;
 `origin a` retains its kind. This form binds no new invocation parameter and is not a value type, an opaque declaration or a capture-permission
 list. For example:
@@ -2996,7 +3071,7 @@ ordinary flat domain; this is an additional result equality obligation, not a ne
 quantifier scope inferred from which origins happen to be written.
 
 Prove uniformity from the checked public result scheme and its declared constraints.
-A default returning its exact closure family D[T] can supply that witness. A public
+A concrete producer returning its exact closure family D[T] can supply that witness. A public
 opaque[T] result of call[origin a,T] supplies H[T], uniform in the omitted a by
 its checked dependency contract. An explicitly a-indexed opaque family H[origin a,T]
 does not become uniform in a merely because it retains no receiver borrowing or
@@ -3013,160 +3088,47 @@ obligations, including the subject's and indices' carried families. The index li
 is not a permission to capture a receiver borrow or a promise that nothing is
 retained. An actual opaque-producing declaration still exposes only its published
 bounds, dependencies and variance: private Copy never leaks through a projection.
-A concrete default's already-public structural Copy predicate, by contrast, remains
+A nominal callable's already-public structural Copy predicate, by contrast, remains
 available after public normalization. Unknown result families remain invariant.
 
-The same witness formation applies to an input/default relationship:
 
-```vero
-trait Installer = for[T: Ranked, F: fn(ref T) -> bool]
-    mut fn(slot: mut Option[F], minimum: T, keep: F = _) -> void
-    where omitted(keep) => F = type[T] fn(ref T) -> bool
+Witnesses name fixed-shape public outputs, not default parameter types. There is no
+.Parameters namespace, omission reflection or hidden slot discovery. A cache names
+a producer's existing family and provides separate install/install_with operations.
+Construct the new selection, run policy, then replace/destroy the old selection.
+Store selection before producer and policy in cleanup order. The supplied path has
+no unused minimum: its construction/drop intentionally disappears. Producer Copy is
+not required for selected-family Copy. Retroactive naming of an inline void
+installer's default callback is deliberately lost.
 
-type InstalledSelection[I: Installer, T: Ranked] =
-    type[I as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
-```
+`type[C as fn(arguments) -> _].Output` projects a complete applied public result.
+It projects the whole ordinary output, including Result when present. Public
+associated-type projections may then name its payloads; there is no separate
+callable .Error namespace. Selection does not inspect defaults.
+The subject is a callable type or resolved function/method item, not a runtime
+expression. Labels/arity select one contract. Normalized input patterns may contain
+local _ holes; public constraints and declared generic fallbacks instantiate that
+fixed scheme. Output comes from the scheme, not a desired bound, private body or
+omitted slot. Substitution preserves its selected plan and origin domain.
 
-For fixed I and T, matching introduces one existing public default family K[I,T].
-Supplied calls still admit arbitrary suitable F; omitted calls require F=K[I,T].
-The guarded equality restricts that shape, not every universally quantified F.
-K must be grounded independently in the provider's checked public scheme, such as
-its omission equation F=D[T]. The witness clause introduces the relationship;
-the alias merely names it. A trait bound alone cannot choose a convenient type.
-Matching this public scheme against a helper's outer InstallCall[T,F] can infer
-F=K[I,T], just as for a statically known provider. Prove additional bounds such as
-Copy after that equality determines F; those bounds do not select another family.
+Residual query binders may remain only when grounded public evidence proves the
+same output for every admissible completion. Thus discard[T](value:T)->void can
+project void without choosing T. Preserve phantom/validation dependencies, occurs
+and cycle limits; contradictions or an ungrounded recursive proof do not establish
+uniformity. Unknown families stay invariant. Invalid applications remain invalid.
 
-More generally, a signature equality `F = type[indices] Bound`, guarded or not,
-relates that invocation type variable to one provider-associated witness over the
-stated domain. Bounds may include guarded guarantees. Establish its type from the
-provider scheme before using the new equality; neither that equality itself nor
-a self-referential metadata query can certify formation. Require uniformity across
-admissible assignments at the same indices, including receiver and slot origins
-when unlisted. Preserve occurs checks: F=D[T,F] with a genuine F dependency is
-not grounded by assigning it a witness name. Independently checked literal schemes
-do not acquire a dependency on every ambient F merely because it is in scope.
+Fix origins on which the result depends. fn(self:ref[a] Env)->_ applies a callable
+receiver; fn(ref[a] F)->_ applies an unbound method's first ordinary input. Use its
+checked relationship, not fresh elision. No residual local binder escapes.
+`type[F as Trait].method[args].Output` is concise when declaration arguments and
+the public scheme determine the result. Otherwise use the applied signature query
+on the resolved method. A result query changes no return carrier or propagation
+policy. Normal visibility/member resolution applies.
 
-Each witness occurrence denotes an existing type, not a new nominal identity.
-Equivalent/entailed views must agree on the same public operation and its types;
-adding a redundant witness view cannot freshen them. Intrinsic reference forwarding
-preserves the original scheme and its witness equations. For a non-receiver-indexed
-default this proves K[mut[a] I,T]=K[I,T], without erasing the reference's storage
-leases or dependencies carried by I and T. No initializer is copied or evaluated
-by conformance, and no implementation is searched for to satisfy a desired Copy bound.
-
-The [whole cache driver](specimens/numeric-report/application/cache.vro) retains
-one installer while instantiating this relationship at scalar and locally borrowed
-affine inputs. Named associated families remain useful when several operations
-share one domain concept; they are not mandatory declarations for unchanged
-functions or literals to supply this checked signature relationship.
-
-`type[C as fn(arguments) -> _].Output` projects the whole result of an applied public
-invocation. The subject can be a callable type or a statically resolved function or
-qualified method declaration item. It is not an arbitrary runtime expression.
-The signature is a selector, not a standalone function value type. Select a public
-view by supplied positions and labels before matching its input types; those types
-then instantiate the selected public scheme, including omission requirements.
-Match normalized public input types, not hypothetical operand expressions on which
-to retry reference preparation. Input type patterns may contain `_`, including
-inside a constructor such as `mut Option[_]`. These holes and hidden provider arguments are local to the query.
-Apply the selected public scheme's equations, including exact omitted-default
-types, and eligible declared generic fallbacks under the ordinary call rules.
-The result `_` comes from that scheme, never an expected output or private body.
-Do not fill holes from uses of an enclosing alias or search for an arbitrary type
-satisfying a bound. Incompatible overlapping plans diagnose even when they all
-return void; input patterns, output context and failed access cannot choose another
-view. This pattern syntax does not introduce holes into arbitrary named interfaces.
-Check selectors once in their declaration/body context. Alias expansion and
-substitution preserve that selected plan, including any public result adaptation;
-stronger later facts may normalize its families, not redo view selection or origin
-elision.
-
-The same applied selector's `.Parameters.name` projects a parameter's normalized
-input type in that public view. The name is its public label, not an implementation's
-local binding name. Decimal selectors such as `.Parameters.0` use zero-based public
-declaration order, including omitted defaultable parameters; a value pack is one
-parameter with its applied structural-tuple type. Only ordinary inputs belong to this namespace;
-a callable's environment receiver is not one. An unbound method's receiver is its
-first ordinary input. Missing labels or positions diagnose. A defaultable slot
-remains queryable when omitted from the selector if it belongs to the subject's public
-view. An omitted-only bound hiding keep cannot reveal the provider's keep slot.
-View adaptation does not substitute a more revealing implementation parameter type.
-`.Parameters` is a metadata namespace, not a runtime object or standalone value type.
-
-For example, a void installer can keep its inline default while a generic cache
-names the exact stored type:
-
-```vero
-fn install[T: Ranked, F](
-    mut slot: Option[F], minimum: T,
-    keep: F = fn[minimum](value: ref T) -> bool {
-        value.rank() >= minimum.rank()
-    },
-) where F: fn(ref T) -> bool {
-    let _ = replace(mut slot, Some(keep))
-}
-type Installed[T: Ranked] =
-    type[install as fn(slot: mut Option[_], minimum: T) -> _].Parameters.keep
-```
-
-Omitting keep supplies the independent public equation F = D[T]. The slot pattern
-can therefore resolve to mut Option[D[T]] without first naming D[T] or inventing a
-producer. The projected keep type is F, whereas slot's normalized input type is a
-mutable reference to Option[F], not its body-local target-place type. Querying the
-latter also needs its input origin fixed or proved uniform. Returning the replaced
-callback merely to name it would instead change destruction responsibility/timing.
-The [cache witness](specimens/numeric-report/application/cache.vro) compares inline
-and producer-based installation with scalar and affine owners.
-
-A unique symbolic metadata type suffices; it need not expose a concrete
-representation. Validate the application and retain its domain/alias requirements
-before projecting. Residual invocation type, const and origin binders may remain
-quantified inside the query only when grounded public evidence proves that every
-admissible completion yields the same selected metadata type. For
-`discard[T](value: T) -> void`, `fn(value: _) -> _` can project Output = void;
-Parameters.value still depends on T and cannot become an ordinary type. A known
-invalid application does not become valid because its output is void. Do not
-manufacture a uniformity proof from contradictory assumptions or an empty trait
-domain; a normalized public result such as void needs no proof that its abstract
-input domain has an inhabitant. Nor does this query choose an input for a runtime
-call. Preserve genuine phantom and validation dependencies, not just layout uses.
-
-Fix origins when the selected type depends on them: `fn(self:ref[a] Env) -> _`
-applies a callable's environment receiver, while `fn(ref[a] F) -> _` applies the
-first ordinary argument of an unbound method whose receiver is ref F. Substitute
-the method's already-checked origin relationship; do not rerun elision against the
-declaration item's own invocation receiver. Elision introduces no invisible
-explicit argument slots. No residual query binder or invocation-local default
-backing witness may escape into an ordinary projected type.
-
-For a qualified method, `type[F as Trait].method[args].Output` and the corresponding
-`.Parameters` selections are concise forms when declaration arguments and the
-public scheme already determine the selected type, independently of call shape.
-Apply required type/const arguments by the ordinary named-interface rules;
-apply declared origins without inventing slots for elided inputs. For example,
-`type[F as SelectorFactory].both[G].Output` preserves G, and
-`type[F as Predicate].borrowed[origin a].Output` preserves a. If a supplied/omitted
-shape or an elided input origin matters, use the signature operation on the resolved
-method declaration:
-`type[type[F as Field].minimum as fn(ref[a] F) -> _].Output`. This also supports APIs
-whose elided receiver/result relationship cannot be applied through method brackets.
-Qualified declarations must pass ordinary visibility and member resolution.
-
-Projection performs no invocation, acquisition, construction, default evaluation
-or cleanup, and grants no constructor or field rights. A parameter query names the
-input type, not an initializer value or its backing auxiliaries. Real calls still
-use their original frame, actual owners, loans and cleanup. Naming an owned default
-capture does not make a default borrowing callee-owned storage safe to install in
-continuing caller storage. Nor does metadata promise that a mut-Self call released
-an old dependency: the caller cannot infer that from a private replacement body.
-A whole result containing opaque leaves retains those leaves and can participate
-in ordinary associated projections or public result contracts. Equality of projected outputs does not imply equality
-of subjects or input arguments: a provider returning u64 for every input is a simple
-counterexample. Normalize only by grounded public schemes/equalities with occurs,
-cycle and resource-limit checks; recursive goals do not prove themselves. Pointer
-subjects retain their existing monomorphic/origin signature and ABI; this mechanism
-adds no universal runtime pointer, boxing or specialized source rechecking.
+Projection runs nothing, creates no default/capture, grants no constructor rights
+and promises no loan release. Opaque results retain their identities and only
+published guarantees. Equal outputs do not imply equal producers/inputs. Runtime
+pointers retain their monomorphic/origin signature; no boxing or source rechecking.
 
 ## 8. Cleanup and fallible completion
 
@@ -3210,8 +3172,8 @@ referent or a way to retain the referent's temporary owner.
 | Interpolation field | After rendering that field, before evaluating the next field |
 
 Control heads are the bool conditions of if/while; the scrutinees and pattern setup
-of match/if-let/while-let and declarations with else; the operand and selected-payload
-setup of catch; and for-loop iterator setup. On a successful pattern,
+of match/if-let/while-let and declarations with else; and for-loop iterator setup. A typed handler instead receives an error after the
+failed head's crossed cleanup; successful try adds no head boundary. On a successful pattern,
 acquire bindings and perform specified residual-component disposal before cleaning
 head auxiliaries. Those named bindings remain in their ordinary arm/iteration
 scope; a declaration with else instead puts successful bindings in its surrounding
@@ -3227,7 +3189,7 @@ those effects.
 Control heads have this boundary even when nested inside a larger expression or
 call argument. Finishing an inner region cleans only its own auxiliaries, not an
 outer call's earlier prepared arguments or owners. Other ordinary operands,
-constructor inputs, call arguments, successful `?`, and pipes do not introduce
+constructor inputs, call arguments, successful try expressions, and pipes do not introduce
 new full-expression boundaries. In particular, an ordinary argument's temporary
 owner remains through the whole invocation, not merely its argument evaluation.
 Transferred callee parameters still undergo that callee's ordinary cleanup.
@@ -3257,7 +3219,7 @@ head therefore does not establish that all its backing loans have ended.
 
 Prepared operands are retained until transferred, invocation/result preparation
 finishes, or their call is abandoned. Interleaved lexical/expression regions unwind
-innermost first. Return/break acquisition occurs before remaining cleanup; cleanup
+innermost first. Return/break/propagation acquisition occurs before remaining cleanup; cleanup
 cannot invalidate a held result. Partial records clean up only present descendants;
 conditional presence uses conditional destruction flags. Trap, allocator termination,
 host panic, and process termination do not unwind or promise cleanup. The prelude
@@ -3378,7 +3340,7 @@ Shift counts may be any integer type; negative or >= left width traps. Wrapping
 shifts/rotates reduce a nonnegative count modulo width; negative counts still trap.
 Wrapping arithmetic reduces modulo width; saturating arithmetic clamps. Wrapping
 MIN/-1 returns MIN, saturating returns MAX, but neither permits division by zero.
-`try_add/sub/mul/div/rem/neg/shl/shr` return Result[Self, NumericError] instead of
+`try_add/sub/mul/div/rem/neg/shl/shr` return Result[Self,NumericError] instead of
 their specified traps. The prelude NumericError has the empty variants Overflow,
 ZeroDivisor, OutOfRange, InvalidShift, and Inexact, with no input borrowing.
 Arithmetic range failures return Overflow, including signed minimum negation,
@@ -3386,7 +3348,7 @@ MIN/-1 division, and nonzero unsigned try_neg. Division/remainder by zero return
 ZeroDivisor; invalid checked shift counts return InvalidShift. OutOfRange and
 Inexact follow the conversion contracts below. try_rem(MIN,-1) succeeds with zero.
 Unsigned try_neg succeeds only for zero. try_shl/try_shr check the count, not lost
-high bits: a u8 value of 128 shifted left by one produces Ok(0). Checked shifts
+high bits: a u8 value of 128 shifted left by one succeeds with 0. Checked shifts
 therefore cannot replace checked multiplication when discarded bits must cause
 Overflow; multiplying a u64 prefix by ten is not equivalent to checked shifts
 by three/one followed by checked addition.
@@ -3430,7 +3392,7 @@ nonfinite input is OutOfRange. For example u8.try_from(-0.5) is OutOfRange while
 try_from_trunc(-0.5) succeeds with zero. u8.try_from(255.5) is OutOfRange, not Inexact.
 Targets unable to preserve these contracts diagnose rather than relax them.
 
-Precedence, high to low: postfix calls/fields/index/?, prefix, */%, +-, shifts,
+Precedence, high to low: postfix calls/fields/index, prefix, */%, +-, shifts,
 bitwise &, ^, |, comparisons, and, or, range ../..=, pipe, catch clauses. Comparisons do not chain. Formatting
 parenthesizes bitwise/comparison mixtures. Plain assignment is a statement with
 RHS-first preparation as in section 2; compound assignment uses section 6's
@@ -3508,7 +3470,7 @@ Decimal parsing, aggregation, and numeric formatting remain ordinary libraries.
 The [numeric report witness](specimens/numeric-report/README.md) compares a concrete
 loop with generic callback extraction, preserving actual failure state and progress.
 Encounter-order parsing and preflight count/sum updates are application contracts,
-not global grammar precedence or automatic rollback supplied by Result or ?.
+not global grammar precedence or automatic rollback supplied by failure control.
 
 ## 10. Bytes and validated text
 
@@ -3542,97 +3504,106 @@ static backing storage of a byte string. `b'\xff' + 1` is u8 arithmetic and trap
 widen before adding when that is the intended operation. Byte literals select no
 special Debug presentation: an aliased Bytes still prints numeric elements.
 
+
 ### Text storage and views
 
-Lengths and offsets use int and count bytes. `.count_scalars()` scans explicitly;
-grapheme segmentation/normalization are separate library work. `.as_bytes()` creates
-a constant-time shared descriptor without validation or copying. Validated text
-never exposes raw mutable bytes through a safe API. A scalar boundary need not be
-a grapheme boundary; concatenation can change grapheme segmentation. Text and
-InvalidText belong to std.text; TextView/Utf8Error/SliceError use the standard
-prelude identities. Here alloc denotes std.alloc. The relevant interfaces are:
+Text is an immutable Copy value backed by shared validated UTF-8. TextBuilder is an
+affine mutable UTF-8 buffer. Bytes remains affine arbitrary-byte storage; TextView
+is a nonowning validated view. Literal text remains static TextView; explicit
+Text.from_static gives it an owning static-backed value without allocation.
+Text.new is empty and allocation-free. Copy retains backing, not a byte snapshot.
+Lengths/offsets are int byte counts. count_scalars scans; grapheme segmentation and
+normalization remain separate work. as_bytes is constant-time shared access.
+Safe validated text never exposes mutable raw bytes. Text/TextBuilder and their
+construction errors belong to std.text; alloc below denotes std.alloc.
 
 ```vero
 pub enum Utf8Error { InvalidSequence(int) }
 pub enum SliceError { Bounds, Boundary(int) }
 pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
+pub struct FreezeError { pub builder: TextBuilder, pub error: alloc.AllocationError }
 
 impl[origin data] TextView[origin data] {
-    pub fn validate(input: ByteView[origin data]) -> Result[Self, Utf8Error]
+    pub fn validate(input: ByteView[origin data]) -> Result[Self,Utf8Error]
     pub fn len(self: Self) -> int
     pub fn count_scalars(self: Self) -> int
     pub fn as_bytes(self: Self) -> ByteView[origin data]
     pub fn slice(self: Self, start: int, end: int) -> Self
-    pub fn try_slice(self: Self, start: int, end: int) -> Result[Self, SliceError]
+    pub fn try_slice(self: Self, start: int, end: int) -> Result[Self,SliceError]
 }
 impl Text {
     pub fn new() -> Self
+    pub fn from_static(part: TextView[origin static]) -> Self
+    pub fn from_bytes(bytes: Bytes) -> Result[Self,InvalidText]
+    pub fn from_view(part: TextView) -> Self
     pub fn len(self: ref Self) -> int
     pub fn count_scalars(self: ref Self) -> int
-    pub fn view[origin owner](self: ref[owner] Self) -> TextView[origin owner]
-    pub fn as_bytes[origin owner](self: ref[owner] Self) -> ByteView[origin owner]
-    pub fn slice[origin owner](self: ref[owner] Self, start: int, end: int) -> TextView[origin owner]
-    pub fn try_slice[origin owner](self: ref[owner] Self, start: int, end: int)
-        -> Result[TextView[origin owner], SliceError]
-    pub fn from_bytes(bytes: Bytes) -> Result[Self, InvalidText]
-    pub fn from_view(part: TextView) -> Self
-    pub fn append(self: mut Self, part: TextView) -> void
-    pub fn try_append(self: mut Self, part: TextView) -> Result[void, alloc.AllocationError]
+    pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
+    pub fn as_bytes[origin a](self: ref[a] Self) -> ByteView[origin a]
+    pub fn slice[origin a](self: ref[a] Self, start: int, end: int) -> TextView[origin a]
+    pub fn try_slice[origin a](self: ref[a] Self, start: int, end: int)
+        -> Result[TextView[origin a],SliceError]
+    pub fn range(self: ref Self, start: int, end: int) -> Self
+    pub fn try_range(self: ref Self, start: int, end: int) -> Result[Self,SliceError]
+    pub fn try_into_bytes(self: Self) -> Result[Bytes, Self]
+}
+impl TextBuilder {
+    pub fn new() -> Self
+    pub fn from_bytes(bytes: Bytes) -> Result[Self,InvalidText]
+    pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
+    pub fn as_bytes[origin a](self: ref[a] Self) -> ByteView[origin a]
+    pub fn append(self: mut Self, part: TextView)
+    pub fn try_append(self: mut Self, part: TextView) -> Result[void,alloc.AllocationError]
     pub fn into_bytes(self: Self) -> Bytes
+    pub fn freeze(self: Self) -> Text
+    pub fn try_freeze(self: Self) -> Result[Text,FreezeError]
 }
 ```
 
-Text.new() returns valid empty text without allocating. TextView is Copy, not an
-owner of its backing bytes. Its value-receiver operations preserve the data origin
-and incoming storage ancestry, not a borrow of a local view slot. A Text receiver instead lends its owned storage. Moving/deleting that
-owner while a returned view or copied descendant remains live rejects.
-InvalidText has public fields and no custom Drop: consuming decomposition returns
-the actual rejected owner and error. Utf8Error and SliceError contain no input
-borrowing; offsets are relative to the view/input checked, not an implicit enclosing
-file or document. An unrefined Result that might hold a successful view still has
-its possible borrowing; selecting Err exposes the nonborrowing error payload.
+TextView validation scans once, allocates nothing, and preserves the input origin.
+Report the first invalid sequence's starting byte offset, including truncated tails;
+reject overlong encodings, surrogates and values beyond U+10FFFF. InvalidText returns
+the actual rejected Bytes with no input loan or reconstruction. TextBuilder.from_bytes
+needs no allocation or copy; into_bytes recovers its actual buffer. Text.from_bytes
+validates then freezes, with fatal hosted metadata OOM. Recoverable freezing instead
+uses try_freeze, returning the actual builder on refusal without allocating its error.
+Freeze can transfer compatible byte backing without a byte copy, but may allocate
+managed metadata. No silent COW or second policy under optimization is promised.
 
-TextView.validate(view) scans once without allocation, preserving the input origin
-on success. Utf8Error reports the first invalid sequence's starting byte offset,
-including truncated tails; reject overlong encodings, surrogates, and values beyond
-U+10FFFF. Text.from_bytes(bytes) transfers the owner after validation or returns
-InvalidText owning the rejected bytes and error. No copy is required on either branch.
-Text.into_bytes() transfers storage. Text.from_view is an explicit copying,
-fatal-allocation convenience; append(part) likewise may grow fatally. These are not
-silently fallible operations. Text.try_append(part) preflights the complete addition
-under the ordinary int/layout/allocation limits before inserting any bytes. Refusal
-preserves owner, contents and capacity; success preserves the old prefix and appends
-exactly part's bytes. Empty input succeeds without allocation. After copying begins,
-no further allocation, user callback or recoverable failure occurs. Both append
-forms preserve validated UTF-8 without revalidating either old text or the known-valid
-input. Allocation may still relocate/copy existing storage. Argument effects and
-later cleanup are not rolled back by a method's refusal.
+Text.from_view explicitly copies the selected bytes into independent compact
+backing, with hosted fatal OOM. It must not retain a large source buffer to pretend
+compaction succeeded. range/try_range instead retain the managed backing and may
+keep the whole allocation. They return owning Text, not a lifetime-extended view.
+Static backing may be retained without a count or allocation.
 
-Slicing checks 0 <= start <= end <= length first. Text also checks start then end UTF-8
-boundaries, even for an empty slice; the end-of-view position is a boundary. `.slice`
-traps; `.try_slice` returns typed Bounds/Boundary failure. Successful views retain
-real input loans and allocate nothing. Both Bounds and Boundary errors retain no
-input. A borrowed append source may not conflict with mutable destination storage
-merely because its descriptor is Copy. An explicit independent Text.from_view copy
-can end that overlap before invocation; the copy remains alive through append.
+slice/try_slice borrow; check bounds first, then start and end scalar boundaries,
+even for empty slices. End-of-view is a boundary. slice/range trap; their try forms
+return Bounds/Boundary errors with offsets relative to the checked input and no input loan.
+A scalar boundary is not a grapheme boundary. Successful borrowed views retain actual
+owner/storage ancestry. Replacing or moving their owner while they remain needed
+rejects; copying a view does not retain that owner.
 
-The [report renderer](specimens/text-records/README.md#whole-report-alternatives)
-reuses its independent document-backed value instead of deriving the second copy
-from its output. Fallible Text growth also permits ordinary borrowed-prefix inspection
-between edits, without a private Bytes protocol or a final validation scan. A fresh
-higher-ranked callback origin prevents retaining that prefix in fixed callback state
-or error E. Ordinary Result callbacks wrap and protect the actual E before cleanup;
-later refusal does not roll back effects, while local output and the remaining
-observer are destroyed. E may own detached captures, not a loan into destroyed local storage.
-The callback is not promised pure, allocation-free or terminating.
+try_into_bytes is deliberate refusal data: Result.Ok owns the actual unique buffer;
+Result.Err owns the unchanged Text. Recovery requires one strong owner and a range
+covering the full accepted backing. Named Copy values must be moved into recovery;
+an ordinary read preserves an alias. Static backing or incompatible representations
+may refuse rather than allocate or copy. A copying conversion has a separate name.
 
-When a range really is output-derived, an explicit independent Text.new() followed
-by try_append can copy it before destination append, ending the overlap. It costs a
-temporary owner and two copies of the substring; scalar offsets alone grant no
-permission or owner identity.
-Private Bytes construction followed by real validation remains a different library
-choice, not a temporary-invalid-Text exception. This example needs no standard
-Text.try_append_range, unchecked constructor, implicit snapshot or formatting protocol.
+Builder append preserves UTF-8 without rescanning validated prefixes. try_append
+preflights the whole addition before insertion; refusal preserves actual contents
+and capacity, including deterministic int/layout limits. Empty input allocates
+nothing. No further recoverable allocation/callback occurs after copying starts.
+A source borrowed from the destination conflicts even when its view is Copy; an
+independent compact copy ends that overlap before append. Source/callback effects
+are not rolled back. Repeated editing uses the affine builder, not a mutating Text.
+Higher-ranked prefix observers may inspect between edits but cannot retain that
+fresh borrow in fixed callback state/error E. Returned errors preserve their actual
+owners before crossed cleanup, not views of destroyed local builder storage.
+
+The [report alternatives](specimens/text-records/README.md#whole-report-alternatives)
+contrast this builder with streaming and byte-oriented output. The seven-byte cache
+must copy independently before recovering/reusing the old 8192-byte document buffer;
+an owning managed range is not a substitute for that storage guarantee.
 
 ### Owned text interpolation
 
@@ -3643,12 +3614,22 @@ Each field's formatting use and temporary cleanup complete before the next field
 The result retains no loans to formatted inputs. Unmatched braces diagnose.
 
 Default allocation refusal is fatal under hosted storage policy; explicit fallible
-text builders are ordinary Result APIs. Interpolation may allocate; ordinary print
+text builders use typed failure. Interpolation may allocate; ordinary print
 does not first build this Text. Fusion is allowed only when evaluation, cleanup,
 effects and allocation policy remain equivalent. A format-specification DSL beyond
 default Display is not selected; typed formatting adapters remain ordinary APIs.
 
 ## 11. Errors, hosted entry, and I/O
+
+Recoverable failure is Result-first: outcomes use ordinary values and one ordinary
+function-output model, with explicit propagation and lexical local recovery.
+There is no separate throwing-function kind. This unifies direct calls, retained
+outcomes, batch validation, rejected resources and deferred completion under the
+same ownership, origin and cleanup rules. Pure/fallible callback composition may
+need explicit wrappers or separate adapters; no contextual output lifting repairs
+that cost. Sequential, expression-oriented and higher-order code share these
+contracts rather than choosing different failure semantics by programming style.
+No runtime speed or safety advantage follows merely from choosing Result.
 
 Result[T,E] and Option[T] are ordinary library enums with resolved identities.
 Explicit Ok/Err construction is required. Postfix expression? evaluates/acquires
@@ -3706,7 +3687,7 @@ apply. There is no guard or implicit propagation of unselected errors; use an in
 match for selective policies. The arrow separates record patterns from their body:
 
 ```vero
-let source = Text.from_bytes(bytes) catch InvalidText { bytes, error } => {
+let source = TextBuilder.from_bytes(bytes) catch InvalidText { bytes, error } => {
     return Err(.Utf8 { input: Input { bytes, state }, cause: error })
 }
 ```
@@ -3731,7 +3712,7 @@ An exit abandoning that call instead uses ordinary cancellation and ordered clea
 After head cleanup the success path forwards T; the handler supplies the other
 branch. Apply ordinary branch-result preparation and continuing-type inference,
 without success lifting, error conversion or invented empty types. An expected
-scalar cannot rescue a reference invalidated by head cleanup. A payload publicly
+scalar never converts a reference payload into its referent or extends its backing. A payload publicly
 proved uninhabited contributes no continuing edge, as in match. Thus a fixed Result[never,E]
 can recover to an integer; merely unknown T is not empty. Impossible written handlers
 remain source-checked. Ignoring E cannot resolve an otherwise unknown operand error
@@ -3839,104 +3820,68 @@ code without allocating a message or retaining undeclared input storage.
 ### Ordinary printing and text presentation
 
 ```vero
-print("Hello")
 print("Hello", name)
-print("count:", count)
-print(first, second, sep: ", ", end: "!\n")
-print("Name:", end: " ", flush: true)
+print("count:", count, sep: ", ", end: "!\n")
+print(ref report)
+try_print_to(mut writer, ref report, flush: true)?
 ```
 
-print takes heterogeneous shared Display values, with separator space, end newline,
-stdout and flush=false as ordinary invocation-time defaults. Zero values still
-write end. It returns void; observed output failure terminates with status one without
-unwinding. It does not consume an owned Text, require a view/formatter object,
-guarantee atomic output or manufacture a resumable cursor.
+Printing uses complete ordinary owning packs: Copy values duplicate, affine values
+transfer, and an explicit ref keeps an affine owner. Thus ordinary Text/scalars
+remain reusable, while print(ref report) borrows a nonduplicable report. There is
+no print-specific implicit borrowing mode. Read-only Display formats those acquired
+values; it does not deep-copy them. Holds and destruction are ordinary effects.
 
-try_print has the same presentation and returns Result[void,W.Error]. Its
-output: mut W = mut io.stdout() publishes omitted(output) => W = io.Stdout.
-stdout constructs an ordinary owned output handle; the default's anonymous owner
-survives through the invocation under the default region rule. Exclusivity concerns
-that handle, not unique global ownership of stdout. Internal synchronization/state
-must make multiple handles safe under the library contract. Standard handles share
-process-owned buffering; destroying a handle does not discard accepted pending bytes.
-The hosted entry runtime retains that buffering until standard-stream completion.
-
-std.io.Output extends the minimal Write protocol with
-flush(self: mut Self) -> Result[void,Self.Error]. A runtime flush flag requires
-Output even when false; minimal byte sinks instead use nonflushing std.fmt.write.
-Both share rendering, not duplicated formatting implementations. sep/end accept
-shared text sources (Text or TextView), not mandatory explicit view conversions.
-std.text.TextSource provides view(self: ref Self) -> TextView with the returned
-borrow bounded by the receiver; generic text-source inputs use ref T. Shared and
-exclusive reference wrappers forward this read-only capability with actual leases.
-
-Display is user-facing and separate from opt-in Debug. Standard Text/TextView
-presentation writes their UTF-8 unquoted; integers use decimal, bool uses true/false,
-void uses (), and floats use the diagnostic scalar spelling defined below. References
-and Box forward readable Display targets without printing addresses. Records/enums
-need an explicit implementation; @debug does not grant Display. Arbitrary byte
-collections are not silently validated as text; fmt.bytes is an explicit escaped
-presentation. Typed Display failure is the sink's Error; fallible application
-projection stays in ordinary Result code or an explicit encoder API.
-
-Its ordinary protocol is:
+print writes to stdout, returns void, and terminates with status one on observed
+output failure without unwind. try_print instead returns Result[void,io.IoError].
+try_print_to takes an explicit mut W:Output and returns Result[void,W.Error]; it has no generic
+stdout-selecting default. Both render values in order, separator between, then
+terminator, then flush iff requested. Zero values still write the terminator.
+All written arguments finish before rendering. The default separator/end are
+TextView values; an owned custom separator spells its view explicitly.
 
 ```vero
+pub fn try_print_to[W: io.Output, ...T: fmt.Display](
+    output: mut W, values: ...T,
+    sep: TextView = " ", end: TextView = "\n", flush: bool = false,
+) -> Result[void,W.Error]
+
 pub trait TextSink {
     type Error
-    fn write_text(self: mut Self, input: TextView) -> Result[void, Self.Error]
+    fn write_text(self: mut Self, input: TextView) -> Result[void,Self.Error]
 }
 pub trait Display {
-    fn display[S: TextSink](self: ref Self, sink: mut S) -> Result[void, S.Error]
+    fn display[S: TextSink](self: ref Self, sink: mut S) -> Result[void,S.Error]
 }
 ```
 
-A representative generic signature is:
+Display/TextSink belong to std.fmt. io.Output extends minimal Write with
+flush(self:mut Self)->Result[void,Self.Error]. A runtime flush flag requires Output
+even when false; nonflushing fmt.write instead needs only Write. Text/TextView print
+UTF-8 unquoted; integers use decimal, bool true/false, void (), and floats use the
+scalar diagnostic spelling below. References/Box forward readable targets, not
+addresses. User records/enums implement Display explicitly; Debug grants none.
+Arbitrary bytes require fmt.bytes; application projection may fail explicitly
+before presentation. Typed Display failure is the sink's Error.
 
-```vero
-pub fn try_print[S: text.TextSource, E: text.TextSource, W: io.Output, ...T: Display](
-    values: ...ref T,
-    sep: ref S = " ",
-    end: ref E = "\n",
-    output: mut W = mut io.stdout(),
-    flush: bool = false,
-) -> Result[void, W.Error]
-```
+A byte writer implements TextSink through an adapter accepting validated fragments.
+A TextBuilder sink reserves a whole fragment before commitment so allocation refusal
+preserves valid UTF-8. Custom Display cannot assert arbitrary bytes valid. Standard
+scalar formatting uses bounded scratch, not a heap builder; custom formatters retain
+ordinary effects and allocation. Byte output may accept a prefix inside a scalar.
 
-Omitted sep/end select their static TextView types; supplied text sources retain
-their actual types. All explicit operands evaluate before the body renders values.
-The body obtains separator then terminator views once, renders values in argument
-order with the separator between them, writes the terminator, then flushes iff true.
-Stdout uses io.IoError, retaining its actual operation/category/code and local progress.
+stdout constructs an ordinary handle to process-owned buffering; destroying that
+handle does not discard accepted pending bytes. Exclusivity concerns the handle,
+not global uniqueness of stdout. Normal entry first cleans main/error, then flushes
+stdout and stderr in that order, attempting both after ordinary refusal. Late refusal
+changes zero to one but preserves nonzero status. Traps have no unwind/flush promise.
+A flush is not durability. Acceptance into a buffer is not flush, and rerendering may
+duplicate an accepted prefix; resumable encoders keep their actual cursor.
 
-Display and TextSink belong to std.fmt. A byte-output adapter implements TextSink
-through Write while accepting only validated text fragments. Owned Text building
-reserves a whole fragment before commitment, so allocation refusal leaves valid UTF-8.
-Custom Display cannot append arbitrary bytes as alleged valid text. Standard scalar
-formatting needs only bounded scratch; custom formatters retain ordinary effects/costs.
-Byte-output failure may still accept a prefix ending inside a scalar.
-
-Normal hosted return performs ordinary main/error cleanup, then flushes stdout and
-stderr in that order, attempting both even after an ordinary flush refusal. A late
-failure changes status zero to one; an already nonzero status is preserved. Reporting
-is best-effort. This is an entry-runtime policy, not Drop certifying completion. Traps/process termination gain no unwind/flush
-guarantee, and flush never implies durability. Custom writers need explicit completion.
-
-Acceptance into a buffer is not flush. Error progress has the writer's declared
-coordinate, not an invented whole-message receipt. Rerendering may duplicate an
-accepted prefix; resumable encoders retain their own cursor. Retrying flush does not
-rerun formatting. The report application's recoverable route preserves its actual
-Summary on writing/flush refusal and flushes explicitly.
-
-Filesystem convenience accepts ordinary shared PathSource inputs, not a special
-Text-to-TextView conversion. std.fs.PathSource exposes a borrowed tagged PathView:
-valid UTF-8 text or native OS units (u8 on Unix, u16 on Windows). Text/TextView and
-native path owners implement it, with read-only reference forwarding. The filesystem
-boundary validates NUL/encoding and performs required conversion; raw OS paths are
-not alleged UTF-8. Conversion/refusal
-belongs to fs.ReadError. read_bytes(path, limit: int) returns owned Bytes or that
-actual error; it detects excess instead of truncating, but does not promise partial
-input/reader state for retry. The explicit reader/resource API owns that guarantee.
+std.text.TextSource retains its ordinary shared receiver view contract for generic
+text-source APIs; it does not insert an ordinary-call conversion or change print's
+fixed defaults. Source wrappers retain their actual storage leases. Filesystem
+PathSource similarly uses explicit shared operands.
 
 ### Buffered writers and explicit completion
 
@@ -3955,7 +3900,7 @@ Both successful counts and WriteError.accepted must be in 0..input.len(); the
 error owns its cause. A protocol violation traps before progress arithmetic rather
 than being clamped or reclassified as recoverable I/O failure. Acceptance includes
 owned buffering, not merely OS submission. write_all converts a nonempty
-zero-count Ok into NoProgress rather than looping; empty writes succeed with zero.
+zero-count success into NoProgress rather than looping; empty writes succeed with zero.
 Buffered construction is fallible and returns a live underlying writer on allocation refusal. Retained bytes are copied
 into owned storage, never a silently retained caller view.
 
@@ -3993,9 +3938,9 @@ enum OutputError[E] {
     Completion(CompletionError),
 }
 fn with_output[U, E, F](var output: BufferedOutput, body: F)
-    -> Result[U, OutputError[E]]
+    -> Result[U,OutputError[E]]
 where F: for[origin w] consume fn(writer: mut[w] BufferedOutput)
-    -> Result[U, E]
+    -> Result[U,E]
 ```
 
 U/E are fixed outside w and cannot retain that writer loan. Error packaging uses
@@ -4038,17 +3983,17 @@ from with_output, which returns no writer and does not authorize another release
 
 ### Diagnostic formatting
 
-Adopt a closed `@debug` marker generating an ordinary `std.fmt.Debug`
+Adopt a closed `@derive(Debug)` marker generating an ordinary `std.fmt.Debug`
 implementation. Formatting uses the minimal byte-output contract `std.io.Write`,
 separate from flushing, release and durability:
 
 ```vero
 pub trait Write {
     type Error
-    fn write_all(self: mut Self, input: ByteView) -> Result[void, Self.Error]
+    fn write_all(self: mut Self, input: ByteView) -> Result[void,Self.Error]
 }
 pub trait Debug {
-    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[void, W.Error]
+    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[void,W.Error]
 }
 pub fn bytes[origin data](view: ByteView[origin data]) -> opaque[origin data] Debug + Display
 ```
@@ -4150,7 +4095,7 @@ calls, methods, and named steps remain first-class alternatives. Each `|>` stage
 requires exactly one explicit `_` argument-slot marker:
 
 ```vero
-input |> parse(_).map_err(Error.Parse)?
+input |> parse(_) catch error => { return Err(Error.Parse(error)) }
 state |> trace.mark(6, _) |> summarize(_)
 data |> make_encoder(options).encode(_)
 config |> transform(data, _)
@@ -4167,7 +4112,7 @@ remains the receiver; a callable field uses its ordinary call contract. A qualif
 
 The marked call must be reached through eager expression positions: callable and
 receiver expressions, ordinary arguments, strict operator operands, literal
-initializers, member/index expressions, grouping, propagation, and nested pipe inputs. Its path
+initializers, member/index expressions, grouping and nested pipe inputs. Its path
 to the RHS root cannot cross a control-flow expression, short-circuit operator, block body, or
 function body. These restrictions concern the marked call, not unrelated RHS
 subexpressions. This is a structural stage boundary, not a proof obtained from
@@ -4177,48 +4122,40 @@ repeated, or deferred delivery. Ordinary calls or explicit named sequencing rema
 available when those control structures are needed.
 
 A stage may use the receiving call's result in ordinary enclosing expressions,
-including calls, projections, indexing, strict operators, or propagation. Thus the first
-example passes input to parse, then adapts the error and propagates exactly the
-enclosing error type. Computed receivers and callable
+including calls, projections, indexing and strict operators. The first example
+admits the pipe and explicitly wraps its Parse error into the enclosing domain. Computed receivers and callable
 factories need no special grouping to select a target: the marker identifies it.
-There is no implicit-first fallback, unary-callable shorthand, arity/type-directed
-search, or special treatment of map_err. `x |> f()` is missing a marker;
+There is no implicit-first fallback, unary-callable shorthand or arity/type-directed
+search. Ordinary Result mapping remains data, not special pipe control. `x |> f()` is missing a marker;
 `x |> f(_, _)` has two. Both reject rather than guessing an insertion target or
 requiring Copy to duplicate the input.
 
 The marker is an argument slot, not a topic variable, receiver placeholder, or
 partial application. `x |> _.method()`, `x |> f(ref _)`, and `x |> _ + 1` reject;
 write an explicit borrow as the input when exclusive owner borrowing is required.
-The receiving type can otherwise perform ordinary shared borrowing/reborrowing. It names no
+The input must already have the receiving argument's exact type. Spell a shared
+borrow too: `ref value |> inspect(_)`. It names no
 runtime binding to borrow or capture. The delivered value may be stored or returned under the call's ordinary contract. A nested pipe binds markers
 only in its own RHS; its input is evaluated in the enclosing expression context.
 Thus `x |> f(_, y |> g(_))` has one marker per stage, and
 `x |> wrap(g(_) |> h(_))` delivers x to g before that result becomes h's pipe input.
 A marker cannot capture an enclosing stage's input across a function boundary.
 Existing pattern wildcards and type/const inference holes keep their meanings.
-Outside a pipe or explicit use header, `f(_, a)` does not construct a function.
+Outside a pipe, `f(_, a)` does not construct a function.
 
-Resolve the receiving call's input contract and inspection path before evaluation.
-Evaluate and prepare the input once under that contract, before any RHS
-callable/receiver or other argument expression. Shared or scalar inspection happens
-at this input-preparation position, not by first transporting a descriptor and
-later inspecting a temporary slot. Then evaluate the RHS in ordinary
-order, supplying that prepared operand at the marker without reevaluation or a
-second acquisition. The input may therefore transfer a binding before another RHS
-expression reads it, even when its marked parameter is last. All other arguments
-evaluate in written order; delivery and callee cleanup follow parameter positions.
-Enclosing and subsequent operations use the receiving call's ordinary result.
-Before delivery an acquired value remains owned, in its existing cleanup region
-and acquisition order. If the selected call is abandoned, cleanup disposes of that
-value exactly once; a transferred source binding is not restored. A permitted direct
-borrow reservation remains only prepared, not a usable descriptor, and cancels as
-below. Once delivered, callee ownership applies and later failure cannot clean the
-input up a second time.
-Pipe chains associate left and introduce no cleanup region or additional
-conversion policy. They use the receiving argument's ordinary reference inspection,
-including shared owner borrowing and exclusive descriptor reborrowing, not cloning,
-heap allocation, Result lifting or error conversion. This is a specified
-sequence, not a textual let that extends backing lifetimes.
+
+Resolve the receiving call's complete argument contract before evaluation. Acquire
+the input at its own type once, before every RHS callee/receiver/argument. At the
+marker deliver that prepared operand without reevaluation or another acquisition.
+An input can transfer before a later RHS use even when its parameter position is
+last. Remaining arguments evaluate in written order; cleanup follows parameter
+positions after delivery. Before delivery, an abandoned prepared owner cleans once
+in its existing region. Effects/transfers are not rolled back. A delivered operand
+cannot be cleaned again by a later pipe stage's failure.
+
+Pipes associate left and add no cleanup region, implicit owner borrow, descriptor
+reborrow, scalar snapshot, allocation, Result lifting, admission or error conversion.
+A stage's failed call needs an enclosing try just like an ordinary call.
 
 An outermost mut place input, ignoring parentheses, can reserve for its selected
 receiving call before RHS evaluation. Protect its resolved place throughout that
@@ -4227,9 +4164,8 @@ Activate it with that call's other reservations only after its callable/receiver
 and all arguments complete. The selected call may precede later calls in the same
 stage; once it invokes, the input is an actual descriptor, not a reservation carried
 to those calls. A block, conditional or preceding call result does not become a reservation.
-An existing direct descriptor place can reserve its selected exclusive reborrow.
-A known mut destination reborrows; move input requests exact transport. Known shared
-or Copy inputs use their ordinary preparation. If preparation exits before the selected call,
+An existing descriptor transfers ordinarily; `mut deref descriptor` explicitly
+reborrows and may reserve as a direct input. Forced move invalidates even Copy. If preparation exits before the selected call,
 cancel its reservation before crossed cleanup. A later RHS failure cannot cancel
 an already delivered descriptor or erase its surviving loans, including loans
 carried inside wrappers or published to continuing storage under public contracts.
@@ -4259,7 +4195,7 @@ define the positive and negative stage forms.
 ## 12. Checked representation and validation
 
 One checked semantic authority retains declaration identities, symbolic types and
-bounds, public type properties, selected reference-inspection paths and prepared input
+bounds, public type properties, explicit projections, fixed receiver adjustments and prepared input
 types, acquisitions/borrows, reserved versus active call operands, place and
 initialization state, actual loans, origin/domain proofs,
 access-relative readiness proofs and retained derivatives, control edges, captures, cleanup
@@ -4302,7 +4238,7 @@ A read-only comparison can print; an unused checked addition can trap. In signed
 arithmetic, `(MAX + 1) - 1` traps whereas `MAX + (1 - 1)` need not. Fusion,
 reassociation and parallel execution require evidence for their actual operations,
 not mathematical laws inferred from an operator name or the absence of writes.
-In particular, Array.try_from_fn still selects the first failing index, invokes no
+In particular, Array.from_fn still selects the first failing index, invokes no
 later factories, and destroys the actual initialized prefix and acquired environment
 in their specified order. Eliminating array storage does not eliminate that protocol.
 
@@ -4338,10 +4274,10 @@ permissions concern the hosted default.
 
 The value/reference model, modular call/destruction boundary, positive nominal Copy,
 value/reference matching, inclusive-range and alternative patterns, borrowed-binding
-pattern guards, the closed `@equal` marker, narrowed must-use propagation, a general
+pattern guards, the closed `@derive(Equal)` marker, narrowed must-use propagation, a general
 unused-value warning, bounded field transfer, direct-call reservations, associated
 families, general return opacity, int sizes, uniform ready
-acquisition, bounded shared/scalar reference inspection, ordinary borrowing-resource
+acquisition, exact ordinary operands and bounded receiver adjustment, ordinary borrowing-resource
 destruction, and ordinary library composition are chosen decisions. Public named access views and narrow
 hooks are excluded. The selected syntax and policies are binding here, not universal consequences of
 [safety or ownership](#0-semantic-invariants-and-design-choices). Algorithm selection
@@ -4391,7 +4327,8 @@ Checking failures exit 1, invalid CLI usage 2, successful inspection 0.
 
 The declaration projection contains resolved parameter/result types and labels,
 explicit declaration arguments/defaults, implicit invocation binders, origin/domain
-requirements (including intrinsic Sized requirements), associated members, conditional Copy/Debug/variance/inhabitation facts,
+requirements (including intrinsic Sized requirements), associated members,
+conditional Copy/Debug/variance/Uninhabited facts, ordinary result types and control edges,
 must-use, opaque exposed bounds/dependency indices, guarded guarantees and callable
 contracts. Distinguish implicit invocation origins from explicit origin argument slots: printing a fresh
 name must not suggest a replacement declaration that adds a new caller argument.
@@ -4401,6 +4338,8 @@ not public contracts; show published derived facts without exposing those paths 
 naming inaccessible identities. Layout/ABI details appear only when actually promised.
 
 Report parameter binding kind separately from the input type and call contract.
+Result error payloads are ordinary type structure, not separate callable metadata
+or an alternate acquisition convention.
 For implementation methods, distinguish inherited components from written annotations
 and local binding names from trait labels. Show resolved fresh method binders without
 suggesting that the trait's private binder spelling is a name in the body.
@@ -4412,9 +4351,8 @@ Binding kind does not create another function-type identity.
 A local node query additionally shows its inferred type, selected constructor/
 method/trait identity and applied arguments, parameter-slot mapping, and literal
 capture/invocation contracts where applicable, including the captured operations
-requiring exclusive or owning invocation. Captures are construction-time modes
-and source places or initializers, not a snapshot inferred merely because their
-type is Copy.
+requiring exclusive or owning invocation. Show construction-time value acquisition,
+forced moves, explicit borrowed captures, paths and actual initializer contracts.
 Mark local implementation information as local rather than an exported guarantee.
 At a generic definition, report its frozen symbolic facts, not a favorable concrete
 caller's instantiation or a rechecked body. An imported opaque result still exposes
@@ -4435,7 +4373,7 @@ private-layout readiness recipes become a user protocol. Inspection neither chan
 source acceptance nor claims that an actual runtime value is currently ready.
 
 Declaration inspection must publish value-default applicability, static callable
-binders, per-shape receiver access and supplied-versus-omitted origin relationships.
+binders, fixed receiver access and declaration-only default availability.
 Show invocation-local default backing as a region constraint, not a static origin
 or runtime solver identity. Reachable private identities do not imply accessible
 constructors/fields. Aliases retain canonical declaration identity in both text and
@@ -4449,9 +4387,11 @@ pinning, general inferred effect-row/authority-summary language, transport-only
 callable protocol, exposure-specific retyping,
 allocation-reusing origin reset, nested higher-rank polymorphism, general associated
 type-level functions, user-defined indexing,
-arbitrary nominal conversions, casts, exceptions/unwinding, macros, or implicit
+arbitrary nominal conversions, casts, foreign exception interoperation/stack unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, not, ~, deref,
-ref, mut and move; there is no unary plus. Postfix ? owns propagation. Text/byte
+ref, mut and move; there is no unary plus. Postfix ? uses the public carrier protocol;
+catch handles returned Result values. No separate throwing channel or try-block is
+included. Text/byte
 strings have no unescaped newline or raw-string alternative; f-strings produce
 owned interpolated text. Single-quoted literals exist only as the
 fixed-u8 byte spelling in section 10; there is no plain `'A'` literal or Unicode

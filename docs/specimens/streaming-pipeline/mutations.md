@@ -41,8 +41,9 @@ fn at_least(minimum: u8) -> opaque fn(value: u8) -> bool {
 
 Use that returned callable from a Record adapter. The environment owns its snapshot;
 the entry uses ordinary acquisition, so Copy data need not lose its source binding.
-The factory itself need not allocate. Omitting the owning capture must reject a
-borrow of its dead parameter slot, not silently switch capture behavior for u8.
+The factory itself need not allocate. Omitting the capture list also acquires the
+Copy minimum by value and accepts; it does not borrow the dying parameter slot.
+An explicit `[ref minimum]` would retain that slot and must reject on return.
 
 Compare the shorthand F/A bounds with explicitly tied origins for the known
 covariant Record and borrow-free Stats/Config. Preserve compatibility through generic
@@ -116,21 +117,22 @@ borrow. Loading an exclusive buffer descriptor through a borrowed Lease does not
 supply that long authority. The short slot/storage lease remains relevant even if
 the backing array lives longer. Do not use runtime address stability as permission.
 
-### Mutate through an inferred read capture
+### Shared capture versus value snapshot
 
 ```vero
 fn borrowed_threshold() -> bool {
     var minimum: u8 = 10
-    let select = fn(value: u8) -> bool { value >= minimum }
+    let select = fn[ref minimum](value: u8) -> bool { value >= minimum }
     minimum = 20
     select(15)
 }
 ```
 
-The assignment conflicts with the still-needed shared capture, even though u8 is
-Copy. Explicit `[minimum]` instead creates a snapshot and accepts with true;
-explicit `[ref minimum]` has the same borrowing behavior as inference. Body use or a
-specialized Copy type must not choose a different capture policy.
+The assignment conflicts with the still-needed explicit shared capture, even
+though u8 is Copy. `[minimum]` or an omitted capture list instead acquires a value
+snapshot and accepts with true. Copy evidence chooses duplication versus transfer
+within value acquisition; it never introduces a borrowing fallback. A generic
+body's checked transfer cannot change under a later Copy specialization.
 
 ### Confuse invocation access with capture construction
 

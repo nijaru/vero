@@ -18,23 +18,24 @@ outcomes, not results from the current compiler.
   to a descriptor slot or a hidden independent copy.
 - Copy a found TextView descriptor and keep the copy after discarding the original.
   It retains the same document loan; only its metadata was copied.
-- Replace offsets with stored views into the Document's own owned Text. This is an
+- Replace offsets with stored views into the Document's own affine TextBuilder. This is an
   architectural change to an excluded self-referential representation, not a harmless
   refactor. Separate owner/view scopes or keep the numeric offsets.
 - Compare render's repeated use of the original document view with render_existing's
   copied output substring. The latter pays for an unnecessary owner and second copy
-  and uses fatal conveniences. Text.try_append preserves validated text without a
-  final validation scan; prefix scalar counting still performs its requested scans.
+  and uses fatal conveniences. TextBuilder.try_append preserves validated text;
+  freeze publishes immutable Text without another validation scan but may allocate
+  metadata. The fallible route uses try_freeze. Prefix scalar counting still scans.
 - Substitute an ordinary generic reserve-and-copy helper for try_extend_from_slice.
   Preserve Copy, full preflight refusal, old prefix and real embedded loans. Do not
   add a trusted private-body borrowing postcondition or snapshot an overlapping input.
 
 ## Reject for the intended reason
 
-- Append a Text-backed view to that same Text, including a copied view descriptor.
+- Append a TextBuilder-backed view to that same builder, including a copied view descriptor.
   It remains borrowed at exclusive receiver activation; reservations do not make
   the source independent. Reuse an independent original source when available, or
-  make a separate fallible Text copy before destination append. Offsets alone do
+  make a separate fallible builder copy before destination append. Offsets alone do
   not authorize a self-view across growth.
 - Move, consume or mutate Document while a found view or copied descendant is still
   needed. Backing address stability and iterator/view-wrapper disposal do not erase
@@ -47,13 +48,13 @@ outcomes, not results from the current compiler.
 - Return a view into owned input rejected by the loader after disposing that owner.
   Rejected contains actual Bytes, not a self-borrowing error or reconstructed static
   replacement. Recover and retain the owner before borrowing it.
-- Capture the sole source Text into an owning map_err callback to construct Rejected,
+- Capture the sole source TextBuilder into an owning map_err callback to construct Rejected,
   then use it on success. Callback construction has already acquired it on both paths;
   keep the consuming match in Document.from_bytes.
 - Return the fresh prefix in an observer error, or borrow continuing callback-owned
   storage into fixed E. Higher-ranked input and receiver leases cannot be erased by
   wrapping the view in Err. A detached owned capture is different.
-- Treat RenderError[never] as wholly uninhabited and extract render with try in a
+- Treat RenderError[never] as wholly uninhabited and extract render with `?` in a
   plain-returning function. Missing and Allocation still require a Result destination.
 - Dereference writer inside the `[mut writer]` capture. That name binds the Memory
   target place; pass `mut writer`, not `mut deref writer`. A plain descriptor binding
@@ -75,14 +76,14 @@ outcomes, not results from the current compiler.
 - Refuse offset-list insertion after some valid rows, including a later malformed
   row. Under this one-pass algorithm allocation can win before later syntax; a
   global syntax-first policy requires another pass or storage strategy.
-- Refuse Text.try_append's complete preflight. Owner, bytes and capacity remain
+- Refuse TextBuilder.try_append's complete preflight. Owner, bytes and capacity remain
   unchanged; empty input needs no allocation. Test int/layout-limit refusal before
   overflowing arithmetic. Native OOM injection is still required before claiming
   allocator-failure execution; a simulated refusal is not that evidence.
 - Allocate again after inserting a partial UTF-8 suffix, allow a recoverable exit
-  there, or observe an invalid Text. That violates the append contract. Known-valid
+  there, or observe an invalid validated-builder prefix. That violates the append contract. Known-valid
   fragments do not require scanning the existing prefix again.
-- Use another Text's coordinates or stale offsets. They select the current input
+- Use another text owner's coordinates or stale offsets. They select the current input
   under bounds/boundary checks, not an owner-identity or Unicode/grapheme proof.
 - Retain an observed prefix beyond its invocation in continuing callback state,
   a stored closure or delayed Drop. The fresh input origin cannot escape into fixed P;
@@ -100,6 +101,19 @@ outcomes, not results from the current compiler.
 - Keep a void callback and try an inhabited write error inside it. Propagation targets
   that callback, not render_with; use a Result callback rather than an external flag
   that lets rendering continue after the failed preview.
+
+- Refuse managed metadata allocation at try_freeze after both observer calls. Keep
+  their effects, protect the actual allocation cause, then discard the returned
+  builder and remaining callback under ordinary cleanup. No report is published.
+  Retrying the renderer would replay observations; this helper offers no retry owner.
+- Substitute Text.from_bytes for Document's private builder validation, then assume
+  into_bytes always recovers its input. Managed Text exposes fallible unique-backing
+  recovery instead; changing the representation would require changing that API.
+- Replace the independent seven-byte caches with owning ranges of a managed old
+  document. Such ranges can retain its full allocation; they do not establish the
+  actual-buffer recovery/reuse guarantee. Duplicating the independent caches retains
+  only their selected backing. An ordinary discarded Copy read does not dispose its
+  original owner; the driver explicitly moves each cache into disposal.
 
 ## Resumable output
 
@@ -158,7 +172,7 @@ outcomes, not results from the current compiler.
   reference slot. Shared/exclusive getters borrow the sequence referent; using a
   continuing stored exclusive reference still retains its actual outer storage lease.
 - Keep a generic ref RowView across index destruction. It still borrows metadata;
-  copy *selected first when the public Copy contract permits it. The copied view
+  duplicate the selected target first when its public Copy contract permits it. The copied view
   retains Document, so freeing Document instead must still reject.
 - Insert a ninth row or force metadata allocation refusal. Reject without publishing
   a partial index; no payload copy or reconstructed Document is needed. Actual OOM

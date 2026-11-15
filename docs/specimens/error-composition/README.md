@@ -25,7 +25,7 @@ own the rejection and refactoring controls.
 | `recover_parse` | `4x` reports the digit error at byte 1 and returns its owner; replacing x with 2 permits retry to 42 |
 | `recover_limit` | 99 exceeds limit 42 and returns the already parsed document; policy retry at limit 100 succeeds without rereading or reparsing |
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
-| `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; a default-unlocked case snapshots 7 while the qualified constructor retains a reference observing 8 |
+| `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; an explicit scalar payload snapshots 7 while the qualified reference payload observes 8; a scalar default never converts a reference payload |
 | `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
 | [Handler controls](handlers/lib.vro) | Head cleanup yields 2/8 on error/success; nested cleanup retains an earlier argument owner; continue retries the enclosing loop; an operand's try propagates 5 past the handler; an empty success type permits recovery to 7 |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
@@ -48,8 +48,13 @@ affine errors cannot be dropped. The recovery drivers instead select the particu
 Err payload they need, then repair/retry its actual owner. In finish,
 [lexical handlers](../../core-design.md#lexical-result-recovery) replace only the
 unchanged success arms: UTF-8 failure owns the rejected bytes and parsing failure
-recovers source.into_bytes(), while success retains state for Document. Neither
-branch captures state before the outcome. An owning map_err callback would acquire
+recovers source.into_bytes(), while success retains state for Document. Its private
+source is an affine TextBuilder: validation acquires the actual Bytes without a
+copy or managed-metadata allocation, and parse rejection can recover them directly.
+It exposes no mutable source API and need not freeze into shared Text merely to
+parse. Managed Text would instead require fallible unique-backing recovery and
+would not preserve this unconditional recovery contract. Neither branch captures
+state before the outcome. An owning map_err callback would acquire
 it even on success; a consuming match remains an equally valid, more explicit
 spelling. Simple Read/Limit wrappers retain ordinary map_err.
 
@@ -73,11 +78,13 @@ an otherwise unconstrained integer uses i64. Its checked application must record
 that default; a numeric value of one alone would not establish the selected width.
 No later i64 annotation supplies that context in the driver.
 
-The outer keep default exposes Mark[i64] for `.Item(ref number)`, so ordinary
-payload preparation snapshots 7 and permits the subsequent write to number. In
-`keep(Mark.Item(ref number))`, the constructor independently supplies Mark's identity;
-its reference payload infers before fallback and observes the updated 8. Defaults
-cannot reopen that descriptor choice. Neither form invents an unresolved error/
+The outer keep default exposes Mark[i64] for `.Item(number)`, so ordinary scalar
+acquisition snapshots 7 and permits the subsequent write to number. Replacing its
+payload with ref number rejects: an owning i64 input is not a shared-view request.
+In `keep(Mark.Item(ref number))`, the constructor independently supplies Mark's
+identity; its reference payload infers before fallback and observes the updated 8.
+The ref pattern leaf then exposes that reference's target for comparison. Defaults
+cannot reopen its descriptor choice. Neither form invents an unresolved error/
 element type or bypasses alias/bound/privacy checks.
 
 round_trip forwards its rigid, unknown owned T through both calls to offer and their

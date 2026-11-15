@@ -78,14 +78,14 @@ pub fn equal(left: ByteView, right: ByteView) -> bool {
     true
 }
 
-@copy
+@derive(Copy)
 pub struct RowView[origin doc] { pub key: TextView[origin doc], pub value: TextView[origin doc] }
 
-pub struct Document { source: text.Text, lines: List[Line] }
+pub struct Document { source: text.TextBuilder, lines: List[Line] }
 
 impl Document {
     pub fn from_bytes(bytes: Bytes) -> Result[Self, Rejected] {
-        let source = match text.Text.from_bytes(bytes) {
+        let source = match text.TextBuilder.from_bytes(bytes) {
             Ok(source) => { source },
             Err(invalid) => {
                 let text.InvalidText { bytes, error } = invalid
@@ -105,7 +105,7 @@ impl Document {
         let input = self.source.as_bytes()
         for line in ref self.lines {
             if equal(input.slice(line.start, line.key_end), key.as_bytes()) {
-                return Some(self.source.slice(line.value_start, line.end))
+                return Some(self.source.view().slice(line.value_start, line.end))
             }
         }
         None

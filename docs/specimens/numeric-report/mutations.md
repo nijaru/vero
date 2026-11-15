@@ -98,8 +98,9 @@ These are design expectations, not compiler results.
 - Repeat every inherited parameter/result annotation. Keep the same checked input
   acquisition, origins, labels, generic defaults and cleanup. Omitting the result
   does not choose void or infer a more convenient return from the body.
-- Remove Out's method-binder list from Number.debug but keep its local fnptr type.
-  Out is no longer a body name; do not import the trait's binder spelling instead.
+- Remove Out's method-binder list and writer's Out annotation from Number.debug,
+  keeping the mut writer binding and local fnptr type. Out is no longer a body name;
+  do not import the trait's binder spelling instead.
   Rename the declaration's writer binder independently of Out. Acceptance must not
   change. An enclosing W remains that outer W, not an alias for a hidden method W.
 - Turn the universal fnptr call origin into a single fixed invocation borrow.
@@ -166,7 +167,8 @@ These are design expectations, not compiler results.
   dependencies. A temporary borrowed operand may die once its pure result is protected.
 - Read Number+u64 as permission for u64+Number, or Number==u64 as u64==Number.
   No commutative or reverse implementation is synthesized. Qualified/function-value
-  calls also require their declared reference arguments rather than syntax autoborrow.
+  calls use ordinary shared-input borrowing, not a reverse implementation or an
+  operator-specific permission.
 - Implement PartialOrder without its Equal requirement, or derive order from Equal
   alone. The first lacks a public capability; the second invents one. Satisfying
   the requirement does not prove agreement or permit effect-erasing optimizations.

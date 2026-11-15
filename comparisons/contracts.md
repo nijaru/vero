@@ -120,13 +120,15 @@ annotation was compiled.
   only a character-count difference. This corpus does not compare a Vero reborrowing
   alternative under the same reservation contract. Automatic reborrowing of an
   existing reference and borrowing an owner are separate policies; neither inherently
-  requires giving up direct-call reservations. Vero's selected
-  [public-type preparation](../docs/core-design.md#reference-inspection) now includes
-  shared owner borrowing, exclusive descriptor reborrowing and selected Copy reads,
-  with exact move as an escape hatch. These are adopted contracts, not corpus
-  execution of the guarded checker or proof that every preparation policy is
-  equivalent. Generic ownership without independent destination context still
-  transports its operand.
+  requires giving up direct-call reservations. Vero selects
+  [bounded shared-input borrowing and target bindings](../docs/core-design.md#reference-inspection),
+  while matching exclusive descriptors still transfer unless explicitly reborrowed.
+  The [iterator source](../docs/specimens/stdlib/iteration/lib.vro) now shares the same
+  target through direct, pointer, generic and pipe inputs without repeated ref/deref
+  plumbing. Descriptor transport and metadata replacement remain distinct. This is
+  a source-contract refinement, not measured runtime or authoring improvement and
+  not compiler qualification; shorter spelling does not erase access or lifetime
+  obligations.
 - **Linearity is not borrowing.** Bend 2, Granule and Linear Haskell execute
   selection/refusal with single-owner values and no reference type. Inspection
   consumes or rebuilds values; retained views, lease invalidation, in-place recovery
@@ -216,7 +218,7 @@ annotation was compiled.
   checks old-range bounds and scalar boundaries before delegating to byte-vector
   growth. This is a real countermodel to requiring a copied substring when a range
   is genuinely output-derived. Vero's renderer still has its original document view,
-  so source reuse removes that dependency instead. Text.try_append supports typed
+  so source reuse removes that dependency instead. TextBuilder.try_append supports typed
   refusal and continuing validated-prefix inspection without a final validation scan.
   [Go 1.25's strings.Builder](https://github.com/golang/go/blob/go1.25.0/src/strings/builder.go)
   can expose an immutable string alias without scanning/copying; its writes accept
@@ -311,14 +313,14 @@ replace the [adopted Core contracts](../docs/core-design.md) or settle the remai
   behavior. Elixir's with guidance warns that flattened else handling loses stage
   context and recommends normalizing failures at their source. Explicit error
   wrapping can carry useful recovery information rather than being mere verbosity.
-- **Flat callback syntax retains a function boundary.** Gleam use makes the remaining
-  block a callback; its guide warns against excessive use. Vero's
-  [flat composition](../docs/specimens/closures/README.md#explicit-flat-callback-boundaries)
-  deliberately retains an explicit fn header. Swift trailing closures and Ruby
-  blocks reduce call ceremony, but Ruby lambda/proc distinctions show why return
-  destination and arity still matter: a nonlambda proc can return from its defining
-  method or fail after that context has ended. None of these surfaces alone supplies
-  Vero's capture, lending or deterministic-cleanup contract.
+- **Callback syntax must preserve its control boundary.** Gleam use makes the
+  remaining block a callback; its guide warns against excessive use. Swift trailing
+  closures and Ruby blocks reduce call ceremony, but Ruby lambda/proc distinctions
+  show why return destination and arity still matter: a nonlambda proc can return
+  from its defining method or fail after that context has ended. Vero instead keeps
+  [explicit nested callbacks](../docs/specimens/closures/README.md#explicit-callback-boundaries),
+  not a second flat remainder surface. This gives up that indentation reduction;
+  neither choice alone supplies capture, lending or deterministic cleanup.
 - **Capture construction and invocation are different choices.** Go method values
   evaluate and save their receiver at construction; the receiver's value/pointer
   type affects what is retained. A mutating closure body does not by itself decide
@@ -333,6 +335,107 @@ replace the [adopted Core contracts](../docs/core-design.md) or settle the remai
   establish the underlying stdout failure policy. Neither source chooses Vero's
   policy or proves allocation-free generic formatting. Compare message authoring,
   exact bytes, error handling and external completion separately.
+
+### Reference transparency and source clarity
+
+**Primary-source review, 2026-11-15; no new compiler runs or performance study.**
+Reference transparency, parameter acquisition, reference identity and destruction
+are separate choices. Fewer dereference markers do not inherently weaken safety;
+more markers do not establish predictable cost or correct retained borrowing.
+
+| Model | Ordinary source behavior | Boundary relevant to Vero |
+|---|---|---|
+| [Rust coercions](https://doc.rust-lang.org/reference/type-coercions.html) | References remain values; selected coercion sites, dereference coercions and receiver adjustments reduce spelling. Free calls do not universally borrow an owned argument automatically. | This is bounded contextual adjustment, not universal target transparency. Preserve the difference between an ordinary generic value and an explicitly borrowed input. |
+| [Zig 0.15.2 pointers](https://ziglang.org/documentation/0.15.2/#Pointers) | Pointer reads/writes can spell `ptr.*`; pointer member access supplies selected convenience. | Explicit pointer operations are a viable clarity policy, not evidence that repeated dereference syntax is necessary for safety. Zig does not supply Vero's static loan/destructor guarantees. |
+| [C++ references](https://eel.is/c++draft/dcl.ref) | A reference names its target; a reference-returning call can itself be an assignment destination. | Direct references cannot be rebound, and references to references and arrays of references are forbidden; reference collapsing is a distinct template rule. This is not Vero's first-class descriptor model or static lifetime checking. |
+| [Goose reference §10](https://aardappel.github.io/goose/docs/reference.html#10-references-and-optionals) | Reads, arithmetic, comparisons and by-value arguments use targets. `=` writes the target; `.=` binds or rebinds a reference; `.==` compares addresses. | Ordinary inferred bindings copy fixed-size targets, while non-fixed values follow different reference rules. References to references are absent. Adopt neither that size-based acquisition split nor its root restrictions merely to obtain transparent syntax. |
+| [Mojo variables](https://mojolang.org/docs/manual/variables/), [ownership](https://mojolang.org/docs/manual/values/ownership/) and [origins](https://mojolang.org/docs/manual/values/lifetimes/) | Reference bindings name targets without repeated dereferencing. An ordinary variable initialized from a returned reference instead copies if implicitly copyable, otherwise diagnoses. Parameter conventions distinguish default immutable access, mutable access, ownership and origin-parametric access. | The binding/copy distinction is deliberate, not fully transparent reference values everywhere. Default borrowed parameters and user-defined copying are separate policies from Vero's owning T and positive Copy. The documentation index identifies this review's current manual as 1.2.0; installed 1.1.0 comparison results remain separately versioned. |
+| [Swift SE-0377](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0377-parameter-ownership-modifiers.md) | Borrowing, consuming and inout parameters give target-oriented bodies; the conventions are represented in function types. | Borrowing a noncopyable value does not permit ownership transfer. The proposal requires explicit copying from borrowing bindings; this is not Vero's ordinary Copy target acquisition or arbitrary stored reference values. |
+| [Hylo bindings](https://docs.hylo-lang.org/language-tour/bindings) and [parameter conventions](https://docs.hylo-lang.org/language-tour/functions-and-methods#parameter-passing-conventions) | Scoped projections and let/inout/sink/set access support target-oriented code; mutation has an explicit marker and copying is normally explicit. | Scoped projection is not arbitrary retained reference storage, and last-use lifetimes differ from Vero's specified lexical owner cleanup. Borrow the distinction between access and ownership, not an unqualified claim of less syntax everywhere. |
+
+#### Mojo's evolution is part of the comparison
+
+The [October 2024 proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md)
+is historical evidence, not the current manual. It records earlier borrowed,
+inout and owned conventions; proposes read/mut naming, simplifies inferred ref
+arguments, and renames lifetime parameters to origins. It also distinguishes the
+explicitly dereferenced safe-pointer type, renamed from Reference to Pointer,
+from language-level references. Those are different facilities.
+
+Local reference patterns were future work in that document: their stated purpose
+included eliminating element dereference syntax in iteration. Current documentation
+now describes target-oriented ref bindings. The proposal also discussed first-class
+ref types as future work; its implemented status explicitly excludes future
+directions, so it is not evidence that every proposed facility subsequently shipped.
+Likewise its tentative take spelling is not the current ownership spelling var.
+The evolution supports examining the complete model over time, not freezing an early
+Mojo comparison or treating a renamed keyword as a new ownership architecture.
+
+#### Vero's selected boundary
+
+Vero selects borrowed target bindings plus bounded adjustment at independently
+known shared-reference inputs. The [semantic owner](../docs/core-design.md#reference-inspection)
+defines type-plan selection, inference, temporary lifetime and access checking.
+An owned value can feed a declared shared input without repeating ref; a borrowed
+target name supports ordinary target operations without repeated deref. Plain
+reference-valued bindings still preserve descriptors. This is not adoption of
+another language's parameter defaults, reference restrictions, copying hooks or
+destruction policy, nor universal transparent target-value acquisition.
+
+Transparent access does not alone settle ordinary value acquisition:
+
+- **Target-value acquisition** makes a borrowed target name behave like other
+  value names. A scalar snapshot can outlive its source loan; a Copy managed value
+  instead retains backing, and a copied view still carries its original loans.
+  Acquiring an affine target through a borrow must reject, not clone it. Reference
+  transport and metadata replacement then need an explicit regular route. Otherwise
+  simpler scalar code is purchased with accidental copying or awkward forwarding.
+- **Reference-value acquisition** preserves reference type and identity through
+  inferred bindings, value captures and generic helpers. It avoids an implicit
+  target snapshot, but retaining an alias can prolong borrowing or backing storage;
+  explicit target selection may still be needed for an independent value. Target
+  mutation and descriptor replacement must not become ambiguous as convenience is
+  added. Rust's ordinary reference bindings and move captures illustrate this side;
+  its ordinary closure captures separately infer borrowing.
+
+Neither policy makes a value copy a deep copy, proves it cheap, or makes an unknown
+T reference-shaped during specialization. A reference-returning helper must compose
+with its inline expression under the selected access rules. Bindings, call operands,
+operators, captures and returned values need one specified adjustment policy, not
+independent conveniences chosen after permission checking fails. The acquisition
+choice is reference-value preservation for ordinary bindings, value captures and
+generic identity, with target bindings for convenient target access. That keeps
+generic forwarding and retained-reference costs visible rather than requiring a
+reference-transport escape at every such use. A value input does not silently copy
+through a reference: an int annotation or generic fallback is not a snapshot request.
+A shared input may instead select a view under its independently exposed type;
+this distinction applies equally to direct calls, function values and initializers.
+
+For exclusive call borrowing, an explicit mut request has a narrower benefit than
+memory safety: it exposes authority at the call site and makes an input-access
+change visible during review. A signature-directed borrow can be equally statically
+safe and requires fewer markers. Both require the same loan checks. Vero retains
+explicit non-receiver exclusive borrow requests while revising routine target
+access. Existing reference transport and implicit dot receivers remain distinct;
+no mut marker is a claim of purity, absence of allocation or guaranteed mutation.
+This is a readability/correctness trade-off for human and generated code, not a
+measured agent-success or runtime-performance result.
+
+The combined iterator/resource controls remain qualification obligations, not a new
+benchmark: target mutation; binding a snapshot versus retaining an alias; generic
+identity and helper extraction; capture acquisition; stored reference replacement;
+and a predicate inspecting an exclusive-reference item without acquiring it.
+Reference-returning calls must compose with both direct expressions and named
+bindings under the same public input contract. The plan is selected by type before
+access checking, preserving opaque and rigid generic inputs and ordinary owned T
+without Copy. Broader transparent operators or implicit target snapshots remain
+unchosen alternatives, not additional interpretations of this boundary.
+
+Any selected shorthand must preserve actual shared clamping, parent suspension,
+descriptor-storage leases and cleanup publication. Neither a marker nor its omission
+proves a host/device transfer, a deep copy, a retain-free path or target eligibility.
+Device address spaces, remote loads and asynchronous retention make those boundaries
+more important, not a reason to require CPU-style pointer plumbing everywhere.
 
 ### Printing, defaults and callable contracts
 
@@ -453,51 +556,41 @@ canonical public selection and opacity rules. The applied signature projection
 avoids those runtime-expression questions for this use case. Its explicit type[T]
 witness requires public identity uniformity: absence of a receiver loan alone cannot
 prove equality of origin-indexed opaque identities.
-The [inline cache](../docs/specimens/numeric-report/application/cache.vro) adds a
-related countercase: installation returns void and already requires slot:mut
-Option[F], so result projection alone does not name F. A separate producer works,
-and an exact-return producer preserves the default's structural Copy predicate.
-An opaque producer instead needs an explicit conditional public guarantee to keep
-that scalar/affine API. Neither a named callable representation nor a producer
-should be mandatory merely for naming an inline default. Returning the
-old callback instead changes cleanup ownership and its order relative to the
-unused minimum. The applied parameter query reuses the public omission equation
-F = D[T] while leaving installation unchanged. A default-slot-specific operation
-could also name D[T], but would need its own application, visibility and cycle rules;
-general parameter metadata serves the already-public signature without that extra
-operation. Input holes apply only after public view selection, and residual binders
-require grounded identity uniformity, not arbitrary implementation search.
+The [cache](../docs/specimens/numeric-report/application/cache.vro) exposes the
+limit of result projection: an unchanged void installer with a type-selecting
+inline default has no result carrying that default's type. Vero chooses a named
+producer and ordinary applied result family instead of parameter/default metadata.
+Its declaration-only value defaults cannot select an omitted F or publish an
+omission equation. This is a real API restructure, not a lossless way to name the
+old inline default.
 
-The same source's PolicyCache preserves ordinary helper extraction with outer
-T/F arguments inferred from known providers. Its stronger drive_installer owns one
-unknown I and uses a family K[I,T] at both scalar and locally borrowed affine T.
-The selected contract extends the existing provider witness to checked signature
-equalities: omission relates F to `type[T] Bound`, while supplied F stays universal.
-The provider's independently checked default scheme grounds the family; the
-parameter query only names it. This is one associated-witness model for input and
-result relationships, not an additional default-slot selector. Ordinary helper
-calls can infer their outer F from that public equation rather than repeat a
-projected type argument. The explicit metadata controls test naming separately;
-they are not prescribed application scaffolding.
+PolicyCache stores Selection[C,T], its producer C and policy P. install constructs
+a selection before calling full-arity install_with; the supplied path accepts that
+same family directly and has no unused minimum owner. Replacement destroys the
+old selection before the checkpoint, and field cleanup ends the installed selection
+before its producer and policy. Removing the unused minimum deliberately changes
+construction/destruction and policy-call counts; the [application expectations](../docs/specimens/numeric-report/application/README.md)
+record those changes rather than claiming equivalence with the old installer.
 
-The source also distinguishes necessary output relationships from excess input
-requirements. Fixed-T storage/forwarding uses MakeCall[T], so neither a universal
-factory nor a supplied-callback operation is required; selecting between two results
-at T does not require the second producer to accept every unrelated type. FromMaker
-constructs/transfers callbacks without copying them, so its producer needs no conditional Copy promise until a consumer
-actually duplicates a result. These API corrections preserve the same public type
-identity and cleanup contracts; no new language mechanism is needed for them.
+Fixed-T storage/forwarding uses MakeCall[T], not a universal producer requirement.
+The generic drive_maker separately requires a public family across scalar and affine
+T. A scalar result's Copy promise belongs to CopyPreservingMaker's guarded output
+bound, not to C itself; the affine result need not be Copy. An opaque producer must
+publish this conditional guarantee rather than leak a private property. A fresh
+receiver origin is excluded from SnapshotMaker's result identity, while actual
+captured data dependencies remain checked. Named producers supply that family
+without arbitrary implementation search or new default reflection.
 
 ### Factory identity and conditional properties
 
 The integrated [factory/cache source](../docs/specimens/numeric-report/application/cache.vro)
-compares unchanged function installers, stateful methods and an actual opaque
-producer through the same driver. A callback must survive its local maker while
-retaining a borrowed affine threshold, and a scalar callback must remain copyable
-when its public contract promises that fact. Installation still destroys the old
-callback before the unused supplied minimum, retaining the new callback through a
-checkpoint. These requirements distinguish the alternatives; matching signatures
-or shorter spelling alone does not.
+compares an exact named producer and an actual opaque producer through the same
+driver. A callback must survive its local maker while retaining a borrowed affine
+threshold, and a scalar callback must remain copyable when its public contract
+promises that fact. Replacement destroys the actual old callback and retains the
+new callback through a checkpoint; there is no unused supplied minimum. These
+requirements distinguish family identity and cleanup from merely matching function
+signatures or shortening their spelling.
 
 For opaque identity, Rust's [precise-capture reference](https://doc.rust-lang.org/reference/types/impl-trait.html#precise-capturing)
 and [RFC 3617](https://rust-lang.github.io/rfcs/3617-precise-capturing.html) distinguish
@@ -517,7 +610,7 @@ The cost is a stricter whole-scheme check and listing both the origin and refere
 type for a generic borrowed capture; canonical Self context grants no hidden-use
 permission. Full application domains and actual loans remain separate from identity.
 
-For conditional properties, an exact nominal @copy predicate is a strong simple
+For conditional properties, an exact nominal Copy predicate is a strong simple
 alternative when publishing representation identity is acceptable. Opacity cannot
 silently inherit private Copy, and unconditional opaque Copy would exclude affine
 thresholds. Vero therefore uses an explicit guarded public bound, shared with
@@ -537,17 +630,17 @@ for an unchanged generic function or anonymous literal. Requiring per-provider
 implementations merely moves the authoring burden. Structural named-family
 matching can avoid it, but needs the same independently grounded witness formation
 plus rules distinguishing structural contracts from ordinary nominal traits.
-The existing signature witness is selected for this one-operation program; broader
-named families remain revisable when they eliminate concrete multi-operation friction.
+The selected producer's public call signature grounds its result family for this
+one-operation program; broader named families remain revisable when they eliminate
+concrete multi-operation friction.
 
-A mandatory producer is also weaker here: it changes an already adequate void
-installer and its default identity. It is useful in FromMaker because callback
-production is genuinely reused. It must stay inside the omitted initializer;
-precomputing through another call can destroy the unused minimum before installation
-destroys the old callback. Neither named families nor signature witnesses provide
-a general executable omission-forwarding decorator: `=_` promises a default, it
-does not run or forward one. Existing intrinsic forwarding preserves the original
-frame rather than copying arbitrary initializer code.
+Naming a producer does change the old void installer and gives up retroactive naming
+of an inline default. That cost is accepted with the simpler fixed-shape default
+model, not dismissed as equivalent syntax. It also makes construction a reusable
+operation with its own declared ownership and result identity. Neither that result
+family nor a named associated type provides a general executable omission-forwarding
+decorator. Value defaults belong to direct declarations; complete callable interfaces
+and ordinary wrappers do not copy or forward arbitrary initializer code.
 
 These are source/contract comparisons, not measurements of authoring speed,
 normalization cost, performance or whole-language soundness.
@@ -583,13 +676,16 @@ organization evidence, not qualification of build discovery or package distribut
 
 ## Effects, failure control and suspension
 
-**Assessment: 2026-11-13, against Vero ea2f1ec.** Keep ordinary Result, public
-Try/FromResidual and lexical returned-value recovery as the CPU baseline. Do not
-add general handlers, a second throwing-function model, or general public effect
-rows from this assessment. This is a design recommendation, not evidence that
-those alternatives are impossible or that current compiler support is complete.
-The [open evaluations](../docs/roadmap.md#open-design-evaluations) retain concrete
-comparisons that could change it.
+**Assessment: 2026-11-15; Result-first direction adopted.** Use ordinary recoverable
+outcomes, concise explicit propagation and lexical returned-value recovery as the
+whole-language baseline. Do not add a second normal throwing-function model or general public
+effect rows from this assessment. Choosing Result does not automatically select
+every Try/FromResidual conversion rule. The propagation protocol, temporary regions
+and supported carriers must obey the same value, interface and cleanup contracts.
+This is comparative rationale, not compiler qualification or a semantic owner;
+[Core](../docs/core-design.md#11-errors-hosted-entry-and-io) owns the accepted
+contract. Independent behavioral effects and resumable-control questions remain
+in the [open evaluations](../docs/roadmap.md#open-design-evaluations).
 
 The strongest case for effects is not shorter error punctuation. Effect-polymorphic
 algorithms can forward independent failure channels without choosing their combined
@@ -598,13 +694,99 @@ without restarting it. Neither benefit follows from merely putting IO in a type.
 For the existing loader, owned fold and completion policy, however, the actual
 recovery data and cleanup boundaries remain necessary under all these models.
 
+### Cohesive failure-model comparison
+
+The reference languages do not converge on one error mechanism. Newer systems
+languages often expose failure values, but typed raising and effect-oriented
+languages provide serious countermodels. A language's age, popularity, native
+backend or punctuation is not evidence that its error model wins.
+
+| Reference | Relevant model and limitation |
+|---|---|
+| Rust, Zig, Go, Odin | Explicit failure values with different propagation, error-type and cleanup policies. Go/Odin-style progress plus error need not be an exclusive success/error sum. Zig's try/catch acts on error-union values. |
+| Swift, Mojo | Typed failure channels with ordinary Result/data conversion. [Mojo's rolling nightly manual](https://mojolang.static.modular.com/nightly/docs/manual/errors/) documents one typed raises channel, Never and parametric propagation, lowered as alternate returns rather than traditional exception unwinding. This is documentation evidence, not a Vero ABI or performance measurement. |
+| Goose | [The rolling tutorial](https://github.com/aardappel/goose/blob/master/docs/tutorial.md#12-errors-and-return--from) combines application-chosen return conventions with statically checked nonlocal return and library exceptions. Whole-program call-graph checking, nonescaping blocks, scope-reset storage and no destructors are material differences from Vero. |
+| Bend 2, Lean | The pinned Bend library returns actual file owners alongside IO/Result outcomes. [Lean's EIO/Except model](https://lean-lang.org/doc/reference/latest/IO/Logical-Model/) combines typed carriers with structured control. Neither establishes native Vero costs or requires monadic surface syntax. |
+| Roc, Gleam | Ordinary success/error values and composition. [Current Roc documentation](https://www.roc-lang.org/docs/main/langref/errors/) uses Try and structural tag-union errors; inferred union composition is a separate type-system benefit, not an automatic consequence of Result. |
+| Koka, Effekt | Effect polymorphism and handlers address contextual operations and control abstraction beyond failure. Their contracts do not supply Vero's affine cleanup, suspended-loan or publication guarantees. |
+| Haskell, OCaml, Elixir, C++ | Mixed models: result-like values coexist with exceptions or other control. Haskell IO exceptions, OCaml effects, Elixir supervision and C++ RAII are different resource/control contracts, not one vote for exceptions. |
+| Pony | Statically checked partial calls require explicit call-site markers. Its payload-free error path alone cannot carry Vero's actual refused owner or completion state. |
+| ATS, Austral, Hylo, Granule, Linear Haskell, Clean, Valen | Linear/unique/scoped models inform conservation and cleanup; narrower probes do not qualify an entire error system. [Austral](https://austral-lang.org/tutorial/errors) models recoverable conditions and allocation refusal as values, while contract violations abort. |
+| Jai | The pinned public application exposes early-return constraints in particular transaction macros and separately registered crash cleanup. It is source evidence about those APIs, not a complete language failure contract. |
+| Python, Ruby, JavaScript/TypeScript, Java, C#, Scala | Exception-based application code demonstrates convenient sequential control. These languages differ in checked effects, error typing and resource policy; familiarity does not establish Vero's required static contracts. |
+| Futhark, Taichi, Triton/Gluon, Helion, Slang, StableHLO, JAX Pallas, CUDA/HIP, SYCL, OpenMP and HPC offload | Device legality, representation, synchronization and reporting boundaries remain explicit concerns. Neither a Result return nor raising syntax makes arbitrary host operations or owned payloads device-compatible. |
+
+Mojo's choice should not be reduced to Python familiarity. Its
+[vision](https://mojolang.static.modular.com/1.1.0/docs/vision/) explicitly combines
+Python-family usability with native heterogeneous compute. Its error manual
+specifies alternate-return lowering, optional typed errors and parametric raising.
+Together these support familiar sequential control without requiring traditional
+exception unwinding. This explains the fit with its documented goals; it is not a
+historical Result-versus-raising decision record or evidence that familiarity
+outweighed better alternatives. Typed failure contracts and error polymorphism are
+not inherited from Python.
+
+Hardware portability also has multiple layers. The primary
+[StableHLO overview](https://openxla.org/stablehlo), checked 2026-11-15, describes
+an operation-set boundary between ML frameworks and compilers, not universal
+execution of arbitrary systems code. The current
+[Pallas overview](https://docs.jax.dev/en/latest/pallas/index.html) documents shared
+GPU/TPU kernel concepts with distinct hardware-specific APIs. These are concrete
+countermodels to both a CPU-only core and a single universal per-thread dialect.
+Vero should preserve common source contracts while evaluating target legality,
+representation and specialized control separately; neither reference is a selected
+backend or a performance-portability result for Vero.
+
+Surface syntax does not settle the model. Zig-style try/catch operates on returned
+error unions; Result-based recovery need not be limited to match or callback chains.
+Likewise, typed raising need not imply erased errors, heap allocation or unwinding.
+A scoped Result-producing block is a separate control-design option, not a reason
+to introduce a second callable channel. It would need explicit propagation-target,
+return, inference and temporary-cleanup rules before adoption. Error-type unions,
+erasure, behavioral effects and resumptions remain separate choices under either
+failure model.
+
+The recommendation rests on the complete value model, not on preserving existing
+APIs or minimizing feature count. Result uses the same ordinary return, variant,
+layout, origin and ownership rules for immediate failure, stored outcomes, batch
+validation, refused resources and deferred completion. One origin-indexed lender
+item can itself carry an outcome; failure need not introduce a second indexed
+call channel. Public function types retain one ordinary output schema. An API can
+choose Option, Result or another progress record without separately classifying
+which negative outcomes deserve automatic abortive control.
+
+Typed raising is also coherent. Its strongest advantages include direct success
+returns and uniform pure/fallible higher-order composition, including callbacks
+whose ordinary output is itself Result data. A Result model pays for that distinction
+with explicit lifting or separate adapters; it must not conceal the cost with
+context-dependent output wrapping. Ordinary data calls plus per-operation propagation
+and local handlers keep imperative code usable without forcing functional chaining.
+General carrier support is a separate protocol decision, not justification for
+implicit error conversions or arbitrary reflection.
+
+Both models can carry arbitrary owned recovery state and lower to explicit branches.
+Neither inherently requires heap boxing, native exception unwinding or rollback.
+Result therefore has no intrinsic speed or safety victory. Nor does either solve
+independent error-type composition by itself: nominal packaging, structural unions,
+erasure and explicit mapping are distinct policies. General structural unions would
+need a coherent ordinary-data design, not an error-only inference exception.
+
+The adopted trade-off keeps recoverable outcomes ordinary values and makes
+propagation convenient, while retaining defined traps for bugs and explicit API
+policies for fatal allocation or output failure. It replaces the draft's typed
+channel, not the existing ownership or cleanup obligations. A new Result-producing
+block is not adopted with this choice. General resumable control remains a separate
+question with stronger obligations, not an assumed destination. The
+existing corpus and primary-source review support this recommendation; no new
+execution or performance comparison is claimed.
+
 ### Separate guarantees and competing designs
 
 | Strategy | Useful change | Cost or limitation in the existing programs |
 |---|---|---|
-| Current Result/control | Ordinary stored errors and explicit actual-state recovery; no captured execution | Fallible traversals interpret a carrier; independent errors need explicit packaging/adaptation |
+| Result-based control | Ordinary stored errors and explicit actual-state recovery; no captured execution | Fallible traversals interpret a carrier; independent errors need explicit packaging/adaptation |
 | Public effects without handlers | Modular restrictions such as no host IO, with callback-effect polymorphism | Must include implicit cleanup, defaults and indirect calls; does not make ordinary map stop on an Err |
-| Typed abortive failures | A traversal can forward several typed failure channels without aggregating them | Crossed frames still need cleanup; consumed local recovery state must be explicitly transferred, not lost on abort |
+| Typed abortive failures | A callable forwards its declared failure without wrapping ordinary success; row-based variants can forward independent channels | A single-E design still needs explicit error composition; crossed frames clean up, so local recovery must preserve actual owners |
 | Scoped one-shot handlers | Contextual repair and push-to-pull control inversion without replaying completed work | Suspended loans, reentrant handlers, abandonment and frame storage need new contracts even without escape |
 | General resumable handlers | Stored resumptions, backtracking and checkpointing | Duplicating captured affine ownership is not stack-byte copying; internal state restoration does not undo external IO |
 
@@ -980,20 +1162,21 @@ observes logical version liveness, not when the allocator returns pages to the O
 These controls show why retention granularity and mutable recovery deserve explicit
 API contracts independently of the language's acquisition default.
 
-The next owned-snapshot candidate should be evaluated with a compact-copy boundary
-as well as retaining ranges, including refusal that preserves the actual snapshot.
-No compaction API is adopted here. This workflow establishes a benefit for independently
-owned lookup results; it does not settle implicit duplication across generic calls,
-containers and captures. Rust's explicit Rc operations do not simulate a managed-data
-default, and Swift's noncopyable index plus reusable slices is not such a default
-for every application type. That language-wide choice remains open.
+These controls distinguish a compact-copy boundary from retaining ranges, including
+refusal that preserves the actual snapshot. Vero's selected immutable managed data
+and explicit compaction contract are separate design decisions: the foreign workflow
+alone does not establish implicit duplication across generic calls, containers and
+captures. Rust's explicit Rc operations do not simulate a managed-data default, and
+Swift's noncopyable index plus reusable slices is not such a default for every
+application type. No Vero runtime, allocation-count or performance qualification
+follows from adopting that model.
 
 #### Snapshot acquisition through helpers and captures
 
 In the accepted design, owning a lookup result is not itself a missing capability.
 [Text.from_view](../docs/core-design.md#text-storage-and-views) already specifies
-an independent compact copy with fatal allocation; Text.new plus try_append provides
-the fallible copying path. The borrowed Document.find result is an API choice.
+an independent compact copy with fatal allocation; TextBuilder.new, try_append and
+try_freeze provide the recoverable copying/freezing path. The borrowed Document.find result is an API choice.
 Neither copied Text nor an independently owning shared handle must become Copy
 merely to support repeated read-only calls or an owned, repeatably invoked reader.
 
@@ -1027,28 +1210,28 @@ be conflated.
 [Lean's reusable values](probes/lean/README.md) also show why reusability is not a
 guarantee of immutable contents. Neither route gains new execution qualification here.
 
-A retaining-acquisition proposal must revise the affected contracts together, not
-just annotate a wrapper with today's @copy. Current Copy requires Copy fields and
-no custom Drop; it provides no user retain hook. For an API promising logical-owner
-uniqueness, copying a managed handle from a named initialized place into an owning
-`try_unwrap(self: Self)` would retain another owner, not forcibly transfer the source's
-owner. In particular, the original may still be used after that call. Source last use
-and consume-callability do not promise forced transfer either. A coherent alternative
-could provide forced transfer, use a mutating extraction/exchange with a valid
-replacement state, or promise copying/COW recovery instead. This is a design dependency, not a contradiction in current Vero,
-which has no such retaining-Copy handle.
+Vero now selects compiler-defined retaining Copy for managed values alongside
+structural field copying; this is not an arbitrary user copy hook. The current
+compiler's structural Copy support does not implement that managed contract. The
+[semantic owner](../docs/core-design.md#managed-backing-and-recovery) specifies
+strong/weak claims, payload/storage leases, conditional final-payload cleanup,
+overflow, cycles and recoverable owner-preserving operations. Those are language
+and library decisions, not conclusions established by the foreign native controls.
 
-Likewise, making mutable reserved containers implicitly COW cannot defer a newly
-fallible backing acquisition into already covered pushes. Persistent immutable data
-beside affine mutable storage is a viable alternative to changing that guarantee.
-Retaining acquisition also needs release/contained-loan and failure/cycle policies;
-the controls do not select them.
+Unique recovery must consume the actual named claim: `(move shared).try_unwrap()`.
+Ordinary acquisition of a named Copy handle would retain another claim, preserving
+the original and preventing an assumed uniqueness success. Source last use and
+consume-callability do not force transfer. Fresh results flow without an artificial
+second claim. Recovery still checks full compatible backing and outstanding loans;
+forced move is not permission to extract through a live borrow.
 
-The supported next comparison is explicit affine shared handles versus opt-in
-retaining acquisition and a managed-data default, with the same recovery and
-cache/callback refactors. Changing capture defaults or assuming every read needs a
-clone would bias that comparison. No new Vero sharing API, duplication protocol,
-forced-transfer syntax or default is adopted by these controls.
+Immutable persistent data beside affine mutable storage preserves the latter's
+explicit reserve/recovery guarantees. No implicit COW allocation is inserted into
+an already covered push. A copied handle or owning range can retain a large backing;
+independent compaction remains an explicit copy. The same cache/callback refactors
+therefore remain useful qualification controls, without assuming every read needs a
+clone or that the selected model is faster. They establish neither a Vero runtime
+implementation nor performance or soundness of its managed cleanup.
 
 ### Reusable static computation
 

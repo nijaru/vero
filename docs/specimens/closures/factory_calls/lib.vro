@@ -3,7 +3,7 @@
 import "../factory"
 import factory.{Predicate, SelectorFactory}
 import std.bytes.{Bytes, ByteView}
-import std.text.Text
+import std.text.TextBuilder
 
 type Made[F: SelectorFactory] = type[F as SelectorFactory].make.Output
 struct Saved[F: SelectorFactory] { selected: Made[F] }
@@ -122,7 +122,9 @@ pub fn check() -> bool {
     let changed = not updated.selected(7) and updated.selected(8)
     let _ = updated
 
-    let lender = viewer(Text.from_view("abc").into_bytes())
+    var builder = TextBuilder.new()
+    builder.append("abc")
+    let lender = viewer(builder.into_bytes())
     let held = hold_view(ref lender)
     let length = held.view.len()
     let _ = held
