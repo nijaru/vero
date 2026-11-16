@@ -103,7 +103,7 @@ has no eight-row limit.
 
 The shared [slice algorithms](../stdlib/README.md) own the complete insertion-sort
 and lower-bound implementations, their comparator ownership/error contracts, and
-the split/swap helper. This index's eight-row bound limits insertion sort to at
+the indexed initialized-swap API. This index's eight-row bound limits insertion sort to at
 most 28 comparisons/exchanges, excluding comparator work. Large values can make
 moves expensive; this is not a large-index sorting recommendation. The driver also
 uses those same APIs with affine watched owners and a fallible float comparator.

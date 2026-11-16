@@ -8,24 +8,21 @@ override the maintained contracts. A design example is not a support claim.
 
 ### Develop or review the language contract
 
-1. Read the [goals and trade-offs](constitution.md#decision-priorities) and the
-   [invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices).
-2. Read the full affected [core contracts](core-design.md), then the connected
-   [complete programs](#contract-topics-and-combined-programs) and
-   [witness outcomes](design-witnesses.md). Evaluate ordinary authoring and refactors,
-   not just consistency or compiler acceptance.
-3. Select relevant countermodels through the [reference map](../comparisons/README.md#select-reference-models)
-   and [comparative evidence](../comparisons/contracts.md). Distinguish source review,
-   external execution and measured cost; compare changed guarantees as well as syntax.
-4. Check [open evaluations](roadmap.md#open-design-evaluations). A proposal stays open
-   until deliberately reconciled at the semantic owner; implementation gaps alone
-   do not establish a design flaw.
+1. Start from the [goals](constitution.md#decision-priorities) and a
+   [complete user workflow](#contract-topics-and-combined-programs), including how
+   that program will grow or be refactored.
+2. Read the full affected [core contracts](core-design.md), their
+   [invariants versus chosen policies](core-design.md#0-semantic-invariants-and-design-choices)
+   and the connected program outcomes.
+3. Use the [reference map](../comparisons/README.md#select-reference-models) and
+   [comparative evidence](../comparisons/contracts.md) to compare coherent alternatives.
+4. Use the [review sequence](roadmap.md#language-design-review) for a whole-language
+   pass, or [open evaluations](roadmap.md#open-design-evaluations) for an unsettled
+   question. Neither is a second semantic specification.
 
-For agent procedure, use [language-contracts](../.agents/skills/language-contracts/SKILL.md).
-Independent reviews should start from the same pinned revision, goals and source
-map, not another model's conclusions. Findings need a concrete consequence under
-full interacting contracts. Accepted policies are revisable; reviews are evidence,
-not votes or automatic amendments.
+The [language-contracts skill](../.agents/skills/language-contracts/SKILL.md) owns agent
+review procedure, including input pinning, verifying findings and closing decisions.
+Research and reviews are evidence, not automatic amendments to the accepted contract.
 
 ### Implement or qualify an accepted contract
 
@@ -39,10 +36,10 @@ not votes or automatic amendments.
 4. Follow [required verification](conformance.md#required-commands). Update actual
    support and source-specific evidence only for the route delivered.
 
-For agent procedure, use [compiler-implementation](../.agents/skills/compiler-implementation/SKILL.md).
-Resolve an unsettled contract before implementing the affected behavior; independent
-accepted work need not wait. A migration slice updates checking, native lowering,
-diagnostics, standard APIs, callers and the implemented reference together.
+The [compiler-implementation skill](../.agents/skills/compiler-implementation/SKILL.md)
+owns agent delivery procedure. Follow the authorized design/implementation sequencing;
+a slice migrates checking, native lowering, diagnostics, standard APIs, callers and
+the implemented reference together.
 
 ### Run, learn or look up supported behavior
 
@@ -65,7 +62,8 @@ Walkthroughs explain that subset; they are not another capability inventory.
 |---|---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) | Accepted priorities and constraints |
 | What does the intended language mean? | [Core design](core-design.md) | Accepted source contract with CPU-first delivery, revisable through explicit reconciliation |
-| Which combined outcomes must it support? | [Design witnesses](design-witnesses.md) and linked specimens | Expected behavior and complete design programs, not execution evidence |
+| Which interactions must hold or reject? | [Design witnesses](design-witnesses.md) | Standalone controls and cross-program obligations, not a second definition of language rules |
+| What must a complete design program do? | Linked [specimen source and guides](#contract-topics-and-combined-programs) | Exact program outcomes, traces and mutations; witnesses link here rather than copying them |
 | What do other models establish? | [Comparison map](../comparisons/README.md), [contract review](../comparisons/contracts.md), per-project pages | Source/evidence boundaries, findings, versions and route limits; not adopted Vero decisions |
 | Which choices remain under evaluation? | [Roadmap open evaluations](roadmap.md#open-design-evaluations) | Unchosen alternatives and discriminating questions |
 | Which implementation dependencies come next? | [Roadmap](roadmap.md) | Sequencing of dependency-closed slices, not a second support inventory |
@@ -78,24 +76,26 @@ Walkthroughs explain that subset; they are not another capability inventory.
 ## Contract topics and combined programs
 
 The specimens below exercise the **accepted design**, often beyond current compiler
-support. Their expected outcomes guide review and implementation; neither reading
+support. Their guides own exact expected outcomes and composition mutations; the
+witness catalog connects them to standalone accept/reject controls. Neither reading
 nor editing them establishes execution. Use the language reference for support and
 conformance for qualification.
 
 | Topic | Contract and complete program |
 |---|---|
-| Inference and visible interfaces | [Declaration-scoped applications](core-design.md#declaration-scoped-applications), [checked-interface inspection](core-design.md#checked-interface-inspection), and [numeric inference views](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference); the inspect command is planned, not implemented |
+| Inference and visible interfaces | [Declaration-scoped applications](core-design.md#declaration-scoped-applications), [checked-interface inspection](core-design.md#checked-interface-inspection), [stable API artifacts/build inputs](core-design.md#stable-interface-artifacts-and-build-inputs), and [numeric inference views](specimens/numeric-report/README.md#contextual-error-cases-and-visible-inference); the inspect command is planned, not implemented |
 | Everyday application | [Printing and presentation](core-design.md#ordinary-printing-and-text-presentation) through the [complete report application](specimens/numeric-report/application/README.md), including recoverable output; not current compiler execution |
 | Helper extraction and ordinary authoring | [Numeric/layout authoring witnesses](design-witnesses.md#numeric-layout-and-authoring-checks) and [cohesive refactors](design-witnesses.md#cohesive-surface-refactors) |
-| References and input preparation | [Value identity, target bindings and bounded shared-input borrowing](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration/lib.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
+| References and input preparation | [Value identity, target bindings and bounded known-reference views](core-design.md#reference-inspection), [iterator caller](specimens/stdlib/iteration/lib.vro), and [negative controls](design-witnesses.md#reference-inspection-controls) |
 | Borrowed-buffer processing | [Streaming pipeline](specimens/streaming-pipeline/README.md): refusal, retained-item retry, cleanup and completion |
 | Collection ownership | [Row store](specimens/row-store/README.md): retained mutable elements, owned remainders, optional initialized slots and fallible arrays |
+| Shared mutable identity | [Checked interior storage](core-design.md#checked-interior-storage) and [combined ownership/guard witnesses](design-witnesses.md#checked-interior-storage); explicit runtime borrow refusal, not concurrent payload permission |
 | Text/byte boundaries | [UTF-8 document/report](specimens/text-records/README.md): actual-owner refusal, temporary keys, edits, publication and bounded indexing |
 | Numeric composition | [Decimal report](specimens/numeric-report/README.md): parsing/totals, generic errors, affine operators, named/piped preparation, sizes and resumable output |
 | Generic algorithms and lending | [Standard-library algorithms](specimens/stdlib/README.md): search/sort, adapters, lending selection, integer boundaries and failure cleanup |
 | Callable values and defaults | [Declaration-only defaults](core-design.md#value-defaults-and-call-shape-contracts), [typed packs](core-design.md#typed-packs), [generic interfaces](specimens/numeric-report/application/interfaces.vro), [public applied result families](core-design.md#public-invocation-results) with [stored producer results](specimens/numeric-report/application/results.vro) and [producer-owned caches](specimens/numeric-report/application/cache.vro), and [closure programs](specimens/closures/README.md) for capture, lending and factory relationships |
 | Error composition | [Typed loading and owned recovery](specimens/error-composition/README.md): explicit wrapping, lexical handlers, infallible extraction and retry with actual state |
-| Cleanup and external completion | [Completion contract](core-design.md#8-cleanup-and-fallible-completion) and streaming/closure programs; handler-head cleanup is distinct from successful propagation's region |
+| Cleanup and external completion | [Completion contract](core-design.md#8-cleanup-and-fallible-completion) and streaming/closure programs; failed-operand cleanup precedes recovery, while successful catch preserves propagation's expression region |
 | CPU, GPU and tensor-accelerator compatibility | [Hardware authoring goal](constitution.md#source-and-abstraction), [open target contracts](roadmap.md#ordinary-code-gpu-authoring) and [parallel/device boundaries](design-witnesses.md#parallel-and-device-boundary-compatibility); no accelerator backend is selected or qualified |
 | Storage and optimization | [Effects/hosted storage](core-design.md#optimization-effects-and-hosted-storage) and [comparative review](../comparisons/contracts.md#storage-staging-and-optimization-review): source ownership versus allocation, destruction, persistence and static computation |
 

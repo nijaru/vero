@@ -508,14 +508,14 @@ fn float_order(ref left: f64, ref right: f64) -> Result[ops.Ordering, CompareErr
 fn partial_ordering() -> bool {
     let nan = f64.from_bits(0x7FF8_0000_0000_0000)
     var values = [3.0, 1.0, nan]
-    let unordered = match slices.try_insertion_sort(values.view_mut(), float_order) {
+    let unordered = match slices.insertion_sort(values.view_mut(), float_order) {
         Err(CompareError.Unordered) => { true },
         Ok(_) => { false }
     }
     let preserved = (values[0] == 1.0 and values[1] == 3.0
         and values[2].to_bits() == nan.to_bits())
     var singleton = [nan]
-    let unobserved = match slices.try_insertion_sort(singleton.view_mut(), float_order) {
+    let unobserved = match slices.insertion_sort(singleton.view_mut(), float_order) {
         Ok(_) => { true },
         Err(_) => { false }
     }

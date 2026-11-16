@@ -47,8 +47,9 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
 - In the owned-indexing alternative, explicitly acquire head after borrowing its
   element: use drop(head), let _ = head, an identity call or an owning capture before
   returning item. Plain implicit cleanup does not acquire a suspended reference.
-  Passing an exclusive reference by value to a free helper instead transfers it;
-  reusing that old binding is a separate moved-value error.
+  An unknown owning helper or explicit move still transfers a ready descriptor;
+  reusing that old binding is a moved-value error. A known exclusive call input
+  reborrows instead, but still rejects access incompatible with the retained child.
 - Keep the old whole remainder in self while returning an exclusive head, or
   reinstall that whole descriptor after splitting. Its overlapping capabilities
   are suspended; a local assignment cannot bypass uniform readiness.

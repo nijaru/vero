@@ -3,19 +3,21 @@
 import std.fs
 import std.{io, io.Output}
 
+pub enum OutputStage { Count, Sum }
+
 pub enum ReportError[E] {
     Input(LoadError),
-    Output { summary: Summary, error: E },
+    Output { summary: Summary, stage: OutputStage, error: E },
 }
 
-pub fn report[P: fs.PathSource, W: io.Output](path: ref P, output: mut W, minimum: u64 = 0)
+pub fn report[P: fs.PathSource, W: io.Output](path: ref P, mut output: W, minimum: u64 = 0)
     -> Result[Summary, ReportError[W.Error]] {
     let summary = load_summary(path, minimum).map_err(.Input)?
-    try_print("count:", summary.count, output: output) catch error => {
-        return Err(.Output { summary, error })
+    print_to(mut output, "count:", summary.count) catch error => {
+        return Err(.Output { summary, stage: .Count, error })
     }
-    try_print("sum:", summary.sum, output: output) catch error => {
-        return Err(.Output { summary, error })
+    print_to(mut output, "sum:", summary.sum) catch error => {
+        return Err(.Output { summary, stage: .Sum, error })
     }
     Ok(summary)
 }

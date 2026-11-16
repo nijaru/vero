@@ -3,8 +3,8 @@
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. It depends on accepted closures, inference-first generic
-defaults, lexical Result handlers and constructor function values that the compiler
-does not yet support. Contextual enum expressions/patterns, early-exit declarations
+defaults, revised success-transparent handler cleanup and constructor function values
+that the compiler does not yet support. Contextual enum expressions/patterns, early-exit declarations
 and named-function infallible `?` extraction have support in the
 [current reference](../../language.md#expressions-control-flow-and-errors).
 Ordinary Option.ok_or also has a qualified
@@ -27,7 +27,7 @@ own the rejection and refactoring controls.
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
 | `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; an explicit scalar payload snapshots 7 while the qualified reference payload observes 8; a scalar default never converts a reference payload |
 | `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
-| [Handler controls](handlers/lib.vro) | Head cleanup yields 2/8 on error/success; nested cleanup retains an earlier argument owner; continue retries the enclosing loop; an operand's try propagates 5 past the handler; an empty success type permits recovery to 7 |
+| [Handler controls](handlers/lib.vro) | Failure checkpoint cleanup yields 2; successful borrowed inspection returns Ok(8) after expression cleanup; earlier arguments survive both paths; continue retries the enclosing loop; operand propagation bypasses the handler with 5; an empty success permits recovery to 7 |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
 
 Each recovery retains the same affine state and completed progress through failure
@@ -103,19 +103,26 @@ through its own reference, not through an inaccessible parent counter.
 
 ## Handler regions and control
 
-[handlers/lib.vro](handlers/lib.vro) borrows a temporary Guard for its attempt. Both success
-and failure end that head before the next argument: the hook increments cleaned,
-so the error path recovers 1 and observe adds 1 (result 2); success forwards 7 and
-observe adds 1 (result 8). In nested_head, only the inner guard is destroyed before
-recovery. The earlier prepared outer guard reaches accept intact and is destroyed
-after that invocation. Finishing a nested head must not clean an outer call region.
+[handlers/lib.vro](handlers/lib.vro) separates failure cleanup from successful
+expression-local forwarding. error_head_cleanup uses publicly empty success
+Result[never,void]: failed-operand cleanup increments cleaned before recovery, so
+observe receives 1 and adds 1 (result 2). A known boolean or private always-error
+body cannot eliminate an inhabited public success branch.
 
-These are match-head regions, not successful propagation's ordinary expression region.
-Returning a view into an unnamed head-local owner rejects before either a handler or
-outer consumer can use it, even with a scalar expected result. An explicit owning
-scope can retain that owner; it is a deliberate region change, not automatic
-lifetime extension. Existing borrowed-storage leases and loans published by Drop
-remain real after the head ends.
+successful_view instead reads a borrowed 7 through catch within the initializer's
+ordinary expression region. Its temporary Guard then increments cleaned, so the
+following statement returns Ok(8). successful_arguments passes such a view to an
+outer call while retaining that call's earlier Guard argument. Both are alive when
+needed and clean once afterward. In nested_head, only the failed operand's inner
+guard is destroyed before recovery; the earlier outer guard reaches accept intact.
+
+Catch failure checkpoints clean before recovery; successful match/catch/? preserve the
+same surrounding expression region; neither extends an owner beyond its existing
+boundary. Binding a temporary-backed view for use in a later statement or returning
+it out of the function still rejects. Retaining a successful Guard also preserves
+its exclusive counter loan: the old attempt(fail)-then-observe example must now
+reject on its possible success path, not silently read the counter early. Existing
+slot leases and loans published by Drop remain real after failed-operand cleanup.
 
 The handler's continue targets the enclosing loop and produces two attempts. In
 propagated, try inside the operand block returns Err(5) from the function before a

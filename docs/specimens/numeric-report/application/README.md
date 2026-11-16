@@ -7,7 +7,9 @@ application route within the numeric-report specimen, not another language contr
 owns implementation gaps.
 
 [main.vro](main.vro) reads [records.txt](records.txt), keeps values at least 10,
-and prints exactly `count: 2\nsum: 42\n` on successful output. Runtime paths use
+and prints exactly `count: 2\nsum: 42\n` on successful output. Its AppError names
+input and output failures separately; printing returns Result instead of terminating
+on ordinary output refusal. Runtime paths use
 the process working directory; this fixture assumes that directory is this one.
 No current compiler invocation is claimed.
 
@@ -18,9 +20,11 @@ No current compiler invocation is claimed.
   after both checks succeed; callback effects are not rolled back. `summarize` is
   the ordinary all-rows operation; `summarize_with` takes a full-arity policy.
 - [output.vro](output.vro) retains the computed Summary on recoverable writing or
-  explicit flush failure. Retrying flush does not rerender the report.
+  explicit flush failure, identifying Count, Sum and Flush stages. Printing borrows
+  values and uses an explicitly borrowed writer. Returning Summary preserves work,
+  not an atomic-output or full-report retry promise; retrying flush does not rerender.
 - [calls.vro](calls.vro) extracts helpers, passes policies explicitly through function
-  values, reuses managed Text through ordinary Copy acquisition, and uses Option
+  values, borrows managed Text for presentation without a new owning claim, and uses Option
   propagation. Concrete greeting defaults belong to declaration calls, not the
   generic callable interface. [api.vro](api.vro) re-exports canonical identities.
 - [interfaces.vro](interfaces.vro) names full-arity generic callable constraints.
@@ -28,8 +32,9 @@ No current compiler invocation is claimed.
   `count_ranked` constructs an owned threshold predicate; `count_ranked_with` accepts
   a supplied one. An empty traversal still destroys the acquired threshold.
   The supplied route has no minimum argument: its construction and destruction do
-  not happen. After that route, minimum_drops remains two, not three. Affine row
-  counters are read only after their actual owners end.
+  not happen. After that route, minimum_drops remains two, not three; the supplied
+  mutable predicate observes two visits. The two array rows each drop once, and their
+  counters are read only after the actual owners end.
 - [results.vro](results.vro) names a producer's exact output family, stores it in
   Saved, and relates two producers or a replacement through public type equality.
   Fixed-T helpers need only MakeCall[T]; a u64-only producer need not implement a
@@ -39,8 +44,14 @@ No current compiler invocation is claimed.
   results; hidden_selector deliberately does not. CopyPreservingMaker promises Copy
   of eligible results, not Copy of the producer. SnapshotMaker's adjustment is an
   owned snapshot, and its callbacks survive the local maker while an affine
-  threshold retains its own real counter loan. `producer_results` and
-  `snapshot_results` are additional controls, not called by report main.
+  threshold retains its own real counter loan. A u64-only producer works with
+  `save_selector`; `pick_selector`'s second producer may be monomorphic at the current
+  T but must return the same Selection[C,T], not just a compatible callback signature.
+  `replace_selector` constructs a replacement; `replace_selector_with` receives one
+  from that exact family without an unused threshold. The supplied 25-threshold
+  callback retains 25; an unrelated literal cannot retarget the family.
+  `producer_results` and `snapshot_results` are additional controls, not called by
+  report main. Their affine threshold and independent comparison row each drop once.
 - [cache.vro](cache.vro) stores selection, producer and installation policy as
   separate owners, in that cleanup order. `install` constructs a selection, then
   `install_with` runs policy before replacing and destroying the old selection.
@@ -71,13 +82,19 @@ drop: actual row
 ```
 
 `factory_cache_shapes(SnapshotMaker { adjustment: 0 })` has the same output.
-Its scalar/snapshot controls print nothing. Each policy runs four times: two
+Its scalar/snapshot controls print nothing. The diagnostic lifecycle paths deliberately use print_or_exit; they do not turn
+ordinary print into a fatal or fallible-destructor operation. Each policy runs four times: two
 scalar installations and two affine installations. Producing a replacement alone
 does not invoke the installation policy. The old five-invocation installer route
 and its unused-minimum destructor are deliberately not preserved by the new API.
-The replacement remains installed through the checkpoint, then ends before the
-producer and policy. Returning the old callback for destruction by the caller
-would change the specified trace.
+The old 20-threshold predicate ends inside install_with; the 40-threshold replacement
+remains installed through the checkpoint, then ends before the producer and policy,
+followed by the actual row. Thresholds are constructed at their installation steps,
+not eagerly as caller arguments. Counter descriptors move into the entries rather
+than borrowing callee-owned parameter storage; borrowed callable forwarding retains
+the actual original frame and descriptor leases. Returning the old callback for
+destruction by the caller would change the specified trace. This producer API is
+intentionally not lossless reflection of the retired default-based installer.
 
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and

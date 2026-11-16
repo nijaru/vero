@@ -1,25 +1,37 @@
 # Design-only lexical handlers; see ../README.md. Not currently runnable.
 
-struct Guard[origin a] { count: mut[a] int }
+struct Guard[origin a] { count: mut[a] int, value: int }
 
 impl[origin a] Drop for Guard[origin a] {
-    fn drop(mut self: Self) -> void { deref self.count += 1 }
+    fn drop(mut self: Self) { deref self.count += 1 }
 }
 
 impl[origin a] Guard[origin a] {
-    fn attempt(self: ref Self, fail: bool) -> Result[int, void] {
-        if fail { Err(()) } else { Ok(7) }
+    fn attempt(ref self: Self, fail: bool) -> Result[int, void] {
+        if fail { Err(()) } else { Ok(self.value) }
     }
+
+    fn rejected(ref self: Self) -> Result[never, void] { Err(()) }
+
+    fn checked(ref self: Self) -> Result[ref int, void] { Ok(ref self.value) }
 }
 
 fn observe(value: int, ref count: int) -> int { value + count }
 
-fn head_cleanup(fail: bool) -> int {
+fn error_head_cleanup() -> int {
     var cleaned: int = 0
     observe(
-        (Guard { count: mut cleaned }).attempt(fail) catch _ => { cleaned },
+        (Guard { count: mut cleaned, value: 7 }).rejected() catch _ => { cleaned },
         ref cleaned,
     )
+}
+
+fn successful_view() -> Result[int, void] {
+    var cleaned: int = 0
+    let value = deref (
+        (Guard { count: mut cleaned, value: 7 }).checked() catch _ => { return Err(()) }
+    )
+    Ok(value + cleaned)
 }
 
 fn accept(earlier: Guard, value: int) -> int {
@@ -27,12 +39,38 @@ fn accept(earlier: Guard, value: int) -> int {
     value
 }
 
+fn accept_view(earlier: Guard, ref value: int) -> int {
+    if deref earlier.count != 0 { return -1 }
+    value
+}
+
 fn nested_head() -> bool {
     var outer: int = 0
     var inner: int = 0
-    let answer = accept(Guard { count: mut outer },
-        (Guard { count: mut inner }).attempt(true) catch _ => { inner })
+    let answer = accept(Guard { count: mut outer, value: 0 },
+        (Guard { count: mut inner, value: 7 }).rejected() catch _ => { inner })
     answer == 1 and outer == 1 and inner == 1
+}
+
+fn successful_arguments() -> Result[bool, void] {
+    var outer: int = 0
+    var inner: int = 0
+    let answer = accept_view(Guard { count: mut outer, value: 0 },
+        (Guard { count: mut inner, value: 7 }).checked() catch _ => { return Err(()) })
+    Ok(answer == 7 and outer == 1 and inner == 1)
+}
+
+fn reject_after(ref value: int) -> Result[never, void] {
+    let _ = value
+    Err(())
+}
+
+fn nested_checkpoints() -> Result[int, void] {
+    var cleaned: int = 0
+    let value = reject_after(
+        (Guard { count: mut cleaned, value: 7 }).checked() catch _ => { return Err(()) }
+    ) catch _ => { cleaned }
+    Ok(value + cleaned)
 }
 
 fn only_error() -> i64 {
@@ -63,6 +101,9 @@ fn propagated() -> Result[int, int] {
 
 pub fn check() -> bool {
     let Err(error) = propagated() else { return false }
-    (head_cleanup(true) == 2 and head_cleanup(false) == 8
+    let Ok(value) = successful_view() else { return false }
+    let Ok(arguments) = successful_arguments() else { return false }
+    let Ok(nested) = nested_checkpoints() else { return false }
+    (error_head_cleanup() == 2 and value == 8 and arguments and nested == 2
         and nested_head() and only_error() == 7 and lexical_exits() and error == 5)
 }

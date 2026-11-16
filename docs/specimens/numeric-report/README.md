@@ -65,10 +65,32 @@ first encountered bad digit or overflow; a later nondigit does not outrank an ea
 overflow. Offsets are bytes in that value view, not document offsets or scalar counts.
 Errors retain no input. Source literal grammar is separate from this parser grammar.
 
-Totals deliberately remains affine by default. add computes count first, sum second,
-then replaces the scalar record only after both succeed. Failure preserves both
-fields; if both overflow, Count is first. This property follows the algorithm and
-absence of intervening fallible/user cleanup, not `?` or a general rollback rule.
+Totals[T=u64] deliberately remains affine. Its ordinary CheckedAdd bound borrows
+operands and returns an owned sum with the implementation's associated Error;
+AddError[E=NumericError] distinguishes Count from Sum(E). Standard integer instances
+compute count first, sum second, then replace the record only after both succeed.
+Either typed failure preserves both fields; if both overflow, Count is first. This
+property follows the algorithm and primitive semantics, not ? or general rollback.
+
+The add parameter still owns its value: scalar self-aliases snapshot during receiver
+reservation as before, while an affine numeric owner transfers and cleans on either
+outcome, even if count checking fails. Reference-valued instantiations use normal
+known-input preparation; ownership is of that prepared argument. No Copy bound is
+imposed on T. Success destroys the old
+sum during replacement and the owned input at parameter cleanup. Custom CheckedAdd
+operations may allocate, perform effects or return richer errors; neither their
+interior state nor external effects are rolled back by this helper.
+
+The generic_checked_totals caller uses the same body for u16/u64, distinguishes their
+sum limits, preserves a scalar receiver/RHS snapshot, and uses a non-Copy AffineCount
+with a custom error. It also projects the shared-input integer trait method to a
+function pointer; concrete primitive try_add retains its inherent value-input API.
+The counted_totals_case controls also use a Drop-bearing numeric owner with a shared
+checked-cell log. Success records old-sum 10 then input 20, with the new sum 30 only
+on later state disposal. Count failure records input 20 without invoking addition;
+sum failure invokes addition once and records input 20. Both failures retain the
+stored sum 10 until state disposal. Reading the log uses a guard completed before
+later cleanup writes it. These are expected design outcomes, not executed tests.
 
 The concrete loop is the normal read path. read_via_fold is a full behavior-preserving
 abstraction comparison, not a reason to standardize another helper. Neither requires
@@ -271,9 +293,11 @@ place is protected while factory/argument code makes temporary shared scalar rea
 activation waits for both the callable and every argument. The second reserved-input
 call has no remaining arguments, but its opaque predicate factory still reads the
 old sum before activation. Its explicit owned scalar capture is independent of the
-factory's stack. A stored descriptor, block result or previous call's returned
-reference is an actual value, not a transported reservation. Write an explicit
-reborrow when retaining an exclusive descriptor; pipe syntax does not insert one.
+factory's stack. A matching descriptor place may prepare a child reservation under
+the receiving call's independently known input, just like a direct call. A block
+result or previous call's returned reference instead forwards an already active
+value, not a transported reservation. Move forces transfer; pipe syntax adds no
+borrowing rule beyond its ordinary receiving input.
 
 Abandoning preparation with try protects the actual numeric error, cancels abandoned
 reservations, then performs ordinary cleanup. A local OnDrop guard can consequently

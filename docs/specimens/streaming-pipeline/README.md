@@ -47,7 +47,7 @@ must escape, but is not a substitute for that returning contract.
 The consuming callback then borrows the audit field and passes narrow source/statistics/
 configuration references to process. A mutable closure owns the audit descriptor and
 runs before and after storage/output acceptance while the decoded view is still needed.
-The filter's inferred value capture snapshots its local Copy minimum. These are
+The filter's explicit [minimum] value capture snapshots its local Copy minimum. These are
 distinct capture/invocation decisions, not body-inferred permission changes. The descriptor is owned;
 Processor storage is not moved. No whole-Self acquisition occurs while a frame survives.
 

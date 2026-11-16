@@ -105,9 +105,9 @@ head would acquire it and must reject while its child remains needed.
 | Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-A selected exclusive input reborrows through `helper(window)`; the explicit
-`helper(mut deref window)` also remains valid. A dot call reborrows
-its referent automatically. Neither extends an incoming short origin. There is no
+A known matching exclusive call input reborrows through helper(window), just as
+its dot-call form does; helper(mut deref window) remains explicit and helper(move
+window) transfers. Unknown owning generic inputs still acquire ordinarily. Neither extends an incoming short origin. There is no
 new split syntax, transport exception, unsafe block or restoration trait. The checked
 standard split is a trusted raw-region boundary, not an allocation; this source does
 not implement pointer formation or establish optimizer aliasing metadata.

@@ -57,7 +57,7 @@ impl[origin counter] Ranked for CachedEntry[origin counter] {
 impl[origin counter] Drop for CachedEntry[origin counter] {
     fn drop(mut self: Self) {
         deref self.drops += 1
-        print("drop:", self.label)
+        print_or_exit("drop:", self.label)
     }
 }
 
@@ -79,7 +79,7 @@ where C: MakeCall[CachedEntry[origin counter]], P: mut fn() -> void {
     # There is deliberately no unused 99-threshold owner on this supplied path.
     cache.install_with(replacement)
     if cache.accepts(row) { return false }
-    print(checkpoint)
+    print_or_exit(checkpoint)
     let _ = cache
     true
 }

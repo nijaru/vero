@@ -1,9 +1,13 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 # Normal hosted exit flushes standard streams and reports late output failure.
 
-fn main() -> Result[void, LoadError] {
-    let summary = load_summary(ref "records.txt", minimum: 10)?
-    print("count:", summary.count)
-    print("sum:", summary.sum)
+import std.io
+
+enum AppError { Input(LoadError), Output(io.IoError) }
+
+fn main() -> Result[void, AppError] {
+    let summary = load_summary("records.txt", minimum: 10).map_err(.Input)?
+    print("count:", summary.count).map_err(.Output)?
+    print("sum:", summary.sum).map_err(.Output)?
     Ok(())
 }

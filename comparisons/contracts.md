@@ -122,7 +122,8 @@ annotation was compiled.
   existing reference and borrowing an owner are separate policies; neither inherently
   requires giving up direct-call reservations. Vero selects
   [bounded shared-input borrowing and target bindings](../docs/core-design.md#reference-inspection),
-  while matching exclusive descriptors still transfer unless explicitly reborrowed.
+  with bounded reborrowing of independently known matching exclusive descriptor
+  places. Explicit move transfers; other value acquisitions remain unchanged.
   The [iterator source](../docs/specimens/stdlib/iteration/lib.vro) now shares the same
   target through direct, pointer, generic and pipe inputs without repeated ref/deref
   plumbing. Descriptor transport and metadata replacement remain distinct. This is
@@ -325,8 +326,9 @@ replace the [adopted Core contracts](../docs/core-design.md) or settle the remai
   evaluate and save their receiver at construction; the receiver's value/pointer
   type affects what is retained. A mutating closure body does not by itself decide
   whether a language should borrow external state or own a snapshot. Vero's
-  [inferred invocation access](../docs/core-design.md#contextual-closures-and-captures)
-  does not infer capture ownership. Compare source reuse, escaped state and cleanup
+  [capture and invocation contracts](../docs/core-design.md#contextual-closures-and-captures)
+  are separate: omitted lists infer access demand; explicit value entries/remainders
+  still choose snapshots/transfers. Compare source reuse, escaped state and cleanup
   when evaluating a different capture policy, not just the closure body.
 - **Output convenience does not determine an I/O failure contract.** Rust println
   [panics on stdout write failure](https://doc.rust-lang.org/std/macro.println.html).
@@ -335,6 +337,151 @@ replace the [adopted Core contracts](../docs/core-design.md) or settle the remai
   establish the underlying stdout failure policy. Neither source chooses Vero's
   policy or proves allocation-free generic formatting. Compare message authoring,
   exact bytes, error handling and external completion separately.
+
+### Core composition corrections
+
+**Design review, 2026-11-16; source/contract analysis, not Vero execution or a
+performance study.** The generic algorithms, row cursor, lexical handlers and
+stored-callback programs expose interactions that four scalar examples cannot.
+The corrected [Core](../docs/core-design.md) and [witnesses](../docs/design-witnesses.md)
+own the adopted outcomes; these comparisons explain the choices.
+
+- **Targets versus descriptors:** Rust's reference values and Swift/Mojo/Hylo's
+  target-oriented access solve different parts of the authoring problem. Vero keeps
+  both roles explicitly: `mut value: T` names a target, `value: mut T` transports a
+  reference. Removing the latter would complicate the cursor's owned optional
+  remainder and generic identity; removing the former would restore routine deref
+  plumbing. Canonical authoring guidance now chooses the binder by the operation,
+  including self, rather than mixing them as synonyms. This is one normalized
+  reference-input model, not hidden read/mut/take parameter conventions.
+- **Bounded sequence views:** Rust's [coercion sites and unsized coercions](https://doc.rust-lang.org/reference/type-coercions.html)
+  are a bounded-conversion countermodel, not support for arbitrary implicit
+  conversion. Vero now admits standard Array/List views only at independently known
+  slice inputs. An explicit direct mut request retains reservation-before-activation;
+  a continuing exclusive descriptor place reborrows before projection at a call,
+  while computed/moved descriptors forward ordinarily. Element types and real
+  storage leases do not convert away. Unfixed owning generic identity still
+  acquires its exact value. The affine watched-record sort/search is the combined
+  witness, not merely a shorter scalar call. Pipes prepare that same input plan
+  before RHS effects instead of imposing a contradictory exact-type restriction.
+- **Guard effects:** the older complete-candidate retry policy could evaluate one
+  written guard exponentially many times through overlapping nested alternatives.
+  Core now selects the first structural candidate and evaluates its guard once per
+  arm. False advances the arm; the two-arm first_nonempty program makes intended
+  retry explicit. This gives up implicit alternative-binding search, not ownership
+  expressiveness. False guards retain real effects, moved outer owners and loans;
+  there is no rollback or purely syntactic assertion of harmlessness.
+- **Successful recovery:** the old both-path catch-head cleanup rejected forwarding
+  an otherwise valid temporary-backed success that ? could consume. The revised
+  checkpoint rule keeps success auxiliaries in their original expression region
+  and cleans failed-operand auxiliaries before the handler. It preserves resource
+  availability on recovery without extending a success beyond its initializer or
+  skipping nested cleanup. Conditional temporary liveness is a real semantic cost;
+  an error-only positive needs publicly empty success, not a private always-error body.
+- **Ordinary container operations:** Rust's [slice.swap](https://github.com/rust-lang/rust/blob/master/library/core/src/slice/mod.rs)
+  and [Vec.pop](https://github.com/rust-lang/rust/blob/master/library/alloc/src/vec/mod.rs)
+  provide concrete API countermodels. Vero's indexed slice swap and list pop compose
+  existing split/exchange/extraction; neither needs element Copy, a raw-pointer escape
+  or a new disjointness rule. Invalid equal swap indexes still trap. The watched-row
+  caller checks actual owner identity, borrowed keys and exactly-once cleanup.
+- **Visible release:** Rust's [dropping_copy_types lint](https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html#dropping-copy-types)
+  motivates warning when drop acquires a named Copy place by duplication. Vero's
+  warning must not say the call does nothing: managed Copy may retain/release and
+  count overflow can trap. Forced transfer remains explicit; a consuming function
+  name must not silently change ordinary acquisition.
+
+The review also simplifies output-origin elision to one rule for reference and
+carried occurrences; wrapping a result no longer changes its default relationship.
+It requires bounded proof work across subsystem boundaries, including strictly growing
+trait goals that exact-cycle detection cannot catch. These rules improve modular
+reasoning; they do not prove borrow checking sound or establish a latency bound for
+the current compiler. Definition-time checking still admits unknown affine T,
+public result families, opaque captures and actual-state errors.
+
+Swift typed failures and Koka effects remain strong countermodels for one generic
+algorithm accepting pure or fallible callbacks. Their shorter composition does not
+by itself supply arbitrary affine recovery payloads or safe suspended-loan cleanup;
+the [effects assessment](#effects-failure-control-and-suspension) retains those open
+contracts. Likewise Hylo's scoped projections do not replace retained reference
+storage, and Swift persistent/COW values do not reproduce an affine buffer's reserve
+and unique-recovery guarantees. The review does not rank whole languages, claim
+zero-cost abstraction, or select concurrency/device contracts from CPU examples.
+
+### Experienced-project composition review
+
+**Design review, November 2026; source analysis only.** The following changes address
+project growth rather than unfamiliar punctuation. The maintained contracts are in
+[Core](../docs/core-design.md), not this comparative summary.
+
+| Friction/refactor | Selected correction | Cost or boundary retained |
+|---|---|---|
+| Extract a helper in a local callback without accidentally transferring the whole resource | Demand-inferred borrowed/owned captures, stable declaration/path order; deliberate value snapshots remain explicit | Borrowing a broader helper input can restrict more mutation; escaping a local borrow still rejects |
+| Match or iterate a temporary-backed view without naming unrelated plumbing first | Expression/iteration/iterator-specific support regions | Longer resource retention is observable; arm-owned locals cannot escape and failed conditional support cleans before else |
+| Add recoverable failure to a comparator/step without selecting a parallel algorithm family | Public indexed Outcome protocol for independently fixed success shapes | More advanced library signatures; independent error domains remain explicit and custom carriers may have effects |
+| Add logging to affine generic code or reuse the same presentation helper in a service | Shared mapped packs, recoverable print/print_to, explicitly fatal print_or_exit | Actual borrow conflicts still reject; logging is not pure or atomic and partial-output recovery needs an encoder |
+| Share a cache or graph node without cloning arbitrary resource payloads | Checked BorrowCell protocol plus explicit Shared identity | Runtime Busy/exhaustion, guard leases, reentrant destruction order, no concurrent-sharing or cycle-collection promise |
+| Review a library refactor or reproduce a build | Stable public API artifacts and declared complete build inputs | Shape equality is not behavior/ABI equality; no current command implementation or reproducibility qualification |
+
+Rust remains the close ownership/retained-loan countermodel; Swift/Hylo provide
+access-oriented alternatives, and Swift/Koka motivate comparing pure/fallible
+composition. A runtime-checked cell is not evidence that Rust's or Vero's entire
+aliasing model is solved. Dynamic dispatch, structured concurrency, C/foreign memory,
+public operational restrictions and accelerator execution still need complete project
+contracts. CPU scalar algorithms cannot qualify those boundaries or establish
+performance portability. No benchmark or whole-language soundness result is claimed.
+
+### Cross-target reuse without a second language
+
+**Primary documentation/source review, November 2026 (checked 2026-11-16).** The
+following rolling sources describe different abstraction boundaries, not interchangeable
+whole-language guarantees. No backend, source port or benchmark was run in this pass.
+
+| Model | Useful approach | Boundary/cost Vero must not hide |
+|---|---|---|
+| [Futhark](https://futhark.readthedocs.io/en/latest/performance.html) | Explicit parallel map/reduce composition; backend chooses how to realize nested work | Ordinary loops are not automatically parallel. Documented GPU irregular nesting may sequentialize or reject; work, span, storage and specialization are different costs |
+| [Halide algorithms/schedules](https://halide-lang.org/docs/tutorial/lesson_08_scheduling_2.html) | Keep computation separate from placement, intermediate storage and optional tuning | A 4x4 tutorial consumer compares 64 producer evaluations/no intermediate with 25 evaluations/25 stored floats. These are algorithm counts, not measured speed. [Tail scheduling](https://halide-lang.org/docs/tutorial/lesson_05_scheduling_1.html) relies on pure computation when repeating coordinates |
+| [JAX compilation](https://docs.jax.dev/en/latest/jit-compilation.html) | Compile a composable high-level numeric subset | Python effects can occur at tracing rather than execution; value-dependent Python control needs structured operations or static specialization. Static arguments can trigger recompilation; Vero cannot silently adopt those ordinary-source semantics |
+| [JAX asynchronous dispatch](https://docs.jax.dev/en/latest/async_dispatch.html) | Let pending array results compose without an immediate host wait | Host observation can wait; dispatch timing is not execution timing. Vero must preserve an advertised materialization/failure/publication boundary |
+| [Chapel data parallelism](https://chapel-lang.org/docs/language/spec/data-parallelism.html) (served docs identify 2.10) | Parallel intent without one task per element; iteration completion precedes continuation | Task-dependent capture/init/Drop and overlapping array promotion have observable consequences. Repeated indexes do not prove disjointness; promoted defaults may execute per element |
+| [Slang capabilities](https://shader-slang.org/slang/user-guide/capabilities) | Track operation/target requirements through interfaces, with validation and useful aliases | Target requirements add a real public contract. Capability grammar and private inference do not themselves prove Vero's cleanup legality, host restrictions or concurrent safety |
+| [StableHLO](https://openxla.org/stablehlo) | A shared high-level operation set between ML frameworks and compilers | IR interoperability is not arbitrary source-language portability, accelerator legality of resource payloads or equivalent performance |
+
+The selected [portable-execution constraints](../docs/core-design.md#portable-execution-and-observable-work)
+retain ordinary semantics and permit documented automatic placement/transfer within
+admitted library operations. They do not promise arbitrary automatic loop offload,
+select a universal runtime, or make every host value device-compatible. A concrete
+schedule can trade storage against recomputation; it cannot repeat an arbitrary
+affine callback, omit source effects at trace time, defer ordinary failure past
+publication, or silently reassociate strict arithmetic. Dynamic shapes/strides may
+remain convenient; static layout is a useful option, not a binder tax on every helper.
+
+Halide's [GPU tutorial source](https://github.com/halide/Halide/blob/main/tutorial/lesson_12_using_the_gpu.cpp)
+also separates CPU/GPU schedules and host observation. This supports progressive
+control, not a performance-portability claim. Chapel's
+[task intents](https://chapel-lang.org/docs/language/spec/task-parallelism-and-synchronization.html#task-intents)
+are useful comparison pressure, not a reason to introduce a second Vero capture
+model or infer thread safety from Copy. The strongest default candidate is a bounded
+portable bulk operation with ordinary helpers and optional execution policy; exact
+APIs, public operational guarantees and target representations remain to settle.
+
+The same pass addressed non-device friction: known exclusive-reference inputs
+now reborrow continuing matching descriptor places using the existing reservation
+protocol. Explicit move transfers; unknown value inputs, inferred bindings, explicit value
+captures and pattern transport do not change. Typed reference fields/results use
+the same view rule. This removes repeated helper-forwarding plumbing and constructor/
+field ownership exceptions while retaining real storage leases and source-provenance
+limits. New
+independent type context can change move to reborrow even with identical type spelling;
+reference-returning closures may need explicit move/consume to request one-shot delivery.
+No lifetime failure retries as ownership acquisition. Immediate aggregate and explicit
+borrowed-capture construction share preparation with calls; computed references
+remain active and nested constructions activate at their own boundaries. The
+[new checked-add capability](../docs/core-design.md#primitive-member-interfaces-and-generic-abstraction)
+lets the existing totals body vary width, support non-Copy numeric owners and carry
+implementation-specific errors without a numeric hierarchy or new failure channel.
+Compound assignment retains place-first preparation: the existing resource/update
+program supplies a semantic reason for its distinction from RHS-first replacement,
+not merely a backend convenience.
 
 ### Reference transparency and source clarity
 
@@ -355,26 +502,185 @@ more markers do not establish predictable cost or correct retained borrowing.
 
 #### Mojo's evolution is part of the comparison
 
-The [October 2024 proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md)
-is historical evidence, not the current manual. It records earlier borrowed,
-inout and owned conventions; proposes read/mut naming, simplifies inferred ref
-arguments, and renames lifetime parameters to origins. It also distinguishes the
-explicitly dereferenced safe-pointer type, renamed from Reference to Pointer,
-from language-level references. Those are different facilities.
+**Primary-source review, 2026-11-16.** The [release index](https://mojolang.org/releases/)
+identifies stable **1.2.0, released 2026-10-22**, and a separate 1.3 development
+nightly. The current manual identifies itself as 1.2.0. Exact library declarations
+below use the `mojo/v1.2.0` source tag: generated API pages can omit raises clauses
+or constraints. This is documentation/source review, not new execution, allocation
+or performance evidence. The [local 1.1.0 results](mojo/README.md), including the
+optimization-sensitive owned-capture failure, remain version-specific; this review
+does not establish whether that failure persists in 1.2.0.
 
-Local reference patterns were future work in that document: their stated purpose
-included eliminating element dereference syntax in iteration. Current documentation
-now describes target-oriented ref bindings. The proposal also discussed first-class
-ref types as future work; its implemented status explicitly excludes future
-directions, so it is not evidence that every proposed facility subsequently shipped.
-Likewise its tentative take spelling is not the current ownership spelling var.
-The evolution supports examining the complete model over time, not freezing an early
-Mojo comparison or treating a renamed keyword as a new ownership architecture.
+**The Python-superset goal weakened; Python interoperability did not disappear.**
+Source compatibility means existing Python programs acquire compatible meaning as
+Mojo source. Interoperability instead runs Python through CPython or exposes compiled
+Mojo through declared bindings. Familiar syntax establishes neither contract.
+
+| Date / evidence | What it establishes, and what it does not |
+|---|---|
+| [May 2023 rationale, archived at launch](https://web.archive.org/web/20230502174939/https://docs.modular.com/mojo/why-mojo.html) | A Python superset was an explicit **long-term goal**, alongside immediate CPython ecosystem access. The same rationale said native compatibility was then limited, including missing classes. It was not a delivered superset. |
+| [December 2023 let-removal proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/remove-let-decls.md) | Accepted removal of immutable local bindings, while retaining immutable references. Its author argued that separate local immutability added confusion and compiler complexity; these are design judgments, not a general empirical proof against immutable bindings. |
+| [May 2024 reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/ref-convention.md) and [October resyntaxing](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Implemented argument/result ref conventions and later naming revisions separated target-oriented references from explicitly dereferenced Pointer values. October's implemented status excludes future directions: local patterns and first-class ref types were not thereby delivered. Its tentative take spelling is not today's owning var convention. |
+| [October 22–23, 2024 repository change](https://github.com/modular/modular/commit/cb307d0f57bb07b37528e8f6e2c859a1e07db941) | Replaced the stated superset vision with “the best way to extend Python” or “adopt the syntax of Python.” This is direct evidence of changed wording, not an exact date when every deployed documentation surface changed. |
+| [June 2025 mutable-def rationale](https://github.com/modular/modular/blob/main/Mojo/proposals/mutable-def-arguments.md), [binding design](https://github.com/modular/modular/blob/main/Mojo/proposals/variable-bindings.md), and [25.4 release](https://mojolang.org/releases/v0.25.4/) | Removed body-triggered implicit copies for mutable def arguments and delivered local ref patterns. The rationale explicitly deferred the superset focus, allowed justified Python differences and assigned argument rewriting to a future translator. A future migrator was not an already delivered source-compatibility guarantee. |
+| [26.1](https://mojolang.org/releases/v0.26.1/) and [26.2](https://mojolang.org/releases/v0.26.2/), January/March 2026 | Typed errors and explicit destruction, Copyable refining Movable, unified copy/move initializers, comptime control and def/fn unification made the native model more explicit. The [February proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/fn-to-def-migration.md) and March release are distinct: the release made def nonraising by default and deprecated fn; a proposal's schedule is not proof of its removal date. |
+| [1.0](https://mojolang.org/releases/v1.0.0/), [1.1](https://mojolang.org/releases/v1.1.0/) and [1.2](https://mojolang.org/releases/v1.2.0/), August–October 2026 | Released lambdas, unified Pointer/UnsafePointer operations, broader container resource support, further runtime-closure migrations, pattern matching and immutable StringSpan. Stability is [per contract/API](https://mojolang.org/docs/api-docs/stability/), not a claim that every library or ABI is frozen. |
+
+Today's [vision](https://mojolang.org/docs/vision/) prioritizes portable compute over
+quick surface-level Python compatibility. The [roadmap](https://mojolang.org/docs/roadmap/)
+places dynamic classes/untyped variables in a later phase and explicitly says Mojo
+“may or may not evolve into a full superset of Python.” Conversely, the current
+[interop manual](https://mojolang.org/docs/manual/python/) still describes both
+calling Python through unmodified CPython and calling declared Mojo bindings from
+Python. The [25.3](https://mojolang.org/releases/v0.25.3/) and
+[25.4](https://mojolang.org/releases/v0.25.4/) PythonObject changes made formerly
+implicit conversions explicit because Python operations can raise; the 1.0 release
+also improved CPython operator integration. This is a more explicit boundary, not
+removal of ecosystem integration. The exact historical date at which all live
+roadmap/FAQ pages stopped promising a superset is not established here.
+
+The current model matters beyond kernels:
+
+- **Values and ordinary syntax:** the [Python migration guide](https://mojolang.org/docs/manual/python-to-mojo/)
+  distinguishes fixed-type native storage, homogeneous collections, machine-width
+  Int and structs from Python objects. A default bracket literal now constructs
+  Array, not List. PythonObject instead wraps a CPython value with dynamic operations
+  and interpreter/runtime dependencies. Converting it to a native value is not merely
+  adding a type annotation to Python semantics.
+- **Ownership and references:** default arguments are immutable access; mut permits
+  mutation, var receives an owner, ref forwards origin-parametric access, and out/deinit
+  express initialization transitions. A local ref binding names a target; an ordinary
+  variable initialized from a returned reference copies its target only when implicit
+  copying is permitted. Pointer is the compositional address value for stored/nested
+  references and explicit dereferencing. Do not treat the 2024 future first-class-ref
+  discussion as a current alternative spelling of Pointer.
+- **Copy costs and a documentation conflict:** the current
+  [ownership page](https://mojolang.org/docs/manual/values/ownership/) still includes
+  the removed body-triggered mutable-def example and says an unmarked var input can
+  copy any Copyable value. The tagged [ImplicitlyCopyable contract](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/traits/copyable.mojo)
+  instead restricts implicit copying when borrowed values are passed or assigned to
+  owned positions; the [copy emitter](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/lib/MojoParser/IREmitter.cpp#L1044-L1097)
+  checks that marker and suggests transfer or explicit copy. List is not implicitly
+  copyable. These claims were checked in source, not by running a new compiler.
+- **Generics and callbacks:** [traits](https://mojolang.org/docs/manual/traits/) and
+  [constraints](https://mojolang.org/docs/manual/metaprogramming/constraints/) support
+  declared-interface checking alongside specialized code generation; that does not
+  mean specialization and compile-time evaluation perform no further checking.
+  [Closures](https://mojolang.org/docs/reference/closure-declarations/) separate
+  borrowed, copied and transferred captures. A capturing nested def requires written
+  capture conventions; [lambda](https://mojolang.org/docs/reference/lambda-expressions/) defaults omitted
+  captures to imm, requires typed arguments, and defaults an omitted result to None
+  rather than inferring it. Runtime closure arguments and thin function pointers
+  remain distinct; some APIs, including [iter.map](https://mojolang.org/docs/std/iter/map/),
+  still take a thin function as a compile-time parameter.
+- **Failure and lifecycle:** [typed raises](https://mojolang.org/docs/manual/errors/)
+  supports an error type, including Never for nonraising composition, while ordinary
+  try/except/finally handles recovery. Automatic destruction is
+  [ASAP, even within an expression](https://mojolang.org/docs/manual/lifecycle/death/),
+  unlike Vero's specified owner cleanup regions. An otherwise unused lock guard may
+  need an explicit final use. [Explicit destruction](https://mojolang.org/docs/manual/lifecycle/explicit-destroy/)
+  can require a named completion operation; a raising deinitializer consumes the
+  binding on failure as well as success. Neither ownership nor a nonraising signature
+  alone promises recoverable completion or preservation of the original owner.
+
+Representative **1.2.0 source declarations** expose everyday composition costs:
+
+| API / tagged source | Contract consequence |
+|---|---|
+| [Dict.get](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/collections/dict.mojo): `get(self, key: Self.K) -> Optional[Self.V] where conforms_to(Self.V, Copyable)` | Missing is optional; success copies the stored value rather than lending it. Direct subscripting instead raises a typed missing-key error. Identical lookup intent does not imply identical ownership/cost. |
+| [String constructor](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/collections/string/string.mojo): `__init__(out self, *, from_utf8: Span[Byte, _]) raises` | Validates and copies bytes into owned text; invalid UTF-8 raises. Lossy/unsafe constructors have separate contracts. Native text APIs distinguish bytes, codepoints and graphemes. |
+| [FileHandle.read](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/io/file.mojo): `read(self, size: Int = -1) raises -> String` | Advances file position, collects bytes and validates/copies into text. I/O failure and invalid UTF-8 are possible; this is not zero-copy byte input. Explicit close raises but marks the handle closed even on failure; automatic destruction suppresses close errors. |
+| [FileHandle.write_all / write_bytes](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/io/file.mojo) | write_all propagates failure and loops over short writes; Writer's nonraising write_bytes instead aborts on failure. Trait conformance can therefore change the available failure policy even for the same file. Neither is a whole-message retry receipt. |
+| [time_function](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/time/time.mojo): `time_function[FuncType: def() raises -> None](func: FuncType) raises -> Int` | A runtime fallible callback is invoked once; failure produces no elapsed-time result. A separate nonraising overload exists; this overload does not itself quantify an arbitrary error E. |
+| [List.deinit_with](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/collections/list.mojo): `deinit_with(deinit self, deinit_func: Some[def(var Self.T)], /)` | Supports explicitly destroyed elements by consuming each with a nonraising callback, then freeing storage. It is not a fallible-cleanup callback interface. |
+
+For low-level work, the current [pointer model](https://mojolang.org/docs/manual/pointers/)
+marks unsafe operations on a unified Pointer API; allocation and explicit destruction
+remain available. Origins track dependencies, but the current roadmap still lists
+finalizing container-interior origins and mutable aliasing as unfinished memory-safety
+work. Neither the manual nor local port proves Vero-equivalent static exclusion.
+Accelerator host APIs have moved into MAX; shared std.math/SIMD helpers do not make
+file I/O, CPython objects or arbitrary cleanup device-portable. The 1.2 math changes
+are a concrete source-reuse example, but their documented last-ulp and subnormal
+limits show why shared source is not a bitwise numerical-equality guarantee.
+
+For Vero, the strongest lesson is to remove body-dependent ownership surprises and
+check ordinary library boundaries, not to copy Mojo's current keyword set. Its native
+model deliberately traded Python semantics for clearer ownership and costs in several
+places. Its own remaining distinctions—ref versus Pointer, thin versus captured,
+ASAP versus explicit destruction, recoverable writing versus aborting Writer—must be
+compared on complete programs rather than described as a uniformly simpler model.
+
+Further histories should answer concrete questions, not supply another feature list:
+
+| Priority / history | Comparison to carry through a complete program |
+|---|---|
+| First: [Swift ownership](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0377-parameter-ownership-modifiers.md) through [Swift 6](https://www.swift.org/blog/announcing-swift-6/) | What happened when noncopyable resources, typed errors and concurrency were added to a value/COW/ARC language? Extract a borrowed-buffer callback, retain its result, then add failed completion and task transfer. Identify when explicit ownership/isolation helps and when defaults or wrappers move friction to callers. |
+| Next: [Rust editions](https://doc.rust-lang.org/edition-guide/editions/index.html) through [Rust 2024](https://blog.rust-lang.org/2025/02/20/Rust-1.85.0/) | Which borrowing, capture and temporary-lifetime changes improved helper extraction, and which moved observable destruction? Follow a lending iterator and runtime-depth callback decoration through generic and erased interfaces; include diagnostics and compilation costs, not just accepted source. |
+| Complement: [Julia performance guidance](https://docs.julialang.org/en/v1/manual/performance-tips/) and release history | When does generic scientific/library composition stop being predictably specialized? Follow a parser/report pipeline into runtime-selected callbacks and user numeric types; separate execution speed, allocations, compilation latency and invalidation. Do not mistake a function barrier for an ownership guarantee. |
+| Complement: [Zig 0.15.1 I/O redesign](https://ziglang.org/download/0.15.1/release-notes.html) and subsequent releases | Did explicit allocators, errors and the Reader/Writer redesign improve composability across files, buffers and erased interfaces, or relocate state/lifetime obligations? Preserve partial writes, actual refused owners and failed finalization; do not credit manual lifetime discipline as static borrowing. |
+
+These are recommended investigations, not completed historical reviews or adopted
+Vero changes.
+
+#### Access evolution and capture countermodels
+
+**Primary-source review, 2026-11-16; no new execution or cost measurements.**
+Swift's evolution shows why access conventions and first-class reference values are
+complementary, not rival endpoints. [SE-0035](https://github.com/swiftlang/swift-evolution/blob/edf3d1b52952bf2fbe4b5531fa9d27e157fc88b7/proposals/0035-limit-inout-capture.md)
+removed escaping inout shadow-copy capture: later writes could misleadingly stop
+updating the original. [SE-0176](https://github.com/swiftlang/swift-evolution/blob/edf3d1b52952bf2fbe4b5531fa9d27e157fc88b7/proposals/0176-enforce-exclusive-access-to-memory.md)
+adopted exclusivity with static and dynamic enforcement. Ownership conventions and
+noncopyable values followed in Swift 5.9, noncopyable generics in 6.0, and
+[non-escapable types](https://github.com/swiftlang/swift-evolution/blob/edf3d1b52952bf2fbe4b5531fa9d27e157fc88b7/proposals/0446-non-escapable.md)
+in 6.2. Copyability and escapability are separate constraints; a resource-capable
+generic interface must account for both.
+
+[Swift 6.4](https://www.swift.org/blog/swift-6.4-released/) ships safe Ref/MutableRef
+types and borrowing accessors. The reviewed
+[6.4.2 MutableRef source](https://github.com/swiftlang/swift/blob/83eb12448e4323abbf81b0153dced2faff02d22f/stdlib/public/core/MutableRef.swift)
+is noncopyable/non-escapable and exposes a mutating accessor: a let descriptor cannot
+mutate its target. [SE-0519](https://github.com/swiftlang/swift-evolution/blob/edf3d1b52952bf2fbe4b5531fa9d27e157fc88b7/proposals/0519-ref-mutableref-types.md)
+explicitly leaves immutable-exclusive access or reborrowing as future remedies.
+Its proposed target-binding sugar is also future work; the shipped types remain
+useful for replacement, generic storage and transport. Do not cite Swift as having
+only call-scoped inout access or treat those future directions as delivered.
+
+Swift's consuming generic and concrete inputs both transfer MutableRef; an annotation
+does not silently introduce reborrowing. Nonescaping inout-capturing callbacks instead
+support repeated scoped mutation. Ordinary escaping captures may retain shared boxed
+state and dynamic exclusivity; that is not Vero's exclusive environment contract.
+The lesson is to keep access, descriptor transport, owning snapshots and escape
+separate, not import Swift's conventions or hidden storage wholesale.
+
+Rust's [unique-immutable capture](https://doc.rust-lang.org/reference/types/closure.html#unique-immutable-borrows-in-captures)
+is a direct countermodel to requiring a writable descriptor slot for a borrowed
+closure to mutate its target. It uniquely borrows read-only descriptor storage,
+without granting replacement or arbitrary shared aliases. The reference makes this
+a capture-only capability, not a writable public reference type. That extra access
+case buys helper extraction; it still requires real uniqueness and lifetime checking.
+
+[Hylo's pinned tour](https://github.com/hylo-lang/hylo-lang.github.io/blob/ce926111ddcda6d88edda7011bbc0d019349f4b6/src/content/docs/docs/user/language-tour/functions-and-methods.mdx)
+instead uses let/inout/sink/set conventions and scoped projections. A read-only
+projection is not Vero's immutable descriptor carrying exclusive target authority.
+The tour specifies captures, but the reviewed
+[native capture lowering](https://github.com/hylo-lang/hylo-new/blob/140dadc9b14a4a8b95aaca663b5c2a38f3d677f5/Sources/FrontEnd/IR/IREmitter.swift#L1837-L1839)
+is incomplete; the [local projection probe](probes/hylo/README.md) does not qualify
+stored captured callbacks. C++23's
+[shallow const handle](https://timsong-cpp.github.io/cppwp/n4950/unique.ptr.single.observers)
+permits mutable target access without descriptor replacement, but does not enforce
+static uniqueness or prevent dangling captures. Its
+[capture contract](https://timsong-cpp.github.io/cppwp/n4950/expr.prim.lambda.capture)
+also leaves capture-member initialization order unspecified. Neither model is evidence
+to discard Vero's checked dependencies or specified construction/cleanup order.
+
+These are contrasting source contracts, not a vote for one language. Recheck the
+pinned release/source boundaries before extending these observations to later APIs.
 
 #### Vero's selected boundary
 
 Vero selects borrowed target bindings plus bounded adjustment at independently
-known shared-reference inputs. The [semantic owner](../docs/core-design.md#reference-inspection)
+known reference inputs, including matching exclusive-reference target reborrows. The [semantic owner](../docs/core-design.md#reference-inspection)
 defines type-plan selection, inference, temporary lifetime and access checking.
 An owned value can feed a declared shared input without repeating ref; a borrowed
 target name supports ordinary target operations without repeated deref. Plain
@@ -403,23 +709,45 @@ T reference-shaped during specialization. A reference-returning helper must comp
 with its inline expression under the selected access rules. Bindings, call operands,
 operators, captures and returned values need one specified adjustment policy, not
 independent conveniences chosen after permission checking fails. The acquisition
-choice is reference-value preservation for ordinary bindings, value captures and
-generic identity, with target bindings for convenient target access. That keeps
-generic forwarding and retained-reference costs visible rather than requiring a
-reference-transport escape at every such use. A value input does not silently copy
-through a reference: an int annotation or generic fallback is not a snapshot request.
-A shared input may instead select a view under its independently exposed type;
-this distinction applies equally to direct calls, function values and initializers.
+choice preserves reference values in unannotated bindings, explicit value captures
+and unfixed generic identity, with target bindings for convenient target access.
+Independently known reference inputs select views at calls, typed fields/initializers
+and results; explicit move requests transport. This keeps reference acquisition and
+retained loans distinct from copying a target. An int annotation or generic fallback
+is not a snapshot request and cannot silently read through a reference.
 
 For exclusive call borrowing, an explicit mut request has a narrower benefit than
 memory safety: it exposes authority at the call site and makes an input-access
 change visible during review. A signature-directed borrow can be equally statically
-safe and requires fewer markers. Both require the same loan checks. Vero retains
-explicit non-receiver exclusive borrow requests while revising routine target
-access. Existing reference transport and implicit dot receivers remain distinct;
-no mut marker is a claim of purity, absence of allocation or guaranteed mutation.
+safe and requires fewer markers. Both require the same loan checks. Vero requires
+a visible request for fresh borrowing of owned target storage outside a receiver;
+known exclusive inputs may reborrow descriptors already carrying that authority.
+Explicit move, unfixed value acquisition and implicit dot-receiver adjustment retain
+their distinct plans. No mut marker proves purity, nonallocation or actual mutation.
 This is a readability/correctness trade-off for human and generated code, not a
 measured agent-success or runtime-performance result.
+
+The selected boundary retains concrete context-sensitive costs: let q=parent transfers
+while let q:mut T=parent requests a view, even if their concrete type spelling matches.
+Specializing the [generic once producer](../docs/design-witnesses.md#closures-and-opaque-adapters)
+from rigid T to mut[a] Slice[u8] can similarly turn its returned capture into an
+environment-dependent reborrow; legal move or explicit consuming invocation is
+needed for one-shot delivery. Requiring explicit exclusive reborrowing at every site
+would remove that distinction, but restore routine forwarding ceremony. The selected
+model keeps bounded contextual views and explicit move; inspection must expose the
+actual plan. This is a deliberate authoring trade-off, not general refactor equivalence.
+
+The 2026-11-16 correction instead removes two avoidable costs without changing ordinary
+value capture: inferred unique-immutable borrowing permits helper extraction through
+an immutable exclusive descriptor, while immediate literals and explicit borrowed
+captures share call-style preparation. Assignment RHS, declaration defaults and
+independently expected aggregate components follow the same known-input rule.
+The [complete closure callers](../docs/specimens/closures/README.md) own the combined
+observations; [negative controls](../docs/design-witnesses.md#borrowed-descriptor-capture-controls)
+retain shared clamps, real source/invocation leases, metadata writability and
+non-Copy environments. Inferred captures acquire immediately, and computed/nested
+references do not tunnel reservations. No checking, native execution or performance
+qualification follows from this adopted design correction.
 
 The combined iterator/resource controls remain qualification obligations, not a new
 benchmark: target mutation; binding a snapshot versus retaining an alias; generic
@@ -884,8 +1212,10 @@ not establish Vero's arbitrary affine error-payload contract.
 If Vero later selects abortive control, choose one normal propagation/handling
 model and explicit reification to ordinary Result at storage and foreign boundaries.
 Do not layer implicit throwing over today's ? and catch: ? currently exits its
-function through Try, while catch handles a returned value and ends its head
-auxiliaries. Replacing either with a throwing scope changes control and temporary
+function through Try, while catch handles a returned value. The revised accepted
+design retains successful operand auxiliaries in the surrounding expression region
+and ends failed-operand auxiliaries before the handler; the current compiler's older
+both-path head cleanup is separate implementation evidence. Replacing either with a throwing scope changes control and temporary
 lifetimes. Specify outgoing payload protection, abandoned call reservations, partial
 initialization, handler selection during cleanup, and a failure raised by cleanup.
 Drop cannot silently acquire a new recoverable-abort path that skips remaining
@@ -910,7 +1240,7 @@ compiler-qualified specimen:
 ```vero
 struct Trace { label: TextView[origin static] }
 impl Drop for Trace {
-    fn drop(self: mut Self) { print(self.label) }
+    fn drop(self: mut Self) { print_or_exit(self.label) }
 }
 fn visit[F](items: ref Slice[int], callback: F)
 where F: fn(int) -> void {

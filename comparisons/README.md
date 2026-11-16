@@ -192,8 +192,11 @@ executed comparisons:
   and [NVIDIA HPC compilers](https://docs.nvidia.com/hpc-sdk/compilers/hpc-compilers-user-guide/index.html#stdpar),
   including standard-parallel and Fortran routes.
 
-These links identify comparison routes, not reproduced performance or portability
-results. Recheck rolling contracts against a selected version before relying on
+The November 2026 [balanced cross-target review](contracts.md#cross-target-reuse-without-a-second-language)
+also reads [Halide scheduling](https://halide-lang.org/docs/tutorial/lesson_08_scheduling_2.html)
+and [Chapel data parallelism](https://chapel-lang.org/docs/language/spec/data-parallelism.html),
+alongside Futhark, JAX, Slang and StableHLO. These links identify comparison routes,
+not reproduced performance or portability results. Recheck rolling contracts against a selected version before relying on
 capabilities or limitations. Vero's intended meaning remains in
 [core design](../docs/core-design.md); its
 [device-boundary witnesses](../docs/design-witnesses.md#parallel-and-device-boundary-compatibility)
@@ -202,9 +205,16 @@ are requirements, not GPU execution evidence.
 ## Syntax and authoring sources
 
 The [reference-transparency comparison](contracts.md#reference-transparency-and-source-clarity)
-adds a 2026-11-15 review of target access, descriptor identity and binding rules,
-including Mojo's historical changes versus its current 1.2.0 documentation index.
-It records source contracts, not new native runs or performance results.
+adds a 2026-11-15 review of target access, descriptor identity and binding rules.
+The [Mojo evolution review](contracts.md#mojos-evolution-is-part-of-the-comparison)
+extends it on 2026-11-16: historical Python goals versus interoperability, current
+1.2.0 ownership/generics/callbacks, and tagged collection, text and file APIs. It also
+selects concrete questions for further Swift, Rust, Julia and Zig histories.
+The same date's [access/capture review](contracts.md#access-evolution-and-capture-countermodels)
+adds Swift's shipped 6.4 reference types versus future access remedies, Rust's
+unique-immutable captures, Hylo's specified versus lowered captures, and C++23 shallow
+const. These are source contracts and research questions, not new native runs or
+performance results; per-project execution records retain their own versions.
 
 Use these primary sources alongside the local programs, not as a feature checklist.
 Source review on **2026-11-12/13** covered the selected topics below, not every facility
@@ -231,7 +241,7 @@ unsettled Vero questions.
 | Elixir [special forms](https://elixir.hexdocs.pm/Kernel.SpecialForms.html) and [local program](elixir/README.md) | with sequencing and stage-specific failure context; rolling documentation, BEAM/macros rather than Vero control or ownership |
 | Ruby [4.0 Proc](https://docs.ruby-lang.org/en/4.0/Proc.html) | Lightweight blocks, lambda/proc arity and return destinations; documentation-only, **no local port or execution** |
 | Swift [closure guide](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/Closures.md), [opaque types](https://github.com/swiftlang/swift-book/blob/main/TSPL.docc/LanguageGuide/OpaqueTypes.md), [typed throws proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0413-typed-throws.md), [local program](swift/README.md) | Trailing closures, capture, typed failure modes and stable opaque identity; the local program is not a typed-throws/anonymous-family affine witness, and the guides are rolling |
-| Mojo [local program](mojo/README.md) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Access conventions versus reference values; the proposal is an implemented **October 2024 historical design** (excluding its future directions), not a current-version syntax specification |
+| Mojo [local program](mojo/README.md), [evolution/current API review](contracts.md#mojos-evolution-is-part-of-the-comparison) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Historical goals and adopted/released changes versus 1.2.0 source contracts; the October 2024 proposal excludes its future directions. Local 1.1.0 execution remains separate from current source review |
 | Koka [book](https://koka-lang.github.io/koka/doc/book.html), [local program](koka/README.md), and [focused models](probes/README.md) | Effect/handler composition, scoped projections, uniqueness and linear alternatives; select the relevant model and its exact evidence route rather than treating newer syntax as a benefit itself |
 
 ## What is and is not matched

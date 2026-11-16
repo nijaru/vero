@@ -15,13 +15,51 @@ existing implementation next; add missing implementation parts as needed. Do not
 polish behavior the chosen design replaces. A necessary new dependency may precede
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
-Prioritize end-to-end qualification of existing programs over expanding the
-design-only specimen set. Resolve a concrete semantic conflict or material authoring
-cost at its contract owner before implementing the **affected behavior**; independent
-migration can continue. There is no project-wide design sign-off gate, and compiler
-limitations do not by themselves reopen a choice.
+The current focus is the [language-design review](#language-design-review) before
+resuming broad implementation work. Focused experiments may answer design questions;
+they do not silently restart that migration. This bounded review is not a recurring
+project-wide sign-off gate or a requirement to prove the language perfect. Later
+scoped corrections can proceed independently when their dependencies permit.
+Compiler limitations alone do not reopen a choice.
+
+### Language-design review
+
+Align information owners and discovery first, preserving semantic outcomes during
+organization-only cleanup. Then review the consequential decisions in the connected
+groups below. Each group starts with complete user tasks and credible contrasting
+reference models, before selecting or reaffirming Vero's policy. The reference
+families are starting points, not required ports or a ranking of languages.
+
+| Decision group, in dependency order | Existing program and discriminating change | Contrasting reference models to consult |
+|---|---|---|
+| Value acquisition, reference access, origins, captures and cleanup ([Core 2–3](core-design.md#2-values-storage-and-copyability), [7–8](core-design.md#7-callables-and-closure-environments)) | [Closures](specimens/closures/README.md), [row store](specimens/row-store/README.md) and [pipeline](specimens/streaming-pipeline/README.md): helper extraction, added annotations, stored/returned callbacks and retained descriptors | Rust/Swift/Hylo access and capture, C++ shallow const and RAII, ATS/Pony ownership/capability alternatives |
+| Data, containers, shared identity and text ([Core 4](core-design.md#4-nominal-data-and-ordinary-containers), [10](core-design.md#10-bytes-and-validated-text)) | [Text report](specimens/text-records/README.md): generated-text reuse, failed reload, small retained ranges and actual-owner recovery; row-store growth and interior guards | Swift COW, OCaml/Lean persistent values, Go shared storage, Rust/C++ affine containers, Zig allocators |
+| Patterns, control, failures and completion ([Core 5](core-design.md#5-matching-destructuring-and-control-flow), [8](core-design.md#8-cleanup-and-fallible-completion), [11](core-design.md#11-errors-hosted-entry-and-io)) | [Loader](specimens/error-composition/README.md) and pipeline: add a failure after progress, retain a successful value, retry only completion and abandon a resource | OCaml/Haskell results and scopes, Koka/Effekt control, Go/Zig cleanup, Swift typed errors, Rust RAII |
+| Generics, inference, traits, callable/default contracts and opaque families ([Core 6](core-design.md#6-generics-methods-and-requirements), [7](core-design.md#7-callables-and-closure-environments)) | [Report application](specimens/numeric-report/application/README.md) and [algorithms](specimens/stdlib/README.md): two helper layers, runtime policy selection, independently authored modules, stored producer results and lending | OCaml modules/functions, Rust/Swift traits and opacity, Go interfaces, C++ specialization, Mojo/Julia staging |
+| Numerics, layout, indexing and static computation ([Core 9](core-design.md#9-numbers-and-bit-operations), [operator contracts](core-design.md#specialization-operators-and-interface-identity)) | [Numeric report](specimens/numeric-report/README.md): mixed widths, failure before commit, generic operators and a reused runtime/layout computation | Ada checked numerics, Zig comptime, Rust explicit widths, Julia promotion and specialization |
+| Source organization, lookup and public interfaces ([Core 1](core-design.md#1-scope-and-source-conventions), [12](core-design.md#checked-interface-inspection)) | Split and rename the existing multi-module application; forward its API without changing identity, defaults or exposed guarantees | OCaml signatures, Go packages, Rust imports, Swift modules, Gleam aliases |
+| External execution, operational restrictions and tool boundaries ([Core 12](core-design.md#12-checked-representation-and-validation), [later boundaries](#5-reconsider-excluded-extensions-only-at-their-boundaries)) | Existing boundary witnesses: empty work with effectful cleanup, retained foreign/task access, cancellation before quiescence and host/device helper reuse | Koka effects, Erlang/Pony transfer, Futhark/Slang capabilities, C/Swift foreign boundaries |
+
+Finish with integration of the affected existing programs, not another unscoped
+whole-language audit. Ensure every included construct has one selected meaning,
+required outcomes, explicit exclusions and named qualification gaps. Resolve a
+cross-group conflict at the relevant semantic owner before declaring that boundary
+settled. The [design skill](../.agents/skills/language-contracts/SKILL.md) owns review
+and reopening procedure; [comparisons](../comparisons/README.md#select-reference-models)
+own evidence navigation. A proposal or reviewer report is not an adopted change.
+
+Only after reconciling that coherent baseline should broad compiler cleanup and
+delivery resume along the dependency paths below. Boundary research does not require
+delivering packages, foreign APIs, concurrency or hardware as part of CPU-first work.
 
 ### Readiness and qualification focus
+
+The corrected core contracts take precedence over older compiler behavior: migrate
+call/pipe and immediate construction preparation together, guard-once selection with its retained
+loans, uniform result-origin elision, and successful-catch expression regions with
+failure-only checkpoint cleanup. The connected witnesses and specimens own exact
+outcomes. Container conveniences compose existing split/exchange/extraction rules;
+this design reconciliation itself advances no implementation or platform checkpoint.
 
 The owned-fold and lending-collection programs already have chosen acquisition,
 failure and cleanup policies. Their remaining unsupported forms are implementation
@@ -59,12 +97,12 @@ program benefit or conflict justifies it, not to preserve an obsolete draft.
 
 | Open question | Discriminating program or comparison |
 |---|---|
-| Broader reference transparency | Core now selects target bindings and [bounded shared-input borrowing](core-design.md#reference-inspection), preserving ordinary reference-value acquisition and explicit fresh exclusive requests. Broader operator read-through, automatic target snapshots and replacement descriptor syntax remain unchosen. Reopen that boundary only for concrete remaining friction in the iterator/resource program: nested reference inspection, stored/replaced references, generic identity/helper extraction, captures, actual storage leases and target address spaces. Compare complete semantics, not punctuation or a primitive-only exception. The [primary-source comparison](../comparisons/contracts.md#reference-transparency-and-source-clarity) distinguishes current Mojo from its historical proposals and the different reference, projection and pointer models. |
+| Broader reference transparency | The [selected reference-input contract](core-design.md#reference-inspection) remains the baseline. Broader operator read-through, automatic target snapshots and replacement descriptor syntax are unchosen. Compare concrete remaining friction in nested inspection, generic/helper extraction, captures, stored references and address spaces against explicit target access. Preserve actual leases and ordinary unknown-T ownership; compare complete semantics, not punctuation or a primitive-only exception. The [primary-source comparison](../comparisons/contracts.md#reference-transparency-and-source-clarity) separates current contracts from historical proposals and unfinished directions. |
 | Contextual generic inference predictability | Compare fallback-unlocked contextual constructors with qualified constructors and explicit annotations through the loader. Qualification may expose nominal identity earlier, but must not change reference acquisition or snapshot a payload. Compare diagnostic and editing costs while preserving fixed generic plans and exact operand types. |
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
-| Public effect contracts | Keep the current ordinary callable boundary while comparing behavioral rows with contextual capabilities on a generic numeric scan requiring no host IO or backing acquisition. Include an empty scan whose owned callback logs only on Drop, opaque/trait/function-value forwarding, recursion and supplied/omitted defaults. Define the actual guarantees and public cleanup effects; neither readonly access nor an empty capability requirement proves purity. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
+| Public effect contracts | Compare small opt-in closed operational ceilings with full behavioral rows and contextual capabilities on a host/device numeric scan. Include an empty scan whose owned callback logs only on Drop, construction/invocation/cleanup, opaque/trait/function-value forwarding and all permitted defaults. Define logical backing acquisition versus optimizer-contingent allocator calls, host diagnostics and wait-capable operations; no-blocking is not termination or a hard deadline. Unknown behavior grants no restricted guarantee. Keep ownership/access separate from purity, concurrent sharing and target admission. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 | Scoped resumable control | Compare a recursive push producer converted to lending pull access by a scoped one-shot handler versus a generator/state machine. Preserve suspended loans, handler reentrancy, yielded-view validity and ordered abandonment whose Drop publishes into a surviving pool. Include actual pending-prefix/completion retry without replaying the body and an explicit foreign callback barrier. General handlers are not the assumed destination; establish source/refactoring benefit and coherent ownership before adoption, then measure native costs. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 
 The [reference map](../comparisons/README.md#select-reference-models) selects
@@ -296,13 +334,11 @@ borrowed-resource destruction starts with the Pool/Lease design witness. Trace a
 composition failure to the contract, API, or checker representation before proposing
 a restriction. Replace an inadequate representation; revise the contract when a
 concrete semantic conflict or a cost comparison with a coherent alternative warrants
-it, before widening the affected slice. Existing field-publication and
-Result-based Pool/Lease qualification is cataloged in
-[conformance](conformance.md#coverage-and-evidence-navigation). The current-spelling
-Option-based Pool/Lease now also runs with ordinary borrowing getters, consuming
-unwrap, ready Drop return, recheckout and empty-pool detachment. The accepted eager
-assert and fatal unwrap use a defined trap, not a fabricated failure value. This does
-not qualify the full streaming pipeline or repeated opaque family effects.
+it, before widening the affected slice. The
+[current reference](language.md#generic-functions) owns admitted resource forms and
+[conformance](conformance.md#coverage-and-evidence-navigation) owns Pool/Lease and
+field-publication qualification. Preserve those finite routes without treating them
+as full streaming-pipeline or repeated opaque-family qualification.
 
 ## 2. Complete acquisition, calls, and cleanup together
 
@@ -430,7 +466,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
 | General move expression | Keep when exact-value acquisition rather than implicit preparation is intended; Copy-or-Move and readiness still apply. Remove only redundant uses, not the selected escape hatch |
-| Earlier automatic free-function adjustment | Use bounded shared-input borrowing and ordinary exact value acquisition. A matching exclusive descriptor transfers; request its reborrow explicitly. Do not restore caller-dependent parameter modes or retry after access failure |
+| Earlier unbounded free-function adjustment | Use bounded shared-input views and known-input matching exclusive-descriptor reborrows; explicit move transfers, unknown value inputs keep their frozen plan, and no access-failure retry occurs. Do not restore caller-dependent parameter modes |
 | Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
@@ -439,7 +475,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
 | Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
 | Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
-| Copy-else-shared inferred capture | Default value acquisition of static owned field paths: Copy or transfer, never an implicit borrowing fallback. Explicit ref/mut entries borrow targets |
+| Value-default, first-use-ordered inferred capture | Omitted lists infer shared/exclusive/owned demand in stable declaration/path order; explicit value entries and fn[..] choose snapshots/transfers. No escape-driven policy change |
 | Capture `[move var x]` | `[var x = move x]`; `[move x]` remains forced transfer, while `[x]` acquires ordinarily and `consume fn` controls invocation only |
 | Explicit-only consuming literals and `mut fn` literal prefixes | Plain `fn` infers shared/exclusive/owning environment access from checked capture demands; bounds still publish their invocation contract. Explicit `consume fn` forces owning cleanup even for a read-only body; capture ownership and slot writability remain explicit |
 | Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
@@ -472,8 +508,8 @@ not merely because a construct is unimplemented.
 
 Unify named callable records, anonymous capture environments, function pointers,
 and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, ordinary value acquisition of inferred owned
-places, explicit writable/shared/exclusive/forced-move entries and initializers
+public dependency/variance properties, demand-inferred capture access in stable
+declaration/path order, explicit writable/shared/exclusive/forced-move entries and initializers
 with an optional value-acquired remainder, inferred shared/exclusive/owning invocation,
 explicit public callable bounds and optional forced consuming cleanup, first-order
 origin binders, full-domain interface adaptation,
@@ -489,16 +525,12 @@ only requirement guarantees.
 Named associated outputs remain available for extra downstream bounds; anonymous
 method outputs do not imply broader associated-type opacity.
 
-Qualify the existing [factory/cache program](specimens/numeric-report/application/cache.vro)
-with ordinary inferred helper calls as well as explicit metadata controls. A
-minimum-only producer must survive forwarding without an unused supplied-callback
-requirement; a monomorphic alternate producer need only match the current input.
-Copy requirements belong where values are duplicated, not on adapters that only
-construct, transfer and store them. Preserve the scalar/affine distinction and
-old/checkpoint/new/row cleanup order. The supplied installation has no unused
-minimum; neither its construction/drop nor the retired fifth policy invocation
-is preserved. These are outcomes for the existing
-program, not a reason to expand the unexecuted corpus before delivering its dependencies.
+Qualify the existing [factory/cache program and expected outcomes](specimens/numeric-report/application/README.md)
+through ordinary inferred helper calls as well as explicit metadata controls.
+Public result-family equality, guarded result Copy and forwarding of affine owners
+must compose with the same callable/cleanup boundary; qualify them together rather
+than expanding the unexecuted corpus. The specimen guide owns exact installation
+and destruction traces.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
 displacement routes without treating them as delivery of Iterator traits, for-loop
@@ -525,10 +557,10 @@ Move Bytes/ByteView onto generic containers/slices, preserving native int size/i
 Preserve byte/text distinctions, explicit conversions, empty no-allocation behavior,
 zero-sized element obligations, and allocation-refusal ownership. Prefer inline
 container metadata; measure allocation counts rather than claiming it zero-cost.
-Bytes.try_extend_from_slice and Bytes.try_push now provide standard bulk append and
-fallible insertion in ordinary source; the generic List/Slice forms follow alias
-migration. Fallible growth covers payload plus metadata and packages failure without
-allocation.
+Build on the [current byte APIs](language.md#bytes-and-builtins) and their
+[allocation evidence](conformance.md#coverage-and-evidence-navigation) while completing
+generic List/Slice forms. The [container contract](core-design.md#4-nominal-data-and-ordinary-containers)
+owns fallible growth and actual-owner recovery, not a separate roadmap definition.
 
 Migrate immutable managed Text and persistent storage alongside affine TextBuilder,
 not by treating existing structural Copy as a retain/release implementation. The
@@ -538,6 +570,12 @@ through final release. Current Copy-family shortcuts cannot assume managed clean
 is effect-free; resolve those transitions in checked IR before emission. Qualify
 compaction, full-backing recovery and freeze refusal through the existing text
 program before claiming managed storage delivered.
+
+Qualify [checked interior storage](core-design.md#checked-interior-storage) through
+multiple readers, Busy under an active writer child, actual affine extraction,
+reentrant displaced-owner cleanup and Shared nonlast release. Ordinary private
+records do not inherit its published primitive access envelope. Keep guard-storage
+leases and conditional payload readiness in the checked representation.
 
 Implement explicit writers and buffered/scoped completion APIs. Qualify nested
 acceptance accounting, repeated flush after an inner flush failure, success-value
@@ -572,18 +610,21 @@ uncovered risks.
 
 ## 5. Reconsider excluded extensions only at their boundaries
 
-These extensions are outside the chosen CPU baseline. The directions/probes below
-constrain a future adoption decision; they are not unresolved core source forms.
+These project contracts remain incomplete beyond CPU delivery. A narrow first
+delivery does not justify postponing a design conflict with the shared core; settle
+such conflicts before dependent interfaces harden. They are not currently accepted
+source forms or implemented capabilities.
 
-| Boundary | Direction / probe before inclusion | Not a prerequisite now |
+| Boundary | Unsettled contract / discriminating program | Not implied by adoption |
 |---|---|---|
 | Custom allocation | Owner-carried matching policy, hosted default, generic allocator/storage parameter; exercise one custom allocator before freezing its API | Allocator parameter in every function |
 | Foreign embedding | Small explicit C import/export, layout, lifetime, allocator pairing, callbacks, no-unwind and FP environment policy | Native-language package imports or stable Vero ABI |
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |
 | Concurrency | One queue/resource handoff with transfer/sharing and cancellation semantics | Universal scheduler, actors, async syntax |
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
-| Dynamic erasure | Explicit borrowed versus owning storage, object validity and dispatch compatibility | Implicit boxing or unrestricted family erasure |
-| Editor/package tooling | Shared syntax/checked facts, deterministic no-user-code checking | Persistent semantic platform or self-hosting |
+| Dynamic erasure | Compare bounded borrowed fixed-signature callables first on runtime-depth callback decoration that otherwise creates an unbounded native type graph; then a heterogeneous registry with owning storage, retained outputs, associated families and plugin removal. Select dispatch/validity without implicit allocation | Implicit boxing or unrestricted family erasure |
+| Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
+| Operational restrictions | One reusable callback pipeline admitted both on an allocating host and under public no-allocation/no-host-IO/no-blocking restrictions, including generic cleanup; private-body optimization is not a public guarantee | General inferred effects or one universal target execution model |
 
 Safe references need a documented operational memory model before aggressive
 aliasing assumptions or public unsafe APIs: provenance, initialization, alignment,
@@ -611,8 +652,14 @@ The [authoring goal](constitution.md#source-and-abstraction) spans CPUs, GPUs,
 TPU-class tensor accelerators and other compute targets using ordinary functions,
 structured data, generics and helper composition, with routine hardware mechanics
 handled where safe. Shared semantics need not force CPU tasks, GPU parallel work
-and tensor/graph compilation into one execution model. Broad hardware intent does
-not require simultaneous backend delivery or lowest-common-denominator semantics.
+and tensor/graph compilation into one execution model. Reuse is worthwhile only
+when its semantic, diagnostic and runtime complexity earns its authoring benefit.
+Prefer a bounded portable bulk-operation comparison with optional placement policy,
+not an assumed universal runtime or automatic parallelization of arbitrary loops.
+The accepted [observable-work constraints](core-design.md#portable-execution-and-observable-work)
+permit routine automatic scheduling while retaining public ownership, failure and
+completion boundaries. Broad hardware intent does not require simultaneous backend
+delivery or lowest-common-denominator semantics.
 No accelerator source model, scheduler, capability syntax or backend is selected
 by that goal.
 

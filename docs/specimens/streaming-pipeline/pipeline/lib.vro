@@ -100,7 +100,7 @@ impl[S: stream.Source] Processor[S] {
             consume fn [self, target](output: mut io.Buffered[W])
                 -> Result[Report, Error] {
                 let minimum = self.config.minimum
-                let select = fn(record: ref stream.Record) -> bool {
+                let select = fn[minimum](record: ref stream.Record) -> bool {
                     record.kind == 1 and record.value >= minimum
                 }
 

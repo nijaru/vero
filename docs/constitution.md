@@ -90,8 +90,9 @@ Transparency must preserve actual dependencies and expose consequential ownershi
 and cost, not merely replace explicit dereference words with hidden conversions.
 Use borrowed target bindings for routine inspection and mutation while preserving
 reference values in ordinary binding, capture and generic forwarding. Known shared
-inputs can borrow without repeated markers; a fresh exclusive borrow needs a visible
-request. This [bounded adjustment](core-design.md#reference-inspection) is not
+inputs can borrow without repeated markers. Borrowing owned storage exclusively
+needs a visible request; a known exclusive input can reborrow a matching
+exclusive descriptor that already carries that authority. Explicit move transfers it. This [bounded adjustment](core-design.md#reference-inspection) is not
 permission to infer target snapshots, deep cloning or a more permissive interpretation
 after an access error.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable
@@ -117,7 +118,13 @@ ordinary functions, structured data, generics and helper composition without mak
 launch geometry, manual transfers or synchronization routine authoring requirements.
 Keep specialized control available when useful. Shared source semantics do not
 require identical execution models, every operation on every target, or a
-lowest-common-denominator library.
+lowest-common-denominator library. Cross-target reuse is a means to useful programs,
+not a requirement to make every function portable. Prefer ordinary library operations
+with optional execution policies over another mandatory language or universal runtime.
+Automatic placement is useful when its supported operations, storage costs, failure
+and completion boundaries remain understandable; it cannot silently change ordinary
+effects or numerics. Reject extra generality whose authoring benefit does not justify
+its semantic, diagnostic and runtime complexity.
 
 Memory spaces, layout and tensor shapes, target operations, parallel access,
 synchronization, numerical behavior and actual asynchronous completion constrain

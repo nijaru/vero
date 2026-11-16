@@ -4,6 +4,7 @@ import std.ops
 import "slices"
 import "records"
 import "iteration"
+import "iter"
 
 fn integer_order(ref left: i64, ref right: i64) -> ops.Ordering {
     if left < right { return ops.Ordering.Less }
@@ -22,32 +23,34 @@ fn equal(left: ref Slice[i64], right: ref Slice[i64]) -> bool {
 }
 
 fn integer_boundaries() -> bool {
+    var vacant = List[int].new()
+    if let Some(_) = vacant.pop() { return false }
     var comparisons: int = 0
     var compare = fn[mut comparisons](left: ref i64, right: ref i64) -> ops.Ordering {
         comparisons = comparisons + 1
         integer_order(left, right)
     }
     var empty: Array[i64, 0] = []
-    slices.insertion_sort(empty.view_mut(), mut compare)
-    let empty_position = slices.lower_bound(empty.view(), ref 1, mut compare)
+    slices.insertion_sort(mut empty, mut compare)
+    let empty_position = slices.lower_bound(empty, ref 1, mut compare)
     var singleton: Array[i64, 1] = [7]
-    slices.insertion_sort(singleton.view_mut(), mut compare)
+    slices.insertion_sort(mut singleton, mut compare)
     let _ = compare
     if comparisons != 0 or empty_position != 0 or singleton[0] != 7 { return false }
 
     var values: Array[i64, 4] = [3, 1, 2, 1]
-    slices.insertion_sort(values.view_mut(), integer_order)
+    slices.insertion_sort(mut values, integer_order)
     let expected: Array[i64, 4] = [1, 1, 2, 3]
     let bound = slices.lower_bound
     (equal(values.view(), expected.view())
-        and bound(values.view(), ref 0, integer_order) == 0
-        and bound(values.view(), ref 1, integer_order) == 0
-        and bound(values.view(), ref 2, integer_order) == 2
-        and bound(values.view(), ref 3, integer_order) == 3
-        and bound(values.view(), ref 4, integer_order) == 4
-        and bound(singleton.view(), ref 6, integer_order) == 0
-        and bound(singleton.view(), ref 7, integer_order) == 0
-        and bound(singleton.view(), ref 8, integer_order) == 1)
+        and bound(values, ref 0, integer_order) == 0
+        and bound(values, ref 1, integer_order) == 0
+        and bound(values, ref 2, integer_order) == 2
+        and bound(values, ref 3, integer_order) == 3
+        and bound(values, ref 4, integer_order) == 4
+        and bound(singleton, ref 6, integer_order) == 0
+        and bound(singleton, ref 7, integer_order) == 0
+        and bound(singleton, ref 8, integer_order) == 1)
 }
 
 fn signed_bounds() -> bool {
@@ -79,7 +82,7 @@ fn sorted_and_reverse() -> bool {
         integer_order(left, right)
     }
     var ascending: Array[i64, 4] = [1, 2, 3, 4]
-    slices.insertion_sort(ascending.view_mut(), mut compare)
+    slices.insertion_sort(mut ascending, mut compare)
     let _ = compare
     if comparisons != 3 { return false }
 
@@ -89,13 +92,33 @@ fn sorted_and_reverse() -> bool {
         integer_order(left, right)
     }
     var descending: Array[i64, 4] = [4, 3, 2, 1]
-    slices.insertion_sort(descending.view_mut(), mut compare)
+    slices.insertion_sort(mut descending, mut compare)
     let _ = compare
     comparisons == 6 and equal(descending.view(), ascending.view())
 }
 
+fn callback_outcomes() -> bool {
+    var values: Array[i64, 2] = [2, 1]
+    let error = match slices.insertion_sort(mut values, fn(ref left: i64, ref right: i64) {
+        if left < right { Err(7) } else { Ok(ops.Ordering.Equal) }
+    }) {
+        Err(error) => error,
+        Ok(_) => { return false },
+    }
+    slices.insertion_sort(mut values, fn(ref left: i64, ref right: i64) {
+        if left < right { .Less } else if left > right { .Greater } else { .Equal }
+    })
+    let nested: Array[Result[int, void], 1] = [Ok(7)]
+    let selected = iter.find_map(nested.into_iter(), fn(item) { Some(item) })
+    let data = match selected {
+        Some(Ok(value)) => value == 7,
+        _ => false,
+    }
+    error == 7 and values[0] == 1 and values[1] == 2 and data
+}
+
 fn main() -> i64 {
-    if integer_boundaries() and signed_bounds() and sorted_and_reverse() and records.check() and iteration.check() {
+    if integer_boundaries() and signed_bounds() and sorted_and_reverse() and records.check() and iteration.check() and callback_outcomes() {
         0
     } else {
         1

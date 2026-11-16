@@ -41,9 +41,10 @@ fn at_least(minimum: u8) -> opaque fn(value: u8) -> bool {
 
 Use that returned callable from a Record adapter. The environment owns its snapshot;
 the entry uses ordinary acquisition, so Copy data need not lose its source binding.
-The factory itself need not allocate. Omitting the capture list also acquires the
-Copy minimum by value and accepts; it does not borrow the dying parameter slot.
-An explicit `[ref minimum]` would retain that slot and must reject on return.
+The factory itself need not allocate. Omitting the capture list instead borrows the
+minimum and must reject escape from its dying parameter slot, just as explicit
+`[ref minimum]` would. `[minimum]` or `[..]` deliberately owns the snapshot; the
+checker must not choose that policy merely because borrowed inference cannot escape.
 
 Compare the shorthand F/A bounds with explicitly tied origins for the known
 covariant Record and borrow-free Stats/Config. Preserve compatibility through generic

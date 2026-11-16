@@ -3,6 +3,7 @@
 import std.ops
 import "../../row-store/watch"
 import "../slices"
+import "../../numeric-report/fold"
 
 struct Row[origin data] {
     key: ByteView[origin data],
@@ -33,7 +34,41 @@ fn row_key[origin counter, origin data](left: ref watch.Watched[origin counter, 
 
 struct CompareError { call: int }
 
+fn add_plain(mut state: watch.Watched[int], item: int) { state.value += item }
+
+fn plain_fold_ownership() -> bool {
+    var drops: int = 0
+    let state = fold.run([1, 2].into_iter(), watch.Watched.new(0, mut drops), add_plain)
+    let live = state.value == 3 and state.drop_count() == 0
+    let _ = state
+    live and drops == 1
+}
+
+fn container_ownership() -> bool {
+    var backing: Array[u8, 2] = [98, 97]
+    var a: int = 0
+    var b: int = 0
+    var rows = List[watch.Watched[Row]].new()
+    rows.push(watch.Watched.new(Row { key: backing.slice(0, 1), serial: 0 }, mut a))
+    rows.push(watch.Watched.new(Row { key: backing.slice(1, 2), serial: 1 }, mut b))
+    rows.view_mut().swap(0, 0)
+    if rows[0].value.serial != 0 or rows[1].value.serial != 1 { return false }
+    rows.view_mut().swap(0, 1)
+    let first = rows.pop().unwrap()
+    let second = rows.pop().unwrap()
+    if let Some(_) = rows.pop() { return false }
+    let _ = rows
+    let live = (first.value.serial == 0 and first.value.key[0] == 98
+        and second.value.serial == 1 and second.value.key[0] == 97
+        and first.drop_count() == 0 and second.drop_count() == 0)
+    let _ = first
+    let _ = second
+    backing[0] = 99
+    live and a == 1 and b == 1 and backing[0] == 99
+}
+
 pub fn check() -> bool {
+    if not container_ownership() or not plain_fold_ownership() { return false }
     var backing: Array[u8, 2] = [98, 97]
     var a: int = 0
     var b: int = 0
@@ -52,7 +87,7 @@ pub fn check() -> bool {
             if calls == 2 { return Err(CompareError { call: calls }) }
             Ok(row_order(left, right))
         }
-        match slices.try_insertion_sort(rows.view_mut(), mut compare) {
+        match slices.insertion_sort(mut rows, mut compare) {
             Err(error) => { error },
             Ok(_) => { return false }
         }
@@ -62,11 +97,11 @@ pub fn check() -> bool {
         and rows[2].value.serial == 2 and rows[0].drop_count() == 0
         and rows[1].drop_count() == 0 and rows[2].drop_count() == 0)
 
-    # Retry with a named function through the infallible adapter; no input rollback.
-    slices.insertion_sort(rows.view_mut(), row_order)
+    # Retry the same algorithm with a plain named callback; no input rollback.
+    slices.insertion_sort(mut rows, row_order)
     let selected = {
         let key: Array[u8, 1] = [97]
-        let position = slices.lower_bound(rows.view(), ref key.view(), row_key)
+        let position = slices.lower_bound(rows, ref key.view(), row_key)
         rows.get(position).unwrap()
     }
     let ordered = (selected.value.serial == 1 and selected.value.key[0] == 97

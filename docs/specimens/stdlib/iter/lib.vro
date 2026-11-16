@@ -1,22 +1,22 @@
 # Design-only source; see ../README.md. Not currently runnable.
 
-pub fn try_find_map[I: Iterator, F, O, E](var iterator: I, var map: F)
-    -> Result[Option[O], E]
-where F: mut fn(I.Item) -> Result[Option[O], E] {
+import std.ops
+
+pub fn find_map[I: Iterator, F, O, E, R = Option[O]](var iterator: I, var map: F) -> R.Returned
+where F: mut fn(I.Item) -> R,
+      R: ops.Outcome[Option[O], Option[O], E, Error = E] {
     while let Some(item) = iterator.next() {
-        match map(item)? {
-            Some(output) => { return Ok(Some(output)) },
-            Option.None => {}
+        match map(item).branch() {
+            ops.ControlFlow.Continue(Some(output)) => {
+                return type[R as ops.Outcome[Option[O], Option[O], E]].success(Some(output))
+            },
+            ops.ControlFlow.Continue(Option.None) => {},
+            ops.ControlFlow.Break(error) => {
+                return type[R as ops.Outcome[Option[O], Option[O], E]].failure(error)
+            },
         }
     }
-    Ok(None)
-}
-
-pub fn find_map[I: Iterator, F, O](iterator: I, map: F) -> Option[O]
-where F: mut fn(I.Item) -> Option[O] {
-    try_find_map(iterator, fn[var map](item: I.Item) -> Result[Option[O], never] {
-        Ok(map(item))
-    })?
+    type[R as ops.Outcome[Option[O], Option[O], E]].success(None)
 }
 
 struct FilterMap[I, F, O] {
@@ -55,33 +55,37 @@ where P: mut fn(ref I.Item) -> bool {
     })
 }
 
-pub fn find[I: Iterator, P](iterator: I, predicate: P) -> Option[I.Item]
-where P: mut fn(ref I.Item) -> bool {
-    find_map(iterator, fn[var predicate](item: I.Item) -> Option[I.Item] {
-        if predicate(ref item) { Some(item) } else { None }
-    })
-}
-
-pub fn try_find_lending[origin s, L: Lender, P, E](source: mut[s] L, var predicate: P)
-    -> Result[Option[L.Item[origin s]], (E, L.Item[origin s])]
-where P: for[origin call where L: origin call]
-    mut fn(ref L.Item[origin call]) -> Result[bool, E] {
-    while let Some(item) = source.next() {
-        match predicate(ref item) {
-            Ok(true) => { return Ok(Some(item)) },
-            Ok(false) => {},
-            Err(error) => { return Err((error, item)) }
+pub fn find[I: Iterator, P, E, R = bool](var iterator: I, var predicate: P) -> R.Returned
+where P: mut fn(ref I.Item) -> R,
+      R: ops.Outcome[bool, Option[I.Item], E, Error = E] {
+    while let Some(item) = iterator.next() {
+        match predicate(ref item).branch() {
+            ops.ControlFlow.Continue(true) => {
+                return type[R as ops.Outcome[bool, Option[I.Item], E]].success(Some(item))
+            },
+            ops.ControlFlow.Continue(false) => {},
+            ops.ControlFlow.Break(error) => {
+                return type[R as ops.Outcome[bool, Option[I.Item], E]].failure(error)
+            },
         }
     }
-    Ok(None)
+    type[R as ops.Outcome[bool, Option[I.Item], E]].success(None)
 }
 
-pub fn find_lending[origin s, L: Lender, P](source: mut[s] L, predicate: P)
-    -> Option[L.Item[origin s]]
-where P: for[origin call where L: origin call]
-    mut fn(ref L.Item[origin call]) -> bool {
-    try_find_lending(source,
-        fn[var predicate](item) -> Result[bool, never] {
-            Ok(predicate(item))
-        })?
+pub fn find_lending[origin s, L: Lender, P, E, R = bool](source: mut[s] L, var predicate: P)
+    -> R.Returned
+where P: for[origin call where L: origin call] mut fn(ref L.Item[origin call]) -> R,
+      R: ops.Outcome[bool, Option[L.Item[origin s]], (E, L.Item[origin s]), Error = E] {
+    while let Some(item) = source.next() {
+        match predicate(ref item).branch() {
+            ops.ControlFlow.Continue(true) => {
+                return type[R as ops.Outcome[bool, Option[L.Item[origin s]], (E, L.Item[origin s])]].success(Some(item))
+            },
+            ops.ControlFlow.Continue(false) => {},
+            ops.ControlFlow.Break(error) => {
+                return type[R as ops.Outcome[bool, Option[L.Item[origin s]], (E, L.Item[origin s])]].failure((error, item))
+            },
+        }
+    }
+    type[R as ops.Outcome[bool, Option[L.Item[origin s]], (E, L.Item[origin s])]].success(None)
 }

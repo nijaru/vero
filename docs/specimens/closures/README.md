@@ -15,10 +15,14 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 
 | Case | Source | Required observation |
 |---|---|---|
-| Local predicate | `local_predicate` | Inference snapshots the Copy array and threshold; changing the caller's array does not change the captured data, while indexing happens during invocation |
-| Returned predicate | `above`, `returned_predicate` | An owned scalar snapshot survives its factory; explicit `[limit]` and default capture use the same acquisition policy |
+| Local predicate | `local_predicate` | Explicit `[..]` snapshots the Copy array and threshold; changing the caller's array does not change the captured data, while indexing happens during invocation |
+| Returned predicate | `above`, `returned_predicate` | An owned scalar snapshot survives its factory; explicit `[limit]` or `[..]` retains the snapshot; omission borrows and cannot escape the dying parameter |
 | Trait factories | `factory/lib.vro`, `factory_calls/lib.vro` | Generic clients borrow anonymous outputs without Copy; inherited conjunction accepts only 4 and 5; repeated calls to one implementation share a type; only published opaque Copy is visible |
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves sequence 1, 2, 3; explicit mut capture updates the caller's counter twice |
+| Immutable descriptor capture | `borrowed_descriptor_callback` | One inferred capture permits sequential target mutation and metadata inspection; total reaches 3, calls reaches 2, and the uncaptured sibling remains writable at 7 |
+| Construction preparation | `construction_preparation` | Literal fields and explicit borrowed captures can prepare an exclusive view before reading the source length; final values are [2,3], with length 2 |
+| Frozen target, replaceable metadata | `frozen_reference_target` | The literal retains the original target and changes 4 to 5 while the independently owned descriptor is rebound to the separate [9] |
+| Assignment source context | `assignment_reference_view` | The independently typed RHS view retains [4] before destination-index evaluation rebinds parent to [9]; installation does not retarget it |
 | Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and affine exchange returns 7 while installing 9 |
 | Mixed capture construction | `capture_remainder` | Explicit initialization retargets the outer shared descriptor to second; inferred value capture then duplicates that descriptor; subsequent outer rebinding does not retarget it; the unused guard drops once |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's affine captured guard; failed completion destroys produced U, success returns actual U; every guard drops once |
@@ -35,12 +39,18 @@ The increment literal mutates only its explicit mut parameter, so its empty
 environment remains shared-callable. A target binder names the target; the input
 remains mut int, with no argument autoborrowing.
 
-Captured values are acquired at construction: Copy snapshots or affine transfers.
-An inferred array capture stops before indexing and acquires the array, not the
-particular runtime element. Explicit ref/mut captures instead retain their actual
-borrows; inference never selects borrowing because a move would fail. Inferred
-owned slots are immutable. Use explicit var for private writable state, independently
-of whether invocation borrows or consumes the environment.
+Without a capture list, checked operations infer shared borrowing, exclusive borrowing
+or actual affine ownership demand. Inspection no longer takes ownership merely because
+a helper needs a larger record. Indexing still selects the base path rather than an
+effectful runtime element; bounds/index work remains at invocation. Explicit `[value]`
+and final `..` select value acquisition (Copy snapshots or affine transfers). Escape
+failure never retries as ownership; returned readers need explicit value capture.
+Owned slots are not made writable by inferred invocation access: use explicit var
+for private writable state. The immutable-descriptor caller exercises
+[unique-immutable inferred capture](../../core-design.md#contextual-closures-and-captures),
+not a writable metadata slot or an ordinary shared reference with extra authority.
+It joins target mutation and temporary metadata inspection while preserving the
+actual source-storage lease.
 
 Capture initializers run once in written order in the enclosing scope. The driver
 requires sequence 12, values (1,12), and name-resolution values (1,7): a later
@@ -48,7 +58,7 @@ initializer reads the enclosing first, not a new capture alias. An explicit gene
 literal constructs one ticket before calls on two independently scoped inputs.
 A computed mut capture initializer likewise constructs one descriptor and updates
 the same caller counter twice. Final `..` admits ordinary value-captured remainder
-in first-use order; it does not mean shared borrowing.
+in stable declaration/path order; it does not mean borrowed inference.
 
 capture_remainder uses that ordering to duplicate a shared descriptor pointing to
 second after explicit initialization. It then rebinds and moves away the outer
@@ -116,8 +126,8 @@ remains available until `(move body)()` consumes it. Reusing body afterward reje
 An affine receipt environment cannot satisfy that Copy requirement. Captures clean
 up in construction order, including when the body is never invoked.
 
-Reject moving an affine capture before a later argument needs it, moving an
-exclusive descriptor when a reborrow was intended, writing an inferred immutable
+Reject moving an affine capture before a later argument needs it, reusing an
+exclusive descriptor after explicit/unknown-input transfer, writing an inferred immutable
 capture, escaping scratch, or breaking to an outer loop from a callback. Ordinary
 lexical Result recovery does not add a callback boundary or remove these rules.
 

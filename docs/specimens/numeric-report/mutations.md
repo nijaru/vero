@@ -253,9 +253,11 @@ These are design expectations, not compiler results.
   identity call, then expect the deferred reservation to survive. Those produce
   actual descriptors. With `fn identity[T](value:T)->T { value }`, a first pipe
   activates its own input before returning; a second acquires the returned value.
-- Pipe an existing parent descriptor, then reuse it in the factory/arguments.
-  Its acquisition moved it. Explicit mut *parent forms a child reservation instead;
-  do not make pipe or a concrete expected type silently reborrow.
+- Pipe move parent, then reuse parent in the factory/arguments: the forced transfer
+  invalidates it. A matching descriptor-place input instead prepares its ordinary
+  child reservation at a known exclusive call slot; temporary shared reads can finish
+  before activation. Unknown value inputs still move, and no failed-access retry or
+  retroactive reservation of a returned reference is permitted.
 - Pipe a temporary Digits.view() through identity and bind the returned view beyond
   that expression. The temporary owner still dies at its ordinary boundary. A
   hidden let, inserted block or hoisted owner is not automatically equivalent.

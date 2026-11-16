@@ -25,10 +25,11 @@ checks the candidate separately when it needs exact lookup.
 `insertion_sort(data, compare)` stably sorts in place when the callback describes
 a consistent strict weak order: Equal denotes its equivalence classes. It compares
 the current element with its predecessor and exchanges only on Less. Equal owners
-never cross. `try_insertion_sort` uses the same loop with a fallible callback;
-the infallible wrapper adapts through Result[Ordering,never], not a second loop or
-a fabricated error. Neither API requires Copy, static data, a new ordering trait,
-or compiler knowledge of comparator bodies.
+never cross. One Outcome-indexed API accepts plain Ordering or Result[Ordering,E]
+comparators: the respective completions are void and Result[void,E]. lower_bound
+likewise completes as int or Result[int,E]. There are no parallel try_ aliases or
+pure-wrapper lambdas. Neither algorithm requires Copy, static data, a new ordering
+trait or compiler knowledge of comparator bodies.
 
 A comparison error stops before that comparison's exchange. It returns the actual
 E, leaves all elements initialized in their current permutation, and does not roll
@@ -72,35 +73,38 @@ large-collection sorting policy. Heapsort remains a useful later pressure case.
 
 ## Borrowing, helper extraction, and primitive boundary
 
-`exchange_previous` is a complete ordinary helper, not an intrinsic. It consumes
-a short explicit `mut data` reborrow of the sort's place-bound slice, splits its
-referent at slot, then calls ordinary swap
-on the left region's last element and right region's first. The sort establishes
-`0 < slot < len` before calling it; each operation still checks its own bounds.
-Dynamic index inequality alone grants no disjoint access. The split supplies it.
-The parent access resumes after the helper's void return and plain descriptor
-cleanup; no element reference is retained across the next comparison or exchange.
-The sort's `mut data` binding names the slice, not a replaceable descriptor slot; its
-public input is still mut Slice[T]. The wrapper keeps a plain data binding because
-it forwards that descriptor. [Place binding](../../core-design.md#place-binding-leaves)
-changes neither callable compatibility nor the reference's data/storage dependencies.
+The sort uses ordinary Slice.swap rather than constructing two mutable element
+references at each call. The method checks both indexes before mutation, including
+before its valid-equal-index no-op; invalid equal indexes still trap. Its source
+implementation splits at the larger index and calls ordinary initialized swap on
+the two disjoint regions. Dynamic index inequality alone grants no borrowing
+privilege. Element references do not survive the method call.
+
+The sort's `mut data` binding names the slice, not a replaceable descriptor slot;
+its public input is still mut Slice[T]. The iteration module's forward helper keeps
+a plain descriptor binding while its return lends the descriptor's external target;
+it does not borrow a dying parameter slot. [Place binding](../../core-design.md#place-binding-leaves)
+changes neither callable compatibility nor actual dependencies. Independently known
+slice inputs accept bounded Array/List views, including explicit direct mut requests;
+the ordinary array callers therefore need no view()/view_mut() plumbing. Explicit
+view methods remain available for storing and returning descriptors.
 
 The boundary is the [existing container and split contract](../../core-design.md#4-nominal-data-and-ordinary-containers),
 [initialized swap](../../core-design.md#owned-record-field-transfers), and ordinary
-int arithmetic. Length/index address formation and disjoint splitting require
-trusted storage operations. Swap exchanges ready initialized T without cloning,
-allocation or T destruction and preserves embedded obligations. No new swap_at,
-raw pointer, unchecked hole or private-body privilege is introduced. Empty and
-zero-sized regions follow the existing logical-position contract.
+int arithmetic. Length/index address formation and disjoint splitting still need
+trusted storage operations. The convenience adds no raw pointer, indexed hole,
+allocation, T destruction or private-body privilege. Empty and zero-sized regions
+retain their logical-position contracts.
 
 Comparators take shared element references with fresh invocation borrows. They may
 change independent context; returning Ordering is not a purity promise. A callback
 is passed by ordinary value: a named function copies, an affine closure transfers,
 and `mut compare` retains the caller's environment/state through ordinary
 [callable forwarding](../../core-design.md#receiver-adjustment-and-function-values).
-Only slots needing exclusive invocation are var. The wrapper owns its comparator
-in `[var compare]`; the literal infers exclusive invocation from that declared
-callback operation. Immutable configuration captures would remain read-only.
+Only slots needing exclusive invocation are var. The same checked loop explicitly
+branches through Outcome and passes actual owners to its completion constructors.
+Inferred or explicit captures retain their own public invocation/access contracts;
+immutable owned configuration captures remain read-only.
 Borrowed forwarding does not destroy the target environment.
 Errors cannot hide a reference to a dead per-comparison element borrow or local
 callback environment. Ordinary cleanup checks still apply to E and captures.
@@ -115,7 +119,8 @@ returns 0 only if all checks hold.
 | `integer_boundaries` | Empty search returns 0; empty/singleton sorts make no comparisons. `[3,1,2,1]` becomes `[1,1,2,3]`; keys 0,1,2,3,4 yield positions 0,0,2,3,4; singleton keys before/at/after yield 0,0,1 | Endpoints, duplicate-first behavior, inferred named function value, unchanged generic API |
 | `sorted_and_reverse` | Four sorted integers need 3 comparisons; reverse order needs 6 and produces the same ascending values | Retained mutable callback state, best/worst paths, no owner replacement |
 | `records.check` | Borrowed keys start as b,a,a with serials 0,1,2. Failure on comparison 2 leaves serials 1,0,2 and call count 2. Retry yields 1,2,0; search with a block-local key selects serial 1 after the key ends | Actual error/state, partial permutation, stable equivalence, heterogeneous key and independent result validity |
-| Same records, cleanup | Every element reports 0 drops before/after retry; each independent counter is 1 after array disposal; backing can then be changed | No lost/duplicated/destroyed element, borrowed backing retained through actual cleanup, extracted helper and callback substitution |
+| Same records, cleanup | Every element reports 0 drops before/after retry; each independent counter is 1 after array disposal; backing can then be changed | No lost/duplicated/destroyed element, borrowed backing retained through actual cleanup, library swap and callback substitution |
+| `container_ownership` | Same-index swap preserves rows; swap 0/1 then pop returns serials 0/1, another pop is None. Both popped owners outlive the empty List, remain undestroyed until disposal, then both counters are 1 | Actual affine extraction, borrowed keys, no element destruction during swap/pop, no false per-counter precision |
 
 Row is nominally affine even before Watched adds custom Drop and an exclusive
 counter reference. Keys share backing bytes; counters are separate local slots.
@@ -128,7 +133,7 @@ swaps. No borrowing is erased by moving a descriptor.
 
 ## Iterator adapters and lending selection
 
-`filter_map`, `map`, `filter`, `find_map`, `try_find_map`, and `find` acquire their
+`filter_map`, `map`, `filter`, `find_map`, and `find` acquire their
 iterator and callback by value. Affine inputs transfer; Copy acquisition duplicates
 the value, including any managed claims, without deep-cloning referents. This gives owning pipelines one composition rule through
 their terminal selector, without staging a writable cursor solely for that call.
@@ -145,9 +150,11 @@ retains its ordinary effects; neither mode makes items borrow-free or establishe
 that all backing loans ended. The lending selectors remain borrowed: their result
 may depend on the source's actual reusable storage, not a dying local source.
 
-There is one ordinary selection loop, in try_find_map. The infallible wrapper uses
-Result[Option[O],never]; the lazy FilterMap.next delegates to it. Map and filter wrap
-filter_map rather than duplicate the loop. Private FilterMap[I,F,O] stores I and F;
+find_map has one Outcome-indexed loop for Option[O] and Result[Option[O],E]
+callbacks; its completion is respectively Option[O] or Result[Option[O],E]. find
+similarly interprets bool or Result[bool,E] predicates. The lazy pure FilterMap.next
+delegates to find_map; map/filter retain ordinary complete output-as-data semantics.
+There is no callback-output lift or body-dependent carrier search. Private FilterMap[I,F,O] stores I and F;
 O selects its output contract without an extra runtime field, an unconstrained impl
 parameter, or a new callable-output projection. Each adapter invokes its callback
 once per consumed input item, never to dispose of an unrequested tail or handle
@@ -181,10 +188,19 @@ peel a reference into an int. reference_inputs requests an i64 target alias thro
 three reference layers, and also passes its original outer descriptor across direct,
 pointer, generic and pipe shared inputs. All routes read 4 without repeated ref or
 deref markers. Shared paths still reject writes, and real descriptor-storage leases
-survive the selection.
+survive the selection. The same caller's repeated_call_inputs reuses an exclusive
+descriptor through direct/pointer/generic/pipe calls, then explicitly transfers it;
+its scalar ends at 19. Named descriptor-tuple spreads reborrow twice, then a moved
+spread transfers; both targets end at 3. Returned children still suspend parents,
+unknown carry inputs still move, and computed tuple construction is not a place
+spread or a retroactive reservation. known_input_storage also exercises typed aliases,
+field literals, callable constructors and non-call exclusive slice projection: parent
+reuse remains valid, its scalar reaches 7, and the array becomes [3,5]. Known-input
+context may change move to reborrow; explicit move requests transfer unambiguously.
 
-`find_lending` and `try_find_lending` return L.Item[origin s] from one mut[s] L input,
-but require their predicate at fresh family origins over the full L: origin call domain.
+`find_lending` uses the same fixed bool-success-shape Outcome protocol for plain
+and Result callbacks, selecting Option[Item] or Result[Option[Item],(E,Item)]. It
+borrows one mut[s] L input and requires its predicate at fresh family origins over the full L: origin call domain.
 A fixed Item[origin s] predicate is insufficient: mutable callback state could save a
 source view, return false, and leave the source borrowed at retry. Fresh outer ref Item
 inspection alone prevents candidate-slot escape, not copying carried source data.
@@ -192,13 +208,14 @@ The higher-ranked family contract prevents retaining a new invocation-dependent
 view in fixed predicate storage; independent data publication keeps its real loans.
 It does not require static sources or configuration that outlives the selected item.
 
-On predicate error, try_find_lending returns `(E, L.Item[origin s])`, the actual cause and
+On predicate error, find_lending returns `(E, L.Item[origin s])`, the actual cause and
 candidate, rather than destroying the candidate or demanding a borrowed-error family
 from the predicate. The caller can inspect that owner, discard it to release the
 source, or copy independently carried shared data and keep the source suspended
 after wrapper disposal. No new HKT or predicate protocol is needed. A caller wanting
 only the cause must explicitly discard the item; resource recovery is not implicit.
-The infallible wrapper's `(never, Item)` error is publicly uninhabited. False candidates
+For a plain predicate, `(never, Item)` is publicly uninhabited; the plain Outcome
+implementation therefore completes as Option[Item] without fabricating an error. False candidates
 undergo complete cleanup before retry; accepted/error items retain their actual
 invariant family and source loans. Exclusive-inner data inspected through ref Loan
 does not acquire a longer origin merely because the outer item can be returned.
@@ -218,6 +235,8 @@ These are design obligations, not execution results:
 | Caller in iteration/lib.vro | Expected outcome | Distinct risk |
 |---|---|---|
 | `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both target addition orders produce i64 5 and a target-bound u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
+| `repeated_call_inputs` | Direct/pointer/generic/pipe parent reborrows reach 19; named tuple-field reborrows then moved transfer reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
+| `known_input_storage` | Typed aliases, field/constructor inputs and result forwarding preserve valid parent reuse; scalar 7 and array [3,5] | Uniform known-reference sites, active non-call views and no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
 | `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
 | `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus inferred scalar snapshot, public shared-input target selection, affine mut items independent of metadata |
@@ -253,39 +272,28 @@ fn stash_rejected[origin s](source: mut[s] SharedReplay) -> void {
 }
 ```
 
-## Findings and implementation boundary
+## Algorithm rationale and implementation boundary
 
-The slice extraction exposes no missing ownership rule or primitive for its algorithms.
-The source-level cost is the split-and-two-borrows sequence, now localized in one
-ordinary helper. A rotation or swap-at API could be convenient elsewhere, but this
-batch does not justify adding trusted machinery. Returning an insertion position
-also separates search from exact-match policy without extra generic bounds.
+The algorithms use ordinary ownership operations. The split-and-two-borrows sequence
+is localized in one helper; a convenience rotation or swap-at API is not required
+to express them. Returning an insertion position separates search from exact-match
+policy without extra generic bounds.
 
-The compiler does not yet accept this generic borrowed-slice program; the
-[current reference](../../language.md#types-and-access) owns its feature gaps.
-The executable [List[int] search](../../../examples/basics/search.vro) qualifies
-native arithmetic and a closed scalar comparator, not this specimen's generic
-references or fresh invocation borrows. These are support gaps, not a rejected
-ownership program. No checking time, native speed, cleanup execution or observed
-user-authoring success is established by this design-only source.
+The complete specimen remains design-only. The executable
+[generic search](../../../examples/basics/search_algorithm.vro) is a smaller route,
+not execution of these trait, closure, sorting and lending callers. The
+[current reference](../../language.md#numbers-and-conversions) owns the supported
+search boundary; [conformance](../../conformance.md#coverage-and-evidence-navigation)
+owns its exact generic shared-slice/function-pointer evidence, including affine
+callers. Neither this source nor those narrower runs establish the full specimen's
+checking time, native speed or observed authoring success.
 
-Executing this specimen still requires the full shared-search route: int lengths
-and arithmetic, ref Slice[T] references and indexed shared borrowing, and environment-free
-function values with fresh invocation borrows. It needs the generic lower_bound
-body checked once and lowered from checked operations. Sorting then adds mut Slice[T],
-disjoint split/tuple results and indexed exclusive exchange; the stateful/fallible
-callers additionally need closure forwarding and cleanup. Deliver these prerequisites
-in dependency-closed compiler increments, not a monomorphic u64 translation claimed
-as this specimen's execution. Array-based drivers need their separate array support.
-The [roadmap](../../roadmap.md#design-priority-and-implementation-order) retains the
-broader implementation priorities; this batch is not a global design gate.
-
-Iterator callers additionally require coherent traits, associated families,
-standard reference forwarding, target bindings, bounded shared-input borrowing and location-sensitive
-retry checking. The revised reference callers are design obligations, not newly
-checked compiler behavior. Returning the
-candidate on predicate error preserves resource recovery without a separate error-
-family protocol. The generic lending loop is still a qualification obligation.
+Use the [qualification paths](../../roadmap.md#qualification-paths-through-existing-programs)
+for implementation dependencies rather than another support inventory here. Deliver
+missing relationships with their real generic callers, not a monomorphic translation
+claimed as specimen execution. Returning a lending candidate on predicate error
+preserves actual recovery state; it does not introduce a separate error-family
+protocol. That combined generic lending program remains a qualification obligation.
 
 ## Independent references
 
@@ -297,4 +305,4 @@ Consulted 2026-10-31:
 - [Sedgewick and Wayne, Insertion.java](https://algs4.cs.princeton.edu/21elementary/Insertion.java.html):
   complete adjacent-exchange insertion sort, including comparator substitution.
   Its reference-array exchange does not establish Vero's ownership implementation;
-  the split/swap argument above must do that work.
+  the initialized split-based library swap above must do that work.

@@ -1,15 +1,20 @@
 # Design-only source; see ../README.md. Not currently runnable.
 
+import std.ops
+
 pub struct FoldError[I, S, E] { pub remaining: I, pub state: S, pub error: E }
 
-pub fn run[I: Iterator, S, E, F](var items: I, var state: S, var step: F)
-    -> Result[S, FoldError[I, S, E]]
-where F: mut fn(state: mut S, item: I.Item) -> Result[void, E] {
+pub fn run[I: Iterator, S, F, E, R = void](var items: I, var state: S, var step: F) -> R.Returned
+where F: mut fn(state: mut S, item: I.Item) -> R,
+      R: ops.Outcome[void, S, FoldError[I, S, E], Error = E] {
     while let Some(item) = items.next() {
-        step(mut state, item) catch error => {
-            return Err(FoldError { remaining: items, state, error })
+        match step(mut state, item).branch() {
+            ops.ControlFlow.Continue(_) => {},
+            ops.ControlFlow.Break(error) => {
+                return type[R as ops.Outcome[void, S, FoldError[I, S, E]]].failure(
+                    FoldError { remaining: items, state, error })
+            },
         }
     }
-
-    Ok(state)
+    type[R as ops.Outcome[void, S, FoldError[I, S, E]]].success(state)
 }
