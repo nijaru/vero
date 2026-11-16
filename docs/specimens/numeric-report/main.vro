@@ -212,7 +212,7 @@ fn format_limits() -> bool {
 }
 
 fn send_report(var report: output.Report) -> bool {
-    var storage: Array[u8, 52] = [0; 52]
+    var storage: Array[u8, output.CAPACITY] = [0; output.CAPACITY]
     var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(1), 1))
     let first = match report.send(mut buffered) {
         Err(error) => { error },

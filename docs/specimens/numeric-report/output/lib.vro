@@ -5,7 +5,7 @@ import "../decimal"
 import "../totals"
 import io.{Writer}
 
-const CAPACITY: int = 2 * decimal.CAPACITY + 12
+pub const CAPACITY: int = 2 * decimal.CAPACITY + 12
 
 pub struct Report { bytes: Array[u8, CAPACITY], length: int, cursor: int }
 

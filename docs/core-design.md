@@ -157,7 +157,7 @@ it is not required in routine target-bound function bodies.
 Borrowed inferred captures keep read-only helper extraction from silently moving
 caller-owned records. Explicit value captures make returned callbacks and snapshots
 intentional; large inline snapshots and affine transfers remain real costs.
-Fixed-shape callables and declaration-only defaults replace omission-indexed type
+Fixed-shape callables and declaration-owned defaults replace omission-indexed type
 selection. Naming a producer is a real API restructure, not lossless reflection.
 
 Result-first failure keeps immediate, stored and retained outcomes in the same
@@ -291,8 +291,12 @@ Aliases preserve canonical type/trait ownership, callable binders/labels/default
 and opaque identity. Ordinary imports are file-local; imports inside blocks have
 that lexical scope. Module-level pub import declares exported aliases visible
 throughout the module. An alias target must be accessible to its author. Public
-routes may hide implementation paths, not grant private fields/constructors or
-new implementation rights. Type aliases obey the same access principle.
+routes may avoid exposing implementation path spellings, not grant private
+fields/constructors or new implementation rights. Every source module reachable
+within a declared logical root is importable: there is no module-level privacy
+modifier. A facade does not prevent direct import of another module's pub
+members. Declaration/field visibility remains enforced; type aliases obey the
+same access principle.
 
 Explicit wildcard imports/re-exports are allowed, not the ordinary default.
 Explicit declarations/imports beat wildcard/prelude bindings. Conflicting explicit
@@ -890,7 +894,7 @@ reservations are not. Existing shared loans may persist only if they end before
 activation. Disjoint field reservations can coexist.
 
 At a call boundary, after the callable/receiver and all written arguments complete,
-check the complete promised access and activate reservations together. Direct declaration defaults
+check the complete promised access and activate reservations together. Declaration-owned defaults
 then execute in the invocation prologue, never by inspecting a reservation value. Address formation does
 not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
@@ -2221,9 +2225,10 @@ Qualified `keep(Mark.Item(ref number))` may infer Mark[ref i64] before fallback
 and retains the actual loan. A Mark[i64] annotation rejects either reference payload.
 
 An unapplied named generic function preserves declaration binders, labels and
-requirements as a static function item. Value defaults are available only through
-direct declaration calls, not a local binding of that item. Each call
-instantiates them independently. Explicit brackets fix their written prefix;
+requirements and canonical declaration identity as a static function item. Its
+value defaults remain available while that identity is preserved under the call
+rules below. Each call instantiates the retained binders independently. Explicit
+brackets fix their written prefix;
 written _ requests a local inference hole, while unwritten binders remain universal.
 Thus an empty list retains all binders on an unapplied item, unlike completing a call.
 A monomorphic expected callable/pointer interface projects one instantiation.
@@ -2238,8 +2243,10 @@ universal origin can instantiate at a fixed origin without shortening an invaria
 referent type. A fixed origin cannot conversely become universally quantified;
 type inference does not manufacture a new higher-ranked reference contract.
 
-Postfix brackets on a resolved generic declaration apply its binders; brackets on
-an ordinary value index that value. Value shadowing selects the value interpretation.
+Postfix brackets on a resolved generic declaration or a static function-item value
+apply its retained binders. Brackets on other values index that value. Shadowing
+selects the nearest binding and its checked kind/type, not a declaration hidden by
+that binding.
 Do not retry a failed generic application as indexing, or infer an overloaded
 interpretation from argument types. A monomorphic pointer has no source binders to specialize; a static generic
 function item retains only its unfixed declaration binders. The parser may retain a neutral bracket node until head
@@ -2256,24 +2263,50 @@ execute during constant evaluation. Local constants cannot capture runtime local
 Const parameters cannot be floating, borrowed, or aggregate values. No const address
 creates static provenance. Array lengths are int.
 
-Closed arithmetic normalizes. Symbolic equality uses canonical typed expressions
-and explicit `where N = M` assumptions, not an arbitrary theorem solver. Evaluate
-known operands with the same overflow/rounding rules as runtime; known failing
-constant operations diagnose. Unsupported symbolic proofs diagnose distinctly.
-Const parameters and physical type arguments are not subtyped by origin variance.
+Fold closed constant subexpressions with the same overflow/rounding rules as runtime;
+known failing operations diagnose. Remaining symbolic expressions are typed trees:
+compare operator identity, ordered operands and binder identities after substitution
+and alpha-normalization. Explicit same-typed const equalities, such as `where N = M`,
+supply equality assumptions and congruence through those trees, not algebraic
+reassociation, commutation or cancellation. Thus N+0 is not definitionally N, and
+(N+12)-12 is not N without a stated equality; a closed instance may still fold to
+the same number. Do not drop an original expression's well-formedness or overflow
+obligations merely because an assumed equality relates it to a simpler term.
+Unsupported symbolic proofs diagnose distinctly; no arbitrary theorem solver runs.
+
+Validate closed const arguments, array lengths and physical extents at each closed
+type/instance formation, before emission. Symbolic declarations retain those
+obligations rather than asserting that every int argument gives a valid array or
+adding an inferred inequality requirement. Negative lengths, failing arithmetic
+and oversized objects diagnose on the applied instance; specializing never rechecks
+the body to recover a missing symbolic equality. Const parameters and physical
+type arguments are not subtyped by origin variance.
 
 
 ### Value defaults and call-shape contracts
 
-A named declaration parameter may use name: Type = expression. Direct calls through
-that declaration, an import alias or a selected dot method may omit it. Defaults
-run only on omission, at invocation under fixed types, origins, requirements and result type.
-They cannot choose an omitted generic type, publish shape-specific equations,
-change callable arity or relax the body contract.
+A named declaration parameter may use name: Type = expression. A call may omit it
+when the checked callable type or selected lookup identifies that canonical
+declaration at source-checking time. This includes declaration/import-alias/dot
+calls, unprojected static function items transported through bindings, fields,
+tuples or identity helpers, and explicit static applications. Concrete nominal
+invocation selects the same public inherent call declaration as its dot spelling.
+No runtime target analysis or specialization recovers declaration identity.
+Defaults remain the declaration's initializers and lexical environment; transporting
+an item neither copies initializer code nor creates another callable arity.
+They run only on omission, in its invocation prologue under fixed types, origins,
+requirements and result type. They cannot choose an omitted generic type, publish
+shape-specific equations, change callable arity or relax the body contract.
 
-Callable bounds, function pointers and local function values require complete arity,
-even when a local value denotes a known declaration. Anonymous literals have no
-value defaults. There are no = _ promises, omitted predicates, omission masks,
+Abstract callable bounds, function pointers and opaque callable interfaces require
+complete arity. They publish a full contract, not the hidden declaration's defaults.
+A generic identity can return an exact item to a caller that knows its type, but an
+unknown F's body gains no omission capability from eventual instantiation. Selecting
+between distinct declarations at runtime does not select a common default merely
+because signatures match. Exact-item storage is consequently coupled to that item;
+interchangeable callbacks need explicit arguments or a nominal wrapper with its own
+default-bearing call declaration. Anonymous literals have no value defaults.
+There are no = _ promises, omitted predicates, omission masks,
 intersection-selected call shapes, parameter metadata or default-type reflection.
 Callable-constraint aliases remain transparent names for a complete contract.
 
@@ -2284,7 +2317,11 @@ scope, not themselves/later parameters/caller locals. No second frame move may
 invalidate their loans. Every parameter must be initialized and jointly usable at
 body entry. A default cannot consume an affine earlier parameter while promising
 both, or retain a child that prevents an earlier input's promised access. Temporary
-reads or mutation through an earlier reference may finish before the body.
+reads or mutation through an earlier reference may finish before the body. An
+invocation-lived auxiliary borrowing an earlier owned parameter's storage therefore
+rejects the declaration, even if this body only reads that parameter or a caller supplies
+all defaults. A copied shared descriptor may instead support another shared view
+of external data or earlier default-local backing without borrowing its own slot.
 Defaults cannot return/break into the body. A default may propagate through the
 declaration's ordinary return carrier under the same public protocol as its body;
 that return type remains the interface even when every argument is supplied.
@@ -3110,8 +3147,10 @@ allocation or receiver lifetime extension is introduced.
 A nominal type exposes one callable contract through a public inherent `call`
 method. The declared receiver selects shared, exclusive, or consuming invocation;
 its parameters, origins, labels, and results are the complete contract.
-`counter(2)` elaborates to that method's bounded receiver call. Private helpers or
-same-named trait methods do not create another callable overload. For example:
+`counter(2)` elaborates to that method's bounded receiver call, including its
+canonical value defaults when the nominal contract is statically known. Abstract
+callable-bound satisfaction exposes the complete shape, not those defaults.
+Private helpers or same-named trait methods do not create another callable overload. For example:
 
 ```vero
 struct Counter { value: i64 }
@@ -3457,7 +3496,9 @@ context, and explicitly listed invocation arguments; all producing paths agree.
 Listed but unused indices remain public indices, not body-pruned implementation
 details. An absent Err/never position contributes no alternate type. Different
 closure literals are not one type just because their methods match.
-Use an explicit enum for runtime alternatives; dynamic erasure is outside this baseline.
+Use an explicit, possibly recursive enum for a closed runtime alternative grammar.
+This does not cover an unchanged open-provider interface for stored runtime policy
+chains; dynamic erasure remains outside this baseline.
 
 `opaque[origin saved, T] Trait` bounds the free dependencies of the whole hidden
 scheme, naming existing origin, type or const parameters rather than binding new
@@ -3503,8 +3544,12 @@ types remain outside this return-position subset.
 
 Explicit dynamic erasure is a later library/interface boundary, not forbidden in
 principle. Borrowed erasure need not allocate; owned erased storage and dispatch
-are separate explicit choices. Dyn compatibility, object lifetime, associated-family
-exposure, and dispatch ABI must be specified before that feature is implemented.
+are separate explicit choices. Before adopting a bounded form, specify its public
+signature/environment validity, invocation/result domains, actual-owner refusal,
+cleanup and dispatch. A fixed-signature owned boundary may exclude receiver lending
+and associated families explicitly; it need not solve universal trait objects or
+plugins first. The [runtime-policy comparison](../comparisons/contracts.md#stored-runtime-policy-composition)
+records the concrete composition limitation and remaining discriminator.
 
 #### Trait method return families
 
@@ -3942,12 +3987,14 @@ without computing maximum+1. Reversal is explicit; no implicit descending range.
 A full machine-domain traversal need not have an int-sized length: no universal
 exact-size promise, and checked length may refuse.
 
-a.. traverses from a through its integer domain's maximum. ..b, ..=b and .. describe
-open slicing bounds; they do not independently implement iteration. Supply an
-explicit lower bound or a bounded adapter first.
-For slicing, omitted bounds mean zero/length; inclusive end must identify an element.
-Apply normal bounds and UTF-8 boundary checks without first overflowing an exclusive
-end calculation. Range expressions do not add user-defined indexing or numeric casts.
+a.. traverses from a through its integer domain's maximum. Standalone ..b, ..=b
+and .. are not value expressions; remainder markers in patterns/captures retain
+their separate meanings. Ranges do not provide a container-indexing or slicing
+surface. Use the declared slice(start,end)/try_slice(start,end) operations with
+explicit exclusive bounds; their ordinary bounds and UTF-8 checks apply. In
+particular data[1..] rejects rather than selecting an implicit view, and an inclusive
+iteration endpoint does not silently become an exclusive slice endpoint. This adds
+no user-defined indexing or numeric cast.
 
 ### Primitive member interfaces and generic abstraction
 
@@ -4975,7 +5022,15 @@ Adopt `vero inspect SOURCE` as a check-only view of the same checked program use
 for compilation. It checks the source graph just as check does, needs no main or
 native tools, and emits no interface on a failed check. By default show the root
 module's exported declarations. `--decl NAME` selects one declaration in that root
-(`Type.method` for an inherent member), including its private declarations;
+(`Type.method` for an inherent member), including its private declarations.
+Selectors follow exported alias routes, retaining both the selected route and
+canonical declaration identity; Type.method may select an accessible public
+inherent member through a re-exported type. Dependency targets expose only their
+public interface, never dependency-private declarations, fields or bodies.
+A selector for a module or wildcard itself diagnoses: select a resolved declaration
+route instead. Root-private selection does not grant access to a dependency's
+private representation. File-local import aliases are not root declarations for
+--decl; select an exported or canonical root declaration route.
 `--at LINE:COLUMN` instead selects the innermost typed node containing that root-file
 position. Positions use the existing one-based UTF-8 byte columns. The selectors
 are mutually exclusive; absent/ambiguous declarations, invalid positions and positions
@@ -5040,8 +5095,9 @@ No runtime addresses, solver node/loan IDs, favorable instantiated-body proofs o
 private-layout readiness recipes become a user protocol. Inspection neither changes
 source acceptance nor claims that an actual runtime value is currently ready.
 
-Declaration inspection must publish value-default applicability, static callable
-binders, fixed receiver access and declaration-only default availability.
+Declaration inspection must publish canonical value-default applicability, static
+callable binders and fixed receiver access. Node inspection distinguishes a retained
+item declaration from a full-arity projection or abstract callable contract.
 Show invocation-local default backing as a region constraint, not a static origin
 or runtime solver identity. Reachable private identities do not imply accessible
 constructors/fields. Aliases retain canonical declaration identity in both text and
@@ -5057,11 +5113,17 @@ source-order presentation, solver IDs and private representation. Sort canonical
 logical declaration/alias routes and alpha-normalize binders. File splitting and
 checkout relocation cannot change an otherwise identical interface artifact.
 
-Include parameter/result types, public labels, declared generic defaults (including
-type/const values), exported compile-time constant values, value-default availability,
-bounds and origin relationships, associated equations, opaque dependency/family
-identity, visibility/construction rights and checked Copy/variance/inhabitation
-promises. Preserve every retained requirement, including phantom/erased arguments.
+Include exported declaration and callable-constraint kinds; public record fields
+and enum variants/payloads with their names, types and visibility; public inherent
+and trait members; client-relevant implementation headers, including blanket and
+generated implementations; and module/selected/wildcard re-export routes with
+resolved canonical targets. Private field paths and implementation bodies remain
+omitted. Include parameter/result types, public labels, declared generic defaults
+(including type/const values), exported compile-time constant values, canonical
+value-default availability, bounds and origin relationships, associated equations,
+opaque dependency/family identity, visibility/construction rights and checked
+Copy/variance/inhabitation promises. Preserve every retained requirement, including
+phantom/erased arguments.
 Normalized input contracts, not target-binder versus descriptor local spelling,
 determine interface identity. Publish only actually promised layout/target facts;
 include the target data model, language-semantic model and interface-schema identity
@@ -5071,9 +5133,11 @@ is unchanged; a semantics-preserving toolchain patch need not change that model 
 not newly accessible names, fields or constructors.
 
 `vero api-diff BEFORE AFTER` reads two compatible artifacts and reports facts grouped
-as added/removed declarations, changed labels/defaults/exported constant values, strengthened or
-changed requirements, changed result/dependency families and lost published guarantees.
-Exit 0 means identical public contracts, 1 means a detected contract change, and 2
+as added/removed exports, members, variants and implementations; changed types,
+labels, generic defaults, value-default availability and exported constant values;
+strengthened or changed requirements; changed result/dependency families; and lost
+published guarantees. Exit 0 means identical published interface facts in compatible
+contexts, 1 means a detected interface-fact change, and 2
 means invalid/incompatible artifacts or usage. Additions are not automatically called
 compatible: wildcard resolution, exhaustive matching and coherence can affect users.
 A diff neither chooses a release version nor proves all clients compatible.

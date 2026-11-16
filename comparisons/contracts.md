@@ -807,6 +807,14 @@ late output errors, not adopting Python's numeric status or proving a Vero runti
 function-pointer types. [Rust function items](https://doc.rust-lang.org/reference/types/function-item.html)
 identify selected generic arguments. These are coherent countermodels, not requirements
 that Vero discard defaults or binders when an ordinary helper becomes a value.
+Vero now preserves declaration-owned defaults when the checked item type or nominal
+call lookup still identifies that declaration, including local/generic storage and
+identity transport. A pointer, opaque interface or abstract callable bound exposes
+only full arity; no eventual specialization or runtime target recovers defaults.
+The [complete callers](../docs/specimens/numeric-report/application/README.md#canonical-defaults-and-full-arity-projections)
+compare both boundaries and a refusing effectful prologue. This chooses more
+identity-sensitive typing over the original syntactic declaration-call whitelist,
+not optional-slot reflection or initializer forwarding.
 Naming/access and type identity are also distinct in
 [C++ access control](https://eel.is/c++draft/class.access.general); this does not
 justify exposing a private capability constructor. Vero must keep canonical
@@ -899,7 +907,7 @@ The [cache](../docs/specimens/numeric-report/application/cache.vro) exposes the
 limit of result projection: an unchanged void installer with a type-selecting
 inline default has no result carrying that default's type. Vero chooses a named
 producer and ordinary applied result family instead of parameter/default metadata.
-Its declaration-only value defaults cannot select an omitted F or publish an
+Its declaration-owned value defaults cannot select an omitted F or publish an
 omission equation. This is a real API restructure, not a lossless way to name the
 old inline default.
 
@@ -978,11 +986,44 @@ of an inline default. That cost is accepted with the simpler fixed-shape default
 model, not dismissed as equivalent syntax. It also makes construction a reusable
 operation with its own declared ownership and result identity. Neither that result
 family nor a named associated type provides a general executable omission-forwarding
-decorator. Value defaults belong to direct declarations; complete callable interfaces
-and ordinary wrappers do not copy or forward arbitrary initializer code.
+decorator. Value defaults remain owned by canonical declarations; exact-item
+transport can retain that identity, but complete abstract callable interfaces and
+ordinary wrappers do not copy or forward arbitrary initializer code.
 
 These are source/contract comparisons, not measurements of authoring speed,
 normalization cost, performance or whole-language soundness.
+
+### Stored runtime policy composition
+
+The cache's static producer/result families remain useful but do not cover every
+ordinary growth case. Suppose separately authored providers each wrap an owned
+policy, while configuration selects their order, repetition and depth and the
+resulting chain is stored across calls. Fixed generic nesting covers a bounded
+static topology. A recursive enum plus Box can cover arbitrary depth over a closed
+provider grammar, but adding an independent provider changes that central grammar.
+Borrowed erasure valid for one invocation does not supply this stored owner.
+
+Rust's [trait-object contract](https://doc.rust-lang.org/reference/types/trait-object.html)
+(retrieved 2026-11-16) explicitly combines dynamic dispatch with a lifetime bound;
+a Box holding a fixed FnMut signature is a serious owned alternative. C++23's
+[N4950 move_only_function](https://timsong-cpp.github.io/cppwp/n4950/func.wrap.move)
+stores move-only targets with cv/ref-qualified invocation and may allocate/throw
+bad_alloc. It demonstrates a narrower owned-callable boundary than universal
+trait-object families, but supplies no Vero static loan checking or typed refusal
+returning the actual environment. GC closures/interfaces instead permit shared
+runtime context without Vero's exclusive-environment ownership discipline.
+
+The selected baseline still excludes dynamic erasure, rather than pretending its
+static families solve this case. A bounded owned fixed-signature interface is the
+[next discriminator](../docs/roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries),
+not a requirement to design plugins or universal family erasure first. Its public
+signature/environment-validity form, invocation/result relationships, allocation
+refusal with the actual F, and exact cleanup must be chosen together. Existing
+`T: origin a` validity bounds are relevant; signature formation is not presumed to
+require a new kind. Receiver-lending results may be explicitly excluded from a
+first full-arity boundary, not silently detached from their environment. Dispatch,
+allocation, code growth and cleanup depth remain unmeasured. This is a concrete
+composition limitation and scoped extension, not a compiler-effort justification.
 
 ### Import spelling, scope and file splitting
 

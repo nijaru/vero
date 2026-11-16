@@ -25,8 +25,8 @@ No current compiler invocation is claimed.
   not an atomic-output or full-report retry promise; retrying flush does not rerender.
 - [calls.vro](calls.vro) extracts helpers, passes policies explicitly through function
   values, borrows managed Text for presentation without a new owning claim, and uses Option
-  propagation. Concrete greeting defaults belong to declaration calls, not the
-  generic callable interface. [api.vro](api.vro) re-exports canonical identities.
+  propagation. Concrete greeting defaults belong to the canonical declaration;
+  an exact static item retains them, unlike the abstract generic callable interface. [api.vro](api.vro) re-exports canonical identities.
 - [interfaces.vro](interfaces.vro) names full-arity generic callable constraints.
   `counter_shapes` uses the same counter at scalar and affine record inputs.
   `count_ranked` constructs an owned threshold predicate; `count_ranked_with` accepts
@@ -66,7 +66,38 @@ No current compiler invocation is claimed.
   unpromised opaque selection cannot use that duplication path. The owned producer,
   policy and selections end before counter reads; ending only a borrowed descriptor
   would not certify that an earlier dependency was released.
+- [defaults.vro](defaults.vro) transports exact items through generic storage and
+  identity, compares concrete nominal invocation with full-arity abstraction, and
+  makes effectful/failing default prologues observable without output formatting.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
+
+## Canonical defaults and full-arity projections
+
+The additional controls default_transport and default_prologue return true; they
+are not invoked by report main and produce no stdout. Exact item storage retains
+one canonical declaration, not a runtime-target-dependent initializer table.
+
+| Caller | Required observations |
+|---|---|
+| default_transport | Stored/identity-returned default_echo yields (7u8,2) and explicitly applied (9u64,2); the full-arity helper yields (8u64,9), pointer (5u8,6). Concrete counter() and counter.call() yield 1 and 3; full-arity borrowed forwarding yields 7; opaque full-arity counter yields 3 |
+| default_prologue, refusal | Written owner construction logs 1, first omitted default logs 2 and refuses, supplied later owner cleanup logs 5: 125. No later default or body runs |
+| default_prologue, success | Written owner 1; declaration-order defaults 2,3; body 4; owner cleanup 5: 12345. Result 16 |
+| default_prologue, supplied | Written owner/after/checked effects follow source order 1,6,7, not parameter order. No default runs even with refuse=true; body and cleanup add 4,5: 16745. Result 24 still has Result's fixed return carrier |
+
+Negative edits: omit scale inside echo_full, step inside counter_full, a pointer
+argument, or hidden's step; each rejects under its complete abstract contract.
+Specializing those helpers with the concrete declaration does not recover omission.
+A runtime choice between distinct declarations cannot unify their defaults merely
+because full signatures agree. Public lookup and receiver access still apply.
+The counter default only reads receiver state before body entry; it leaves no child
+loan that would prevent the promised exclusive invocation. The log is checked
+interior storage behind shared inputs, not a retained exclusive input reservation.
+
+These are source expectations, not checked/executed Vero or allocator evidence.
+Interleaved invocation-local backing and invalid earlier-owned-input borrowing
+retain distinct controls at the [global witness owner](../../../design-witnesses.md#default-preparation-callable-shapes-and-everyday-output).
+
+## Factory and cache observations
 
 If `cache_shapes()` is invoked successfully, its expected stdout is:
 

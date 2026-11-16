@@ -2073,7 +2073,7 @@ constructed outside invocation binders and preserve their actual types and loans
 
 The [complete application](specimens/numeric-report/application/README.md) owns the
 report, counter, producer-result and cache observations, including exact cleanup
-traces. Those programs join declaration-only defaults, full-arity callable forwarding,
+traces. Those programs join declaration-owned defaults, full-arity callable forwarding,
 public result-family equality and guarded Copy with actual affine owners. Reuse their
 expected outcomes rather than maintaining a second installation narrative here.
 
@@ -2097,8 +2097,11 @@ Required default-region outcomes, under
 
 - A default ref Owner = ref Owner { ... } remains usable through the body. A later
   parameter with Drop borrowing it ends before that backing Owner.
-- A default auxiliary Watch borrowing an earlier owned parameter ends before that
-  owner. Preserve per-parameter interleaving, not all auxiliaries first or last.
+- A later default auxiliary Watch may copy an earlier shared descriptor of
+  default-local backing. Its cleanup ends before that earlier backing owner;
+  preserve per-parameter interleaving, not all auxiliaries first or last. An
+  invocation-lived Watch borrowing an earlier owned parameter instead rejects
+  the declaration: cleanup order cannot restore its promised body-entry access.
 - forward(first:Bytes, second:Bytes=first) rejects: moving first into second leaves
   the promised first slot unavailable at full-arity body entry. Use a separate
   forwarding operation or a valid borrowed second input, not a body-use heuristic.
@@ -2107,7 +2110,7 @@ Required default-region outcomes, under
   does not move its backing auxiliary region.
 - A refusing initializer preserves completed effects and available actual inputs.
   Already supplied later owners still clean up; later omitted initializers never
-  run. An owner borrowed by default cleanup cannot move out.
+  run. Default-local backing still borrowed by cleanup cannot move out.
 - A returned view of default-local backing rejects even if discarded by the caller;
   an externally borrowed source may supply a returned external view. Nested explicit
   blocks and short boolean/guard regions are not hoisted into the root default region.
@@ -2117,8 +2120,13 @@ Required default-region outcomes, under
 - Written arguments evaluate before default prologue work, including named operands
   out of declaration order. Direct exclusive reservations activate before defaults.
   Supplied arguments do not change the fixed return type or receiver-access contract.
-- Named declaration/import-alias/dot calls may omit declared defaults. Local values,
-  generic bounds, pointers and anonymous literals do not acquire omission metadata.
+- A checked canonical declaration identity retains its defaults through exact-item
+  bindings, fields, tuples, identity helpers and static application. Concrete nominal
+  call syntax and its public call method select the same initializer. Abstract
+  bounds, pointers and opaque interfaces remain full-arity; specialization or
+  runtime target selection cannot recover defaults. Anonymous literals declare none.
+  The application's [default callers](specimens/numeric-report/application/README.md#canonical-defaults-and-full-arity-projections)
+  own complete transport, effect and prologue-refusal observations.
 
 Printing uses ordinary mapped shared-reference packs. Affine reports and managed
 Text stay caller-owned without per-argument ref; presentation does not acquire a
@@ -3398,6 +3406,17 @@ stable binder kinds/scopes; a successful query must not add an explicit origin s
 or print a solver/loan-ID protocol as a proposed source repair. This specifies the
 unimplemented inspect command, not recorded execution evidence.
 
+Artifact qualification additionally compares a same-module file split (identical
+facts) with a canonical-directory rename behind a facade (changed identity). Add
+or remove a public field, variant, member, blanket/generated implementation and
+wildcard export; retain their client-relevant facts, not private field paths.
+Select an exported type alias and its public method, preserving alias route and
+canonical identity; reject module/wildcard selectors and dependency-private access.
+Changing only a value-default initializer can leave interface facts identical:
+api-diff exit 0 is not behavior equivalence. Target/semantic/schema mismatches
+must diagnose rather than compare as equal. These are future artifact/selector
+checks, not implemented goldens.
+
 ### Expanding proof obligations
 
 This separate design-only module requests a strictly growing obligation chain:
@@ -3628,6 +3647,32 @@ failed owned item where the callback returns it; do not add Copy/static bounds.
 The callback may mutate before failure, its consumed environment still undergoes
 cleanup, and the failed item is already absent from the remainder. Only the particular
 preflight count/sum algorithm promises unchanged fields, not generic folding or propagation.
+
+### Symbolic dimensions and explicit slicing
+
+Closed arithmetic dimensions fold, but generic bodies cannot depend on later
+specialization to supply an unproved symbolic equality. These separate design-only
+controls preserve unknown affine T without a Copy requirement:
+
+```vero
+fn ground[T](value: Array[T, 2 * 20 + 12]) -> Array[T, 52] { value }
+fn assumed[T, const N: int, const M: int](value: Array[T, N]) -> Array[T, M]
+where N = M { value }
+```
+
+Both accept. The analogous generic conversion from Array[T,N+0] to Array[T,N]
+rejects without an explicit equality, even if every present caller uses a closed
+number. Neither (N+12)-12 nor reordered operands gain an algebraic proof. A stated
+equality cannot erase overflow/validity obligations of its original expressions.
+At closed formation Array[u8,-1], overflowing length arithmetic and a u16 array
+whose byte extent exceeds int.max diagnose; zero-sized elements retain their
+separate logical-count rules. These are type/instance checks, not rechecked bodies
+or a runtime attempt to allocate the invalid type.
+
+Range values iterate with their declared endpoint policy. data[1..] does not create
+a slice, and standalone ..=1 is not a value expression. Use slice/try_slice with
+explicit exclusive int bounds; existing text controls retain UTF-8/error ordering.
+No implicit end+1 conversion or overloaded range-indexing surface is adopted.
 
 Formatting owns initialized twenty-byte digit storage and a bounded report array;
 views of temporary digit owners last through ordinary append calls. Keep whole data

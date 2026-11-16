@@ -33,9 +33,9 @@ available compiler command yet. Its required declaration view for required is:
 ```text
 private required
 explicit declaration arguments: none
-implicit invocation origins: 'p0 from doc
-parameters: doc: &'p0 document.Document; name: TextView['static]
-result: Result[(TextView['static], TextView['p0]), ReadError]
+implicit invocation origins: origin p0 from doc
+parameters: doc: ref[p0] document.Document; name: TextView[origin static]
+result: Result[(TextView[origin static], TextView[origin p0]), ReadError]
 ```
 
 This is a contract view, not a replacement header adding an explicit origin argument.
@@ -322,7 +322,7 @@ Digits owns an initialized twenty-byte array filled backward, including one iter
 for zero. Its view borrows that owner. u64 remainder/division uses fixed-width data;
 only the bounded array cursor is int. u8.from(remainder) narrows a known 0–9 value,
 without retyping the source. Report copies digits and fixed ASCII labels into an
-inline 52-byte array: its named capacity is `2 * decimal.CAPACITY + 12`, two
+inline 52-byte array: its public output.CAPACITY is `2 * decimal.CAPACITY + 12`, two
 twenty-digit values plus twelve label/newline bytes. The digit formatter and report
 builder share one named twenty-byte bound; ordinary constant arithmetic derives the
 report bound.

@@ -33,7 +33,8 @@ where F: fn(name: ref N, greeting: TextView) -> Result[void, io.IoError] {
 
 fn messages() -> Result[void, io.IoError] {
     let name = Text.from_view("Ada")
-    greet_twice(greet, name)?
+    let twice = preserve_item(greet_twice)
+    twice(greet, name)?
     print(name)?  # Shared inputs borrow Text without acquiring another owning claim.
     print("left", "right", sep: ", ", end: "!\n")?
     let count = 2

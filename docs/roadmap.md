@@ -15,12 +15,14 @@ existing implementation next; add missing implementation parts as needed. Do not
 polish behavior the chosen design replaces. A necessary new dependency may precede
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
-The current focus is the [language-design review](#language-design-review) before
-resuming broad implementation work. Focused experiments may answer design questions;
-they do not silently restart that migration. This bounded review is not a recurring
-project-wide sign-off gate or a requirement to prove the language perfect. Later
-scoped corrections can proceed independently when their dependencies permit.
-Compiler limitations alone do not reopen a choice.
+The connected [language-design review](#language-design-review) has selected the
+reconciled baseline at its maintained owners. Resume dependency-closed compiler
+qualification against those contracts; the review did not deliver their unsupported
+source forms. Explicit extension boundaries remain bounded, not silently solved by
+static APIs. This is not a recurring project-wide sign-off gate or a claim that the
+language is perfect. Later scoped corrections can proceed when a concrete conflict,
+composition burden or stronger alternative warrants them; compiler limitations
+alone do not reopen a choice.
 
 ### Language-design review
 
@@ -622,7 +624,7 @@ source forms or implemented capabilities.
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |
 | Concurrency | One queue/resource handoff with transfer/sharing and cancellation semantics | Universal scheduler, actors, async syntax |
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
-| Dynamic erasure | Compare bounded borrowed fixed-signature callables first on runtime-depth callback decoration that otherwise creates an unbounded native type graph; then a heterogeneous registry with owning storage, retained outputs, associated families and plugin removal. Select dispatch/validity without implicit allocation | Implicit boxing or unrestricted family erasure |
+| Dynamic erasure | A runtime-configured owned policy chain over independently authored providers, stored across calls: compare a closed recursive sum with an explicit owned fixed-signature callable, including environment validity, invocation/result domains, actual-F allocation refusal and exact cleanup. Borrowed scoped erasure is a control, not a substitute for that owner. Then test broader retained outputs, associated families and registry/plugin removal separately; select dispatch without implicit allocation | Universal trait objects, plugin support or unrestricted family erasure as prerequisites for the narrow boundary |
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
 | Operational restrictions | One reusable callback pipeline admitted both on an allocating host and under public no-allocation/no-host-IO/no-blocking restrictions, including generic cleanup; private-body optimization is not a public guarantee | General inferred effects or one universal target execution model |
 
