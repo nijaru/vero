@@ -27,10 +27,14 @@ impl Elaborator<'_> {
             let Ty::FunctionPointer(contract) = &ty else {
                 unreachable!("pending pointer")
             };
+            for (arg, expected) in args.iter().zip(&contract.params) {
+                self.prepare_input(arg.span, expected);
+            }
             for (index, arg) in args.iter().enumerate() {
-                let actual = self.expr(arg, contract.params.get(index), false, admitted)?;
                 if let Some(expected) = contract.params.get(index) {
-                    self.constrain(&actual, expected, arg.span)?;
+                    self.call_input(arg, expected, admitted)?;
+                } else {
+                    self.expr(arg, None, false, admitted)?;
                 }
             }
             if let Some(expected) = expected {
@@ -95,13 +99,17 @@ impl Elaborator<'_> {
                 ),
             ));
         }
+        for (arg, expected) in args.iter().zip(&params) {
+            self.prepare_input(arg.span, expected);
+        }
         let mut unknown = false;
         for (index, arg) in args.iter().enumerate() {
             let contextual = params.get(index);
-            let actual = self.expr(arg, contextual, false, admitted && continuing)?;
-            if let Some(contextual) = contextual {
-                self.constrain(&actual, contextual, arg.span)?;
-            }
+            let actual = if let Some(contextual) = contextual {
+                self.call_input(arg, contextual, admitted && continuing)?
+            } else {
+                self.expr(arg, None, false, admitted && continuing)?
+            };
             unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
@@ -459,6 +467,17 @@ impl Elaborator<'_> {
                 .expect("associated implementation"));
             self.constrain(prefix, &target, span)?;
         }
+        // Register all receiving schemas before walking their producers. Their
+        // constructors resolve after independent contexts, before operand votes.
+        for (syntax, parameter) in args.iter().zip(
+            header
+                .signature
+                .params
+                .iter()
+                .skip(usize::from(receiver.is_some())),
+        ) {
+            self.prepare_input(syntax.span, &header.ty(&parameter.ty));
+        }
         let mut continuing = true;
         let mut unknown = false;
         let mut syntax_args = args.iter();
@@ -470,19 +489,24 @@ impl Elaborator<'_> {
                 ty.clone()
             } else {
                 let syntax = syntax_args.next().expect("checked call arity");
-                self.expr(syntax, Some(&expected), false, admitted && continuing)?
+                self.call_input(syntax, &expected, admitted && continuing)?
             };
             let actual = if id == 0 && receiver.is_some() {
                 self.receiver_type(&actual, &expected, span)?
             } else {
                 actual
             };
-            self.constrain(&actual, &expected, span)?;
+            if id == 0 && receiver.is_some() {
+                self.constrain(&actual, &expected, span)?;
+            }
             unknown |= self.inhabited(&actual).is_none();
             continuing &= self.inhabited(&actual) != Some(false);
         }
         let output = header.ty(&header.signature.result);
         let output = if !continuing {
+            if let Some(expected) = expected_result {
+                self.defer_hint(output.clone(), expected.clone(), span);
+            }
             Ty::Never
         } else if unknown {
             // A pending argument may diverge. Its call's declared output is a
@@ -495,7 +519,7 @@ impl Elaborator<'_> {
             if output.has_variables()
                 && let Some(expected) = expected_result
             {
-                self.constrain(&output, expected, span)?;
+                self.defer_hint(output.clone(), expected.clone(), span);
             }
             output
         };
@@ -564,8 +588,10 @@ impl Elaborator<'_> {
             .as_ref()
             .is_some_and(|ty| self.inhabited(ty).is_none());
         for (syntax, expected) in args.iter().zip(&header.parameters) {
-            let ty = self.expr(syntax, Some(expected), false, admitted && continuing)?;
-            self.constrain(&ty, expected, syntax.span)?;
+            self.prepare_input(syntax.span, expected);
+        }
+        for (syntax, expected) in args.iter().zip(&header.parameters) {
+            let ty = self.call_input(syntax, expected, admitted && continuing)?;
             unknown |= self.inhabited(&ty).is_none();
             continuing &= self.inhabited(&ty) != Some(false);
         }

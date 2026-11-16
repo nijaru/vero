@@ -697,18 +697,31 @@ fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
 
 Write `append(&mut buffer,65)` to lend and `consume(buffer)` to transfer.
-Free, qualified, and intrinsic arguments never implicitly borrow, dereference, or
-reborrow. Write `f(&value)`, `f(&mut *parent)`, or `f(*reference)` explicitly as needed.
-An `&mut T` input transfers an existing descriptor unless the caller creates a child;
-its written reference type does not request an automatic reborrow.
-The accepted [reference-inspection contract](core-design.md#reference-inspection)
-additionally admits bounded borrowing at independently known shared-reference inputs
-and target-binding leaves for readable bodies. It does not implicitly copy reference
-targets into owning scalar inputs or insert exclusive reborrows. Those adjustments
-and bindings are not implemented here; current explicit-argument rules still describe
-compiler behavior.
+An independently exposed `&T` input also accepts bounded shared borrowing:
+`size(buffer)` borrows the existing Bytes without transferring it. A matching shared
+descriptor is acquired ordinarily; otherwise the compiler selects the nearest
+matching target through safe shared/exclusive reference shells, then matching owned
+storage. The type plan is fixed before checking access: a suspended parent or
+readonly path cannot trigger a different route.
+
+This rule applies to free, qualified, intrinsic and function-pointer calls, constructor
+fields and payloads, typed local initializers, and results. Explicit type arguments,
+annotations and independently supplied result contexts can expose a shared input;
+operand-driven inference cannot turn an ordinary `T` slot into a borrow request.
+For `observe[T](a:&T,b:&T)` with unknown T, both operands contribute their immediate
+referent or storage type jointly. An `&I64` and an `& &I64` therefore conflict in either
+order; `observe[I64]` permits both views. Fresh owners use ordinary temporaries without
+lifetime extension. Explicit `move` acquires the original operand before viewing it.
+
+Owning scalar inputs do not copy reference targets implicitly. Write `f(*reference)`
+for that acquisition. An `&mut T` input transfers an existing descriptor unless the
+caller explicitly creates a child with `&mut *parent`; it never requests an automatic
+exclusive reborrow. Borrowed target-binding leaves from the accepted
+[reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
 Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
-argument (including parentheses) and for an exclusive dot-receiver adjustment.
+argument (including parentheses) feeding an exclusive input, and for an exclusive
+dot-receiver adjustment. A shared view of an explicit `&mut` expression instead checks
+that actual exclusive request before weakening it.
 `set_to(&mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
 must end before activation. All arguments complete before the call creates its
@@ -1000,8 +1013,9 @@ Type/implementation and member applications retain their separate vectors. The
 lexical `Self` type shorthand is not implemented yet; repeat the implementation
 target type.
 
-Only dot receivers have implicit reference adjustment. Qualified calls such as
-`Counter.peek(&counter)` supply their receiver as an ordinary explicit argument.
+Dot receiver adjustment is separate from shared-input borrowing. Qualified calls
+such as `Counter.peek(counter)` use the ordinary shared-input rule; exclusive
+receivers still require an explicit argument such as `Counter.edit(&mut counter)`.
 
 | Receiver shape | Current dot adjustment |
 |---|---|
@@ -1896,7 +1910,7 @@ proposal. The following are **not current compiler capabilities**:
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Bounded shared-input borrowing with joint type-plan selection; borrowed target binders and their initializer requests. Owning scalar inputs preserve exact types and matching exclusive descriptors transfer unless explicitly reborrowed. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Borrowed target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types and matching exclusive descriptors transfer unless explicitly reborrowed. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |

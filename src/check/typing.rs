@@ -9,6 +9,7 @@ mod calls;
 mod components;
 mod constraints;
 mod function_values;
+mod inputs;
 mod matching;
 mod operators;
 mod patterns;
@@ -123,6 +124,7 @@ pub(super) struct Typing {
     pub(super) index_metadata_places: BTreeMap<Span, super::flow::LocalPlace>,
     pub(super) local_places: BTreeMap<Span, super::flow::LocalPlace>,
     closed_pointers: Vec<(Ty, Ty)>,
+    views: BTreeMap<Span, inputs::View>,
     types: BTreeMap<Span, Ty>,
     locals: BTreeMap<usize, Ty>,
     uses: BTreeMap<Span, TypeUse>,
@@ -163,11 +165,13 @@ impl Typing {
             components: components::Components::default(),
             pending: false,
             constraints: Vec::new(),
+            inputs: inputs::Inputs::default(),
             pattern_shapes: BTreeMap::new(),
             contextual_cases: std::collections::BTreeSet::new(),
             integer_bindings: BTreeMap::new(),
             numeric_matches: BTreeMap::new(),
             numeric_contexts: Vec::new(),
+            input_patterns_pending: false,
             numeric_loop_contexts: BTreeMap::new(),
             loops: BTreeMap::new(),
             constraint_scope: 0,
@@ -185,6 +189,8 @@ impl Typing {
             let revision = elaborator.components.revision;
             let numeric_revision = elaborator.numbers.revision;
             elaborator.pending = false;
+            elaborator.begin_inputs();
+            elaborator.input_patterns_pending = false;
             elaborator.contextual_cases.clear();
             elaborator.constraints.clear();
             elaborator.numeric_matches.clear();
@@ -201,7 +207,7 @@ impl Typing {
                     break;
                 }
                 if elaborator.numbers.revision == numeric_revision {
-                    if elaborator.solve_contexts()? {
+                    if elaborator.solve_inputs()? {
                         continue;
                     }
                     if elaborator.default_match_numbers() {
@@ -241,6 +247,10 @@ impl Typing {
             .iter()
             .filter_map(|(&span, ty)| (!program.inhabited(ty)).then_some(span))
             .collect()
+    }
+
+    pub fn view(&self, span: Span) -> Option<inputs::View> {
+        self.views.get(&span).copied()
     }
 
     pub fn ty(&self, span: Span) -> &Ty {
@@ -446,11 +456,13 @@ struct Elaborator<'a> {
     components: components::Components,
     pending: bool,
     constraints: Vec<constraints::Constraint>,
+    inputs: inputs::Inputs,
     pattern_shapes: BTreeMap<Span, Ty>,
     contextual_cases: std::collections::BTreeSet<Span>,
     integer_bindings: BTreeMap<Span, patterns::IntegerBinding>,
     numeric_matches: BTreeMap<Span, Vec<Ty>>,
     numeric_contexts: Vec<Span>,
+    input_patterns_pending: bool,
     numeric_loop_contexts: BTreeMap<Span, std::collections::BTreeSet<Span>>,
     loops: BTreeMap<Span, Loop>,
     constraint_scope: usize,
@@ -476,6 +488,13 @@ impl Elaborator<'_> {
 
     fn prepare_use(&mut self, facts: &TypeUse) -> Result<()> {
         let application = &facts.application;
+        if let Some(previous) = self.facts.constructors.get(&facts.span) {
+            // A later walk may obtain an applied constructor directly from
+            // context. It still instantiates the same source occurrence: retain
+            // equations for holes introduced before that context was available.
+            let previous = previous.owner.application.ty.clone();
+            self.constrain_shape(&previous, &application.ty, facts.span)?;
+        }
         let terms = std::iter::once(&application.ty)
             .chain(&application.arguments)
             .chain(
@@ -888,12 +907,24 @@ impl Elaborator<'_> {
         let span = syntax.span;
         let expected = expected.map(|ty| self.resolved(ty));
         let expected = expected.as_ref();
+        if required && let Some(expected) = expected {
+            self.prepare_context_input(span, expected);
+        }
+        let shared = required && self.shared_input(span);
+        let input_required = required;
+        let required = required && !shared && !matches!(expected, Some(Ty::TypeVariable(_)));
         let ty = match &syntax.kind {
             ast::ExprKind::Number(literal) => self.numbers.literal_source(span, literal, false)?,
             ast::ExprKind::Bool(_) => Ty::Bool,
             ast::ExprKind::Unit => Ty::Unit,
-            ast::ExprKind::Bytes(_) => Ty::ByteView(Origin::Static),
-            ast::ExprKind::Text(_) => Ty::TextView(Origin::Static),
+            ast::ExprKind::Bytes(_) => match expected {
+                Some(Ty::ByteView(origin)) => Ty::ByteView(*origin),
+                _ => Ty::ByteView(Origin::Static),
+            },
+            ast::ExprKind::Text(_) => match expected {
+                Some(Ty::TextView(origin)) => Ty::TextView(*origin),
+                _ => Ty::TextView(Origin::Static),
+            },
             ast::ExprKind::Name(name) => {
                 if let Some(id) = self.flow.local(syntax) {
                     self.facts.locals[&id].clone()
@@ -911,7 +942,7 @@ impl Elaborator<'_> {
             ast::ExprKind::ContextualCase(name) => {
                 self.contextual_case(name, None, span, expected, admitted)?
             }
-            ast::ExprKind::Move(inner) => self.expr(inner, expected, required, admitted)?,
+            ast::ExprKind::Move(inner) => self.expr(inner, expected, false, admitted)?,
             ast::ExprKind::Borrow { exclusive, place } => {
                 let referent = self.expr(place, None, true, admitted)?;
                 if !(self.inhabited(&referent) != Some(false)) {
@@ -990,6 +1021,13 @@ impl Elaborator<'_> {
                 self.call(callee, args, span, expected, admitted)?
             }
             ast::ExprKind::Tuple(items) => {
+                if let Some(Ty::Tuple(types)) = expected
+                    && types.len() == items.len()
+                {
+                    for (item, expected) in items.iter().zip(types) {
+                        self.prepare_input(item.span, expected);
+                    }
+                }
                 let mut types = Vec::new();
                 let mut continuing = true;
                 for (index, item) in items.iter().enumerate() {
@@ -1115,21 +1153,51 @@ impl Elaborator<'_> {
                 self.constrain(&ty, &deferred, span)?;
             }
         }
-        let ty = if required
+        let raw = ty.clone();
+        let adjusted = TypeVariable::Input(span);
+        if input_required
+            && let Some(expected) = expected
+            && self.components.has(adjusted)
+            && self.inhabited(&ty).is_some()
+        {
+            let output = if self.inhabited(&ty) == Some(false) {
+                &ty
+            } else {
+                expected
+            };
+            let deferred = self.components.ty(&Ty::TypeVariable(adjusted));
+            if self.inhabited(&ty) == Some(false) && matches!(deferred, Ty::TypeVariable(_)) {
+                self.constrain_shape(output, &deferred, span)?;
+            } else {
+                self.constrain(output, &deferred, span)?;
+            }
+        }
+        let ty = if input_required
             && self.inhabited(&ty) != Some(false)
             && let Some(expected) = expected
         {
-            self.constrain(&ty, expected, span)?;
-            if matches!(self.resolved(&ty), Ty::TypeVariable(_)) {
-                ty
+            self.input_equation(&ty, expected, span)?;
+            if self.inhabited(&ty).is_none() {
+                self.pending = true;
+                let result = self.components.variable(adjusted);
+                self.result_producer(&result, expected.clone(), span);
+                result
             } else {
                 expected.clone()
             }
         } else {
             ty
         };
-        self.facts.types.insert(span, ty.clone());
+        self.facts.types.insert(
+            span,
+            if input_required && expected.is_some() {
+                raw
+            } else {
+                ty.clone()
+            },
+        );
         self.facts.local_places.remove(&span);
+        // Liveness observes the raw producer's storage, before any input view.
         if let Some(place) = self.direct_local_place(syntax) {
             self.facts.local_places.insert(span, place);
         }

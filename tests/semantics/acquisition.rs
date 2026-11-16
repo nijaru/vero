@@ -4,6 +4,55 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn shared_views_validate_exclusive_sources_before_weakening() {
+    let declarations = "fn read(a:&I64,b:I64)->I64{*a+b};fn refs(a:&I64,b:&I64)->I64{*a+*b};fn metadata(a:& &mut I64,b:I64)->I64{**a+b}";
+    for body in [
+        "var n=7;read(&mut n,n)",
+        "let n=7;var p=&n;read(&mut p,*p)",
+        "var n=7;metadata(&mut n,n)",
+        "var n=7;let f:fnptr(&I64,I64)->I64=read;f(&mut n,n)",
+        "var n=7;refs(&mut n,&n)",
+    ] {
+        vero::check_source(&format!("{declarations};fn main()->I64{{{body}}}"))
+            .unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for (body, code) in [
+        ("let n=7;read(&mut n,n)", "B004"),
+        ("var n=7;let p=&n;refs(&mut n,p)", "B002"),
+        ("var n=7;let p=&n;metadata(&mut n,*p)", "B002"),
+    ] {
+        let error = vero::check_source(&format!("{declarations};fn main()->I64{{{body}}}"))
+            .err()
+            .expect("explicit exclusive request must be checked before weakening");
+        assert_eq!(error.code, code, "{body}: {error:?}");
+    }
+}
+
+#[test]
+fn shared_views_preserve_component_demand_across_receiving_routes() {
+    let declarations = r#"
+struct H['a,'b]{p:&'a mut I64,q:&'b mut I64}
+struct Hold['a]{value:&'a I64}
+enum Choice['a]{Item(&'a I64)}
+fn read(p:&I64)->I64{*p}
+"#;
+    for tail in [
+        "read(h.p)",
+        "let f:fnptr(&I64)->I64=read;f(h.p)",
+        "let r:&I64=h.p;*r",
+        "let r:&I64={h.p};*r",
+        "let held=Hold{value:h.p};*held.value",
+        "let refs:(&I64,I64)=(h.p,0);let(r,_)=refs;*r",
+        "let choice=Choice.Item(h.p);match choice{.Item(p)=>{*p}}",
+    ] {
+        let source = format!(
+            "{declarations}fn main()->I64{{var n=7;var m=8;let h=H{{p:&mut n,q:&mut m}};m=9;{tail}}}"
+        );
+        vero::check_source(&source).unwrap_or_else(|error| panic!("{tail}: {error:?}"));
+    }
+}
+
+#[test]
 fn declared_contracts_acquire_owners_and_explicit_reference_arguments() {
     let declarations = r#"
 struct Packet { bytes: Bytes }
@@ -144,7 +193,185 @@ fn main() -> Result[I64, IoError] {
 }
 
 #[test]
-fn ordinary_arguments_do_not_inherit_receiver_adjustment() {
+fn shared_input_planning_preserves_value_inputs_and_joint_inference() {
+    let declarations = r#"
+fn read(value: &I64) -> I64 { *value }
+fn inspect(value: &Bytes) -> int { value.len() }
+fn observe[T](left: &T, right: &T) -> void {}
+fn observe_refs[T](left: & &T, right: & &T) -> void {}
+fn mixed[T](left: &T, right: T) -> void {}
+fn pair[T](left: T, right: T) -> void {}
+fn identity[T](value: T) -> T { value }
+struct PairRef['a,T] { left: &'a T, right: &'a T }
+struct Out[T] { value: T }
+fn inspect_out(value: &Out[&I64]) -> I64 { *value.value }
+struct Payload[T] { values: List[T] }
+fn via_payload[T](left: Payload[T], right: T) -> void {}
+fn via_payload_reversed[T](left: T, right: Payload[T]) -> void {}
+fn wrap[T](value: T) -> Out[T] { Out { value } }
+"#;
+    for body in [
+        "let data=bytes();let _=inspect(data);I64.from(data.len())",
+        "let n:I64=7;let p=&n;let q=&p;read(q)",
+        "var n:I64=7;let p=&mut n;let _=read(p);*p=8;*p",
+        "let n:I64=7;let p=&n;let q=&p;observe[I64](p,q);observe[I64](q,p);0",
+        "let n:I64=7;let p=&n;let q=&p;observe(q,q);0",
+        "let n:I64=7;let p=&n;let q=&p;mixed(q,n);0",
+        "let n:I64=7;let p=identity(&n);*p",
+        "let n:I64=7;read(identity(n))",
+        "let n:I64=7;read(identity(&n))",
+        "let n:I64=7;let p=&n;let q=&p;let r=&q;observe_refs[I64](q,r);observe_refs[I64](r,q);0",
+        "let n:I64=7;let p=identity[&I64](n);*p",
+        "let n:I64=7;let out:Out[&I64]=wrap(n);*out.value",
+        "let n:I64=7;let out=wrap(n);let _:Out[&I64]=out;n",
+        "let n:I64=7;inspect_out(wrap(n))",
+        "let n:I64=7;inspect_out(identity(wrap(n)))",
+        "let n:I64=7;let p=&n;let q=&p;let pair:PairRef[I64]=PairRef{left:p,right:q};*pair.left+*pair.right",
+    ] {
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for body in [
+        "let n:I64=7;let p=&n;let q=&p;observe(p,q);0",
+        "let n:I64=7;let p=&n;let q=&p;observe(q,p);0",
+        "let n:I64=7;let p=&n;pair(p,n);0",
+        "let n:I64=7;let p=&n;pair(n,p);0",
+        "let n:I64=7;identity[I64](&n)",
+        "let n:I64=7;let p=&n;let q=&p;let _=PairRef{left:p,right:q};0",
+        "let n:I64=7;let p=&n;let q=&p;let _=PairRef{right:q,left:p};0",
+        "let n:I64=7;let refs:List[&I64]=list();via_payload(Payload{values:refs},n);0",
+        "let n:I64=7;let refs:List[&I64]=list();via_payload_reversed(n,Payload{values:refs});0",
+        "let n:I64=7;let p=&n;let q=&p;let r=&q;observe_refs(q,r);0",
+        "let n:I64=7;let p=&n;let q=&p;let r=&q;observe_refs(r,q);0",
+    ] {
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, "T001", "{body}: {error:?}");
+    }
+}
+
+#[test]
+fn shared_input_views_cover_value_boundaries_and_keep_source_authority() {
+    let declarations = r#"
+struct Hold['a] { value: &'a I64 }
+enum Choice['a] { Item(&'a I64) }
+enum Flag { Ready }
+fn accept(value: &Flag) -> void {}
+fn view(value: &I64) -> &I64 { value }
+fn read(value: &I64) -> I64 { *value }
+fn identity[T](value: T) -> T { value }
+fn inspect(value: &Bytes) -> int { value.len() }
+fn bytes_view(value: &Bytes) -> ByteView { value.view() }
+fn edit(value: &mut I64) -> void { *value = 8 }
+"#;
+    for body in [
+        "let n:I64=7;let p:&I64=n;*p",
+        "let n:I64=7;let p=&n;let q=&p;let f:fnptr(&I64)->I64=read;f(q)",
+        "let n:I64=7;let held=Hold{value:n};*held.value",
+        "let n:I64=7;let held:Choice=Choice.Item(n);let Choice.Item(p)=held;*p",
+        "let n:I64=7;*view(n)",
+        "let n:I64=7;let _=inspect(bytes());n",
+        "accept(.Ready);0",
+        "accept(identity(.Ready));0",
+    ] {
+        vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .unwrap_or_else(|error| panic!("{body}: {error:?}"));
+    }
+    for (body, code) in [
+        (
+            "let data=bytes();let _=inspect(move data);I64.from(data.len())",
+            "B001",
+        ),
+        ("let n:I64=7;let p=&n;let _=read(move *p);0", "B001"),
+        (
+            "var n:I64=7;let parent=&mut n;let child=&mut *parent;let _=read(parent);*child",
+            "B002",
+        ),
+        (
+            "var n:I64=7;let parent=&mut n;let shared=&parent;edit(&mut **shared);0",
+            "B004",
+        ),
+        ("let p:&I64=identity(7);*p", "B003"),
+        (
+            "var data=bytes();let view=bytes_view(data);data.push(7);I64.from(view.len())",
+            "B002",
+        ),
+    ] {
+        let error = vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
+            .err()
+            .unwrap_or_else(|| panic!("accepted {body}"));
+        assert_eq!(error.code, code, "{body}: {error:?}");
+    }
+}
+
+#[test]
+fn shared_input_context_does_not_assert_pending_producers_return() {
+    for expression in [
+        "read(identity(.Make(loop{})))",
+        "Hold['static]{value:identity(.Make(loop{}))}",
+        "Choice['static].Item(identity(.Make(loop{})))",
+    ] {
+        let source = format!(
+            "enum A{{Make(Never),Other}};enum B{{Done}};struct Hold['a]{{value:&'a A}};enum Choice['a]{{Item(&'a A)}};fn identity[T](value:T)->T{{value}};fn read(value:&A)->I64{{0}};fn test()->B{{{expression}}}"
+        );
+        vero::check_source(&source).unwrap_or_else(|error| panic!("{expression}: {error:?}"));
+    }
+}
+
+#[test]
+fn native_shared_input_views_preserve_temporaries_snapshots_and_rigid_plans() {
+    let directory = Directory::new();
+    let source = r#"
+struct Item { n: I64 }
+impl Drop for Item {
+    fn drop(self: &mut Item) -> void { let _=print_i64(self.n) }
+}
+fn inspect(value: &Item) -> I64 { value.n }
+fn make(calls: &mut I64) -> Item { *calls=*calls+1;Item{n:11} }
+fn first(value: &I64, ignored: I64) -> I64 { *value }
+fn nested(value: & &I64) -> I64 { **value }
+fn metadata(value: & &mut I64, ignored: I64) -> I64 { **value }
+fn shape[T](value: T, read: fnptr(&T)->I64) -> I64 { read(value) }
+fn main() -> Result[I64, IoError] {
+    let item=Item{n:10}
+    print_i64(inspect(item))?
+    print_i64(inspect(move item))?
+    var calls=0
+    print_i64(inspect(make(&mut calls)))?
+    print_i64(calls)?
+    let n=7
+    let m=9
+    var p=&n
+    print_i64(first(p,{p=&m;0}))?
+    print_i64(*p)?
+    var reserved=5
+    print_i64(first(&mut reserved,reserved))?
+    var r=&n
+    print_i64(first(&mut r,*r))?
+    print_i64(metadata(&mut reserved,reserved))?
+    reserved=6
+    print_i64(reserved)?
+    {
+        var values:List[Item]=list()
+        values.push(Item{n:12})
+        print_i64(inspect(values[0]))?
+    }
+    print_i64(shape(&n,nested))?
+    Ok(0)
+}
+"#;
+    let executable = directory.build(source, "shared-input-views");
+    expect(
+        &Command::new(executable).output().unwrap(),
+        0,
+        b"10\n10\n10\n11\n11\n1\n7\n9\n5\n7\n5\n6\n12\n12\n7\n",
+        b"",
+    );
+}
+
+#[test]
+fn shared_inputs_borrow_without_implicit_exclusive_or_owning_adjustment() {
     let declarations = r#"
 fn read(value:&I64)->I64{*value}
 fn nested(value:& &I64)->I64{**value}
@@ -159,18 +386,19 @@ impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
         "var n=7;let parent=&mut n;let child=relay(&mut *parent);*child=8;read(&*parent)",
         "var n=7;let parent=&mut n;let transferred=relay(parent);*transferred=8;*transferred",
         "let c=Counter{n:7};*c.peek()+*Counter.peek(&c)",
+        "let n=7;read(n)",
+        "let n=7;read(&(&n))",
+        "var n=7;read(&mut n)",
+        "let n=7;nested(&n)",
+        "let n=7;reference(n);0",
+        "let c=Counter{n:7};*Counter.peek(c)",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for (body, code) in [
-        ("let n=7;read(n)", "T001"),
-        ("let n=7;read(&(&n))", "T001"),
-        ("var n=7;read(&mut n)", "T001"),
-        ("let n=7;nested(&n)", "T001"),
-        ("let n=7;reference(n);0", "T001"),
         ("let n=7;I64.from(&n)", "T001"),
-        ("let c=Counter{n:7};*Counter.peek(c)", "T001"),
+        ("var n=7;let _=relay(n);0", "T001"),
         (
             "var n=7;let parent=&mut n;let child=relay(parent);*child=8;*parent",
             "B001",

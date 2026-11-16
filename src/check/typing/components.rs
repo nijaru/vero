@@ -19,7 +19,10 @@ impl Components {
     pub fn variable(&mut self, variable: TypeVariable) -> Ty {
         if let std::collections::btree_map::Entry::Vacant(entry) = self.bindings.entry(variable) {
             entry.insert(None);
-            if matches!(variable, TypeVariable::Expression(_)) {
+            if matches!(
+                variable,
+                TypeVariable::Expression(_) | TypeVariable::Input(_)
+            ) {
                 self.producers.entry(variable).or_default();
             }
             self.revision += 1;
@@ -170,6 +173,7 @@ impl Components {
                     TypeVariable::Result(_, false) => "Result success component",
                     TypeVariable::Result(_, true) => "Result error component",
                     TypeVariable::Expression(_) | TypeVariable::Pattern(_, _) => "expression",
+                    TypeVariable::Input(_) => "input result",
                     TypeVariable::Payload(_) => "pattern payload",
                     TypeVariable::Case(_) => "contextual enum",
                     TypeVariable::Alias(_, _) => "alias argument",

@@ -339,6 +339,7 @@ impl Elaborator<'_> {
                 .0
                 .iter()
                 .any(|test| self.case_readiness(&value_ty, *test).is_none());
+        self.input_patterns_pending |= uncertain;
         let mut contexts = std::collections::BTreeMap::<_, Vec<Ty>>::new();
         let mut seen = std::collections::BTreeMap::new();
         let mut catchall = false;

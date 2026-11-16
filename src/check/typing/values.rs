@@ -18,7 +18,12 @@ impl Elaborator<'_> {
         // Identity is a stable source hole, distinct from the computed result:
         // a payload may diverge, and pending calls cannot establish control flow.
         let identity = self.components.variable(TypeVariable::Case(span));
-        if let Some(expected) = expected {
+        if let Some(mut expected) = expected {
+            // A case constructs its nominal owner. A shared input may view that
+            // owner afterwards; it does not make the constructor reference-valued.
+            while let Ty::Reference { referent, .. } = expected {
+                expected = referent;
+            }
             if matches!(self.resolved(&identity), Ty::TypeVariable(_))
                 && !matches!(expected, Ty::TypeVariable(_))
             {
@@ -59,6 +64,7 @@ impl Elaborator<'_> {
         let mut ty = self.resolved(&constructor.owner.application.ty);
         let payload = match (&constructor.payload, args) {
             (Some(expected), [syntax]) => {
+                self.prepare_input(syntax.span, expected);
                 Some(self.expr(syntax, Some(expected), true, admitted)?)
             }
             (None, []) => None,
@@ -122,6 +128,10 @@ impl Elaborator<'_> {
             }
         };
         self.prepare_use(&application)?;
+        if let Some(previous) = self.facts.uses.get(&span) {
+            let previous = previous.application.ty.clone();
+            self.constrain_shape(&previous, &application.application.ty, span)?;
+        }
         let ty = self.resolved(&application.application.ty);
         self.facts.uses.insert(span, application);
         Ok(ty)
@@ -147,6 +157,11 @@ impl Elaborator<'_> {
         let record = *record;
         for index in 0..self.values.program.records[record].fields.len() {
             self.values.field_access(record, index, span)?;
+        }
+        for (name, syntax) in fields {
+            let index = self.field_index(record, name, syntax.span)?;
+            let expected = self.values.program.field_type(&ty, index);
+            self.prepare_input(syntax.span, &expected);
         }
         let mut seen = BTreeSet::new();
         let mut selected = Vec::new();

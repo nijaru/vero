@@ -313,8 +313,11 @@ owns their qualified source/native cases; that evidence does not complete interf
 the full hidden-effect boundary, general repeated/exclusive publication, or the
 remaining matching slices.
 
-Preserve owning headers, explicit ordinary references, and checked acquisition plans
-while completing callable and modular invocation. Keep frozen addresses, whole-boundary
+Preserve owning headers, ordinary reference values, bounded shared-input plans and
+checked acquisition while completing callable and modular invocation. Borrowed target
+binders and their initializer requests remain a separate frontend slice; shared-input
+borrowing does not supply general operator read-through or managed-storage projection.
+Keep frozen addresses, whole-boundary
 activation, no first-class reservation value, cancellation before crossed cleanup,
 and genuine retained-loan negatives. Resource guards remain independent of access
 authority; result-qualified readiness grants no underlying-slot or inverse

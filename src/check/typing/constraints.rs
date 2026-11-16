@@ -336,7 +336,7 @@ impl Elaborator<'_> {
 
     // Matching context may fill source holes without claiming that an
     // impossible producer returns or constraining its continuing destination.
-    fn infer_producer_arguments(
+    pub(super) fn infer_producer_arguments(
         &mut self,
         actual: Ty,
         expected: &Ty,
@@ -372,7 +372,13 @@ impl Elaborator<'_> {
                 {
                     // Cases receive the applied type with its unresolved arguments;
                     // they do not choose a new application or fresh origins.
-                    self.constrain_shape(&actual, &expected, span)?;
+                    let mut expected = &expected;
+                    if matches!(variable, TypeVariable::Case(_)) {
+                        while let Ty::Reference { referent, .. } = expected {
+                            expected = referent;
+                        }
+                    }
+                    self.constrain_shape(&actual, expected, span)?;
                 }
                 (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
                     if a.params.len() == c.params.len() =>
@@ -497,6 +503,18 @@ impl Elaborator<'_> {
                 hints.push(constraint);
                 continue;
             }
+            if matches!(constraint.context, Context::Value)
+                && let Ty::TypeVariable(variable) = actual
+                && self.components.provisional_result(variable)
+            {
+                // Context can guide possible types, not prove that a pending
+                // operand finishes. Only its producer can resolve that result.
+                hints.push(Constraint {
+                    context: Context::Hint,
+                    ..constraint
+                });
+                continue;
+            }
             if matches!(
                 (&actual, &expected),
                 (Ty::TypeVariable(_), Ty::TypeVariable(_))
@@ -521,6 +539,37 @@ impl Elaborator<'_> {
             }
         }
         hints.append(&mut self.constraints);
+        // A pending producer can have a public numeric result context and an
+        // independent numeric match head. Agree on that head's width without
+        // binding the producer itself: it may still never return.
+        let numeric_contexts: BTreeMap<_, Vec<_>> =
+            hints.iter().fold(BTreeMap::new(), |mut contexts, hint| {
+                if matches!(hint.context, Context::Hint)
+                    && let Ty::TypeVariable(variable) = self.resolved(&hint.actual)
+                    && self.components.provisional_result(variable)
+                    && matches!(
+                        self.resolved(&hint.expected),
+                        Ty::Integer(_) | Ty::Float(_) | Ty::NumericVariable(_)
+                    )
+                {
+                    contexts
+                        .entry(variable)
+                        .or_default()
+                        .push((hint.expected.clone(), hint.span));
+                }
+                contexts
+            });
+        for hint in &hints {
+            if matches!(hint.context, Context::Match)
+                && let Ty::TypeVariable(variable) = self.resolved(&hint.actual)
+                && matches!(self.resolved(&hint.expected), Ty::NumericVariable(_))
+                && let Some(contexts) = numeric_contexts.get(&variable)
+            {
+                for (expected, span) in contexts {
+                    self.constrain_shape(&hint.expected, expected, *span)?;
+                }
+            }
+        }
         self.constraints = hints;
         Ok(revision != (self.components.revision, self.numbers.revision))
     }

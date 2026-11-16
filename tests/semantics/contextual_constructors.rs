@@ -89,7 +89,6 @@ fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
             "cannot infer",
         ),
         ("enum E{A};fn f()->I64{.A}", "T001", "enum type"),
-        ("enum E{A};fn f(v:&E)->&E{.A}", "T001", ""),
         ("struct R{};fn f()->R{.R}", "T001", "enum type"),
         ("fn f[T]()->T{.A}", "T001", "enum type"),
         ("enum E{A};fn f()->Never{.A}", "T001", "enum type"),
@@ -126,6 +125,7 @@ fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
 
 #[test]
 fn contextual_elaboration_preserves_actual_ownership_and_origins() {
+    crate::rejected_at("enum E{A};fn f(v:&E)->&E{.A}", "B003", "outlive", ".A");
     for (source, code) in [
         (
             "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let v=&id(.A);let _:&E=v;()}",

@@ -331,9 +331,9 @@ unannotated dereference result, before native lowering.
 ### Generic call-effect classification
 
 Source parameter ownership is structural, with no Passing flag in signatures or
-local metadata. Ordinary argument inference matches the complete written type;
-there is no per-parameter argument-adjustment flag. `src/check/bodies.rs`
-elaborates every declaration before its access walk, then uses typed call
+local metadata. Ordinary value inputs match the complete written type; shared-input
+view plans belong to typed expression facts, not a per-parameter adjustment flag.
+`src/check/bodies.rs` elaborates every declaration before its access walk, then uses typed call
 postorder to expose checked callee route proposals. Each original body is checked
 once, including unused source; declaration IDs are restored before global
 publication. Specialization does not revisit syntax, infer stronger bounds, or
@@ -805,16 +805,37 @@ incoming grants. Associated-function alias arguments and function arguments use
 distinct source sites. A bound on a phantom alias parameter cannot anchor an unrelated function
 origin merely because both applications occur in one call.
 
-Only dot receiver adjustment uses the declared type to construct
-borrow/dereference operations. Ordinary function, qualified-method, and intrinsic
-inputs require explicit source borrows/dereferences/reborrows, preserving the
-complete descriptor shell in inference. Operational argument preparation does not
-coerce early: original storage and acquisition are checked before final adaptation.
-Receiver elaboration retains read-only clamps and original descriptor-slot identity.
-Source borrows and receiver adjustments have distinct loan, current-value, and
-inferred-origin identities even when they share a source span. No fabricated
-span is needed to distinguish implicit operations. The adjusted receiver
-is the first prepared argument in the ordinary call path; outgoing authority,
+`typing/inputs.rs` owns bounded shared-input elaboration for calls, constructor
+fields/payloads, initializers and results. Receiving schemas register before operand
+equations vote. Public reference contexts can fill producer argument holes without
+asserting that a pending producer returns. The fixed point freezes shared-constructor
+eligibility before ordinary operand equations, solves data inputs before contextual
+results, then snapshots shared targets jointly. An unknown target uses immediate
+referent/storage contributions; a known target selects exact shared-descriptor
+acquisition, nearest matching safe-reference target, or matching owned storage.
+Candidate matching does not mutate inference state. Access failure cannot select a
+second route, and specialization cannot replan the frozen dereference depth.
+
+Typing retains each raw producer type separately from its adjusted input result.
+Pending `Expression` and `Input` variables cannot establish each other's returnability
+from a requested type. Public numeric contexts can constrain a pending match head's
+width without binding its producer. Each lexical walk refreshes active input equations
+and view facts; numeric pattern refinement can remove a formerly reachable result
+before that result is checked. Liveness keeps the raw producer's component-precise
+storage recipe across every receiving route.
+
+`body.rs` completes the raw producer and its acquisition before replaying the frozen
+safe dereferences and shared borrow. Explicit Move therefore acts on the original
+source. Fresh owners retain normal temporary cleanup and cannot gain a longer life.
+An explicit exclusive source feeding a shared view is checked before weakening; it
+is not an inspectable pending reservation. Ordinary owning inputs preserve descriptor
+shells, and exclusive inputs still require explicit reborrows.
+
+Dot receiver adjustment remains separate and retains read-only clamps and original
+descriptor-slot identity. Source borrows and implicit adjustments have distinct loan,
+current-value and inferred-origin identities even when they share a source span;
+no fabricated span is needed. The adjusted receiver is the first prepared argument
+in the ordinary call path; outgoing authority,
 all-supplier checks, hypothetical suffix isolation, and native ABI are unchanged.
 No executable method wrapper or hidden bound-method environment is introduced.
 
@@ -946,8 +967,9 @@ NumericError; constructors, aliases, matching, and lowering share those identiti
 Intrinsic headers specify owned inputs directly, including complete reference
 types. Their checked acquisition uses the same Copy/Move rule as other owning
 positions. Inspectors take shared references or Copy values; mutators, including
-private byte-growth primitives, take exclusive references. Dot receiver elaboration is the
-only implicit borrowing path.
+private byte-growth primitives, take exclusive references. Shared intrinsic inputs
+use the same bounded borrowing plans as source calls; exclusive inputs require an
+explicit request or dot-receiver adjustment.
 Collection/text builtin headers constrain lengths, counts, indexes, slice endpoints,
 capacity requests and UTF-8/slice error offsets to int. I/O argument indexes and
 file limits also use int.
@@ -1727,8 +1749,7 @@ irrefutability/failure proofs, and pending matches withhold selection-dependent
 result and escaping-control equations. Nonforcing result-producer hints can fill
 independent source argument holes from a public result contract without asserting
 a returning edge or rejecting a fixed mismatch on an impossible path. Each replay
-recomputes reference adjustment
-and member selection from the current type. Stalled contextual identities diagnose
+recomputes pattern reference adjustment and member selection from the current type. Stalled contextual identities diagnose
 qualification rather than relying on unresolved-component finalization or searching
 case names. Only complete plans enter the operational checker and native lowering.
 

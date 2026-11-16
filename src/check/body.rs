@@ -981,6 +981,32 @@ impl<'a> FunctionChecker<'a> {
         reading: bool,
         required: bool,
     ) -> Result<Expr> {
+        if let Some(view) = self.typing.view(syntax.span) {
+            let raw = self.typing.ty(syntax.span).clone();
+            let mut value = self.raw_expression(syntax, Some(&raw), false, true)?;
+            if self.program.inhabited(&value.ty) {
+                for _ in 0..view.dereferences {
+                    value = self.dereference(value, syntax.span, false)?;
+                }
+                value = self.borrow_argument(value, false, syntax.span)?;
+            }
+            return self.finish_expression(
+                value,
+                expected.filter(|_| required),
+                reading,
+                syntax.span,
+            );
+        }
+        self.raw_expression(syntax, expected, reading, required)
+    }
+
+    fn raw_expression(
+        &mut self,
+        syntax: &ast::Expr,
+        expected: Option<&Ty>,
+        reading: bool,
+        required: bool,
+    ) -> Result<Expr> {
         self.live = self.flow.after[&syntax.span].clone();
         if self.typing.function_value(syntax.span).is_some() {
             let checked = self.function_value(syntax.span)?;

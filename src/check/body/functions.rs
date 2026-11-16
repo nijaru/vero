@@ -190,6 +190,7 @@ impl FunctionChecker<'_> {
                     exclusive: true,
                     place,
                 } = &syntax.kind
+                    && self.typing.view(syntax.span).is_none()
                 {
                     let address = self.expr_access(place, None, false)?;
                     self.reserve_call_address(address, syntax.span, false)?
