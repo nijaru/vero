@@ -705,8 +705,11 @@ storage. The type plan is fixed before checking access: a suspended parent or
 readonly path cannot trigger a different route.
 
 This rule applies to free, qualified, intrinsic and function-pointer calls, constructor
-fields and payloads, typed local initializers, and results. Explicit type arguments,
-annotations and independently supplied result contexts can expose a shared input;
+fields and payloads, typed local initializers, results, and assignment RHSs. Assignment
+uses only the statically known destination type as context: the shared RHS view is
+active before destination evaluation, and rebinding an independent descriptor there
+does not retarget that view. Explicit type arguments, annotations and independently
+supplied result contexts can expose a shared input;
 operand-driven inference cannot turn an ordinary `T` slot into a borrow request.
 For `observe[T](a:&T,b:&T)` with unknown T, both operands contribute their immediate
 referent or storage type jointly. An `&I64` and an `& &I64` therefore conflict in either

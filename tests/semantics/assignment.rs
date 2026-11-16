@@ -47,6 +47,58 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
 }
 
 #[test]
+fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
+    for body in [
+        "let seed=bytes();let data=bytes();var saved:&Bytes=&seed;saved=data;I64.from(saved.len()+data.len())",
+        "let zero:I64=0;let n:I64=7;var saved:&I64=&zero;saved=n;*saved+n",
+        "let zero:I64=0;var n:I64=7;let parent=&mut n;var saved:&I64=&zero;saved=parent;let snapshot=*saved;*parent=8;snapshot+*parent",
+        "let zero:I64=0;let n:I64=7;let p=&n;let q=&p;var saved:&I64=&zero;saved=q;*saved",
+    ] {
+        let source = format!("fn main()->I64{{{body}}}");
+        check_source(&source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+    }
+
+    let source = "fn main()->I64{let seed=bytes();var data=bytes();var saved:&Bytes=&seed;*{data.push(66);&mut saved}=data;I64.from(saved.len())}";
+    let error = check_source(source)
+        .err()
+        .expect("RHS loan is already active");
+    assert_eq!(error.code, "B002", "{error:?}");
+    assert_eq!(&source[error.span.start..error.span.end], "data.push(66)");
+
+    for (body, code) in [
+        (
+            "let seed=bytes();var saved:&Bytes=&seed;saved=bytes();I64.from(saved.len())",
+            "B003",
+        ),
+        (
+            "let seed=bytes();let data=bytes();var saved:&Bytes=&seed;*{let _=data.len();&mut saved}=move data;0",
+            "B001",
+        ),
+    ] {
+        let source = format!("fn main()->I64{{{body}}}");
+        let error = check_source(&source)
+            .err()
+            .expect("invalid shared assignment");
+        assert_eq!(error.code, code, "{source}: {error:?}");
+    }
+}
+
+#[test]
+fn native_shared_assignment_freezes_the_rhs_target_before_destination_effects() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/assignment/native_shared_assignment_freezes_the_rhs_target_before_destination_effects.vro"),
+        "shared-assignment-target",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n2\n4\n9\n6\n",
+        b"",
+    );
+}
+
+#[test]
 fn native_assignment_resolves_late_targets_and_drops_only_displaced_values() {
     let directory = Directory::new();
     let binary = directory.build(

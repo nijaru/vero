@@ -806,8 +806,9 @@ distinct source sites. A bound on a phantom alias parameter cannot anchor an unr
 origin merely because both applications occur in one call.
 
 `typing/inputs.rs` owns bounded shared-input elaboration for calls, constructor
-fields/payloads, initializers and results. Receiving schemas register before operand
-equations vote. Public reference contexts can fill producer argument holes without
+fields/payloads, initializers, results and assignment RHSs. Assignment supplies the
+statically elaborated target type without evaluating the destination. Receiving
+schemas register before operand equations vote. Public reference contexts can fill producer argument holes without
 asserting that a pending producer returns. The fixed point freezes shared-constructor
 eligibility before ordinary operand equations, solves data inputs before contextual
 results, then snapshots shared targets jointly. An unknown target uses immediate
@@ -824,9 +825,10 @@ and view facts; numeric pattern refinement can remove a formerly reachable resul
 before that result is checked. Liveness keeps the raw producer's component-precise
 storage recipe across every receiving route.
 
-`body.rs` completes the raw producer and its acquisition before replaying the frozen
-safe dereferences and shared borrow. Explicit Move therefore acts on the original
-source. Fresh owners retain normal temporary cleanup and cannot gain a longer life.
+`body.rs` evaluates a view producer without adding an owning acquisition at that
+input, then replays the frozen safe dereferences and shared borrow. An explicit
+Move still acquires its original source while evaluating that producer. Fresh owners
+retain normal temporary cleanup and cannot gain a longer life.
 An explicit exclusive source feeding a shared view is checked before weakening; it
 is not an inspectable pending reservation. Ordinary owning inputs preserve descriptor
 shells, and exclusive inputs still require explicit reborrows.
