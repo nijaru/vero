@@ -26,6 +26,10 @@ outcomes, not results from the current compiler.
   and uses fatal conveniences. TextBuilder.try_append preserves validated text;
   freeze publishes immutable Text without another validation scan but may allocate
   metadata. The fallible route uses try_freeze. Prefix scalar counting still scans.
+- Change the field to formatter-generated text, as in render_generated. Reuse the
+  saved output range with try_append_within, without rerunning the formatter. Original
+  input reuse changes the bytes; a scratch builder preserves effects but adds an owner
+  and another selected-byte copy. Retain ordinary overlap exclusion for live views.
 - Substitute an ordinary generic reserve-and-copy helper for try_extend_from_slice.
   Preserve Copy, full preflight refusal, old prefix and real embedded loans. Do not
   add a trusted private-body borrowing postcondition or snapshot an overlapping input.
@@ -35,8 +39,8 @@ outcomes, not results from the current compiler.
 - Append a TextBuilder-backed view to that same builder, including a copied view descriptor.
   It remains borrowed at exclusive receiver activation; reservations do not make
   the source independent. Reuse an independent original source when available, or
-  make a separate fallible builder copy before destination append. Offsets alone do
-  not authorize a self-view across growth.
+  use try_append_within with checked offsets, or make a separate fallible builder copy
+  before destination append. Offsets alone do not authorize a self-view across growth.
 - Move, consume or mutate Document while a found view or copied descendant is still
   needed. Backing address stability and iterator/view-wrapper disposal do not erase
   the actual loan. In reload_with_copied_cache, replace the independent Text copies
@@ -80,6 +84,16 @@ outcomes, not results from the current compiler.
   unchanged; empty input needs no allocation. Test int/layout-limit refusal before
   overflowing arithmetic. Native OOM injection is still required before claiming
   allocator-failure execution; a simulated refusal is not that evidence.
+- For try_append_within, validate entry bounds before start/end scalar boundaries,
+  even for empty ranges; no allocation or mutation precedes range validation.
+  Refuse complete growth/layout preflight and preserve actual bytes and capacity.
+  Check spare-capacity and valid-empty paths without allocator calls, and force a
+  relocating growth path before claiming old-address safety. Do not simulate OOM
+  and report it as real allocator-refusal execution.
+- Keep a pure AppendWithinError alive across later edits; it carries no builder loan.
+  Keep an actual output view alive instead: the exclusive within call must reject.
+  Formatting and separator effects precede an append refusal; retry only that append
+  when retaining the builder, never the whole rendering body.
 - Allocate again after inserting a partial UTF-8 suffix, allow a recoverable exit
   there, or observe an invalid validated-builder prefix. That violates the append contract. Known-valid
   fragments do not require scanning the existing prefix again.

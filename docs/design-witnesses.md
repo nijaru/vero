@@ -3133,10 +3133,11 @@ input/view, not an inferred enclosing document coordinate. This program validate
 UTF-8 before grammar, then allocates rows as encountered: a global syntax-before-
 allocation guarantee is not implied by Result or by the ordinary parser interface.
 
-The renderer uses fallible TextBuilder.try_append and reuses the independent document view
-for both copies. Observe valid growing prefixes through a higher-ranked callback:
-`one=é` has 6 bytes/5 scalars, then `one=é\ntwo=é` has 13/11; retain totals 19/16 and
-two calls, not those borrowed views. The no-op observer keeps ordinary rendering.
+The renderer uses fallible TextBuilder.try_append and reuses the independent document
+view for both copies. Observe valid growing prefixes through a higher-ranked callback;
+the [specimen guide](specimens/text-records/README.md) owns exact prefix bytes,
+scalar totals and invocation counts. Retain those totals, not borrowed views. The
+no-op observer keeps ordinary rendering.
 A callback may retain independent copies or counts, not an invocation prefix in
 continuing state, fixed error E or delayed cleanup. Invocation-local guards still
 clean before mutation resumes. Prefix views need no revalidation; requested scalar
@@ -3146,10 +3147,13 @@ discards the returned actual builder and reports its allocation cause, not a ret
 owner or implicit rollback.
 
 Empty interior-codepoint slices still fail Boundary after bounds checking; selected
-pure errors survive append. The output-derived range control uses an explicit
-independent fallible builder copy, then appends from it after the original source view
-ends. It retains the temporary/two-copy cost without needing a standard range append.
-On append refusal, receiver contents/capacity are unchanged. On later render failure,
+pure errors survive append. The independent builder-copy control retains its explicit
+temporary/two-copy cost. The [generated-output change](specimens/text-records/README.md#generated-output-reuse)
+instead needs a transformed range after one effectful formatter invocation. Use
+try_append_within's checked offsets without an overlapping view; do not rerun the
+formatter or reinterpret offsets as stable owner identities. Live prefix views still
+block exclusive activation, even with spare capacity. On append refusal, receiver
+contents/capacity are unchanged. On later render failure,
 earlier observer effects remain but local output/acquired callback clean normally;
 partial output is not returned. A fallible observer returns its actual E through
 RenderError.Observe. Transfer a watched error from an Option capture with initialized
@@ -3532,16 +3536,20 @@ No Drop/clone of Tracked occurs until the actual extracted owner is disposed.
 
 Rejection controls: disposing/moving a guard while a returned slot reference is
 still used; moving or destroying its cell while a guard remains needed; obtaining
-mut T from a read guard; extracting T through an aliased Shared handle; and changing
+mut T from a read guard; moving T out of a shared payload borrow; and changing
 a BorrowCell's contained reference origin through covariance. A shortened or wrapped
 child retains the actual guard-storage lease. ReadGuard's shared covariance may
 shorten permitted data origins but never retag/expose its original invariant cell.
 Copying an independently stored shared descriptor retains its own origin; obtaining
 a child through an embedded exclusive descriptor does not shed the guard lease.
 
-A displaced resource's Drop that reenters the same cell observes Busy if run while
-its writer remains held. Replace under the writer, release it, then dispose the
-actual displaced owner to permit reentry; automatic rollback is not promised. Reader
+The [complete registry callers](specimens/stdlib/README.md#shared-registry-and-actual-owner-recovery)
+exercise separately checked detachment and both displaced-owner destruction orders.
+Reentry while its writer remains held observes Busy; release then destroy permits
+reentry. Weak upgrade during final-root cleanup instead observes a closed root,
+not resurrection. The guide owns exact event counts and the named-Copy recovery
+helper's warning/refusal outcomes; an aliased try_unwrap call is runtime refusal,
+not a static rejection. No cleanup or refusal rolls back earlier effects. Reader
 count exhaustion refuses without changing state or allocating. Nested cell mutation
 under an outer read guard remains explicit and legal, not evidence of deep purity.
 Concurrent payload use requires a separate synchronization contract; atomic root

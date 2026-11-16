@@ -1918,8 +1918,9 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. List.pop, Slice.swap and the named-Copy drop warning are design API/
-diagnostic requirements until separately delivered.
+change it. List.pop, Slice.swap, TextBuilder.try_append_within and the
+[duplicated-owner diagnostics](core-design.md#duplicated-owner-diagnostics) are design
+API/diagnostic requirements until separately delivered.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|

@@ -5,6 +5,7 @@ import "slices"
 import "records"
 import "iteration"
 import "iter"
+import "registry"
 
 fn integer_order(ref left: i64, ref right: i64) -> ops.Ordering {
     if left < right { return ops.Ordering.Less }
@@ -118,7 +119,9 @@ fn callback_outcomes() -> bool {
 }
 
 fn main() -> i64 {
-    if integer_boundaries() and signed_bounds() and sorted_and_reverse() and records.check() and iteration.check() and callback_outcomes() {
+    if (integer_boundaries() and signed_bounds() and sorted_and_reverse()
+        and records.check() and iteration.check() and callback_outcomes()
+        and registry.reentrant_cleanup() and registry.recovery_helpers()) {
         0
     } else {
         1

@@ -214,20 +214,31 @@ annotation was compiled.
   are not literal range patterns; `b"A"[0]` is not a bounded const expression.
   This source-level comparison supports visible encoding intent, not measured UX,
   Vero execution, or a need for Unicode character types or a general constant evaluator.
-- **UTF-8 edits and resumable delivery.** Rust's
-  [String::extend_from_within](https://doc.rust-lang.org/1.87.0/src/alloc/string.rs.html)
-  checks old-range bounds and scalar boundaries before delegating to byte-vector
-  growth. This is a real countermodel to requiring a copied substring when a range
-  is genuinely output-derived. Vero's renderer still has its original document view,
-  so source reuse removes that dependency instead. TextBuilder.try_append supports typed
-  refusal and continuing validated-prefix inspection without a final validation scan.
+- **UTF-8 edits and resumable delivery.** Rust 1.87's
+  [String::extend_from_within](https://doc.rust-lang.org/1.87.0/src/alloc/string.rs.html#1115-1148)
+  checks old-range bounds, then start/end scalar boundaries before byte-vector growth;
+  invalid ranges panic and this is not a typed allocation-refusal API. Swift 6.0's
+  [Substring append](https://github.com/swiftlang/swift/blob/swift-6.0-RELEASE/stdlib/public/core/StringRangeReplaceableCollection.swift)
+  delegates to a retained guts slice under its value/COW model, not Vero's affine
+  owner loan. C++ N4950 [self append](https://timsong-cpp.github.io/cppwp/n4950/string.append)
+  and [failure requirements](https://timsong-cpp.github.io/cppwp/n4950/string.require)
+  support alias-aware string operations and unchanged receiver on exception, but
+  neither UTF-8 validation nor static view lifetime checking.
   [Go 1.25's strings.Builder](https://github.com/golang/go/blob/go1.25.0/src/strings/builder.go)
   can expose an immutable string alias without scanning/copying; its writes accept
-  arbitrary bytes, the retained backing relies on GC, and allocation is not a typed
-  refusal. The local Swift record slices similarly retain COW backing rather than
-  impose Vero's owner loan. Neither warrants silently retaining Vero prefix views
-  across mutation or adding a checked self-range operation without an actual need.
-  These are source/contract comparisons, not a measured speedup. The local
+  arbitrary bytes, retained backing relies on GC, and allocation is not typed refusal.
+  These different models do not justify silently keeping Vero prefix views across
+  exclusive mutation.
+
+  The original Vero renderer can still reuse its independent document view. The
+  [generated-output change](../docs/specimens/text-records/README.md#generated-output-reuse)
+  cannot: its effectful formatter transforms the source directly into output once,
+  then needs the transformed range again. Replaying formatting changes effects;
+  a scratch builder requires another owner and two payload copies. The selected
+  [TextBuilder.try_append_within](../docs/core-design.md#text-storage-and-views)
+  uses checked offsets plus full reservation, preserving UTF-8 and typed refusal
+  without weakening overlap exclusion or selecting COW. This is a 2026-11-16
+  source/contract comparison, not Vero execution or a measured speedup. The local
   Rust/Go/Swift writers all track byte slices, and
   [Go's Writer contract](https://github.com/golang/go/blob/go1.25.0/src/io/io.go#L90-L101)
   explicitly counts bytes, not scalars; it requires an error on a short write, unlike
@@ -1451,12 +1462,12 @@ of that rejected input owner. The successful alternatives differ:
 | Alternative | Successful replacement and retention | Cost or changed guarantee |
 |---|---|---|
 | Affine document plus selective copies | Copy escaping values while their old views are valid; end those views before replacing the document. An initialized replace can separately retain the whole old version. | Copies selected payloads; retaining one old owner alone does not provide independently owning views. |
-| Explicit shared immutable backing and owned ranges | Each range retains backing independently of the current document; replacement does not invalidate old ranges. | Explicit handle duplication, RC and full-backing retention; mutable recovery needs uniqueness, copying or typed refusal. This is a candidate library design, not an existing Vero API. |
+| Explicit shared immutable backing and owned ranges | Each range retains backing independently of the current document; replacement does not invalidate old ranges. | Explicit handle duplication, RC and full-backing retention; mutable recovery needs uniqueness, copying or typed refusal. Core selects owning Text ranges; this comparison does not qualify their implementation. |
 | Opt-in reusable managed values | A selected shared-value type retains on ordinary owning acquisition; unrelated owners can remain affine. | Requires a public duplicability/cleanup contract beyond today's structural Copy, including a coherent recovery policy; does not require changing every generic domain. |
 | Reusable managed data by default, affine resources separately | Ordinary data acquisition retains snapshots without per-use sharing operations. | Changes default type/acquisition policy; whether unconstrained generic T also excludes affine resources is a separate choice. Native-resource release still needs a distinct policy. |
 | Region/version owner | Keep old and new version owners, querying ranges inside each owner's validity. | Coarse retention; independently escaping results must retain/transfer an owner or copy data. |
 
-The existing corpus does not choose among these defaults. Compare the same reload,
+The foreign corpus does not establish which acquisition default is best. Compare the same reload,
 refusal, callback/cache and release flow, including small slices of large inputs,
 retained bytes and editing burden. Do not count failure to provide Vero-style static
 view invalidation as proof that snapshot semantics are worse, or treat persistent
@@ -1562,6 +1573,36 @@ independent compaction remains an explicit copy. The same cache/callback refacto
 therefore remain useful qualification controls, without assuming every read needs a
 clone or that the selected model is faster. They establish neither a Vero runtime
 implementation nor performance or soundness of its managed cleanup.
+
+#### Shared identity and reentrant cleanup
+
+The [complete registry](../docs/specimens/stdlib/README.md#shared-registry-and-actual-owner-recovery)
+adds a growth case to primitive cell operations: a generic helper detaches the actual
+affine resource, and its Drop callback reenters the registry. Destroying it while the
+writer is held observes Busy; returning it after writer cleanup permits access.
+Final-root destruction instead closes weak upgrade before running payload cleanup.
+Those are different observable policies, not a reason to run cleanup asynchronously.
+
+For this same workflow, COW values represent separate versions unless another
+reference/cell supplies shared identity. Persistent or GC-managed values can simplify
+graph retention, but still need explicit resource scopes to preserve this cleanup
+boundary, and compaction to avoid retaining an unwanted large backing. A static-token
+alternative is [GhostCell (ICFP 2021, §§1.2–3)](https://plv.mpi-sws.org/rustbelt/ghostcell/paper.pdf):
+one branded permission governs many aliased nodes rather than checking each node's
+runtime state. It suits graph-wide authority, but callbacks/helpers must receive that
+permission; ordinary Drop has no caller-supplied token. An explicit disposal protocol
+or retained permission changes that workflow rather than erasing the access boundary.
+This does not show that branded permissions are inherently unsafe or always verbose.
+
+The selected affine/managed split therefore remains appropriate for these programs;
+it is not a performance ranking or a mandate for every graph to use BorrowCell.
+The new correction is [diagnostic](../docs/core-design.md#duplicated-owner-diagnostics):
+a named Copy receiver can preserve exactly the claim that prevents unique recovery,
+even when a fresh receiver would succeed. Explain that frozen plan rather than
+silently changing acquisition during helper extraction. Static/empty Text has its own
+representation caveat. Managed-root/claim/lease checks, weak-upgrade ordering,
+real allocation refusal, deep destruction and cycle retention remain unqualified
+Vero routes. This 2026-11-16 source review adds no native execution evidence.
 
 ### Reusable static computation
 

@@ -8,7 +8,9 @@ borrowed from local backing storage. The [text index](../text-records/index/lib.
 uses these same algorithms rather than maintaining another implementation.
 [iter/lib.vro](iter/lib.vro) adds complete lazy iterator adapters and selection kernels;
 [iteration/lib.vro](iteration/lib.vro) exercises affine owners, mutable references, and
-buffer-reusing lenders. All callers share the driver, not a separate test protocol.
+buffer-reusing lenders. [registry/lib.vro](registry/lib.vro) composes shared identity,
+checked interior storage and reentrant resource cleanup through ordinary helpers.
+All callers share the driver, not a separate test protocol.
 
 ## Slice algorithm contracts
 
@@ -130,6 +132,32 @@ The selected `ref Watched` borrows array storage, not the local query descriptor
 key backing. It must cease being used before array disposal. Dropping the array
 destroys its current elements once; each counter stays with its owner through
 swaps. No borrowing is erased by moving a descriptor.
+
+## Shared registry and actual-owner recovery
+
+[registry/lib.vro](registry/lib.vro) stores an affine resource in BorrowCell[Option[T]].
+Its separately checked generic detach helper returns the actual displaced owner
+without Copy, a reconstructed resource or a reference into guard storage. Successful
+return protects that owner before the helper's writer releases. Busy returns no
+payload and leaves the entry alone. The resource's Drop uses an ordinary Weak
+upgrade and another protocol acquisition; it is not given private access privileges.
+
+| Caller | Expected outcome | Risk exercised |
+|---|---|---|
+| `registry.reentrant_cleanup` | Detaching while the writer is held returns Busy. Destroying one displaced resource under that writer records Busy once; destroying the next after detach returns records ready once. Final strong release destroys the installed resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
+| `registry.recovery_helpers` | Fresh recovery returns 3; a helper's named-Copy receiver first refuses with the actual handle, which then recovers 5 after parameter cleanup; explicit-move forwarding recovers 7 immediately | One intentional duplicated-owner warning at recover_duplicate, no consuming-method magic or specialization-time acquisition change |
+
+Events are kept in an independent shared cell. They remain observable after the
+registry root ends; they do not retain that root. Weak back-links deliberately avoid
+a strong cycle. Replacing them with a strong registry claim can retain the whole
+cycle and suppress final cleanup; reference counting does not collect it. Explicit
+cycle breaking is a different workflow, not an implicit final-root fallback.
+
+No payload callback runs during Busy refusal or guard release. Resource cleanup is
+explicitly before or after release, with no transactional rollback. A real guard
+child would still prevent releasing/moving that guard while needed. These complete
+callers supplement the [primitive rejection controls](../../design-witnesses.md#checked-interior-storage);
+they establish no Vero execution, concurrent payload permission or allocator result.
 
 ## Iterator adapters and lending selection
 

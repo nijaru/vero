@@ -85,6 +85,48 @@ fn render_existing(doc: ref document.Document) -> Option[text.Text] {
     Some(output.freeze())
 }
 
+enum GeneratedError {
+    Allocation(alloc.AllocationError),
+    Duplicate(text.AppendWithinError),
+}
+
+fn append_amp_escaped(mut output: text.TextBuilder, input: TextView, mut calls: int)
+    -> Result[void, alloc.AllocationError] {
+    calls += 1
+    let bytes = input.as_bytes()
+    var start: int = 0
+    var index: int = 0
+    while index < bytes.len() {
+        if bytes[index] == b'&' {
+            output.try_append(input.slice(start, index))?
+            output.try_append("&amp;")?
+            start = index + 1
+        }
+        index += 1
+    }
+    output.try_append(input.slice(start, input.len()))
+}
+
+fn render_generated(input: TextView, mut calls: int) -> Result[text.Text, GeneratedError] {
+    var output = text.TextBuilder.new()
+    output.try_append("one=").map_err(GeneratedError.Allocation)?
+    let start = output.view().len()
+    append_amp_escaped(mut output, input, mut calls).map_err(GeneratedError.Allocation)?
+    let end = output.view().len()
+    output.try_append("|two=").map_err(GeneratedError.Allocation)?
+    output.try_append_within(start, end).map_err(GeneratedError.Duplicate)?
+    freeze(output).map_err(GeneratedError.Allocation)
+}
+
+fn generated_output_reuse() -> bool {
+    var calls: int = 0
+    let rendered = match render_generated("é&", mut calls) {
+        Ok(rendered) => { rendered },
+        Err(_) => { return false }
+    }
+    calls == 1 and document.equal(rendered.as_bytes(), b"one=é&amp;|two=é&amp;")
+}
+
 fn report_and_temporary_key() -> bool {
     let data = match load(b"name=é\nother=e\xCC\x81\nname=ignored\n") {
         Some(data) => { data },
@@ -437,6 +479,59 @@ fn range_failures() -> bool {
     unchanged and pure and bounds and negative and empty and document.equal(output.as_bytes(), b"éxéx")
 }
 
+fn within_failures() -> bool {
+    var output = text.TextBuilder.new()
+    if let Err(_) = output.try_append_within(0, 0) { return false }
+    if let Err(_) = output.try_append("éé") { return false }
+    let error = match output.try_append_within(1, 1) {
+        Err(error) => { error },
+        Ok(_) => { return false }
+    }
+    let bounds_first = match output.try_append_within(1, 99) {
+        Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
+        _ => { false }
+    }
+    let negative = match output.try_append_within(int.min, 0) {
+        Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
+        _ => { false }
+    }
+    let reversed = match output.try_append_within(3, 2) {
+        Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
+        _ => { false }
+    }
+    let end_inside = match output.try_append_within(0, 1) {
+        Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
+        _ => { false }
+    }
+    let start_first = match output.try_append_within(1, 3) {
+        Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
+        _ => { false }
+    }
+    let unchanged = document.equal(output.as_bytes(), b"éé")
+    if let Err(_) = output.try_append_within(4, 4) { return false }
+    if let Err(_) = output.try_append_within(0, 2) { return false }
+    let pure = match error {
+        text.AppendWithinError.Range(SliceError.Boundary(offset)) => { offset == 1 },
+        _ => { false }
+    }
+    (bounds_first and negative and reversed and end_inside and start_first and unchanged and pure
+        and document.equal(output.as_bytes(), b"ééé"))
+}
+
+fn within_spare_capacity() -> bool {
+    var bytes = match copy(b"e\xCC\x81\0") {
+        Ok(bytes) => { bytes },
+        Err(_) => { return false }
+    }
+    if let Err(_) = bytes.try_reserve(64) { return false }
+    var output = match text.TextBuilder.from_bytes(bytes) {
+        Ok(output) => { output },
+        Err(_) => { return false }
+    }
+    if let Err(_) = output.try_append_within(1, 4) { return false }
+    document.equal(output.as_bytes(), b"e\xCC\x81\0\xCC\x81\0")
+}
+
 fn indexed_query_keys() -> bool {
     let doc = match load(b"z=last\na=first\nm=middle\na=second\n") {
         Some(doc) => { doc },
@@ -538,6 +633,7 @@ fn index_limit() -> bool {
 fn main() -> i64 {
     if (report_and_temporary_key() and recover_utf8() and recover_syntax()
         and utf8_precedes_grammar() and text_boundaries() and range_failures()
+        and generated_output_reuse() and within_failures() and within_spare_capacity()
         and resumable_report() and fallible_preview() and observer_ownership()
         and indexed_query_keys() and affine_ordering() and partial_ordering()
         and index_limit() and reload_with_copied_cache()) {

@@ -591,6 +591,26 @@ also specify default-on warnings for constant-shadowing bindings and irrefutable
 conditional heads; those do not reinterpret names or turn otherwise valid source
 into an error.
 
+### Duplicated-owner diagnostics
+
+Resolved standard drop, Shared.try_unwrap and Text.try_into_bytes calls emit a
+default-on warning when their frozen acquisition duplicates a named Copy source
+that remains live:
+
+- drop cleans the acquired duplicate, not the original. Managed Copy can retain/
+  release backing or trap on count overflow; do not call it effect-free.
+- Unique recovery leaves the original claim alive. It prevents unique Shared
+  extraction if invocation is reached, and can prevent managed Text backing recovery.
+  A static/empty Text representation does not necessarily own another strong claim.
+
+Suggest an explicit move only when ordinary ownership, field and loan checks allow
+it, never moving out of a borrowed target. Imports/aliases preserve declaration
+identity; an unrelated user function named drop does not trigger this diagnostic.
+Warn once per written call from the frozen definition-time plan, not specialization:
+an unknown rigid T that transfers does not warn merely because a later substitution
+is Copy. Fresh owned results and explicit transfers do not warn. These are diagnostics,
+not consuming-method magic, a Copy exception or a change to lexical cleanup.
+
 ### Owned record-field transfers
 
 Permit acquisition of an initialized field through statically resolved owned
@@ -1591,8 +1611,9 @@ when the application requires small retained storage or unique old-buffer recove
 ### Managed backing and recovery
 
 Select reference counting, not tracing collection, for the initial managed values.
-A strong handle retains its backing; releasing the last strong handle immediately
-runs payload cleanup and releases that backing through its recorded allocator.
+A strong handle retains its backing. Last strong release first makes weak upgrades
+fail, then immediately runs payload cleanup and releases that backing through its
+recorded allocator; reentrant cleanup cannot resurrect the root.
 Nested destruction follows the ordinary specified field order. It is not deferred
 to an unspecified collector, worker, or later allocation. Count overflow traps
 rather than wrapping. Duplication allocates no backing and calls no user copy hook;
@@ -1671,6 +1692,9 @@ extraction wins the strong-count transition. A live borrow of the consumed handl
 still blocks consumption. No implicit copy is a fallback for failed uniqueness.
 An explicitly copying extraction is a different operation and requires T:Copy or
 another explicit copying capability.
+
+The [duplicated-owner diagnostic](#duplicated-owner-diagnostics) makes named Copy
+recovery refusal visible without changing this acquisition policy.
 
 Text is immutable validated UTF-8 backed by shared bytes. Its owning ranges may
 retain the whole backing allocation. Seq[T] requires T:Copy; persistent maps require duplicable keys/values. They share
@@ -3762,17 +3786,8 @@ the pool now retains it. There is no universal release/restoration marker, impli
 `restores` promise, or requirement that all borrowing end with its first carrier.
 Owned allocations containing borrowed fields retain those fields' obligations too.
 
-A call resolving to standard drop emits a default-on warning when ordinary acquisition
-duplicates a named Copy place rather than transferring it. Say that the call drops a duplicate and the
-original owner remains; managed Copy can retain/release backing or trap on count
-overflow, so do not call it effect-free. Only where an owned place satisfies ordinary transfer, field and loan checks, suggest
-`drop(move owner)` for deliberate release. Do not suggest moving out of a borrowed
-target. Imported aliases preserve this diagnostic identity; an unrelated user function
-named drop does not trigger it. Diagnose from the frozen definition-time acquisition,
-once per written call: unknown rigid T that transfers does not warn merely because a
-later instantiation is Copy. Fresh owned results and explicit moves do not warn.
-This is a warning, not a different consuming-call convention or a change to last-use
-and lexical cleanup.
+The [duplicated-owner diagnostic](#duplicated-owner-diagnostics) warns when a named
+Copy argument preserves its original owner instead of deliberately releasing it.
 
 Check the hook and recursive fields as one ordered operation. Fields remain
 initialized and their post-hook values receive actual cleanup. A ready final Self,
@@ -4065,6 +4080,7 @@ pub enum Utf8Error { InvalidSequence(int) }
 pub enum SliceError { Bounds, Boundary(int) }
 pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
 pub struct FreezeError { pub builder: TextBuilder, pub error: alloc.AllocationError }
+pub enum AppendWithinError { Range(SliceError), Allocation(alloc.AllocationError) }
 
 impl[origin data] TextView[origin data] {
     pub fn validate(input: ByteView[origin data]) -> Result[Self,Utf8Error]
@@ -4097,6 +4113,8 @@ impl TextBuilder {
     pub fn as_bytes[origin a](self: ref[a] Self) -> ByteView[origin a]
     pub fn append(self: mut Self, part: TextView)
     pub fn try_append(self: mut Self, part: TextView) -> Result[void,alloc.AllocationError]
+    pub fn try_append_within(self: mut Self, start: int, end: int)
+        -> Result[void,AppendWithinError]
     pub fn into_bytes(self: Self) -> Bytes
     pub fn freeze(self: Self) -> Text
     pub fn try_freeze(self: Self) -> Result[Text,FreezeError]
@@ -4107,7 +4125,8 @@ TextView validation scans once, allocates nothing, and preserves the input origi
 Report the first invalid sequence's starting byte offset, including truncated tails;
 reject overlong encodings, surrogates and values beyond U+10FFFF. InvalidText returns
 the actual rejected Bytes with no input loan or reconstruction. TextBuilder.from_bytes
-needs no allocation or copy; into_bytes recovers its actual buffer. Text.from_bytes
+takes the actual buffer and capacity without allocation or copying; into_bytes
+recovers that buffer. Text.from_bytes
 validates then freezes, with fatal hosted metadata OOM. Recoverable freezing instead
 uses try_freeze, returning the actual builder on refusal without allocating its error.
 Freeze can transfer compatible byte backing without a byte copy, but may allocate
@@ -4138,7 +4157,30 @@ and capacity, including deterministic int/layout limits. Empty input allocates
 nothing. No further recoverable allocation/callback occurs after copying starts.
 A source borrowed from the destination conflicts even when its view is Copy; an
 independent compact copy ends that overlap before append. Source/callback effects
-are not rolled back. Repeated editing uses the affine builder, not a mutating Text.
+are not rolled back.
+
+try_append_within instead duplicates the builder's own entry range [start,end).
+With entry length L, first check 0 <= start <= end <= L, then start and end scalar
+boundaries in that order, including empty ranges. Failure returns Range with the same
+pure SliceError coordinates and no allocation, content or capacity change. Only a
+valid range proceeds to checked additional-length/layout reservation. Overflow or
+allocation refusal returns Allocation, preserving the actual bytes and capacity.
+A valid empty range succeeds without allocation; available capacity also avoids
+allocation. No user callback or recoverable failure occurs after insertion starts.
+Success preserves the old prefix and appends exactly its selected entry bytes.
+
+Keep offsets, not borrowed addresses, across growth; relocate the old prefix before
+forming source/destination addresses from the successful backing. The operation
+needs no temporary substring, UTF-8 prefix rescan or final validation. Copying k
+selected bytes costs O(k); growth may additionally relocate the old L bytes. Offsets
+are not snapshots or owner identities: they select this builder's current entry
+contents. Existing live views still block its exclusive receiver; this API creates
+no public self-borrow or aliasing exception. It makes only this append atomic, not
+previous formatting, separator writes or observer effects. A retry must not replay
+those effects. The [generated-text caller](specimens/text-records/README.md#generated-output-reuse)
+distinguishes this need from reusing an independent original source.
+
+Repeated editing uses the affine builder, not a mutating Text.
 Higher-ranked prefix observers may inspect between edits but cannot retain that
 fresh borrow in fixed callback state/error E. Returned errors preserve their actual
 owners before crossed cleanup, not views of destroyed local builder storage.
