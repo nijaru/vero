@@ -19,8 +19,9 @@ Name the exact source route and observable success, rejection and cleanup behavi
 Identify missing syntax, library and checker dependencies before selecting a slice.
 A smaller real caller may qualify its route without qualifying the larger specimen.
 If an observable contract is ambiguous or conflicts with a required program, resolve
-it at its owner using [language-contracts](../language-contracts/SKILL.md); continue
-independent accepted work rather than impose a project-wide design gate.
+it at its owner using [language-contracts](../language-contracts/SKILL.md). Follow the
+authorized sequencing: a scoped ambiguity need not block independent accepted work,
+but a design-only phase does not authorize starting deferred implementation.
 
 ## Preserve modular checking and actual state
 
@@ -34,8 +35,9 @@ independent accepted work rather than impose a project-wide design gate.
 - Trace a precision failure to the contract, API or checker representation before
   changing semantics. Refactor the affected machinery when its abstraction is
   inadequate; remove superseded proof paths after their responsibilities migrate.
-- The current opaque-runtime/scalar boundary is an implementation constraint until
-  an explicit, measured replacement, not a permanent source-language restriction.
+- Respect the [runtime representation boundary](../../../docs/backend.md#internal-runtime-boundary)
+  until an explicit, contracted and measured replacement; it is not a permanent
+  source-language restriction.
 - Migrate checking, lowering, diagnostics, standard APIs, callers and the current
   reference coherently. Source migration is semantic, not token replacement.
   Do not add compatibility modes or aliases for retired interfaces; keep
@@ -43,10 +45,9 @@ independent accepted work rather than impose a project-wide design gate.
 
 ## Qualify the delivered route
 
-Follow [required commands](../../../docs/conformance.md#required-commands), including
-debug and release semantic/native tests and affected real CLI paths. Embedded
-`src/runtime.rs` needs the separate rustfmt and clippy-driver checks plus the
-allocator/I/O launcher; workspace checks do not substitute for them.
+Follow [required commands](../../../docs/conformance.md#required-commands) for the
+affected route, including real CLI paths and the separately checked embedded runtime.
+That document owns exact tools, commands and documentation-only gates.
 
 - Add or update tests for named risks, not quotas. Intended negatives are checker-only
   and must reject for the intended operation/reason, not unsupported syntax.

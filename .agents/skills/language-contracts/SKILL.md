@@ -5,62 +5,90 @@ description: Use when developing, revising, or independently reviewing intended 
 
 # Develop and review language contracts
 
-## Establish the question
+## Frame the user task before choosing a mechanism
 
-Read the [priorities](../../../docs/constitution.md#decision-priorities), the
-[accepted baseline](../../../docs/core-design.md#0-semantic-invariants-and-design-choices)
-and the full affected contracts, including interacting acquisition, inference,
-origin, control and cleanup rules. Select existing complete
-[specimens and witnesses](../../../docs/README.md#contract-topics-and-combined-programs).
-Use the [roadmap](../../../docs/roadmap.md#open-design-evaluations) for unresolved
-evaluations, not as a second semantic specification.
+Read the [priorities](../../../docs/constitution.md#decision-priorities) and select
+existing [complete programs](../../../docs/README.md#contract-topics-and-combined-programs).
+State the user-visible behavior, permitted costs and abstraction boundaries to
+preserve. Include a realistic change to the program: extracting a helper, storing a
+callback, choosing behavior at runtime, retaining a result or adding recovery.
+Do not start from a favorite feature or make the present API the requirement.
 
-- Distinguish a language rule, a library API choice and a current checker limitation.
-  Compiler acceptance is not a gate for evaluating intended semantics; unsupported
-  syntax is not an ownership counterexample.
-- Treat the baseline as revisable, not presumptively optimal. A concrete authoring
-  cost or ordinary composition failure can justify reconsideration without an
-  unsafety counterexample. Do not turn a general preference into a blanket ban.
-- Preserve the stated goals while comparing coherent alternatives. Do not infer
-  source constraints from current checker representation or backend convenience.
-  Establish actual dependencies before narrowing the language.
+Then read the [accepted baseline](../../../docs/core-design.md#0-semantic-invariants-and-design-choices)
+and full affected contracts, including interacting acquisition, inference, origins,
+control and cleanup. Use the [roadmap](../../../docs/roadmap.md) for review dependencies
+and unresolved alternatives, not as a second specification.
 
-## Compare complete alternatives
+- Distinguish a language rule, library policy, checker limitation and missing evidence.
+  Unsupported syntax is not an ownership counterexample; a design-only example is
+  not execution evidence.
+- Treat the baseline as revisable. Ordinary composition failure or material authoring
+  burden can justify a correction without an unsafety counterexample. Migration
+  effort is not a reason to retain a worse contract; long-term semantic, authoring,
+  runtime and compiler costs still matter.
+- Keep the authorized scope and sequencing. A whole-language review examines connected
+  decisions in dependency order, not isolated feature votes. A scoped correction does
+  not require another whole-language sign-off. Do not start deferred implementation
+  merely because an unrelated contract is already accepted.
+
+## Compare coherent alternatives on the same program
 
 Use the [reference map](../../../comparisons/README.md#select-reference-models)
-and [contract evidence](../../../comparisons/contracts.md). Select strong relevant
-countermodels across the corpus, not only the latest named languages. Consult the
-underlying source or primary contract for material claims; reuse valid evidence
-without rerunning every port or adding one merely to grow the list.
+and [comparative evidence](../../../comparisons/contracts.md). Select relevant models
+with different trade-offs, not just the nearest borrowing languages or the latest
+languages named in conversation. Reuse valid research; neither every language nor a
+new executable port is required for every decision.
 
-- Specify the behavior to preserve in a complete program and a realistic refactor:
-  success, relevant failure/recovery, actual owners and retained results, observable
-  cleanup and permitted costs. Include direct and indirect use when the distinction
-  matters. Repeated scaffolding and needing checker internals are UX signals, not
-  normal authoring requirements.
-- Compare readability, writing effort, composition, semantic complexity, runtime
-  costs and compiler costs. A permitted alternative is not evidence of its benefit;
-  shorter notation alone does not establish simplicity or speed.
-- Keep source review, checker acceptance, native execution, idealized models and
-  measurement distinct. Disclose changed guarantees and unresolved costs. Do not
-  claim universal optimality, soundness or performance from examples.
+- Consult primary contracts or source for material claims. Pin the release/revision
+  and distinguish historical rationale, a proposal, adopted policy and shipped behavior.
+  A tutorial or roadmap is not proof that a facility has the claimed current semantics.
+- Apply each serious alternative to the same complete task and growth/refactor case.
+  Account for success, failure/recovery, actual owners and retained state, ordered
+  effects and cleanup. Include indirect calls or separately authored modules when
+  abstraction is the question. Avoid comparing an idealized alternative to only the
+  baseline's worst spelling.
+- Compare writing and reading effort, composition, semantic complexity and actual
+  costs. Name guarantees gained or lost. Different APIs may deliberately preserve
+  different retry state; verify the promised state before calling that a contradiction.
+  Repeated scaffolding and requiring checker internals are authoring costs, not
+  obligations the user must accept.
+- Separate source review, checking, native execution, bounded semantic models and
+  measurement. Check what a model assumes: a transition model supplied resolved types
+  and loans cannot validate source inference. Do not turn example success into a
+  soundness, usability or performance claim.
 
-## Review and reconcile
+## Review a fixed input, then resolve findings
 
-Give independent reviewers the same pinned revision, goals, scope and source map.
-Do not preload another reviewer's conclusions as established defects. Require
-findings to identify the affected contract, a concrete program/refactor and its
-consequence, with alternatives and uncertainty where material. Verify findings
-against the complete interacting rules; reconcile evidence rather than count votes.
+Give independent reviewers the goals, full relevant source and the same actual
+reviewed contents. HEAD alone does not pin a dirty checkout: use content hashes or
+an immutable temporary read set, and reconcile later changes before adopting a
+finding. Keep review manifests and raw reports out of the maintained specification.
+Do not preload another reviewer's conclusions as established defects.
 
-For an authorized design change, update the semantic owner and affected specimens,
-witness expectations and comparative rationale together. Make syntax, input/type
-selection, acquisition, evaluation/control, origins, cleanup and failure concrete
-where relevant; a signature alone is not a complete contract. Do not claim compiler
-support from a design edit.
+Require a finding to identify the rule, concrete program/change and consequence.
+Verify it against the complete interacting contracts and actual survivor types.
+Distinguish a contradiction, an intentional trade-off, a better supported alternative
+and an implementation gap. Reconcile evidence rather than count votes; an intentional
+policy can still be inferior, but being different does not itself make it inconsistent.
 
-Leave an unchosen question at the roadmap's existing owner with its baseline,
-competing models and a concrete discriminating program or missing evidence.
-Research and proposals remain evidence, not adopted decisions. Once the affected
-contract is settled, use [compiler-implementation](../compiler-implementation/SKILL.md)
-for delivery; other accepted work need not wait.
+For an adopted correction, update the semantic owner, affected programs and expected
+outcomes together. Specify syntax, type/input selection, acquisition, evaluation,
+origins, cleanup and failure where relevant; a signature alone is not a contract.
+Remove superseded alternatives and stale callers instead of layering exceptions.
+Keep external evidence and unchosen alternatives at their existing owners by link.
+
+## Close a decision without pretending it is proved
+
+A settled decision has one selected contract, its required program outcomes, explicit
+trade-offs/exclusions and identifiable qualification gaps. Leave a genuinely unchosen
+alternative at the roadmap's existing owner with a discriminating program or missing
+evidence. Do not create a parallel decision log or repeat the selected rule there.
+
+Reopen for a concrete conflict, material authoring cost, stronger coherent alternative
+or newly relevant interaction—not another unscoped request to find flaws. Reuse prior
+valid evidence and explain what changed. A coherent baseline is revisable, not a
+promise that further design mistakes are impossible.
+
+When implementation is authorized next, use
+[compiler-implementation](../compiler-implementation/SKILL.md). Design adoption alone
+does not change compiler support or qualification.

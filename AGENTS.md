@@ -1,46 +1,36 @@
-# Agent instructions
+# Working in Vero
 
-## Choose the workflow
+## Find the task's sources
 
-- Work on main; preserve concurrent work and retire temporary worker worktrees.
-- [docs/README.md](docs/README.md) maps documentation owners and reading routes.
-  The accepted language and the partially migrated compiler are different subjects.
-- For intended syntax, semantics, API contracts or design reviews, load
+- Work on main and preserve unrelated or concurrent changes.
+- Start with [documentation routes and owners](docs/README.md). Accepted language
+  contracts, current compiler support and execution evidence are different subjects.
+- For language/API design or review, use
   [language-contracts](.agents/skills/language-contracts/SKILL.md).
-- For implementation or qualification of accepted behavior, load
+- For implementation or qualification of a settled contract, use
   [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
-  Mixed tasks use both: settle the affected contract before implementing it;
-  independent accepted work need not wait.
-- Reviewer reports, research and conversation proposals do not amend the contract.
-  Reconcile an adopted change at its maintained owner, not in a parallel plan.
+  A mixed task settles the affected contract before implementing it.
+- [Conformance](docs/conformance.md#required-commands) owns toolchain requirements
+  and verification commands, including the separate embedded-runtime checks.
 
-## Project boundaries
+## Respect the boundaries
 
-- CPU-first delivery means the records parser/query plus bounded generic, lending
-  and resource witnesses, not self-hosting, packages, hardware or all sibling projects.
-  Delivery scope does not narrow the cohesion of the accepted language.
-- Do not restore retired read/mut/take modes, unified nonowning read, no_copy or
-  private-body call privileges from historical documents, tests or source.
-- Compiler migration preserves one checked program and the Rust frontend with
-  MLIR/LLVM native lowering. Ownership, references, initialization, numerics and
-  cleanup resolve before emission. Never reconstruct them by scanning source or
-  rechecking specialized bodies.
-  Runtime objects remain opaque across the current internal scalar boundary until
-  an explicit representation change is contracted and measured.
-- [Conformance](docs/conformance.md#required-commands) owns verification commands and
-  source/route qualification. Use latest stable Rust and LLVM 23 for native work.
-  Embedded `src/runtime.rs` needs its separate checks; workspace fmt/Clippy are not enough.
-  Documentation changes do not advance platform checkpoints.
+- Design priorities and delivery scope come from the [constitution](docs/constitution.md),
+  not existing compiler limitations. Historical source/tests and reviewer proposals
+  do not override the maintained contract. Reconcile an adopted change at its owner.
+- Compiler work preserves one checked program through native lowering; do not recover
+  semantics by rescanning source or rechecking specialized bodies. Follow the
+  [checked-input boundary](docs/backend.md#one-checked-input).
+- Organization-only changes preserve semantic outcomes. Resolve discovered contract
+  conflicts explicitly rather than hiding a design change inside a move or cleanup.
 
-## Information ownership
+## Keep information maintainable
 
-- Constitution owns priorities; core-design owns intended semantics; witnesses own
-  combined outcomes; comparisons own external evidence; roadmap owns dependencies
-  and open evaluations; language owns current support; conformance owns qualification.
-  Architecture/backend describe current machinery, not source contracts to preserve.
-- Update affected sections in place. Keep runnable guidance on the current compiler
-  and design-only specimens explicitly labeled. Do not create a second capability
-  inventory, archive, task log or session-report stack.
-- Repository documentation must stand alone. Keep personal workflow, private research
-  and session state outside it; do not link public docs to private stores.
-  Documentation alignment does not authorize publication, release or a version bump.
+- Follow the documentation owner map; link to a fact instead of maintaining another
+  copy. Replace superseded material rather than adding parallel specifications,
+  capability inventories, review archives or task logs.
+- Keep this file to durable project constraints and navigation. Procedures belong in
+  the relevant skill; versions, support status and research belong at their owners.
+- Keep runnable guidance on the current compiler and label design-only specimens.
+  Repository documentation must stand alone; personal/session records are not
+  prerequisites for understanding the project.
