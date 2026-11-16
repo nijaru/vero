@@ -2,7 +2,9 @@
 
 **Design-only source. Not currently runnable.** [main.vro](main.vro) combines a
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
-optional-input conversion. It depends on accepted closures, inference-first generic
+optional-input conversion. [diagnostics.vro](diagnostics.vro), in that same directory
+module, extends recovery through partial diagnostic output and retained completion.
+It depends on accepted closures, inference-first generic
 defaults, revised success-transparent handler cleanup and constructor function values
 that the compiler does not yet support. Contextual enum expressions/patterns, early-exit declarations
 and named-function infallible `?` extraction have support in the
@@ -24,6 +26,9 @@ own the rejection and refactoring controls.
 | `recover_utf8` | Invalid byte 255 returns its owner; replacing it with ASCII 1 permits retry |
 | `recover_parse` | `4x` reports the digit error at byte 1 and returns its owner; replacing x with 2 permits retry to 42 |
 | `recover_limit` | 99 exceeds limit 42 and returns the already parsed document; policy retry at limit 100 succeeds without rereading or reparsing |
+| `diagnostic_recovery(abandon: false)` | Diagnostic refusal accepts exactly `lo` and retains both the original parse failure/input and its write error. Repair produces 42. The report body runs once; completion fails twice, then returns the actual document and `OK` sink with 3 flush calls. Disposing the document drops its ticket once; diagnostic accepted=2 remains historical |
+| `diagnostic_recovery(abandon: true)` | Same partial diagnostic and repaired document; report completion refuses before writing, retaining 2 pending bytes and the live document. Abandonment drops its ticket once and leaves report storage unchanged, without another body or flush attempt |
+| `body_failure_retains_document` | `++` is accepted only into the buffer. Its attempted drain refuses before the later `OK` write accepts anything; Body carries the actual document plus accepted=0 for that later write. Buffer cleanup discards `++`; document disposal drops its ticket once |
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
 | `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; an explicit scalar payload snapshots 7 while the qualified reference payload observes 8; a scalar default never converts a reference payload |
 | `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
@@ -68,7 +73,7 @@ specified disposal paths; the two counters exercise both.
 
 [Contextual cases](../../core-design.md#contextual-enum-cases) also work through the
 actual error wrappers and constructor function values, not just adjacent annotations:
-`map_err(.Read)?` resolves through the public map_err/try constraints, `.Utf8 { ... }`
+`map_err(.Read)?` resolves through the public map_err and propagation constraints, `.Utf8 { ... }`
 uses the already-applied function error type, and `.BadDigit(index)` tests cause's
 enum. An isolated `.Case` with no determined nominal context rejects even if its name
 is globally unique. For generic defaults, `.Item` selects a member of the already
@@ -125,12 +130,47 @@ reject on its possible success path, not silently read the counter early. Existi
 slot leases and loans published by Drop remain real after failed-operand cleanup.
 
 The handler's continue targets the enclosing loop and produces two attempts. In
-propagated, try inside the operand block returns Err(5) from the function before a
+propagated, ? inside the operand block returns Err(5) from the function before a
 Result reaches catch; the fallback 9 is never selected. Catch is not a throwing
 scope or callback. only_error uses public Result[never,i64], so no success edge
 constrains its recovered i64 result; ordinary unknown T would not grant that fact.
 Malformed unreachable handlers still diagnose, and ignoring an unresolved E does
 not infer never. Forwarding/typed wrappers must preserve these boundaries.
+
+## Diagnostics, recovery and retained completion
+
+diagnose_load borrows a caller-owned writer and acquires the original LoadError.
+Successful logging returns that actual error for recovery; logging refusal packages
+both it and the actual write diagnostic. The lexical handler acquires it only on the
+selected failure path. An owning map_err capture would acquire it on success too,
+breaking this helper's return path. No error union, implicit conversion, copy of the
+rejected input or special completion interface is needed.
+
+The diagnostic is deliberately a fixed encoded byte string, not an effectful Debug
+formatter or a whole-message retry receipt. A refused write can leave a prefix;
+this caller explicitly abandons its unsent diagnostic suffix. Its write error has no
+writer/input loan and survives subsequent repair and completion. Resuming that
+message instead requires an encoded owner/cursor and the continuing logical writer,
+as in the [text report](../text-records/README.md#resumable-text-delivery).
+
+Only after repair does diagnostic_recovery pass the actual Document into retained.run.
+The body returns it on success; write_loaded also returns it with a write error on
+body failure. Body(E) preserves only E, while Incomplete preserves the successful
+value and actual failed buffer. A Pending contains no reader or body to replay.
+The two completion branches therefore retry only completion or explicitly abandon
+its owners. No policy promises rollback, persistence or successful flush on Drop.
+
+body_failure_retains_document separately exercises the boundary before Ok(U):
+acceptance into a buffer is not external delivery, and a later call's accepted count
+is not whole-body progress. It preserves the document in E but deliberately returns
+no buffer for message retry. A policy preserving that buffer would need a different
+survivor type, not another interpretation of this one.
+
+These are complete source expectations, not Vero checking/native evidence. Allocation
+refusal, platform release and actual diagnostics formatting retain their separate
+qualification gaps. The [streaming pipeline](../streaming-pipeline/README.md) owns the
+reused Writer/Buffered and retained-completion helpers; this guide owns the combined
+loader's exact observations.
 
 Reader closures model memory and refusal, not an operating-system read. A general
 reader's E owns only what its API promises; `load` cannot fabricate lost input. The
@@ -139,5 +179,4 @@ Bytes conveniences, not an OOM injection or allocation-free setup guarantee.
 The decimal parser is reused from the [numeric specimen](../numeric-report/README.md).
 
 The expected future program result is exit 0 with no stdout/stderr. No execution
-is claimed. The [streaming pipeline](../streaming-pipeline/README.md) separately
-owns partial I/O and fallible completion scenarios.
+is claimed.

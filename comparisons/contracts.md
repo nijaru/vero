@@ -1227,7 +1227,7 @@ function through Try, while catch handles a returned value. The revised accepted
 design retains successful operand auxiliaries in the surrounding expression region
 and ends failed-operand auxiliaries before the handler; the current compiler's older
 both-path head cleanup is separate implementation evidence. Replacing either with a throwing scope changes control and temporary
-lifetimes. Specify outgoing payload protection, abandoned call reservations, partial
+lifetimes. Specify outgoing payload protection, abandoned call/construction reservations, partial
 initialization, handler selection during cleanup, and a failure raised by cleanup.
 Drop cannot silently acquire a new recoverable-abort path that skips remaining
 normal destruction. Typed abortive edges could use explicit return/cleanup blocks;
@@ -1235,12 +1235,23 @@ they need not use host unwinding or change the no-unwind trap contract.
 
 The [retained completion program](../docs/specimens/streaming-pipeline/retained/lib.vro)
 is already a control-inversion alternative with a precise live state: Pending owns
-the actual successful U and failed output. Two failed flushes followed by success
-run the body once and emit byte 9 once. A handler can encode this policy too, but
-resuming or retrying the whole body is not equivalent. An Err that accepted a prefix
+the actual successful U and failed output. Its [caller guide](../docs/specimens/streaming-pipeline/README.md)
+owns exact retry and abandonment observations. A handler can encode this policy too,
+but resuming or retrying the whole body is not equivalent. An Err that accepted a prefix
 must advance that attempt's cursor before retrying only its suffix on the same live
 output. Abandonment discards pending bytes; neither cancellation nor Drop certifies
 flush, release or external completion.
+
+The [combined loader growth case](../docs/specimens/error-composition/README.md#diagnostics-recovery-and-retained-completion)
+now separates diagnostic refusal, body failure and completion refusal in one caller.
+It retains the actual load error together with a logging failure, repairs that input,
+and retains the successful document through completion-only retry or abandonment.
+Body(E) retains only E's declared owners; preserving a document there requires
+packaging it explicitly. This reaffirms Result plus ordinary typed survivor policies
+for the selected baseline, not a universal completion framework. Typed abortive or
+contextual forwarding remains a serious authoring countermodel, especially for
+independent leaf failures, but still needs those local owner transfers and cleanup
+boundaries. This source integration adds no compiler/native qualification.
 
 ### Public effects must account for destruction
 

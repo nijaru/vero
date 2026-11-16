@@ -2804,6 +2804,15 @@ on None, but acquires its ticket on both. No Copy/static bound or caller-side
 reconstruction is justified. Observe retained counters through their ticket; disposal
 of these tickets has no publication destination, unlike a lease returning to a pool.
 
+The [combined diagnostic/recovery caller](specimens/error-composition/README.md#diagnostics-recovery-and-retained-completion)
+then preserves an actual load failure alongside a diagnostic-write refusal, repairs
+its input, and passes the resulting document through retained completion. Distinguish
+Body(E), whose E must own any retained document, from Incomplete, which owns the
+successful value and actual failed buffer. Message-prefix progress does not become
+whole-body progress or a retry receipt. Completion-only retry never reruns loading,
+formatting or the body; explicit abandonment still releases actual owners. The guide
+owns exact bytes, counters and retry observations.
+
 Qualify the following independent boundaries:
 
 - Extract `Result[T,never]` and a result with a proved empty nominal error in plain
