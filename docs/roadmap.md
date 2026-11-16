@@ -148,10 +148,50 @@ baseline is frozen nor a reason to design a universal memory/effect/staging syst
 ### Qualification paths through existing programs
 
 The [program map](README.md#contract-topics-and-combined-programs) owns topic-to-source
-navigation; [witnesses](design-witnesses.md) own expected outcomes. Reuse those programs
-rather than expanding the design-only corpus or adding another review procedure.
+navigation. Specimen guides own exact complete-program outcomes;
+[witnesses](design-witnesses.md) retain distinct controls and cross-contract obligations.
+Prefer those programs to a parallel demo collection or another review procedure.
 The [current reference](language.md) owns support, and [conformance](conformance.md#coverage-and-evidence-navigation)
 owns exact source/route evidence.
+
+#### Example priorities
+
+Update examples in this order, alongside dependency-closed compiler work rather
+than as a new project-wide gate:
+
+1. **Search and sort first.** Give the [existing slice algorithms](specimens/stdlib/README.md)
+   a short ordinary caller before their advanced controls. Grow from integers to
+   affine records with borrowed keys, then extract a helper and substitute a stateful
+   or fallible comparator across modules. Reuse the existing partial-permutation,
+   retry, stability and cleanup cases instead of writing another sort. Preserve the
+   distinction between lower_bound's insertion position and exact lookup. The next
+   example edit should improve this readable progression, not add more edge cases.
+2. **Integrate the records application.** Build on the
+   [everyday report](specimens/numeric-report/application/README.md) and
+   [text index](specimens/text-records/README.md): load, validate, sort/index, query,
+   edit or reload, and report. Show when a borrowed result suffices and when an owned
+   result is worth its copying or retention cost. Reuse the existing loader,
+   algorithms, diagnostic recovery and completion policies; do not concatenate all
+   their controls into main or invent a second parser. Carry helper extraction,
+   callback substitution and retained results through this ordinary application.
+3. **Graph traversal is the next new DSA candidate, not a delivery prerequisite.**
+   Add a bounded BFS/path-reconstruction caller only if it exposes a distinct gap:
+   cycles and shared subgraphs, owned adjacency storage and node IDs, borrowed payload
+   inspection, and a retained path across helper boundaries. Start with fixed topology
+   during traversal; compare ID-based storage with reference-based access before
+   adding mutation or deletion. This does not require a graph framework, new standard
+   containers, GC, concurrency or generational-handle machinery. If the existing
+   records/iteration programs answer the same question, reuse them instead.
+
+Keep normal source readable without hiding costs or invalid operations. Keep deeper
+resource and abstraction pressure in the existing pipeline, closure and shared-registry
+specimens; a basic DSA example need not reproduce them. Compare a credible
+alternative on the same task when a choice matters, including its simpler cases and
+Vero's exclusions, rather than selecting only examples that favor the baseline.
+Update accepted-design specimens to the current contract, but migrate runnable
+examples with the compiler. Design-only source remains labeled until its actual
+entry point is checked and executed; documentation or graph checks are not that
+qualification.
 
 | Required flow | Dependencies to qualify together |
 |---|---|
