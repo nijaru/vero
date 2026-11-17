@@ -18,7 +18,7 @@ fn main() -> Result[void, AppError] {
     let summary = report_document(ref document, mut keep, mut output) catch failure => {
         return Err(.Report { document, failure })
     }
-    output.flush() catch error => {
+    io.Output.flush(mut output) catch error => {
         return Err(.Flush { document, summary, error })
     }
     Ok(())

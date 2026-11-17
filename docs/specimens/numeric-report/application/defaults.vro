@@ -1,6 +1,7 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
 
 import std.cell
+import "../../text-records/document" as records
 
 struct DefaultSlot[F] { item: F }
 
@@ -49,6 +50,62 @@ fn default_transport() -> bool {
         and first == 1 and second == 3 and third == 7 and hidden_value == 3)
 }
 
+fn default_identity[T](value: T = 7u8) -> T { value }
+
+fn fallback_identity[T = u64](value: T = 7u8) -> T { value }
+
+fn default_earlier[T](earlier: u8, value: T = earlier) -> (u8, T) {
+    (earlier, value)
+}
+
+fn default_pair[T](first: T = 3u8, second: T = 4u8) -> (T, T) {
+    (first, second)
+}
+
+fn default_array[T = u64, const N: int = 3](value: Array[T, N] = [1u8; 2])
+    -> Array[T, N] { value }
+
+fn identity_full[T, F](item: F, value: T) -> T
+where F: fn(value: T) -> T {
+    item(value: value)
+}
+
+fn default_type_inference() -> bool {
+    let stored = DefaultSlot { item: default_identity }
+    let item = preserve_item(stored.item)
+    let omitted = item()
+    let supplied = item(9u64)
+    # No expected u8 or numeric literal type selects these omitted arguments.
+    # Their initializer constraints must precede the T=u64 / N=3 fallbacks.
+    let fallback = fallback_identity()
+    let fallback_supplied = fallback_identity(10u64)
+    let array = default_array()
+    let supplied_array = default_array([2u64; 4])
+    let (earlier, copied) = default_earlier(11u8)
+    let (other_earlier, other) = default_earlier(12u8, 13u64)
+    let (first, second) = default_pair()
+    let (left, right) = default_pair(first: 5u8)
+    let (before, after) = default_pair(second: 6u8)
+    let (wide_first, wide_second) = default_pair(14u64, 15u64)
+    # Abstract bounds and pointers require every argument; no default is adapted.
+    let forwarded = identity_full(default_identity, 16u64)
+    let pointer: fnptr(u64) -> u64 = default_identity
+    let projected = pointer(17u64)
+    # Supplying an affine owner neither selects u8 nor requires Copy.
+    let log = cell.BorrowCell.new(0)
+    let guard = item(default_owner(log))
+    let constructed = default_observed(log) == 1
+    let _ = guard
+    (omitted == 7 and supplied == 9 and fallback == 7 and fallback_supplied == 10
+        and array.len() == 2 and array[0] == 1
+        and supplied_array.len() == 4 and supplied_array[0] == 2
+        and earlier == 11 and copied == 11 and other_earlier == 12 and other == 13
+        and first == 3 and second == 4 and left == 5 and right == 4
+        and before == 3 and after == 6 and wide_first == 14 and wide_second == 15
+        and forwarded == 16 and projected == 17 and constructed
+        and default_observed(log) == 15)
+}
+
 fn default_event(log: ref cell.BorrowCell[int], digit: int) {
     var writer = log.try_write().unwrap()
     let mut value = writer.get_mut()
@@ -92,6 +149,68 @@ fn default_run[origin log](log: ref[log] cell.BorrowCell[int], refuse: bool,
     owner: DefaultGuard[origin log]) -> Result[int, DefaultFailure] {
     default_event(log, 4)
     Ok(checked + after)
+}
+
+struct DefaultPolicy[origin log] { guard: DefaultGuard[origin log] }
+impl[origin log] DefaultPolicy[origin log] {
+    pub fn call(mut self: Self, value: u64) -> bool {
+        default_event(self.guard.log, 4)
+        value >= 20
+    }
+}
+
+fn default_policy[origin log](log: ref[log] cell.BorrowCell[int], refuse: bool)
+    -> Result[DefaultPolicy[origin log], DefaultFailure] {
+    let guard = default_owner(log)
+    let _ = default_check(log, refuse)?
+    Ok(DefaultPolicy { guard })
+}
+
+enum DefaultPolicyFailure { Prepare(DefaultFailure), Summary(SummaryFailure) }
+
+fn default_policy_summary[origin log, P](
+    document: ref records.Document, log: ref[log] cell.BorrowCell[int], refuse: bool,
+    keep: mut P = mut default_policy(log, refuse).map_err(.Prepare)?,
+) -> Result[Summary, DefaultPolicyFailure]
+where P: mut fn(u64) -> bool {
+    default_event(log, 3)
+    summarize(document, keep).map_err(.Summary)
+}
+
+fn default_factory_effects() -> Result[bool, FixtureError] {
+    let document = policy_document(b"a=10\nb=25\n")?
+    let failed = cell.BorrowCell.new(0)
+    let refused = match default_policy_summary(ref document, failed, true) {
+        Err(DefaultPolicyFailure.Prepare(DefaultFailure.Refused)) => true,
+        _ => false,
+    }
+    let omitted = cell.BorrowCell.new(0)
+    let selected = default_policy_summary(ref document, omitted, false).unwrap()
+    let overflow = policy_document(b"a=18446744073709551615\nb=20\n")?
+    let body = cell.BorrowCell.new(0)
+    let body_failed = match default_policy_summary(ref overflow, body, false) {
+        Err(DefaultPolicyFailure.Summary(SummaryFailure {
+            partial, row, cause: SummaryCause.Sum(NumericError.Overflow),
+        })) => row == 2 and same_summary(partial, 1, u64.max),
+        _ => false,
+    }
+    let supplied = cell.BorrowCell.new(0)
+    var visits: int = 0
+    var keep = fn[ref supplied, mut visits](value: u64) -> bool {
+        default_event(supplied, 4)
+        visits += 1
+        value >= 30
+    }
+    # This closure is not DefaultPolicy. Even refuse=true cannot run its default.
+    let other = default_policy_summary(ref document, supplied, true, mut keep).unwrap()
+    let _ = keep
+    # Omission: one construction/check, body, two visits, then auxiliary guard drop.
+    # Refusal cleans its guard before returning; supplying runs only body/visits.
+    Ok(refused and default_observed(failed) == 125
+        and same_summary(selected, 1, 25) and default_observed(omitted) == 123445
+        and body_failed and default_observed(body) == 123445
+        and same_summary(other, 0, 0) and default_observed(supplied) == 344
+        and visits == 2)
 }
 
 fn default_prologue() -> bool {

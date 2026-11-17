@@ -9,8 +9,8 @@ import std.alloc
 
 fn compare_routes(document: ref Document) -> Result[void, SummaryFailure] {
     let direct = summarize(document)?
-    let compute = summarize_with
-    let indirect = compute(document, keep_all)?
+    let compute = preserve_item(summarize)
+    let indirect = compute(document)?
     assert(direct.count == indirect.count and direct.sum == indirect.sum)
     let minimum = 20u64
     let selected = compute(document, fn [minimum](value: u64) -> bool {
@@ -71,6 +71,6 @@ fn show_twice[...T: fmt.Display](values: ...ref T) -> Result[void, io.IoError] {
 
 fn write_and_keep[W: io.Write, T: fmt.Display](mut output: W, value: T)
     -> Result[T, (T, W.Error)] {
-    print_to(mut output, value) catch error => { return Err((value, error)) }
+    print(value, to: mut output) catch error => { return Err((value, error)) }
     Ok(value)
 }
