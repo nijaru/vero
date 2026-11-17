@@ -695,10 +695,18 @@ source forms or implemented capabilities.
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
 | Operational restrictions | Core selects opt-in closed ceilings as the extension direction, separate from access, concurrent sharing and representation. Specify their destruction-aware calculus and signature syntax using a host/restricted numeric scan, including an empty scan whose owned callback logs only on Drop, input acquisition, defaults, indirect calls, error paths and recursive cleanup. Unknown behavior grants no guarantee; no-wait is not a deadline | An already specified source effect facility, general inferred rows/handlers or one universal target execution model |
 
-Safe references need a documented operational memory model before aggressive
-aliasing assumptions or public unsafe APIs: provenance, initialization, alignment,
-interior mutation, and foreign access cannot be inferred from mut spelling alone.
-Keep solver/proof tools optional; source safety cannot rely on an unqualified solver.
+Safe references need a documented operational memory model, not only consistent
+signatures and rejection examples. Start with a bounded single-threaded core that
+combines descriptor transfer/reborrowing, initialization, outgoing loans, cleanup
+publication, checked interior guards and managed final release. Check permitted
+continuation as well as rejection, including a destroyed carrier whose published
+loan survives. Relate the model separately to source elaboration and checked/native
+transitions: a model supplied with resolved loans does not validate their inference.
+This need not settle the concurrent model before independent CPU qualification.
+Before aggressive aliasing assumptions or public unsafe APIs, additionally settle
+provenance, alignment, interior mutation and foreign access; mut spelling alone is
+not that contract. Keep solver/proof tools optional; source safety cannot rely on
+an unqualified solver.
 Before proposing verification interfaces, select a concrete property and state its
 assumptions, memory model, and trusted lowering/runtime boundary. Reuse authoritative
 checked facts rather than reconstruct semantics in a separate tool. A proof against
