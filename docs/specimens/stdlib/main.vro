@@ -26,6 +26,21 @@ fn find_sorted(ref values: Slice[i64], key: i64) -> Option[int] {
 
 fn search_and_sort() -> bool {
     var values: Array[i64, 5] = [9, 4, 2, 7, 4]
+    slices.insertion_sort(mut values, integer_order)
+    let found = match find_sorted(values, 4) {
+        Some(1) => true,
+        _ => false,
+    }
+    let absent = match find_sorted(values, 5) {
+        Option.None => true,
+        _ => false,
+    }
+    let expected: Array[i64, 5] = [2, 4, 4, 7, 9]
+    equal(values, expected) and found and absent
+}
+
+fn composed_sort_and_search() -> bool {
+    var values: Array[i64, 5] = [9, 4, 2, 7, 4]
     let key: i64 = 4
     var started: int = 0
     var completed: int = 0
@@ -193,7 +208,8 @@ fn callback_outcomes() -> bool {
 }
 
 fn main() -> i64 {
-    if (search_and_sort() and integer_boundaries() and signed_bounds() and sorted_and_reverse()
+    if (search_and_sort() and composed_sort_and_search()
+        and integer_boundaries() and signed_bounds() and sorted_and_reverse()
         and records.check() and iteration.check() and callback_outcomes()
         and fallible_sort_and_search(None) and fallible_sort_and_search(Some(10))
         and registry.reentrant_cleanup() and registry.recovery_helpers()) {

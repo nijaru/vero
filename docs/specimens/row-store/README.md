@@ -55,7 +55,7 @@ Do not extrapolate its recovery to unknown T or Drop.
 
 ## Fallible collection and continuation
 
-The generic insert function forwards unknown T into any Store[T]; fold.run fixes
+The generic insert function forwards unknown T into any Store[T]; fold.try_run fixes
 its T and store type once while preserving fresh invocation borrows. The first
 bounded insertion grows the actual List. Its limit then rejects row 20 before any
 allocation attempt for that item, returning its owner rather than a replacement row.

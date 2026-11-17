@@ -429,7 +429,7 @@ project growth rather than unfamiliar punctuation. The maintained contracts are 
 |---|---|---|
 | Extract a helper in a local callback without accidentally transferring the whole resource | Demand-inferred borrowed/owned captures, stable declaration/path order; deliberate value snapshots remain explicit | Borrowing a broader helper input can restrict more mutation; escaping a local borrow still rejects |
 | Match or iterate a temporary-backed view without naming unrelated plumbing first | Expression/iteration/iterator-specific support regions | Longer resource retention is observable; arm-owned locals cannot escape and failed conditional support cleans before else |
-| Add recoverable failure to a comparator/step without selecting a parallel algorithm family | Public indexed Outcome protocol for independently fixed success shapes | More advanced library signatures; independent error domains remain explicit and custom carriers may have effects |
+| Add recoverable failure to a comparator/step and compose generic phases | Plain and try_ entry points over shared Result-based engines | Adding callback failure changes the entry-point name; actual error domains remain explicit, without completion-family bounds or constructor effects |
 | Add logging to affine generic code or reuse the same presentation helper in a service | Shared mapped packs, recoverable print/print_to, explicitly fatal print_or_exit | Actual borrow conflicts still reject; logging is not pure or atomic and partial-output recovery needs an encoder |
 | Share a cache or graph node without cloning arbitrary resource payloads | Checked BorrowCell protocol plus explicit Shared identity | Runtime Busy/exhaustion, guard leases, reentrant destruction order, no concurrent-sharing or cycle-collection promise |
 | Review a library refactor or reproduce a build | Stable public API artifacts and declared complete build inputs | Shape equality is not behavior/ABI equality; no current command implementation or reproducibility qualification |
@@ -441,6 +441,40 @@ aliasing model is solved. Dynamic dispatch, structured concurrency, C/foreign me
 public operational restrictions and accelerator execution still need complete project
 contracts. CPU scalar algorithms cannot qualify those boundaries or establish
 performance portability. No benchmark or whole-language soundness result is claimed.
+
+### Generic algorithm sequencing
+
+The [complete sort/search and iterator callers](../docs/specimens/stdlib/README.md)
+compare three Result-based library policies on the same refactor: compose sort then
+lower-bound with one stateful comparator, preserve failure after earlier exchanges,
+and instrument the whole call without skipping the after-record on Err.
+
+| Policy | Ordinary call | Generic composition cost |
+|---|---|---|
+| Indexed completion protocol | One name accepts plain or Result callback | A public Returned family need not itself be branchable; sequencing requires stronger bounds or explicit normalization and final reconstruction. Custom completion constructors may have effects. |
+| Always Result | One fixed Result-based engine | Plain callers supply success adapters and extract an explicitly empty error, even for common direct calls. |
+| Selected paired entry points | Plain callback uses the base name; Result callback uses try_ | Plain facades contain explicit Result/never adapters. Adding callback failure changes a name, but generic fallible phases sequence through ordinary Result without completion-family machinery. |
+
+The previous indexed Outcome choice was coherent, but its reduced call-site
+punctuation hid that public composition boundary. It is withdrawn as the standard
+algorithm protocol, not declared unsound or impossible to implement. General
+associated types, positive emptiness proofs and coherent implementation selection
+remain useful independently. No custom carrier law is silently inferred.
+
+The separately authored audit.call illustrates a different requirement: it returns
+the actual arbitrary R unchanged after recording completion. It needs no carrier
+interpretation under any of the three policies. Using ? before the after-record
+would change observable behavior. Fallible instrumentation would need its own error
+and survivor policy; neither Result nor effects eliminates that choice.
+
+The selected source keeps the short introductory sort/search separate from these
+instrumented controls. Success requires 11 comparisons; failure on comparison 10
+is in search after sorting has finished. Affine records also exercise failure on
+comparison 2, actual partial permutation, retry, query cleanup and original-owner
+destruction. These are design obligations, not executed Vero tests, measured
+authoring cost or evidence that adapter branches always disappear. Callback try_
+entry points do not restore fatal allocation APIs: allocation refusal stays explicit
+even where callbacks are plain.
 
 ### Cross-target reuse without a second language
 

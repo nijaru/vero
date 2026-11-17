@@ -97,11 +97,12 @@ abstraction comparison, not a reason to standardize another helper. Neither requ
 Copy on its state, iterator or error. With a Result-returning step, fold returns the
 actual remaining iterator, current state and callback error. Its failed item has
 already been acquired: it is not in the remainder, and survives only if retained by
-the callback/error. The callback may have changed state before error. fold.run
-branches through Outcome and passes that post-step state, iterator and error to
-its failure constructor, not a pre-step snapshot. A custom Outcome's Returned
-family need not preserve the same recovery bundle. There is no callback introduced
-to package failure and no rollback. The existing
+the callback/error. The callback may have changed state before error. fold.try_run
+returns that post-step state, iterator and error in FoldError, not a pre-step
+snapshot. fold.run accepts a void-returning step and returns S directly; its
+explicit Result/never normalizer shares the same engine, with an empty FoldError
+residual. It retains the actual iterator so the owned step still cleans up first.
+Neither path introduces a failure-packaging callback or rollback. The existing
 fold_returns_mutated_state driver requires returned state 1. The helper acquires F
 by value and cleans up that value on exit; mutable invocation does not destroy captures after
 each step. Owned callback state is not returned for continuation. Keeping it requires

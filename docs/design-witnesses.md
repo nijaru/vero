@@ -2714,7 +2714,7 @@ where type[make_selector as fn(minimum: u64) -> _].Output: Copy {
 - Query a function with an invalid applied Array length or unmet public bound:
   reject even if its output is void. Query a private constructor or ambiguous call
   shape: reject rather than using a desired output to select it. Whole Result
-  outputs, Outcome's three parameters, canonical defaults and ordinary numeric
+  outputs, fixed callback success shapes, canonical defaults and ordinary numeric
   fallback retain their existing contracts. No query executes an operation or
   strengthens opacity, Copy, cleanup or readiness.
 
@@ -3390,8 +3390,9 @@ separation internally; unequal dynamic indexes alone grant no borrowing privileg
 stop after earlier swaps: preserve the actual permutation and E, not rollback.
 Unordered pairs not visited are not certified absent. Inconsistent/stateful callbacks
 must not justify unchecked accesses or implicit compiler laws; ordering/search result
-guarantees require an appropriate consistent comparison policy. Use the same Outcome-indexed API for Ordering and Result[Ordering,E] callbacks,
-without a pure-wrapper lambda or fabricated failure branch.
+guarantees require an appropriate consistent comparison policy. Plain Ordering
+callbacks use insertion_sort; Result[Ordering,E] callbacks use try_insertion_sort.
+Their explicit normalizer shares the Result engine without a fabricated failure.
 
 ## Slice algorithms
 
@@ -3440,31 +3441,46 @@ fn end_equal_swap() {
 Each traps before any mutation despite equal indexes. A failed swap must not lose,
 duplicate or destroy an element; no execution of these design controls is claimed.
 
-### Fixed-shape outcome refactors
+### Plain and fallible algorithm refactors
 
-The stdlib callback_outcomes caller uses the same sort name for a plain contextual
-Ordering callback and a callback returning Result with integer-literal error 7.
-The latter must infer its error as int, not default it to never. The plain contextual
-.Less/.Greater/.Equal resolves through the declared R=Ordering fallback only after
-ordinary constraints. A determined Result output cannot be overwritten by that
-fallback. An all-Ok callback with no error constraint still diagnoses a missing E;
-a desired completion type is not permission to invent a failure interpretation.
+The stdlib callback_outcomes caller uses insertion_sort for a contextual Ordering
+callback and try_insertion_sort for Result with integer-literal error 7. The latter
+infers int, not never. The plain contextual .Less/.Greater/.Equal has an independently
+known Ordering output; the fallible interface supplies a Result shape. An all-Ok
+callback with no error constraint still diagnoses a missing E. Neither a callback
+body nor a desired completion changes the selected entry point.
 
-The caller also selects Some(Ok(7)) through a plain Option-valued callback: the nested
-Result remains selected data, not an automatically propagated error. An explicitly
-outer Result[Option[Result[T,E]],F] interprets only F. The same rule must hold through
-named, pointer-compatible and generic callback interfaces without body specialization.
+The ordinary search_and_sort caller stays free of instrumentation machinery. The
+separate composed_sort_and_search and fallible_sort_and_search controls use the
+generic ordered module and a separately authored audit.call. Sort then search
+borrow the same actual comparator; on [9,4,2,7,4], sort takes eight comparisons and
+lower-bound for 4 takes three more, yielding 1. Failure at comparison 10 retains
+the sorted values and actual error, with no second-phase reconstruction or replay.
+The audit's arbitrary R is stored, its completion count incremented, then returned;
+both success and Err record started/completed = 1/1. Propagating before the second
+record is a regression, not an equivalent logging wrapper.
+
+The callback_outcomes caller selects Some(Ok(7)) through plain find_map. The separate
+terminal_callbacks control preserves Some(Err(7)) as data and
+Ok(Some(Err(7))) through try_find_map; only the outer Result is interpreted.
+Named items and generic forwarding must preserve that same output contract without
+body specialization. A try_find refusal on call 3 leaves the source ready to yield
+3 through plain find; an exhausted source must not invoke its predicate.
 
 The records caller's plain_fold_ownership supplies a void-returning named step and
 receives its affine Watched state directly, with value 3 and Drop count zero. It
 disposes that actual state once, then observes the parent count one. This requires
-public structural emptiness of FoldError[I,S,never], not a Copy bound on S or a fake
-error/wrapper. Existing fallible row-store folds still return their actual progressed
-iterator/state/error. Lending refusal likewise keeps the actual selected candidate.
+public structural emptiness of the normalizer's FoldError[I,S,never], not Copy on S
+or a fake error. Fallible row-store folds still return actual progressed
+iterator/state/error; lending refusal keeps its actual selected candidate. Keep
+callback-before-source cleanup through the plain facade as well as the Result engine.
 
-Custom conditional Outcome headers must retain all proof obligations even after an
-associated equation unifies. Multiple structurally possible headers cannot be chosen
-from desired Returned, failed prerequisites or a favorable constructor body.
+The affine records also pass through the generic ordered helper and audit: failure
+on comparison 2 preserves serials 1,0,2 and count 2; retry produces 1,2,0 and position
+0. Each temporary query owner is destroyed once before its scalar result is used,
+without destroying any stored element. All three elements remain live until array
+disposal, then each original drop counter becomes one. No custom completion carrier
+or favorable associated-type equation is needed for this generic sequencing.
 
 ## Pipe argument slots
 

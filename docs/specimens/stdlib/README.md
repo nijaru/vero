@@ -11,6 +11,8 @@ uses these same algorithms rather than maintaining another implementation.
 [iteration/lib.vro](iteration/lib.vro) exercises affine owners, mutable references, and
 buffer-reusing lenders. [registry/lib.vro](registry/lib.vro) composes shared identity,
 checked interior storage and reentrant resource cleanup through ordinary helpers.
+[ordered/lib.vro](ordered/lib.vro) composes sort and search through one retained
+comparator; [audit/lib.vro](audit/lib.vro) forwards any result without interpreting it.
 All callers share the driver, not a separate test protocol.
 
 ## Start with ordinary sort and search
@@ -42,11 +44,12 @@ checks the candidate separately when it needs exact lookup.
 `insertion_sort(data, compare)` stably sorts in place when the callback describes
 a consistent strict weak order: Equal denotes its equivalence classes. It compares
 the current element with its predecessor and exchanges only on Less. Equal owners
-never cross. One Outcome-indexed API accepts plain Ordering or Result[Ordering,E]
-comparators: the respective completions are void and Result[void,E]. lower_bound
-likewise completes as int or Result[int,E]. There are no parallel try_ aliases or
-pure-wrapper lambdas. Neither algorithm requires Copy, static data, a new ordering
-trait or compiler knowledge of comparator bodies.
+never cross. Plain Ordering comparators use insertion_sort and lower_bound, returning
+void and int. Result[Ordering,E] comparators use try_insertion_sort and try_lower_bound,
+returning Result[void,E] and Result[int,E]. Each plain facade explicitly borrows its
+actual callback into a Result/never normalizer over the same fallible engine. Callers
+choose the entry point; neither requires Copy, static data, a new ordering trait or
+compiler knowledge of comparator bodies.
 
 A comparison error stops before that comparison's exchange. It returns the actual
 E, leaves all elements initialized in their current permutation, and does not roll
@@ -118,8 +121,10 @@ change independent context; returning Ordering is not a purity promise. A callba
 is passed by ordinary value: a named function copies, an affine closure transfers,
 and `mut compare` retains the caller's environment/state through ordinary
 [callable forwarding](../../core-design.md#receiver-adjustment-and-function-values).
-Only slots needing exclusive invocation are var. The same checked loop explicitly
-branches through Outcome and passes actual owners to its completion constructors.
+Only slots needing exclusive invocation are var. The shared Result engine explicitly
+propagates the actual E; plain facades extract their publicly uninhabited residuals.
+Owned-source facades retain their source so callback cleanup still precedes source
+cleanup. There is no custom completion-constructor dispatch.
 Inferred or explicit captures retain their own public invocation/access contracts;
 immutable owned configuration captures remain read-only.
 Borrowed forwarding does not destroy the target environment.
@@ -135,7 +140,9 @@ returns 0 only if all checks hold.
 |---|---|---|
 | `search_and_sort` | `[9,4,2,7,4]` sorts to `[2,4,4,7,9]`; exact lookup of 4 returns Some(1), and 5 returns None | Ordinary owned input, explicit exclusive sorting, shared exact-search helper and a local key that does not escape |
 | `signed_bounds` | Optional lookups at -1, int.min and int.max return None; negative slicing returns Bounds; empty reverse traversal visits nothing and ends at -1 | Signed endpoints without unsigned wraparound or unchecked access |
-| `callback_outcomes` | Comparison error 7 precedes exchange; a plain contextual Ordering comparator then sorts `[2,1]`; find_map returns Some(Ok(7)) as data | Outcome inference, failure order and no implicit peeling of nested Result |
+| `composed_sort_and_search` | Generic sort then lower-bound returns 1 from `[9,4,2,7,4]`, using the same comparator for 11 comparisons; audit starts/completes once | Explicit child forwarding across phases, plain facade, arbitrary-R instrumentation |
+| `fallible_sort_and_search` | Success returns 1 after 11 comparisons; failure at comparison 10 occurs after sorting and returns the actual error with sorted values retained; audit starts/completes once in either case | Fixed Result sequencing, error in the second phase, generic item transport and no early propagation before audit completion |
+| `callback_outcomes` | Comparison error 7 precedes exchange through try_insertion_sort; a plain contextual Ordering comparator then sorts `[2,1]`; find_map returns Some(Ok(7)) as data | Fixed callback shapes, numeric error inference and no implicit peeling of nested Result |
 | `integer_boundaries` | Empty search returns 0; empty/singleton sorts make no comparisons. `[3,1,2,1]` becomes `[1,1,2,3]`; keys 0,1,2,3,4 yield positions 0,0,2,3,4; singleton keys before/at/after yield 0,0,1 | Endpoints, duplicate-first behavior, inferred named function value, unchanged generic API |
 | `sorted_and_reverse` | Four sorted integers need 3 comparisons; reverse order needs 6 and produces the same ascending values | Retained mutable callback state, best/worst paths, no owner replacement |
 | `records.check` | Borrowed keys start as b,a,a with serials 0,1,2. Failure on comparison 2 leaves serials 1,0,2 and call count 2. Retry yields 1,2,0; search with a block-local key selects serial 1 after the key ends | Actual error/state, partial permutation, stable equivalence, heterogeneous key and independent result validity |
@@ -201,10 +208,11 @@ retains its ordinary effects; neither mode makes items borrow-free or establishe
 that all backing loans ended. The lending selectors remain borrowed: their result
 may depend on the source's actual reusable storage, not a dying local source.
 
-find_map has one Outcome-indexed loop for Option[O] and Result[Option[O],E]
-callbacks; its completion is respectively Option[O] or Result[Option[O],E]. find
-similarly interprets bool or Result[bool,E] predicates. The lazy pure FilterMap.next
-delegates to find_map; map/filter retain ordinary complete output-as-data semantics.
+find_map accepts Option[O] callbacks and returns Option[O]; try_find_map accepts
+Result[Option[O],E] callbacks and returns that fixed Result shape. find and try_find
+likewise distinguish bool from Result[bool,E] predicates. Plain facades explicitly
+normalize callbacks over shared Result loops. The lazy pure FilterMap.next delegates
+to find_map; map/filter retain ordinary complete output-as-data semantics.
 There is no callback-output lift or body-dependent carrier search. Private FilterMap[I,F,O] stores I and F;
 O selects its output contract without an extra runtime field, an unconstrained impl
 parameter, or a new callable-output projection. Each adapter invokes its callback
@@ -251,9 +259,10 @@ binders: parent reuse remains valid, its scalar reaches 7, and the array becomes
 Repeating the selected type in an annotation cannot change move to reborrow; changing
 declaration-visible Copy evidence can change acquisition.
 
-`find_lending` uses the same fixed bool-success-shape Outcome protocol for plain
-and Result callbacks, selecting Option[Item] or Result[Option[Item],(E,Item)]. It
-borrows one mut[s] L input and requires its predicate at fresh family origins over the full L: origin call domain.
+`find_lending` accepts bool predicates and returns Option[Item]; `try_find_lending`
+accepts Result[bool,E] and returns Result[Option[Item],(E,Item)]. Both borrow one
+mut[s] L input and require their predicate at fresh family origins over the full
+L: origin call domain.
 A fixed Item[origin s] predicate is insufficient: mutable callback state could save a
 source view, return false, and leave the source borrowed at retry. Fresh outer ref Item
 inspection alone prevents candidate-slot escape, not copying carried source data.
@@ -261,14 +270,14 @@ The higher-ranked family contract prevents retaining a new invocation-dependent
 view in fixed predicate storage; independent data publication keeps its real loans.
 It does not require static sources or configuration that outlives the selected item.
 
-On predicate error, find_lending returns `(E, L.Item[origin s])`, the actual cause and
+On predicate error, try_find_lending returns `(E, L.Item[origin s])`, the actual cause and
 candidate, rather than destroying the candidate or demanding a borrowed-error family
 from the predicate. The caller can inspect that owner, discard it to release the
 source, or copy independently carried shared data and keep the source suspended
 after wrapper disposal. No new HKT or predicate protocol is needed. A caller wanting
 only the cause must explicitly discard the item; resource recovery is not implicit.
-For a plain predicate, `(never, Item)` is publicly uninhabited; the plain Outcome
-implementation therefore completes as Option[Item] without fabricating an error. False candidates
+For a plain predicate, `(never, Item)` is publicly uninhabited; the explicit normalizer
+and ordinary ? therefore complete as Option[Item] without fabricating an error. False candidates
 undergo complete cleanup before retry; accepted/error items retain their actual
 invariant family and source loans. Exclusive-inner data inspected through ref Loan
 does not acquire a longer origin merely because the outer item can be returned.
@@ -298,6 +307,7 @@ These are design obligations, not execution results:
 | `refusal_and_remainder` | Callback consumes 2 then returns the actual owner 7 in error on call 2; iterator still yields 9; source hook stays 0 until caller disposal, then 1; all item counters end at 1 | Borrowed generic source, owned error, remainder and deferred source cleanup |
 | `owned_cleanup(false/true)` | Reject 2, return actual owner 7 on success/error; source hook and callback guard already report 1 while item count is 0; after disposal all item counts are 1 | Unknown iterator/callback cleanup must protect the outgoing owner on both paths |
 | `copy_snapshot` | Direct Copy input selects 0 without moving its original cursor; mut input selects 0 and advances that cursor to 1 | Ordinary value acquisition, not forced transfer or implicit source borrowing |
+| `terminal_callbacks` | try_find returns cause 7 on call 3, then plain find resumes at 3; an exhausted try_find makes no callback call. Plain find_map returns Some(Err(7)); try_find_map returns Ok(Some(Err(7))) | Actual progress, explicit entry-point choice and nested Result preserved as data |
 | `lending_selection` | Input `[3,11,5,21]` selects 11 then 21; observed prior releases are 1 then 3, mutation to 99 succeeds after local configuration ends, final releases 4 and exhaustion None | Non-Copy rejected-item cleanup, invariant accepted family, nonstatic source and short-lived predicate |
 | `lending_refusal` | Reject/drop 3, return actual loan 11 with cause and release count still 1; caller disposal increments it to 2 | Custom-Drop candidate is protected on error, not destroyed by the selector |
 | `borrowed_error` | Err returns cause and actual candidate 8; a copied shared error view survives candidate disposal. After its last use selection returns validated 13 | Source-loan retention, whole-candidate error recovery, an actually invariant family (shared data plus a validation-function input) |

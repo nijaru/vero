@@ -83,7 +83,7 @@ Use [the application loader and path control](application/README.md) with the
   the generic fold must return that actual mutated state, not reconstruct old state.
 - Capture state and iterator into an owning map_err callback. Their acquisition is
   unconditional even on success, so they are unavailable for the next loop iteration.
-  Keep the consuming match in fold.run.
+  Keep the consuming match in fold.try_run.
 - Expect the failed item in the returned remainder. next already removed it; the
   callback may transfer it into E or destroy it. Resume policy must account for that.
 - Resume with a fresh mutable callback and assume its private counter/resources were

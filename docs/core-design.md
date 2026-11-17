@@ -170,10 +170,10 @@ selection. Naming a producer is a real API restructure, not lossless reflection.
 Result-first failure keeps immediate, stored and retained outcomes in the same
 ordinary value and ownership model. Explicit propagation keeps sequential code
 direct; lexical recovery need not introduce a callback or capture. Independent
-errors use ordinary domain types and explicit mapping. Outcome-indexed fixed-shape
-algorithms accept plain and Result callbacks through one public API; unconstrained
-mapping preserves results as data. Neither inserts a second failure channel or
-implicit output lifting.
+errors use ordinary domain types and explicit mapping. Fixed-shape algorithms offer
+plain and callback-fallible entry points over shared Result-based engines;
+unconstrained mapping preserves results as data. Adding callback failure changes
+the selected entry point, not the failure model. Neither inserts implicit lifting.
 
 Allocation refusal follows that same Result model rather than requiring an alternate
 try-prefixed call graph. A helper that starts allocating must expose or handle that
@@ -2621,7 +2621,8 @@ obligation. Publish implementation evidence and derived trait implications only 
 those obligations independently prove. An assumed requested bound, recursive goal or
 exhausted budget supplies no proof. Multiple compatible heads need independent
 constraints or explicit arguments; failure cannot retry another interpretation.
-This is general constrained trait resolution, not an Outcome-only compiler privilege.
+This is general constrained trait resolution; no library-specific compiler privilege
+or private method body supplies implementation evidence.
 
 Callable Self requirements use the ordinary invocation contract, including access,
 labels, origin binders/domains, results, and cleanup. An ordinary trait plus a
@@ -2833,9 +2834,9 @@ Iterator has one next/Item protocol. Result-valued items represent per-step
 outcomes without a second throwing next channel. Ordinary map preserves the
 callback's entire output, even when that output is itself Result data; it does
 not automatically flatten or propagate it. Terminal traversals/selectors use the
-Outcome protocol below for independently fixed success shapes; explicit wrappers
-may still produce Result[T,never]. A plain callback returning T does not silently
-become a callback returning Result[T,E].
+plain and callback-fallible entry points below. Explicit adapters may produce
+Result[T,never]; a plain callback returning T does not silently become a callback
+returning Result[T,E].
 
 Independent source and callback errors use ordinary domain types and explicit
 mapping. No root with_error adapter, automatic error sum, implicit boxing or
@@ -2856,91 +2857,86 @@ contract. Dropping temporary predicate configuration does not end loans in the
 selected item or error. These obligations apply to ordinary Result payloads,
 not a separate error-origin family attached to the callable.
 
-### Outcome-preserving algorithms
+### Plain and fallible algorithms
 
-Fixed-success-shape algorithms use the ordinary public std.ops protocol below to
-accept plain or Result-producing callbacks through one API. This replaces paired
-pure/fallible traversal wrappers; it adds no implicit success lifting, throwing
-channel, associated type-level function or specialized-body checking.
+Algorithms with a fixed callback success shape have plain and callback-fallible
+entry points. The plain entry accepts Ordering, bool, Option[O] or void as appropriate;
+the corresponding try_ entry accepts Result of that shape and an explicit error
+domain. Generic composition uses fixed Result success/error types, not a public
+completion-carrier family whose Returned type might not itself support branching.
+
+| Operation | Plain callback and completion | Callback-fallible completion |
+|---|---|---|
+| Slice lower_bound | Ordering; int | try_lower_bound returns Result[int,E] |
+| Slice insertion_sort | Ordering; void | try_insertion_sort returns Result[void,E] |
+| Iterator find_map | Option[O]; Option[O] | try_find_map returns Result[Option[O],E] |
+| Iterator find | bool; Option[I.Item] | try_find returns Result[Option[I.Item],E] |
+| Lending find_lending | bool; Option[L.Item[origin s]] | try_find_lending returns Result[Option[L.Item[origin s]],(E,L.Item[origin s])] |
+| State fold run | void; S | try_run returns Result[S,FoldError[I,S,E]] |
+
+Each pair shares one Result-based loop. A plain facade explicitly normalizes its
+actual borrowed callback to Result with Error=never, then uses ordinary ? to extract
+the success. For example, the slice sort facade is ordinary source:
 
 ```vero
-pub trait Outcome[Value, Success, Failure] {
-    type Error: Sized
-    type Returned: Sized
-    fn branch(self: Self) -> ControlFlow[Self.Error, Value]
-    fn success(value: Success) -> Self.Returned
-    fn failure(error: Failure) -> Self.Returned
-}
-impl[V, S, F: Uninhabited] Outcome[V, S, F] for V {
-    type Error = never
-    type Returned = S
-    fn branch(self: Self) -> ControlFlow[never, V] { .Continue(self) }
-    fn success(value: S) -> S { value }
-    fn failure(error: F) -> S { match error {} }
-}
-impl[V, E, S, F] Outcome[V, S, F] for Result[V, E] {
-    type Error = E
-    type Returned = Result[S, F]
-    fn branch(self: Self) -> ControlFlow[E, V] {
-        match self {
-            Ok(value) => .Continue(value),
-            Err(error) => .Break(error),
-        }
-    }
-    fn success(value: S) -> Self.Returned { Ok(value) }
-    fn failure(error: F) -> Self.Returned { Err(error) }
+import std.ops
+
+pub fn insertion_sort[T, C](mut data: Slice[T], var compare: C)
+where C: mut fn(left: ref T, right: ref T) -> ops.Ordering {
+    try_insertion_sort(mut data,
+        fn[mut compare](left: ref T, right: ref T) -> Result[ops.Ordering, never] {
+            Ok(compare(left, right))
+        })?
 }
 ```
 
-The plain implementation requires uninhabited Failure: it cannot fabricate Success
-or terminate merely to satisfy failure's result. The two standard implementations
-do not overlap: matching the same Value and Self would require V = Result[V,E],
-which finite-type unification rejects. Intrinsic value-layout requirements remain
-ordinary published Sized requirements. Emptiness is a positive proof, not a negative
-implementation-selection test.
+The normalizer borrows, not copies or reconstructs, the actual comparator and its
+progressed state. Plain owning iterator/fold facades keep their actual source in
+the outer facade and pass an explicit child to the engine: callback cleanup still
+precedes source cleanup. The temporary normalizer ends before the original callback
+is destroyed. Outgoing values are protected through all parameter cleanup, including
+user Drop that can publish dependencies. Borrowed input descriptors ending do not
+destroy their caller's source or callback.
 
-An algorithm fixes Value independently, such as Ordering for sorting, Option[O] for
-selection or void for a state step. Its declared bound selects completion/error
-structure. For sorting, `R: Outcome[Ordering,void,E,Error=E]` gives void for a plain
-Ordering callback and Result[void,E] for Result[Ordering,E]. A fold instead selects
-`Outcome[void,S,FoldError[I,S,E],Error=E]`; lending selection selects a failure tuple
-containing E and the actual candidate. With plain callbacks E is never, so those
-failure records are proved empty. No fake error, pure-wrapper lambda or duplicated
-public try_ API is required. These are ordinary associated equalities and methods.
+The normalized engine error is never or a publicly empty wrapper such as
+FoldError[I,S,never] or (never,L.Item[origin s]). Its Result[never,Error] residual is
+therefore empty too. Extraction needs no fabricated error, trap, unwrap, Copy bound
+or private-body proof. The fold error otherwise owns
+the actual remaining iterator, post-step state and E. A failed item is recoverable
+only if E owns it. Lending refusal owns E and the actual candidate, with all its
+real dependencies; it neither reconstructs nor destroys that candidate. False
+candidates finish cleanup before borrowing the source again. Both lending entry
+points require the predicate over the complete fresh family-origin domain, not only
+a fixed selected item type.
 
-Callback output R comes from its public interface. Standard algorithms declare
-ordinary generic fallback defaults for an otherwise undetermined R (Ordering, bool,
-Option[O] or void), not E. Resolve constraints first: a determined Result or typed
-error is never replaced. Once R's structure and Value are known, the ordinary
-structurally unique header rule can unify its prospective associated Error equation
-while retaining all prerequisites. It supplies no implementation evidence until those
-obligations prove. For a plain callback that equation fixes E=never, then ordinary
-positive structural emptiness proves Failure:Uninhabited; no completion-type guess
-or assumed requested bound supplies that proof.
-Do not default E to never: an Err(7) callback must retain ordinary numeric inference
-for its error, not select never before literal fallback. These declaration-owned defaults let a pure contextual .Less
-resolve after fallback; qualified Ok/Err or an explicit result type exposes a fallible
-shape before fallback. A bare .Err cannot nominate Result by variant-name search.
-A determined partial constructor is not merged with a fallback to fill its holes.
-The expected completion type cannot turn a plain callback into a Result callback.
-An error still unresolved after ordinary public constraints and fallbacks diagnoses;
-absence of a failure branch never itself selects never. After R independently selects
-the Result header, its Returned equation may propagate an expected Result completion's
-error type, and its Value equation supplies Ordering inside Ok(.Less), for example.
-This is ordinary unification, not candidate selection from the desired completion.
-Definition-time bodies use only the declared protocol bound.
-Unconstrained map still preserves its callback's complete output as data: a Result
-is not automatically interpreted. Option[Result[T,E]] is a plain selection payload;
-Result[Option[Result[T,E]],F] interprets only outer F. Success-shape ambiguity must
-diagnose, not search for a convenient carrier interpretation.
+Known callback output shapes give ordinary contextual inputs: .Less can resolve as
+Ordering in the plain sort, and .Err(7) as Result in try_insertion_sort. E comes from
+ordinary public constraints, including the enclosing expected Result when available;
+it is not defaulted to never. An all-Ok callback with no error constraint diagnoses
+an undetermined E. Named generic items, pointers and wrappers obey the same fixed
+public interfaces; no body rechecking, automatic success lifting or error-sum search
+selects a callback interpretation.
 
-Algorithms explicitly branch and pass their actual success/error/recovery owners
-once to the selected constructors. The standard implementations preserve the exact
-plain/Result payloads stated above. Custom implementations may have their own
-observable constructor and cleanup effects or completion representation; the
-algorithm neither promises those effects absent nor reconstructs discarded state.
-Any custom retry/retention promise belongs to that carrier's public contract.
-Calls, acquisition, held-result cleanup and allocation remain ordinary operations.
+Unconstrained map still preserves its complete callback output as data.
+Option[Result[T,E]] is plain selection data; a try_ selector returning
+Result[Option[Result[T,E]],F] interprets only outer F. Custom completion carriers
+require explicit adapters; the standard algorithms do not invoke user-selected
+success/failure constructors or promise arbitrary carriers compose through ?.
+An instrumentation wrapper that merely stores and returns an arbitrary R needs
+neither algorithm family nor carrier interpretation. If it records completion after
+the call, it must do so for an ordinary Err value too; propagation before that
+record would change its contract.
+
+This pairing concerns callback fallibility, not allocator policy. An allocating
+operation must still expose or handle its own allocation refusal even with a plain
+callback; there is no fatal allocating twin selected by omitting try_. A domain
+combining allocation, source and callback errors remains explicit.
+
+The cost is an additional public entry point and a call-site name change when a
+callback becomes fallible. The gain is plain common calls plus Result-based generic
+sequencing without completion-family bounds or reconstruction effects. Adapters,
+Result construction, calls and cleanup remain actual operations; no zero-overhead
+or guaranteed branch elimination follows from this source factoring.
 
 ### Implementation method signatures
 
@@ -4418,9 +4414,11 @@ Recoverable failure is Result-first: outcomes use ordinary values and one ordina
 function-output model, with explicit propagation and lexical local recovery.
 There is no separate throwing-function kind. This unifies direct calls, retained
 outcomes, batch validation, rejected resources and deferred completion under the
-same ownership, origin and cleanup rules. Fixed-success-shape algorithms use the ordinary Outcome protocol for pure/fallible
-callbacks; unconstrained data mapping preserves complete outputs. No contextual
-output lifting changes a callback or guesses its error interpretation. Sequential, expression-oriented and higher-order code share these
+same ownership, origin and cleanup rules. Fixed-success-shape algorithms have plain
+and callback-fallible entry points over shared Result-based engines; unconstrained
+data mapping preserves complete outputs. No contextual output lifting changes a
+callback or guesses its error interpretation. Sequential, expression-oriented and
+higher-order code share these
 contracts rather than choosing different failure semantics by programming style.
 No runtime speed or safety advantage follows merely from choosing Result.
 
