@@ -2138,13 +2138,14 @@ promises. The guide owns the combined traces, including no output on summary fai
 Distinct interface negatives remain required: a compatible signature does not prove
 producer-family equality; hidden duplicable captures do not publish Copy; an
 input-Copy-only producer does not cover affine inputs; and an unlisted receiver-origin
-dependency cannot satisfy uniform type[T]. Access through a borrowed callback must
-retain its real frame and descriptor leases. A mut-Self call does not publicly certify
+dependency cannot implement a family with no receiver-origin index. Access through
+a borrowed callback must retain its real frame and descriptor leases. A mut-Self call does not publicly certify
 release of earlier dependencies. No Copy/static/environment-boxing workaround may
 replace the required program.
 
-Complete-output query controls retain grounded residual binders: T can remain
-inside `discard[T](T)->void`'s query because it does not affect the result.
+Complete-output queries require applied invocation type/const binders even when
+those binders do not affect the result. The [distinct query controls](#fully-applied-query-controls)
+include a rigid outer T, which applies a binder rather than leaving it unresolved.
 Known-invalid applications, alias/phantom requirements and result-relevant origins
 still reject. Empty domains, recursive goals and implementation search cannot
 manufacture equality or a hidden output bound. Public labels and full arity select
@@ -2590,9 +2591,10 @@ one scalar array. Construction snapshots the maker's scalar adjustment, not a
 reference to its slot; thresholds 20 and 40+10 remain distinct runtime behavior
 without becoming different types. The affine minimum also survives its local maker, but retains its own actual counter
 loan and drops exactly once. Changing the return to opaque[origin a,T] publishes
-H[a,T] and must fail DefaultMaker's type[T] uniformity when a varies independently.
-Neither absent runtime borrowing nor covariance then proves H[a,T]=H[b,T]. An
-explicitly indexed type[origin a,T] constraint can preserve that distinction.
+H[a,T] and cannot implement Maker.Selection[T] when a varies independently.
+Neither absent runtime borrowing nor covariance then proves H[a,T]=H[b,T]. A
+separately declared origin-indexed named family can preserve that distinction;
+it is not the same Maker contract.
 
 Reject a hidden Stamp[origin a] phantom or callable typed-body/domain dependency
 on a when a is unlisted, even with no stored reference. Reject an unlisted T in a
@@ -2603,13 +2605,13 @@ the returned callable's own invocation. Check every admissible assignment at the
 same indices, not a static invocation excluded by the domain.
 
 SnapshotMaker explicitly publishes `(T:Copy => Copy)` on its opaque result;
-CopyPreservingMaker carries that guarantee through an unknown producer. Scalar
+Maker.Selection[T] carries that guarantee through an unknown producer. Scalar
 copying works without restricting affine inputs. Adding a non-Copy hidden capture invalidates the
 promise; an unconditional Copy promise for an owned unknown T also rejects.
 Unpromised hidden_selector remains non-Copy to clients even at u64. The guard is
 proved against the representation under T:Copy, never by assuming its own public
-consequent. An unknown C:DefaultMaker alone must not recover a guarded guarantee
-absent from that view. A different provider may return
+consequent. A separate weaker named interface omitting that implication must not
+recover it from eventual implementation selection. A different provider may return
 a Copy callback even for affine T; there is no converse implication.
 
 Metadata projection must execute no constructor, producer, default or destructor,
@@ -2620,6 +2622,88 @@ than prove their own bounds, and do not infer provider/input equality from equal
 outputs. Origins carried in subject/index types, phantom validation requirements,
 unknown-family invariance and actual cleanup remain intact. These controls specify
 semantics, not execution, an allocation guarantee or a soundness proof.
+
+
+### Named first-order family controls
+
+These standalone design controls exercise the [family rules](core-design.md#traits-and-associated-families),
+not compiler support. The domains are public requirements, not restrictions added
+by an implementation:
+
+```vero
+trait Families {
+    type View[origin a] where Self: origin a
+    type Owned[T: Sized]: Sized
+    type Block[T: Sized, const N: int]: Sized where Array[T, N]: Sized
+}
+struct FamilyProvider[origin data] { data: ByteView[origin data] }
+impl[origin data] Families for FamilyProvider[origin data] {
+    type View[origin a] = ByteView[origin a] where Self: origin a
+    type Owned[T: Sized] = Option[T]
+    type Block[T: Sized, const N: int] = Array[T, N] where Array[T, N]: Sized
+}
+```
+
+- **Origin positive:** apply View[origin a] when the provider outlives a; a
+  nonstatic provider need not support origin static. **Negative:** apply outside
+  that domain, erase the retained view's backing loan, or add Self:origin static
+  only in the implementation. Each rejects for a distinct validity/domain failure.
+- **Type positive:** Owned[u64] normalizes to Option[u64], and Owned[CounterEntry]
+  retains the actual affine element and its counter loan. **Negative:** apply
+  Owned[Slice[u8]] or implement it as List[T] after removing Sized from the public
+  domain. A family binder is not an owning position that silently supplies Sized.
+  An implementation cannot add Copy or borrow-free requirements for its convenience.
+- **Const positive:** Block[u8,2] normalizes to Array[u8,2]; Block[T,N] may remain
+  symbolic with its public formation obligations. **Negative:** Block[u8,-1] and
+  Block[u64,int.max] fail array length/extent formation. The Array[T,N]:Sized domain
+  explicitly carries those obligations; it does not assert all int N are valid or
+  introduce symbolic inequality syntax. Removing that public domain while keeping
+  the array equation must reject the implementation's narrower domain.
+- Fully apply every family head. Reject a constructor parameter, an unapplied
+  Families.Owned argument, an arbitrary type function or reverse inference from
+  equal outputs to equal inputs. Checked conforming defaults and equations
+  substitute under rigid heads; cyclic or growing normalization must terminate
+  with the shared limit diagnostic rather than prove itself.
+
+
+### Fully applied query controls
+
+```vero
+fn query_discard[T](value: T) {}
+fn query_const[const N: int]() {}
+type DiscardAt[T: Sized] = type[query_discard as fn(value: T) -> _].Output
+type ConstAt[const N: int] = type[query_const[N] as fn() -> _].Output
+struct AppliedField {
+    result: DiscardAt[u8],
+    selected: type[make_selector as fn(minimum: u64) -> _].Output,
+}
+fn copy_applied(value: DirectSelection[u64]) -> (DirectSelection[u64], DirectSelection[u64])
+where type[make_selector as fn(minimum: u64) -> _].Output: Copy {
+    (value, value)
+}
+```
+
+- **Positive:** DiscardAt[u8], DiscardAt[T] under rigid outer T:Sized, ConstAt[2]
+  and ConstAt[N] under a rigid outer int const all name void. The invocation
+  binders are applied in each, even when their arguments are symbolic. AppliedField
+  stores void and an anonymous public output; copy_applied uses a fully applied
+  query in a bound. The application's DirectSelection alias and Saved[F] retain
+  ordinary fixed-T storage without requiring a universal producer.
+- **Negative:** query_discard with fn(value:_)->_ and no independent type constraint,
+  or query_const with no const application, rejects an unresolved invocation binder
+  even though the output is void. A declared fallback may resolve a hole; an
+  output-independence proof may not. Do not resurrect the old residual-uniform query.
+- **Origin positive:** SnapshotMaker's fully type-applied query may leave its fresh
+  receiver origin because opaque[T] is publicly structurally independent of it.
+  FieldView and View above fix result-relevant origins. **Negative:** leave those
+  origins unresolved, or change SnapshotMaker to opaque[origin a,T] and omit a.
+  A phantom index counts even with identical layout and no stored reference.
+- Query a function with an invalid applied Array length or unmet public bound:
+  reject even if its output is void. Query a private constructor or ambiguous call
+  shape: reject rather than using a desired output to select it. Whole Result
+  outputs, Outcome's three parameters, canonical defaults and ordinary numeric
+  fallback retain their existing contracts. No query executes an operation or
+  strengthens opacity, Copy, cleanup or readiness.
 
 ### Capture places and helper boundaries
 
@@ -3535,8 +3619,8 @@ on. When the ordinary solver exhausts its proof budget, report an implementation
 limit with the originating request and growing chain, not an established missing
 implementation. A solver that independently proves a contradiction may report that
 proof instead. Equivalent requests through implied bounds, guards, family projections
-and callable-result witnesses must share the effective work bound rather than reset
-it at subsystem handoffs. This specifies future qualification, not a measured latency
+and applied invocation-result queries must share the effective work bound rather
+than reset it at subsystem handoffs. This specifies future qualification, not a measured latency
 or a requirement to reject every recursive implementation declaration.
 
 ## Shared typed packs and recoverable presentation

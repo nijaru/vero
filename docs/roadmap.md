@@ -241,9 +241,9 @@ design](core-design.md) remains the eventual-meaning owner.
 | Positive `@derive(Copy)`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed Equal/Debug entries in `@derive` |
 | Generic functions/data/inherent implementations | Declared generic defaults and broad origin elision |
 | Basic coherent traits, associated types, ordinary projection/equality, Iterator/IntoIterator and the minimal std.io.Write contract | Quantified associated-family equalities and more general projection |
-| Bounded origin-indexed families and declared domains needed by the generic filtering lender | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
+| Named first-order origin/type/const families with public formation domains, including the generic filtering lender and Maker.Selection[T] | Additional higher-ranked callable domains and explicit `Env` lending contracts beyond admitted witnesses |
 | Function pointers, value-capture closures with explicit capture control and shared/exclusive/consuming invocation, local contextual typing and fresh invocation borrows | Additional callable forms beyond the resource and adapter witnesses |
-| Return-position `opaque Trait` with precise hidden dependency indices and guarded public bounds; public result-family projection and named-provider witnesses for the factory/default/cache programs | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
+| Return-position `opaque Trait` with precise hidden dependency indices and guarded public bounds; fully applied public invocation-result queries and named producer families for the factory/default/cache programs | Opaque fields/aliases, associated-type opacity and additional projection forms beyond those witnesses |
 | Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases, early-exit declarations and lexical Result recovery | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
@@ -255,11 +255,11 @@ across unrelated receiver borrows, conditional public Copy without excluding aff
 inputs, and a publicly grounded result family for a named producer without requiring
 the producer itself to be Copy. These are reconciled in Core, not default-slot
 reflection or an open unknown-installer family mechanism.
-Broader named families remain a useful comparison when multiple real operations
-share a family; merely permitting their indices does not supply structural family
-formation for unchanged functions and literals. The generic lender remains a
-qualification gate even though more advanced family facilities are staged. Pipes select one eager call argument
-with an explicit marker and add a specified preparation order, not another ownership
+Named associated families replace structural output signature witnesses; they do
+not automatically adapt unchanged functions or literals. Qualify the zero-state
+provider wrapper and fixed-T closures as well as the family equations. The generic
+lender remains a qualification gate alongside the type/const family controls.
+Pipes select one eager call argument with an explicit marker and add a specified preparation order, not another ownership
 or error model; implement them after the shared call lifecycle
 is coherent, rather than weakening that lifecycle for pipeline syntax.
 
@@ -546,8 +546,8 @@ a source/native change.
 ## 3. Complete ordinary abstraction and borrowing
 
 Complete public Copy/Sized/outlives requirements with coherent traits,
-ordinary associated types, and origin-indexed families with recursive finite
-layouts. Check bodies once with rigid parameters. Complete omitted literal origins
+ordinary associated types, and named first-order origin/type/const families with
+recursive finite layouts. Check bodies once with rigid parameters. Complete omitted literal origins
 from independently expected callable interfaces before declaration defaults;
 annotations must preserve
 those fixed/fresh relationships. Family well-formedness and higher-ranked bounds
@@ -583,10 +583,16 @@ method outputs do not imply broader associated-type opacity.
 
 Qualify the existing [factory/cache program and expected outcomes](specimens/numeric-report/application/README.md)
 through ordinary inferred helper calls as well as explicit metadata controls.
-Public result-family equality, guarded result Copy and forwarding of affine owners
-must compose with the same callable/cleanup boundary; qualify them together rather
-than expanding the unexecuted corpus. The specimen guide owns exact installation
-and destruction traces.
+Named-family equations, guarded result Copy, fully applied public queries and
+forwarding of affine owners must compose with the same callable/cleanup boundary.
+Qualify the [distinct family/query controls](design-witnesses.md#named-first-order-family-controls):
+full public formation domains, no implementation-only narrowing, rigid fully applied
+heads, unresolved invocation type/const rejection even for constant output, and the
+shared finite normalization budget. Preserve generated opaque families and universal
+known-output contracts. The scalar adapter borrows actual C; the affine adapter
+owns it, preserving selection → producer/environment → policy cleanup. Qualify these
+together rather than expanding the unexecuted corpus. The specimen guide owns exact
+installation and destruction traces; adopted design is not execution evidence.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
 displacement routes without treating them as delivery of Iterator traits, for-loop

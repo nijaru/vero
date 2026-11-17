@@ -105,7 +105,10 @@ Implementation headers inherit omitted contracts; explicit stronger bounds remai
 visible only through the selected public implementation.
 
 Made[F], Saved and combine_exact name and retain existing outputs without creating
-new opaque identities. Borrowed[origin a,F] applies a method's declared origin;
+new opaque identities. These queries fully apply declaration type/const binders;
+G in combine_exact is a rigid outer argument, not an unresolved invocation binder.
+Generated opaque method families remain available alongside named associated families.
+Borrowed[origin a,F] applies a method's declared origin;
 FieldView instead applies a signature to an unbound method with an elided input/
 result relation. View fixes a callable environment receiver. HeldView must end
 before its Bytes-owning viewer. That viewer receives actual storage from an affine

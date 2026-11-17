@@ -2543,7 +2543,7 @@ A generic consumer may use a given implication only after proving its antecedent
 from public facts. It cannot assume the consequent to establish that same promise,
 infer the antecedent backward, or infer its negation when proof is unavailable.
 Cycle detection and ordinary proof/normalization resource limits still apply.
-This is also a bound on associated witnesses or ordinary generic parameters, not
+This is also a bound on associated families or ordinary generic parameters, not
 an opaque-only Copy flag. Unconditional bounds remain unconditional.
 
 Keep output guarantees separate from input requirements: a function's top-level
@@ -2589,7 +2589,7 @@ A declaration `trait Name[parameters] = CallableContract` instead names a transp
 callable constraint, as in [SummaryCall](specimens/numeric-report/application/interfaces.vro).
 Its declared parameters follow ordinary kind, bound and application rules. Expanding
 it preserves the complete callable access, inputs/labels, invocation binders/domain,
-result and signature-witness identities. It introduces no nominal trait identity,
+result and existing opaque-family identities. It introduces no nominal trait identity,
 implementation family, value-default initializer or standalone erased value type.
 Satisfaction is satisfaction of that underlying public contract, not a new nominal
 implementation. This restricted callable-constraint form is not a general alias
@@ -2601,13 +2601,28 @@ become unconditional outer assumptions. Default method bodies are checked once
 under the trait's assumptions, not by examining later implementations.
 
 Each trait implementation selects associated types or inherits their checked
-defaults. Named associated families may bind origins with an explicit admissible
-domain and may have a checked default throughout that same domain. Type-parameterized
-named families and unrestricted higher-kinded types are outside the initial subset.
-The compiler-generated families for [opaque method returns](#trait-method-return-families)
-and [callable signature witnesses](#public-invocation-results) can be indexed by
-invocation arguments. Naming those existing types does not add user-defined
-type-constructor parameters, arbitrary type functions or general higher-kinded inference.
+defaults. Named first-order associated families may bind origins, types and primitive
+const parameters, with declared bounds, an explicit admissible domain and a checked
+default throughout that domain. Each application supplies all indices, using the
+ordinary kind/application rules. A family declaration is not an owning position:
+write T:Sized explicitly if every implementation must be able to store T.
+
+A family domain includes all public formation requirements from its declaration,
+bounds, domain types and default, including symbolic layout obligations. Check an
+implementation equation once under that public domain: its right-hand side must be
+well formed and establish the declared bounds for every admitted application. It
+cannot add a private formation requirement or silently narrow the trait's domain.
+For example, an Array[T,N] equation needs the public array-formation obligations;
+it cannot promise a physical array for every int N. Closed negative or oversized
+applications reject under section 6's symbolic layout rules, not an invented
+inequality language or favorable body specialization.
+
+These are named relationships on a selected trait subject, not type-constructor
+parameters, partial family applications, arbitrary type functions or higher-kinded
+inference. The compiler-generated families for
+[opaque method returns](#trait-method-return-families) remain available; an
+[applied public result query](#public-invocation-results) may name an existing output
+as an associated equation without introducing associated-type opacity.
 
 
 ```vero
@@ -2686,8 +2701,11 @@ names/writability are irrelevant to compatibility.
 
 Associated equalities are named entries after positional trait arguments:
 `Iterator[Item = u8]`, `Add[Rhs, Output = Out]`, and
-`Source[for[origin a] Item[origin a] = ByteView[origin a]]`. They constrain members rather than consume
-generic slots. A family equation quantifies over its declared admissible domain;
+`Source[for[origin a] Item[origin a] = ByteView[origin a]]`. Type and const family
+equalities use the same form, for example
+`Maker[for[T: Ranked + Sized] Selection[T] = DirectSelection[T]]`.
+They constrain members rather than consume generic slots. A family equation
+quantifies over its declared admissible domain;
 it does not extend that domain to static. This is the sole associated-equality
 surface; arbitrary type equations and type-level computation are not included.
 
@@ -2707,7 +2725,12 @@ Here Parts is an ordinary public-field generic record. Facet traits expose narro
 operations under ordinary acquisition and retained-loan rules. Neither family names
 nor private layout grant extra separation; the factory's ready-result obligation does.
 
-A family projection is well formed only in its declared domain. Higher-ranked
+A family projection has a rigid selected subject/member head and fully applied
+origin/type/const indices. Substitute those indices into its declaration-checked
+equation only after establishing the public domain and bounds. Equal outputs do
+not imply equal subjects or indices; desired output types cannot select an
+implementation or reverse-infer family arguments. Unknown projections remain
+invariant. A family projection is well formed only in its declared domain. Higher-ranked
 requirements quantify over every fresh origin satisfying that domain, not over
 an unconditional `origin static` invocation. For example, Item[origin a] with Self: origin a does not
 force a borrowed lender to be static. Implementations cannot narrow the admitted
@@ -2717,7 +2740,7 @@ Projection equality/normalization must terminate or report a type-normalization
 limit, never invoke user code or accept by assuming a recursive goal proves itself.
 Growing obligations that never repeat an identical goal are subject to the same
 requirement. Trait requirements, implied bounds, guarded guarantees, family/domain
-entailment and callable-result witness normalization share an effective bounded
+entailment and applied invocation-result normalization share an effective bounded
 work budget; handing a goal to another proof subsystem cannot restart that budget.
 A limit diagnostic identifies the originating requirement and an informative
 obligation chain, distinct from a demonstrated missing implementation or contradiction.
@@ -3703,99 +3726,86 @@ add associated definitions of opaque types.
 
 ### Public invocation results
 
-A callable requirement can introduce a provider-associated signature witness with
-`type[indices] Bound` at an outgoing position, including a success or error leaf
-inside an ordinary Result constructor. It names an existing family, not erasure
-or a default-type equation. The
-indices name distinct existing invocation type, const or origin binders;
-`origin a` retains its kind. This form binds no new invocation parameter and is not a value type, an opaque declaration or a capture-permission
-list. For example:
+Named associated families in section 6 express public indexed result relationships:
 
 ```vero
-trait MakeCall[T: Ranked] = fn(minimum: T) -> type[] fn(ref T) -> bool
-trait DefaultMaker = for[T: Ranked]
-    fn(minimum: T) -> type[T] fn(ref T) -> bool
+trait Maker {
+    type Selection[T: Ranked + Sized]:
+        fn(ref T) -> bool + (T: Copy => Copy)
+    fn make[T: Ranked + Sized](ref self: Self, minimum: T) -> Self.Selection[T]
+}
 
-type Selection[C, T: Ranked] =
-    type[C as fn(minimum: T) -> _].Output
-where C: MakeCall[T]
+type DirectSelection[T: Ranked + Sized] =
+    type[make_selector as fn(minimum: T) -> _].Output
 ```
 
-MakeCall[T] fixes an outer T; its type[] witness is uniform across remaining
-invocation binders, not across different outer arguments. DefaultMaker promises
-the operation for every admitted T and entails each corresponding fixed-T view.
-A helper storing or forwarding a result at one T needs only MakeCall[T], so an
-ordinary monomorphic producer can participate without implementing a universal API.
+An implementation chooses one existing type per admitted T and implements make
+throughout that same domain. Selection has no receiver-origin index, so the result
+must agree across fresh receiver borrows. A public opaque[T] call output can supply
+the equation by an applied query; opaque[origin a,T] cannot supply it when a varies
+independently. Absent runtime borrowing, matching layouts or covariance do not
+establish equality. An origin-indexed named family can instead express that distinct
+relationship, with its full declared domain. There is no public structural
+`type[indices] Bound` witness grammar.
 
-For each subject and fixed surrounding arguments, the provider must publish one
-existing result type per index tuple, uniform across every other invocation binder
-throughout the admissible domain. Compare admissible assignments at the same index
-tuple using each assignment's input well-formedness and declared assumptions; no
-inadmissible static invocation is required. `type[T]` promises the same result across
-fresh receiver origins; `type[origin a, T]` may distinguish a. `type[]` requires one
-result across the entire invocation domain. All invocation binders still share the
-ordinary flat domain; this is an additional result equality obligation, not a new
-quantifier scope inferred from which origins happen to be written.
+Ordinary fixed-T helpers carry F with C:fn(T)->F, and containers store that F without
+requiring Maker or a query. A universal producer implements the named interface;
+a free generic function used through it needs an explicit zero-state provider
+wrapper. A fixed-T closure adapts make to an ordinary callable. This costs source
+adapters compared with structural signature conformance, but uses one named indexed
+relationship model for lending and type/const results. Neither the wrappers nor
+the family rules imply cheap compilation, allocation or runtime erasure.
+Universal known-output contracts such as for[T] fn(T)->T remain ordinary callable
+requirements; removing structural output witnesses does not remove those binders.
 
-Prove uniformity from the checked public result scheme and its declared constraints.
-A concrete producer returning its exact closure family D[T] can supply that witness. A public
-opaque[T] result of call[origin a,T] supplies H[T], uniform in the omitted a by
-its checked dependency contract. An explicitly a-indexed opaque family H[origin a,T]
-does not become uniform in a merely because it retains no receiver borrowing or
-has identical hidden layouts. An unresolved phantom index
-also cannot be discarded. The witness is the selected public result itself, not a
-compatible common supertype chosen from its bounds; variance alone is not equality.
-A provider that cannot establish that equality fails conformance; do not restrict
-its invocation domain or inspect specialized bodies to make it conform.
+`type[C as fn(arguments) -> _].Output` projects a complete applied public result
+for aliases, fields, bounds and associated equations. It projects the whole ordinary
+output, including Result when present. Public associated-type projections may then
+name its payloads; there is no separate callable .Error namespace. Selection does
+not inspect defaults. The subject is a callable type or resolved function/method
+item, not a runtime expression. Labels/arity select one contract. Normalized input
+patterns may contain local _ holes only if public constraints and declared generic
+fallbacks resolve them completely. Output comes from the fixed public scheme, not
+a desired bound, private body or omitted slot. Substitution preserves its selected
+plan and complete formation/origin domain.
 
-The constraint introduces no new result identity or opacity boundary. Equivalent
-views and transparent aliases refer to the provider's same checked result. Generic
-clients receive the stated bounds and ordinary associated-family dependency/domain
-obligations, including the subject's and indices' carried families. The index list
-is not a permission to capture a receiver borrow or a promise that nothing is
-retained. An actual opaque-producing declaration still exposes only its published
-bounds, dependencies and variance: private Copy never leaks through a projection.
-A nominal callable's already-public structural Copy predicate, by contrast, remains
-available after public normalization. Unknown result families remain invariant.
-
-
-Witnesses name fixed-shape public outputs, not default parameter types. There is no
-.Parameters namespace, omission reflection or hidden slot discovery. A cache names
-a producer's existing family and provides separate install/install_with operations.
-Construct the new selection, run policy, then replace/destroy the old selection.
-Store selection before producer and policy in cleanup order. The supplied path has
-no unused minimum: its construction/drop intentionally disappears. Producer Copy is
-not required for selected-family Copy. Retroactive naming of an inline void
-installer's default callback is deliberately lost.
-
-`type[C as fn(arguments) -> _].Output` projects a complete applied public result.
-It projects the whole ordinary output, including Result when present. Public
-associated-type projections may then name its payloads; there is no separate
-callable .Error namespace. Selection does not inspect defaults.
-The subject is a callable type or resolved function/method item, not a runtime
-expression. Labels/arity select one contract. Normalized input patterns may contain
-local _ holes; public constraints and declared generic fallbacks instantiate that
-fixed scheme. Output comes from the scheme, not a desired bound, private body or
-omitted slot. Substitution preserves its selected plan and origin domain.
-
-Residual query binders may remain only when grounded public evidence proves the
-same output for every admissible completion. Thus discard[T](value:T)->void can
-project void without choosing T. Preserve phantom/validation dependencies, occurs
-and cycle limits; contradictions or an ungrounded recursive proof do not establish
-uniformity. Unknown families stay invariant. Invalid applications remain invalid.
+Every invocation type/const binder must be applied, even when the result is
+independent of it: discard[T](value:T)->void cannot be queried with unresolved T.
+A rigid outer T used to apply that invocation binder is fully applied, not a
+residual inference hole. Fresh invocation origins may remain only when the public
+result is structurally independent of them after substitution. Do not infer
+independence by proving arbitrary uniformity equations or inspecting a hidden body.
+Preserve phantom/validation requirements, occurs/cycle checks and the shared finite
+normalization budget. Invalid applications remain invalid even with constant output.
 
 Fix origins on which the result depends. fn(self:ref[a] Env)->_ applies a callable
 receiver; fn(ref[a] F)->_ applies an unbound method's first ordinary input. Use its
 checked relationship, not fresh elision. No residual local binder escapes.
 `type[F as Trait].method[args].Output` is concise when declaration arguments and
-the public scheme determine the result. Otherwise use the applied signature query
-on the resolved method. A result query changes no return carrier or propagation
-policy. Normal visibility/member resolution applies.
+the public scheme determine the result under the same fully applied rules.
+Otherwise use the applied signature query on the resolved method. A result query
+changes no return carrier or propagation policy. Normal visibility/member resolution
+applies. Unknown result families remain invariant.
+
+Projection introduces no identity or opacity boundary: equivalent views and aliases
+name the existing public result. An opaque declaration exposes only its published
+bounds, dependencies and checked variance; private Copy never leaks through a query.
+A nominal callable's already-public structural Copy predicate remains available
+after public normalization. Origins and dependencies carried by the subject and
+indices retain their public formation and actual loan obligations.
+
+These facilities name outputs, not default parameter types. There is no .Parameters
+namespace, omission reflection or hidden slot discovery. The cache provides separate
+install/install_with operations: construct the new selection, run policy, then
+replace/destroy the old selection. Store selection before producer and policy in
+cleanup order. The supplied path constructs no unused minimum. Producer Copy is not
+required for selected-family Copy. Retroactive naming of an inline void installer's
+default callback is deliberately lost.
 
 Projection runs nothing, creates no default/capture, grants no constructor rights
-and promises no loan release. Opaque results retain their identities and only
-published guarantees. Equal outputs do not imply equal producers/inputs. Runtime
-pointers retain their monomorphic/origin signature; no boxing or source rechecking.
+and promises no loan release. Equal outputs do not imply equal producers/inputs.
+Runtime pointers retain their monomorphic/origin signature; no boxing or source
+rechecking is introduced.
 
 ## 8. Cleanup and fallible completion
 

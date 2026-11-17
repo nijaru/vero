@@ -23,6 +23,14 @@ fn use_interface(document: ref Document) -> Result[void, SummaryFailure] {
 trait Ranked {
     fn rank(ref self: Self) -> u64
 }
+# Named first-order result relationship for genuinely universal producers.
+# A family declaration is not an owning position, so Sized is explicit.
+trait Maker {
+    type Selection[T: Ranked + Sized]:
+        fn(ref T) -> bool + (T: Copy => Copy)
+    fn make[T: Ranked + Sized](ref self: Self, minimum: T) -> Self.Selection[T]
+}
+
 impl Ranked for u64 {
     fn rank(ref self: Self) -> u64 { self }
 }

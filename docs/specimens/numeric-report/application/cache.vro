@@ -1,5 +1,5 @@
 # Design-only fixed-result cache, plus advanced universal-producer controls.
-# Ranked, Selection, make_selector and SnapshotMaker are in this module.
+# Ranked, Maker, make_selector and SnapshotMaker are in this module.
 
 import std.text.Text
 
@@ -120,22 +120,31 @@ where C: fn(CachedEntry[origin counter]) -> F,
 fn drive_maker[origin counter, C, P](
     make: C, var policy: P, old: mut[counter] int, next: mut[counter] int,
     row: ref CachedEntry[origin counter], checkpoint: TextView,
-) where C: CopyPreservingMaker, P: mut fn() -> void {
+) where C: Maker, P: mut fn() -> void {
     {
-        var cache = PolicyCache[ref C, mut P, u64, _].new(ref make, mut policy)
+        # Fixed-T adapter borrows the actual C; it neither copies nor replaces it.
+        let scalar = fn[ref make](minimum: u64) -> C.Selection[u64] {
+            make.make(minimum)
+        }
+        var cache = PolicyCache[_, mut P, u64, C.Selection[u64]].new(scalar, mut policy)
         cache.install(20u64)
-        let selected: Selection[C, u64] = deref cache.selected.as_ref().unwrap()
+        let selected: C.Selection[u64] = deref cache.selected.as_ref().unwrap()
         let again = selected
         assert(selected(ref 30u64) and again(ref 30u64))
-        cache.install_with(make(50u64))
+        cache.install_with(make.make(50u64))
         assert(not cache.accepts(ref 49u64) and cache.accepts(ref 50u64))
     }
+    # Own this same C inside the fixed-T producer environment for the affine cache.
+    let affine = fn[move make](minimum: CachedEntry[origin counter])
+        -> C.Selection[CachedEntry[origin counter]] {
+        make.make(minimum)
+    }
     assert(cache_affine_policy(
-        make, policy, move old, move next, row, checkpoint))
+        affine, policy, move old, move next, row, checkpoint))
 }
 
 fn check_maker[C, P](make: C, policy: P, checkpoint: TextView)
-where C: CopyPreservingMaker, P: mut fn() -> void {
+where C: Maker, P: mut fn() -> void {
     var old_drops: int = 0
     var new_drops: int = 0
     var row_drops: int = 0
@@ -149,19 +158,20 @@ where C: CopyPreservingMaker, P: mut fn() -> void {
     assert(row_drops == 1)
 }
 
-fn factory_cache_shapes[C: CopyPreservingMaker](make: C) {
+fn factory_cache_shapes[C: Maker](make: C) {
     snapshot_results()
     var calls: int = 0
-    check_maker(make_selector, fn[mut calls]() { calls += 1 }, "installed producer")
+    check_maker(SelectorMaker {}, fn[mut calls]() { calls += 1 }, "installed producer")
     assert(calls == 4)
     calls = 0
     check_maker(make, fn[mut calls]() { calls += 1 }, "installed opaque")
     assert(calls == 4)
 }
 
-# Residual T stays inside the output query; no runtime input is chosen.
+# A rigid outer T fully applies the invocation binder even for a void output.
 fn discard_cached_input[T](value: T) {}
-type DiscardedCachedInput = type[discard_cached_input as fn(value: _) -> _].Output
+type DiscardedCachedInput[T: Sized] =
+    type[discard_cached_input as fn(value: T) -> _].Output
 
 # Additional design witnesses, not called by ordinary report main.
 fn cache_shapes() {

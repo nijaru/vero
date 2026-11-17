@@ -929,9 +929,11 @@ result name the provider's selected type without threading another F through its
 interface; it is not a prerequisite for every generic callback container. General
 typeof could also work, but type-only fields need hypothetical typed operands and explicit receiver relationships; it still needs
 canonical public selection and opacity rules. The applied signature projection
-avoids those runtime-expression questions for this use case. Its explicit type[T]
-witness requires public identity uniformity: absence of a receiver loan alone cannot
-prove equality of origin-indexed opaque identities.
+avoids those runtime-expression questions for fully applied queries. Every invocation
+type/const binder must be applied, even for an independent output. A rigid outer T
+is an application, not an unresolved binder. Fresh origins may remain only when the
+public result is structurally independent of them; absence of a receiver loan alone
+cannot prove equality of origin-indexed opaque identities.
 The [cache](../docs/specimens/numeric-report/application/cache.vro) exposes the
 limit of result projection: an unchanged void installer with a type-selecting
 inline default has no result carrying that default's type. Vero chooses a named
@@ -954,18 +956,24 @@ return Result[F,E] before installation; the checked-threshold control refuses ov
 without running installation policy or replacing the prior selection. Naming anonymous
 results is an alternative to threading F, not a requirement imposed by this cache.
 The generic drive_maker separately requires a public family across scalar and affine
-T. A scalar result's Copy promise belongs to CopyPreservingMaker's guarded output
-bound, not to C itself; the affine result need not be Copy. An opaque producer must
+T through the named Maker.Selection[T] relationship. A scalar result's Copy promise
+belongs to that family's guarded bound, not to C itself; the affine result need not
+be Copy. Its explicit domain T:Ranked+Sized admits storage of T; merely declaring a
+family binder does not imply Sized. An opaque producer must
 publish this conditional guarantee rather than leak a private property. A fresh
 receiver origin is excluded from SnapshotMaker's result identity, while actual
-captured data dependencies remain checked. Named producers supply that family
-without arbitrary implementation search or new default reflection.
+captured data dependencies remain checked. SnapshotMaker's implementation equation
+names its existing public opaque call output. A zero-state SelectorMaker wrapper
+adapts the ordinary free generic make_selector, which remains directly Fn-callable.
+The scalar fixed-T cache closure borrows the actual C; the affine closure owns that
+same C. Selection cleanup precedes that producer environment and C, then policy,
+without replacing a stateful maker with a fabricated duplicate.
 
 ### Factory identity and conditional properties
 
 The integrated [factory/cache source](../docs/specimens/numeric-report/application/cache.vro)
-compares an exact named producer and an actual opaque producer through the same
-driver. A callback must survive its local maker while retaining a borrowed affine
+compares a zero-state free-function provider and the actual configured opaque
+producer through the same driver. A callback must survive its local maker while retaining a borrowed affine
 threshold, and a scalar callback must remain copyable when its public contract
 promises that fact. Replacement destroys the actual old callback and retains the
 new callback through a checkpoint; there is no unused supplied minimum. These
@@ -994,25 +1002,34 @@ For conditional properties, an exact nominal Copy predicate is a strong simple
 alternative when publishing representation identity is acceptable. Opacity cannot
 silently inherit private Copy, and unconditional opaque Copy would exclude affine
 thresholds. Vero therefore uses an explicit guarded public bound, shared with
-ordinary type/witness bounds rather than an opaque-specific flag. GHC's
+ordinary type/family bounds rather than an opaque-specific flag. GHC's
 [quantified constraints](https://ghc.gitlab.haskell.org/ghc/doc/users_guide/exts/quantified_constraints.html)
 illustrate public conditional evidence and its overlap/termination costs; they are
 not evidence of Vero Copy or destruction semantics. The selected finite positive
 guards introduce no new binders or negative reasoning. They still add proof and
 diagnostic work that must be qualified, not declared free.
 
-For the unknown input family, Rust's [associated-family rules](https://doc.rust-lang.org/reference/items/associated-items.html#associated-types)
-and GHC's type families supply the strongest broader named alternative. A named
-Keep[T] can be clearer when multiple real operations share that concept. A
-parameterized InstallAt[T] trait can instead carry an ordinary associated Keep,
-with a quantified requirement over T. Neither alone automatically forms the family
-for an unchanged generic function or anonymous literal. Requiring per-provider
-implementations merely moves the authoring burden. Structural named-family
-matching can avoid it, but needs the same independently grounded witness formation
-plus rules distinguishing structural contracts from ordinary nominal traits.
-The selected producer's public call signature grounds its result family for this
-one-operation program; broader named families remain revisable when they eliminate
-concrete multi-operation friction.
+For unknown indexed results, Rust's [associated-family rules](https://doc.rust-lang.org/reference/items/associated-items.html#associated-types)
+and GHC's type families provide named relationship countermodels; their full feature
+sets and restrictions are not Vero's contract. Vero selects named first-order
+origin/type/const associated families rather than a second public structural
+signature-witness mechanism. A parameterized InstallAt[T] trait with an ordinary
+associated Keep is another coherent organization, but the chosen Maker names one
+relationship across its admitted T domain directly.
+
+This does not automatically form a Maker implementation for an unchanged generic
+function or anonymous literal. Explicit provider implementations and fixed-T
+closure adapters are real authoring costs compared with structural conformance.
+The benefit is one named indexed relationship model shared with lending, not a
+claim that compilers are automatically cheap or source always shorter. The
+implementation equation may query an existing fully applied public output; it
+cannot inspect specialized bodies, secretly narrow a family domain or leak private
+Copy. Public formation requirements include symbolic layouts, so an array family
+cannot promise Array[T,N] for negative or oversized N. Rigid fully applied heads,
+declaration-checked equations and finite shared normalization budgets exclude
+constructor parameters, arbitrary type functions, reverse input inference and
+unbounded proof search. Generated opaque result families remain; universal
+known-output contracts such as for[T] fn(T)->T do not need a named output family.
 
 Naming a producer does change the old void installer and gives up retroactive naming
 of an inline default. That cost is accepted with the simpler fixed-shape default

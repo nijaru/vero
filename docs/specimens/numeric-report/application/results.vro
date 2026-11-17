@@ -3,25 +3,24 @@
 
 import std.text.Text
 
-fn make_selector[T: Ranked](minimum: T)
+fn make_selector[T: Ranked + Sized](minimum: T)
     -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
     fn[minimum](ref value: T) -> bool { value.rank() >= minimum.rank() }
 }
 
-# Advanced output-family naming below uses this uniformity contract.
-# Ordinary fixed-T storage and forwarding helpers use an explicit F instead.
-trait MakeCall[T: Ranked] = fn(minimum: T) -> type[] fn(ref T) -> bool
-
-# One existing result per T, uniform across other invocation binders, including
-# receiver origins. type[T] is not an opaque declaration or capture permission.
-trait DefaultMaker = for[T: Ranked]
-    fn(minimum: T) -> type[T] fn(ref T) -> bool
-trait CopyPreservingMaker = for[T: Ranked]
-    fn(minimum: T) -> type[T] (fn(ref T) -> bool + (T: Copy => Copy))
+# Ordinary direct calls remain Fn; only the universal Maker API needs a provider.
+# This zero-state wrapper delegates to the same producer, not a duplicate factory.
+struct SelectorMaker {}
+impl Maker for SelectorMaker {
+    type Selection[T: Ranked + Sized] = DirectSelection[T]
+    fn make[T: Ranked + Sized](ref self: Self, minimum: T) -> Self.Selection[T] {
+        make_selector(minimum)
+    }
+}
 
 struct SnapshotMaker { adjustment: u64 }
 impl SnapshotMaker {
-    pub fn call[origin a, T: Ranked](self: ref[a] Self, minimum: T)
+    pub fn call[origin a, T: Ranked + Sized](self: ref[a] Self, minimum: T)
         -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
         fn[minimum, extra = self.adjustment](ref value: T) -> bool {
             let actual = value.rank()
@@ -32,11 +31,16 @@ impl SnapshotMaker {
     }
 }
 
-type Selection[C, T: Ranked] =
-    type[C as fn(minimum: T) -> _].Output
-where C: MakeCall[T]
+impl Maker for SnapshotMaker {
+    # The existing public opaque call result excludes its fresh receiver origin.
+    type Selection[T: Ranked + Sized] =
+        type[SnapshotMaker as fn(minimum: T) -> _].Output
+    fn make[T: Ranked + Sized](ref self: Self, minimum: T) -> Self.Selection[T] {
+        self.call(minimum)
+    }
+}
 
-type DirectSelection[T: Ranked] =
+type DirectSelection[T: Ranked + Sized] =
     type[make_selector as fn(minimum: T) -> _].Output
 
 struct Saved[F] { selected: F }
@@ -80,17 +84,20 @@ fn hidden_selector[T: Ranked](minimum: T) -> opaque[T] fn(ref T) -> bool {
     fn[minimum](ref value: T) -> bool { value.rank() >= minimum.rank() }
 }
 
-fn through_results[C](make: C) where C: DefaultMaker {
-    let selected = forward_selector(ref make, 20u64)
+fn through_results[C: Maker](make: C) {
+    let scalar = fn[ref make](minimum: u64) -> C.Selection[u64] {
+        make.make(minimum)
+    }
+    let selected = forward_selector(ref scalar, 20u64)
     assert(not selected(ref 19u64) and selected(ref 20u64))
-    let previous = make(10u64)
-    let (old, next) = replace_selector(ref make, 20u64, ref previous, ref 15u64)
+    let previous = make.make(10u64)
+    let (old, next) = replace_selector(ref scalar, 20u64, ref previous, ref 15u64)
     assert(old and not next(ref 15u64) and next(ref 20u64))
-    let replacement = make(25u64)
+    let replacement = make.make(25u64)
     let (old, supplied_next) = replace_selector_with(ref previous, ref 15u64, replacement)
     assert(old and not supplied_next(ref 24u64) and supplied_next(ref 25u64))
-    let second = fn[ref make](minimum: u64) -> Selection[C, u64] { make(minimum) }
-    let picked = pick_selector(ref make, ref second, 4u64, 8u64, false)
+    let second = fn[ref make](minimum: u64) -> C.Selection[u64] { make.make(minimum) }
+    let picked = pick_selector(ref scalar, ref second, 4u64, 8u64, false)
     assert(not picked(ref 5u64) and picked(ref 9u64))
 
     var minimum_drops: int = 0
@@ -98,9 +105,9 @@ fn through_results[C](make: C) where C: DefaultMaker {
     let value = CounterEntry {
         score: 30, label: Text.from_view("actual row"), drops: mut value_drops,
     }
-    let saved = save_selector(ref make, CounterEntry {
+    let saved = Saved { selected: make.make(CounterEntry {
         score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
-    })
+    }) }
     assert(saved.selected(ref value))
     let _ = saved
     assert(minimum_drops == 1)
@@ -122,7 +129,7 @@ fn snapshot_results() {
         let make = SnapshotMaker { adjustment: 10 }
         forward_selector(ref make, 40u64)
     }
-    let pair: Array[Selection[SnapshotMaker, u64], 2] = [left.selected, right]
+    let pair: Array[type[SnapshotMaker as Maker].Selection[u64], 2] = [left.selected, right]
     assert(pair[0](ref 30u64) and not pair[1](ref 45u64) and pair[1](ref 50u64))
     let make = SnapshotMaker { adjustment: 0 }
     assert(copy_selector(ref make, 20u64, ref 30u64))
@@ -146,7 +153,7 @@ fn snapshot_results() {
 }
 
 fn producer_results() {
-    through_results(make_selector)
+    through_results(SelectorMaker {})
     let fixed = fn(minimum: u64) { make_selector(minimum) }
     let stored = save_selector(ref fixed, 20u64)
     assert(stored.selected(ref 30u64))

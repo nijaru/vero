@@ -125,10 +125,15 @@ These files are not called by ordinary report main:
   F parameters; storage requires no producer-result query or universal producer.
   Duplication requires F:Copy, not producer Copy. Two producers used interchangeably
   must return the same F, not merely the same callable signature.
-  Separate DefaultMaker/CopyPreservingMaker controls exercise a genuinely stronger
-  relationship: one unknown producer works across scalar and affine T, exposing a
-  T-indexed result and guarded Copy. Output queries name that advanced family; they
-  are not a prerequisite for every callback container.
+  The separate named Maker interface in [interfaces.vro](interfaces.vro) exercises
+  a genuinely stronger relationship: one unknown producer works across every
+  admitted T:Ranked+Sized, exposing Selection[T] with guarded Copy. Its family
+  declaration is not an owning position; Sized is an explicit public domain bound.
+  SelectorMaker is a zero-state provider delegating to the ordinary Fn producer
+  make_selector. SnapshotMaker implements the same interface using its existing
+  public opaque call-output query. Neither creates a second selection identity.
+  Queries remain available for concrete aliases/fields/bounds, not a prerequisite
+  for every callback container. Public structural signature witnesses are removed.
 - SnapshotMaker snapshots only its scalar adjustment. Its predicate evaluates
   value.rank(), then minimum.rank(), once each at invocation time, accepting when
   their mathematical difference meets the adjustment. A threshold above u64-max
@@ -146,7 +151,12 @@ These files are not called by ordinary report main:
   calls total. This construction-error policy is distinct from SnapshotMaker's
   mathematical comparison policy above.
   Supplying an F constructs no unused minimum. The separate universal drive_maker
-  uses public family/Copy guarantees without requiring producer Copy.
+  uses Maker's public family/Copy guarantees without requiring producer Copy.
+  Its scalar fixed-T closure borrows the actual maker; after that cache ends, its
+  affine fixed-T closure owns the same maker. No duplicate maker or environment
+  replacement is introduced. These explicit adapters are extra authoring work
+  compared with structural callable conformance; the benefit is one named indexed
+  relationship model, not a claim of cheaper checking or execution.
 - [defaults.vro](defaults.vro) exercises exact-item transport, concrete nominal
   invocation and effectful/failing default prologues.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
@@ -193,14 +203,17 @@ drop: actual row
 ```
 
 `factory_cache_shapes(SnapshotMaker { adjustment: 0 })` has the same output.
+The first route uses SelectorMaker's zero-state wrapper; the second uses the actual
+SnapshotMaker argument. Ordinary direct make_selector remains an Fn producer and
+fixed-T PolicyCache callers need no Maker implementation.
 Its scalar/snapshot controls print nothing. The diagnostic lifecycle paths deliberately use print_or_exit; they do not turn
 ordinary print into a fatal or fallible-destructor operation. Each policy runs four times: two
 scalar installations and two affine installations. Producing a replacement alone
 does not invoke the installation policy. The supplied route constructs no unused minimum.
 The old 20-threshold predicate ends inside install_with; the 40-threshold replacement
-remains installed through the checkpoint, then ends before the producer and policy,
-followed by the actual row. Thresholds are constructed at their installation steps,
-not eagerly as caller arguments. Counter descriptors move into the entries rather
+remains installed through the checkpoint, then ends before the producer environment
+(and its actual C), then the policy, followed by the actual row. Thresholds are
+constructed at their installation steps, not eagerly as caller arguments. Counter descriptors move into the entries rather
 than borrowing callee-owned parameter storage; borrowed callable forwarding retains
 the actual original frame and descriptor leases. Returning the old callback for
 destruction by the caller would change the specified trace. This is an explicit construction/installation API, not parameter-default reflection.
@@ -210,6 +223,11 @@ The module is this directory, not each file. Imports are file-local. The existin
 [decimal module](../decimal/lib.vro) remain the sole parser implementations; this
 application does not copy them. The original [numeric controls](../README.md)
 retain their distinct overflow, recovery, partial-write and cleanup obligations.
+
+The DiscardedCachedInput[T] alias explicitly applies the invocation type binder
+using rigid outer T. Omitting that application rejects even for a void output;
+[family/query controls](../../../design-witnesses.md#named-first-order-family-controls)
+separately cover origin/type/const domains and fully applied public queries.
 
 These sources specify expected behavior and refactors. They do not establish the
 guarded checker, pack expansion, standard-output shutdown, allocation cost or native
