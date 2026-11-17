@@ -7,6 +7,12 @@ remain expressible without fighting the language. Useful high-level composition,
 predictable resource use and an explicit path to low-level control serve that goal,
 not novelty or the smallest possible feature list.
 
+The intended range includes kernels, filesystems, databases and other systems work,
+as well as services and web servers. These share one language, not separate low-level
+and application dialects. A hosted runtime or managed library must not be mandatory
+for freestanding code; conversely, low-level control must not make ordinary server
+code needlessly ceremonial. CPU-first delivery bounds qualification, not this goal.
+
 [Core design](core-design.md) owns the accepted language contracts.
 [Language reference](language.md) owns implemented behavior, which still differs
 from those contracts. [Roadmap](roadmap.md) owns migration and delivery order;

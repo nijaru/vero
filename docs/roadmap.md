@@ -69,6 +69,14 @@ failure-only checkpoint cleanup. The connected witnesses and specimens own exact
 outcomes. Container conveniences compose existing split/exchange/extraction rules;
 this design reconciliation itself advances no implementation or platform checkpoint.
 
+Typed-default applicability is a selected contract, not an open overload experiment.
+Qualify omitted-argument constraints before generic fallback, independently justified
+default refinements versus rigid full-body checking, full-arity projections, actual
+factory refusal/cleanup and source-less default artifacts together. The report's
+unified print and summarize routes must preserve Write-only sinks, actual errors
+and the supplied path's absence of default construction. Neither metadata checks
+nor design-only source establish that this checker path has been implemented.
+
 The owned-fold and lending-collection programs already have chosen acquisition,
 failure and cleanup policies. Their remaining unsupported forms are implementation
 dependencies, not evidence that another collection API must be designed first.

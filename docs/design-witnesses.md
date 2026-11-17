@@ -2185,7 +2185,8 @@ Required default-region outcomes, under
   returned view after the argument/default backing is destroyed.
 - Written arguments evaluate before default prologue work, including named operands
   out of declaration order. Direct exclusive reservations activate before defaults.
-  Supplied arguments do not change the fixed return type or receiver-access contract.
+  Supplied arguments preserve the one declared return schema and receiver access;
+  ordinary type instantiation can still determine a different T or writer error.
 - A checked canonical declaration identity retains its defaults through exact-item
   bindings, fields, tuples, identity helpers and static application. Concrete nominal
   call syntax and its public call method select the same initializer. Abstract
@@ -2194,19 +2195,51 @@ Required default-region outcomes, under
   The application's [default callers](specimens/numeric-report/application/README.md#canonical-defaults-and-full-arity-projections)
   own complete transport, effect and prologue-refusal observations.
 
+Typed-default applicability must compose with those same rules:
+
+- default_identity[T](value:T=7u8) selects u8 on omission and the actual supplied
+  type otherwise. A generic fallback T=u64 cannot override the omitted value's u8
+  constraint; direct Array matching similarly precedes a const-length fallback.
+- Explicit default_identity[u64]() rejects. A desired result/error cannot retarget
+  a fixed default or reverse-infer a writer from its associated Error.
+- Shared type binders do not require a type join: incompatible omitted defaults
+  reject jointly. A typed earlier u8 cannot satisfy a later omitted i64 default.
+  Supplying that later slot activates neither its initializer nor its constraints.
+- Each default is checked under only its own matching equalities. A second default
+  cannot use the first's W=Stdout fact to propagate IoError into arbitrary W.Error.
+- A selected default must independently satisfy the affected public bounds:
+  W:Write does not itself certify a non-Write default type. Missing Copy evidence
+  cannot become an inferred omission-only requirement.
+- Full bodies cannot copy unknown T merely because one omitted path selects u8.
+  Existing earlier-parameter readiness and default-local-backing escape rejections
+  still apply. A handle to process-owned storage is not a static borrow of its
+  invocation-local descriptor slot.
+- Exact-item transport retains default applicability; full-arity pointers and
+  abstract bounds do not activate it. Fully applied invocation-result queries do
+  not execute or select omitted initializers or expose default-type reflection.
+- Changing an initializer's u8 default to u64 changes inspect/API applicability
+  facts even with an unchanged written T parameter. Source-less clients require
+  its checked implementation as well as that interface metadata.
+
+The application default_type_inference and default_factory_effects controls own
+complete selected-type, supplied-affine-owner, factory/refusal and cleanup traces.
+Their supplied path must not run the default factory, even when that factory would
+refuse. Returning an ordinary state/error does not erase its actual dependencies.
+
 Printing uses ordinary mapped shared-reference packs. Affine reports and managed
 Text stay caller-owned without per-argument ref; presentation does not acquire a
 managed claim merely to read it. Empty print writes a newline; sep/end have concrete
-TextView defaults. print/print_to return Result; print_or_exit is the explicitly
-fatal convenience. Written operands finish before rendering, but earlier shared
-inputs already constrain later writes. There is no print-only borrowing mode,
-implicit error lifting or generic writer selected by an omitted stdout default.
+TextView defaults. print returns Result; print_or_exit is the explicitly fatal
+convenience. Both select stdout through the ordinary to default; an explicit
+Write-only sink keeps its actual error type and constructs no stdout handle.
+Written operands finish before rendering, but earlier shared inputs already
+constrain later writes. There is no print-only borrowing or implicit error lifting.
 The [Write-only workflow](specimens/numeric-report/application/workflow.vro) renders
 the same Summary through a generic forwarding helper into a sink with no Output
-implementation. print_to requires only Write and has no flush flag; flushing is an
-explicit Output operation. Requiring Output of that nonflushing helper, or adding
-an unconditional flush, breaks this control. print and print_or_exit can still
-request flushing of their known stdout handle.
+implementation. Neither printing operation has a flush flag; flushing is an explicit
+Output operation. Requiring Output of that nonflushing helper, or adding an
+unconditional flush, breaks this control. Qualifying io.Output.flush selects the
+public trait operation without relying on a module import to activate its methods.
 
 Recoverable output retains the actual writer error and computed Summary. A partial
 write's local progress is not a whole-message cursor; rerendering can duplicate bytes.
@@ -3726,8 +3759,8 @@ retroactive reservations. Neither ...owners nor ...(mut owners) infers borrow-ea
 
 The report application's show_twice forwards a shared pack twice. write_and_keep
 returns the actual arbitrary affine T on either success or writer refusal, without
-Copy/static bounds or an owned error callback capturing T early. Plain print and
-print_to return Result; ignored Results diagnose. print_or_exit deliberately chooses
+Copy/static bounds or an owned error callback capturing T early. Generic print
+returns Result with the selected sink's actual error; ignored Results diagnose. print_or_exit deliberately chooses
 fatal environmental-output policy and no unwind. A temporary formatter owner still
 cleans exactly once at its normal boundary. None of these APIs supplies an atomic
 whole-message retry guarantee; partial progress uses the existing owned encoder.

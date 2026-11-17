@@ -430,7 +430,7 @@ project growth rather than unfamiliar punctuation. The maintained contracts are 
 | Extract a helper in a local callback without accidentally transferring the whole resource | Demand-inferred borrowed/owned captures, stable declaration/path order; deliberate value snapshots remain explicit | Borrowing a broader helper input can restrict more mutation; escaping a local borrow still rejects |
 | Match or iterate a temporary-backed view without naming unrelated plumbing first | Expression/iteration/iterator-specific support regions | Longer resource retention is observable; arm-owned locals cannot escape and failed conditional support cleans before else |
 | Add recoverable failure to a comparator/step and compose generic phases | Plain and try_ entry points over shared Result-based engines | Adding callback failure changes the entry-point name; actual error domains remain explicit, without completion-family bounds or constructor effects |
-| Add logging to affine generic code or reuse the same presentation helper in a service | Shared mapped packs, recoverable print/print_to, explicitly fatal print_or_exit | Actual borrow conflicts still reject; logging is not pure or atomic and partial-output recovery needs an encoder |
+| Add logging to affine generic code or reuse the same presentation helper in a service | Shared mapped packs, recoverable print with an overridable stdout default, explicitly fatal print_or_exit | Actual borrow conflicts still reject; logging is not pure or atomic and partial-output recovery needs an encoder |
 | Share a cache or graph node without cloning arbitrary resource payloads | Checked BorrowCell protocol plus explicit Shared identity | Runtime Busy/exhaustion, guard leases, reentrant destruction order, no concurrent-sharing or cycle-collection promise |
 | Review a library refactor or reproduce a build | Stable public API artifacts and declared complete build inputs | Shape equality is not behavior/ABI equality; no current command implementation or reproducibility qualification |
 
@@ -841,28 +841,50 @@ more important, not a reason to require CPU-style pointer plumbing everywhere.
 
 ### Printing, defaults and callable contracts
 
-Python's [print signature](https://docs.python.org/3/library/functions.html#print)
-combines multiple values with separator/end/file/flush defaults. Its
-[function defaults](https://docs.python.org/3/tutorial/controlflow.html#default-argument-values)
-are evaluated once at definition, including mutable defaults: familiar call syntax
-does not imply that evaluation policy is desirable for affine resources.
+**Primary source/contract review, 2026-11-17.** A default stdout destination is
+established practice, but superficially similar printing APIs make different
+ownership and error choices:
+
+| Reference | Destination and failure contract |
+|---|---|
+| Python 3.15.1 [print](https://docs.python.org/3.15/library/functions.html#print), [implementation](https://github.com/python/cpython/blob/v3.15.1/Python/bltinmodule.c) | One function accepts file=writer; its None sentinel looks up current stdout at call time. Dynamic conversion/writer exceptions are not a fixed destination-specific error type. Ordinary Python default expressions instead run once at definition. |
+| Swift 6.4.2 [print source](https://github.com/swiftlang/swift/blob/swift-6.4.2-RELEASE/stdlib/public/core/Print.swift) | One user-facing name, two overloads: stdout and an explicit inout TextOutputStream. Any variadics; nonthrowing output, not a generic destination default or typed recoverable writer failure. |
+| Mojo 1.2.0 [print source](https://github.com/modular/modular/blob/mojo/v1.2.0/Mojo/stdlib/std/io/io.mojo) | Borrowed heterogeneous values and file=stdout coexist. The destination is a RawFileDescriptor value, not arbitrary borrowed W; CPU full-write assertions are not recoverable W.Error. |
+| Zig 0.17.1 [debug printing](https://codeberg.org/ziglang/zig/src/tag/0.17.1/lib/std/debug.zig), [Writer](https://codeberg.org/ziglang/zig/src/tag/0.17.1/lib/std/Io/Writer.zig) | Debug convenience targets stderr and ignores errors; ordinary writer.print returns WriteFailed, with detailed failure held by the concrete writer. Destination and flush are explicit. |
+
+Swift [SE-0347](https://github.com/swiftlang/swift-evolution/blob/d0e50d90a107e70ffc9a2a57ce182d82244bd642/proposals/0347-type-inference-from-default-exprs.md),
+implemented in **5.7**, addresses the actual generic-default problem: a default's
+independent concrete type can constrain a generic parameter when its argument is
+omitted. Previously requiring validity for every replacement encouraged overload
+matrices, constrained-extension tricks or existential workarounds. This feature
+is separate from Swift's standard print overloads and its inout rules. Overloading
+is therefore an alternative, not a prerequisite for a unified Vero print.
+
+Vero selects a general checked applicability contract for each default, not a print
+exception: omission adds its ordinary matching equalities before generic fallback;
+a supplied argument activates neither those equalities nor its initializer. The body
+keeps its original universal contract. Swift's independence restrictions prevent
+implicit type joining; Vero's strict equality model can instead diagnose conflicting
+shared-binder defaults without a join. This adds default-local refinement checking,
+public type/applicability metadata and diagnostics, not free inference from bodies.
+
+The result is print(values,to:mut writer), with stdout selected on omission and the
+actual W.Error retained on explicit sinks. A runtime flush flag cannot remove an
+unconditional Output bound, so neither generic print nor print_or_exit has one;
+completion is separate even for stdout. This costs an explicit call for write-and-flush
+and removes the unnecessary writer capability, duplicate printing name and formerly
+underspecified fmt.write alternative. The
+[Write-only forwarding control](../docs/specimens/numeric-report/application/workflow.vro)
+still requires 17 rendered bytes and a retained Summary through two helper layers.
+The same default mechanism unifies the report's summarize/supplied-policy route,
+without merging construction that consumes a still-promised affine parameter.
+
+Vero's invocation-time default evaluation remains distinct from Python's
+[definition-time defaults](https://docs.python.org/3.15/tutorial/controlflow.html#default-argument-values).
 [Kotlin's call rules](https://kotlinlang.org/spec/expressions.html#function-calls-and-property-access)
-provide the contrasting explicit-operand written order followed by default evaluation.
-Vero's selected invocation-time policy belongs to Core, not an inferred Python rule.
-
-A flush flag is not free abstraction-wise: putting it on generic sink-directed
-printing requires Output even when false. The report's write_summary does not flush,
-so that former contract prevented the same helper from accepting a Write-only sink.
-Vero now makes print_to the complete nonflushing Write operation and asks an Output
-caller to flush explicitly. print/print_or_exit retain their optional flush for the
-known standard-stream handle. This costs one explicit call for write-and-flush and
-removes both the unnecessary generic bound and the formerly underspecified fmt.write
-alternative. The [Write-only forwarding control](../docs/specimens/numeric-report/application/workflow.vro)
-requires the same 17 rendered bytes and retained Summary through two helper layers;
-it is source-contract evidence, not Vero execution or a formatting benchmark.
-
-Swift's [print source](https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Print.swift)
-uses Any variadics and separator/terminator defaults; its
+provide the contrasting written-operand order followed by omitted initializers.
+None of these comparisons executes Vero or establishes its error, backing or
+optimization contracts. Swift's
 [typed pack proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0393-parameter-packs.md)
 and [pack iteration](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0408-pack-iteration.md)
 show a different mechanism retaining element types. Neither observation proves
@@ -983,9 +1005,10 @@ The [cache](../docs/specimens/numeric-report/application/cache.vro) exposes the
 limit of result projection: an unchanged void installer with a type-selecting
 inline default has no result carrying that default's type. Vero chooses a named
 producer and ordinary applied result family instead of parameter/default metadata.
-Its declaration-owned value defaults cannot select an omitted F or publish an
-omission equation. This is a real API restructure, not a lossless way to name the
-old inline default.
+Typed-default applicability can select F for that declaration on omission, but
+it does not expose another unknown installer's default type or provide parameter
+reflection. The named producer remains a real API restructure, not a lossless way
+to name an arbitrary old inline default.
 
 PolicyCache stores an ordinary F, its producer C and policy P, with C:fn(T)->F.
 It needs neither an output query nor Ranked merely to store/invoke that F. install constructs
@@ -1076,9 +1099,11 @@ constructor parameters, arbitrary type functions, reverse input inference and
 unbounded proof search. Generated opaque result families remain; universal
 known-output contracts such as for[T] fn(T)->T do not need a named output family.
 
-Naming a producer does change the old void installer and gives up retroactive naming
-of an inline default. That cost is accepted with the simpler fixed-shape default
-model, not dismissed as equivalent syntax. It also makes construction a reusable
+Naming a producer changes the old void installer and gives up retroactive naming
+of an arbitrary inline default. Typed-default inference does not restore that
+reflection or permit consuming an earlier affine minimum while keeping its promised
+parameter slot usable. The split is retained for that ownership and abstraction
+boundary, not merely to preserve a restriction on default type inference. It makes construction a reusable
 operation with its own declared ownership and result identity. Neither that result
 family nor a named associated type provides a general executable omission-forwarding
 decorator. Value defaults remain owned by canonical declarations; exact-item

@@ -18,10 +18,11 @@ invocation is claimed.
   [filesystem contract](../../../core-design.md#bounded-filesystem-input), not
   an assumed runtime implementation. load_summary remains a small threshold-only
   convenience; it drops the document on success and returns it on summary failure.
-- [summary.vro](summary.vro): summarize_with borrows the document, parses in encounter
-  order, invokes the supplied policy and commits count/sum only after both arithmetic
-  checks succeed. Failure keeps the partial Summary and row; earlier policy effects
-  are not rolled back. summarize is the all-rows convenience.
+- [summary.vro](summary.vro): summarize borrows the document, parses in encounter
+  order, invokes its policy and commits count/sum only after both arithmetic checks
+  succeed. Its ordinary default selects keep_all; a supplied policy selects its own
+  type without constructing a default. Failure keeps the partial Summary and row;
+  earlier policy effects are not rolled back.
 - [output.vro](output.vro): write_summary borrows the already-computed Summary;
   its caller keeps the owner on either result. OutputFailure carries Count/Sum
   stage and the writer's actual error. It requires only Write, not Output, and neither
@@ -49,7 +50,9 @@ existing memory Writer to standard io.Write/io.Output. The adapter preserves eac
 write/flush error rather than pretending that the two writer interfaces are identical.
 The controls return Ok(true) under their specified fixtures and produce no process
 stdout. write_only_output also forwards through a separately generic helper to a
-sink that implements Write but deliberately has no Output/flush implementation:
+sink that implements Write but deliberately has no Output/flush implementation.
+The same print uses to:mut output, preserving that sink's exact WriteOnlyError rather
+than imposing stdout or IoError:
 
 | Control | Required observations |
 |---|---|
@@ -171,18 +174,21 @@ These additional controls cover:
   compared with structural callable conformance; the benefit is one named indexed
   relationship model, not a claim of cheaper checking or execution.
 - [defaults.vro](defaults.vro) exercises exact-item transport, concrete nominal
-  invocation and effectful/failing default prologues.
+  invocation, typed-default inference and effectful/failing default prologues.
 - [lending.vro](lending.vro) uses the public lending protocol through for.
 
 ## Canonical defaults and full-arity projections
 
-The additional controls default_transport and default_prologue return true; they
-are not invoked by report main and produce no stdout. Exact item storage retains
+The additional default_transport, default_type_inference and default_prologue
+controls require true; default_factory_effects requires Ok(true). They are not
+invoked by report main and produce no stdout. Exact item storage retains
 one canonical declaration, not a runtime-target-dependent initializer table.
 
 | Caller | Required observations |
 |---|---|
 | default_transport | Stored/identity-returned default_echo yields (7u8,2) and explicitly applied (9u64,2); the full-arity helper yields (8u64,9), pointer (5u8,6). Concrete counter() and counter.call() yield 1 and 3; full-arity borrowed forwarding yields 7; opaque full-arity counter yields 3 |
+| default_type_inference | Omission selects u8 for generic identity, including before a T=u64 fallback; direct Array matching selects u8/length 2 before u64/3 fallbacks. Supplied u64/length 4 remains independent; an affine supplied guard logs construction/drop 15. Shared-binder defaults agree without joining. Full-arity helper and pointer accept explicitly supplied u64 |
+| default_factory_effects | A refusing factory records 125. Successful construction and two visits record 123445 on both body success and sum failure; the actual partial summary remains in that failure. Supplied closure with refuse=true records only body/two visits 344, never constructing the default, and leaves visits=2 |
 | default_prologue, refusal | Written owner construction logs 1, first omitted default logs 2 and refuses, supplied later owner cleanup logs 5: 125. No later default or body runs |
 | default_prologue, success | Written owner 1; declaration-order defaults 2,3; body 4; owner cleanup 5: 12345. Result 16 |
 | default_prologue, supplied | Written owner/after/checked effects follow source order 1,6,7, not parameter order. No default runs even with refuse=true; body and cleanup add 4,5: 16745. Result 24 still has Result's fixed return carrier |
@@ -192,6 +198,13 @@ argument, or hidden's step; each rejects under its complete abstract contract.
 Specializing those helpers with the concrete declaration does not recover omission.
 A runtime choice between distinct declarations cannot unify their defaults merely
 because full signatures agree. Public lookup and receiver access still apply.
+Default-only equalities never enter the full generic body or an unused pointer
+projection. Explicitly applying default_identity[u64] while omitting its u8 value
+rejects; conflicting omitted defaults diagnose instead of joining types. Unknown
+T copying still needs declaration evidence, and a default borrowing dead invocation
+backing cannot escape. The guarded factory's own result type establishes P; a
+provided closure neither has that type nor inherits its refusal path.
+
 The counter default only reads receiver state before body entry; it leaves no child
 loan that would prevent the promised exclusive invocation. The log is checked
 interior storage behind shared inputs, not a retained exclusive input reservation.
