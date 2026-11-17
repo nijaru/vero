@@ -5389,9 +5389,10 @@ the artifact appear more precise.
 
 Deterministic checking/building declares its input graph: source/dependency contents,
 standard library and toolchain identities, target/data model, relevant options,
-linker and explicitly admitted environment inputs. Checking executes no user code or
-implicit network access. Normalize diagnostic paths/order independently of filesystem
-enumeration. Cache keys and invalidation account for those inputs and public facts;
+linker and explicitly admitted environment inputs. Checking performs the specified
+bounded constant evaluation, not unrestricted host-code execution, import
+initialization or implicit network access. Normalize diagnostic paths/order
+independently of filesystem enumeration. Cache keys and invalidation account for those inputs and public facts;
 a missing/stale/incomplete cache is never permission to weaken checking. Deterministic
 checking/API output, reproducible native artifacts under a pinned complete toolchain,
 and cache reuse are separate guarantees. None establishes the other automatically.

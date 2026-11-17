@@ -56,7 +56,9 @@ Use [the application loader and path control](application/README.md) with the
 - Send `b'9'` through byte_identity with its T = int default, materialize the
   function with a u8 interface, or retain the result before another use. T remains
   u8; a wider expected output conflicts rather than retyping this literal. Widen
-  explicitly in an ordinary expression; bounded const evaluation still admits no calls.
+  explicitly in an ordinary expression; primitive conversion calls remain outside
+  bounded const evaluation. Static calls require an explicitly eligible scalar
+  const fn and closed arguments, as in the digit formatter.
 - Match an int/u16 with `b'0'` or a byte-literal range. Reject the type mismatch, not
   the pattern syntax or a supposedly out-of-range value. Use ordinary numerical
   patterns for that wider type. An integer bound next to a byte bound is u8.

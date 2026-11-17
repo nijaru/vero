@@ -26,7 +26,7 @@ fn body_failure_retains_document() -> bool {
     let sink = io.Memory.new(output.view_mut(), Some(0), 0)
     let Err(retained.RunError.Body((actual, write))) = retained.run(io.Buffered.new(sink),
         consume fn [document](writer) {
-            io.write_all(writer, b"++") catch write => { return Err((document, write)) }
+            io.write_all(mut deref writer, b"++") catch write => { return Err((document, write)) }
             write_loaded(writer, document)
         }
     ) else { return false }
