@@ -19,6 +19,47 @@ impl[W: memory.Writer] stdio.Output for TestOutput[W] {
     fn flush(self) { self.writer.flush().map_err(.Flush) }
 }
 
+struct WriteOnlyError { accepted: int }
+
+struct WriteOnly[origin storage] {
+    storage: mut[storage] Slice[u8],
+    written: int,
+}
+
+impl[origin storage] stdio.Write for WriteOnly[origin storage] {
+    type Error = WriteOnlyError
+    fn write_all(self, input) {
+        # Each fragment is accepted whole or refused before changing storage.
+        if input.len() > self.storage.len() - self.written {
+            return Err(WriteOnlyError { accepted: 0 })
+        }
+        var index: int = 0
+        while index < input.len() {
+            self.storage[self.written] = input[index]
+            self.written += 1
+            index += 1
+        }
+        Ok(())
+    }
+}
+
+fn forward_summary[W: stdio.Write](mut output: W, summary: ref Summary)
+    -> Result[void, OutputFailure[W.Error]] {
+    write_summary(mut output, summary)
+}
+
+fn write_only_output() -> Result[bool, OutputFailure[WriteOnlyError]] {
+    let summary = Summary { count: 1, sum: 25 }
+    var storage: Array[u8, 32] = [0; 32]
+    var output = WriteOnly { storage: mut storage, written: 0 }
+    forward_summary(mut output, ref summary)?
+    let written = output.written
+    let retained = same_summary(summary, 1, 25)
+    let _ = output
+    Ok(retained and written == 17
+        and records.equal(storage.view().slice(0, written), b"count: 1\nsum: 25\n"))
+}
+
 enum WorkflowError {
     Input(FixtureError),
     Configure(policy.BuildError),

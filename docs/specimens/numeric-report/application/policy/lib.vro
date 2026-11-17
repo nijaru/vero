@@ -46,7 +46,7 @@ impl Plan {
     # Refusal preserves the continuing plan; success installs fresh independent state.
     pub fn reconfigure(mut self: Self, configured: ref Slice[Rule]) -> Result[void, BuildError] {
         let replacement = Self.from_config(configured)?
-        deref self = replacement
+        self = replacement
         Ok(())
     }
 

@@ -2201,6 +2201,12 @@ TextView defaults. print/print_to return Result; print_or_exit is the explicitly
 fatal convenience. Written operands finish before rendering, but earlier shared
 inputs already constrain later writes. There is no print-only borrowing mode,
 implicit error lifting or generic writer selected by an omitted stdout default.
+The [Write-only workflow](specimens/numeric-report/application/workflow.vro) renders
+the same Summary through a generic forwarding helper into a sink with no Output
+implementation. print_to requires only Write and has no flush flag; flushing is an
+explicit Output operation. Requiring Output of that nonflushing helper, or adding
+an unconditional flush, breaks this control. print and print_or_exit can still
+request flushing of their known stdout handle.
 
 Recoverable output retains the actual writer error and computed Summary. A partial
 write's local progress is not a whole-message cursor; rerendering can duplicate bytes.

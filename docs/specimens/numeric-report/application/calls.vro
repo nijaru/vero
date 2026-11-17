@@ -69,7 +69,7 @@ fn show_twice[...T: fmt.Display](values: ...ref T) -> Result[void, io.IoError] {
     print(...values)
 }
 
-fn write_and_keep[W: io.Output, T: fmt.Display](mut output: W, value: T)
+fn write_and_keep[W: io.Write, T: fmt.Display](mut output: W, value: T)
     -> Result[T, (T, W.Error)] {
     print_to(mut output, value) catch error => { return Err((value, error)) }
     Ok(value)

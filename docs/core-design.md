@@ -4666,7 +4666,8 @@ contract; resumable input and observed resource release require a different API.
 print("Hello", name)?
 print("count:", count, sep: ", ", end: "!\n")?
 print(report)?
-print_to(mut writer, report, flush: true)?
+print_to(mut writer, report)?
+writer.flush()?
 print_or_exit("finished")
 ```
 
@@ -4684,26 +4685,29 @@ Display and cleanup retain their ordinary effects. Borrowing a named Text does n
 create another owning managed claim merely to present it.
 
 print writes to stdout and returns Result[void,io.IoError]. print_to takes an explicit
-mut W:Output and returns Result[void,W.Error]; it has no generic stdout-selecting
-default. Ordinary failure is recoverable by default; Result remains must-use.
+mut W:Write and returns Result[void,W.Error]; it never flushes and has no generic
+stdout-selecting default. Ordinary failure is recoverable by default; Result remains must-use.
 print_or_exit is the explicit hosted convenience returning void and terminating
 with status one on observed output failure without unwind. There are no try_print/
 try_print_to aliases. Failure may follow a rendered prefix: none of these operations
 promises atomic output or a whole-message retry receipt. Stateful resumable encoders
 retain their actual encoded owner/cursor instead.
 
-All three render values in order, separator between, then terminator, then flush iff
-requested. Zero values still write the terminator. The default separator/end are
-TextView values; an owned custom separator spells its view explicitly.
+All three render values in order, separator between, then terminator. Zero values
+still write the terminator. print and print_or_exit flush stdout iff requested;
+print_to only writes, and a caller holding Output requests flush separately. This
+keeps a nonflushing helper usable with a Write-only sink without a fake flush
+implementation. The default separator/end are TextView values; an owned custom
+separator spells its view explicitly.
 
 ```vero
 pub fn print[...T: fmt.Display](
     values: ...ref T, sep: TextView = " ", end: TextView = "\n", flush: bool = false,
 ) -> Result[void,io.IoError]
 
-pub fn print_to[W: io.Output, ...T: fmt.Display](
+pub fn print_to[W: io.Write, ...T: fmt.Display](
     output: mut W, values: ...ref T,
-    sep: TextView = " ", end: TextView = "\n", flush: bool = false,
+    sep: TextView = " ", end: TextView = "\n",
 ) -> Result[void,W.Error]
 
 pub fn print_or_exit[...T: fmt.Display](
@@ -4720,8 +4724,8 @@ pub trait Display {
 ```
 
 Display/TextSink belong to std.fmt. io.Output extends minimal Write with
-flush(self:mut Self)->Result[void,Self.Error]. A runtime flush flag requires Output
-even when false; nonflushing fmt.write instead needs only Write. Text/TextView print
+flush(self:mut Self)->Result[void,Self.Error]. print_to is the ordinary Write-only
+sink-directed presentation operation; flushing remains separate. Text/TextView print
 UTF-8 unquoted; integers use decimal, bool true/false, void (), and floats use the
 scalar diagnostic spelling below. References/Box forward readable targets, not
 addresses. User records/enums implement Display explicitly; Debug grants none.

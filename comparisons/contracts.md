@@ -816,6 +816,17 @@ does not imply that evaluation policy is desirable for affine resources.
 provide the contrasting explicit-operand written order followed by default evaluation.
 Vero's selected invocation-time policy belongs to Core, not an inferred Python rule.
 
+A flush flag is not free abstraction-wise: putting it on generic sink-directed
+printing requires Output even when false. The report's write_summary does not flush,
+so that former contract prevented the same helper from accepting a Write-only sink.
+Vero now makes print_to the complete nonflushing Write operation and asks an Output
+caller to flush explicitly. print/print_or_exit retain their optional flush for the
+known standard-stream handle. This costs one explicit call for write-and-flush and
+removes both the unnecessary generic bound and the formerly underspecified fmt.write
+alternative. The [Write-only forwarding control](../docs/specimens/numeric-report/application/workflow.vro)
+requires the same 17 rendered bytes and retained Summary through two helper layers;
+it is source-contract evidence, not Vero execution or a formatting benchmark.
+
 Swift's [print source](https://github.com/swiftlang/swift/blob/main/stdlib/public/core/Print.swift)
 uses Any variadics and separator/terminator defaults; its
 [typed pack proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0393-parameter-packs.md)

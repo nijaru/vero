@@ -1909,9 +1909,9 @@ limits are documented in [backend](backend.md); native routes remain source-spec
 ## Accepted core work not yet implemented
 
 The later design pass also replaces value-default inferred capture and eager successful
-pattern-head cleanup, adds shared mapped packs/recoverable printing and the indexed
-Outcome library protocol, and selects checked BorrowCell storage plus stable API
-artifacts/build-input contracts. Restricted scalar const functions and dependency-root
+pattern-head cleanup, adds shared mapped packs/recoverable printing (including
+nonflushing Write-only print_to) and the indexed Outcome library protocol, and selects
+checked BorrowCell storage plus stable API artifacts/build-input contracts. Restricted scalar const functions and dependency-root
 export boundaries are also design-only; no evaluator or root/export checker is
 claimed here. The accepted acquisition correction retains ordinary
 Copy-or-Move descriptor transfer and requires explicit exclusive children, rather than
