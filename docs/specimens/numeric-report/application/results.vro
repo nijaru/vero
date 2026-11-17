@@ -8,7 +8,8 @@ fn make_selector[T: Ranked](minimum: T)
     fn[minimum](ref value: T) -> bool { value.rank() >= minimum.rank() }
 }
 
-# Fixed-T helpers need only this call, not a producer for every Ranked type.
+# Advanced output-family naming below uses this uniformity contract.
+# Ordinary fixed-T storage and forwarding helpers use an explicit F instead.
 trait MakeCall[T: Ranked] = fn(minimum: T) -> type[] fn(ref T) -> bool
 
 # One existing result per T, uniform across other invocation binders, including
@@ -23,7 +24,10 @@ impl SnapshotMaker {
     pub fn call[origin a, T: Ranked](self: ref[a] Self, minimum: T)
         -> opaque[T] (fn(ref T) -> bool + (T: Copy => Copy)) {
         fn[minimum, extra = self.adjustment](ref value: T) -> bool {
-            value.rank() >= minimum.rank() + extra
+            let actual = value.rank()
+            let lower = minimum.rank()
+            # Mathematical threshold: an unrepresentable lower + extra accepts none.
+            actual >= lower and actual - lower >= extra
         }
     }
 }
@@ -35,38 +39,38 @@ where C: MakeCall[T]
 type DirectSelection[T: Ranked] =
     type[make_selector as fn(minimum: T) -> _].Output
 
-struct Saved[C, T: Ranked] where C: MakeCall[T] { selected: Selection[C, T] }
+struct Saved[F] { selected: F }
 
-fn forward_selector[C, T: Ranked](make: ref C, minimum: T) -> Selection[C, T]
-where C: MakeCall[T] { make(minimum) }
+fn forward_selector[C, T, F](make: ref C, minimum: T) -> F
+where C: fn(T) -> F { make(minimum) }
 
-fn save_selector[C, T: Ranked](make: ref C, minimum: T) -> Saved[C, T]
-where C: MakeCall[T] { Saved { selected: make(minimum) } }
+fn save_selector[C, T, F](make: ref C, minimum: T) -> Saved[F]
+where C: fn(T) -> F { Saved { selected: make(minimum) } }
 
-fn copy_selector[C, T: Ranked](make: ref C, minimum: T, value: ref T) -> bool
-where C: MakeCall[T], Selection[C, T]: Copy {
+fn copy_selector[C, T, F](make: ref C, minimum: T, value: ref T) -> bool
+where C: fn(T) -> F, F: fn(ref T) -> bool + Copy {
     let selected = make(minimum)
     let again = selected
     selected(value) == again(value)
 }
 
-# D returns C's family at this T, not at every unrelated input type.
-fn pick_selector[C, D, T: Ranked](first: ref C, second: ref D,
-                                left: T, right: T, choose_first: bool) -> Selection[C, T]
-where C: MakeCall[T], D: fn(minimum: T) -> Selection[C, T] {
+# Both producers return the same F at this T, not at every unrelated input type.
+fn pick_selector[C, D, T, F](first: ref C, second: ref D,
+                           left: T, right: T, choose_first: bool) -> F
+where C: fn(T) -> F, D: fn(T) -> F {
     if choose_first { first(left) } else { second(right) }
 }
 
-fn replace_selector[C, T: Ranked](
-    make: ref C, minimum: T, previous: ref Selection[C, T], value: ref T,
-) -> (bool, Selection[C, T])
-where C: MakeCall[T] {
+fn replace_selector[C, T, F](
+    make: ref C, minimum: T, previous: ref F, value: ref T,
+) -> (bool, F)
+where C: fn(T) -> F, F: fn(ref T) -> bool {
     let keep = make(minimum)
     (previous(value), keep)
 }
 
 # The supplied path requires the same F, but constructs no unused minimum.
-fn replace_selector_with[T: Ranked, F](previous: ref F, value: ref T, keep: F)
+fn replace_selector_with[T, F](previous: ref F, value: ref T, keep: F)
     -> (bool, F) where F: fn(ref T) -> bool {
     (previous(value), keep)
 }
@@ -105,6 +109,11 @@ fn through_results[C](make: C) where C: DefaultMaker {
 }
 
 fn snapshot_results() {
+    let exact = SnapshotMaker { adjustment: 0 }.call(u64.max)
+    let beyond = SnapshotMaker { adjustment: 1 }.call(u64.max)
+    let edge = SnapshotMaker { adjustment: 1 }.call(u64.max - 1)
+    assert(exact(ref u64.max) and not beyond(ref u64.max))
+    assert(not edge(ref (u64.max - 1)) and edge(ref u64.max))
     let left = {
         let make = SnapshotMaker { adjustment: 0 }
         save_selector(ref make, 20u64)

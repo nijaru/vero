@@ -1923,9 +1923,9 @@ elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
 change it. List.pop, Slice.swap, TextBuilder.try_append_within and the
 [duplicated-owner diagnostics](core-design.md#duplicated-owner-diagnostics) are design
-API/diagnostic requirements until separately delivered. The explicit
-[OwnedMut fixed-value callable owner](core-design.md#owned-fixed-value-callables)
-is also accepted design only; no erased target storage/dispatch route is implemented.
+API/diagnostic requirements until separately delivered. Runtime callable erasure
+remains an unselected interface question, not an accepted standard owner or an
+implemented target storage/dispatch route.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|

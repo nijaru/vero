@@ -1,17 +1,17 @@
-# Accepted-design producer/result-family cache; not executable qualification.
+# Design-only fixed-result cache, plus advanced universal-producer controls.
 # Ranked, Selection, make_selector and SnapshotMaker are in this module.
 
 import std.text.Text
 
-struct PolicyCache[C, P, T: Ranked]
-where C: MakeCall[T], P: mut fn() -> void {
+struct PolicyCache[C, P, T, F]
+where C: fn(T) -> F, F: fn(ref T) -> bool, P: mut fn() -> void {
     # The selection ends before its producer and installation policy.
-    selected: Option[Selection[C, T]],
+    selected: Option[F],
     make: C,
     policy: P,
 }
-impl[C, P, T: Ranked] PolicyCache[C, P, T]
-where C: MakeCall[T], P: mut fn() -> void {
+impl[C, P, T, F] PolicyCache[C, P, T, F]
+where C: fn(T) -> F, F: fn(ref T) -> bool, P: mut fn() -> void {
     fn new(make: C, policy: P) -> Self {
         Self { selected: None, make, policy }
     }
@@ -19,7 +19,7 @@ where C: MakeCall[T], P: mut fn() -> void {
         let selected = self.make(minimum)
         self.install_with(selected)
     }
-    fn install_with(mut self: Self, selected: Selection[C, T]) {
+    fn install_with(mut self: Self, selected: F) {
         self.policy()
         let _ = replace(mut self.selected, Some(selected))
     }
@@ -32,7 +32,7 @@ where C: MakeCall[T], P: mut fn() -> void {
 }
 
 fn cache_scalars() -> bool {
-    var cache = PolicyCache[_, _, u64].new(make_selector, fn() {})
+    var cache = PolicyCache[_, _, u64, _].new(make_selector, fn() {})
     if cache.accepts(ref 30u64) { return false }
     cache.install(20u64)
     if not cache.accepts(ref 30u64) { return false }
@@ -44,6 +44,36 @@ fn cache_scalars() -> bool {
     let replacement = make_selector(50u64)
     cache.install_with(replacement)
     not cache.accepts(ref 49u64) and cache.accepts(ref 50u64)
+}
+
+# Fallible construction can produce the same ordinary F without output reflection.
+fn adjusted_selector[C, F](make: ref C, minimum: u64, extra: u64)
+    -> Result[F, NumericError]
+where C: fn(u64) -> F {
+    let threshold = minimum.try_add(extra)?
+    Ok(make(threshold))
+}
+
+fn fallible_cache_install() -> bool {
+    var calls: int = 0
+    var cache = PolicyCache[_, _, u64, _].new(
+        make_selector, fn[mut calls]() { calls += 1 })
+    cache.install(20u64)
+    let refused = match adjusted_selector(ref cache.make, u64.max, 1) {
+        Err(NumericError.Overflow) => true,
+        _ => false,
+    }
+    if not refused or not cache.accepts(ref 30u64) or cache.accepts(ref 19u64) {
+        return false
+    }
+    let candidate = match adjusted_selector(ref cache.make, 40, 10) {
+        Ok(candidate) => candidate,
+        Err(_) => { return false },
+    }
+    cache.install_with(candidate)
+    let installed = not cache.accepts(ref 49u64) and cache.accepts(ref 50u64)
+    let _ = cache
+    installed and calls == 2
 }
 
 struct CachedEntry[origin counter] {
@@ -63,17 +93,18 @@ impl[origin counter] Drop for CachedEntry[origin counter] {
 
 # Construct each Text only at its real installation step. Counter descriptors
 # transfer into entries, not into backing owned by these parameter slots.
-fn cache_affine_policy[origin counter, C, P](
+fn cache_affine_policy[origin counter, C, P, F](
     make: C, policy: P, old: mut[counter] int, next: mut[counter] int,
     row: ref CachedEntry[origin counter], checkpoint: TextView,
 ) -> bool
-where C: MakeCall[CachedEntry[origin counter]], P: mut fn() -> void {
-    var cache = PolicyCache[C, P, CachedEntry[origin counter]].new(make, policy)
+where C: fn(CachedEntry[origin counter]) -> F,
+      F: fn(ref CachedEntry[origin counter]) -> bool, P: mut fn() -> void {
+    var cache = PolicyCache[C, P, CachedEntry[origin counter], F].new(make, policy)
     cache.install(CachedEntry {
         score: 20, label: Text.from_view("old threshold"), drops: move old,
     })
     if not cache.accepts(row) { return false }
-    let replacement: Selection[C, CachedEntry[origin counter]] = cache.make(CachedEntry {
+    let replacement = cache.make(CachedEntry {
         score: 40, label: Text.from_view("new threshold"), drops: move next,
     })
     # There is deliberately no unused 99-threshold owner on this supplied path.
@@ -91,7 +122,7 @@ fn drive_maker[origin counter, C, P](
     row: ref CachedEntry[origin counter], checkpoint: TextView,
 ) where C: CopyPreservingMaker, P: mut fn() -> void {
     {
-        var cache = PolicyCache[ref C, mut P, u64].new(ref make, mut policy)
+        var cache = PolicyCache[ref C, mut P, u64, _].new(ref make, mut policy)
         cache.install(20u64)
         let selected: Selection[C, u64] = deref cache.selected.as_ref().unwrap()
         let again = selected
@@ -134,6 +165,6 @@ type DiscardedCachedInput = type[discard_cached_input as fn(value: _) -> _].Outp
 
 # Additional design witnesses, not called by ordinary report main.
 fn cache_shapes() {
-    assert(cache_scalars())
+    assert(cache_scalars() and fallible_cache_install())
     factory_cache_shapes(SnapshotMaker { adjustment: 0 })
 }

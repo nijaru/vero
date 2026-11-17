@@ -2,22 +2,55 @@
 
 import std.fs
 import std.{io, io.Output}
+import "../../text-records/document" as records
 
 pub enum OutputStage { Count, Sum }
 
-pub enum ReportError[E] {
-    Input(LoadError),
-    Output { summary: Summary, stage: OutputStage, error: E },
+pub struct OutputFailure[E] {
+    pub stage: OutputStage,
+    pub error: E,
 }
 
+# Inspect caller-owned work. No input loading, policy invocation or flush.
+pub fn write_summary[W: io.Output](mut output: W, summary: ref Summary)
+    -> Result[void, OutputFailure[W.Error]] {
+    print_to(mut output, "count:", summary.count) catch error => {
+        return Err(OutputFailure { stage: .Count, error })
+    }
+    print_to(mut output, "sum:", summary.sum) catch error => {
+        return Err(OutputFailure { stage: .Sum, error })
+    }
+    Ok(())
+}
+
+pub enum ReportError[E] {
+    Input(LoadError),
+    Output { summary: Summary, failure: OutputFailure[E] },
+}
+
+# This convenience creates Summary, so it returns that owner on writing failure.
 pub fn report[P: fs.PathSource, W: io.Output](path: ref P, mut output: W, minimum: u64 = 0)
     -> Result[Summary, ReportError[W.Error]] {
     let summary = load_summary(path, minimum).map_err(.Input)?
-    print_to(mut output, "count:", summary.count) catch error => {
-        return Err(.Output { summary, stage: .Count, error })
+    write_summary(mut output, ref summary) catch failure => {
+        return Err(.Output { summary, failure })
     }
-    print_to(mut output, "sum:", summary.sum) catch error => {
-        return Err(.Output { summary, stage: .Sum, error })
+    Ok(summary)
+}
+
+pub enum ReportFailure[E] {
+    Summary(SummaryFailure),
+    Output { summary: Summary, failure: OutputFailure[E] },
+}
+
+# The caller retains Document, policy and output on either result.
+pub fn report_document[F, W: io.Output](
+    document: ref records.Document, mut keep: F, mut output: W,
+) -> Result[Summary, ReportFailure[W.Error]]
+where F: mut fn(u64) -> bool {
+    let summary = summarize_with(document, mut keep).map_err(.Summary)?
+    write_summary(mut output, ref summary) catch failure => {
+        return Err(.Output { summary, failure })
     }
     Ok(summary)
 }

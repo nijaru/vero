@@ -30,8 +30,11 @@ exact error type.
 
 The open executor and report helpers do not change when a provider is added;
 application wiring does. Scalar rules could also use a common-state function-pointer
-protocol, as the Vero specimen does. Open target storage is justified here by private
-state types/resources, not merely by runtime order or an extra arithmetic rule.
+protocol. The open executor deliberately assumes independently typed providers
+behind an unchanged runtime slot. Private fields/resources alone do not require
+that choice: an application enum could own nominal providers with private fields.
+The Vero application uses typed alternatives; this open kernel is comparative
+evidence, not justification for an accepted Vero erasure API.
 Go's explicit close protocol is a credible resource alternative, not an inability
 to scope resources; it does not provide affine ownership or static capture loans.
 Neither program implements typed allocator refusal returning the actual target.

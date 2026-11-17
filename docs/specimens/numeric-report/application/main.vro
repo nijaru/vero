@@ -1,13 +1,25 @@
-# Design-only source for the accepted contract; not executable compiler qualification.
-# Normal hosted exit flushes standard streams and reports late output failure.
+# Design-only application: configure, load once, compute, write, then flush.
 
 import std.io
+import "../../text-records/document" as records
+import "policy"
 
-enum AppError { Input(LoadError), Output(io.IoError) }
+enum AppError {
+    Configure(policy.BuildError),
+    Input(InputError),
+    Report { document: records.Document, failure: ReportFailure[io.IoError] },
+    Flush { document: records.Document, summary: Summary, error: io.IoError },
+}
 
 fn main() -> Result[void, AppError] {
-    let summary = load_summary("records.txt", minimum: 10).map_err(.Input)?
-    print("count:", summary.count).map_err(.Output)?
-    print("sum:", summary.sum).map_err(.Output)?
+    var keep = policy.Plan.from_config([policy.Rule.Minimum(10)]).map_err(.Configure)?
+    let document = load_document("records.txt").map_err(.Input)?
+    var output = io.stdout()
+    let summary = report_document(ref document, mut keep, mut output) catch failure => {
+        return Err(.Report { document, failure })
+    }
+    output.flush() catch error => {
+        return Err(.Flush { document, summary, error })
+    }
     Ok(())
 }

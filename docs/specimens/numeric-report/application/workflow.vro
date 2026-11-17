@@ -1,0 +1,126 @@
+# Design-only end-to-end controls: real computed output, retained state and completion.
+
+import std.io as stdio
+import std.io.Output
+import "../../streaming-pipeline/io" as memory
+import "../../text-records/document" as records
+import "policy"
+
+enum MemoryFailure { Write(memory.WriteError), Flush(memory.FlushError) }
+
+struct TestOutput[W: memory.Writer] { writer: W }
+impl[W: memory.Writer] stdio.Write for TestOutput[W] {
+    type Error = MemoryFailure
+    fn write_all(self, input) {
+        memory.write_all(mut self.writer, input).map_err(.Write)
+    }
+}
+impl[W: memory.Writer] stdio.Output for TestOutput[W] {
+    fn flush(self) { self.writer.flush().map_err(.Flush) }
+}
+
+enum WorkflowError {
+    Input(FixtureError),
+    Configure(policy.BuildError),
+    Report { document: records.Document, failure: ReportFailure[MemoryFailure] },
+    Summary(SummaryFailure),
+    Flush { document: records.Document, summary: Summary, error: MemoryFailure },
+}
+
+fn has_second_value(document: ref records.Document) -> bool {
+    match document.find("b") {
+        Some(value) => records.equal(value.as_bytes(), b"25"),
+        None => false,
+    }
+}
+
+fn configured_output() -> Result[bool, WorkflowError] {
+    let document = policy_document(b"a=10\nb=25\n").map_err(.Input)?
+    var keep = policy.Plan.from_config([
+        policy.Rule.Budget(1), policy.Rule.Minimum(20),
+    ]).map_err(.Configure)?
+    var storage: Array[u8, 64] = [0; 64]
+    var output = TestOutput {
+        writer: memory.Memory.new(storage.view_mut(), None, 1),
+    }
+
+    # Budget spends its only visit on 10, before Minimum rejects it.
+    let summary = report_document(ref document, mut keep, mut output) catch failure => {
+        return Err(.Report { document, failure })
+    }
+    if not same_summary(summary, 0, 0) or not has_second_value(ref document) {
+        return Ok(false)
+    }
+    let Err(MemoryFailure.Flush(memory.FlushError.Downstream)) = output.flush() else {
+        return Ok(false)
+    }
+    let written = output.writer.written()
+    # Retry only completion on the actual continuing output: no parse/filter/render.
+    output.flush() catch error => { return Err(.Flush { document, summary, error }) }
+    if output.writer.written() != written or output.writer.flush_calls() != 2 {
+        return Ok(false)
+    }
+
+    let next = policy_document(b"c=30\n").map_err(.Input)?
+    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
+    let retained = has_second_value(ref document)
+    let _ = output
+    Ok(retained and same_summary(selected, 0, 0)
+        and records.equal(storage.view().slice(0, written), b"count: 0\nsum: 0\n"))
+}
+
+fn failed_summary_retains_work() -> Result[bool, WorkflowError] {
+    let document = policy_document(b"a=18446744073709551615\nb=1\n").map_err(.Input)?
+    var keep = policy.Plan.from_config([policy.Rule.Budget(2)]).map_err(.Configure)?
+    var storage: Array[u8, 64] = [0; 64]
+    var output = TestOutput {
+        writer: memory.Memory.new(storage.view_mut(), None, 0),
+    }
+    let failure = match report_document(ref document, mut keep, mut output) {
+        Err(ReportFailure.Summary(failure)) => failure,
+        Err(other) => { return Err(.Report { document, failure: other }) },
+        Ok(_) => { return Ok(false) },
+    }
+    let SummaryFailure { partial, row, cause } = failure
+    let overflow = match cause { SummaryCause.Sum(NumericError.Overflow) => true, _ => false }
+    let retained = match document.find("b") {
+        Some(value) => records.equal(value.as_bytes(), b"1"),
+        None => false,
+    }
+    let next = policy_document(b"c=30\n").map_err(.Input)?
+    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
+    Ok(overflow and row == 2 and same_summary(partial, 1, u64.max) and retained
+        and same_summary(selected, 0, 0)
+        and output.writer.written() == 0 and output.writer.flush_calls() == 0)
+}
+
+fn failed_output_retains_work() -> Result[bool, WorkflowError] {
+    let document = policy_document(b"a=10\nb=25\n").map_err(.Input)?
+    var keep = policy.Plan.from_config([
+        policy.Rule.Minimum(20), policy.Rule.Budget(1),
+    ]).map_err(.Configure)?
+    var storage: Array[u8, 64] = [0; 64]
+    var output = TestOutput {
+        writer: memory.Memory.new(storage.view_mut(), Some(9), 0),
+    }
+    let (summary, failure) = match report_document(ref document, mut keep, mut output) {
+        Err(ReportFailure.Output { summary, failure }) => (summary, failure),
+        Err(other) => { return Err(.Report { document, failure: other }) },
+        Ok(_) => { return Ok(false) },
+    }
+    let OutputFailure { stage, error } = failure
+    let refused = match (stage, error) {
+        (OutputStage.Sum, MemoryFailure.Write(memory.WriteError {
+            accepted: 0, kind: memory.WriteKind.Refused,
+        })) => true,
+        _ => false,
+    }
+    let next = policy_document(b"c=30\n").map_err(.Input)?
+    let selected = through_policy(ref next, mut keep).map_err(.Summary)?
+    let written = output.writer.written()
+    let flushes = output.writer.flush_calls()
+    let _ = output
+    Ok(refused and has_second_value(ref document) and same_summary(summary, 1, 25)
+        and same_summary(selected, 0, 0) and flushes == 0
+        and records.equal(storage.view().slice(0, written), b"count: 1\n"))
+}

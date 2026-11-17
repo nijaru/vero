@@ -3,16 +3,24 @@
 import std.fs
 import "../../text-records/document" as records
 
-pub enum LoadError {
+pub enum InputError {
     Read(fs.ReadError),
     Records(records.Rejected),
+}
+
+pub fn load_document[P: fs.PathSource](path: ref P) -> Result[records.Document, InputError] {
+    let bytes = fs.read_bytes(path, limit: 1_048_576).map_err(.Read)?
+    records.Document.from_bytes(bytes).map_err(.Records)
+}
+
+pub enum LoadError {
+    Input(InputError),
     Summary { document: records.Document, failure: SummaryFailure },
 }
 
 pub fn load_summary[P: fs.PathSource](path: ref P, minimum: u64 = 0)
     -> Result[Summary, LoadError] {
-    let bytes = fs.read_bytes(path, limit: 1_048_576).map_err(.Read)?
-    let document = records.Document.from_bytes(bytes).map_err(.Records)?
+    let document = load_document(path).map_err(.Input)?
     let summary = summarize_with(ref document, fn [minimum](value: u64) -> bool {
         value >= minimum
     }) catch failure => {

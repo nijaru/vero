@@ -1,184 +1,155 @@
 # Everyday report application
 
-**Accepted-design source, not runnable or compiler-qualified.** This is the readable
-application route within the numeric-report specimen, not another language contract.
-[Core](../../../core-design.md) owns its syntax and semantics;
-[current support](../../../language.md#accepted-core-work-not-yet-implemented)
-owns implementation gaps.
+**Design-only source, not runnable or compiler-qualified.** This application uses
+the current [language contract](../../../core-design.md); [current support](../../../language.md#accepted-core-work-not-yet-implemented)
+separately records implementation gaps.
 
-[main.vro](main.vro) reads [records.txt](records.txt), keeps values at least 10,
-and prints exactly `count: 2\nsum: 42\n` on successful output. Its AppError names
-input and output failures separately; printing returns Result instead of terminating
-on ordinary output refusal. Runtime paths use
-the process working directory; this fixture assumes that directory is this one.
-No current compiler invocation is claimed.
+[main.vro](main.vro) constructs a policy, loads [records.txt](records.txt) once,
+computes and writes its report, then explicitly flushes the continuing output.
+Success prints exactly `count: 2\nsum: 42\n`. Runtime paths use the process working
+directory; this fixture assumes that directory is this one. No current compiler
+invocation is claimed.
 
-- [load.vro](load.vro) explicitly borrows the document for summarization, retaining
-  the actual owner for a summary failure. Input, record and summary errors remain
-  ordinary Result payloads. The 1 MiB cap and PathSource projection use Core's
-  [bounded filesystem input](../../../core-design.md#bounded-filesystem-input)
-  contract, not an assumed fs.read_bytes implementation.
-- [paths.vro](paths.vro) supplies an effectful borrowed PathSource. Its separate
-  filesystem_input_controls case expects true: one projection, InvalidPath for
-  embedded NUL before host I/O, and an error surviving the local path/backing.
-  It is not invoked by report main and needs no fixture file on that path.
-- [summary.vro](summary.vro) parses in encounter order and commits count/sum only
-  after both checks succeed; callback effects are not rolled back. `summarize` is
-  the ordinary all-rows operation; `summarize_with` takes a full-arity policy.
-- [output.vro](output.vro) retains the computed Summary on recoverable writing or
-  explicit flush failure, identifying Count, Sum and Flush stages. Printing borrows
-  values and uses an explicitly borrowed writer. Returning Summary preserves work,
-  not an atomic-output or full-report retry promise; retrying flush does not rerender.
-- [calls.vro](calls.vro) extracts helpers, passes policies explicitly through function
-  values, borrows managed Text for presentation without a new owning claim, and uses Option
-  propagation. Concrete greeting defaults belong to the canonical declaration;
-  an exact static item retains them, unlike the abstract generic callable interface. [api.vro](api.vro) re-exports canonical identities.
-- [interfaces.vro](interfaces.vro) names full-arity generic callable constraints.
-  `counter_shapes` uses the same counter at scalar and affine record inputs.
-  `count_ranked` constructs an owned threshold predicate; `count_ranked_with` accepts
-  a supplied one. An empty traversal still destroys the acquired threshold.
-  The supplied route has no minimum argument: its construction and destruction do
-  not happen. After that route, minimum_drops remains two, not three; the supplied
-  mutable predicate observes two visits. The two array rows each drop once, and their
-  counters are read only after the actual owners end.
-- [results.vro](results.vro) names a producer's exact output family, stores it in
-  Saved, and relates two producers or a replacement through public type equality.
-  Fixed-T helpers need only MakeCall[T]; a u64-only producer need not implement a
-  universal factory. DefaultMaker's type[T] witness promises uniform result identity
-  across other invocation origins; it is not a capture permission.
-  `make_selector` and SnapshotMaker explicitly publish guarded Copy on their opaque
-  results; hidden_selector deliberately does not. CopyPreservingMaker promises Copy
-  of eligible results, not Copy of the producer. SnapshotMaker's adjustment is an
-  owned snapshot, and its callbacks survive the local maker while an affine
-  threshold retains its own real counter loan. A u64-only producer works with
-  `save_selector`; `pick_selector`'s second producer may be monomorphic at the current
-  T but must return the same Selection[C,T], not just a compatible callback signature.
-  `replace_selector` constructs a replacement; `replace_selector_with` receives one
-  from that exact family without an unused threshold. The supplied 25-threshold
-  callback retains 25; an unrelated literal cannot retarget the family.
-  `producer_results` and `snapshot_results` are additional controls, not called by
-  report main. Their affine threshold and independent comparison row each drop once.
-- [cache.vro](cache.vro) stores selection, producer and installation policy as
-  separate owners, in that cleanup order. `install` constructs a selection, then
-  `install_with` runs policy before replacing and destroying the old selection.
-  A supplied selection must have that producer's exact family; an unrelated lambda
-  needs a different cache instantiation or an explicitly designed sum/erasure API.
-  The supplied path constructs no unused minimum. There is no parameter/default
-  reflection, omitted-shape interface or retroactive naming of a void installer's
-  anonymous default.
-  `drive_maker` owns one unknown CopyPreservingMaker and one mutable policy, uses
-  borrowed forwarding for scalar work, then transfers both into the affine cache.
-  It duplicates the scalar selection without requiring producer Copy. An affine or
-  unpromised opaque selection cannot use that duplication path. The owned producer,
-  policy and selections end before counter reads; ending only a borrowed descriptor
-  would not certify that an earlier dependency was released.
-- [defaults.vro](defaults.vro) transports exact items through generic storage and
-  identity, compares concrete nominal invocation with full-arity abstraction, and
-  makes effectful/failing default prologues observable without output formatting.
-- [lending.vro](lending.vro) uses the public lending protocol through for.
+## Loading, computation and output are separate operations
+
+- [load.vro](load.vro): load_document returns the actual Document. InputError
+  distinguishes bounded filesystem failure from rejected records, whose error
+  owns the actual input bytes. The 1 MiB limit uses Core's
+  [filesystem contract](../../../core-design.md#bounded-filesystem-input), not
+  an assumed runtime implementation. load_summary remains a small threshold-only
+  convenience; it drops the document on success and returns it on summary failure.
+- [summary.vro](summary.vro): summarize_with borrows the document, parses in encounter
+  order, invokes the supplied policy and commits count/sum only after both arithmetic
+  checks succeed. Failure keeps the partial Summary and row; earlier policy effects
+  are not rolled back. summarize is the all-rows convenience.
+- [output.vro](output.vro): write_summary borrows the already-computed Summary;
+  its caller keeps the owner on either result. OutputFailure carries Count/Sum
+  stage and the writer's actual error. It neither reloads input, invokes policy nor flushes.
+  report is the threshold-only load/write wrapper, not an operation for reporting
+  some previously computed policy result.
+- report_document borrows Document, policy and writer, leaving all three with
+  its caller. It returns the newly computed Summary on success, or retains that
+  owner in ReportFailure.Output if writing fails. Summary failure preserves the
+  partial result and reaches no output operation. No document transport wrapper
+  is needed merely to inspect caller-owned data.
+- main names configuration, input, reporting and flush failures. When main exits
+  on a reporting failure, its application error explicitly owns Document; on flush
+  failure it owns Document and Summary. Retrying completion must use the actual
+  continuing output, not rerun parsing, filtering or formatting. The smaller
+  recoverable_output caller demonstrates the threshold-only convenience.
+
+These are explicit survivor policies, not transaction or replay promises. Count/Sum
+identify where formatting refused; they are not whole-report byte offsets. An
+accepted prefix may already exist. Returning Summary does not make resubmitting
+the whole report safe, and flush is not a durability certificate.
+
+[workflow.vro](workflow.vro) joins these boundaries using an adapter from the
+existing memory Writer to standard io.Write/io.Output. The adapter preserves each
+write/flush error rather than pretending that the two writer interfaces are identical.
+All three controls return Ok(true) under their specified fixtures and produce no
+process stdout:
+
+| Control | Required observations |
+|---|---|
+| configured_output | Input 10,25; Budget1 then Minimum20 spends its only visit on 10, so output is exactly `count: 0\nsum: 0\n`, not the count 1/sum 25 from a fresh threshold-only computation. Document still answers b=25. First flush refuses; second succeeds, with two flush calls and unchanged accepted bytes. The same plan rejects a later 30 |
+| failed_summary_retains_work | Input u64-max,1 under Budget2 fails Sum at row 2, retaining count 1/sum u64-max and the actual document. Both policy visits occurred; later 30 is rejected. No bytes or flush calls occur |
+| failed_output_retains_work | Minimum20 then Budget1 computes count 1/sum 25. Output accepts exactly `count: 1\n`, then refuses at Sum with accepted 0 for that write attempt. The caller still owns Document; the error owns Summary. No flush occurs. The continuing exhausted plan rejects a later 30 |
+
+The fixture-copy helper is itself fallible; construction failures propagate rather
+than becoming unwrap traps. These source controls do not force allocator refusal
+or establish runtime allocation behavior.
 
 ## Stored policy composition
 
-The progression in [policy_calls.vro](policy_calls.vro) and
-[open_calls.vro](open_calls.vro) uses the same parser and summarize_with operation,
-with an ordinary through_policy helper in between. These controls return true and
-print nothing; report main remains the small file-to-report application.
+[policy/lib.vro](policy/lib.vro) separates Copy configuration Rule values from
+private mutable Step state. The application owns the vocabulary: Minimum, Budget,
+EveryNth. Runtime length, order and repetition do not require arbitrary environment
+erasure. Adding a provider changes application assembly; a nominal provider can
+keep its fields private even when an application enum stores it.
 
-A plan visits entries left-to-right and stops at the first false. Minimum tests a
-threshold. Budget rejects at zero; otherwise it spends one before accepting.
-EveryNth advances only when reached and accepts every stride-th visit; zero stride
-is invalid at construction. Earlier effects are not rolled back when a later entry
-rejects. Each configuration occurrence constructs independent state. The same plan
-survives all three batches; each batch starts a fresh Summary.
+Plan.from_config first validates every stride, returning InvalidStride with the
+zero-based occurrence before allocation. It then reserves the complete entry count.
+Allocation refusal returns a typed error with the borrowed configuration unchanged;
+no partial plan is published. The successful reservation covers every subsequent
+insertion. This is a non-resumable construction policy, not a progressed-prefix
+retry protocol. reconfigure builds a replacement before assigning it to the
+continuing plan: refusal preserves its existing state; success installs fresh state.
 
-Three representations make different commitments:
+Invocation visits entries left-to-right and stops at the first false. Budget spends
+one visit before accepting; EveryNth advances only when reached, accepts the
+stride-th visit and resets. Earlier state changes survive later rejection. Positive
+stride and cursor < stride make cursor increment representable even at u64-max.
+Each occurrence gets independent state; borrowing the plan across calls keeps it,
+while passing the plain affine owner transfers it.
 
-- [Closed data](policy/lib.vro): List[Step] supports runtime order, length and
-  repetition without recursive boxing or a target allocation per entry. Extending
-  its vocabulary changes Step and the executor's exhaustive match.
-- [Common state](word_policy/lib.vro): each Entry contains two words and an
-  environment-free function pointer. This already expresses Minimum, Budget and
-  EveryNth without erasing arbitrary types. New operations fitting that protocol
-  need not change its executor; their word meanings/invariants are a provider
-  convention, not distinct state types.
-- [Owned targets](open_policy/lib.vro): List[OwnedMut[env,u64,bool]] admits private,
-  differently typed environments. Configuration supplies factory pointers; each
-  occurrence calls its factory once. [EveryNth](every_nth/lib.vro) is independently
-  authored; [Membership](membership/lib.vro) also owns a watched List and a cleanup
-  loan. Neither changes this executor or a common state format. Application imports,
-  factory wiring and configuration syntax may still change. This is not a plugin API.
-
-The scalar rules alone do not earn arbitrary environment erasure: the first two
-representations already cover them. Membership makes the additional ownership
-boundary concrete. It spends a visit even on a membership miss, owns the allowed
-values, and retains its cleanup counter until destruction. Encoding that owner in
-words would require another ownership/storage protocol, not merely another evaluator.
-OwnedMut pays explicit target-storage acquisition, indirect invocation/destruction
-and dispatch-code costs; those costs are not measured here. Prefer the closed plan
-when the provider grammar really is closed.
-
-For batches `[10,25]`, `[30,40]`, then `[50]`, the required `(count,sum)` results are:
+For batches [10,25], [30,40], [50], each with a fresh Summary, the controls in
+[policy_calls.vro](policy_calls.vro) require:
 
 | Plan | First | Second | Last |
 |---|---|---|---|
 | Minimum20, Budget2 | (1,25) | (1,30) | (0,0) |
 | Budget2, Minimum20 | (1,25) | (0,0) | (0,0) |
-| Two independently constructed Budget2 entries | (2,35) | (0,0) | (0,0) |
-| Empty | (2,35) | (2,70) | (1,50) |
-| EveryNth2 alone | (1,25) | (1,40) | (0,0) |
+| Two Budget2 occurrences | (2,35) | (0,0) | not invoked |
+| Empty | (2,35) | not invoked | not invoked |
 | Minimum20, EveryNth2, Budget2 | (0,0) | (1,30) | (1,50) |
-| EveryNth2, Minimum20, Budget2 | (1,25) | (1,40) | (0,0) |
-| Two independently constructed EveryNth2 entries | (0,0) | (1,40) | (0,0) |
-| Minimum20, Membership([25,40], two visits) | (1,25) | (0,0) | (0,0) |
+| Two EveryNth2 occurrences | (0,0) | (1,40) | (0,0) |
 
-stored_policy_batches checks the closed ordering, repeated budgets, empty traversal
-and separate EveryNth forwarding. word_policy_batches uses the common-state plan;
-open_policy_batches checks both open orderings, independent repeated cursors and the
-private owned provider. Its watched payload drops once after the plan ends. The
-closed control need not execute every row of this table to specify the same plan
-semantics.
+stored_policy_batches returns Ok(true), including rejection of zero stride at
+occurrence 1 through reconfigure and continued use of the exhausted old plan.
+Successful reconfiguration then installs Budget1 and selects the final 50. policy_snapshot
+returns Ok(true): its explicit [minimum] capture retains 20 after the outer variable
+becomes 30, selecting 25. Omitting that capture would borrow the variable and reject
+the intervening assignment, not silently change the snapshot.
 
-Passing mut plan through both report helpers preserves its state and ownership.
-Passing the plain affine plan transfers it into the helper instead. A shared callable
-may use shared-reference forwarding, as policy_snapshot does: its explicit [minimum]
-capture keeps 20 after the outer variable becomes 30, selecting 25. Omitting that
-capture entry would borrow the variable and reject the intervening assignment; it
-would not silently select a different snapshot.
-
-### Admission, cleanup and fixed origins
-
-[Core](../../../core-design.md#owned-fixed-value-callables) owns the full boundary.
-The additional open_calls controls specify these observations:
-
-- callable_admission constructs one Membership, spends its first visit on 10, then
-  admits it with two visits left. Success continues with true for 25 and 40, false
-  for the next 25. On refusal, the returned actual target still has two visits and
-  zero drops; after accepting 25 it is retried, not reconstructed. A second refusal
-  returns that progressed target with one visit, still zero drops. Every completed
-  branch ends with one factory invocation and one payload drop. Factory effects
-  are not rolled back by allocation refusal.
-- callable_insertion admits and advances the target before List.try_push. Success
-  stores it; refusal returns the actual erased owner with an unchanged empty list.
-  Both continuations accept 40 then reject 25, with one factory and one drop.
-- skipped_callable_cleanup never reaches Membership because the earlier threshold
-  rejects; plan destruction nevertheless drops its payload once.
-- fixed_value_shapes transfers the actual Bytes input through an erased operation
-  returning Result[Bytes,void], then invokes a separate explicit tuple-input target.
-  It observes byte 7 and sum 9, not implicit multi-argument packing.
-- fixed_origin_retention returns an external view after its callable owner ends,
-  retains a supplied view in caller storage after a recorder ends, and publishes a
-  captured view from a never-invoked target's destructor. The backing lengths are
-  respectively 1, 2 and 3 while held; only after each actual holder ends may the next
-  byte be appended, finishing at length 4. Ending a carrier does not erase a loan.
-
-These allocator branches are specified continuations, not forced-refusal execution
-results. Fixture factories and document construction use fatal-allocation conveniences;
-they are not a recoverable configuration builder. Refusal qualification belongs at
-the trusted target-storage and List admission boundaries, without production-only
-failpoints. [Distinct rejection controls](../../../design-witnesses.md#owned-callable-boundary-controls)
-cover moved owners, shared access, dead slots and receiver-lending outputs.
 The [comparison](../../../../comparisons/contracts.md#stored-runtime-policy-composition)
-applies the same growth case to explicit owned targets and GC closure sharing.
+retains common-state and owned-target alternatives, including executed Rust/Go
+kernels. Those alternatives do not establish that this application needs a standard
+erased callable owner. Such an API remains an
+[open boundary](../../../roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries),
+including fresh borrowed row inputs, admission failure and resource cleanup.
+
+## Additional abstraction controls
+
+These files are not called by ordinary report main:
+
+- [paths.vro](paths.vro): one effectful PathSource projection; embedded NUL gives
+  InvalidPath before host I/O, and the error survives local path/backing destruction.
+- [calls.vro](calls.vro): ordinary helper extraction, explicit policy forwarding,
+  borrowed Text presentation, Option propagation, typed packs and canonical defaults.
+  [api.vro](api.vro) re-exports canonical identities.
+- [interfaces.vro](interfaces.vro): full-arity universal counter contracts at scalar
+  and affine record inputs. An empty traversal still destroys its acquired threshold.
+  A supplied predicate constructs no unused minimum; its two visits leave
+  minimum_drops at two. Each array row drops once after its actual owner ends.
+- [results.vro](results.vro): fixed-T forward/save/pick/replace helpers carry ordinary
+  F parameters; storage requires no producer-result query or universal producer.
+  Duplication requires F:Copy, not producer Copy. Two producers used interchangeably
+  must return the same F, not merely the same callable signature.
+  Separate DefaultMaker/CopyPreservingMaker controls exercise a genuinely stronger
+  relationship: one unknown producer works across scalar and affine T, exposing a
+  T-indexed result and guarded Copy. Output queries name that advanced family; they
+  are not a prerequisite for every callback container.
+- SnapshotMaker snapshots only its scalar adjustment. Its predicate evaluates
+  value.rank(), then minimum.rank(), once each at invocation time, accepting when
+  their mathematical difference meets the adjustment. A threshold above u64-max
+  accepts nothing; it neither traps nor silently saturates. Boundary controls cover
+  minimum u64-max with adjustment 0/1 and the exact u64-max-1 plus 1 threshold.
+  Affine thresholds retain their actual counter loans and drop once; they are not
+  ranked or destroyed early to simplify construction.
+- [cache.vro](cache.vro): PolicyCache stores Option[F], producer C and policy P in
+  that cleanup order. Its non-failing factory contract is C:fn(T)->F; install first
+  constructs F, then install_with runs policy before replacing/destroying the old F.
+  A fallible producer can instead construct the candidate before calling install_with;
+  failure then performs neither installation policy nor replacement. The
+  fallible_cache_install control refuses an unrepresentable configured threshold,
+  preserves the 20-threshold selection, then installs 50 successfully: two policy
+  calls total. This construction-error policy is distinct from SnapshotMaker's
+  mathematical comparison policy above.
+  Supplying an F constructs no unused minimum. The separate universal drive_maker
+  uses public family/Copy guarantees without requiring producer Copy.
+- [defaults.vro](defaults.vro) exercises exact-item transport, concrete nominal
+  invocation and effectful/failing default prologues.
+- [lending.vro](lending.vro) uses the public lending protocol through for.
 
 ## Canonical defaults and full-arity projections
 
@@ -225,16 +196,14 @@ drop: actual row
 Its scalar/snapshot controls print nothing. The diagnostic lifecycle paths deliberately use print_or_exit; they do not turn
 ordinary print into a fatal or fallible-destructor operation. Each policy runs four times: two
 scalar installations and two affine installations. Producing a replacement alone
-does not invoke the installation policy. The old five-invocation installer route
-and its unused-minimum destructor are deliberately not preserved by the new API.
+does not invoke the installation policy. The supplied route constructs no unused minimum.
 The old 20-threshold predicate ends inside install_with; the 40-threshold replacement
 remains installed through the checkpoint, then ends before the producer and policy,
 followed by the actual row. Thresholds are constructed at their installation steps,
 not eagerly as caller arguments. Counter descriptors move into the entries rather
 than borrowing callee-owned parameter storage; borrowed callable forwarding retains
 the actual original frame and descriptor leases. Returning the old callback for
-destruction by the caller would change the specified trace. This producer API is
-intentionally not lossless reflection of the retired default-based installer.
+destruction by the caller would change the specified trace. This is an explicit construction/installation API, not parameter-default reflection.
 
 The module is this directory, not each file. Imports are file-local. The existing
 [document module](../../text-records/document/lib.vro) and
