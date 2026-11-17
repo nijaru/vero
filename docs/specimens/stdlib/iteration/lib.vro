@@ -229,7 +229,7 @@ fn owned_cleanup(refuse: bool) -> bool {
     ]
     let source = Observed { iterator: owners.into_iter(), drops: mut source_drops }
     let guard = watch.Watched.new(0, mut callback_drops)
-    let result = iter.find_map(source, fn[guard, refuse](item) {
+    let result = iter.try_find_map(source, fn[guard, refuse](item) {
         let _ = ref guard
         if item.value == 2 { return Ok(None) }
         if refuse { Err(item) } else { Ok(Some(item)) }
@@ -266,6 +266,54 @@ fn copy_snapshot() -> bool {
     snapshot == 0 and unchanged and current == 0 and source.cursor == 1
 }
 
+fn terminal_callbacks() -> bool {
+    var source = Count { cursor: 0, end: 4 }
+    var calls: int = 0
+    var predicate = fn[mut calls](ref item: int) -> Result[bool, int] {
+        calls += 1
+        if item == 2 { Err(7) } else { Ok(false) }
+    }
+    let find = carry(iter.try_find)
+    let refused = match find(mut source, mut predicate) {
+        Err(7) => true,
+        _ => false,
+    }
+    let _ = predicate
+    let stopped = refused and calls == 3 and source.cursor == 3
+    let resumed = match iter.find(mut source, fn(ref item: int) { item == 3 }) {
+        Some(3) => true,
+        _ => false,
+    }
+    let exhausted = match find(mut source, fn(_) -> Result[bool, int] { Err(9) }) {
+        Ok(Option.None) => true,
+        _ => false,
+    }
+    let found = match find(Count { cursor: 0, end: 3 },
+        fn(ref item: int) -> Result[bool, int] { Ok(item == 1) }) {
+        Ok(Some(1)) => true,
+        _ => false,
+    }
+
+    # Mapping preserves the first Err as data, not traversal control.
+    let mapped = iter.map([1, 2].into_iter(), fn(item: int) -> Result[int, int] {
+        if item == 1 { Err(7) } else { Ok(item) }
+    })
+    let data = match iter.find_map(mapped, fn(item) { Some(item) }) {
+        Some(Err(7)) => true,
+        _ => false,
+    }
+    let nested: Array[Result[int, int], 1] = [Err(7)]
+    let select = carry(iter.try_find_map)
+    let outer = match select(nested.into_iter(),
+        fn(item: Result[int, int]) -> Result[Option[Result[int, int]], void] {
+            Ok(Some(item))
+        }) {
+        Ok(Some(Err(7))) => true,
+        _ => false,
+    }
+    stopped and resumed and source.cursor == 4 and exhausted and found and data and outer
+}
+
 struct Refused[origin counter] {
     item: watch.Watched[origin counter, int],
     calls: int,
@@ -283,7 +331,7 @@ fn refusal_and_remainder() -> bool {
     var source_drops: int = 0
     var source = Observed { iterator: owners.into_iter(), drops: mut source_drops }
     var calls: int = 0
-    let refused = match iter.find_map(mut source, fn[mut calls](item) {
+    let refused = match iter.try_find_map(mut source, fn[mut calls](item) {
         calls = calls + 1
         if item.value == 7 { return Err(Refused { item, calls }) }
         if item.value >= 9 { return Ok(Some(item)) }
@@ -398,13 +446,13 @@ impl[origin input] Lender for SharedReplay[origin input] {
 
 fn reject_with_item[origin s](source: mut[s] SharedReplay)
     -> Result[Option[Checked[origin s]], (Invalid, Checked[origin s])] {
-    iter.find_lending(source, fn(_) -> Result[bool, Invalid] { Err(Invalid {}) })
+    iter.try_find_lending(source, fn(_) -> Result[bool, Invalid] { Err(Invalid {}) })
 }
 
 fn lending_refusal() -> bool {
     let input: Array[u8, 2] = [3, 11]
     var source = Replay { input: input.view(), cursor: 0, scratch: [0], releases: 0 }
-    let (cause, candidate) = match iter.find_lending(mut source,
+    let (cause, candidate) = match iter.try_find_lending(mut source,
         fn(item) -> Result[bool, Invalid] {
             if item.value() > 10 { Err(Invalid {}) } else { Ok(false) }
         }) {
@@ -444,5 +492,6 @@ pub fn check() -> bool {
         and borrowed_chain() and borrowed_adapter()
         and owned_chain() and refusal_and_remainder()
         and owned_cleanup(false) and owned_cleanup(true) and copy_snapshot()
+        and terminal_callbacks()
         and lending_selection() and lending_refusal() and borrowed_error())
 }

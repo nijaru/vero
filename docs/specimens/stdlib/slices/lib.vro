@@ -2,42 +2,47 @@
 
 import std.ops
 
-pub fn lower_bound[origin data, T, K, C, E, R = ops.Ordering](ref[data] data: Slice[T], ref key: K, var compare: C)
-    -> R.Returned
-where C: mut fn(left: ref T, right: ref K) -> R,
-      R: ops.Outcome[ops.Ordering, int, E, Error = E] {
+pub fn lower_bound[origin data, T, K, C](ref[data] data: Slice[T], ref key: K, var compare: C)
+    -> int
+where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
+    try_lower_bound(data, ref key,
+        fn[mut compare](left: ref T, right: ref K) -> Result[ops.Ordering, never] {
+            Ok(compare(left, right))
+        })?
+}
+
+pub fn try_lower_bound[origin data, T, K, C, E](ref[data] data: Slice[T], ref key: K, var compare: C)
+    -> Result[int, E]
+where C: mut fn(left: ref T, right: ref K) -> Result[ops.Ordering, E] {
     var low: int = 0
     var high = data.len()
     while low < high {
         let middle = low + (high - low) / 2
-        let order = match compare(ref data[middle], ref key).branch() {
-            ops.ControlFlow.Continue(order) => order,
-            ops.ControlFlow.Break(error) => {
-                return type[R as ops.Outcome[ops.Ordering, int, E]].failure(error)
-            },
-        }
+        let order = compare(ref data[middle], ref key)?
         match order {
             ops.Ordering.Less => { low = middle + 1 },
             ops.Ordering.Equal => { high = middle },
             ops.Ordering.Greater => { high = middle }
         }
     }
-    type[R as ops.Outcome[ops.Ordering, int, E]].success(low)
+    Ok(low)
 }
 
-pub fn insertion_sort[T, C, E, R = ops.Ordering](mut data: Slice[T], var compare: C) -> R.Returned
-where C: mut fn(left: ref T, right: ref T) -> R,
-      R: ops.Outcome[ops.Ordering, void, E, Error = E] {
+pub fn insertion_sort[T, C](mut data: Slice[T], var compare: C)
+where C: mut fn(left: ref T, right: ref T) -> ops.Ordering {
+    try_insertion_sort(mut data,
+        fn[mut compare](left: ref T, right: ref T) -> Result[ops.Ordering, never] {
+            Ok(compare(left, right))
+        })?
+}
+
+pub fn try_insertion_sort[T, C, E](mut data: Slice[T], var compare: C) -> Result[void, E]
+where C: mut fn(left: ref T, right: ref T) -> Result[ops.Ordering, E] {
     var index: int = 1
     while index < data.len() {
         var slot = index
         while slot > 0 {
-            let order = match compare(ref data[slot], ref data[slot - 1]).branch() {
-                ops.ControlFlow.Continue(order) => order,
-                ops.ControlFlow.Break(error) => {
-                    return type[R as ops.Outcome[ops.Ordering, void, E]].failure(error)
-                },
-            }
+            let order = compare(ref data[slot], ref data[slot - 1])?
             match order {
                 ops.Ordering.Less => {
                     data.swap(slot, slot - 1)
@@ -49,5 +54,5 @@ where C: mut fn(left: ref T, right: ref T) -> R,
         }
         index += 1
     }
-    type[R as ops.Outcome[ops.Ordering, void, E]].success(())
+    Ok(())
 }

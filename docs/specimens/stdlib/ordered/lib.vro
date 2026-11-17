@@ -1,0 +1,20 @@
+# Design-only source; see ../README.md. Not currently runnable.
+
+import std.ops
+import "../slices"
+
+pub fn sort_and_lower_bound[T, C](mut data: Slice[T], ref key: T, var compare: C) -> int
+where C: mut fn(left: ref T, right: ref T) -> ops.Ordering {
+    try_sort_and_lower_bound(mut data, ref key,
+        fn[mut compare](left: ref T, right: ref T) -> Result[ops.Ordering, never] {
+            Ok(compare(left, right))
+        })?
+}
+
+pub fn try_sort_and_lower_bound[T, C, E](mut data: Slice[T], ref key: T, var compare: C)
+    -> Result[int, E]
+where C: mut fn(left: ref T, right: ref T) -> Result[ops.Ordering, E] {
+    # Both phases borrow the same actual comparator, including its progressed state.
+    slices.try_insertion_sort(mut data, mut compare)?
+    slices.try_lower_bound(data, ref key, mut compare)
+}

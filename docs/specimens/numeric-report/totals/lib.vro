@@ -53,7 +53,7 @@ pub fn read(doc: ref document.Document) -> Result[Totals, ReadError] {
 }
 
 pub fn read_via_fold(doc: ref document.Document) -> Result[Totals, ReadError] {
-    match fold.run((fields(doc)?).into_iter(), Totals { count: 0, sum: 0 }, add_field) {
+    match fold.try_run((fields(doc)?).into_iter(), Totals { count: 0, sum: 0 }, add_field) {
         Ok(state) => { Ok(state) },
         Err(failure) => {
             let fold.FoldError { remaining: _, state: _, error } = failure

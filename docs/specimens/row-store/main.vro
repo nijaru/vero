@@ -31,7 +31,7 @@ fn fallible_collection(retry: bool) -> bool {
     let owners = [watch.Watched.new(first, mut first_drops),
         watch.Watched.new(second, mut second_drops),
         watch.Watched.new(third, mut third_drops)]
-    let failure = match fold.run(owners.into_iter(), store.Bounded.new(1), insert) {
+    let failure = match fold.try_run(owners.into_iter(), store.Bounded.new(1), insert) {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
@@ -55,7 +55,7 @@ fn fallible_collection(retry: bool) -> bool {
     if let Err(_) = items.reserve(2) { return false }
     if let Err(_) = items.push(item) { return false }
     var resumed: int = 0
-    let items = match fold.run(remaining, items, fn[mut resumed](state, item) {
+    let items = match fold.try_run(remaining, items, fn[mut resumed](state, item) {
         resumed += 1
         state.push(item)
     }) {

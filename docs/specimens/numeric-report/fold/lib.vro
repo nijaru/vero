@@ -1,20 +1,26 @@
 # Design-only source; see ../README.md. Not currently runnable.
 
-import std.ops
-
 pub struct FoldError[I, S, E] { pub remaining: I, pub state: S, pub error: E }
 
-pub fn run[I: Iterator, S, F, E, R = void](var items: I, var state: S, var step: F) -> R.Returned
-where F: mut fn(state: mut S, item: I.Item) -> R,
-      R: ops.Outcome[void, S, FoldError[I, S, E], Error = E] {
+pub fn run[I: Iterator, S, F](var items: I, state: S, var step: F) -> S
+where F: mut fn(state: mut S, item: I.Item) -> void {
+    # Retain the iterator here so the owned step still cleans up first.
+    try_run(mut items, state, fn[mut step](state: mut S, item: I.Item) -> Result[void, never] {
+        step(state, item)
+        Ok(())
+    })?
+}
+
+pub fn try_run[I: Iterator, S, F, E](var items: I, var state: S, var step: F)
+    -> Result[S, FoldError[I, S, E]]
+where F: mut fn(state: mut S, item: I.Item) -> Result[void, E] {
     while let Some(item) = items.next() {
-        match step(mut state, item).branch() {
-            ops.ControlFlow.Continue(_) => {},
-            ops.ControlFlow.Break(error) => {
-                return type[R as ops.Outcome[void, S, FoldError[I, S, E]]].failure(
-                    FoldError { remaining: items, state, error })
+        match step(mut state, item) {
+            Ok(_) => {},
+            Err(error) => {
+                return Err(FoldError { remaining: items, state, error })
             },
         }
     }
-    type[R as ops.Outcome[void, S, FoldError[I, S, E]]].success(state)
+    Ok(state)
 }

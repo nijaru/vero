@@ -3,6 +3,8 @@
 import std.ops
 import "../../row-store/watch"
 import "../slices"
+import "../ordered"
+import "../audit"
 import "../../numeric-report/fold"
 
 struct Row[origin data] {
@@ -41,7 +43,10 @@ fn plain_fold_ownership() -> bool {
     let state = fold.run([1, 2].into_iter(), watch.Watched.new(0, mut drops), add_plain)
     let live = state.value == 3 and state.drop_count() == 0
     let _ = state
-    live and drops == 1
+    let scalar = fold.run([1, 2].into_iter(), 0, fn(mut state: int, item: int) {
+        state += item
+    })
+    live and drops == 1 and scalar == 3
 }
 
 fn container_ownership() -> bool {
@@ -82,30 +87,43 @@ pub fn check() -> bool {
 
     # Fail on the second comparison, after the first initialized exchange.
     var calls: int = 0
+    var started: int = 0
+    var completed: int = 0
+    var key_drops: int = 0
     let error = {
+        let key = watch.Watched.new(Row { key: b"a", serial: -1 }, mut key_drops)
         var compare = fn[mut calls](left, right) -> Result[ops.Ordering, CompareError] {
             calls = calls + 1
             if calls == 2 { return Err(CompareError { call: calls }) }
             Ok(row_order(left, right))
         }
-        match slices.insertion_sort(mut rows, mut compare) {
+        match audit.call(fn[mut rows, ref key, mut compare]() {
+            ordered.try_sort_and_lower_bound(mut rows, ref key, mut compare)
+        }, mut started, mut completed) {
             Err(error) => { error },
             Ok(_) => { return false }
         }
     }
     let partial = (error.call == 2 and calls == 2
+        and started == 1 and completed == 1 and key_drops == 1
         and rows[0].value.serial == 1 and rows[1].value.serial == 0
         and rows[2].value.serial == 2 and rows[0].drop_count() == 0
         and rows[1].drop_count() == 0 and rows[2].drop_count() == 0)
 
-    # Retry the same algorithm with a plain named callback; no input rollback.
-    slices.insertion_sort(mut rows, row_order)
+    # Retry the actual partial permutation through the plain generic helper.
+    let position = {
+        let key = watch.Watched.new(Row { key: b"a", serial: -1 }, mut key_drops)
+        audit.call(fn[mut rows, ref key]() {
+            ordered.sort_and_lower_bound(mut rows, ref key, row_order)
+        }, mut started, mut completed)
+    }
     let selected = {
         let key: Array[u8, 1] = [97]
         let position = slices.lower_bound(rows, ref key.view(), row_key)
         rows.get(position).unwrap()
     }
-    let ordered = (selected.value.serial == 1 and selected.value.key[0] == 97
+    let ordered = (position == 0 and selected.value.serial == 1 and selected.value.key[0] == 97
+        and started == 2 and completed == 2 and key_drops == 2
         and rows[1].value.serial == 2 and rows[2].value.serial == 0
         and rows[0].drop_count() == 0 and rows[1].drop_count() == 0
         and rows[2].drop_count() == 0)

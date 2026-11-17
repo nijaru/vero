@@ -144,7 +144,7 @@ fn fold_recovers_borrowing_state() -> bool {
     var drops: int = 0
     let state = watch.Watched.new(totals.Totals { count: 7,
         sum: 18_446_744_073_709_551_615 }, mut drops)
-    let failure = match fold.run([1, 2].into_iter(), state, add_watched) {
+    let failure = match fold.try_run([1, 2].into_iter(), state, add_watched) {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
@@ -173,7 +173,7 @@ fn fold_returns_mutated_state() -> bool {
     var second_drops: int = 0
     let items = [watch.Watched.new(1, mut first_drops),
         watch.Watched.new(2, mut second_drops)]
-    let failure = match fold.run(items.into_iter(), 0, keep_failed) {
+    let failure = match fold.try_run(items.into_iter(), 0, keep_failed) {
         Err(failure) => { failure },
         Ok(_) => { return false }
     }
