@@ -187,6 +187,36 @@ fn fold_returns_mutated_state() -> bool {
     held and first_drops == 1 and second_drops == 1
 }
 
+fn save_then_fail[T](mut state: Option[T], item: T) -> Result[void, int] {
+    state = Some(item)
+    Err(7)
+}
+
+fn fold_recovers_item_in_state() -> bool {
+    var first_drops: int = 0
+    var second_drops: int = 0
+    let items = [watch.Watched.new(1, mut first_drops),
+        watch.Watched.new(2, mut second_drops)]
+    let state: Option[watch.Watched[u64]] = None
+    let failure = match fold.try_run(items.into_iter(), state, save_then_fail) {
+        Err(failure) => { failure },
+        Ok(_) => { return false },
+    }
+    let fold.FoldError { remaining: var remaining, state, error } = failure
+    let saved = match state {
+        Some(item) => { item },
+        Option.None => { return false },
+    }
+    let next = remaining.next().unwrap()
+    let ended = match remaining.next() { Option.None => true, Some(_) => false }
+    let held = (error == 7 and saved.value == 1 and saved.drop_count() == 0
+        and next.value == 2 and next.drop_count() == 0)
+    let _ = remaining
+    let _ = saved
+    let _ = next
+    held and ended and first_drops == 1 and second_drops == 1
+}
+
 fn wire_sizes() -> bool {
     let all = decimal.take(b"abc", 3).unwrap()
     let bounds = match decimal.take(b"abc", 4) {
@@ -541,6 +571,7 @@ fn generic_checked_totals() -> bool {
 fn main() -> i64 {
     if (parse_encounter_order() and checked_numeric_rules() and generic_checked_totals() and concrete_and_generic()
         and fold_recovers_borrowing_state() and fold_returns_mutated_state()
+        and fold_recovers_item_in_state()
         and wire_sizes() and byte_literals() and static_and_runtime_widths()
         and format_limits() and buffered_resume()
         and operator_borrowed_report() and operator_owned_recovery()

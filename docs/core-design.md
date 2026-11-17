@@ -2846,9 +2846,11 @@ progress contract; an Err is neither automatic exhaustion nor proof of retryabil
 
 A state-recovering fold intercepts the returned error before destroying its
 surrounding iterator and state, then returns those actual progressed owners.
-On step failure the current item has already been acquired by the callback;
-recovering that item requires the callback's error contract to return it.
-Neither fold nor cleanup reconstructs an accepted prefix or replayable state.
+On step failure the current item has already left the iterator and been acquired
+by the callback. Recovery depends on where that callback transfers it: E, the
+returned post-step state, or continuing caller-owned storage may hold it. An item
+already destroyed by the callback cannot be reconstructed. Neither fold nor cleanup
+reconstructs an accepted prefix or replayable state.
 
 Lending selection may return an error containing the actual candidate. Fresh
 predicate-call borrows must end before moving that candidate into an outgoing
@@ -2901,9 +2903,10 @@ destroy their caller's source or callback.
 The normalized engine error is never or a publicly empty wrapper such as
 FoldError[I,S,never] or (never,L.Item[origin s]). Its Result[never,Error] residual is
 therefore empty too. Extraction needs no fabricated error, trap, unwrap, Copy bound
-or private-body proof. The fold error otherwise owns
-the actual remaining iterator, post-step state and E. A failed item is recoverable
-only if E owns it. Lending refusal owns E and the actual candidate, with all its
+or private-body proof. The fold error otherwise owns the actual remaining iterator,
+post-step state and E. A failed item is absent from the remainder but may survive
+in that state, E or continuing external storage according to the callback's actual
+transfers. Lending refusal owns E and the actual candidate, with all its
 real dependencies; it neither reconstructs nor destroys that candidate. False
 candidates finish cleanup before borrowing the source again. Both lending entry
 points require the predicate over the complete fresh family-origin domain, not only

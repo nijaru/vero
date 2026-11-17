@@ -96,8 +96,9 @@ The concrete loop is the normal read path. read_via_fold is a full behavior-pres
 abstraction comparison, not a reason to standardize another helper. Neither requires
 Copy on its state, iterator or error. With a Result-returning step, fold returns the
 actual remaining iterator, current state and callback error. Its failed item has
-already been acquired: it is not in the remainder, and survives only if retained by
-the callback/error. The callback may have changed state before error. fold.try_run
+already been acquired and is not in the remainder. It may survive in returned state,
+the error or continuing external storage; the callback's transfers determine that.
+The callback may have changed state before error. fold.try_run
 returns that post-step state, iterator and error in FoldError, not a pre-step
 snapshot. fold.run accepts a void-returning step and returns S directly; its
 explicit Result/never normalizer shares the same engine, with an empty FoldError
@@ -371,6 +372,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | `concrete_and_generic` | Both full readers return count 2/sum 42, usable after Document disposal | Frozen callback/helper abstraction and no retained input |
 | `fold_recovers_borrowing_state` | Sum overflow returns actual affine watched state with count 7/sum MAX and remainder 2; state is not destroyed until explicit disposal; counter then 1 | Actual borrowed state recovery, no unnecessary Copy/static bound, preflight update preservation |
 | `fold_returns_mutated_state` | Returned state is 1, failed owned item 1 is in the error, next owned item is 2; both live counters read through their carriers, parent counters only after all owners die | Generic fold is not rollback; failed item ownership and real retainer cleanup |
+| `fold_recovers_item_in_state` | Generic callback stores actual owned item 1 in Option state then returns integer error 7; item 2 remains next, both live drop counts stay zero, both parent counters become one after disposal | Failed-item recovery through progressed state, independent of the error payload; no reconstruction or Copy bound |
 | `wire_sizes` | take(3) gives `abc`; take(4) is Bounds; u64.max is representation refusal; 2^31 selects the native-width boundary; u8.try_from(300) is OutOfRange | u64/int boundary and independent source inference |
 | `format_limits` | Zero is `0`; maximum is exactly twenty ASCII digits; maximum count/sum report is 52 bytes | Zero loop, endpoint/capacity reasoning, no whole-value narrowing to int |
 | `buffered_resume` | First error accepts 2 report bytes while sink emitted 1 and buffer retains 1; move report and retry suffix; downstream flush fails with pending 0; retry completion; exact `count=2\nsum=42\n` once, 15 bytes, two flush calls | Nested progress domains, actual retained bytes, pure historical error, independent owner and flush retry |

@@ -85,7 +85,10 @@ Use [the application loader and path control](application/README.md) with the
   unconditional even on success, so they are unavailable for the next loop iteration.
   Keep the consuming match in fold.try_run.
 - Expect the failed item in the returned remainder. next already removed it; the
-  callback may transfer it into E or destroy it. Resume policy must account for that.
+  callback may transfer it into returned state, E or continuing external storage,
+  or destroy it. Resume policy must account for the actual transfer. In
+  fold_recovers_item_in_state, discarding state loses the saved owner even though
+  the integer error carries no item.
 - Resume with a fresh mutable callback and assume its private counter/resources were
   preserved. This fold consumed F and cleaned it up. Borrow F or return it for a
   genuinely callback-preserving alternative; no new effect mechanism is necessary.

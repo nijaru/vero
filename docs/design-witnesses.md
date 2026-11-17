@@ -3122,7 +3122,10 @@ Required controls:
 The generic [fold](specimens/numeric-report/fold/lib.vro) returns the actual post-step
 state and remaining iterator. Its existing mutated-state case requires state 1 and
 failed item 1 in the error, leaving item 2 next; no retry or rollback is implicit.
-The buffered writer retains match for two-sided count validation/updates. These
+The separate fold_recovers_item_in_state case puts item 1 in Option state before
+returning integer error 7: the saved item and next item 2 stay live, then each is
+destroyed once. Failure recovery must not require the item to be inside E or discard
+it from actual progressed state. The buffered writer retains match for two-sided count validation/updates. These
 controls require semantics, not Vero parsing, execution or a soundness proof.
 
 ## Buffered completion and external state
