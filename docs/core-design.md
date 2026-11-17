@@ -123,8 +123,15 @@ adding an alternative interpretation beside it.
 | Invocation inference | A plain literal infers required shared, exclusive or owning environment access; explicit consume forces owning cleanup; capture acquisition stays independent |
 | Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
 | Generic completion | Local constraints precede joint declared fallback defaults; named interfaces fix their applications independently of bodies |
-| Destruction | Owners have specified lexical/temporary cleanup regions; last use of a borrow is not last-use destruction of its owner |
-| Failure and numerics | Recoverable outcomes are ordinary Result values; propagation is explicit and recovery lexical; traps and numeric policies remain explicit |
+| Indexed relationships | Named first-order families admit declared origin/type/const domains; fixed-T helpers use ordinary F; fully applied queries name existing public outputs |
+| Storage | Mutable/resource containers are affine; immutable managed values opt into retained sharing; no implicit deep clone, COW repair or mandatory tracing GC |
+| Allocation | Ordinary backing acquisition returns typed refusal with its promised actual owners; allocation-free operations stay plain and termination is explicit caller policy |
+| Destruction | Owners have specified lexical/temporary cleanup regions; last use of a borrow is not last-use destruction of its owner; fallible external completion stays explicit |
+| Failure | Recoverable outcomes are ordinary Result values; propagation is explicit and recovery lexical, with no second throwing channel or hidden error conversion |
+| Numerics and layout | Explicit widths/conversions, checked integer arithmetic in every build mode and strict FP; target-relative layout is not an automatic foreign ABI |
+| Static computation | Explicitly eligible scalar const functions reuse checked integer/Boolean calculations; no body-inferred eligibility, symbolic function evaluation or unrestricted staging |
+| Modules | Directory-owned identity/privacy and explicit dependency-root exports; build-declared roots, not path knowledge, define external visibility |
+| Extension architecture | Access, concurrent sharing, representation/address spaces and supported operations are independent proofs; closed operational ceilings are a direction, not yet source syntax |
 
 The [place-binding leaf](#place-binding-leaves) is one such design choice: a body
 can name the target without changing the reference input or adding a calling
@@ -168,6 +175,20 @@ algorithms accept plain and Result callbacks through one public API; unconstrain
 mapping preserves results as data. Neither inserts a second failure channel or
 implicit output lifting.
 
+Allocation refusal follows that same Result model rather than requiring an alternate
+try-prefixed call graph. A helper that starts allocating must expose or handle that
+refusal. This costs propagation and possibly large owner-carrying errors, but does
+not make every callback or destructor fallible and does not promise recovery from
+platform faults. Empty/inline construction remains ordinary infallible code.
+
+Named indexed families describe relationships a generic consumer genuinely needs;
+ordinary one-input-type storage instead uses F. Fully applied public result queries
+name anonymous outputs without reflecting private bodies. Restricted const functions
+reuse scalar calculations without turning type checking into arbitrary execution.
+Explicit root exports let libraries reorganize cooperating modules without making
+every pub helper path part of their external API. These choices trade additional
+provider/export declarations and compiler machinery for public, searchable boundaries.
+
 These are whole-model trade-offs, not usability or performance measurements.
 [Comparative evidence](../comparisons/contracts.md#syntax-and-authoring-evidence)
 owns outside observations. The [report application](specimens/numeric-report/application/README.md),
@@ -177,9 +198,9 @@ owns outside observations. The [report application](specimens/numeric-report/app
 ## 1. Scope and source conventions
 
 The practical CPU core covers owned values, explicit references, nominal and
-structural data, generic functions/traits, associated types and origin-indexed
-families, closures, concrete opaque returns, iteration, synchronous resources,
-text/bytes, and defined numerics. This is the complete chosen scope of this baseline,
+structural data, generic functions/traits, associated types and bounded origin/type/
+const-indexed families, closures, concrete opaque returns, iteration, synchronous
+resources, text/bytes, defined numerics and restricted scalar const functions. This is the complete chosen scope of this baseline,
 not a claim to include every future systems facility. The roadmap stages implementation,
 not selection between competing meanings. Foreign/raw source APIs, custom allocator
 interfaces, general dynamic erasure, concurrency, address-stable self-reference, and hardware
@@ -4581,7 +4602,7 @@ owning map_err capture that has already consumed it. These effects and result lo
 remain ordinary code.
 
 Hosted main has no parameters and returns void, i64, Result[void,E], or Result[i64,E].
-The executable root is one nongeneric free main in the root module; imported main
+The executable entry is one nongeneric free main in the target module; imported main
 functions are ordinary declarations. Checking a library module does not require main.
 E is any closed sized value with actually static embedded borrowing, including a
 top-level static reference/view. void succeeds with status zero; i64 statuses must
@@ -5234,8 +5255,9 @@ proof of the entire language.
 
 Adopt `vero inspect SOURCE` as a check-only view of the same checked program used
 for compilation. It checks the source graph just as check does, needs no main or
-native tools, and emits no interface on a failed check. By default show the root
-module's exported declarations. `--decl NAME` selects one declaration in that root
+native tools, and emits no interface on a failed check. Here the target module is the directory containing SOURCE, not the logical source
+root or working directory. By default show that module's public declarations and
+exported aliases. `--decl NAME` selects one declaration in that target module
 (`Type.method` for an inherent member), including its private declarations.
 Selectors follow exported alias routes, retaining both the selected route and
 canonical declaration identity; Type.method may select an accessible public
@@ -5321,7 +5343,8 @@ JSON; these facts come from the same checked public interface.
 ### Stable interface artifacts and build inputs
 
 `vero inspect SOURCE --api` emits a versioned JSON public-interface artifact from the
-same successful checked program. It selects the root module's exports, is mutually
+same successful checked program. It selects the same target module's public surface,
+including declared root identity/export boundaries, and is mutually
 exclusive with --decl/--at/--json, needs no main/native tools, and emits nothing on
 failed checking. Unlike local node inspection, it omits spans, absolute paths,
 source-order presentation, solver IDs and private representation. Sort canonical

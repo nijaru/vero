@@ -110,7 +110,7 @@ from bodies or callers. Unknown attribute syntax must diagnose rather than disap
 
 Generic resource ownership is foundational. Unknown owned T must be usable in
 ordinary chooser, container, return, and destruction code without Copy, static,
-or borrow-free workarounds. Associated types, bounded origin-indexed families,
+or borrow-free workarounds. Associated types, bounded origin/type/const-indexed families,
 closures, and opaque returns must share that model. Useful borrowed iteration
 and lending are qualification requirements, not syntax-only features.
 
