@@ -17,6 +17,7 @@ project actually implements them; they are not implied by the numeric outcomes.
 
 | Project | Qualified scope |
 |---|---|
+| [Synchronous callbacks](callbacks/README.md) | Native Rust enum and owned-erased registrations through the same generic host; fresh borrowed event bytes, actual owner on capacity refusal, affine error, short-circuit, removal and ordered cleanup. No allocator-refusal or performance claim. |
 | [Stored policies](policies/README.md) | Native Rust/Go closed and open reporting plans, stateful helper forwarding, independent versus aliased environments, private state and partial numeric refusal; normal/skipped cleanup through Rust ownership and Go's explicit scoped Close protocol. No Vero execution, typed target-allocation refusal or performance comparison. |
 | [Hylo](hylo/README.md) | Native generic-selector/scoped-projection kernel in two optimization modes; conflicting parent access rejects. Generic owned refusal is frontend-only and a copied-scalar helper return remains unqualified. |
 | [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |

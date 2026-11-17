@@ -1128,6 +1128,38 @@ The latter is first-to-last; moved closure captures have unspecified order.
 Native versions and scope belong to the kernel guide. No allocator, dispatch-cost,
 authoring-speed or whole-language soundness ranking follows from those runs.
 
+### Synchronous event composition
+
+The [native callback reference](probes/callbacks/README.md) strengthens the scalar
+policy comparison: independently authored providers have private state and cleanup,
+each dispatch borrows fresh payload bytes, an actual affine error stops the walk,
+capacity refusal returns the actual provider, removal returns its owner, and shutdown
+cleans remaining registrations in order. Both an application enum and explicit owned
+erasure satisfy the same trace through one unchanged generic host.
+
+This falsifies a too-strong premise: an unchanged host library, resource-bearing
+providers, runtime order and fresh borrowed payloads do not by themselves require
+erasure. The application enum and error adapters change when a provider is added;
+the generic host does not. The enum carries largest-variant storage and assembly
+maintenance; an owned erased interface removes that central sum at the cost of
+environment representation, dispatch, capture validity and admission/deallocation
+contracts. The native Box route constructs targets before admission and supplies no
+typed allocator refusal. Neither representation has a measured performance advantage.
+
+A stronger open-world requirement is different: admit independently introduced target
+types without extending the concrete registration vocabulary. Scoped borrowed erasure
+also differs from owning registration: removing a borrowed descriptor does not
+destroy caller-owned state or automatically shorten the registry's origin obligations.
+Immediate destruction needs an ownership/scope protocol. Reentrant removal would need
+a further explicit policy for active calls, deferred cleanup and failure; this kernel
+does not select one.
+
+Use the enum for the bounded statically assembled task; keep general erasure open
+rather than treating either representability or convenient dynamic storage as proof
+of a universal winner. The next Vero boundary must specify fresh-call domains,
+capture validity, actual-owner refusal and cleanup together. Native Rust acceptance
+does not qualify the intended Vero lender, erased layout or allocator protocol.
+
 ### Import spelling, scope and file splitting
 
 The word import is common to Python, Go, Swift, Kotlin, Java, JavaScript/TypeScript,
