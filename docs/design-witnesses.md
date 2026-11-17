@@ -1831,7 +1831,12 @@ swap must not bypass that rejection. Calling it from Drop gives no exception.
 Removing the parent assignment instead permits publication: current State contains
 the ready replacement and a ready child of displaced storage. The old backing stays
 borrowed; it was not promised to be independently usable. Plain implicit parent
-cleanup reads no referent.
+cleanup reads no referent. The
+[bounded slot model](../tests/core_model/slots.rs) checks these competing readiness
+outcomes with initialized parent/child descriptor fields, including carrier cleanup
+before and after child installation. It supplies resolved dependencies rather than
+checking this source or its Option/origin rules; [conformance](conformance.md#bounded-ownership-model)
+owns that evidence boundary.
 
 A child derived directly through borrowed current storage retains the receiver/
 slot lease. It cannot enter a fixed longer slot without the declared origin relation.

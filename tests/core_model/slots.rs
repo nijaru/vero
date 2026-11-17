@@ -324,6 +324,114 @@ fn initialized_exchange_returns_the_old_descriptor_without_laundering_suspension
 }
 
 #[test]
+fn displaced_child_publication_preserves_current_receiver_readiness() {
+    for drop_before_install in [false, true] {
+        let mut state = State::new();
+        let old_data = state.bind(
+            Value::record("old node", vec![Value::scalar("old value")]),
+            true,
+        );
+        let new_data = state.bind(
+            Value::record("new node", vec![Value::scalar("new value")]),
+            true,
+        );
+        let spare_data = state.bind(Value::scalar("spare child"), true);
+        let parent = state
+            .borrow("parent", Place::root(old_data), Permission::Exclusive, None)
+            .unwrap();
+        let parent_loan = state.descriptor(parent);
+        let spare = state
+            .borrow(
+                "spare",
+                Place::root(spare_data),
+                Permission::Exclusive,
+                None,
+            )
+            .unwrap();
+        // Both fields stay initialized and keep the same descriptor shape.
+        // This does not model None/Some or infer their type/origin obligations.
+        let current = state
+            .wrap("current", &[parent, spare], Form::Record)
+            .unwrap();
+        let current = state.var(&Place::root(current)).unwrap();
+        let current_place = Place::root(current);
+        let outer = state
+            .borrow(
+                "receiver",
+                current_place.clone(),
+                Permission::Exclusive,
+                None,
+            )
+            .unwrap();
+        let replacement = state
+            .borrow(
+                "replacement",
+                Place::root(new_data),
+                Permission::Exclusive,
+                None,
+            )
+            .unwrap();
+        let displaced = state
+            .exchange_slot(
+                state.descriptor(outer),
+                &current_place.field(0),
+                replacement,
+            )
+            .unwrap();
+        state.destroy(outer).unwrap();
+        let child = state
+            .borrow(
+                "detached child",
+                Place::root(old_data).field(0),
+                Permission::Exclusive,
+                Some(parent_loan),
+            )
+            .unwrap();
+
+        let replacement_loan = state.descriptor_at(&current_place.field(0)).unwrap();
+        let before = state.events.clone();
+        assert_eq!(
+            state.replace(&current_place.field(0), displaced),
+            Err(Error::Conflict)
+        );
+        assert!(state.initialized(&Place::root(displaced)));
+        assert_eq!(state.events, before); // Rejection precedes displaced-field cleanup.
+        assert_eq!(
+            state.descriptor_at(&current_place.field(0)).unwrap(),
+            replacement_loan
+        );
+
+        if drop_before_install {
+            state.destroy(displaced).unwrap();
+        }
+        state.replace(&current_place.field(1), child).unwrap();
+        if !drop_before_install {
+            state.destroy(displaced).unwrap();
+        }
+        assert!(state.live(parent_loan));
+        assert!(state.read(&Place::root(spare_data), None).is_ok());
+        assert_eq!(state.destroy(old_data), Err(Error::Conflict));
+        assert_eq!(state.target(replacement_loan), &Place::root(new_data));
+        let child_loan = state.descriptor_at(&current_place.field(1)).unwrap();
+        assert_eq!(state.target(child_loan), &Place::root(old_data).field(0));
+
+        // Old backing is still borrowed, but neither descriptor depends on the
+        // former receiver lease. A fresh receiver can exercise both current fields.
+        assert!(state.owning_input(current).is_ok());
+        let next = state
+            .borrow("next receiver", current_place, Permission::Exclusive, None)
+            .unwrap();
+        assert!(state.owning_input(next).is_ok());
+        state.destroy(next).unwrap();
+        state.destroy(current).unwrap();
+        assert!(!state.live(parent_loan));
+        state.destroy(old_data).unwrap();
+        state.destroy(new_data).unwrap();
+        state.destroy(spare_data).unwrap();
+    }
+}
+
+#[test]
 fn slot_lent_children_block_exchange_and_incoming_values_need_usable_capabilities() {
     let mut state = State::new();
     let a = state.bind(Value::scalar("a"), true);

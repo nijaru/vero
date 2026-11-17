@@ -174,8 +174,15 @@ through one frozen slot, and prospective nested-capability checks before call ac
 Modeled owned acquisition rejects both missing storage and suspended capabilities
 before transfer. Initialized exchange checks incoming and displaced readiness through
 the real slot route; it cannot transport a suspended parent. Direct overwrite remains
-distinct because plain descriptor cleanup does not dereference its referent. This
-remains bounded evidence, not application of that predicate to every source acquisition
+distinct because plain descriptor cleanup does not dereference its referent.
+The displaced-child publication scenario additionally keeps both receiver fields
+initialized, rejects reinstalling the suspended displaced descriptor before any
+replacement cleanup, and installs its child instead. Destroying the plain displaced
+carrier before or after that installation preserves the child's old backing loan
+while a fresh receiver can use the current replacement and child. Cleanup of that
+current record finally releases both actual backings. This uses resolved, fixed
+record/descriptor shapes, not typed Option transitions or source-origin inference.
+This remains bounded evidence, not application of that predicate to every source acquisition
 form or a replacement for compiler checking.
 
 The model enumerates the bounded orderings of a shared read and activation, not
