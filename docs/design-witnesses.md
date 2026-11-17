@@ -2069,6 +2069,70 @@ u8/u64 calls. An ordinary monomorphic literal without declared/expected universa
 binders cannot acquire polymorphism merely from conflicting calls. Captures are
 constructed outside invocation binders and preserve their actual types and loans.
 
+## Owned callable boundary controls
+
+The [stored-policy application](specimens/numeric-report/application/README.md#stored-policy-composition)
+owns complete-program outcomes for closed data, common-word state, independently
+typed owned targets, actual-owner admission/insertion, skipped cleanup and fixed
+external-origin retention. [Core](core-design.md#owned-fixed-value-callables) owns
+OwnedMut's contract. Keep these distinct negative controls alongside those programs:
+
+```vero
+import std.call.OwnedMut
+
+fn moved_owner() {
+    var owner = OwnedMut[u64, bool].try_new(fn(value: u64) -> bool { value > 0 }).unwrap()
+    let transferred = owner
+    owner(1) # reject: affine owner already transferred, even for a Copy target
+}
+
+fn shared_owner() {
+    var owner = OwnedMut[u64, bool].try_new(fn(value: u64) -> bool { value > 0 }).unwrap()
+    let shared = ref owner
+    shared(1) # reject: shared wrapper cannot supply mut invocation
+}
+
+fn dead_local() -> OwnedMut[origin static, u64, bool] {
+    var count = 0
+    OwnedMut[u64, bool].try_new(fn[mut count](_value: u64) -> bool {
+        count += 1
+        true
+    }).unwrap() # reject: borrowing a local is not static ownership
+}
+
+fn widen_slot[origin access, origin data](slot: mut[access] mut[data] int)
+    -> OwnedMut[origin data, int, int] {
+    OwnedMut[int, int].try_new(fn[slot](delta: int) -> int {
+        deref deref slot += delta
+        deref deref slot
+    }).unwrap() # reject: data validity does not extend the actual access/storage lease
+}
+```
+
+The same shared_owner failure must survive extraction through the application's
+public callback helpers: it is wrapper access, not target-body purity. In fixed_origin_retention,
+insert bytes.push while result, saved's retained input, or the destructor-published
+view remains held and subsequently observed: each rejects. Dropping the erased
+owner does not authorize that mutation. Likewise, read Membership's outer drops
+counter while its retained exclusive cleanup loan is still needed: reject.
+
+Reject admitting a consume-only target under mut fn, implicit conversion of a
+capturing closure into OwnedMut or fnptr, downcasting/extracting its F, and calling
+a tuple-input owner as sum(4,5) instead of sum((4,5)). A target lending its owned
+Bytes through its fresh receiver cannot satisfy OwnedMut[env,void,ByteView[data]]
+for a fixed external data origin. Consuming invocation cannot repair that escape.
+Nor can a fixed input origin become a fresh per-call origin binder after erasure.
+Conversely, fixed_result's independently valid external shared view is legal after
+owner destruction when remaining cleanup is compatible; do not ban all references
+or require every target to be static to conceal those dependency obligations.
+
+These controls require acquisition, the complete target domain, result supplier
+correlations and cleanup publication to survive erasure. A representation containing
+only an environment pointer and thunks is not evidence that those checked transitions
+have been preserved. Allocation-refusal qualification must return the actual F or
+actual already-erased owner, not a reconstructed equivalent or an application-policy
+error relabeled as allocator refusal.
+
 ## Default preparation, callable shapes and everyday output
 
 The [complete application](specimens/numeric-report/application/README.md) owns the

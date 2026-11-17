@@ -1,0 +1,36 @@
+# Accepted-design closed policy plan; see ../README.md. Not compiler qualification.
+
+@derive(Copy)
+pub enum Step { Minimum(u64), Budget(u64) }
+
+pub struct Plan { steps: List[Step] }
+
+impl Plan {
+    pub fn new(steps: List[Step]) -> Self { Self { steps } }
+
+    # Copy configuration data into independent mutable state, not a captured view.
+    # This convenience uses fatal-allocation push; callers can instead build a
+    # List with try_push and transfer that actual owner to new.
+    pub fn from_config(configured: ref Slice[Step]) -> Self {
+        var steps = List[Step].new()
+        for step in configured { steps.push(deref step) }
+        Self.new(steps)
+    }
+
+    pub fn call(mut self: Self, value: u64) -> bool {
+        var index: int = 0
+        while index < self.steps.len() {
+            match mut self.steps[index] {
+                Step.Minimum(minimum) => {
+                    if value < deref minimum { return false }
+                },
+                Step.Budget(remaining) => {
+                    if deref remaining == 0 { return false }
+                    deref remaining -= 1
+                },
+            }
+            index += 1
+        }
+        true
+    }
+}

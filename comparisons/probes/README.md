@@ -6,7 +6,9 @@ Each project's README owns its exact compiler revision, executable route, intend
 rejections and remaining implementation gaps. Typed-AST acceptance, native execution
 and a documented compiler failure are different evidence.
 
-The common selection kernel uses messages `(kind,value)` equal to `(0,3)`, `(1,10)`
+The stored-policy comparison below uses the everyday report's batch workflow;
+its guide owns that different task. The common selection kernel for the other
+projects uses messages `(kind,value)` equal to `(0,3)`, `(1,10)`
 and `(1,20)`. Select kind 1 at a configurable minimum. With minimum 10, the expected
 accepted count/sum/checksum/accounting calls are `2/30/32/4`; with minimum 20 they are
 `1/20/21/2`. The checksum reads both payload fields after accounting. Resource,
@@ -15,6 +17,7 @@ project actually implements them; they are not implied by the numeric outcomes.
 
 | Project | Qualified scope |
 |---|---|
+| [Stored policies](policies/README.md) | Native Rust/Go closed and open reporting plans, stateful helper forwarding, independent versus aliased environments, private state and partial numeric refusal; normal/skipped cleanup through Rust ownership and Go's explicit scoped Close protocol. No Vero execution, typed target-allocation refusal or performance comparison. |
 | [Hylo](hylo/README.md) | Native generic-selector/scoped-projection kernel in two optimization modes; conflicting parent access rejects. Generic owned refusal is frontend-only and a copied-scalar helper return remains unqualified. |
 | [Austral](austral/README.md) | Native linear-owner kernel, generic constrained refusal, memory-index recovery and progress/retry assertions; broader named-owner and region-recursive routes preserve compiler failures. |
 | [Valen](valen/README.md) | Native owned-record/refusal and scalar-writer kernel; no full CLI, reused borrowed scratch or generic held-success cleanup; array/string/owner-reinitialization/borrowed-guard gaps recorded separately. |

@@ -182,7 +182,7 @@ families, closures, concrete opaque returns, iteration, synchronous resources,
 text/bytes, and defined numerics. This is the complete chosen scope of this baseline,
 not a claim to include every future systems facility. The roadmap stages implementation,
 not selection between competing meanings. Foreign/raw source APIs, custom allocator
-interfaces, dynamic erasure, concurrency, address-stable self-reference, and hardware
+interfaces, general dynamic erasure, concurrency, address-stable self-reference, and hardware
 execution are excluded from this baseline, not partially specified source features.
 Their later probes do not block these CPU facilities. No facility is delivered merely
 by appearing here; the current reference continues to describe actual support.
@@ -3141,9 +3141,10 @@ Write `fnptr(i64) -> bool` for an environment-free Copy function-pointer type an
 can admit captured state; a pointer type cannot. Pointer invocation can quantify origins, not runtime-universal type/const
 parameters. Static generic function items and generic callable bounds can retain
 those binders without implying runtime-erased polymorphic dispatch.
-`fn(...)` is not a standalone value type. Exclusive/consuming erased callable value
-types do not exist; use a generic bound or an opaque concrete return. Explicit-Env
-receiver contracts likewise belong to literals and callable/opaque bounds, not
+`fn(...)` is not a standalone value type. Use a generic bound or an opaque concrete
+return to preserve a target's static type; the explicit standard
+[OwnedMut](#owned-fixed-value-callables) owner supplies the bounded erased alternative.
+Explicit-Env receiver contracts belong to literals and callable/opaque bounds, not
 fnptr types.
 Environment-free function pointers supply shared invocation; the ordinary access
 adaptation also admits compatible exclusive/consuming bounds. That changes environment
@@ -3211,6 +3212,84 @@ owned environment cleanup occurs at the helper's exit; cleanup of a borrowed
 reference does not destroy its target. Returned borrowing and cleanup still obey
 section 8; a fixed result type cannot hide a borrow of a dying local environment.
 An environment-lending helper instead exposes the necessary receiver/result relation.
+
+### Owned fixed-value callables
+
+`std.call.OwnedMut[origin env, A, R]` is an affine nominal owner of one erased target
+with a fixed value-input/result contract. Its public operations, with Self denoting
+that applied owner, are:
+
+```vero
+pub fn try_new[F](target: F) -> Result[Self, (F, alloc.AllocationError)]
+where F: mut fn(A) -> R + origin env
+
+pub fn call(mut self: Self, input: A) -> R
+```
+
+The value positions require A, R and F to be Sized. This is an ordinary type-indexed
+standard interface, not a function-signature kind or a standalone fn value type.
+One tuple or record can serve as A; targets must explicitly accept that product.
+There is no implicit argument packing, boxing, default forwarding, target extraction,
+downcast or Copy implementation, including when F is Copy. Shared-callable targets
+may use ordinary access adaptation; consume-only targets cannot supply repeated
+exclusive invocation. Nominal call syntax and generic/reference forwarding use the
+same public call method. Consuming adaptation invokes once and cleans the remaining
+owner under the ordinary protected-result rules; it does not permit a dangling result.
+
+Construction evaluates the target expression once and acquires F ordinarily before
+attempting storage acquisition. It preflights every fallible layout/storage requirement
+before installing F. Refusal returns that actual acquired F unchanged with the error,
+without invoking or destroying it or allocating the error package. Earlier factory,
+Copy/retain and argument effects are not rolled back; an explicit move is needed to
+relinquish a named Copy original. Success installs exactly that F, with no later
+recoverable storage failure in the constructor. Zero-sized storage may be elided,
+not its logical ownership or destruction.
+
+The owner uses hosted matching allocation/release policy as Box does. Each call
+invokes the actual target once with exclusive environment access; the wrapper does
+not clone the target or allocate invocation storage. The target's own permitted
+effects are unrestricted. Normal destruction destroys the retained F once, then
+relinquishes its storage ownership. A never-invoked or short-circuited target still
+cleans up. Moving the owner does not destroy F. Physical allocation elision/reclamation
+obeys the hosted-storage contract, not a promise of one allocator call per target.
+A later List.try_push refusal returns the actual uninserted OwnedMut through the
+ordinary PushError; admission and insertion are distinct ownership transitions.
+
+The retained target must satisfy its complete callable domain for a fresh exclusive
+receiver borrow. A and R are fixed before admission: R cannot depend on that fresh
+receiver origin, and a fixed origin cannot be promoted to a fresh invocation binder.
+Thus this boundary admits owned inputs/results, Result payloads and references with
+fixed external origins, but not receiver-lending results or a fresh per-call input
+borrow correlated with an output. It also excludes runtime-universal type/const
+invocation and erased associated families. These exclusions do not restrict generic
+or concrete opaque callables.
+
+Erasure preserves the acquired F's actual dependencies, affine correlations and
+storage ancestry through moves, calls, results and destruction. `F: origin env`
+is validity, not a substitute loan identity, a harmless-body guarantee or permission
+to transport suspended authority. The package's validity also accounts for the full
+fixed A/R envelope and invocation domain under section 3; env alone does not make
+those indices valid. Calls use the [modular dependency rules](#modular-call-and-destruction-boundary):
+results retain every compatible incoming supplier permitted by the public types and
+origins, without independently combining affine alternatives or borrowing destroyed
+target storage. Protect outgoing R against parameter and remaining-owner cleanup.
+A target may retain a fixed-origin input in reachable storage; its destructor may
+publish a captured resource into surviving storage. Ending the call or destroying
+the owner does not erase those real retained loans.
+
+A and R are invariant type indices: an admitted F may retain values in hidden
+mutable storage indexed by those fixed types. The env validity bound may shorten only while
+preserving fixed A/R indices, the complete domain and all actual dependencies; it
+cannot retag hidden mutable slots or widen invocation authority. This checked envelope
+is part of the standard interface, not inferred from a pointer representation.
+Implementation requires trusted typed storage/dispatch transitions preserving those
+facts, as Box requires trusted storage; byte packing or a global target registry is
+not a source-defined implementation of this contract.
+
+The [stored-policy application](specimens/numeric-report/application/README.md#stored-policy-composition)
+keeps a closed data plan as the simpler alternative, then exercises independently
+typed owned stages through the same report helpers. General trait-object erasure,
+fresh lending signatures, plugins and public callable ABIs remain separate boundaries.
 
 ### Prepared-input boundary and native representation
 
@@ -3520,8 +3599,9 @@ Listed but unused indices remain public indices, not body-pruned implementation
 details. An absent Err/never position contributes no alternate type. Different
 closure literals are not one type just because their methods match.
 Use an explicit, possibly recursive enum for a closed runtime alternative grammar.
-This does not cover an unchanged open-provider interface for stored runtime policy
-chains; dynamic erasure remains outside this baseline.
+For an unchanged open-provider interface with fixed value inputs/results, use the
+explicit [OwnedMut](#owned-fixed-value-callables) boundary instead; unrelated opaque
+families do not implicitly convert or unify.
 
 `opaque[origin saved, T] Trait` bounds the free dependencies of the whole hidden
 scheme, naming existing origin, type or const parameters rather than binding new
@@ -3565,14 +3645,12 @@ not an unrelated negative input that makes all lenders invariant. Hidden fields
 remain inaccessible. Opaque field/alias types and associated definitions of opaque
 types remain outside this return-position subset.
 
-Explicit dynamic erasure is a later library/interface boundary, not forbidden in
-principle. Borrowed erasure need not allocate; owned erased storage and dispatch
-are separate explicit choices. Before adopting a bounded form, specify its public
-signature/environment validity, invocation/result domains, actual-owner refusal,
-cleanup and dispatch. A fixed-signature owned boundary may exclude receiver lending
-and associated families explicitly; it need not solve universal trait objects or
-plugins first. The [runtime-policy comparison](../comparisons/contracts.md#stored-runtime-policy-composition)
-records the concrete composition limitation and remaining discriminator.
+The fixed-value OwnedMut boundary does not erase arbitrary trait interfaces or
+associated families. Richer erasure remains a separate interface decision. Borrowed
+erasure need not allocate and may persist across calls while its backing owners
+live; it does not itself supply a self-contained owned environment. The
+[runtime-policy comparison](../comparisons/contracts.md#stored-runtime-policy-composition)
+compares these choices, including the closed data representation's simpler cases.
 
 #### Trait method return families
 

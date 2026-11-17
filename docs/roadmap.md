@@ -183,6 +183,11 @@ stale. Align and review affected programs before dependent compiler work, as
    algorithms, diagnostic recovery and completion policies; do not concatenate all
    their controls into main or invent a second parser. Carry helper extraction,
    callback substitution and retained results through this ordinary application.
+   The [stored-policy progression](specimens/numeric-report/application/README.md#stored-policy-composition)
+   compares the closed data plan and common-state function pointers before an open
+   typed-owner boundary; its [reference kernels](../comparisons/probes/policies/README.md)
+   distinguish owned state from shared GC environments. Keep that distinction when
+   extending providers or changing callback result types.
 3. **Graph traversal is the next new DSA candidate, not a delivery prerequisite.**
    Add a bounded BFS/path-reconstruction caller only if it exposes a distinct gap:
    cycles and shared subgraphs, owned adjacency storage and node IDs, borrowed payload
@@ -209,6 +214,7 @@ qualification.
 | Returning filter → lending collection | Origin-indexed item families, full-domain predicates, real source/storage loans, candidate-preserving errors and readiness after actual cleanup |
 | Callback/resource completion | Value-capture construction, shared/exclusive/consuming invocation, ordered skipped-callback cleanup, actual held U and output suffix through completion-only retry |
 | Named producer → stored family/cache | Applied result identity independent of unrelated receiver borrows, guarded public Copy, affine inputs and producer-before-policy/replacement ordering |
+| Configured policy → stored open executor | [Closed data, common-word state and independent owned targets](specimens/numeric-report/application/README.md#stored-policy-composition); qualify the selected OwnedMut constructor/dispatch/dependency boundary, actual-F admission refusal separately from List insertion, stateful forwarding, fixed-origin retention and ordered cleanup |
 | Text reload → managed snapshots | Affine byte/builders, independent compact copies versus retaining ranges, root/claim/lease transitions, actual-buffer recovery and fallible freeze metadata |
 
 Prioritize CPU acquisition, calls and cleanup. Preserve qualified routes while
@@ -673,7 +679,7 @@ source forms or implemented capabilities.
 | Freestanding | Fixed-size storage, explicit entry/linking, uninitialized/raw/volatile boundary, runtime dependency audit | Complete OS standard library |
 | Concurrency | One queue/resource handoff with transfer/sharing and cancellation semantics | Universal scheduler, actors, async syntax |
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
-| Dynamic erasure | A runtime-configured owned policy chain over independently authored providers, stored across calls: compare a closed recursive sum with an explicit owned fixed-signature callable, including environment validity, invocation/result domains, actual-F allocation refusal and exact cleanup. Borrowed scoped erasure is a control, not a substitute for that owner. Then test broader retained outputs, associated families and registry/plugin removal separately; select dispatch without implicit allocation | Universal trait objects, plugin support or unrestricted family erasure as prerequisites for the narrow boundary |
+| Richer dynamic erasure | [OwnedMut's fixed-value boundary](core-design.md#owned-fixed-value-callables) is selected; it is not general signature/trait erasure. Reopen for a concrete fresh per-call borrowed input/result relationship, receiver-lending output, erased associated family or registry/removal workflow. Compare separately owned backing with borrowed erasure and the richer owned alternative; preserve actual loans, allocation refusal and cleanup | Universal trait objects, plugins or unrestricted family erasure as prerequisites for the accepted stored-policy owner |
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
 | Operational restrictions | One reusable callback pipeline admitted both on an allocating host and under public no-allocation/no-host-IO/no-blocking restrictions, including generic cleanup; private-body optimization is not a public guarantee | General inferred effects or one universal target execution model |
 

@@ -1,0 +1,50 @@
+# Accepted-design owned policy executor; see ../README.md.
+
+import std.call.OwnedMut
+
+pub type Rule[origin env] = OwnedMut[origin env, u64, bool]
+
+# Application wiring chooses a factory per occurrence. These scalar factories
+# own their state; a provider with borrowed state can instead supply a Rule[env].
+pub struct Spec {
+    pub make: fnptr(u64) -> Rule[origin static],
+    pub argument: u64,
+}
+
+pub struct Plan[origin env] { entries: List[Rule[origin env]] }
+
+impl[origin env] Plan[origin env] {
+    pub fn new() -> Self { Self { entries: List[Rule[origin env]].new() } }
+
+    # Fixture convenience: fatal allocation, not an allocation-refusal policy.
+    pub fn from_config(configured: ref Slice[Spec]) -> Self {
+        var plan = Self.new()
+        for spec in configured { plan.push(spec.make(spec.argument)) }
+        plan
+    }
+
+    pub fn push(mut self: Self, entry: Rule[origin env]) { self.entries.push(entry) }
+
+    pub fn call(mut self: Self, value: u64) -> bool {
+        var index: int = 0
+        while index < self.entries.len() {
+            if not self.entries[index](value) { return false }
+            index += 1
+        }
+        true
+    }
+}
+
+pub fn minimum(threshold: u64) -> Rule[origin static] {
+    OwnedMut[u64, bool].try_new(
+        fn[threshold](value: u64) -> bool { value >= threshold }
+    ).unwrap()
+}
+
+pub fn budget(count: u64) -> Rule[origin static] {
+    OwnedMut[u64, bool].try_new(fn[var remaining = count](_value: u64) -> bool {
+        if remaining == 0 { return false }
+        remaining -= 1
+        true
+    }).unwrap()
+}

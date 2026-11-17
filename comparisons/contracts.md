@@ -995,35 +995,93 @@ normalization cost, performance or whole-language soundness.
 
 ### Stored runtime policy composition
 
-The cache's static producer/result families remain useful but do not cover every
-ordinary growth case. Suppose separately authored providers each wrap an owned
-policy, while configuration selects their order, repetition and depth and the
-resulting chain is stored across calls. Fixed generic nesting covers a bounded
-static topology. A recursive enum plus Box can cover arbitrary depth over a closed
-provider grammar, but adding an independent provider changes that central grammar.
-Borrowed erasure valid for one invocation does not supply this stored owner.
+The [worked application](../docs/specimens/numeric-report/application/README.md#stored-policy-composition)
+keeps one ordered plan across report batches. Configuration chooses its length,
+order and repeated providers; only reached stages advance, and earlier effects are
+not rolled back when a later stage rejects. Adding a provider may change imports,
+factories and configuration wiring, but not the executor's state format. The guide
+owns exact outcomes and refusal/cleanup controls. [Rust and Go kernels](probes/policies/README.md)
+execute the already-parsed reporting stage under the same growth case; they do not
+reimplement the parser or claim a full CLI port.
 
-Rust's [trait-object contract](https://doc.rust-lang.org/reference/types/trait-object.html)
-(retrieved 2026-11-16) explicitly combines dynamic dispatch with a lifetime bound;
-a Box holding a fixed FnMut signature is a serious owned alternative. C++23's
-[N4950 move_only_function](https://timsong-cpp.github.io/cppwp/n4950/func.wrap.move)
-stores move-only targets with cv/ref-qualified invocation and may allocate/throw
-bad_alloc. It demonstrates a narrower owned-callable boundary than universal
-trait-object families, but supplies no Vero static loan checking or typed refusal
-returning the actual environment. GC closures/interfaces instead permit shared
-runtime context without Vero's exclusive-environment ownership discipline.
+**First steelman the simpler representations.** A flat List[Step] already supports
+arbitrary runtime length/order/repetition over a closed provider grammar. Recursive
+boxing would add unnecessary call/destruction depth here. A two-word state record
+plus an environment-free evaluator pointer also covers all three scalar rules,
+including Budget and EveryNth. It admits new evaluators without changing its
+executor when their state fits that protocol. Runtime configuration alone therefore
+does not justify arbitrary typed environment erasure. Closed data is easier to
+inspect/exhaustively interpret and can avoid separate target storage acquisition.
 
-The selected baseline still excludes dynamic erasure, rather than pretending its
-static families solve this case. A bounded owned fixed-signature interface is the
-[next discriminator](../docs/roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries),
-not a requirement to design plugins or universal family erasure first. Its public
-signature/environment-validity form, invocation/result relationships, allocation
-refusal with the actual F, and exact cleanup must be chosen together. Existing
-`T: origin a` validity bounds are relevant; signature formation is not presumed to
-require a new kind. Receiver-lending results may be explicitly excluded from a
-first full-arity boundary, not silently detached from their environment. Dispatch,
-allocation, code growth and cleanup depth remain unmeasured. This is a concrete
-composition limitation and scoped extension, not a compiler-effort justification.
+The additional requirement is provider-private, differently typed owned state.
+Membership owns its allowed-value storage and a cleanup loan, not just two scalar
+slots. A common-word representation would need another owner/storage protocol or
+central representation change. A closed enum can certainly add Membership, but
+changes the executor's grammar. Static producer/result families preserve exact
+identity rather than accepting unrelated implementations into one runtime slot.
+Borrowed erasure can persist across calls while separately managed backing owners
+remain alive; it need not allocate. That is a useful alternative, not a self-contained
+owned chain with hidden target storage supplied by the interface.
+
+The coherent countermodels are:
+
+| Model | Ordinary helper and stored chain | State, failure and cleanup consequences |
+|---|---|---|
+| Rust | Generic F: FnMut reporting; &mut F forwarding; Vec of Box[dynamic FnMut] targets with an explicit environment lifetime | Distinct constructors create independent state. Moving the erased owner preserves it; references keep actual loan restrictions. Private owned state and borrowed cleanup counters fit the same executor. Box allocation and vector insertion do not together supply typed refusal returning the actual F |
+| Go | Function-value helper, Reports receiver, slice of predicates; each factory creates captured state | Entry/function-value copies share environments, not independent snapshots. The alias control deliberately differs from fresh repeated constructors. Private slice data is straightforward. The stronger managedPlan plus defer/Close matches normal/skipped resource cleanup explicitly; function/interface aliases remain possible, with invocation after close checked dynamically rather than by static loans |
+| C++23 | Generic lvalue-reference helper, vector of std::move_only_function<bool(uint64_t) &> | Owned move-only targets fit; the qualifier controls invocation category, not exclusive alias safety or reference lifetime. Target construction may throw, including bad_alloc. A catch or expected return alone does not guarantee the unchanged actual F is returned |
+| OCaml | Function-valued helper, list of predicates and List.for_all short-circuiting; fresh ref cells inside each stateful constructor | Copying a function value shares its captured ref cells. Ordinary owned-resource scope/close must be explicit; an affine environment or deterministic destructor does not follow from the closure type. This is a structural control, not a newly executed full-u64 numeric port |
+
+The selected correction is the explicit standard
+[OwnedMut[env,A,R] owner](../docs/core-design.md#owned-fixed-value-callables), not a
+new function-signature kind or universal trait-object framework. It erases one
+fixed value input/result pair, preserves actual acquired ownership/dependencies,
+and preflights storage before installation so refusal returns the actual F.
+A/R may be arbitrary Sized types, including tuples, affine owners and Result;
+explicit tuple adapters are source work, not implicit arity conversion. Fixed
+external-origin references are supported, but fresh per-call borrowed-input/result
+relations, receiver lending and erased associated families are excluded. The
+application keeps both simpler representations rather than replacing every callback
+with erased storage.
+
+This choice has real costs: explicit target-storage admission, indirect invocation
+and destruction, target-specific dispatch code, conservative dependency envelopes,
+and loss of target-specific properties such as Copy. Storage elision follows the
+hosted-storage contract; this is not a claim that every stage physically allocates.
+The fixed-value API is less expressive than a richer signature-indexed interface.
+That narrower domain suffices here without widening scope to plugins or general
+trait families. No measured performance or whole-language soundness ranking follows.
+
+Snapshot and failure comparisons must preserve the task, not just syntax. Vero's
+explicit value capture fixes the threshold; Go naturally gets the same snapshot by
+capturing a factory's value parameter, while directly captured outer variables stay
+shared. A plain Copy callable acquired by value may fork state in Vero or Rust;
+borrowing a stored mutable callable avoids that fork. Go/OCaml function copies share
+the mutable environment instead. Changing policy output from bool to Result requires
+changing Vero's callback contract/providers or supplying explicit lifting adapters,
+just as changing the function/interface contract does in the alternatives. There is
+no implicit lifting advantage. Partial data plus an error is also ordinary Go; its
+kernel returns the partial Summary separately rather than discarding it.
+
+Primary contracts reviewed 2026-11-17: Rust 1.85.0
+[FnMut and mutable-reference forwarding](https://doc.rust-lang.org/1.85.0/std/ops/trait.FnMut.html),
+[trait objects](https://doc.rust-lang.org/1.85.0/reference/types/trait-object.html),
+[default object lifetimes](https://doc.rust-lang.org/1.85.0/reference/lifetime-elision.html#default-trait-object-lifetimes),
+and [Box construction](https://doc.rust-lang.org/1.85.0/std/boxed/struct.Box.html#method.try_new);
+Go 1.27's [closure-variable contract](https://go.dev/ref/spec#Function_literals);
+C++23 [N4950 move_only_function](https://timsong-cpp.github.io/cppwp/n4950/func.wrap.move);
+OCaml 5.4 [List.for_all](https://ocaml.org/manual/5.4/api/List.html#VALfor_all).
+Rust's pinned experimental Box.try_new returns AllocError, not (F,error); ordinary
+Box.new does not expose recoverable allocation refusal. C++ may move/relocate targets,
+so logical resource release must not be scored by counting every physical destructor
+call. Rust's [Vec contract](https://doc.rust-lang.org/1.85.0/std/vec/struct.Vec.html#guarantees)
+explicitly leaves element destruction order unspecified; do not confuse it with the
+[language destruction rules](https://doc.rust-lang.org/1.85.0/reference/destructors.html),
+which drop array/owned-slice elements first-to-last but leave moved closure-capture
+order unspecified. Native versions and run
+scope belong to the kernel guide. Actual-F allocator refusal, erased dependency
+correlations, cleanup publication, storage cost and dispatch/code growth remain
+qualification obligations—not consequences proved by these successful reference runs.
 
 ### Import spelling, scope and file splitting
 

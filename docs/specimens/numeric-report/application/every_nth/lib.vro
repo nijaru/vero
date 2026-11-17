@@ -1,0 +1,25 @@
+# Accepted-design independent provider; see ../README.md. Not compiler qualification.
+
+import std.call.OwnedMut
+
+pub fn make(stride: u64) -> OwnedMut[origin static, u64, bool] {
+    OwnedMut[u64, bool].try_new(EveryNth.new(stride)).unwrap()
+}
+
+pub struct EveryNth { stride: u64, cursor: u64 }
+
+impl EveryNth {
+    pub fn new(stride: u64) -> Self {
+        assert(stride > 0)
+        Self { stride, cursor: 0 }
+    }
+
+    pub fn call(mut self: Self, _value: u64) -> bool {
+        self.cursor += 1
+        if self.cursor == self.stride {
+            self.cursor = 0
+            return true
+        }
+        false
+    }
+}

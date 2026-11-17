@@ -1,0 +1,87 @@
+# Accepted-design report growth cases; not executable compiler qualification.
+
+import "../../text-records/document" as records
+import "policy"
+import "every_nth"
+import "word_policy"
+
+fn policy_document(input: ByteView) -> records.Document {
+    var bytes = Bytes.new()
+    bytes.try_extend_from_slice(input).unwrap()
+    records.Document.from_bytes(bytes).unwrap()
+}
+
+# An ordinary second helper boundary, with no knowledge of provider bodies.
+fn through_policy[F](document: ref records.Document, keep: F)
+    -> Result[Summary, SummaryFailure]
+where F: mut fn(u64) -> bool {
+    summarize_with(document, keep)
+}
+
+fn same_summary(ref summary: Summary, count: int, sum: u64) -> bool {
+    summary.count == count and summary.sum == sum
+}
+
+fn stored_policy_batches() -> bool {
+    let first = policy_document(b"a=10\nb=25\n")
+    let second = policy_document(b"c=30\nd=40\n")
+    let last = policy_document(b"e=50\n")
+
+    var selected_first = policy.Plan.from_config([
+        policy.Step.Minimum(20), policy.Step.Budget(2),
+    ])
+    let a = through_policy(ref first, mut selected_first).unwrap()
+    let b = through_policy(ref second, mut selected_first).unwrap()
+    let c = through_policy(ref last, mut selected_first).unwrap()
+
+    var budget_first = policy.Plan.from_config([
+        policy.Step.Budget(2), policy.Step.Minimum(20),
+    ])
+    let d = through_policy(ref first, mut budget_first).unwrap()
+    let e = through_policy(ref second, mut budget_first).unwrap()
+    let f = through_policy(ref last, mut budget_first).unwrap()
+
+    var repeated = policy.Plan.from_config([
+        policy.Step.Budget(2), policy.Step.Budget(2),
+    ])
+    let g = through_policy(ref first, mut repeated).unwrap()
+    let h = through_policy(ref second, mut repeated).unwrap()
+
+    var empty = policy.Plan.new(List[policy.Step].new())
+    let all = through_policy(ref first, mut empty).unwrap()
+
+    # Another module can satisfy the same public callback contract without
+    # becoming a new variant in the closed plan.
+    var alternate = every_nth.EveryNth.new(2)
+    let i = through_policy(ref first, mut alternate).unwrap()
+    let j = through_policy(ref second, mut alternate).unwrap()
+    let k = through_policy(ref last, mut alternate).unwrap()
+
+    (same_summary(a, 1, 25) and same_summary(b, 1, 30) and same_summary(c, 0, 0)
+        and same_summary(d, 1, 25) and same_summary(e, 0, 0) and same_summary(f, 0, 0)
+        and same_summary(g, 2, 35) and same_summary(h, 0, 0)
+        and same_summary(all, 2, 35)
+        and same_summary(i, 1, 25) and same_summary(j, 1, 40) and same_summary(k, 0, 0))
+}
+
+fn word_policy_batches() -> bool {
+    let first = policy_document(b"a=10\nb=25\n")
+    let second = policy_document(b"c=30\nd=40\n")
+    let last = policy_document(b"e=50\n")
+    var plan = word_policy.Plan.new()
+    plan.push(word_policy.minimum(20))
+    plan.push(word_policy.every_nth(2))
+    plan.push(word_policy.budget(2))
+    let results = batch_results(first, second, last, mut plan)
+    (same_summary(results[0], 0, 0) and same_summary(results[1], 1, 30)
+        and same_summary(results[2], 1, 50))
+}
+
+fn policy_snapshot() -> bool {
+    let document = policy_document(b"a=10\nb=25\n")
+    var minimum = 20u64
+    let keep = fn[minimum](value: u64) -> bool { value >= minimum }
+    minimum = 30
+    let selected = through_policy(ref document, ref keep).unwrap()
+    minimum == 30 and same_summary(selected, 1, 25)
+}

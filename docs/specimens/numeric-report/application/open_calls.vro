@@ -1,0 +1,221 @@
+# Accepted-design open composition and ownership controls; see README.md.
+
+import std.call.OwnedMut
+import "open_policy"
+import "every_nth"
+import "membership"
+import "../../text-records/document" as records
+
+fn batch_results[F](first: ref records.Document, second: ref records.Document,
+    last: ref records.Document, mut keep: F) -> Array[Summary, 3]
+where F: mut fn(u64) -> bool {
+    [through_policy(first, mut keep).unwrap(),
+        through_policy(second, mut keep).unwrap(),
+        through_policy(last, mut keep).unwrap()]
+}
+
+fn open_policy_batches() -> bool {
+    let first = policy_document(b"a=10\nb=25\n")
+    let second = policy_document(b"c=30\nd=40\n")
+    let last = policy_document(b"e=50\n")
+
+    var selected_first = open_policy.Plan.from_config([
+        open_policy.Spec { make: open_policy.minimum, argument: 20 },
+        open_policy.Spec { make: every_nth.make, argument: 2 },
+        open_policy.Spec { make: open_policy.budget, argument: 2 },
+    ])
+    let a = batch_results(first, second, last, mut selected_first)
+    var cursor_first = open_policy.Plan.from_config([
+        open_policy.Spec { make: every_nth.make, argument: 2 },
+        open_policy.Spec { make: open_policy.minimum, argument: 20 },
+        open_policy.Spec { make: open_policy.budget, argument: 2 },
+    ])
+    let b = batch_results(first, second, last, mut cursor_first)
+    var repeated = open_policy.Plan.from_config([
+        open_policy.Spec { make: every_nth.make, argument: 2 },
+        open_policy.Spec { make: every_nth.make, argument: 2 },
+    ])
+    let c = batch_results(first, second, last, mut repeated)
+
+    # A fourth provider owns differently typed private data and a cleanup loan.
+    # No executor or common state-format change is needed.
+    var drops: int = 0
+    let private_state = {
+        var allowed = List[u64].new()
+        allowed.push(25)
+        allowed.push(40)
+        var plan = open_policy.Plan.new()
+        plan.push(open_policy.minimum(20))
+        plan.push(OwnedMut[u64, bool].try_new(
+            membership.Membership.new(allowed, 2, mut drops)
+        ).unwrap())
+        let result = batch_results(first, second, last, mut plan)
+        (same_summary(result[0], 1, 25) and same_summary(result[1], 0, 0)
+            and same_summary(result[2], 0, 0))
+    }
+    (same_summary(a[0], 0, 0) and same_summary(a[1], 1, 30)
+        and same_summary(a[2], 1, 50)
+        and same_summary(b[0], 1, 25) and same_summary(b[1], 1, 40)
+        and same_summary(b[2], 0, 0)
+        and same_summary(c[0], 0, 0) and same_summary(c[1], 1, 40)
+        and same_summary(c[2], 0, 0) and private_state and drops == 1)
+}
+
+fn progressed_member[origin counter](drops: mut[counter] int, calls: mut int)
+    -> membership.Membership[origin counter] {
+    deref calls += 1
+    var allowed = List[u64].new()
+    allowed.push(25)
+    allowed.push(40)
+    var target = membership.Membership.new(allowed, 3, move drops)
+    assert(not target(10))
+    target
+}
+
+# Every allocator outcome has an ownership-correct continuation. This does not
+# force an allocation refusal or substitute a policy error for one.
+fn callable_admission() -> bool {
+    var drops: int = 0
+    var factories: int = 0
+    let continued = {
+        let target = progressed_member(mut drops, mut factories)
+        match OwnedMut[u64, bool].try_new(target) {
+            Ok(owner) => {
+                var actual = owner
+                actual(25) and actual(40) and not actual(25)
+            },
+            Err((returned, error)) => {
+                let _ = error
+                var actual = returned
+                let same = actual.remaining_count() == 2 and actual.drop_count() == 0
+                let next = actual(25)
+                # Retry the progressed actual owner, not its factory.
+                let retried = match OwnedMut[u64, bool].try_new(actual) {
+                    Ok(owner) => {
+                        var held = owner
+                        held(40) and not held(25)
+                    },
+                    Err((returned_again, error_again)) => {
+                        let _ = error_again
+                        var held = returned_again
+                        let unchanged = held.remaining_count() == 1 and held.drop_count() == 0
+                        unchanged and held(40) and not held(25)
+                    },
+                }
+                same and next and retried
+            },
+        }
+    }
+    continued and factories == 1 and drops == 1
+}
+
+fn callable_insertion() -> bool {
+    var drops: int = 0
+    var factories: int = 0
+    let continued = {
+        var entries = List[OwnedMut[u64, bool]].new()
+        var owner = OwnedMut[u64, bool].try_new(
+            progressed_member(mut drops, mut factories)
+        ).unwrap()
+        let first = owner(25)
+        let next = match entries.try_push(owner) {
+            Ok(()) => entries.len() == 1 and entries[0](40) and not entries[0](25),
+            Err(refused) => {
+                var actual = refused.item
+                entries.len() == 0 and actual(40) and not actual(25)
+            },
+        }
+        first and next
+    }
+    continued and factories == 1 and drops == 1
+}
+
+fn skipped_callable_cleanup() -> bool {
+    var drops: int = 0
+    {
+        var allowed = List[u64].new()
+        allowed.push(25)
+        var plan = open_policy.Plan.new()
+        plan.push(open_policy.minimum(100))
+        plan.push(OwnedMut[u64, bool].try_new(
+            membership.Membership.new(allowed, 1, mut drops)
+        ).unwrap())
+        assert(not plan(25))
+    }
+    drops == 1
+}
+
+fn pass_bytes(bytes: Bytes) -> Result[Bytes, void] { Ok(bytes) }
+fn sum_pair(pair: (u64, u64)) -> u64 { pair.0 + pair.1 }
+
+fn fixed_value_shapes() -> bool {
+    var echo = OwnedMut[Bytes, Result[Bytes, void]].try_new(pass_bytes).unwrap()
+    var input = Bytes.new()
+    input.push(7)
+    let output = echo(input).unwrap()
+    var sum = OwnedMut[(u64, u64), u64].try_new(sum_pair).unwrap()
+    output.len() == 1 and output[0] == 7 and sum((4, 5)) == 9
+}
+
+fn fixed_result[origin data](view: ByteView[origin data]) -> ByteView[origin data] {
+    var owner = OwnedMut[void, ByteView[origin data]].try_new(
+        fn[view](_input: void) -> ByteView[origin data] { view }
+    ).unwrap()
+    owner(())
+}
+
+fn retain_input[origin data, origin slot](saved: mut[slot] Option[ByteView[origin data]])
+    -> OwnedMut[origin slot, ByteView[origin data], bool]
+where origin data: slot {
+    OwnedMut[ByteView[origin data], bool].try_new(
+        fn[mut retained = move saved](view: ByteView[origin data]) -> bool {
+            retained = Some(view)
+            true
+        }
+    ).unwrap()
+}
+
+struct PublishView[origin data, origin slot] {
+    view: ByteView[origin data],
+    saved: mut[slot] Option[ByteView[origin data]],
+}
+impl[origin data, origin slot] PublishView[origin data, origin slot] {
+    pub fn call(mut self: Self, _input: void) -> bool { false }
+}
+impl[origin data, origin slot] Drop for PublishView[origin data, origin slot] {
+    fn drop(mut self: Self) { deref self.saved = Some(self.view) }
+}
+
+fn fixed_origin_retention() -> bool {
+    var bytes = Bytes.new()
+    bytes.push(7)
+    {
+        let result = fixed_result(bytes.view())
+        assert(result[0] == 7)
+        # The erased owner has ended, but result still borrows bytes.
+    }
+    bytes.push(8)
+    {
+        var saved: Option[ByteView] = None
+        {
+            var recorder = retain_input(mut saved)
+            assert(recorder(bytes.view()))
+        }
+        # Call and owner have ended; the actual input survives in saved.
+        assert(saved.unwrap().len() == 2)
+    }
+    bytes.push(9)
+    {
+        var saved: Option[ByteView] = None
+        {
+            let owner = OwnedMut[void, bool].try_new(PublishView {
+                view: bytes.view(), saved: mut saved,
+            }).unwrap()
+            # Never invoke: target cleanup itself publishes the view.
+            let _ = owner
+        }
+        assert(saved.unwrap().len() == 3)
+    }
+    bytes.push(10)
+    bytes.len() == 4
+}
