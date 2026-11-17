@@ -100,7 +100,7 @@ impl Document {
         Ok(Self { source, lines })
     }
 
-    pub fn find[origin doc, origin key](self: ref[doc] Self, key: TextView[origin key])
+    pub fn find[origin doc, origin key](ref[doc] self: Self, key: TextView[origin key])
         -> Option[TextView[origin doc]] {
         let input = self.source.as_bytes()
         for line in ref self.lines {
@@ -111,14 +111,14 @@ impl Document {
         None
     }
 
-    pub fn rows[origin doc](self: ref[doc] Self) -> Rows[origin doc] {
+    pub fn rows[origin doc](ref[doc] self: Self) -> Rows[origin doc] {
         Rows { source: self.source.view(), lines: self.lines.view(), cursor: 0 }
     }
 
     pub fn into_bytes(self: Self) -> Bytes { self.source.into_bytes() }
 }
 
-pub fn lookup[origin doc, origin key](document: ref[doc] Document, key: TextView[origin key])
+pub fn lookup[origin doc, origin key](ref[doc] document: Document, key: TextView[origin key])
     -> Option[TextView[origin doc]] {
     document.find(key)
 }
@@ -128,7 +128,7 @@ pub struct Rows[origin doc] { source: TextView[origin doc], lines: ref[doc] Slic
 impl[origin doc] Iterator for Rows[origin doc] {
     type Item = RowView[origin doc]
 
-    fn next(self: mut Self) -> Option[Self.Item] {
+    fn next(mut self: Self) -> Option[Self.Item] {
         if self.cursor == self.lines.len() { return None }
         let line = ref self.lines[self.cursor]
         let row = RowView { key: self.source.slice(line.start, line.key_end),

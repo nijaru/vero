@@ -1017,7 +1017,13 @@ a. Origins are validity relationships, not owner identities or disjointness proo
 alone cannot make a local slot static. Type/origin arguments retain all declared,
 phantom, and alias-carried requirements even if they have no physical representation.
 
-Input well-formedness supplies its implied bounds. Output origin obligations must
+Forming ref[a] T or mut[a] T requires T: origin a. Nominal reference fields
+publish these structural origin-validity conditions as part of their type's
+formation contract, including conditions carried through their field types.
+An explicit where-clause may repeat them. This does not infer trait requirements
+from fields or requirements from method bodies.
+Input well-formedness supplies its implied bounds, including those public nominal
+formation conditions. Output origin obligations must
 follow from those bounds and declared assumptions; they do not add caller
 requirements inferred from a body. Intrinsic layout-kind requirements are fixed
 separately by the written interface under section 6. Nominal definitions and alias definitions explicitly bind field/type origins.
@@ -1308,10 +1314,10 @@ finiteness are separate obligations in section 6.
 `Array[T, N]` owns N inline initialized elements; N is an int const parameter.
 
 Array literals [a,b,c] evaluate left-to-right. [value;N] evaluates value once and
-requires Copy even at zero length. Array[T,N].from_fn(factory) uses an exclusive
-callback fn(int)->T and returns Array[T,N]. The fallible try_from_fn counterpart
-accepts fn(int)->Result[T,E] and returns Result[Array[T,N],E]. Visit indexes in
-ascending order; on failure protect the actual E, destroy the initialized prefix
+requires Copy even at zero length. Array[T,N].from_fn(factory) acquires a factory
+satisfying F: mut fn(int)->T and returns Array[T,N]. The fallible try_from_fn
+counterpart requires F: mut fn(int)->Result[T,E] and returns Result[Array[T,N],E].
+Visit indexes in ascending order; on failure protect the actual E, destroy the initialized prefix
 in ascending order, then clean the acquired factory. No later callback runs.
 Both constructors acquire the factory even at zero length but never invoke it;
 no elements exist. Neither implicitly lifts an arbitrary callback's output.
@@ -2502,7 +2508,19 @@ This is general constrained trait resolution, not an Outcome-only compiler privi
 Callable Self requirements use the ordinary invocation contract, including access,
 labels, origin binders/domains, results, and cleanup. An ordinary trait plus a
 coherent blanket implementation can therefore name a reusable callback protocol;
-no trait-alias syntax, private-body permission, boxing, or erasure is implied.
+no private-body permission, boxing, or erasure is implied.
+
+A declaration `trait Name[parameters] = CallableContract` instead names a transparent
+callable constraint, as in [SummaryCall](specimens/numeric-report/application/interfaces.vro).
+Its declared parameters follow ordinary kind, bound and application rules. Expanding
+it preserves the complete callable access, inputs/labels, invocation binders/domain,
+result and signature-witness identities. It introduces no nominal trait identity,
+implementation family, value-default initializer or standalone erased value type.
+Satisfaction is satisfaction of that underlying public contract, not a new nominal
+implementation. This restricted callable-constraint form is not a general alias
+for arbitrary trait combinations. An ordinary trait with members/default methods
+still uses the nominal declaration and implementation rules above.
+
 Bounds inside a higher-ranked contract retain that contract's domain and do not
 become unconditional outer assumptions. Default method bodies are checked once
 under the trait's assumptions, not by examining later implementations.
@@ -3234,6 +3252,11 @@ and cycle checks; fixed-shape defaults add no omission-indexed family equations.
 
 An independently available expected callable interface supplies omitted parameter/
 result types and omitted origins inside written types of an anonymous literal.
+For a monomorphic literal, these public constraints may come from later uses in
+the enclosing local inference region; an earlier let/var binding is not itself a
+fallback boundary. Resolve one complete contract before freezing acquisition and
+capture plans. This is local inference, not invocation-time body rechecking or
+invention of type/const invocation binders.
 Match the written type structure and preserve the expected interface's fresh
 invocation binders, fixed origins, complete domain and input/result correlations.
 Explicit origins are not overwritten; ordinary interface adaptation still applies.
@@ -4458,6 +4481,47 @@ of silently truncating; the cap limits accepted bytes, not necessarily peak allo
 Unix paths/arguments preserve bytes. Errors identify actionable operation/category/
 code without allocating a message or retaining undeclared input storage.
 
+### Bounded filesystem input
+
+The hosted whole-file convenience has this std.fs contract:
+
+```vero
+pub trait PathSource {
+    fn path_bytes[origin p](ref[p] self: Self) -> ByteView[origin p]
+}
+pub enum ReadError {
+    InvalidPath,
+    TooLarge { limit: int },
+    Allocation(alloc.AllocationError),
+    Io(io.IoError),
+}
+pub fn read_bytes[P: PathSource](path: ref P, limit: int) -> Result[Bytes, ReadError]
+```
+
+ByteView, Bytes, TextView and Text implement PathSource by lending their existing
+bytes; the text cases supply UTF-8 bytes, not formatted output. Standard projection
+performs no allocation or backing-owner copy. User implementations obey the same
+borrowed-result contract and retain ordinary effects. A negative limit traps before
+path projection or host I/O, after ordinary written-operand evaluation. Otherwise
+read_bytes invokes path_bytes once. Embedded NUL is InvalidPath before host I/O,
+never silent truncation. Unix path bytes pass unchanged; on other hosts this convenience accepts
+UTF-8 spelling and rejects invalid or unrepresentable paths instead of substituting
+characters. It does not specify every host's arbitrary native-path representation.
+Relative paths use the process working directory.
+
+Success owns the actual bytes read through EOF with length at most limit. Excess
+returns TooLarge, not a truncated success; limit zero still distinguishes empty
+from nonempty input. The limit is not a peak-capacity bound or a filesystem snapshot
+guarantee. Open/read failures return Io; recoverable storage refusal returns
+Allocation. The first observed failure wins; metadata does not prove that a later
+read or allocation cannot fail. Error cleanup discards partial bytes. Internal
+read-only handles undergo ordinary best-effort release on every normal exit;
+release errors are not collected by this convenience, and success certifies neither
+release nor durability. ReadError owns its causes with actually static embedded
+borrowing: no path loan, live file handle or partial-input receipt escapes.
+The [report loader](specimens/numeric-report/application/load.vro) uses this bounded
+contract; resumable input and observed resource release require a different API.
+
 ### Ordinary printing and text presentation
 
 ```vero
@@ -4543,7 +4607,7 @@ duplicate an accepted prefix; resumable encoders keep their actual cursor.
 std.text.TextSource retains its ordinary shared receiver view contract for generic
 text-source APIs; it does not insert an ordinary-call conversion or change print's
 fixed defaults. Source wrappers retain their actual storage leases. Filesystem
-PathSource similarly uses explicit shared operands.
+PathSource uses the explicit shared projection in [bounded filesystem input](#bounded-filesystem-input).
 
 ### Buffered writers and explicit completion
 

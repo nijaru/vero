@@ -16,13 +16,19 @@ polish behavior the chosen design replaces. A necessary new dependency may prece
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
 The connected [language-design review](#language-design-review) has selected the
-reconciled baseline at its maintained owners. Resume dependency-closed compiler
-qualification against those contracts; the review did not deliver their unsupported
-source forms. Explicit extension boundaries remain bounded, not silently solved by
-static APIs. This is not a recurring project-wide sign-off gate or a claim that the
-language is perfect. Later scoped corrections can proceed when a concrete conflict,
-composition burden or stronger alternative warrants them; compiler limitations
-alone do not reopen a choice.
+baseline at its maintained owners. Keep the existing design specimens aligned with
+those contracts and review updated complete programs, including ordinary use and
+realistic growth/refactors. Resolve resulting source, API or contract issues before
+dependent compiler work; an adopted contract or documentation check does not
+establish that its examples compose. Keep current runnable compiler-subset examples
+truthful rather than rewriting them into unsupported syntax.
+
+Alignment and program review are bounded prerequisites for the affected compiler
+route, not a recurring project-wide sign-off gate or a claim that the language is
+perfect. Reuse valid review evidence while pursuing dependency-closed qualification.
+Explicit extension boundaries remain bounded, not silently solved by static APIs. Later scoped corrections can proceed when a
+concrete conflict, composition burden or stronger alternative warrants them;
+compiler limitations alone do not reopen a choice.
 
 ### Language-design review
 
@@ -156,16 +162,19 @@ owns exact source/route evidence.
 
 #### Example priorities
 
-Update examples in this order, alongside dependency-closed compiler work rather
-than as a new project-wide gate:
+Prioritize these readable entry points without leaving other existing specimens
+stale. Align and review affected programs before dependent compiler work, as
+[sequenced above](#design-priority-and-implementation-order):
 
-1. **Search and sort first.** Give the [existing slice algorithms](specimens/stdlib/README.md)
-   a short ordinary caller before their advanced controls. Grow from integers to
+1. **Search and sort first.** Start with the
+   [ordinary caller](specimens/stdlib/README.md#start-with-ordinary-sort-and-search)
+   before the advanced slice-algorithm controls. Grow from integers to
    affine records with borrowed keys, then extract a helper and substitute a stateful
    or fallible comparator across modules. Reuse the existing partial-permutation,
    retry, stability and cleanup cases instead of writing another sort. Preserve the
-   distinction between lower_bound's insertion position and exact lookup. The next
-   example edit should improve this readable progression, not add more edge cases.
+   distinction between lower_bound's insertion position and exact lookup. Keep this
+   progression readable as its relationships are qualified; do not bury it under
+   more edge cases.
 2. **Integrate the records application.** Build on the
    [everyday report](specimens/numeric-report/application/README.md) and
    [text index](specimens/text-records/README.md): load, validate, sort/index, query,

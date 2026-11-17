@@ -16,8 +16,8 @@ struct ReadError[T] { input: Input[T], code: i64 }
 struct LimitError[T] { document: Document[T], limit: u64 }
 struct Missing[T] { state: T }
 
-fn make_missing[T](state: T, built: mut int) -> Missing[T] {
-    deref built = deref built + 1
+fn make_missing[T](state: T, mut built: int) -> Missing[T] {
+    built += 1
     Missing { state }
 }
 
@@ -145,15 +145,15 @@ fn recover_limit() -> bool {
     value == 99 and drops == 1
 }
 
-fn failed_head(drops: mut int) -> bool {
-    let answer: Result[void, Ticket] = Err(Ticket { drops: mut deref drops })
-    let Ok(()) = answer else { return deref drops == 1 }
+fn failed_head(mut drops: int) -> bool {
+    let answer: Result[void, Ticket] = Err(Ticket { drops: mut drops })
+    let Ok(()) = answer else { return drops == 1 }
     false
 }
 
-fn ignored_success(drops: mut int) -> bool {
-    let Some(_) = Some(Ticket { drops: mut deref drops }) else { return false }
-    deref drops == 1
+fn ignored_success(mut drops: int) -> bool {
+    let Some(_) = Some(Ticket { drops: mut drops }) else { return false }
+    drops == 1
 }
 
 fn early_binding_controls() -> bool {

@@ -29,6 +29,25 @@ These are design expectations, not compiler results.
 - Convert each whole u64 to int for formatting. That needlessly loses portable
   values on narrower targets. Only the bounded cursor/index needs resident size.
 
+## Bounded file input
+
+Use [the application loader and path control](application/README.md) with the
+[filesystem contract](../../core-design.md#bounded-filesystem-input).
+
+- Project the same ObservedPath twice to size then open. Its counter would be two,
+  not one; metadata convenience does not grant permission to replay projection.
+- Open the prefix before an embedded NUL or silently replace invalid host spelling.
+  Reject as InvalidPath before host I/O instead. Unix non-NUL byte names remain
+  byte-preserving; Text and TextView do not repair arbitrary path bytes.
+- Return a path view in ReadError. The paths.vro local backing has ended before the
+  error is inspected; the standard owned error must not retain that loan.
+- Use limit zero with an empty/nonempty file: only the empty file can succeed.
+  A negative limit traps before projection; it is not an ordinary read refusal.
+  A positive cap limits accepted length, not peak capacity or a consistent snapshot.
+- Retry after an error by reopening the path. That is a new read with ordinary
+  projection/host effects, not continuation of an undisclosed partial buffer.
+  Successful read does not certify successful best-effort handle release.
+
 ## Scalar byte typing
 
 - Replace `b'0'` with numerical 48 under the same u8 context. Runtime meaning stays

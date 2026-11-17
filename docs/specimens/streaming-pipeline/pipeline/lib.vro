@@ -91,6 +91,43 @@ impl[S: stream.Source] Processor[S] {
 
     pub fn source(self: ref Self) -> ref S { ref self.source }
 
+    pub fn process_into[B: store.Store[store.Row], W: io.Writer](
+        mut self: Self,
+        target: mut B,
+        output: mut io.Buffered[W],
+    ) -> Result[Report, Error] {
+        let minimum = self.config.minimum
+        let select = fn[minimum](ref record: stream.Record) -> bool {
+            record.kind == 1 and record.value >= minimum
+        }
+
+        let audit = mut self.audit
+        let account = fn [audit](
+            mut stats: Stats, ref config: Config, phase: Phase, value: u8,
+        ) -> void {
+            audit.calls = audit.calls + 1
+            match phase {
+                Phase.Before => {},
+                Phase.Accepted => {
+                    if config.enabled {
+                        stats.accepted = stats.accepted + 1
+                        stats.sum = stats.sum + u64.from(value)
+                    }
+                }
+            }
+        }
+
+        process(
+            source: mut self.source,
+            stats: mut self.stats,
+            config: ref self.config,
+            account: account,
+            select: select,
+            target: target,
+            output: output,
+        )
+    }
+
     pub fn run[B: store.Store[store.Row], W: io.Writer](
         self: mut Self,
         target: mut B,
@@ -99,37 +136,7 @@ impl[S: stream.Source] Processor[S] {
         io.with_buffer(io.Buffered[W].new(sink),
             consume fn [self, target](output: mut io.Buffered[W])
                 -> Result[Report, Error] {
-                let minimum = self.config.minimum
-                let select = fn[minimum](record: ref stream.Record) -> bool {
-                    record.kind == 1 and record.value >= minimum
-                }
-
-                let audit = mut self.audit
-                let account = fn [audit](
-                    stats: mut Stats, config: ref Config, phase: Phase, value: u8,
-                ) -> void {
-                    audit.calls = audit.calls + 1
-
-                    match phase {
-                        Phase.Before => {},
-                        Phase.Accepted => {
-                            if config.enabled {
-                                stats.accepted = stats.accepted + 1
-                                stats.sum = stats.sum + u64.from(value)
-                            }
-                        }
-                    }
-                }
-
-                process(
-                    source: mut self.source,
-                    stats: mut self.stats,
-                    config: ref self.config,
-                    account: account,
-                    select: select,
-                    target: target,
-                    output: output,
-                )
+                self.process_into(target, output)
             }
         )
     }

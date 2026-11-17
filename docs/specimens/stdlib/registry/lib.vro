@@ -32,12 +32,12 @@ impl Drop for Retired {
 
 # Separately checked generic helper: return the actual displaced owner after
 # the writer releases, without a Copy bound or a payload-storage reference.
-fn detach[T](owner: ref cell.BorrowCell[Option[T]]) -> Result[Option[T], cell.BorrowError] {
+fn detach[T](ref owner: cell.BorrowCell[Option[T]]) -> Result[Option[T], cell.BorrowError] {
     var writer = owner.try_write()?
     Ok(replace(writer.get_mut(), None))
 }
 
-fn install(root: ref Shared[Registry], events: Shared[cell.BorrowCell[Events]])
+fn install(ref root: Shared[Registry], events: Shared[cell.BorrowCell[Events]])
     -> Result[void, cell.BorrowError] {
     let owner = root.as_ref()
     var writer = owner.entry.try_write()?

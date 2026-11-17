@@ -1,16 +1,31 @@
 # Standard-library algorithms
 
 **Design-only source; not compiler-checked or runnable.** [slices/lib.vro](slices/lib.vro)
-contains the complete generic algorithms. [main.vro](main.vro) supplies integer
-controls, including negative/extreme optional lookups, negative slicing and empty
-reverse traversal using len-1; [records/lib.vro](records/lib.vro) uses affine, Drop-bearing records with keys
-borrowed from local backing storage. The [text index](../text-records/index/lib.vro)
+contains the complete generic algorithms. [main.vro](main.vro) starts with ordinary
+sort-and-search use, then supplies integer controls, including negative/extreme
+optional lookups, negative slicing and empty reverse traversal using len-1.
+[records/lib.vro](records/lib.vro) uses affine, Drop-bearing records with keys borrowed
+from local backing storage. The [text index](../text-records/index/lib.vro)
 uses these same algorithms rather than maintaining another implementation.
 [iter/lib.vro](iter/lib.vro) adds complete lazy iterator adapters and selection kernels;
 [iteration/lib.vro](iteration/lib.vro) exercises affine owners, mutable references, and
 buffer-reusing lenders. [registry/lib.vro](registry/lib.vro) composes shared identity,
 checked interior storage and reentrant resource cleanup through ordinary helpers.
 All callers share the driver, not a separate test protocol.
+
+## Start with ordinary sort and search
+
+Read `search_and_sort` and `find_sorted` in [main.vro](main.vro) first. The caller
+sorts an owned array through `mut values`, then searches it through a shared slice
+input. The helper owns its scalar key and lends it only for lower_bound's call;
+returning an index exports no borrow of that local key. It checks the candidate
+before returning Some, because an insertion position alone is not an exact match.
+Neither caller repeats the generic algorithms or introduces a comparison trait.
+
+Then follow the same APIs into [affine records](records/lib.vro), where comparison
+can fail after earlier exchanges, and into the [text index](../text-records/index/lib.vro),
+where a short-lived query selects metadata borrowing the document rather than the
+query. These are growth of the ordinary route, not replacement algorithms.
 
 ## Slice algorithm contracts
 
@@ -118,6 +133,9 @@ returns 0 only if all checks hold.
 
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
+| `search_and_sort` | `[9,4,2,7,4]` sorts to `[2,4,4,7,9]`; exact lookup of 4 returns Some(1), and 5 returns None | Ordinary owned input, explicit exclusive sorting, shared exact-search helper and a local key that does not escape |
+| `signed_bounds` | Optional lookups at -1, int.min and int.max return None; negative slicing returns Bounds; empty reverse traversal visits nothing and ends at -1 | Signed endpoints without unsigned wraparound or unchecked access |
+| `callback_outcomes` | Comparison error 7 precedes exchange; a plain contextual Ordering comparator then sorts `[2,1]`; find_map returns Some(Ok(7)) as data | Outcome inference, failure order and no implicit peeling of nested Result |
 | `integer_boundaries` | Empty search returns 0; empty/singleton sorts make no comparisons. `[3,1,2,1]` becomes `[1,1,2,3]`; keys 0,1,2,3,4 yield positions 0,0,2,3,4; singleton keys before/at/after yield 0,0,1 | Endpoints, duplicate-first behavior, inferred named function value, unchanged generic API |
 | `sorted_and_reverse` | Four sorted integers need 3 comparisons; reverse order needs 6 and produces the same ascending values | Retained mutable callback state, best/worst paths, no owner replacement |
 | `records.check` | Borrowed keys start as b,a,a with serials 0,1,2. Failure on comparison 2 leaves serials 1,0,2 and call count 2. Retry yields 1,2,0; search with a block-local key selects serial 1 after the key ends | Actual error/state, partial permutation, stable equivalence, heterogeneous key and independent result validity |

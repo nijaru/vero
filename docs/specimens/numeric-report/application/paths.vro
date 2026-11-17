@@ -1,0 +1,29 @@
+# Design-only source for the accepted contract; not executable compiler qualification.
+
+import std.fs
+import std.cell
+
+struct ObservedPath[origin path, origin counter] {
+    bytes: ByteView[origin path],
+    calls: ref[counter] cell.BorrowCell[int],
+}
+
+impl[origin path, origin counter] fs.PathSource for ObservedPath[origin path, origin counter] {
+    fn path_bytes[origin p](ref[p] self: Self) -> ByteView[origin p] {
+        var writer = self.calls.try_write().unwrap()
+        deref writer.get_mut() += 1
+        self.bytes
+    }
+}
+
+fn filesystem_input_controls() -> bool {
+    let calls = cell.BorrowCell.new(0)
+    let result = {
+        let name: Array[u8, 3] = [b'a', 0, b'b']
+        let path = ObservedPath { bytes: name.view(), calls: ref calls }
+        fs.read_bytes(ref path, limit: 0)
+    }
+    let Err(fs.ReadError.InvalidPath) = result else { return false }
+    let reader = calls.try_read().unwrap()
+    deref reader.get() == 1
+}

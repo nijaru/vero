@@ -13,7 +13,31 @@ fn integer_order(ref left: i64, ref right: i64) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn equal(left: ref Slice[i64], right: ref Slice[i64]) -> bool {
+fn find_sorted(ref values: Slice[i64], key: i64) -> Option[int] {
+    let position = slices.lower_bound(values, ref key, integer_order)
+    if position < values.len() and values[position] == key {
+        Some(position)
+    } else {
+        None
+    }
+}
+
+fn search_and_sort() -> bool {
+    var values: Array[i64, 5] = [9, 4, 2, 7, 4]
+    slices.insertion_sort(mut values, integer_order)
+    let expected: Array[i64, 5] = [2, 4, 4, 7, 9]
+    let found = match find_sorted(values, 4) {
+        Some(1) => true,
+        _ => false,
+    }
+    let absent = match find_sorted(values, 5) {
+        Option.None => true,
+        _ => false,
+    }
+    equal(values, expected) and found and absent
+}
+
+fn equal(ref left: Slice[i64], ref right: Slice[i64]) -> bool {
     if left.len() != right.len() { return false }
     var index: int = 0
     while index < left.len() {
@@ -119,7 +143,7 @@ fn callback_outcomes() -> bool {
 }
 
 fn main() -> i64 {
-    if (integer_boundaries() and signed_bounds() and sorted_and_reverse()
+    if (search_and_sort() and integer_boundaries() and signed_bounds() and sorted_and_reverse()
         and records.check() and iteration.check() and callback_outcomes()
         and registry.reentrant_cleanup() and registry.recovery_helpers()) {
         0

@@ -55,7 +55,7 @@ this is the caller's chosen sequencing, not a language-wide precedence rule.
 The required-field helper spells each external key once. Its static diagnostic name
 does not compete with the document when inferring the returned value view under
 the [accepted defaults](../../core-design.md#origin-syntax-and-inference).
-Ordinary ok_or explicitly converts absence to Missing(name), then try propagates that
+Ordinary ok_or explicitly converts absence to Missing(name), then postfix `?` propagates that
 Result. Constructing this small static-label error eagerly is intentional; no
 fallible formatting, allocation or affine input capture is hidden in it.
 
@@ -94,12 +94,14 @@ later cleanup writes it. These are expected design outcomes, not executed tests.
 
 The concrete loop is the normal read path. read_via_fold is a full behavior-preserving
 abstraction comparison, not a reason to standardize another helper. Neither requires
-Copy on its state, iterator or error. The general fold returns the actual remaining
-iterator, current state and callback error. Its failed item has already been acquired:
-it is not in the remainder, and survives only if retained by the callback/error.
-The callback may have changed state before error. Its lexical catch transfers that
-post-step state, not a pre-step snapshot; return still targets fold.run. There is no
-callback introduced to package failure and no rollback. The existing
+Copy on its state, iterator or error. With a Result-returning step, fold returns the
+actual remaining iterator, current state and callback error. Its failed item has
+already been acquired: it is not in the remainder, and survives only if retained by
+the callback/error. The callback may have changed state before error. fold.run
+branches through Outcome and passes that post-step state, iterator and error to
+its failure constructor, not a pre-step snapshot. A custom Outcome's Returned
+family need not preserve the same recovery bundle. There is no callback introduced
+to package failure and no rollback. The existing
 fold_returns_mutated_state driver requires returned state 1. The helper acquires F
 by value and cleans up that value on exit; mutable invocation does not destroy captures after
 each step. Owned callback state is not returned for continuation. Keeping it requires

@@ -130,8 +130,9 @@ fn borrowed_threshold() -> bool {
 ```
 
 The assignment conflicts with the still-needed explicit shared capture, even
-though u8 is Copy. `[minimum]` or an omitted capture list instead acquires a value
-snapshot and accepts with true. Copy evidence chooses duplication versus transfer
+though u8 is Copy. Omitting the capture list also infers a shared borrow and rejects
+that assignment. `[minimum]` or `[..]` instead acquires a value snapshot and accepts
+with true. Copy evidence chooses duplication versus transfer
 within value acquisition; it never introduces a borrowing fallback. A generic
 body's checked transfer cannot change under a later Copy specialization.
 

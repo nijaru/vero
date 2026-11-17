@@ -43,13 +43,18 @@ without conflating None with a ReadError. The accepting filter still returns the
 actual opaque item. A scoped fold can be a useful library alternative when nothing
 must escape, but is not a substitute for that returning contract.
 
-`Processor.run` captures its ready exclusive Self descriptor before lending any frame.
-The consuming callback then borrows the audit field and passes narrow source/statistics/
-configuration references to process. A mutable closure owns the audit descriptor and
-runs before and after storage/output acceptance while the decoded view is still needed.
-The filter's explicit [minimum] value capture snapshots its local Copy minimum. These are
-distinct capture/invocation decisions, not body-inferred permission changes. The descriptor is owned;
-Processor storage is not moved. No whole-Self acquisition occurs while a frame survives.
+`Processor.process_into` owns selection/accounting policy but borrows its output;
+it does not decide how successful output is completed. It borrows the audit field
+and passes narrow source/statistics/configuration references to process. A mutable
+closure owns the audit descriptor and runs before and after storage/output
+acceptance while the decoded view is still needed. `Processor.run` is the convenience
+adapter: it captures ready Self/target descriptors and invokes that same body under
+with_buffer. A caller can instead choose retained.run without copying the processing
+body or exposing Processor's private fields.
+The filter's explicit [minimum] value capture snapshots its local Copy minimum.
+Capture construction and invocation access remain distinct. The run adapter owns
+its acquired descriptors, not Processor storage; no whole-Self acquisition occurs
+while a frame survives.
 
 This concrete path needs no Work wrapper or split factory. The separate [opaque Parts
 witness](../../design-witnesses.md#numeric-layout-and-authoring-checks) still qualifies
@@ -80,6 +85,7 @@ that native OOM behavior has been qualified.
 | `error_with_prefix_retry` | An Err accepts 10 in its own call; only 20 remains and is retried | Error progress must count even without an earlier successful write |
 | `empty_buffer_retries_flush` | Bytes already emitted; first downstream flush fails; retry calls flush again despite zero pending bytes | Drained does not mean flushed |
 | `completion_failure_destroys_success` | Byte 9 emitted; flush fails; held success guard destroyed exactly once | Protecting and then disposing success ownership across fallible completion |
+| `retained_pipeline` | The real three-frame pipeline produces two rows, Report(2,30,32), audit calls 4 and output `[10,20]`; two flush failures retain that report, third flush succeeds; body count stays 1 | Selecting retained completion around the same processing body, without private-field access, repeated input/accounting/insertion or duplicate output |
 | `retained_completion(false)` | Body runs once; two failed flushes retain the same live guard; third flush succeeds, byte 9 emitted once; guard destroyed once after delivery | Completion-only retry across repeated failure, without body replay or loss of U |
 | `retained_completion(true)` | First drain refuses byte 9; abandoning Pending destroys the guard once and leaves output byte zero | Abandonment must not initiate drain/flush or emit a retained suffix |
 
@@ -151,7 +157,7 @@ returns the live Buffered owner, including only the unaccepted pending suffix.
 `with_buffer` returns both the successful value and sink after successful completion.
 On body failure it discards pending output without flush. On completion failure it
 destroys the held success and returns the live failed buffer. Its two propagation
-steps use ordinary map_err and try: a body error leaves the parameter for cleanup,
+steps use ordinary map_err and postfix `?`: a body error leaves the parameter for cleanup,
 while a completion error owns the failed buffer and leaves the held success for
 local cleanup. The outgoing error must survive that cleanup. Neither step needs
 an exception/transaction mechanism or implicit error conversion.
@@ -166,6 +172,10 @@ the old diagnostic and attempts only completion of the actual retained suffix. O
 counts remain historical, not a mutable cumulative receipt.
 
 The caller distinguishes two policies rather than silently changing with_buffer.
+`retained_pipeline` uses process_into under retained.run and keeps its actual Report
+through repeated flush failure; rows, source position, accounting and body count
+are checked independently of completion. The smaller guard callers additionally
+make held-value destruction observable, including abandonment.
 On repeated flush failure, Pending retains a live guard and empty buffer; reads go
 through that guard's own counter reference, never a suspended parent. Two retries
 produce flush counts 1/2/3 without replaying the body or byte 9. A separate zero-

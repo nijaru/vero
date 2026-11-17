@@ -15,7 +15,13 @@ No current compiler invocation is claimed.
 
 - [load.vro](load.vro) explicitly borrows the document for summarization, retaining
   the actual owner for a summary failure. Input, record and summary errors remain
-  ordinary Result payloads.
+  ordinary Result payloads. The 1 MiB cap and PathSource projection use Core's
+  [bounded filesystem input](../../../core-design.md#bounded-filesystem-input)
+  contract, not an assumed fs.read_bytes implementation.
+- [paths.vro](paths.vro) supplies an effectful borrowed PathSource. Its separate
+  filesystem_input_controls case expects true: one projection, InvalidPath for
+  embedded NUL before host I/O, and an error surviving the local path/backing.
+  It is not invoked by report main and needs no fixture file on that path.
 - [summary.vro](summary.vro) parses in encounter order and commits count/sum only
   after both checks succeed; callback effects are not rolled back. `summarize` is
   the ordinary all-rows operation; `summarize_with` takes a full-arity policy.

@@ -299,7 +299,7 @@ fn refusal_and_remainder() -> bool {
     }
     let accepted = (refused.item.value == 7 and refused.item.drop_count() == 0
         and refused.calls == 2 and calls == 2 and tail.value == 9
-        and tail.drop_count() == 0 and exhausted and source.drops == 0)
+        and tail.drop_count() == 0 and exhausted and deref source.drops == 0)
     let _ = source
     let _ = refused
     let _ = tail

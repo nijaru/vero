@@ -5,7 +5,7 @@ import std.ops
 import "../document"
 import "../../stdlib/slices"
 
-pub fn lookup[origin data, T, K, C](data: ref[data] Slice[T], key: ref K, var compare: C)
+pub fn lookup[origin data, T, K, C](ref[data] data: Slice[T], key: ref K, var compare: C)
     -> Option[ref[data] T]
 where C: mut fn(left: ref T, right: ref K) -> ops.Ordering {
     let position = slices.lower_bound(data, key, mut compare)
@@ -34,12 +34,12 @@ fn text_order(left: TextView, right: TextView) -> ops.Ordering {
     ops.Ordering.Equal
 }
 
-fn rows_order(left: ref document.RowView, right: ref document.RowView) -> ops.Ordering {
+fn rows_order(ref left: document.RowView, ref right: document.RowView) -> ops.Ordering {
     text_order(left.key, right.key)
 }
 
-fn row_key(left: ref document.RowView, right: ref TextView) -> ops.Ordering {
-    text_order(left.key, deref right)
+fn row_key(ref left: document.RowView, ref right: TextView) -> ops.Ordering {
+    text_order(left.key, right)
 }
 
 pub enum BuildError { TooMany, Allocation(alloc.AllocationError) }
@@ -47,7 +47,7 @@ pub enum BuildError { TooMany, Allocation(alloc.AllocationError) }
 pub struct Index[origin doc] { rows: List[document.RowView[origin doc]] }
 
 impl[origin doc] Index[origin doc] {
-    pub fn new(doc: ref[doc] document.Document) -> Result[Self, BuildError] {
+    pub fn new(ref[doc] doc: document.Document) -> Result[Self, BuildError] {
         var rows = List[document.RowView[origin doc]].new()
         for row in doc.rows() {
             if rows.len() == 8 { return Err(BuildError.TooMany) }
@@ -60,7 +60,7 @@ impl[origin doc] Index[origin doc] {
         Ok(Self { rows })
     }
 
-    pub fn find(self: ref Self, key: TextView) -> Option[document.RowView[origin doc]] {
+    pub fn find(ref self: Self, key: TextView) -> Option[document.RowView[origin doc]] {
         match lookup(self.rows.view(), ref key, row_key) {
             Some(row) => { Some(deref row) },
             Option.None => { None }

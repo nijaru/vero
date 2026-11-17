@@ -97,7 +97,7 @@ pub fn check() -> bool {
 
     let combined = combine_exact(
         factory.Threshold { minimum: 4 }, factory.Interval { lower: 2, upper: 6 })
-    if combined(3) or not combined(4) or combined(6) { return false }
+    if combined(3) or not combined(4) or not combined(5) or combined(6) { return false }
     let (first, second) = same_implementation(true)
     if not first or not second { return false }
     let (first, second) = same_implementation(false)
