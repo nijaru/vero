@@ -110,7 +110,6 @@ program benefit or conflict justifies it, not to preserve an obsolete draft.
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
-| Public effect contracts | Compare small opt-in closed operational ceilings with full behavioral rows and contextual capabilities on a host/device numeric scan. Include an empty scan whose owned callback logs only on Drop, construction/invocation/cleanup, opaque/trait/function-value forwarding and all permitted defaults. Define logical backing acquisition versus optimizer-contingent allocator calls, host diagnostics and wait-capable operations; no-blocking is not termination or a hard deadline. Unknown behavior grants no restricted guarantee. Keep ownership/access separate from purity, concurrent sharing and target admission. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 | Scoped resumable control | Compare a recursive push producer converted to lending pull access by a scoped one-shot handler versus a generator/state machine. Preserve suspended loans, handler reentrancy, yielded-view validity and ordered abandonment whose Drop publishes into a surviving pool. Include actual pending-prefix/completion retry without replaying the body and an explicit foreign callback barrier. General handlers are not the assumed destination; establish source/refactoring benefit and coherent ownership before adoption, then measure native costs. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 
 The [reference map](../comparisons/README.md#select-reference-models) selects
@@ -135,12 +134,11 @@ separates three concerns:
   not merely a renamed marker. Compare further region/version or copy-on-write APIs
   when a concrete retention or cost problem motivates them, without treating
   retention as compaction or introducing implicit deep copies.
-- **Static computation:** named decimal capacity and ordinary arithmetic suffice for
-  the current formatter/report bounds. Keep the operator-only constant contract.
-  Explicit closed-scalar const functions are a candidate when a consumer needs one
-  reusable computation at runtime and in static layout, not merely a named number.
-  Eligibility, executed-path failures, cycles, limits and body dependencies must be
-  specified before adoption; symbolic f(N) equality is a separate commitment.
+- **Static computation:** Core now selects [restricted scalar const functions](core-design.md#reusable-scalar-constant-functions).
+  Qualify the same decimal digit calculation in static storage and runtime use,
+  definition-wide eligibility, executed-path traps, dependency cycles, recursive
+  evaluation limits and source-less checked-body invalidation. Fully closed calls
+  do not admit symbolic f(N) normalization or arbitrary compile-time execution.
 - **Optimization:** [effect and hosted-storage contracts](core-design.md#optimization-effects-and-hosted-storage)
   distinguish source permission from private optimization facts, physical reclamation
   from observable destruction, and contingent OOM from deterministic refusal.
@@ -682,7 +680,7 @@ source forms or implemented capabilities.
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
 | Dynamic erasure | Demonstrate an application that needs independently replaceable heterogeneous providers behind one unchanged runtime slot, rather than runtime order over an application-owned grammar. Include fresh row-key borrows across batches and resource-bearing state; compare typed alternatives, separately owned backing and owned erasure. Settle admission/refusal, complete invocation domains, actual loans and cleanup before selecting an API | A scalar report plan, private provider fields or runtime configuration alone requiring erased owners; universal trait objects or plugins as prerequisites |
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
-| Operational restrictions | One reusable callback pipeline admitted both on an allocating host and under public no-allocation/no-host-IO/no-blocking restrictions, including generic cleanup; private-body optimization is not a public guarantee | General inferred effects or one universal target execution model |
+| Operational restrictions | Core selects opt-in closed ceilings as the extension direction, separate from access, concurrent sharing and representation. Specify their destruction-aware calculus and signature syntax using a host/restricted numeric scan, including an empty scan whose owned callback logs only on Drop, input acquisition, defaults, indirect calls, error paths and recursive cleanup. Unknown behavior grants no guarantee; no-wait is not a deadline | An already specified source effect facility, general inferred rows/handlers or one universal target execution model |
 
 Safe references need a documented operational memory model before aggressive
 aliasing assumptions or public unsafe APIs: provenance, initialization, alignment,
@@ -718,8 +716,11 @@ The accepted [observable-work constraints](core-design.md#portable-execution-and
 permit routine automatic scheduling while retaining public ownership, failure and
 completion boundaries. Broad hardware intent does not require simultaneous backend
 delivery or lowest-common-denominator semantics.
-No accelerator source model, scheduler, capability syntax or backend is selected
-by that goal.
+Core selects [four independent admission dimensions](core-design.md#portable-execution-and-observable-work)
+and closed operational ceilings as architectural constraints. Address-space source
+formation, the concurrent memory model and destruction-aware ceiling calculus still
+need concrete specifications; no accelerator API, scheduler or backend is delivered
+by choosing that direction.
 
 Before stabilizing parallel/device interfaces, compare complete programs for
 map/reduction, stencils or simulation, structured-data processing, and irregular

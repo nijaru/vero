@@ -76,7 +76,9 @@ Walkthroughs explain that subset; they are not another capability inventory.
 ## Contract topics and combined programs
 
 The specimens below exercise the **accepted design**, often beyond current compiler
-support. Their guides own exact expected outcomes and composition mutations; the
+support. They cooperate within one declared docs/specimens source root; their entry
+module directories and the process working directory are not dependency boundaries.
+External roots use the [explicit export boundary](core-design.md#declarations-modules-and-lookup). Their guides own exact expected outcomes and composition mutations; the
 witness catalog connects them to standalone accept/reject controls. Neither reading
 nor editing them establishes execution. Use the language reference for support and
 conformance for qualification.

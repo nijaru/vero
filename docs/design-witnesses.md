@@ -3135,6 +3135,13 @@ Define an explicit reporting/completion boundary for failures observed later by
 the host. Keep submission refusal, execution failure and synchronization failure
 distinct when they permit different resource recovery. The strict CPU arithmetic and ordinary ownership rules are not relaxed
 by a target choice; unsupported routes diagnose rather than silently change meaning.
+For f32, (16_777_216 + 1) + (-16_777_216) yields 0 while
+16_777_216 + (1 + (-16_777_216)) yields 1. A target reduction policy must name its
+grouping; strict source cannot inherit an arbitrary device tree. Copy and atomic
+root-counting separately prove neither payload sharing nor cleanup executor legality.
+A restricted operation must account for the unused callback's Drop even on an
+empty input. These are distinct admission obligations, not an implicit marker
+trait or an accepted effect-signature syntax.
 These bounded scenarios identify no required CPU-core rewrite, not a proof of a
 complete GPU design, race freedom, or performance portability.
 
@@ -3424,6 +3431,42 @@ api-diff exit 0 is not behavior equivalence. Target/semantic/schema mismatches
 must diagnose rather than compare as equal. These are future artifact/selector
 checks, not implemented goldens.
 
+### Dependency-root export boundary
+
+Use two explicitly declared, disjoint source roots, library and client, with the
+dependency name lib mapped to library's stable root identity. These are separate
+design-only files, not a claimed build command:
+
+```vero
+# library/api.vro (root module)
+import "./detail" as detail
+pub import detail.Api
+
+# library/detail/lib.vro (implementation module)
+pub struct Api { pub value: int }
+pub fn diagnostic_only() -> int { 7 }
+
+# client/main.vro
+import lib.Api
+fn use_api() -> int { Api { value: 42 }.value }
+```
+
+Accept use_api with result 42. Reject external import lib.detail.diagnostic_only:
+detail is not an exported route. Also reject a quoted relative import from client
+to library/detail; a known filesystem path cannot bypass the declared root boundary.
+Within library, another module may import detail's pub diagnostic_only. Exporting
+Api retains its canonical detail-module identity and public fields/constructors;
+it does not export the module alias or grant private access/coherence rights.
+
+Split library/api.vro into files in that same directory, relocate the checkout,
+or rename the client's lib alias: canonical identities and otherwise identical API
+facts stay fixed. Export detail deliberately and the reachable route changes.
+Move Api to a different canonical module or change root membership and identity
+changes. Overlapping/ambiguous root assignments diagnose before body checking;
+neither source traversal order nor the process working directory selects an owner.
+The existing specimen sibling imports instead cooperate inside one declared
+docs/specimens source root; an entry module does not establish a new boundary.
+
 ### Expanding proof obligations
 
 This separate design-only module requests a strictly growing obligation chain:
@@ -3655,6 +3698,37 @@ The callback may mutate before failure, its consumed environment still undergoes
 cleanup, and the failed item is already absent from the remainder. Only the particular
 preflight count/sum algorithm promises unchanged fields, not generic folding or propagation.
 
+### Reusable constant calculations
+
+The [digit formatter](specimens/numeric-report/decimal/lib.vro) derives its storage
+bound with const fn digit_count(u64.max), while the
+[driver](specimens/numeric-report/main.vro) calls the same function through an ordinary
+runtime pointer. Preserve widths 1 for 0/9, 2 for 10 and 20 for u64-max, and the
+52-byte report bound. This protects reuse, not merely the ability to name 20.
+
+Require these separate design-only controls:
+
+- A closed const call may skip a failing primitive operation in an unselected
+  branch; executing division by zero or overflow instead diagnoses at the request.
+  The runtime call has the ordinary trap contract.
+- A const fn with host I/O, a user operator, owned Text, a reference, a floating
+  computation or an indirect call in an unreachable branch is ineligible at its
+  declaration. Actual constant arguments cannot rescue the definition.
+- An ordinary scalar function is not eligible merely because its private body
+  happens to fit. A function-pointer call is not an eligible direct const call.
+- Reject a constant depending on a runtime local and symbolic digit_count(N).
+  A generic declaration may use a fully closed call such as digit_count(u64.max);
+  a later substitution cannot rescue a rejected symbolic call or supply an
+  equality missing when its body was checked.
+- Reject cyclic constant-value dependencies; a recursive eligible function is
+  independently checked but an unbounded evaluation exhausts the shared request
+  budget. Nested calls cannot reset that budget, nor can a warm cache change it.
+- A source-less dependency supplies eligible checked bodies and transitive
+  dependencies; missing/stale bodies diagnose. Changing an eligible helper's body
+  invalidates dependent constant evaluations even if API signature facts agree.
+
+These are source/compilation-artifact obligations, not current evaluator tests.
+
 ### Symbolic dimensions and explicit slicing
 
 Closed arithmetic dimensions fold, but generic bodies cannot depend on later
@@ -3681,7 +3755,8 @@ a slice, and standalone ..=1 is not a value expression. Use slice/try_slice with
 explicit exclusive int bounds; existing text controls retain UTF-8/error ordering.
 No implicit end+1 conversion or overloaded range-indexing surface is adopted.
 
-Formatting owns initialized twenty-byte digit storage and a bounded report array;
+Formatting owns initialized digit storage with a reusable computed twenty-byte bound
+and a bounded report array;
 views of temporary digit owners last through ordinary append calls. Keep whole data
 values u64 and only resident cursors int. A checked shift/add rewrite must not replace
 checked multiplication: shifts discard high bits even when their count is valid.

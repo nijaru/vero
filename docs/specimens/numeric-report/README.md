@@ -326,10 +326,13 @@ only the bounded array cursor is int. u8.from(remainder) narrows a known 0–9 v
 without retyping the source. Report copies digits and fixed ASCII labels into an
 inline 52-byte array: its public output.CAPACITY is `2 * decimal.CAPACITY + 12`, two
 twenty-digit values plus twelve label/newline bytes. The digit formatter and report
-builder share one named twenty-byte bound; ordinary constant arithmetic derives the
-report bound.
-No compile-time function evaluation is required, and named constants/array lengths
-remain design-only until their compiler migration.
+builder share decimal.CAPACITY, derived by the same public const fn digit_count
+that runtime callers use. The closed call digit_count(u64.max) yields 20; ordinary
+constant arithmetic derives the report bound. The static_and_runtime_widths control
+also checks 0/9/10 at runtime through an ordinary function pointer and uses the
+computed maximum in Array storage. Indirect calls do not become constant-eligible.
+Const functions, named constants and these array lengths remain design-only until
+their compiler migration.
 Report construction needs no heap/String formatting or final text validation; the
 selected writer retains its own allocation/completion policy. These are bounded
 source operations, not measured Vero allocation/layout claims.
@@ -361,6 +364,7 @@ allocation/load failure returns false; main returns 0 only if all cases succeed.
 | Case | Expected | Distinct risk |
 |---|---|---|
 | `parse_encounter_order` | u64 maximum and long leading zeros succeed; MAX followed by `x` is BadDigit(20); MAX+1 followed by `x` is Overflow(19); a further decimal zero overflows at 20; `12é` fails at byte 2; empty/sign cases reject | Checked arithmetic, byte-first guards, leading zeros and explicit error precedence |
+| `static_and_runtime_widths` | Reuse decimal.digit_count for constant layout and ordinary runtime calls; zero/9 have width 1, 10 has width 2, u64-max has width 20; computed Array bound equals decimal.CAPACITY |
 | `byte_literals` | Generic T = int fallback preserves u8 for `b'9'`; mixed range bounds and borrowed local inference work; 00..FF range is exhaustive; escaped array matches `09` plus backslash, apostrophe, quote, NUL and FF; FF checked-add returns Overflow, explicit u16 widening gives 256 | Fixed byte type through consts/inference/reference matching, closed escapes, ordinary arithmetic and no character-type/Debug exception |
 | `checked_numeric_rules` | Multiply-by-ten overflows where shift/add loses bits and succeeds; an explicitly i64 source shift converts to OutOfRange independently of native width; explicitly typed u64 shift differs; count overflow precedes sum and changes neither | Count checks are not checked multiplication; source inference is not destination-driven; staged update atomicity |
 | `concrete_and_generic` | Both full readers return count 2/sum 42, usable after Document disposal | Frozen callback/helper abstraction and no retained input |

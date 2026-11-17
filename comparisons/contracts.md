@@ -471,9 +471,21 @@ also separates CPU/GPU schedules and host observation. This supports progressive
 control, not a performance-portability claim. Chapel's
 [task intents](https://chapel-lang.org/docs/language/spec/task-parallelism-and-synchronization.html#task-intents)
 are useful comparison pressure, not a reason to introduce a second Vero capture
-model or infer thread safety from Copy. The strongest default candidate is a bounded
-portable bulk operation with ordinary helpers and optional execution policy; exact
-APIs, public operational guarantees and target representations remain to settle.
+model or infer thread safety from Copy. The selected architectural direction is a
+bounded portable bulk operation with ordinary helpers and optional execution policy,
+not arbitrary loop offload. The [four separate admission proofs](../docs/core-design.md#portable-execution-and-observable-work)
+keep ownership, concurrent access, representation/address accessibility and supported
+operations distinct. Exact APIs, address-space formation and the concurrent memory
+model remain excluded source facilities, not delivered by this selection.
+
+Closed opt-in operational ceilings are preferred to a general effect-row/handler
+system as the initial restriction mechanism. This still costs transitive, generic,
+destruction-aware checking and public bounds. An empty scan can print solely by
+destroying its unused callback; invocation-only purity cannot admit it under a
+no-host-I/O promise. Quiescence protection must also outlive callback captures,
+not just the outer submission helper. These observations select constraints and
+rule out unsound shortcuts; they do not constitute a complete ceiling calculus,
+race-freedom proof, backend run or performance result.
 
 The same pass addressed non-device friction: known exclusive-reference inputs
 now reborrow continuing matching descriptor places using the existing reservation
@@ -1100,6 +1112,18 @@ The specimen migration preserves intentional old module boundaries as directorie
 the report application demonstrates several files inside one module. This is source
 organization evidence, not qualification of build discovery or package distribution.
 
+The 2026-11-17 selection adds a dependency-root export boundary without another
+module syntax. Cooperating modules can use each other's pub interfaces; external
+clients see deliberate root exports, not every helper reachable by a filesystem
+path. [Rust privacy and re-exports](https://doc.rust-lang.org/reference/visibility-and-privacy.html)
+demonstrate that a public type can be exported through a facade while its original
+module path stays inaccessible. Vero does not import Rust's full visibility lattice
+or implicit descendant access. Keeping all pub helper paths externally importable
+was simpler, but defeated that refactor boundary and made a root API artifact an
+incomplete account of nameable exports. Explicit root membership/export graphs cost
+build metadata and facade maintenance. They do not require package distribution,
+stable ABI, or permission to access private fields through an alias.
+
 ## Effects, failure control and suspension
 
 **Assessment: 2026-11-15; Result-first direction adopted.** Use ordinary recoverable
@@ -1710,16 +1734,26 @@ separates explicit eligibility from ordinary runtime calls. Julia's
 shows both the utility and code/compilation costs of specializing on values. Neither
 establishes that Vero needs unrestricted staging or source generation.
 
-For the current decimal/report program, one named bound 20 and ordinary arithmetic
-`2 * 20 + 12` remove capacity duplication without an evaluator for user functions.
-An explicit, closed-scalar const-function capability remains a candidate when a
-consumer needs the same computation at runtime and in static layout. Its design
-would need whole-body eligibility independent of actual arguments, path-sensitive
-execution, distinct constant-dependency cycles and function recursion, target
-numeric rules, evaluation limits and transitive body invalidation. Symbolic f(N)
-normalization is a separate commitment, not implied by closed-call evaluation.
-The operator-only constant subset remains the accepted contract; no const-fn syntax
-or eligibility inferred from ordinary private bodies is adopted by this review.
+The 2026-11-17 selection is [restricted scalar const fn](../docs/core-design.md#reusable-scalar-constant-functions),
+not unrestricted staging. The decimal/report program now reuses digit_count at
+runtime and to derive its storage bound from u64.max. A named 20 was simpler for a
+fixed formatter, but did not let a consumer reuse the calculation through that
+refactor. Explicit eligibility is a public promise, checked over the entire body;
+a private function does not become eligible merely because today's arguments skip
+an effectful branch. Closed calls retain runtime's typed arithmetic and selected
+execution path. Symbolic f(N), resource evaluation, floating function bodies and
+arbitrary type construction remain excluded.
+
+This costs a bounded scalar evaluator, checked-body compilation artifacts and
+transitive invalidation, not just a new keyword. Signature-only API JSON cannot
+supply the executable checked body. Recursive evaluation and constant-value cycles
+are distinct, and cache state cannot reset a request's logical work limit. Rust's
+current constant-expression subset is broader, including aggregate and constrained
+reference operations; its reference documents surprising interactions between
+promotion and temporary lifetime extension. Vero does not need those interactions
+for this calculation. Go's exact untyped constants offer a different useful model;
+Vero instead keeps target-typed arithmetic in static and runtime contexts. These
+are costed scope choices, not evidence that a smaller evaluator is always better.
 
 ### Optimization and allocation observability
 

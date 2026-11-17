@@ -87,6 +87,16 @@ fn byte_literals() -> bool {
         and document.equal(bytes.view(), b"09\\'\"\0\xff"))
 }
 
+fn static_and_runtime_widths() -> bool {
+    const ZERO_WIDTH: int = decimal.digit_count(0)
+    const MAX_WIDTH: int = decimal.digit_count(u64.max)
+    let ordinary: fnptr(u64) -> int = decimal.digit_count
+    let storage: Array[u8, MAX_WIDTH] = [0; decimal.CAPACITY]
+    (ZERO_WIDTH == 1 and MAX_WIDTH == 20 and storage.len() == MAX_WIDTH
+        and ordinary(9) == 1 and ordinary(10) == 2
+        and ordinary(u64.max) == MAX_WIDTH)
+}
+
 fn checked_numeric_rules() -> bool {
     let prefix: u64 = 2_305_843_009_213_693_952
     let overflow = match prefix.try_mul(10) {
@@ -531,7 +541,8 @@ fn generic_checked_totals() -> bool {
 fn main() -> i64 {
     if (parse_encounter_order() and checked_numeric_rules() and generic_checked_totals() and concrete_and_generic()
         and fold_recovers_borrowing_state() and fold_returns_mutated_state()
-        and wire_sizes() and byte_literals() and format_limits() and buffered_resume()
+        and wire_sizes() and byte_literals() and static_and_runtime_widths()
+        and format_limits() and buffered_resume()
         and operator_borrowed_report() and operator_owned_recovery()
         and partial_operator_results() and updates.check() and debug.check()
         and named_pipe_report() and pipe_argument_slots()

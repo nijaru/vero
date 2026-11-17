@@ -25,7 +25,16 @@ pub fn parse(input: TextView) -> Result[u64, ParseError] {
     Ok(value)
 }
 
-pub const CAPACITY: int = 20
+pub const fn digit_count(var value: u64) -> int {
+    var count: int = 1
+    while value >= 10 {
+        value = value / 10
+        count += 1
+    }
+    count
+}
+
+pub const CAPACITY: int = digit_count(u64.max)
 
 pub struct Digits { bytes: Array[u8, CAPACITY], start: int }
 

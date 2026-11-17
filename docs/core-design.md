@@ -292,11 +292,31 @@ and opaque identity. Ordinary imports are file-local; imports inside blocks have
 that lexical scope. Module-level pub import declares exported aliases visible
 throughout the module. An alias target must be accessible to its author. Public
 routes may avoid exposing implementation path spellings, not grant private
-fields/constructors or new implementation rights. Every source module reachable
-within a declared logical root is importable: there is no module-level privacy
-modifier. A facade does not prevent direct import of another module's pub
-members. Declaration/field visibility remains enforced; type aliases obey the
-same access principle.
+fields/constructors or new implementation rights. Within one declared source root,
+cooperating modules may import any of its source directories and their pub members;
+there is no module-level privacy modifier. Across roots, access starts at the
+dependency root module's exported declarations and pub import routes. An unexported
+implementation module is not externally importable merely because its source path
+is known. A relative path, module alias or wildcard cannot bypass that boundary.
+Declaration/field visibility remains enforced; type aliases obey the same principle.
+
+A build declares the local source root, dependency-root identities and their source
+or checked-artifact mappings. Every canonical source directory belongs to exactly
+one root; ambiguous/overlapping membership diagnoses rather than choosing an owner
+from import order. Physical nesting is allowed only with an explicit partition.
+Canonicalize symlinks before checking membership. Root identity is a declared stable
+build identity, not a local import alias or checkout path. Renaming an alias or
+relocating an unchanged checkout preserves its targets. Changing root membership is
+a build/interface change, not a permission available to an importing expression.
+
+The entry module, source root and process working directory are different inputs.
+Selecting a file selects its containing module, not a new root. Relative imports
+stay within their declared root; crossing to another root requires its named export
+route. Tools must supply the root mapping as a build input, not guess a Git root or
+silently enlarge a root after encountering an import. This selects a visibility and
+identity contract, not a package manager or a build-configuration file format.
+The design corpus declares docs/specimens as one cooperating source root; its
+relative sibling imports are therefore internal, while std is a dependency root.
 
 Explicit wildcard imports/re-exports are allowed, not the ordinary default.
 Explicit declarations/imports beat wildcard/prelude bindings. Conflicting explicit
@@ -2262,12 +2282,65 @@ Generic binders may be types, origins, or explicit const parameters with an inte
 or bool primitive type, such as `const N: int`. Named module/local constants are
 explicitly typed numeric/bool values or static text/byte-string descriptors. Scalar
 byte constants are u8 numeric values, not descriptors. Their expressions use literals,
-const parameters/named constants, parentheses, and primitive numeric/Boolean operators
-under section 9; text/byte-string constants use literals or other constants.
-No calls, loops, user-defined operator methods, reflection, allocation, or effects
-execute during constant evaluation. Local constants cannot capture runtime locals.
-Const parameters cannot be floating, borrowed, or aggregate values. No const address
-creates static provenance. Array lengths are int.
+const parameters/named constants, parentheses, primitive numeric/Boolean operators
+under section 9, and closed calls to explicitly eligible const functions below;
+text/byte-string constants use literals or other constants. Local constants cannot
+capture runtime locals. Const parameters cannot be floating, borrowed, or aggregate
+values. No const address creates static provenance. Array lengths are int.
+
+#### Reusable scalar constant functions
+
+A module-level const fn declares eligibility for both constant evaluation and ordinary
+runtime calls. Its explicit parameters and result are integer or bool primitives;
+it has no generic binders, receiver, value defaults, packs or captures. Eligibility
+is a checked public declaration property, not a new callable mode: projecting the
+item to an ordinary function pointer does not make an indirect call constant-eligible.
+
+The entire body must use only primitive integer/Boolean values, initialized let/var
+locals and assignment, primitive operators, if/match over scalar values, loops,
+break/continue/return, named scalar constants, and direct calls to other eligible
+const functions. All branches are checked even if present constant arguments would
+skip them. No aggregate or floating computation, borrowing, allocation, resource,
+Drop, user-defined operator dispatch, reflection, I/O, indirect call or runtime-local
+capture is eligible. This bounded facility supports reusable layout/protocol
+calculations, not general compile-time execution or type construction.
+
+```vero
+pub const fn digit_count(var value: u64) -> int {
+    var count: int = 1
+    while value >= 10 {
+        value = value / 10
+        count += 1
+    }
+    count
+}
+const DIGITS: int = digit_count(u64.max)
+```
+
+The same checked primitive operations execute at runtime and in constant evaluation,
+with the selected target's widths and section 9 arithmetic. Executing a failing
+operation in a constant call diagnoses at that call with its evaluation chain;
+ordinary runtime invocation has the ordinary trap contract. A skipped branch does
+not execute. Constant-call arguments, including values read from constants, must
+all be closed after substitution. Symbolic digit_count(N) is not an admitted term
+or an invitation to execute a generic body under guessed arguments.
+
+Eligible definitions are checked once, including mutually recursive call groups;
+recursion is allowed but not assumed terminating. Constant-value dependency cycles
+are invalid, separately from recursive function calls. Each root constant request uses a
+deterministic, finite work/depth budget shared across all nested calls and constant
+dependencies, not reset at a callee boundary. Cache hits must account for the same
+logical evaluation work so cache state cannot choose acceptance. Exhaustion reports
+an implementation limit and the request chain, not an invalid source theorem. Runtime calls have no such evaluator budget. Evaluation
+cannot perform network access or read host environment state.
+
+A compiled dependency supplying const functions must carry their eligible checked
+bodies and transitive constant/callee dependencies in a versioned compilation
+artifact. Cache keys include these contents and the target/semantic model; a public
+signature alone cannot evaluate a function. The API inspection artifact publishes
+eligibility, not implementation bodies, and is not a substitute for that compilation
+artifact. Changing a const body can change a client's computed constants without
+changing the function's signature facts.
 
 Fold closed constant subexpressions with the same overflow/rounding rules as runtime;
 known failing operations diagnose. Remaining symbolic expressions are typed trees:
@@ -5063,9 +5136,39 @@ implicit consequence of asynchronously executing data computation.
 
 These constraints also apply to host task libraries, FFI and asynchronous I/O. They
 add no static or device restriction to ordinary generic ownership and select no
-new syntax. Public operational restrictions, concurrent-sharing proofs and target
-representation still require explicit contracts; the existing source safety model
-alone does not establish them. The [parallel/device witnesses](design-witnesses.md#parallel-and-device-boundary-compatibility)
+new syntax. The extension architecture separates four admission questions:
+
+| Proof | What it must establish; what it does not imply |
+|---|---|
+| Ownership/access | Ready initialized ownership and compatible actual loans; not concurrent or device safety |
+| Concurrent transfer/sharing | Permitted cross-executor transfer/shared use, including cleanup executor affinity; not implied by Copy, shared references or atomic reference counts |
+| Representation/address accessibility | Target-relative layout and reachable address spaces; origins establish validity, not host/device accessibility |
+| Supported operations | Acquisition, defaults, invocation, replacement, error construction and recursive cleanup all supported under the promised operational ceiling |
+
+Address space is distinct from origin. No future target adapter may reinterpret a
+host reference as a universal pointer, narrow native integers silently, or treat a
+contiguous Slice as a strided/tensor view. Specialization may choose a supported
+checked representation, not change generic acquisition or redo source acceptance.
+
+For operational restrictions, the selected direction is opt-in, closed ceilings
+for logical backing acquisition, host I/O, waiting and publication/shared mutation,
+with explicit target-operation requirements. Unknown behavior provides no restricted
+guarantee. No-allocation is not a promise of identical physical allocator calls;
+no-wait is not termination or a deadline. This rejects a general effect-row/handler
+system as a prerequisite, not as an impossible later design. The destruction-aware
+calculus, signature syntax, address-space formation and concurrent memory model are
+not yet source facilities; they remain excluded until specified and qualified.
+The four proof dimensions are architectural constraints, not new marker traits that
+users can assert without checking.
+
+Scope protection must precede destruction of every borrowed backing owner, including
+an owner captured by a callback that submits work and then returns. Joining only
+before an outer helper returns is too late if that callback's environment has already
+been destroyed. Join within that ownership boundary, retain the actual environment,
+or transfer the backing before publication; dropping/cancelling a ticket is no repair.
+A parallel bulk API must select its execution/failure/cleanup policy independently
+of sequential first-failure Array construction. Likewise, reduction grouping and
+accumulation precision are explicit contracts, not automatic reassociation rights. The [parallel/device witnesses](design-witnesses.md#parallel-and-device-boundary-compatibility)
 include the failure/publication and scheduling counterexamples.
 
 ### Diagnostic contract
@@ -5188,9 +5291,10 @@ and trait members; client-relevant implementation headers, including blanket and
 generated implementations; and module/selected/wildcard re-export routes with
 resolved canonical targets. Private field paths and implementation bodies remain
 omitted. Include parameter/result types, public labels, declared generic defaults
-(including type/const values), exported compile-time constant values, canonical
+(including type/const values), exported compile-time constant values and const-function eligibility, canonical
 value-default availability, bounds and origin relationships, associated equations,
-opaque dependency/family identity, visibility/construction rights and checked
+canonical root identities/export boundaries, opaque dependency/family identity,
+visibility/construction rights and checked
 Copy/variance/inhabitation promises. Preserve every retained requirement, including
 phantom/erased arguments.
 Normalized input contracts, not target-binder versus descriptor local spelling,
@@ -5211,8 +5315,8 @@ means invalid/incompatible artifacts or usage. Additions are not automatically c
 compatible: wildcard resolution, exhaustive matching and coherence can affect users.
 A diff neither chooses a release version nor proves all clients compatible.
 
-A changed default initializer or public default-method body can change behavior even
-when its callable shape stays fixed. Do not label unchanged type facts as proof of
+A changed const-function body, default initializer or public default-method body can
+change behavior even when its callable shape stays fixed. Do not label unchanged type facts as proof of
 behavior, ABI or performance equivalence. A separate source/behavior review remains
 necessary; do not expose private bodies or import their stronger permissions to make
 the artifact appear more precise.

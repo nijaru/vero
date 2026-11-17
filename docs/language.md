@@ -1910,7 +1910,9 @@ limits are documented in [backend](backend.md); native routes remain source-spec
 The later design pass also replaces value-default inferred capture and eager successful
 pattern-head cleanup, adds shared mapped packs/recoverable printing and the indexed
 Outcome library protocol, and selects checked BorrowCell storage plus stable API
-artifacts/build-input contracts. Known matching exclusive-input reborrowing and the
+artifacts/build-input contracts. Restricted scalar const functions and dependency-root
+export boundaries are also design-only; no evaluator or root/export checker is
+claimed here. Known matching exclusive-input reborrowing and the
 CheckedAdd capability/generic totals are also design-only; current descriptor-transfer
 rules above remain facts about the older implementation. None is qualified merely by those design edits.
 
