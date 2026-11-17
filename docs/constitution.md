@@ -91,8 +91,10 @@ and cost, not merely replace explicit dereference words with hidden conversions.
 Use borrowed target bindings for routine inspection and mutation while preserving
 reference values in ordinary binding, capture and generic forwarding. Known shared
 inputs can borrow without repeated markers. Borrowing owned storage exclusively
-needs a visible request; a known exclusive input can reborrow a matching
-exclusive descriptor that already carries that authority. Explicit move transfers it. This [bounded adjustment](core-design.md#reference-inspection) is not
+needs a visible request, including a child of an existing exclusive descriptor.
+A plain descriptor copies under declaration-visible Copy evidence or otherwise moves;
+an independently known exclusive input does not silently reborrow. Borrowed method
+receivers retain ergonomic adjustment. This [bounded adjustment](core-design.md#reference-inspection) is not
 permission to infer target snapshots, deep cloning or a more permissive interpretation
 after an access error.
 Convenient APIs may allocate, scan, or choose a documented failure policy; predictable

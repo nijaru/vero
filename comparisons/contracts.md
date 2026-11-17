@@ -122,11 +122,12 @@ annotation was compiled.
   existing reference and borrowing an owner are separate policies; neither inherently
   requires giving up direct-call reservations. Vero selects
   [bounded shared-input borrowing and target bindings](../docs/core-design.md#reference-inspection),
-  with bounded reborrowing of independently known matching exclusive descriptor
-  places. Explicit move transfers; other value acquisitions remain unchanged.
-  The [iterator source](../docs/specimens/stdlib/iteration/lib.vro) now shares the same
-  target through direct, pointer, generic and pipe inputs without repeated ref/deref
-  plumbing. Descriptor transport and metadata replacement remain distinct. This is
+  with explicit exclusive children. Ordinary owning positions copy under declared
+  Copy evidence or move; a known mut input does not silently reborrow. The
+  [iterator source](../docs/specimens/stdlib/iteration/lib.vro) shares the same target
+  through explicit children in direct, pointer, generic and pipe inputs. This costs
+  repeated forwarding markers but keeps descriptor transport stable under redundant
+  annotations and concrete/generic refactors with the same Copy evidence. This is
   a source-contract refinement, not measured runtime or authoring improvement and
   not compiler qualification; shorter spelling does not erase access or lifetime
   obligations.
@@ -369,9 +370,9 @@ own the adopted outcomes; these comparisons explain the choices.
   are a bounded-conversion countermodel, not support for arbitrary implicit
   conversion. Vero now admits standard Array/List views only at independently known
   slice inputs. An explicit direct mut request retains reservation-before-activation;
-  a continuing exclusive descriptor place reborrows before projection at a call,
-  while computed/moved descriptors forward ordinarily. Element types and real
-  storage leases do not convert away. Unfixed owning generic identity still
+  an exclusive sequence descriptor, named or computed, can instead be consumed
+  into the projected view. Retaining that descriptor requires an explicit child.
+  Element types and real storage leases do not convert away. Unfixed owning generic identity still
   acquires its exact value. The affine watched-record sort/search is the combined
   witness, not merely a shorter scalar call. Pipes prepare that same input plan
   before RHS effects instead of imposing a contradictory exact-type restriction.
@@ -487,18 +488,16 @@ not just the outer submission helper. These observations select constraints and
 rule out unsound shortcuts; they do not constitute a complete ceiling calculus,
 race-freedom proof, backend run or performance result.
 
-The same pass addressed non-device friction: known exclusive-reference inputs
-now reborrow continuing matching descriptor places using the existing reservation
-protocol. Explicit move transfers; unknown value inputs, inferred bindings, explicit value
-captures and pattern transport do not change. Typed reference fields/results use
-the same view rule. This removes repeated helper-forwarding plumbing and constructor/
-field ownership exceptions while retaining real storage leases and source-provenance
-limits. New
-independent type context can change move to reborrow even with identical type spelling;
-reference-returning closures may need explicit move/consume to request one-shot delivery.
-No lifetime failure retries as ownership acquisition. Immediate aggregate and explicit
-borrowed-capture construction share preparation with calls; computed references
-remain active and nested constructions activate at their own boundaries. The
+The corrected non-device boundary keeps ordinary descriptor acquisition stable:
+known exclusive inputs, typed fields/results and unknown owning inputs all transfer
+a plain exclusive descriptor. Explicit children retain parents, at a forwarding
+ceremony cost. This replaces the earlier context-sensitive reborrow choice, rather
+than preserving its annotation-dependent move/lend distinction. Declaration-visible
+Copy evidence still matters; changing that evidence is not a neutral refactor.
+No lifetime failure retries as ownership acquisition. Immediate aggregate and
+explicit borrowed-capture construction share preparation with calls; only explicit
+direct borrows and borrowed receivers reserve, while computed references remain
+active and nested constructions activate at their own boundaries. The
 [new checked-add capability](../docs/core-design.md#primitive-member-interfaces-and-generic-abstraction)
 lets the existing totals body vary width, support non-Copy numeric owners and carry
 implementation-specific errors without a numeric hierarchy or new failure channel.
@@ -673,8 +672,12 @@ Swift's consuming generic and concrete inputs both transfer MutableRef; an annot
 does not silently introduce reborrowing. Nonescaping inout-capturing callbacks instead
 support repeated scoped mutation. Ordinary escaping captures may retain shared boxed
 state and dynamic exclusivity; that is not Vero's exclusive environment contract.
-The lesson is to keep access, descriptor transport, owning snapshots and escape
-separate, not import Swift's conventions or hidden storage wholesale.
+Together with Mojo's removal of body-selected mutable-def entry copies above,
+this history supports stable ownership/access boundaries: later annotations or body
+edits should not silently replace descriptor transport with a different operation.
+It is not evidence that local type inference or demand-inferred borrowing is bad.
+Keep access, descriptor transport, owning snapshots and escape separate, rather
+than importing Swift's conventions or hidden storage wholesale.
 
 Rust's [unique-immutable capture](https://doc.rust-lang.org/reference/types/closure.html#unique-immutable-borrows-in-captures)
 is a direct countermodel to requiring a writable descriptor slot for a borrowed
@@ -703,7 +706,7 @@ pinned release/source boundaries before extending these observations to later AP
 #### Vero's selected boundary
 
 Vero selects borrowed target bindings plus bounded adjustment at independently
-known reference inputs, including matching exclusive-reference target reborrows. The [semantic owner](../docs/core-design.md#reference-inspection)
+known shared inputs, with explicit exclusive children. The [semantic owner](../docs/core-design.md#reference-inspection)
 defines type-plan selection, inference, temporary lifetime and access checking.
 An owned value can feed a declared shared input without repeating ref; a borrowed
 target name supports ordinary target operations without repeated deref. Plain
@@ -734,37 +737,51 @@ operators, captures and returned values need one specified adjustment policy, no
 independent conveniences chosen after permission checking fails. The acquisition
 choice preserves reference values in unannotated bindings, explicit value captures
 and unfixed generic identity, with target bindings for convenient target access.
-Independently known reference inputs select views at calls, typed fields/initializers
-and results; explicit move requests transport. This keeps reference acquisition and
-retained loans distinct from copying a target. An int annotation or generic fallback
+Independently known shared inputs select bounded views at calls, typed fields/initializers
+and results. Exclusive descriptor inputs acquire ordinarily at those same sites;
+explicit child requests lend, while explicit move also forces transfer for Copy
+values. This keeps reference acquisition and retained loans distinct from copying a target. An int annotation or generic fallback
 is not a snapshot request and cannot silently read through a reference.
 
 For exclusive call borrowing, an explicit mut request has a narrower benefit than
 memory safety: it exposes authority at the call site and makes an input-access
 change visible during review. A signature-directed borrow can be equally statically
 safe and requires fewer markers. Both require the same loan checks. Vero requires
-a visible request for fresh borrowing of owned target storage outside a receiver;
-known exclusive inputs may reborrow descriptors already carrying that authority.
-Explicit move, unfixed value acquisition and implicit dot-receiver adjustment retain
-their distinct plans. No mut marker proves purity, nonallocation or actual mutation.
+a visible request for exclusive children outside borrowed receiver adjustment,
+including children of descriptors already carrying that authority. Owning Self uses
+ordinary acquisition even when Self is a reference. Explicit move, ordinary value
+acquisition and borrowed dot-receiver adjustment retain their distinct plans.
+No mut marker proves purity, nonallocation or actual mutation.
 This is a readability/correctness trade-off for human and generated code, not a
 measured agent-success or runtime-performance result.
 
-The selected boundary retains concrete context-sensitive costs: let q=parent transfers
-while let q:mut T=parent requests a view, even if their concrete type spelling matches.
-Specializing the [generic once producer](../docs/design-witnesses.md#closures-and-opaque-adapters)
-from rigid T to mut[a] Slice[u8] can similarly turn its returned capture into an
-environment-dependent reborrow; legal move or explicit consuming invocation is
-needed for one-shot delivery. Requiring explicit exclusive reborrowing at every site
-would remove that distinction, but restore routine forwarding ceremony. The selected
-model keeps bounded contextual views and explicit move; inspection must expose the
-actual plan. This is a deliberate authoring trade-off, not general refactor equivalence.
+The selected boundary removes that context-sensitive acquisition cost: let q=parent
+and let q:mut T=parent both transfer. let mut q:T=parent instead visibly requests a
+child. The [generic once producer](../docs/design-witnesses.md#closures-and-opaque-adapters)
+and a concrete exclusive-reference producer both consume an owned descriptor capture
+on plain return; explicit borrowing instead lends with the real invocation lease.
+This stability is conditional on equal declaration-visible Copy evidence, not all
+annotations or generic refactors. It restores routine exclusive-forwarding ceremony
+while keeping bounded shared views and borrowed receiver convenience.
+
+Rust's contextual reborrowing remains a serious alternative: it makes descriptor
+forwarding and repeated calls concise, including through known function-pointer
+inputs. Its inference-sensitive distinction between an independently known mutable
+reference input and operand-inferred generic T adds special cases to acquisition;
+Vero chooses stable ordinary Copy-or-Move instead, not a claim that inference is
+inherently bad. The [rustc two-phase guide](https://github.com/rust-lang/rustc-dev-guide/blob/bc3f08932e050f20114773c68ee5e616f796051d/src/borrow-check/two-phase-borrows.md)
+(primary revision bc3f089, checked 2026-11-16) lists implicit mutable receiver borrows,
+mutable argument reborrows and overloaded compound assignment, not written &mut or
+ref mut borrows. Thus Rust is not receiver-only. Vero's explicit direct borrow and
+construction reservations are a separate eligibility choice, not a consequence of
+removing contextual reborrowing.
 
 The 2026-11-16 correction instead removes two avoidable costs without changing ordinary
 value capture: inferred unique-immutable borrowing permits helper extraction through
 an immutable exclusive descriptor, while immediate literals and explicit borrowed
 captures share call-style preparation. Assignment RHS, declaration defaults and
-independently expected aggregate components follow the same known-input rule.
+independently expected aggregate components retain ordinary acquisition or explicit
+borrow requests; expected exclusive types do not manufacture children.
 The [complete closure callers](../docs/specimens/closures/README.md) own the combined
 observations; [negative controls](../docs/design-witnesses.md#borrowed-descriptor-capture-controls)
 retain shared clamps, real source/invocation leases, metadata writability and

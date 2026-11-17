@@ -44,28 +44,28 @@ fn reference_inputs() -> bool {
 fn adjust(mut value: i64, amount: i64) { value += amount }
 fn forward[origin a](value: mut[a] i64) -> mut[a] i64 { value }
 fn invoke[F](input: mut i64, step: F)
-where F: fn(mut i64, i64) -> void { step(input, deref input) }
+where F: fn(mut i64, i64) -> void { step(mut deref input, deref input) }
 fn pair(mut first: i64, mut second: i64) { first += 1; second += 1 }
 fn repeated_call_inputs() -> bool {
     var value: i64 = 1
     let parent = mut value
-    adjust(parent, deref parent)
+    adjust(mut deref parent, deref parent)
     let pointer: fnptr(mut i64, i64) -> void = adjust
-    pointer(parent, deref parent)
-    invoke(parent, pointer)
-    parent |> adjust(_, deref parent)
-    let child = forward(parent)
-    adjust(child, 1)
+    pointer(mut deref parent, deref parent)
+    invoke(mut deref parent, pointer)
+    mut deref parent |> adjust(_, deref parent)
+    let child = forward(mut deref parent)
+    adjust(mut deref child, 1)
     let _ = child
-    adjust(parent, 1)
-    let transferred = forward(move parent)
-    adjust(transferred, 1)
+    adjust(mut deref parent, 1)
+    let transferred = forward(parent)
+    adjust(mut deref transferred, 1)
     let _ = transferred
     var left: i64 = 0
     var right: i64 = 0
     let references = (mut left, mut right)
-    pair(...references)
-    pair(...references)
+    pair(...(mut deref references.0, mut deref references.1))
+    pair(...(mut deref references.0, mut deref references.1))
     pair(...(move references))
     value == 19 and left == 3 and right == 3
 }
@@ -75,7 +75,7 @@ fn known_input_storage() -> bool {
     var value: i64 = 1
     let parent = mut value
     {
-        let local: mut i64 = parent
+        let local: mut i64 = mut deref parent
         adjust(local, 1)
     }
     {
@@ -83,29 +83,29 @@ fn known_input_storage() -> bool {
         alias += 1
     }
     {
-        let held = ReferenceField { value: parent }
+        let held = ReferenceField { value: mut deref parent }
         adjust(held.value, 1)
     }
     {
         let make: fnptr(mut i64) -> ReferenceField = ReferenceField
-        let held = make(parent)
+        let held = make(mut deref parent)
         adjust(held.value, 1)
     }
     {
-        let selected: Option[mut i64] = Some(parent)
+        let selected: Option[mut i64] = Some(mut deref parent)
         let Some(child) = selected else { return false }
         adjust(child, 1)
     }
     {
         let make: fnptr(mut i64) -> Option[mut i64] = Some
-        let Some(child) = make(parent) else { return false }
+        let Some(child) = make(mut deref parent) else { return false }
         adjust(child, 1)
     }
     let _ = parent
     var values: Array[i64, 2] = [1, 2]
     let array = mut values
     {
-        let projected: mut Slice[i64] = array
+        let projected: mut Slice[i64] = mut deref array
         projected[0] += 2
     }
     {

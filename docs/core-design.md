@@ -118,7 +118,7 @@ adding an alternative interpretation beside it.
 |---|---|
 | Values and references | Ordinary values copy or move; `ref T` and `mut T` are compositional reference values, including when stored or returned |
 | Binding syntax | `let`/`var` control owned slots; `ref name`/`mut name` bind borrowed places; plain reference-typed bindings retain descriptor values |
-| Reference operands | Value inputs preserve types; shared inputs admit bounded views; known exclusive inputs reborrow matching descriptor places; borrowing owned storage exclusively is explicit; move transfers |
+| Reference operands | Ordinary owning inputs copy under declaration-visible Copy evidence, otherwise move, including references; shared inputs admit bounded views; exclusive children require explicit borrows or target binders, except borrowed receiver adjustment |
 | Capture construction | Omission infers shared/exclusive borrowing or actual owning demand; final .. explicitly selects value-capture remainder; explicit entries select snapshots, forced transfer, borrowed targets or private writable state |
 | Invocation inference | A plain literal infers required shared, exclusive or owning environment access; explicit consume forces owning cleanup; capture acquisition stays independent |
 | Origin inference | Public symbolic inputs and independently available expected contracts supply elision; private returned provenance does not strengthen an interface |
@@ -410,8 +410,10 @@ context, otherwise transfers ownership. This applies to bindings, parameters,
 fields, results, consuming patterns and captures. A fresh constructed or returned
 value already owns its contents and flows onward without another duplicate.
 Grouping, propagation and pipe delivery do not reacquire an already prepared value.
-A known reference input may first prepare a view under the rules below; ownership
-then acquires that prepared descriptor, not the source parent whose target was lent.
+A known shared-reference input may first prepare a view under the rules below;
+ownership then acquires that prepared descriptor, not the source parent whose target
+was lent. A matching exclusive-reference input does not request a child: plain
+descriptor acquisition moves, independently of annotations or concrete/generic spelling.
 
 Inference freezes the acquisition before execution. A rigid T without Copy evidence
 transfers even when a later substitution is duplicable; specialization cannot change
@@ -490,8 +492,8 @@ A single borrowed leaf in a local declaration fixes its initializer's reference
 input. `let ref alias = owner` uses ordinary shared-input borrowing. The explicit
 mut leaf also requests exclusive borrowing: `let mut alias: T = item` may borrow
 writable item:T without repeating mut on the initializer. A matching shared
-reference is acquired ordinarily; a matching exclusive descriptor place reborrows
-its target under the known-input rule. Computed/moved references forward. Otherwise
+reference is acquired ordinarily; the explicit mut leaf requests a child from a
+matching exclusive descriptor place. Computed/moved references forward. Otherwise
 the mut leaf may borrow its written initializer only at the requested target type;
 it does not peel arbitrary reference layers. mut descriptor still selects metadata
 storage, while mut deref descriptor explicitly selects its target. These local
@@ -680,7 +682,7 @@ rather than acquiring it, under that value's actual cleanup requirements.
 
 ### Reference inspection
 
-**Value inputs preserve values; independently known reference inputs request views.**
+**Ordinary inputs preserve values; independently known shared inputs admit bounded views.**
 Ordinary binding, value captures and unfixed generic value inputs preserve reference
 type and identity.
 `identity(reference)` transports its descriptor; `identity[int](reference)` rejects
@@ -742,42 +744,41 @@ still binds a reference, and value capture still acquires that reference. A rigi
 unknown T keeps its checked plan under specialization. Operand-driven inference
 and generic fallback do not reopen a value input to insert borrowing.
 
-An independently known exclusive input `mut[a] U` reborrows an already matching
-exclusive descriptor place by default. It selects exactly that reference layer and
-keeps the parent's actual data, ancestry and descriptor-storage leases; shared access
-to descriptor storage cannot grant exclusive authority. No arbitrary shells,
-Box/Shared protocols or failed permissions are searched. The reference constructor
-must be independently known by the same criterion as a shared input; an unknown
-value T inferred from this operand still acquires ordinarily.
+An exclusive input `mut[a] U` acquires a matching descriptor ordinarily. Because
+exclusive references are not Copy, a plain descriptor place moves even when the
+reference constructor is independently known. This applies uniformly to calls,
+typed initializers, fields, defaults, assignment RHSs and results. Adding an annotation
+that repeats the selected type does not turn transfer into lending. Concrete and
+generic code use the same rule under the same declaration-visible Copy evidence;
+adding or removing Copy evidence can legitimately change acquisition.
 
-Apply this at the same source expression-input sites as known shared adjustment.
-Prepared values, installation and pattern extraction are not new adjustment sites.
-Explicit value captures retain their selected value acquisition, and an unannotated
-let q=parent or unknown generic T still moves.
-A matching computed reference forwards ordinarily, without first borrowing a dying
-temporary descriptor slot; move parent likewise forces transfer before adjustment.
-No adjustment is retroactively inserted after operand inference or specialization.
+Request an exclusive child with `mut target`, `mut deref descriptor`, or an explicit
+mut target binder. Select exactly the requested target layer; no arbitrary shells,
+Box/Shared protocols or failed permissions are searched. Shared access to descriptor
+storage cannot grant exclusive authority. Preserve actual data, ancestry and
+descriptor-storage leases without inventing a lease on an independently owned
+metadata slot. A matching computed reference forwards its already acquired value;
+no adjustment is inserted retroactively after inference or specialization.
 
-Thus f(parent);g(parent), a typed reference alias and a typed reference field can
-reborrow the same ready descriptor; explicit move deliberately gives it up. A retained
-child still suspends conflicting parent access. Children activate immediately unless
-eligible for the immediate call/construction preparation below. A computed reference
-from a block, conditional or preceding call is already active. Eligibility
-follows the source's continuing place, not a temporary field introduced by lowering.
-Keep actual leases without inventing a metadata-storage lease that explicit mut deref
-of the same owned descriptor would not require.
+Thus f(parent);g(parent) moves at the first call and rejects the second;
+f(mut deref parent);g(mut deref parent) requests sequential children. A typed plain
+alias or field also transfers parent; `let mut alias: U = parent` explicitly lends
+its target. Retained children suspend conflicting parent access. Explicit children
+activate immediately unless eligible for immediate call/construction preparation
+below. A child returned from a block, conditional or preceding call is already active;
+lowered temporary storage creates no new reservation eligibility.
 
-A named parameter p:mut[a]T may therefore return its target reborrow for a; it does
-not borrow its own descriptor slot. Through borrowed descriptor storage, the real
-outer slot lease still bounds the child. A reference-valued arm local can similarly
-lend its external target, not its metadata or an owned arm-local payload. An annotation
-can deliberately change ordinary descriptor transfer into a requested view even when
-the resulting type spelling is unchanged; inspection exposes that plan and move
-requests transport explicitly. In a closure, a reborrow through a borrowed environment
-retains its real invocation/storage lease. Do not infer owning invocation merely to
-repair a lifetime error. For an explicitly owned reference capture, move p or explicit
-consume fn requests one-shot delivery; consuming invocation does not turn borrowed
-captures into owned values.
+A parameter p:mut[a]T may return p by transfer, or explicitly lend its external
+target with mut deref p for a; neither borrows its dying owned descriptor slot.
+Through borrowed descriptor storage, the real outer slot lease still bounds a child.
+An arm-local descriptor can similarly transfer or explicitly lend its external target,
+not export metadata or owned arm-local backing. In a closure, an explicit child
+through a borrowed environment retains its invocation/storage lease. Plain return
+of an owned affine descriptor capture consumes the environment in both concrete and
+generic code; a reference result annotation cannot silently change it into lending.
+Explicit borrowing instead requests lending. Never infer ownership to repair an
+invalid borrow, or extract an affine value from borrowed capture storage by consuming
+the environment.
 
 An independently exposed `Slice[T]` target also admits a bounded standard sequence
 view. After exact reference/target matching, a shared input may project the nearest
@@ -796,13 +797,13 @@ input retains its ordinary reservation; other explicit borrows are active immedi
 A single `let mut target: Slice[T] = owner` is likewise an explicit, active borrow request. None permits mutation of an immutable owner. `mut descriptor`
 still borrows the descriptor slot: it does not peel an existing reference to find a
 sequence. Write `mut deref descriptor` for a fresh projected target reborrow.
-An already exclusive Array/List descriptor place at a known slice input reborrows
-and projects its sequence at the same expression-input sites, including typed fields
-and results. Only eligible immediate preparations reserve; other views activate
-immediately. An
-explicit move or computed exclusive sequence reference instead transfers into that
-view. This conversion follows no additional reference shells. Shared projection
-clamps nested exclusives.
+An already exclusive Array/List descriptor at a known slice input transfers into
+the projected view by ordinary acquisition, whether named, computed or explicitly
+moved. Projection does not require a fresh borrow and does not preserve a named
+source descriptor. Use mut deref descriptor or an explicit mut target binder to
+retain that parent. Only eligible explicit immediate preparations reserve; other
+children activate immediately. This conversion follows no additional reference
+shells. Shared projection clamps nested exclusives.
 
 These views allocate, clone and acquire no elements; they retain the source
 storage/backing loan and every actual ancestor or descriptor-slot lease. They never
@@ -846,9 +847,9 @@ let descriptor = ref data           # Ordinary reference value.
 let same = identity(descriptor)     # Preserves the reference type.
 ```
 
-A known matching exclusive input reborrows a named descriptor; an unknown
-owning input still transfers it. `helper(mut deref descriptor)` explicitly requests
-the same target reborrow; mut descriptor instead borrows its metadata slot and
+A matching exclusive input moves a named descriptor, just like an unknown owning
+input. `helper(mut deref descriptor)` explicitly requests a target child while
+retaining the parent; mut descriptor instead borrows its metadata slot and
 requires that slot writable. Borrowed target names remain convenient:
 `fn relay(mut data: Bytes) { helper(mut data) }` names Bytes, not its descriptor.
 An explicit move always performs its promised source acquisition before any shared
@@ -870,8 +871,8 @@ left-to-right in written order. Named arguments change positional mapping, not
 evaluation order. A pipe instead prepares its explicitly marked argument before
 any RHS evaluation, under the same direct-borrow eligibility below. The marker
 selects its receiving call; that call need not be the last call in the stage.
-A direct outer `mut place` input or selected reborrow of a matching exclusive
-descriptor place (ignoring parentheses) may reserve for its immediate call or
+A direct outer `mut place` input (including `mut deref descriptor`, ignoring
+parentheses) may reserve for its immediate call or
 construction boundary. This applies to direct/indirect calls, record/tuple/array/variant
 construction and explicit borrowed-target capture entries. An exclusive dot-receiver
 adjustment reserves for its immediate call; replace/swap and compound assignment
@@ -889,14 +890,12 @@ reference or computed capture initializer.
 
 An explicit mut argument requests an exclusive borrow; it does not assert that
 its callee actually writes. Fresh borrowing of owned target storage outside a
-receiver requires that visible request. Reborrowing an existing matching exclusive
-descriptor lends authority it already carries rather than introducing owned-target
-access from signature inspection alone.
+receiver requires that visible request, including when lending authority already
+carried by an exclusive descriptor.
 A single mut leaf likewise explicitly requests a local exclusive alias. Shared-input
 adjustment does not introduce an unmarked exclusive borrow. These requests add no
 runtime operation beyond the borrow and do not replace loan checking.
-A matching descriptor place already carries exclusive authority and may lend it
-under a known call input; this invents no authority or writable metadata slot.
+A plain matching descriptor moves; it does not reserve a child under a known input.
 Computed reference values still forward ordinarily. Nor does absence of mut promise purity: owned resources,
 captures and cleanup may carry other effects. The separate dot-receiver adjustment
 uses its declared receiver contract.
@@ -920,10 +919,9 @@ not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
 loan. Only then are exclusive descriptors delivered and invocation performed.
 Nested calls returning references and conditional reference expressions are not
-deferred merely because an enclosing call consumes them. Selecting a matching
-stored descriptor place may prepare a new child reservation; it does not deactivate
-that descriptor's existing loan or erase its storage ancestry. Explicit
-`mut deref descriptor` is likewise eligible. A standalone `let p = mut place`
+deferred merely because an enclosing call consumes them. Explicit
+`mut deref descriptor` may prepare a child reservation; it does not deactivate
+that descriptor's existing loan or erase its storage ancestry. A standalone `let p = mut place`
 creates an active loan. These are
 bounded elaboration rules, not a claim that broader safe reservation forms are
 impossible.
@@ -939,8 +937,9 @@ policy. Optimizer aliasing assumptions must not start at reservation formation.
 
 Thus a List[int] supports `items.push(items.len())` and
 `push_count(mut items, items.len())`; retaining an overlapping element reference
-as another argument rejects. This explicit call/construction eligibility extends
-beyond Rust's implicit-receiver two-phase rule and needs Vero-specific qualification.
+as another argument rejects. This explicit call/construction eligibility differs
+from [Rust's two-phase cases](../comparisons/contracts.md#veros-selected-boundary)
+and needs Vero-specific qualification.
 
 ## 3. Borrow types, origins, and loans
 
@@ -1524,9 +1523,9 @@ Empty endpoints are valid; zero-sized elements retain distinct logical positions
 even when numeric addresses coincide. Empty regions provide no element permission.
 The parent is suspended for conflicting use while children remain live; ordinary
 plain-reference cleanup need not dereference it. There is no separate consuming
-lookup or split API. Known matching exclusive call inputs reborrow a parent through
-free helpers as through dot calls; helper(mut deref data) remains explicit and
-helper(move data) transfers. An unknown owning value input still moves its descriptor.
+lookup or split API. Borrowed dot receivers retain their adjustment; free helpers
+instead use helper(mut deref data) to retain the parent. Both helper(data) and
+helper(move data) transfer it, as does an unknown owning value input.
 
 A source mutable iterator takes its ready remainder out of Option with replace,
 splits off one element, borrows it through get_mut, and reinstalls only the disjoint
@@ -2441,9 +2440,9 @@ a function pointer cannot erase universally quantified type/arity binders.
 
 Establish arity from written positional arguments and statically shaped spreads.
 Expose each element's receiving input before selecting its acquisition/borrowing
-plan. Shared inputs use ordinary bounded adjustment; exclusive inputs require an
-explicit fresh mut request for owned target storage or reborrow a matching descriptor
-place at a call. Computed/moved descriptors forward ordinarily. No Copy-
+plan. Shared inputs use ordinary bounded adjustment; exclusive children require
+an explicit mut request. Plain matching descriptor places move, and computed
+references forward ordinarily. No Copy-
 dependent snapshot or print-specific convention is inserted. Owning ...T requires
 each Ti:Sized; reference-only elements can have unsized targets when their other
 requirements permit it. Every omitted reference-input origin is independently fresh
@@ -2460,13 +2459,14 @@ A non-place tuple has its ordinary anonymous owner in the caller's existing full
 expression region. `...(move values)` first transfers its source, then supplies
 fields of that owned temporary; shared inputs cannot cancel the explicit move.
 Spreading neither flattens a runtime-length collection nor boxes elements into Any.
-For an exclusive reference pack, direct mut arguments and descriptor fields of a
-place spread use their ordinary immediate-call plans, including child reservation
-eligibility. A computed/moved tuple forwards its already acquired descriptor fields;
+For an exclusive reference pack, direct mut arguments use their ordinary
+immediate-call reservation plans. A plain place spread moves affine descriptor
+fields; request children explicitly in a tuple literal to retain them. A
+computed/moved tuple forwards its already acquired descriptor fields;
 spreading cannot retroactively defer their creation. Neither ...owners nor
 ...(mut owners) borrows each owned referent. Shared tuple access cannot exercise
-embedded exclusives. Move a descriptor or its owning tuple when transfer is intended;
-a moved source cannot be reused.
+embedded exclusives. Ordinary exclusive-descriptor acquisition transfers; explicit
+move also forces transfer for Copy sources. A moved source cannot be reused.
 
 `for ...pattern in values` explicitly iterates a pack. Check its body once under an
 abstract element's bounds and ordinary pattern, initialization, loan and backedge
@@ -3185,16 +3185,19 @@ receiver may reserve for that immediate call.
 An owned receiver needs an operand already of Self; it cannot peel a descriptor to
 duplicate its referent. Write deref explicitly. A target binder already names Self,
 so ordinary acquisition may duplicate a usable Copy target, not extract an affine
-one. If Self is independently known to be an exclusive reference, the matching-
-descriptor call rule also applies to an owning reference-Self receiver, just as in
-the qualified call; it never invents a reference-Self borrowing fallback for an
-owner. True move still requires owned storage. Named managed values must be moved
+one. Owning Self follows ordinary Copy-or-Move acquisition even when Self is a
+reference: an independently known shared descriptor copies and an exclusive
+descriptor moves. Rigid Self without Copy evidence still moves under specialization.
+Knowing reference-Self independently does not silently create a child. This matches the
+qualified call and never invents a reference-Self borrowing fallback for an owner.
+True move still requires owned storage. Named managed values must be moved
 into uniqueness-sensitive recovery.
 
 Qualified methods supply their receiver as an ordinary argument. A known shared
 input may borrow in `Type.method(value,...)`; a fresh exclusive borrow still writes
 `Type.method(mut value,...)`. Free, generic and function-value calls apply the same
-public input rules, including known matching-descriptor reborrows. Helper extraction
+public input rules: plain exclusive descriptors transfer; explicit children lend.
+Helper extraction
 cannot invent target snapshots or reopen an unknown value input as a borrow, and
 specialization cannot alter the checked plan. Dot lookup
 does not search for a reference-Self owning method as a borrowing fallback.
@@ -4963,22 +4966,22 @@ in its existing region. Effects/transfers are not rolled back. A delivered opera
 cannot be cleaned again by a later pipe stage's failure.
 
 Pipes associate left and add no cleanup region or borrowing rule beyond the receiving
-input's ordinary plan, including its matching-descriptor reborrow when selected.
+input's ordinary plan, including an explicit child borrow when written.
 They insert no additional scalar snapshot, allocation, Result lifting, admission or
 error conversion.
 A Result-producing stage uses ordinary explicit propagation, recovery or value
 handling; the pipe itself does not unwrap success or intercept failure.
 
-An outermost mut place input or matching descriptor-place reborrow, ignoring
+An outermost mut place input, including mut deref descriptor and ignoring
 parentheses, can reserve for its selected receiving call before RHS evaluation. Protect its resolved place throughout that
 preparation; temporary shared reads are allowed, conflicting mutations are not.
 Activate it with that call's other reservations only after its callable/receiver
 and all arguments complete. The selected call may precede later calls in the same
 stage; once it invokes, the input is an actual descriptor, not a reservation carried
 to those calls. A block, conditional or preceding call result does not become a reservation.
-A matching descriptor place can reborrow/reserve under the independently known
-receiving input; an unknown owning input still transfers. A computed descriptor
-forwards ordinarily, and mut deref descriptor explicitly requests a child reservation.
+A plain descriptor place transfers even under an independently known receiving
+input; it does not reserve. A computed descriptor forwards ordinarily, and
+mut deref descriptor explicitly requests a child reservation.
 Forced move invalidates even Copy. If preparation exits before the selected call,
 cancel its reservation before crossed cleanup. A later RHS failure cannot cancel
 an already delivered descriptor or erase its surviving loans, including loans
@@ -5237,13 +5240,14 @@ method/trait identity and applied arguments, parameter-slot mapping, and literal
 capture/invocation contracts where applicable, including the captured operations
 requiring exclusive or owning invocation. Show construction-time value acquisition,
 forced moves, explicit borrowed captures, paths and actual initializer contracts.
-At independently typed expression inputs distinguish matching-place reborrow from
-value transfer, identify the annotation/interface supplying that context, and mark
-eligible call/construction reservations. Distinguish unique-immutable inferred capture
+At expression inputs distinguish ordinary Copy-or-Move acquisition from bounded
+shared views and explicit exclusive children. Identify declaration-visible Copy
+evidence and the annotation/interface supplying a shared or sequence-view context;
+mark eligible call/construction reservations. Distinguish unique-immutable inferred capture
 from shared or writable-storage borrowing; do not print it as an ordinary ref type
 with stronger authority. Retain source provenance rather than presenting lowered
 temporary fields as new reservation eligibility. A conflict explains the selected
-view and real storage lease; suggest forced transfer only where ordinary move is legal.
+view and real storage lease; suggest explicit borrowing only where that child is legal.
 Mark local implementation information as local rather than an exported guarantee.
 Show capture acquisition and cleanup order, distinguishing written entries from
 declaration/path-ordered inferred captures, their access demands and subsumed field paths. This makes a helper extraction

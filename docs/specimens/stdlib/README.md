@@ -99,7 +99,7 @@ privilege. Element references do not survive the method call.
 
 The sort's `mut data` binding names the slice, not a replaceable descriptor slot;
 its public input is still mut Slice[T]. The iteration module's forward helper keeps
-a plain descriptor binding while its return lends the descriptor's external target;
+a plain descriptor binding while its return transfers that descriptor;
 it does not borrow a dying parameter slot. [Place binding](../../core-design.md#place-binding-leaves)
 changes neither callable compatibility nor actual dependencies. Independently known
 slice inputs accept bounded Array/List views, including explicit direct mut requests;
@@ -235,14 +235,16 @@ three reference layers, and also passes its original outer descriptor across dir
 pointer, generic and pipe shared inputs. All routes read 4 without repeated ref or
 deref markers. Shared paths still reject writes, and real descriptor-storage leases
 survive the selection. The same caller's repeated_call_inputs reuses an exclusive
-descriptor through direct/pointer/generic/pipe calls, then explicitly transfers it;
-its scalar ends at 19. Named descriptor-tuple spreads reborrow twice, then a moved
-spread transfers; both targets end at 3. Returned children still suspend parents,
-unknown carry inputs still move, and computed tuple construction is not a place
-spread or a retroactive reservation. known_input_storage also exercises typed aliases,
-field literals, callable constructors and non-call exclusive slice projection: parent
-reuse remains valid, its scalar reaches 7, and the array becomes [3,5]. Known-input
-context may change move to reborrow; explicit move requests transfer unambiguously.
+descriptor through explicit children in direct/pointer/generic/pipe calls, then
+transfers it ordinarily; its scalar ends at 19. Two explicit child tuples retain
+the named descriptor tuple, then a moved spread transfers it; both targets end at 3.
+Returned children still suspend parents, plain carry inputs still move, and tuple
+construction activates at its own boundary, not retroactively at the outer call.
+known_input_storage exercises explicit children in typed aliases, field literals,
+callable constructors and non-call exclusive slice projection, plus explicit target
+binders: parent reuse remains valid, its scalar reaches 7, and the array becomes [3,5].
+Repeating the selected type in an annotation cannot change move to reborrow; changing
+declaration-visible Copy evidence can change acquisition.
 
 `find_lending` uses the same fixed bool-success-shape Outcome protocol for plain
 and Result callbacks, selecting Option[Item] or Result[Option[Item],(E,Item)]. It
@@ -281,8 +283,8 @@ These are design obligations, not execution results:
 | Caller in iteration/lib.vro | Expected outcome | Distinct risk |
 |---|---|---|
 | `reference_inputs` | Direct, pointer, generic and piped shared inspection each read 4; the snapshot stays 4 while the target reaches 6; both target addition orders produce i64 5 and a target-bound u8 count gives u64 512 | Selected-input coherence, ordinary generic descriptor ownership, scalar copy-out, no invented metadata lease |
-| `repeated_call_inputs` | Direct/pointer/generic/pipe parent reborrows reach 19; named tuple-field reborrows then moved transfer reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
-| `known_input_storage` | Typed aliases, field/constructor inputs and result forwarding preserve valid parent reuse; scalar 7 and array [3,5] | Uniform known-reference sites, active non-call views and no invented metadata lease |
+| `repeated_call_inputs` | Direct/pointer/generic/pipe explicit children reach 19; explicit tuple-field children then moved transfer reach 3/3 | Immediate-call reservation, retained children and explicit ownership transfer |
+| `known_input_storage` | Explicit children and target binders in typed aliases and field/constructor inputs preserve parent reuse; scalar 7 and array [3,5] | Ordinary acquisition versus explicit lending, active non-call views and no invented metadata lease |
 | `compound_target` | Rebinding the local descriptor during RHS evaluation leaves the prepared destination fixed: a becomes 16 and b stays 9 | Primitive target selection before reservation, RHS scalar preparation, plain descriptor replacement |
 | `arithmetic_snapshot` | Reading 4 before an RHS write to 7 produces 5 and leaves the target at 7 | Primitive arithmetic copies at operand evaluation, unlike a retained shared comparison borrow |
 | `borrowed_chain` | Three counted filter calls retain the original 7 beyond local cursor/adapters; writing 70 produces `[1,4,70,10]`, while unrelated configuration reaches 9 | Explicit mutable counter plus inferred scalar snapshot, public shared-input target selection, affine mut items independent of metadata |

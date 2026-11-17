@@ -105,10 +105,14 @@ head would acquire it and must reject while its child remains needed.
 | Separate consuming split/lookup APIs | Unnecessary: ordinary reference receivers already express the required access |
 | Opaque privileged mutable iterator | Can promise the same result, but hides rather than demonstrates the ordinary source composition |
 
-A known matching exclusive call input reborrows through helper(window), just as
-its dot-call form does; helper(mut deref window) remains explicit and helper(move
-window) transfers. Unknown owning generic inputs still acquire ordinarily. Neither extends an incoming short origin. There is no
-new split syntax, transport exception, unsafe block or restoration trait. The checked
+A borrowed dot receiver reborrows its target; a free helper uses
+helper(mut deref window) to request that child explicitly. Both helper(window) and
+helper(move window) transfer the descriptor under ordinary acquisition, as does an
+unknown owning generic input. Neither extends an incoming short origin.
+Some(data), Some(tail) and Some(item) transfer the actual descriptors into the
+optional remainder or result; result annotations do not insert children of dying
+local descriptor storage. There is no new split syntax, transport exception,
+unsafe block or restoration trait. The checked
 standard split is a trusted raw-region boundary, not an allocation; this source does
 not implement pointer formation or establish optimizer aliasing metadata.
 

@@ -295,8 +295,8 @@ place is protected while factory/argument code makes temporary shared scalar rea
 activation waits for both the callable and every argument. The second reserved-input
 call has no remaining arguments, but its opaque predicate factory still reads the
 old sum before activation. Its explicit owned scalar capture is independent of the
-factory's stack. A matching descriptor place may prepare a child reservation under
-the receiving call's independently known input, just like a direct call. A block
+factory's stack. An explicit mut deref descriptor input may prepare a child
+reservation, just like a direct call; a plain descriptor instead transfers. A block
 result or previous call's returned reference instead forwards an already active
 value, not a transported reservation. Move forces transfer; pipe syntax adds no
 borrowing rule beyond its ordinary receiving input.

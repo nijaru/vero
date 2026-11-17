@@ -522,7 +522,7 @@ owns meaning; this sequence chooses implementation order, not another specificat
 | Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
 | `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
 | General move expression | Keep when exact-value acquisition rather than implicit preparation is intended; Copy-or-Move and readiness still apply. Remove only redundant uses, not the selected escape hatch |
-| Earlier unbounded free-function adjustment | Use bounded shared-input views and known-input matching exclusive-descriptor reborrows; explicit move transfers, unknown value inputs keep their frozen plan, and no access-failure retry occurs. Do not restore caller-dependent parameter modes |
+| Earlier unbounded free-function adjustment | Use bounded shared-input views and explicit exclusive children or target binders; ordinary descriptor inputs copy under declared Copy evidence or move, including at known exclusive inputs, and no access-failure retry occurs. Do not restore caller-dependent parameter modes |
 | Default read match | `match ref value` or `match mut value`; value match now acquires |
 | Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
 | Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |

@@ -21,8 +21,8 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Stateful callback | `counter`, `twice`, `stateful_callbacks` | Borrowed forwarding preserves sequence 1, 2, 3; explicit mut capture updates the caller's counter twice |
 | Immutable descriptor capture | `borrowed_descriptor_callback` | One inferred capture permits sequential target mutation and metadata inspection; total reaches 3, calls reaches 2, and the uncaptured sibling remains writable at 7 |
 | Construction preparation | `construction_preparation` | Literal fields and explicit borrowed captures can prepare an exclusive view before reading the source length; final values are [2,3], with length 2 |
-| Frozen target, replaceable metadata | `frozen_reference_target` | The literal retains the original target and changes 4 to 5 while the independently owned descriptor is rebound to the separate [9] |
-| Assignment source context | `assignment_reference_view` | The independently typed RHS view retains [4] before destination-index evaluation rebinds parent to [9]; installation does not retarget it |
+| Frozen target, replaceable metadata | `frozen_reference_target` | The literal consumes the original descriptor into a slice view and changes 4 to 5; the writable source slot is reinitialized to the separate [9] |
+| Assignment source context | `assignment_reference_view` | The RHS consumes the original descriptor into a slice view of [4] before destination-index evaluation reinitializes parent to [9]; installation does not retarget it |
 | Place bindings | `place_bindings`, `apply_twice`, `relay_target`, `install_target` | Direct/named and pointer/generic calls keep reference inputs; the target reaches 5, a borrowed pattern updates 3 to 4, and affine exchange returns 7 while installing 9 |
 | Mixed capture construction | `capture_remainder` | Explicit initialization retargets the outer shared descriptor to second; inferred value capture then duplicates that descriptor; subsequent outer rebinding does not retarget it; the unused guard drops once |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's affine captured guard; failed completion destroys produced U, success returns actual U; every guard drops once |
@@ -49,8 +49,14 @@ Owned slots are not made writable by inferred invocation access: use explicit va
 for private writable state. The immutable-descriptor caller exercises
 [unique-immutable inferred capture](../../core-design.md#contextual-closures-and-captures),
 not a writable metadata slot or an ordinary shared reference with extra authority.
-It joins target mutation and temporary metadata inspection while preserving the
-actual source-storage lease.
+Its explicit mut deref parent child request joins target mutation and temporary
+metadata inspection while preserving the actual source-storage lease.
+
+frozen_reference_target and assignment_reference_view consume the old descriptor
+into the projected slice, then reinitialize its writable slot to the separate [9].
+Their [4] view is never retargeted. No metadata freeze or invented slot lease is
+needed; an immutable or unreinitialized source slot could not support the later
+parent use. Existing loans through continuing borrowed storage remain real.
 
 Capture initializers run once in written order in the enclosing scope. The driver
 requires sequence 12, values (1,12), and name-resolution values (1,7): a later
@@ -127,7 +133,7 @@ An affine receipt environment cannot satisfy that Copy requirement. Captures cle
 up in construction order, including when the body is never invoked.
 
 Reject moving an affine capture before a later argument needs it, reusing an
-exclusive descriptor after explicit/unknown-input transfer, writing an inferred immutable
+exclusive descriptor after ordinary owning transfer, writing an inferred immutable
 capture, escaping scratch, or breaking to an outer loop from a callback. Ordinary
 lexical Result recovery does not add a callback boundary or remove these rules.
 

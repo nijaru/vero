@@ -106,8 +106,8 @@ qualify these negative controls.
 ### Reference-inspection controls
 
 The [inspection contract](core-design.md#reference-inspection) distinguishes exact
-descriptor transport, target reads, bounded shared-input borrowing and known-input
-exclusive call reborrowing. The complete iterator program exercises each route without
+descriptor transport, target reads, bounded shared-input borrowing and explicit
+exclusive children. The complete iterator program exercises each route without
 requiring Copy items. reference_inputs requests an i64 target alias through its
 three reference layers, then passes the original outer descriptor through direct,
 pointer, generic and pipe shared inputs. Each independently requires ref i64 and
@@ -137,7 +137,9 @@ fn escape_slot[origin slot, origin data](value: ref[slot] mut[data] i64)
 
 write_shared rejects the shared clamp even after explicitly selecting the integer.
 The explicit move in reuse_moved transfers its descriptor; the second bump reuses
-a moved value. Omitting move makes both calls valid reborrows. wrong_layer borrows metadata storage, not the mut i64 bump requires.
+a moved value. Omitting move still transfers and rejects reuse. Request mut deref
+parent children for repetition. wrong_layer borrows metadata storage, not the mut
+i64 bump requires.
 escape_slot cannot export data beyond its real continuing descriptor-storage lease
 without origin slot: data.
 
@@ -214,9 +216,10 @@ binder `let mut slice: Slice[int] = values` requests an active borrow, not a
 reservation; the direct fill call above reserves before reading values.len().
 
 Separate negative controls: passing mut parent to fill borrows a reference-storage
-slot, not its array. A continuing parent descriptor now reborrows/projects at this
-known call input; fill(move parent, 3) transfers it and rejects later parent reuse. A shared route cannot yield an
-exclusive slice. Returning a data-long slice through `mut[slot] mut[data] List[int]`
+slot, not its array. Both fill(parent, 3) and fill(move parent, 3) consume the
+exclusive Array descriptor into a slice view and reject later parent reuse.
+fill(mut deref parent, 3) explicitly retains it; projection is not fresh-borrow-only.
+A shared route cannot yield an exclusive slice. Returning a data-long slice through `mut[slot] mut[data] List[int]`
 cannot erase slot; an explicit target borrow still retains that outer lease.
 `let item = first([1, 2]).unwrap()` followed by using item rejects when first returns
 a reference to its slice input: the array's initializer lifetime was not extended.
@@ -268,16 +271,62 @@ the same signature has the same rule.
 An ordinary `identity(parent)` where parent is an exclusive descriptor transfers
 it. `identity(mut deref parent)` transfers a fresh child and preserves the parent slot.
 A later parent use is allowed only after all conflicting child dependencies end.
-Explicitly fixing identity[mut i64] or selecting a monomorphic mut-i64 callable input
-independently exposes the reference constructor and reborrows a descriptor place.
-An operand-inferred unknown T still moves. A block result { parent } owns its value
-before call delivery, as do tuple/field construction and the return in identity's
+Explicitly fixing identity[mut i64] or selecting a monomorphic mut-i64 callable
+input still moves the descriptor, just like an operand-inferred unknown T.
+A block result { parent } owns its value before call delivery, as do tuple/field construction and the return in identity's
 body. move parent forces exact transfer without changing the selected input type. A static generic identity item chooses its instantiation per call. A void result does not imply release either: a callee
-may publish its input descriptor into a continuing writable slot. Known identity
+may publish its input descriptor into a continuing writable slot. Identity
 does not receive private permission to accept a suspended parent that the ordinary owning
 interface cannot accept. Locals, literal aggregates, captures, patterns, and
 initialized exchange also reject acquiring that suspended parent. Moving a ready
 descriptor preserves lineage rather than retargeting children.
+
+
+### Annotation-neutral acquisition controls
+
+Check these design-only controls separately; they are not compiler results:
+
+```vero
+fn identity[T](value: T) -> T { value }
+fn concrete[origin a](value: mut[a] int) -> mut[a] int {
+    let saved: mut[a] int = value
+    saved
+}
+fn generic[T](value: T) -> T {
+    let saved: T = value
+    saved
+}
+fn once_reference[origin a](value: mut[a] int)
+    -> opaque[origin a] consume fn() -> mut[a] int {
+    fn[value]() -> mut[a] int { value }
+}
+trait Deliver { fn deliver(self: Self) }
+impl[origin a] Deliver for mut[a] int {
+    fn deliver(self: Self) {}
+}
+```
+
+- With a ready parent:mut int, `identity(parent)`, `identity[mut int](parent)`,
+  `concrete(parent)`, and `generic(parent)` all transfer. Each accepts in isolation;
+  reusing that parent afterward rejects. Repeat with a fnptr(mut int)->mut int
+  and a plain typed local, field, result and assignment RHS: the annotation does
+  not select a child. Removing saved's redundant annotation preserves acquisition.
+- The earlier generic once and once_reference both move their owned affine capture
+  on plain return and consume the environment. Omitting a literal result annotation
+  supplied by the same expected interface preserves that plan. In contrast,
+  fn[value]() -> mut int { mut deref value } explicitly lends through an exclusive
+  environment; a retained result blocks a second invocation. Plain return must not
+  become this lending body merely because its result is known to be a reference.
+- parent.deliver() consumes the exclusive reference under owning Self;
+  Deliver.deliver(parent) has the same outcome. A second call rejects. Borrowed
+  receiver methods such as an iterator's next() retain their declared adjustment;
+  neither rule depends on whether reference-Self was inferred or annotated.
+- Compare concrete versus generic acquisition only under equal declaration-visible
+  Copy evidence. A shared-reference concrete body can copy, while rigid T without
+  Copy evidence moves even when instantiated with that shared type. Adding T:Copy
+  changes the evidence and may change acquisition; it is not an annotation-neutral
+  control. With T:Copy, both concrete and generic shared-descriptor controls copy
+  while preserving all actual loans.
 
 ### Repeated exclusive call inputs
 
@@ -286,48 +335,50 @@ repeated_call_inputs through direct, pointer, generic and piped calls, returned
 children, and named/moved descriptor-tuple spreads. Its helper bodies remain at
 that source owner rather than a second copied implementation here.
 
-Expected: true. Parenthesized place inputs have the same plan. Scalar reads finish
-before each reserved child activates. The generic invoke body independently knows
-its step's exclusive input, without rechecking a concrete body. forward returns a
-target reborrow through its owned parameter, not a loan of its dying descriptor slot. A live
+Expected: true. Parenthesized explicit borrows have the same plan. Scalar reads
+finish before each reserved child activates. The generic invoke body explicitly
+requests its step's child, without rechecking a concrete body. forward transfers
+its owned parameter, not a loan of its dying descriptor slot. A live
 returned child suspends conflicting parent use; disposal does not erase derivatives
 retained elsewhere. The moved parent and moved tuple are unavailable afterward.
 
 Separate negative controls: a retained `ref deref parent` argument at activation,
-a RHS write to the reserved target, overlapping f(parent,g(parent)) preparations,
+a RHS write to the reserved target, overlapping
+f(mut deref parent,g(mut deref parent)) preparations,
 or exclusive access through shared descriptor storage all reject. Reusing parent
-after the explicit move rejects even if its target remains alive. Retaining a child
+after ordinary transfer rejects even if its target remains alive. Retaining a child
 through borrowed descriptor storage keeps that actual outer storage lease; a direct
 owned descriptor reborrow does not invent an extra metadata-slot dependency.
 
 Value construction still completes before outer delivery: a tuple literal has its
 own selected field plans and activates its eligible reservations at that boundary;
-it transports completed values, not reservations. A named tuple spread can reserve descriptor-field children; a moved
-tuple forwards its owned fields. A preceding call returning a reference likewise
+it transports completed values, not reservations. A named tuple spread moves its
+affine descriptor fields; explicit child tuples retain them. A moved tuple forwards
+its owned fields. A preceding call returning a reference likewise
 establishes its loan before outer arguments; lowered temporary storage cannot defer
 that source creation. Unknown T, unannotated let saved=parent, explicit [parent] capture
 and pattern transport still acquire ordinarily, with no inference/access-error retry.
 
-The same caller's known_input_storage must return true: typed local and target aliases,
-a reference field literal and constructor pointer, and direct/pointer Option
-constructors all retain their source parent; the scalar reaches 7. Typed exclusive
-Array-to-Slice views modify [1,2] to [3,5] without consuming the parent. Immediate
-literals share the call preparation opportunity, but activate at their own boundary
+The same caller's known_input_storage must return true: explicit children in typed
+locals, a reference field literal and constructor pointer, and direct/pointer Option
+constructors retain their source parent, as do explicit target binders; the scalar
+reaches 7. Explicitly borrowed exclusive Array-to-Slice views modify [1,2] to [3,5]
+without consuming the parent. Immediate literals share the call preparation opportunity, but activate at their own boundary
 before outer delivery. The [closure construction callers](specimens/closures/README.md)
 own the combined literal/capture and assignment observations. A plain local view
 still activates immediately; a completed RHS cannot defer activation until its
 assignment destination is evaluated.
 
-Important separate controls: let child=parent transfers while let child:mut T=parent
-reborrows. The known-input context must exist independently of that operand. Returning
-an owned parameter's target or an arm-local descriptor's external target is allowed;
-returning metadata/owned local backing still rejects. A child through borrowed
-mut[slot]mut[data]T cannot escape for data without the required relation.
-An annotated or independently expected reference result in a closure can select a
-reborrow through its environment, retaining the real invocation lease. A captured
-reference intended for one-shot delivery must use move or explicit consume fn where
-legal; a lifetime failure cannot silently retry as consuming invocation. No owner
-cleanup or held-result dependency is bypassed by that spelling.
+Important separate controls: let child=parent and let child:mut T=parent both move;
+let mut child:T=parent explicitly requests a child. Returning an owned parameter
+or arm-local descriptor transfers; explicitly borrowing its external target is also
+allowed. Returning metadata/owned local backing still rejects. A child through
+borrowed mut[slot]mut[data]T cannot escape for data without the required relation.
+A captured descriptor's plain return consumes its owned environment in concrete and
+generic code. Explicit mut deref capture instead lends through its environment and
+retains the real invocation lease. An annotation cannot choose between those plans;
+a lifetime failure cannot silently retry as consuming invocation. No owner cleanup
+or held-result dependency is bypassed.
 
 ## Generic destruction is ordinary
 
@@ -1633,9 +1684,9 @@ A longer-lived backing does not eliminate the outer origin slot borrow.
   The backing owner remains borrowed through the actual reference and descendants;
   moving, growing or destroying it while needed rejects.
 - Empty views, index == len and int.max return None without forming an element
-  address or destroying T. Dot calls and independently known exclusive free-call
-  inputs reborrow the sequence target; after None, reuse the parent. An unknown
-  owning T input still transfers the descriptor, and explicit move forces transfer.
+  address or destroying T. Borrowed dot receivers adjust ergonomically; free calls
+  need explicit mut deref parent children to reuse the parent after None. Plain
+  descriptor arguments transfer in both concrete and generic owning inputs.
 - A short reference passed into either wrapper retains its short origin and every
   incoming lease. Neither get_mut nor consuming an argument extends it.
 - Obtain two children at unrelated dynamic indexes and retain both: reject.
@@ -2338,19 +2389,19 @@ fn metadata_write() {
 }
 
 fn shared_shell(parent: ref mut int) {
-    var callback = fn() { bump(deref parent) }
+    var callback = fn() { bump(mut deref deref parent) }
     callback()
 }
 
 fn escape_descriptor[origin data](parent: mut[data] int)
     -> opaque[origin data] mut fn() -> void {
-    fn() { bump(parent) }
+    fn() { bump(mut deref parent) }
 }
 
 fn retained_child() {
     var value: int = 0
     let parent = mut value
-    var lend = fn() -> mut int { parent }
+    var lend = fn() -> mut int { mut deref parent }
     let first = lend()
     let second = lend()
     let _ = (deref first, deref second)
@@ -3540,9 +3591,9 @@ owners survive the existing full expression, not a later statement. Explicit
 Negative controls: a later argument mutating an earlier shared input rejects rather
 than taking a scalar snapshot; unfixed owning ...T still transfers affine fields; shared
 source tuples cannot grant exclusive use of descriptor fields to ...mut T. Spreading
-a named descriptor tuple reborrows its fields under their ordinary call
-plans; a computed/moved tuple forwards already acquired fields without retroactive
-reservations. Neither ...owners nor ...(mut owners) infers borrow-each behavior.
+a named descriptor tuple moves its affine fields. Construct explicit child tuples
+to retain them; computed/moved tuples forward already acquired fields without
+retroactive reservations. Neither ...owners nor ...(mut owners) infers borrow-each behavior.
 
 The report application's show_twice forwards a shared pack twice. write_and_keep
 returns the actual arbitrary affine T on either success or writer refusal, without

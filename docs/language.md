@@ -1912,9 +1912,11 @@ pattern-head cleanup, adds shared mapped packs/recoverable printing and the inde
 Outcome library protocol, and selects checked BorrowCell storage plus stable API
 artifacts/build-input contracts. Restricted scalar const functions and dependency-root
 export boundaries are also design-only; no evaluator or root/export checker is
-claimed here. Known matching exclusive-input reborrowing and the
-CheckedAdd capability/generic totals are also design-only; current descriptor-transfer
-rules above remain facts about the older implementation. None is qualified merely by those design edits.
+claimed here. The accepted acquisition correction retains ordinary
+Copy-or-Move descriptor transfer and requires explicit exclusive children, rather than
+known-input implicit reborrowing. That alignment does not qualify the complete design
+preparation contract. The CheckedAdd capability/generic totals are also design-only;
+none is qualified merely by those design edits.
 
 The accepted migration replaces, rather than completes, the prior nonowning read-mode
 proposal. The following are **not current compiler capabilities**:
@@ -1932,7 +1934,7 @@ implemented target storage/dispatch route.
 | Area | Accepted replacement / unfinished work |
 |---|---|
 | Interfaces | Complete modular invocation/destruction without private-body privileges; retained-loan recovery; non-generic Drop field publication is supported, and generic Drop is implemented for supported families; a Result-based generic Pool/Lease has bounded native coverage; general descriptor validity from public interfaces, resource-bearing Exclusive member envelopes beyond terminal hooks, and Element/coarse hidden descriptor writes remain unfinished |
-| Call preparation | Borrowed target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed; the accepted known-input reborrow and call-reservation plan is not yet implemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
+| Call preparation | Borrowed target binders and their initializer requests remain. Bounded shared-input borrowing has joint type-plan selection; owning scalar inputs preserve exact types. Current matching exclusive descriptors transfer unless explicitly reborrowed, as the corrected acquisition contract requires; the complete accepted explicit-borrow call/construction reservation plan remains unimplemented. Finite borrowing pointers/fresh invocation domains have current support, not qualification of the complete preparation contract or opaque-family/repeated-port/dependent interfaces |
 | Match/control | Current postfix `?` already matches the chosen spelling; public Try/FromResidual, lexical Result handlers, multi/named-payload patterns and the complete iterator/lender for protocols remain |
 | Attributes | @-prefixed attributes and closed `@derive(Copy, Equal, Debug)` selection; current checking implements structural Copy, shallow must-use and the general unused-value warning with the current syntax |
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
