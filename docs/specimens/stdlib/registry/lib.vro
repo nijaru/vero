@@ -46,8 +46,9 @@ fn install(ref root: Shared[Registry], events: Shared[cell.BorrowCell[Events]])
 }
 
 pub fn reentrant_cleanup() -> bool {
-    let events = Shared.new(cell.BorrowCell.new(Events { busy: 0, ready: 0, closed: 0 }))
-    let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) })
+    # Caller policy: terminate focused fixture setup on allocation refusal.
+    let events = Shared.new(cell.BorrowCell.new(Events { busy: 0, ready: 0, closed: 0 })).unwrap()
+    let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
     let owner = root.as_ref()
     if let Err(_) = install(ref root, events) { return false }
     let busy = {
@@ -79,11 +80,12 @@ fn recover_actual[T](value: Shared[T]) -> Result[T, Shared[T]] {
 }
 
 pub fn recovery_helpers() -> bool {
-    let fresh = match Shared.new(3).try_unwrap() {
+    # Allocation unwraps deliberately terminate fixture setup on refusal.
+    let fresh = match Shared.new(3).unwrap().try_unwrap() {
         Ok(value) => { value == 3 },
         Err(_) => { false }
     }
-    let refused = match recover_duplicate(Shared.new(5)) {
+    let refused = match recover_duplicate(Shared.new(5).unwrap()) {
         Err(actual) => {
             match (move actual).try_unwrap() {
                 Ok(value) => { value == 5 },
@@ -92,7 +94,7 @@ pub fn recovery_helpers() -> bool {
         },
         Ok(_) => { false }
     }
-    let moved = match recover_actual(Shared.new(7)) {
+    let moved = match recover_actual(Shared.new(7).unwrap()) {
         Ok(value) => { value == 7 },
         Err(_) => { false }
     }

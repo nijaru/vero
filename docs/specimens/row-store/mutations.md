@@ -58,7 +58,7 @@ cleanup regions, and explicit allocation costs when claiming equivalent behavior
   merely from index inequality or shared origin names. Use the checked region split.
 - Move/destroy/reallocate the row backing while first or second remains needed.
   Iterator disposal alone does not end the retained element loans. Keep an element
-  reference across try_reserve/try_push: even already-covered capacity does not
+  reference across reserve/push: even already-covered capacity does not
   waive the declared exclusive receiver access.
 - Acquire slots[index] as an affine Option/element without initialized replacement.
   Constant indexing is not a source owned-record edge and does not authorize a hole.

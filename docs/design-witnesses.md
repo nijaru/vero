@@ -201,7 +201,8 @@ fn sequence_views() -> bool {
     fill(mut deref parent, 3)
     let _ = parent
     var owned = List[int].new()
-    owned.push(4)
+    # Caller policy: terminate focused fixture setup on allocation refusal.
+    owned.push(4).unwrap()
     let length = size(owned)
     lengths == 9 and piped == 3 and values[2] == 2 and length == owned.len()
 }
@@ -233,7 +234,7 @@ negative slicing returns Bounds. Empty reverse traversal starts at len-1 = -1 an
 performs no indexing. Direct negative indexing and negative split positions trap.
 These are signed-domain obligations, not permission to omit bounds checks.
 
-At a valid List[void] logical length int.max, try_push(()) and try_reserve(1) must
+At a valid List[void] logical length int.max, push(()) and reserve(1) must
 refuse before overflowing length arithmetic. Separately, a representable positive
 count whose rounded byte layout exceeds int.max must refuse while preserving the
 actual uninserted affine item and all existing owners. Negative capacity requests
@@ -431,7 +432,8 @@ This design-only control must warn at drop(alias) and return true:
 
 ```vero
 fn releasing_claims() -> bool {
-    let root = Shared.new(7)
+    # Caller policy: terminate focused fixture setup on allocation refusal.
+    let root = Shared.new(7).unwrap()
     let alias = root
     drop(alias)  # Warn: a duplicate is dropped; alias remains an owner.
     let retained = match (move root).try_unwrap() {
@@ -935,6 +937,8 @@ old value runs its destruction only after RHS preparation, before installation.
 ## Indexed-place evaluation and tuple selectors
 
 ```vero
+import std.alloc
+
 fn indexed_base[origin a](items: mut[a] Array[i64, 1], trace: mut i64)
     -> mut[a] Array[i64, 1] {
     deref trace = deref trace * 10 + 1
@@ -944,25 +948,25 @@ fn marked_index(trace: mut i64) -> int {
     deref trace = deref trace * 10 + 2
     0
 }
-fn append_index(items: mut List[i64]) -> int {
-    items.push(8)
-    items.len() - 1
+fn append_index(items: mut List[i64]) -> Result[int, alloc.PushError[i64]] {
+    items.push(8)?
+    Ok(items.len() - 1)
 }
-fn main() -> i64 {
+fn main() -> Result[i64, alloc.PushError[i64]] {
     var items = [7]
     var trace = 0
     let copied = (deref indexed_base(mut items, mut trace))[marked_index(mut trace)]
-    if copied != 7 or trace != 12 { return 1 }
+    if copied != 7 or trace != 12 { return Ok(1) }
     (deref indexed_base(mut items, mut trace))[marked_index(mut trace)] = {
         trace = 3
         9
     }
-    if items[0] != 9 or trace != 312 { return 2 }
+    if items[0] != 9 or trace != 312 { return Ok(2) }
 
     var growing = List[i64].new()
-    growing.push(7)
-    let appended = growing[append_index(mut growing)]
-    if appended != 8 or growing.len() != 2 { return 4 }
+    growing.push(7)?
+    let appended = growing[append_index(mut growing)?]
+    if appended != 8 or growing.len() != 2 { return Ok(4) }
 
     let other = [11]
     var view = items.view()
@@ -970,14 +974,15 @@ fn main() -> i64 {
     view = items.view()
     let selected = ref view[{ view = other.view(); 0 }]
     view = items.view()
-    if deref prepared != 9 or deref selected != 11 or view[0] != 9 { return 5 }
+    if deref prepared != 9 or deref selected != 11 or view[0] != 9 { return Ok(5) }
 
     let nested = ((7, 8), 9)
-    if nested.0.1 == 8 { 0 } else { 3 }
+    Ok(if nested.0.1 == 8 { 0 } else { 3 })
 }
 ```
 
-Expected: return 0. Reads evaluate the base before the index, exactly once each.
+Expected: Ok(0) after successful allocation; refusal propagates the actual uninserted
+item. Reads evaluate the base before the index, exactly once each.
 Assignment prepares its RHS before either destination component, so its trace is
 312, not 123 or 321. If the RHS exits, neither destination component runs; if the
 base exits, the index does not run. Completed effects remain and ordinary loans
@@ -1280,9 +1285,10 @@ Expected: true. Each arm's structural match is found before one guard execution;
 neither overlapping binding alternatives nor nested literal alternatives replay it.
 
 Rejections: a Word guard that transfers its affine Bytes binding to an owning
-`consume(word)` call or mutates it (`if word.push(65)`); a `mut ` scrutinee guard
-that writes through an exclusive binding; and a match whose only Number arm is
-guarded (non-exhaustive). Passing the Copy Number binding by value is allowed,
+`consume(word)` call or mutates it (`if { word.push(65).unwrap(); true }`);
+the explicit unwrap is a caller termination policy, not infallible allocation.
+Other rejections: a `mut ` scrutinee guard that writes through an exclusive
+binding; and a match whose only Number arm is guarded (non-exhaustive). Passing the Copy Number binding by value is allowed,
 not a consuming rejection. Guards on let, for, if-let, or while-let are not part
 of the surface.
 
@@ -1423,7 +1429,7 @@ import std.alloc
 fn replace_or_append[T](items: mut List[T], index: int, incoming: T)
     -> Result[Option[T], alloc.PushError[T]] {
     let Some(slot) = items.get_mut(index) else {
-        items.try_push(incoming)?
+        items.push(incoming)?
         return Ok(None)
     }
     Ok(Some(replace(slot, incoming)))
@@ -1715,7 +1721,7 @@ trait assumptions from an output or a favorable body.
 
 ## Bulk copying and reservation
 
-List.try_extend_from_slice duplicates Copy elements under the
+List.extend_from_slice duplicates Copy elements under the
 [container contract](core-design.md#4-nominal-data-and-ordinary-containers), not an
 affine transport exception. Source-composable generic use must retain the copied
 values' real dependencies, not the temporary descriptor/element slots:
@@ -1726,13 +1732,14 @@ fn copied_loans() -> Result[i64, alloc.AllocationError] {
     var destination = List[ref i64].new()
     {
         let source = [ref backing]
-        destination.try_extend_from_slice(source.view())?
+        destination.extend_from_slice(source.view())?
     }
     Ok(deref destination[0])
 }
 ```
 
-Import std.alloc for that snippet. Expected: Ok(7), after source storage ends.
+Import std.alloc for that snippet. Expected after successful reservation: Ok(7),
+after source storage ends; refusal propagates AllocationError with no copied suffix.
 A later mutation/destruction of backing while a copied reference is still needed
 rejects. Copying a view or nested shared-reference value preserves any real earlier
 exclusive-storage lease; Copy is not permission to detach that lease.
@@ -1752,7 +1759,7 @@ exclusive-storage lease; Copy is not permission to detach that lease.
 
 Driver ingress and pipeline row copy use this API; fixed-buffer output remains
 explicit. Text's validated append has its own UTF-8-preserving contract. Replacing
-incremental try_push growth with one preflight reservation can change allocation/refusal timing; claim the
+incremental push growth with one preflight reservation can change allocation/refusal timing; claim the
 specified success/state guarantees, not identical allocator traces. Under
 [hosted-storage optimization](core-design.md#optimization-effects-and-hosted-storage),
 observe success after reservation, then perform covered insertions: escaping or
@@ -2880,7 +2887,7 @@ would add more indirection than the actual reuse earns.
 
 ## Fallible collection ownership
 
-Try-push success puts the one prepared item into the list; refusal puts that same
+Default push success puts the one prepared item into the list; refusal puts that same
 item into the error. Recover a non-Copy item with Drop and borrowed dependencies
 without requiring Copy/static, allocating an error message, or running the item's
 destructor inside refusal reporting. Existing owner/content/capacity remain unchanged.
@@ -2916,6 +2923,19 @@ This deliberate owned handoff is not mandatory collection syntax. Borrowing sour
 and target can leave them caller-owned while returning just the refusal. A general
 stateful step also needs an explicit continuation policy: this fold returns I/S/E,
 not its owned F. Policy refusal is not allocator injection or evidence of execution.
+
+Box.new and Shared.new likewise return Result with the actual uninserted T, not
+an AllocError after silently destroying T. The [constructor controls](specimens/error-composition/main.vro)
+forward an affine AllocationTicket with a borrowed drop counter through separately
+authored helpers. On refusal, recovery receives that actual item, verifies it is
+live, edits it and disposes it once; no Copy/static bound or reconstruction is
+allowed. On success, extraction returns the actual item and cleanup still occurs
+once. These branches specify outcomes but do not force native refusal. No production
+failpoint API is introduced. Text.from_bytes must separately return its actual Bytes
+on UTF-8 or freeze-metadata refusal, and freeze must return its actual builder.
+The [text constructor control](specimens/text-records/main.vro) repairs the UTF-8
+error's actual bytes through a helper, then either publishes valid Text or recovers
+and edits those same bytes on metadata refusal; that latter branch is not forced.
 
 Reserve must cover all promised insertions, including metadata and zero-sized
 logical elements. A native injected allocator refusal, not only capacity overflow,
@@ -3299,7 +3319,7 @@ input/view, not an inferred enclosing document coordinate. This program validate
 UTF-8 before grammar, then allocates rows as encountered: a global syntax-before-
 allocation guarantee is not implied by Result or by the ordinary parser interface.
 
-The renderer uses fallible TextBuilder.try_append and reuses the independent document
+The renderer uses fallible TextBuilder.append and reuses the independent document
 view for both copies. Observe valid growing prefixes through a higher-ranked callback;
 the [specimen guide](specimens/text-records/README.md) owns exact prefix bytes,
 scalar totals and invocation counts. Retain those totals, not borrowed views. The
@@ -3307,7 +3327,7 @@ no-op observer keeps ordinary rendering.
 A callback may retain independent copies or counts, not an invocation prefix in
 continuing state, fixed error E or delayed cleanup. Invocation-local guards still
 clean before mutation resumes. Prefix views need no revalidation; requested scalar
-counts scan. After editing, try_freeze publishes immutable Text without a final
+counts scan. After editing, freeze publishes immutable Text without a final
 validation scan. Metadata refusal preserves both observer effects; this renderer
 discards the returned actual builder and reports its allocation cause, not a retry
 owner or implicit rollback.
@@ -3316,7 +3336,7 @@ Empty interior-codepoint slices still fail Boundary after bounds checking; selec
 pure errors survive append. The independent builder-copy control retains its explicit
 temporary/two-copy cost. The [generated-output change](specimens/text-records/README.md#generated-output-reuse)
 instead needs a transformed range after one effectful formatter invocation. Use
-try_append_within's checked offsets without an overlapping view; do not rerun the
+append_within's checked offsets without an overlapping view; do not rerun the
 formatter or reinterpret offsets as stable owner identities. Live prefix views still
 block exclusive activation, even with spare capacity. On append refusal, receiver
 contents/capacity are unchanged. On later render failure,
@@ -3725,7 +3745,8 @@ fn interior_ownership() -> bool {
     shared and busy and changed and alive and drops == 1
 }
 fn shared_cell_release() -> bool {
-    let root = Shared.new(cell.BorrowCell.new(0))
+    # Caller policy: terminate focused fixture setup on allocation refusal.
+    let root = Shared.new(cell.BorrowCell.new(0)).unwrap()
     let owner = root.as_ref()
     var writer = match owner.try_write() { Ok(guard) => guard, Err(_) => { return false } }
     let mut payload = writer.get_mut()

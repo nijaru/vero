@@ -1,4 +1,6 @@
 # Design-only source for the accepted contract; not executable compiler qualification.
+# Allocation unwraps deliberately terminate focused fixture setup on refusal;
+# caller policy, not an allocation invariant or application recovery.
 # Callable bounds describe full-arity operations, not omitted-default shapes.
 
 import "../../text-records/document" as records
@@ -72,23 +74,23 @@ fn through_counter[C](counter: C) where C: CounterCall {
     var direct_drops: int = 0
     let rows: Array[CounterEntry, 2] = [
         CounterEntry {
-            score: 10, label: Text.from_view("first"), drops: mut first_drops,
+            score: 10, label: Text.from_view("first").unwrap(), drops: mut first_drops,
         },
         CounterEntry {
-            score: 30, label: Text.from_view("second"), drops: mut second_drops,
+            score: 30, label: Text.from_view("second").unwrap(), drops: mut second_drops,
         },
     ]
     assert(count_ranked(rows.view(), CounterEntry {
-        score: 20, label: Text.from_view("direct minimum"), drops: mut direct_drops,
+        score: 20, label: Text.from_view("direct minimum").unwrap(), drops: mut direct_drops,
     }) == 1)
     assert(direct_drops == 1)
     assert(counter(rows.view(), make_selector(CounterEntry {
-        score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
+        score: 20, label: Text.from_view("owned minimum").unwrap(), drops: mut minimum_drops,
     })) == 1)
     assert(minimum_drops == 1)
     let empty: Array[CounterEntry, 0] = []
     assert(counter(empty.view(), make_selector(CounterEntry {
-        score: 20, label: Text.from_view("unvisited minimum"), drops: mut minimum_drops,
+        score: 20, label: Text.from_view("unvisited minimum").unwrap(), drops: mut minimum_drops,
     })) == 0)
     assert(minimum_drops == 2)
     var calls: int = 0

@@ -10,7 +10,7 @@ pub struct Row {
 
 pub fn own(record: ref stream.Record) -> Result[Row, alloc.AllocationError] {
     var payload = Bytes.new()
-    payload.try_extend_from_slice(record.payload)?
+    payload.extend_from_slice(record.payload)?
 
     Ok(Row { value: record.value, payload })
 }
@@ -46,7 +46,7 @@ impl[T] Store[T] for Bounded[T] {
             return Err(Refused { item, cause: Cause.Policy })
         }
 
-        match self.items.try_push(item) {
+        match self.items.push(item) {
             Ok(_) => { Ok(()) },
             Err(error) => {
                 Err(Refused { item: error.item, cause: Cause.Allocation(error.error) })

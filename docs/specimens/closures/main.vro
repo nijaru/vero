@@ -1,4 +1,6 @@
 # Design-only source; see README.md. Not currently runnable.
+# Allocation unwraps below deliberately terminate fixture setup on refusal:
+# caller policy, not an allocation invariant or ordinary application recovery.
 
 import "scoped"
 import "factory_calls"
@@ -301,8 +303,8 @@ fn admission_retry() -> bool {
     var drops: int = 0
     let guard = Guard { value: 7, drops: mut drops }
     var data = Bytes.new()
-    data.push(65)
-    data.push(66)
+    data.push(65).unwrap()
+    data.push(66).unwrap()
     let pending = admitted(data, consume fn [guard](data: Bytes) -> int {
         let _ = guard.value
         data.len()
@@ -379,8 +381,8 @@ fn external_labeled[origin data](data: ByteView[origin data])
 
 fn lending_callbacks() -> bool {
     var owned_data = Bytes.new()
-    owned_data.push(65)
-    owned_data.push(66)
+    owned_data.push(65).unwrap()
+    owned_data.push(66).unwrap()
     let owned_view_ok = {
         let source = viewer(owned_data)
         let view = peek(ref source)
@@ -389,7 +391,7 @@ fn lending_callbacks() -> bool {
 
     let labeled_ok = {
         var data = Bytes.new()
-        data.push(70)
+        data.push(70).unwrap()
         let source = labeled_viewer(data)
         let view = peek_labeled(ref source, b"field")
         view.len() == 1 and view[0] == 70
@@ -397,8 +399,8 @@ fn lending_callbacks() -> bool {
 
     let bounded_ok = {
         var data = Bytes.new()
-        data.push(68)
-        data.push(69)
+        data.push(68).unwrap()
+        data.push(69).unwrap()
         let source = bounded_viewer(data)
         let view = {
             let limits = Limits { end: 1 }
@@ -412,7 +414,7 @@ fn lending_callbacks() -> bool {
     let second = deref tick(mut next)
 
     var backing = Bytes.new()
-    backing.push(67)
+    backing.push(67).unwrap()
     let independent = {
         let temporary = external_view(backing.view())
         temporary()

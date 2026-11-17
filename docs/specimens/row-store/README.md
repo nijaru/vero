@@ -65,7 +65,7 @@ already advanced past that item. No Copy/static bound or new collect API is need
 Abandoning the whole error disposes those three partitions once. Continuation instead
 consumes Bounded.into_items, transferring the original List rather than constructing
 another collection or cloning its rows. It edits the actual refused row, then
-try_reserve(2) at length one covers both that retry and the single remaining row. Relocation may copy
+reserve(2) at length one covers both that retry and the single remaining row. Relocation may copy
 inline owner metadata, but runs no element Drop. Temporary inspection references
 end before reservation/growth. Unexpected row construction, initial insertion or
 retry reservation refusal fails the fixture; this is not native OOM injection.

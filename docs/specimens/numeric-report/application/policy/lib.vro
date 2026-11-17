@@ -30,15 +30,15 @@ impl Plan {
         }
 
         var steps = List[Step].new()
-        steps.try_reserve(configured.len()).map_err(.Allocation)?
-        # The successful reservation covers every insertion below.
+        steps.reserve(configured.len()).map_err(.Allocation)?
+        # Full count/layout/metadata reservation covers every push unwrap below.
         for rule in configured {
             let step = match deref rule {
                 Rule.Minimum(value) => Step.Minimum(value),
                 Rule.Budget(count) => Step.Budget(count),
                 Rule.EveryNth(stride) => Step.EveryNth { stride, cursor: 0 },
             }
-            steps.push(step)
+            steps.push(step).unwrap()
         }
         Ok(Self { steps })
     }

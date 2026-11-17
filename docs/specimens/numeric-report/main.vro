@@ -18,7 +18,7 @@ import std.ops.Equal
 
 fn load(input: ByteView) -> Option[document.Document] {
     var bytes = Bytes.new()
-    match bytes.try_extend_from_slice(input) {
+    match bytes.extend_from_slice(input) {
         Ok(_) => {},
         Err(_) => { return None }
     }

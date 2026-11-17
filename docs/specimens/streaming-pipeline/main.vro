@@ -32,9 +32,9 @@ fn collection_refusal() -> bool {
     refused.value = 21
     refused.payload[1] = 21
     var items = rows.into_items()
-    if let Err(_) = items.try_reserve(2) { return false }
-    if let Err(_) = items.try_push(refused) { return false }
-    if let Err(_) = collection.run(mut source, fn[mut items](row) { items.try_push(row) }) {
+    if let Err(_) = items.reserve(2) { return false }
+    if let Err(_) = items.push(refused) { return false }
+    if let Err(_) = collection.run(mut source, fn[mut items](row) { items.push(row) }) {
         return false
     }
     let frames = source.frames()
@@ -63,7 +63,7 @@ fn collection_candidate() -> bool {
     let item = match collection.run(mut source, fn[guard, mut rows, mut calls](row) {
         let _ = ref guard
         calls += 1
-        rows.try_push(row)
+        rows.push(row)
     }) {
         Err(collection.Error.Parse { item, cause: stream.ParseError.WrongLength }) => { item },
         _ => { return false }
@@ -76,7 +76,7 @@ fn collection_candidate() -> bool {
         and rows.get(0).unwrap().payload[1] == 10)
     let _ = item
     let before = source.frames()
-    if let Err(_) = collection.run(mut source, fn[mut rows](row) { rows.try_push(row) }) {
+    if let Err(_) = collection.run(mut source, fn[mut rows](row) { rows.push(row) }) {
         return false
     }
     let frames = source.frames()

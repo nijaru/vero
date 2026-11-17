@@ -24,7 +24,7 @@ Start with [the driver](main.vro), then follow the implementations:
 A packet is one u8 length followed by that many bytes. A valid message has exactly
 two payload bytes: kind and value. Kind 1 with value at least the configured minimum
 is selected. Payloads are borrowed during processing, then explicitly copied into
-owned row storage with Bytes.try_extend_from_slice; that allocation is not
+owned row storage with Bytes.extend_from_slice; that allocation is not
 disguised as a zero-copy operation. Full preflight replaces incremental payload
 insertion, so allocator/refusal timing is not claimed identical. Both routes return
 an allocation error or the actual independent owned copy; neither returns partial
@@ -90,7 +90,7 @@ that native OOM behavior has been qualified.
 | `retained_completion(true)` | First drain refuses byte 9; abandoning Pending destroys the guard once and leaves output byte zero | Abandonment must not initiate drain/flush or emit a retained suffix |
 
 The bounded store has a deliberate policy refusal before insertion. Real allocation
-refusal remains the ordinary `List.try_push` branch, preserving its actual rejected
+refusal remains the ordinary `List.push` branch, preserving its actual rejected
 value and cause. The policy fixture tests ownership on refusal; it does **not** inject
 or qualify a native allocator failure. Memory's write allowance causes one short
 write followed by one zero-acceptance error, then permits retry. Flush failures are
@@ -132,7 +132,7 @@ has ended; its plain shared-view cleanup does not observe the candidate. Ordinar
 acquisition permits returning the whole item, not a view of a dying local slot.
 
 The refusal driver removes the bounded insertion policy with into_items, not by
-reconstructing its accepted prefix. try_reserve(2) covers the two outer List pushes,
+reconstructing its accepted prefix. reserve(2) covers the two outer List pushes,
 **not** the separate payload-copy allocation for the final frame. The candidate driver
 abandons its malformed packet, rather than repairing or rereading it. Both overwrite
 the recycled buffer through a fresh lease after source cleanup, requiring unchanged

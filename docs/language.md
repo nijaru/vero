@@ -1751,9 +1751,8 @@ available, so Vero-level refusal is not runtime-injected.
 Both methods are the current Bytes specialization of the design's `List[T]` contracts,
 written as ordinary std.alloc source over try_reserve and push; they grant no
 private-body or builtin effect privilege. Other infallible byte operations, List
-growth, and Text growth remain fatal on allocation failure. Generic `List`/`Slice`
-try_push/try_extend_from_slice and rejected-item recovery are not yet implemented; the
-intended API cannot require Copy to conceal missing family support.
+growth, and Text growth remain fatal on allocation failure. Generic List growth/
+bulk copying with default refusal and rejected-item recovery are not yet implemented; the intended API cannot require Copy to conceal missing family support.
 
 ### Owning text
 
@@ -1778,9 +1777,11 @@ storage. Source and destination of append must not overlap; a live same-Text vie
 rejects rather than being secretly copied. Explicit Text.from_view can create an
 independent source. Append does not revalidate existing text.
 The accepted [text storage contract](core-design.md#text-storage-and-views) instead
-separates immutable managed Text from affine TextBuilder. Builder.try_append adds
-recoverable complete-preflight growth; try_freeze preserves its actual builder on
-managed-metadata refusal. Neither that split nor those policies are implemented.
+separates immutable managed Text from affine TextBuilder. Builder.append uses
+recoverable complete-preflight growth by default; freeze preserves its actual
+builder on managed-metadata refusal. Text.from_view/interpolation return typed
+allocation refusal, and Text.from_bytes returns actual Bytes on UTF-8 or metadata
+refusal. Neither that split nor those policies are implemented.
 The current append/from_view conveniences do not provide typed growth refusal.
 
 ## Cleanup and execution limits
@@ -1925,11 +1926,19 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. List.pop, Slice.swap, TextBuilder.try_append_within and the
+change it. List.pop, Slice.swap, TextBuilder.append_within and the
 [duplicated-owner diagnostics](core-design.md#duplicated-owner-diagnostics) are design
 API/diagnostic requirements until separately delivered. Runtime callable erasure
 remains an unselected interface question, not an accepted standard owner or an
 implemented target storage/dispatch route.
+
+The [accepted allocation policy](core-design.md#allocation-policy) now makes ordinary
+allocating APIs typed-refusal by default, including constructor-owner return,
+List growth, compact Text copies, freeze and interpolation. This is not the current
+fatal-default implementation above. Its Bytes.try_X methods and fatal growth/copy
+APIs remain current facts until migrated; they are not intended compatibility
+aliases. Empty allocation-free constructors remain plain. Source-only specimen
+reconciliation adds no checking, native refusal injection or cost evidence.
 
 | Area | Accepted replacement / unfinished work |
 |---|---|

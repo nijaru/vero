@@ -51,7 +51,7 @@ impl[origin doc] Index[origin doc] {
         var rows = List[document.RowView[origin doc]].new()
         for row in doc.rows() {
             if rows.len() == 8 { return Err(BuildError.TooMany) }
-            match rows.try_push(row) {
+            match rows.push(row) {
                 Ok(_) => {},
                 Err(error) => { return Err(BuildError.Allocation(error.error)) }
             }

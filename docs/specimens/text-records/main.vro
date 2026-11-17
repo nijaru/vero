@@ -13,7 +13,7 @@ import std.ops.Equal
 
 fn copy(input: ByteView) -> Result[Bytes, alloc.AllocationError] {
     var bytes = Bytes.new()
-    bytes.try_extend_from_slice(input)?
+    bytes.extend_from_slice(input)?
     Ok(bytes)
 }
 
@@ -29,7 +29,7 @@ fn load(input: ByteView) -> Option[document.Document] {
 }
 
 fn freeze(builder: text.TextBuilder) -> Result[text.Text, alloc.AllocationError] {
-    match builder.try_freeze() {
+    match builder.freeze() {
         Ok(text) => { Ok(move text) },
         Err(text.FreezeError { builder, error }) => {
             let _ = builder
@@ -51,14 +51,36 @@ where P: for[origin prefix] mut fn(TextView[origin prefix]) -> Result[void, E] {
         Option.None => { return Err(RenderError.Missing) }
     }
     var output = text.TextBuilder.new()
-    output.try_append("one=").map_err(RenderError.Allocation)?
-    output.try_append(value).map_err(RenderError.Allocation)?
+    output.append("one=").map_err(RenderError.Allocation)?
+    output.append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
-    output.try_append("\ntwo=").map_err(RenderError.Allocation)?
-    output.try_append(value).map_err(RenderError.Allocation)?
+    output.append("\ntwo=").map_err(RenderError.Allocation)?
+    output.append(value).map_err(RenderError.Allocation)?
     observe(output.view()).map_err(RenderError.Observe)?
-    output.try_append("\n").map_err(RenderError.Allocation)?
+    output.append("\n").map_err(RenderError.Allocation)?
     freeze(output).map_err(RenderError.Allocation)
+}
+
+fn publish_text(bytes: Bytes) -> Result[text.Text, text.TextError] {
+    text.Text.from_bytes(bytes)
+}
+
+fn text_constructor_recovery() -> bool {
+    let Ok(invalid) = copy(b"\xFF") else { return false }
+    let Err(text.TextError { bytes: var actual, cause: text.TextCause.Utf8(_) }) =
+        publish_text(invalid) else { return false }
+    if actual.len() != 1 or actual[0] != 255 { return false }
+    actual[0] = b'a'
+    # Metadata refusal is a real source branch, not a forced allocation failure.
+    match publish_text(actual) {
+        Ok(published) => document.equal(published.as_bytes(), b"a"),
+        Err(text.TextError { bytes: var actual, cause: text.TextCause.Allocation(_) }) => {
+            let unchanged = document.equal(actual.view(), b"a")
+            actual[0] = b'b'
+            unchanged and actual[0] == b'b'
+        },
+        Err(_) => false,
+    }
 }
 
 fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
@@ -68,21 +90,22 @@ fn render(doc: ref document.Document) -> Result[text.Text, RenderError] {
     })
 }
 
-fn render_existing(doc: ref document.Document) -> Option[text.Text] {
+fn render_existing(doc: ref document.Document) -> Result[text.Text, RenderError] {
     let value = match doc.find("name") {
         Some(value) => { value },
-        Option.None => { return None }
+        Option.None => { return Err(RenderError.Missing) }
     }
     var output = text.TextBuilder.new()
-    output.append("one=")
+    output.append("one=").map_err(RenderError.Allocation)?
     let start = output.view().len()
-    output.append(value)
+    output.append(value).map_err(RenderError.Allocation)?
     let end = output.view().len()
     let copied = text.Text.from_view(output.view().slice(start, end))
-    output.append("\ntwo=")
-    output.append(copied.view())
-    output.append("\n")
-    Some(output.freeze())
+        .map_err(RenderError.Allocation)?
+    output.append("\ntwo=").map_err(RenderError.Allocation)?
+    output.append(copied.view()).map_err(RenderError.Allocation)?
+    output.append("\n").map_err(RenderError.Allocation)?
+    freeze(output).map_err(RenderError.Allocation)
 }
 
 enum GeneratedError {
@@ -98,23 +121,23 @@ fn append_amp_escaped(mut output: text.TextBuilder, input: TextView, mut calls: 
     var index: int = 0
     while index < bytes.len() {
         if bytes[index] == b'&' {
-            output.try_append(input.slice(start, index))?
-            output.try_append("&amp;")?
+            output.append(input.slice(start, index))?
+            output.append("&amp;")?
             start = index + 1
         }
         index += 1
     }
-    output.try_append(input.slice(start, input.len()))
+    output.append(input.slice(start, input.len()))
 }
 
 fn render_generated(input: TextView, mut calls: int) -> Result[text.Text, GeneratedError] {
     var output = text.TextBuilder.new()
-    output.try_append("one=").map_err(GeneratedError.Allocation)?
+    output.append("one=").map_err(GeneratedError.Allocation)?
     let start = output.view().len()
     append_amp_escaped(mut output, input, mut calls).map_err(GeneratedError.Allocation)?
     let end = output.view().len()
-    output.try_append("|two=").map_err(GeneratedError.Allocation)?
-    output.try_append_within(start, end).map_err(GeneratedError.Duplicate)?
+    output.append("|two=").map_err(GeneratedError.Allocation)?
+    output.append_within(start, end).map_err(GeneratedError.Duplicate)?
     freeze(output).map_err(GeneratedError.Allocation)
 }
 
@@ -133,7 +156,8 @@ fn report_and_temporary_key() -> bool {
         Option.None => { return false }
     }
     let query = document.lookup
-    let found = query(ref data, text.Text.from_view("name").view()).unwrap()
+    # Caller policy: terminate temporary-key fixture setup on allocation refusal.
+    let found = query(ref data, text.Text.from_view("name").unwrap().view()).unwrap()
     let exact = (document.equal(found.as_bytes(), b"é") and found.len() == 2
         and found.count_scalars() == 1
         and data.find("other").unwrap().count_scalars() == 2)
@@ -154,8 +178,8 @@ fn report_and_temporary_key() -> bool {
         Err(_) => { return false }
     }
     let existing = match render_existing(ref data) {
-        Some(existing) => { existing },
-        Option.None => { return false }
+        Ok(existing) => { existing },
+        Err(_) => { return false }
     }
     let _ = data
 
@@ -332,7 +356,7 @@ fn recover_syntax() -> bool {
         document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 7 },
         _ => { false }
     }
-    match bytes.try_push(b'\n') {
+    match bytes.push(b'\n') {
         Ok(_) => {},
         Err(_) => { return false }
     }
@@ -349,22 +373,22 @@ fn reload_with_copied_cache() -> bool {
         Err(_) => { return false }
     }
     while input.len() < 8191 {
-        if let Err(_) = input.try_push(b'x') { return false }
+        if let Err(_) = input.push(b'x') { return false }
     }
-    if let Err(_) = input.try_push(b'\n') { return false }
+    if let Err(_) = input.push(b'\n') { return false }
     var current = match document.Document.from_bytes(input) {
         Ok(current) => { current },
         Err(_) => { return false }
     }
 
     var first = text.TextBuilder.new()
-    if let Err(_) = first.try_append(current.find("a").unwrap()) { return false }
+    if let Err(_) = first.append(current.find("a").unwrap()) { return false }
     let first = match freeze(first) {
         Ok(first) => { move first },
         Err(_) => { return false }
     }
     var second = text.TextBuilder.new()
-    if let Err(_) = second.try_append(current.find("b").unwrap()) { return false }
+    if let Err(_) = second.append(current.find("b").unwrap()) { return false }
     let second = match freeze(second) {
         Ok(second) => { move second },
         Err(_) => { return false }
@@ -449,13 +473,13 @@ fn text_boundaries() -> bool {
 
 fn range_failures() -> bool {
     var output = text.TextBuilder.new()
-    if let Err(_) = output.try_append("é") { return false }
+    if let Err(_) = output.append("é") { return false }
     let error = match output.view().try_slice(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
     let unchanged = output.view().len() == 2
-    if let Err(_) = output.try_append("x") { return false }
+    if let Err(_) = output.append("x") { return false }
     let pure = match error {
         SliceError.Boundary(offset) => { offset == 1 },
         _ => { false }
@@ -469,47 +493,47 @@ fn range_failures() -> bool {
         _ => { false }
     }
     let empty = output.view().slice(2, 2).len() == 0
-    if let Err(_) = output.try_append("") { return false }
+    if let Err(_) = output.append("") { return false }
     var copied = text.TextBuilder.new()
     {
         let part = output.view().slice(0, 3)
-        if let Err(_) = copied.try_append(part) { return false }
+        if let Err(_) = copied.append(part) { return false }
     }
-    if let Err(_) = output.try_append(copied.view()) { return false }
+    if let Err(_) = output.append(copied.view()) { return false }
     unchanged and pure and bounds and negative and empty and document.equal(output.as_bytes(), b"éxéx")
 }
 
 fn within_failures() -> bool {
     var output = text.TextBuilder.new()
-    if let Err(_) = output.try_append_within(0, 0) { return false }
-    if let Err(_) = output.try_append("éé") { return false }
-    let error = match output.try_append_within(1, 1) {
+    if let Err(_) = output.append_within(0, 0) { return false }
+    if let Err(_) = output.append("éé") { return false }
+    let error = match output.append_within(1, 1) {
         Err(error) => { error },
         Ok(_) => { return false }
     }
-    let bounds_first = match output.try_append_within(1, 99) {
+    let bounds_first = match output.append_within(1, 99) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let negative = match output.try_append_within(int.min, 0) {
+    let negative = match output.append_within(int.min, 0) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let reversed = match output.try_append_within(3, 2) {
+    let reversed = match output.append_within(3, 2) {
         Err(text.AppendWithinError.Range(SliceError.Bounds)) => { true },
         _ => { false }
     }
-    let end_inside = match output.try_append_within(0, 1) {
+    let end_inside = match output.append_within(0, 1) {
         Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
         _ => { false }
     }
-    let start_first = match output.try_append_within(1, 3) {
+    let start_first = match output.append_within(1, 3) {
         Err(text.AppendWithinError.Range(SliceError.Boundary(offset))) => { offset == 1 },
         _ => { false }
     }
     let unchanged = document.equal(output.as_bytes(), b"éé")
-    if let Err(_) = output.try_append_within(4, 4) { return false }
-    if let Err(_) = output.try_append_within(0, 2) { return false }
+    if let Err(_) = output.append_within(4, 4) { return false }
+    if let Err(_) = output.append_within(0, 2) { return false }
     let pure = match error {
         text.AppendWithinError.Range(SliceError.Boundary(offset)) => { offset == 1 },
         _ => { false }
@@ -523,12 +547,12 @@ fn within_spare_capacity() -> bool {
         Ok(bytes) => { bytes },
         Err(_) => { return false }
     }
-    if let Err(_) = bytes.try_reserve(64) { return false }
+    if let Err(_) = bytes.reserve(64) { return false }
     var output = match text.TextBuilder.from_bytes(bytes) {
         Ok(output) => { output },
         Err(_) => { return false }
     }
-    if let Err(_) = output.try_append_within(1, 4) { return false }
+    if let Err(_) = output.append_within(1, 4) { return false }
     document.equal(output.as_bytes(), b"e\xCC\x81\0\xCC\x81\0")
 }
 
@@ -543,13 +567,16 @@ fn indexed_query_keys() -> bool {
     let _ = rows
     let traversal = (document.equal(first.key.as_bytes(), b"z")
         and document.equal(second.value.as_bytes(), b"first"))
+    # Caller policy: terminate focused index fixture setup on allocation refusal.
     let sorted = index.Index.new(ref doc).unwrap()
     let literal = sorted.find("a").unwrap()
     let borrowed = {
-        let key = text.Text.from_view("a")
+        # Caller policy: terminate temporary-key fixture setup on allocation refusal.
+        let key = text.Text.from_view("a").unwrap()
         sorted.find(key.view()).unwrap()
     }
-    let found = sorted.find(text.Text.from_view("a").view()).unwrap()
+    # Same explicit fatal fixture policy for the expression-local key.
+    let found = sorted.find(text.Text.from_view("a").unwrap().view()).unwrap()
     let absent = match sorted.find("b") {
         Option.None => { true },
         Some(_) => { false }
@@ -632,6 +659,7 @@ fn index_limit() -> bool {
 
 fn main() -> i64 {
     if (report_and_temporary_key() and recover_utf8() and recover_syntax()
+        and text_constructor_recovery()
         and utf8_precedes_grammar() and text_boundaries() and range_failures()
         and generated_output_reuse() and within_failures() and within_spare_capacity()
         and resumable_report() and fallible_preview() and observer_ownership()

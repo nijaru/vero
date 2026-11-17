@@ -1,4 +1,6 @@
 # Design-only fixed-result cache, plus advanced universal-producer controls.
+# Allocation unwraps deliberately terminate focused fixture setup on refusal;
+# caller policy, not an allocation invariant or application recovery.
 # Ranked, Maker, make_selector and SnapshotMaker are in this module.
 
 import std.text.Text
@@ -101,11 +103,11 @@ where C: fn(CachedEntry[origin counter]) -> F,
       F: fn(ref CachedEntry[origin counter]) -> bool, P: mut fn() -> void {
     var cache = PolicyCache[C, P, CachedEntry[origin counter], F].new(make, policy)
     cache.install(CachedEntry {
-        score: 20, label: Text.from_view("old threshold"), drops: move old,
+        score: 20, label: Text.from_view("old threshold").unwrap(), drops: move old,
     })
     if not cache.accepts(row) { return false }
     let replacement = cache.make(CachedEntry {
-        score: 40, label: Text.from_view("new threshold"), drops: move next,
+        score: 40, label: Text.from_view("new threshold").unwrap(), drops: move next,
     })
     # There is deliberately no unused 99-threshold owner on this supplied path.
     cache.install_with(replacement)
@@ -149,7 +151,7 @@ where C: Maker, P: mut fn() -> void {
     var new_drops: int = 0
     var row_drops: int = 0
     let row = CachedEntry {
-        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+        score: 30, label: Text.from_view("actual row").unwrap(), drops: mut row_drops,
     }
     drive_maker(make, policy, mut old_drops, mut new_drops, ref row, checkpoint)
     # The selection, producer and policy have ended before these reads.

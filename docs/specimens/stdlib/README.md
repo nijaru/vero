@@ -165,6 +165,11 @@ upgrade and another protocol acquisition; it is not given private access privile
 | `registry.reentrant_cleanup` | Detaching while the writer is held returns Busy. Destroying one displaced resource under that writer records Busy once; destroying the next after detach returns records ready once. Final strong release destroys the installed resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
 | `registry.recovery_helpers` | Fresh recovery returns 3; a helper's named-Copy receiver first refuses with the actual handle, which then recovers 5 after parameter cleanup; explicit-move forwarding recovers 7 immediately | One intentional duplicated-owner warning at recover_duplicate, no consuming-method magic or specialization-time acquisition change |
 
+Allocating Shared.new and collection setup explicitly unwrap their Result as
+fatal fixture caller policy, not an allocation invariant. BorrowCell.new remains
+inline and allocation-free. No allocation error is silently added to the fixed
+bool controls or reentrant Drop interface.
+
 Events are kept in an independent shared cell. They remain observable after the
 registry root ends; they do not retain that root. Weak back-links deliberately avoid
 a strong cycle. Replacing them with a strong registry claim can retain the whole

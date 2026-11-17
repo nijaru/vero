@@ -1,4 +1,6 @@
 # Design-only public result-family contracts; not executable compiler qualification.
+# Allocation unwraps deliberately terminate focused fixture setup on refusal;
+# caller policy, not an allocation invariant or application recovery.
 # Ranked and CounterEntry belong to this same application module (interfaces.vro).
 
 import std.text.Text
@@ -103,10 +105,10 @@ fn through_results[C: Maker](make: C) {
     var minimum_drops: int = 0
     var value_drops: int = 0
     let value = CounterEntry {
-        score: 30, label: Text.from_view("actual row"), drops: mut value_drops,
+        score: 30, label: Text.from_view("actual row").unwrap(), drops: mut value_drops,
     }
     let saved = Saved { selected: make.make(CounterEntry {
-        score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
+        score: 20, label: Text.from_view("owned minimum").unwrap(), drops: mut minimum_drops,
     }) }
     assert(saved.selected(ref value))
     let _ = saved
@@ -139,11 +141,11 @@ fn snapshot_results() {
     let saved = {
         let local_make = SnapshotMaker { adjustment: 5 }
         save_selector(ref local_make, CounterEntry {
-            score: 20, label: Text.from_view("owned minimum"), drops: mut minimum_drops,
+            score: 20, label: Text.from_view("owned minimum").unwrap(), drops: mut minimum_drops,
         })
     }
     let row = CounterEntry {
-        score: 30, label: Text.from_view("actual row"), drops: mut row_drops,
+        score: 30, label: Text.from_view("actual row").unwrap(), drops: mut row_drops,
     }
     assert(saved.selected(ref row))
     let _ = saved

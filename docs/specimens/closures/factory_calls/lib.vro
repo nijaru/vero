@@ -123,7 +123,8 @@ pub fn check() -> bool {
     let _ = updated
 
     var builder = TextBuilder.new()
-    builder.append("abc")
+    # Caller policy: terminate focused fixture setup on allocation refusal.
+    builder.append("abc").unwrap()
     let lender = viewer(builder.into_bytes())
     let held = hold_view(ref lender)
     let length = held.view.len()

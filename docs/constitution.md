@@ -166,9 +166,13 @@ establishes an external completion guarantee.
 Recoverable failure is Result-first: ordinary typed outcomes with explicit
 success/error construction, concise propagation and lexical recovery. There is no
 second throwing-function model. Sequential and higher-order code use the same
-contracts; storing an outcome does not require converting a control channel. Allocation refusal must be reportable without another
-successful allocation. Error paths preserve actual resource ownership and
-specified progress, not a reconstructed placeholder. A returned resource is
+contracts; storing an outcome does not require converting a control channel.
+Ordinary allocating APIs return typed refusal by default, using the host default
+allocator without ambient return-type modes or allocator parameters in unrelated
+signatures. Allocation-free constructors remain plain values. Refusal must be
+reportable inline without another successful allocation; allocating constructors
+return actual uninserted owners, and reservation preflights all promised storage.
+Error paths preserve actual resource ownership and specified progress, not a reconstructed placeholder. A returned resource is
 retryable only when the API promises an appropriate live state.
 
 Flush, finish, close, commit, and durability are explicit operations. Dropping

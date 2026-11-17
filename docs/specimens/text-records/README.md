@@ -46,6 +46,7 @@ fails the driver; main returns 0 only when all cases pass.
 |---|---|---|
 | `report_and_temporary_key` | Temporary key ends before value use; first `name` is UTF-8 `é`, 2 bytes/1 scalar; decomposed other value has 2 scalars; two observed prefixes have `(6 bytes, 5 scalars)` and `(13, 11)`; both report callers produce `one=é\ntwo=é\n`, 14 bytes/12 scalars, usable after Document disposal | Independent query origins, continuing validated builder inspection, nonretaining higher-ranked observer, copied output with no document loan |
 | `recover_utf8` | Invalid byte at 5 returns actual Bytes; hold pure Utf8Error while replacing that byte; reload finds `a` | No replacement decoding, hidden owner reconstruction or error-to-input loan |
+| `text_constructor_recovery` | Text.from_bytes forwards actual invalid Bytes through a helper; repair to `a`, then either publish valid Text or recover the same `a` bytes on metadata refusal and edit them to `b` | Distinct UTF-8/allocation causes, actual mutable owner in both errors; the native refusal branch is not forced |
 | `recover_syntax` | Missing LF at 7 returns actual Bytes after successful UTF-8 validation; append LF and reload `ok` | Source-owner recovery after the offset parser fails |
 | `reload_with_copied_cache` | Two fallible Text copies retain `old` and `keep` (7 payload bytes). Failed reload returns actual `a=broken` bytes with MissingNewline(8), leaving current/cache values unchanged. Successful replacement installs `new`/`fresh`; the old 8192-byte input is recovered, mutated and disposed before both caches are read. Disposing the first cache leaves the second and current document usable | Parse before publication, actual refused-owner recovery, independent copies rather than retained document views, separate cache lifetimes; no physical-memory measurement |
 | `utf8_precedes_grammar` | InvalidSequence(15), not the earlier invalid key at 3; bytes unchanged | Explicit whole-input validation/application error precedence |
@@ -62,9 +63,11 @@ fails the driver; main returns 0 only when all cases pass.
 | `partial_ordering` | `[3,1,NaN]` fails after becoming `[1,3,NaN]`; exact NaN bits preserved; singleton NaN succeeds without comparison | Failure is not rollback; only observed incomparability rejects, not global validation |
 | `index_limit` | Ninth row returns TooMany; selected pure error survives Document cleanup | Bounded indexing policy rejects excess instead of silently indexing a prefix |
 
-Input-copy helpers in the driver are explicit fixture setup. Temporary-key creation
-uses the fatal Text.from_view convenience; it is not credited with recoverable OOM.
-The render path uses a static key, TextBuilder.try_append's fallible growth and
+Input-copy helpers in the driver are explicit fixture setup. Temporary-key and
+index setup use explicit unwrap caller policy to terminate on refusal; ordinary
+Text.from_view and Index.new are typed Result APIs, not fatal conveniences.
+Those setup choices are not credited with recoverable OOM or allocation invariants.
+The render path uses a static key, TextBuilder.append's fallible growth and
 recoverable freezing into immutable Text. Its private freeze helper deliberately
 discards the returned builder on refusal and reports the allocation cause; it does
 not promise partial-report recovery. Native allocator failure injection and all
@@ -74,7 +77,7 @@ Vero execution remain unqualified.
 
 reload_with_copied_cache anchors the [storage comparison](../../../comparisons/contracts.md#persistent-data-and-document-reload)
 in the same Document API. It copies selected views into separate TextBuilders and
-uses try_freeze to obtain independent immutable Text values. Freezing may allocate
+uses freeze to obtain independent immutable Text values. Freezing may allocate
 metadata but does not revalidate or need a second byte copy. Each replacement is
 parsed before publication; only a successful replacement consumes the old Document.
 The caches survive mutation and disposal of its recovered input. They are managed
@@ -134,8 +137,8 @@ changing the lookup strategy is not equivalent for unrestricted documents.
 
 | Library/caller | Benefit | Cost or limitation |
 |---|---|---|
-| Original document view plus TextBuilder.try_append and try_freeze | Recoverable growth and freezing, valid UTF-8 between edits, constant-time borrowed prefix views; no temporary substring or final validation | The independent source must remain available; scalar counting still scans explicitly |
-| TextBuilder.append plus explicit Text.from_view of its own substring and freeze | Valid UTF-8 throughout; works when only the output range is available | Temporary substring owner and two copies; these conveniences remain fatal on refusal |
+| Original document view plus TextBuilder.append and freeze | Recoverable growth and freezing, valid UTF-8 between edits, constant-time borrowed prefix views; no temporary substring or final validation | The independent source must remain available; scalar counting still scans explicitly |
+| TextBuilder.append plus explicit Text.from_view of its own substring and freeze | Valid UTF-8 throughout; works when only the output range is available | Temporary substring owner and two copies; every allocating step returns typed refusal |
 | Private Bytes plus validation | Ordinary byte construction is useful for one-shot publication | Every TextView publication validates; observing growing prefixes repeats scans and finish validates again |
 
 Use the first route here. The second value is still available from Document; deriving
@@ -145,7 +148,7 @@ not itself justify a self-range append API or a trusted application text constru
 the generated-output change below supplies a different requirement.
 The former application-specific Bytes builder is retired: continuing inspection
 uses the standard validity abstraction instead of rescanning the prefix at every
-preview. Freeze may allocate managed metadata; try_freeze keeps that refusal
+preview. Freeze may allocate managed metadata; its Result keeps that refusal
 recoverable without another validation pass.
 
 render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
@@ -163,7 +166,7 @@ callback environment is returned. This is explicit application policy, not a
 transaction or completion guarantee. Traps retain the separate no-unwind contract.
 
 For a genuinely output-derived range, range_failures uses an explicit independent
-TextBuilder.new()/try_append copy before destination append. This route is fallible
+TextBuilder.new()/append copy before destination append. This route is fallible
 too, but still pays for the temporary and two copies; that temporary needs no freeze
 because it is used only as an independent borrowed source. Its source view ends
 before the exclusive destination call. Copy descriptors or scalar offsets do not grant an
@@ -179,7 +182,7 @@ and slices only at those scalar boundaries or the final end. Bytes inside a mult
 scalar are never published as TextView fragments.
 
 The renderer records offsets around that single formatting call, writes the separator,
-then uses TextBuilder.try_append_within to duplicate the selected generated bytes.
+then uses TextBuilder.append_within to duplicate the selected generated bytes.
 Reusing the original input would omit the transformation. Repeating the formatter
 would repeat its effects. A separate builder would preserve effects but require
 another owner and two selected-byte copies. The checked within operation instead

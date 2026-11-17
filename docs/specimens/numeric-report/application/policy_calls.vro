@@ -8,7 +8,7 @@ enum FixtureError { Allocation(alloc.AllocationError), Records(records.Rejected)
 
 fn policy_document(input: ByteView) -> Result[records.Document, FixtureError] {
     var bytes = Bytes.new()
-    bytes.try_extend_from_slice(input).map_err(.Allocation)?
+    bytes.extend_from_slice(input).map_err(.Allocation)?
     records.Document.from_bytes(bytes).map_err(.Records)
 }
 

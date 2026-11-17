@@ -32,6 +32,7 @@ own the rejection and refactoring controls.
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
 | `contextual_defaults` | Contextual u8 and typed-byte inference remain u8; an untyped argument uses i64; an explicit scalar payload snapshots 7 while the qualified reference payload observes 8; a scalar default never converts a reference payload |
 | `generic_owner_recovery` | An unknown affine T forwards through offer's i64 convenience default and lexical recovery, retains its actual ticket on refusal/retry, then destroys it once |
+| `constructor_owner_recovery` | Box.new/Shared.new forward the actual affine AllocationTicket through generic helpers. On refusal, recovery receives its unchanged live value and borrowed counter, edits it and cleans it once; success extracts and cleans it once. Native refusal is not forced by this source |
 | [Handler controls](handlers/lib.vro) | Failure checkpoint cleanup yields 2; successful borrowed inspection returns Ok(8) after expression cleanup; earlier arguments survive both paths; continue retries the enclosing loop; operand propagation bypasses the handler with 5; an empty success permits recovery to 7 |
 | `optional_adapter` | Some retains the actual input until disposal; None returns the actual missing-error ticket. Eager conversion constructs the error on both paths; the deferred helper constructs it only on None. Both destroy the unused error/captured ticket on Some |
 
@@ -174,8 +175,12 @@ loader's exact observations.
 
 Reader closures model memory and refusal, not an operating-system read. A general
 reader's E owns only what its API promises; `load` cannot fabricate lost input. The
-fixture's ReadError promises to retain it. Input construction uses fatal-growth
-Bytes conveniences, not an OOM injection or allocation-free setup guarantee.
+fixture's ReadError promises to retain it. Input construction explicitly unwraps
+ordinary typed Bytes.push results: deliberate fatal fixture caller policy, not an
+allocation invariant, application recovery, OOM injection or allocation-free setup
+guarantee. The separate constructor control has real refusal branches preserving
+the actual borrowed affine owner, but no production failpoint and no claim that
+those branches have executed. Native allocator injection remains qualification work.
 The decimal parser is reused from the [numeric specimen](../numeric-report/README.md).
 
 The expected future program result is exit 0 with no stdout/stderr. No execution

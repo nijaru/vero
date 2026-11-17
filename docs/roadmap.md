@@ -622,7 +622,14 @@ container metadata; measure allocation counts rather than claiming it zero-cost.
 Build on the [current byte APIs](language.md#bytes-and-builtins) and their
 [allocation evidence](conformance.md#coverage-and-evidence-navigation) while completing
 generic List/Slice forms. The [container contract](core-design.md#4-nominal-data-and-ordinary-containers)
-owns fallible growth and actual-owner recovery, not a separate roadmap definition.
+owns default typed refusal and actual-owner recovery, not a separate roadmap
+definition. Migrate ordinary allocating constructors, growth, compact copies,
+freezing and interpolation together with callers; remove equivalent allocation
+try_X aliases without touching numeric/bounds/uniqueness/callback-failure APIs.
+Qualify full reservation coverage (count/layout/ZST/metadata), unchanged state on
+refusal, and affine constructor-owner return through helpers/recovery/cleanup.
+Fixed callback, Display and Drop interfaces must not gain undeclared allocation
+errors. Result/signature/branch/error-payload ABI costs remain unmeasured.
 
 Migrate immutable managed Text and persistent storage alongside affine TextBuilder,
 not by treating existing structural Copy as a retain/release implementation. The

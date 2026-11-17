@@ -456,9 +456,13 @@ field-transfer restrictions nor actual loans. Moving a computed owned value forw
 that value. consume fn controls environment invocation, not capture construction.
 
 ```vero
+import std.alloc
+
 fn identity[T](value: T) -> T { value }
 fn inspect(data: ref Bytes) { let _ = data.len() }
-fn append(data: mut Bytes, byte: u8) { data.push(byte) }
+fn append(data: mut Bytes, byte: u8) -> Result[void, alloc.PushError[u8]] {
+    data.push(byte)
+}
 fn normalize(var data: Bytes) -> Bytes { data }
 ```
 
@@ -1347,9 +1351,8 @@ cleanup runs in increasing current logical-index order, before relinquishing the
 owner's storage ownership.
 
 `List[T]` owns contiguous initialized elements; `Box[T]` owns one indirect value.
-`Box[T].new(value)` is the fatal-allocation convenience; `.try_new(value)` returns Result[Box[T],(T,AllocationError)], preserving the actual
-uninserted T on refusal without
-allocating the error. `.as_ref()` / `.as_mut()` borrow its initialized T through the
+`Box[T].new(value)` returns Result[Box[T],(T,AllocationError)], preserving the
+actual uninserted T on refusal without allocating the error or invoking T's Drop. `.as_ref()` / `.as_mut()` borrow its initialized T through the
 receiver; `.into_inner()` consumes the Box, transfers T, and relinquishes its storage
 ownership without destroying T. Normal Box destruction destroys T before relinquishing
 that storage ownership. Neither operation promises a distinct allocator call or immediate
@@ -1384,10 +1387,9 @@ current opaque handles already provide that cost model.
 | `view()` / `view_mut()` | Shared/exclusive slice of initialized storage, under the receiver contracts below |
 | `slice(start,end)` / `try_slice(start,end)` | End-exclusive shared view; trap/typed failure, under the receiver contracts below |
 | `container[index] = value` | Bounds-checked initialized replacement; destroy old value, with ordinary RHS-first evaluation |
-| `push(value)` | Transfer one item, possibly allocate; fatal allocation convenience |
-| `try_reserve(additional)` | Typed refusal/overflow; preserve owner, contents, capacity on failure |
-| `try_push(value)` | Result[void,PushError[T]], returning actual uninserted value on failure |
-| `try_extend_from_slice(source)` | List-only bulk Copy insertion; reserve the whole addition before changing contents |
+| `reserve(additional)` | Result[void,AllocationError]; typed refusal/overflow, preserving owner, contents and capacity on failure |
+| `push(value)` | Result[void,PushError[T]], returning actual uninserted value on failure |
+| `extend_from_slice(source)` | Result[void,AllocationError]; List-only bulk Copy insertion, reserving the whole addition before changing contents |
 | `remove(index)` / `swap_remove(index)` | Bounds-checked owned extraction; shift the suffix / fill the gap with the last element |
 | `pop()` | List-only optional extraction of the actual last owner; None when empty |
 | `swap(left,right)` | Slice-only bounds-checked initialized exchange; valid equal indexes are a no-op |
@@ -1533,6 +1535,9 @@ tail. The suspended head and whole references may undergo plain implicit cleanup
 but must not be acquired again while returned children remain needed. The continuing
 iterator never contains the old whole reference.
 
+std.alloc.AllocationError is an inline enum with OutOfMemory and CapacityOverflow
+cases; it contains no allocated message or borrowed storage. Count/layout refusal
+uses CapacityOverflow and available-storage refusal uses OutOfMemory.
 PushError[T] is an ordinary public-field record `{ item: T, error: AllocationError }`
 without its own Drop. On success the prepared item belongs to exactly one list
 element; on failure to exactly one error payload. Error packaging neither allocates
@@ -1543,12 +1548,12 @@ are outside the operation's no-destruction promise. OS termination is not recove
 allocator refusal. Error recovery cannot require Copy or static T.
 
 Capacity requests require nonnegative additional counts; a negative request traps,
-including on try_reserve. A valid positive request that exceeds int.max, rounded
+including on reserve. A valid positive request that exceeds int.max, rounded
 layout limits or available allocation instead reports recoverable refusal. Detect
 that refusal without first performing overflowing primitive arithmetic. At logical
-length int.max, try_push returns its actual uninserted item even for zero-sized T.
+length int.max, push returns its actual uninserted item even for zero-sized T.
 
-try_reserve(additional) leaves length unchanged and checks length/capacity arithmetic
+reserve(additional) leaves length unchanged and checks length/capacity arithmetic
 before allocating. If existing capacity covers the addition, it succeeds without
 allocation or changing capacity. Otherwise all required payload/metadata reservation
 succeeds before publication, or refusal preserves the original allocation, capacity,
@@ -1562,12 +1567,12 @@ A List also provides ordinary fallible bulk copying:
 
 ```vero
 impl[T] List[T] {
-    pub fn try_extend_from_slice[origin src](self: mut Self, source: ref[src] Slice[T])
+    pub fn extend_from_slice[origin src](self: mut Self, source: ref[src] Slice[T])
         -> Result[void,AllocationError] where T: Copy
 }
 ```
 
-Preflight the full source length with try_reserve, then append copies in increasing
+Preflight the full source length with reserve, then append copies in increasing
 source-index order. On refusal, destination contents/capacity and source are unchanged;
 no prefix was inserted. On success, the old prefix is unchanged and the new suffix
 contains exactly those copies. Empty input succeeds without allocation. No element
@@ -1622,16 +1627,33 @@ that choice without making every recursive helper manipulate handles.
 
 ### Allocation policy
 
-Support two explicit library contracts:
+Ordinary allocating APIs return typed refusal by default, under the hosted default
+allocator. No ambient mode, build profile or caller context changes their return
+types. Equivalent allocation try_X aliases and fatal-default overloads are not part
+of this contract; callers may explicitly choose termination, for example with
+unwrap, rather than making termination a hidden library default. Bounds try_slice,
+numeric try_add, uniqueness try_unwrap and callback-fallible Array.try_from_fn
+remain different contracts, not allocation aliases.
 
-- **Hosted conveniences:** documented fatal-on-OOM allocation, keeping ordinary
-  programs straightforward.
-- **Recoverable allocation APIs:** explicit fallible operations under the same
-  recorded allocator policy, with recovery of actual owners and progress.
+Refusal payloads are inline and allocation-free. Constructors returning an
+uninserted T return that actual T without Copy, static or cloning requirements;
+freezing returns the actual builder. Preflight all required count/layout/payload/
+metadata storage before mutation or publication. Empty List/Text construction and
+inline BorrowCell construction remain plain allocation-free values. A successful
+reservation covers its promised insertions, not independent later allocations.
 
-These policies do not change between debug and release builds. Recoverable refusal
-must be representable without another successful allocation. Where an insertion
-promises to return an uninserted owner, it returns the actual owner.
+Fixed bool callbacks, Display/Debug and Drop do not silently gain AllocationError.
+Prepare fallible state before invocation, handle refusal locally, deliberately
+terminate, or change the declared interface. Ordinary applications propagate actual
+allocation causes through explicit error variants. Standard formatting streams into
+the supplied sink with bounded scalar scratch rather than allocating intermediate
+Text. By-value opaque inline closures need no heap allocation merely for opacity.
+
+This selects transitive recovery at the cost of Result-bearing signatures, branches
+and owner-carrying error payload ABI; these costs are unmeasured. It does not promise
+recovery from OS overcommit termination, stack exhaustion, traps or RC-count overflow.
+The host default allocator remains implicit owner policy; no custom allocator
+parameter is introduced.
 
 Sharing is not a substitute for compact storage. A cached seven-byte selection can
 retain an entire 8192-byte document. Independent copies or compaction remain needed
@@ -1683,8 +1705,7 @@ contract, not unconditional destruction of an inaccessible T.
 
 ```vero
 impl[T] Shared[T] {
-    pub fn new(value: T) -> Self
-    pub fn try_new(value: T) -> Result[Self,(T, alloc.AllocationError)]
+    pub fn new(value: T) -> Result[Self,(T, alloc.AllocationError)]
     pub fn as_ref[origin a](self: ref[a] Self) -> ref[a] T
     pub fn try_unwrap(self: Self) -> Result[T, Self]
     pub fn downgrade(self: ref Self) -> Weak[T]
@@ -1696,8 +1717,9 @@ impl[T] Weak[T] {
 }
 ```
 
-Here alloc denotes std.alloc. try_new returns its actual uninserted T on allocation
-refusal without allocating the error; new is the fatal hosted convenience.
+Here alloc denotes std.alloc. new preflights payload and managed metadata before
+publication, returning its actual uninserted T on allocation refusal without
+allocating the error or invoking T's Drop.
 
 Weak[T] is also Copy without T:Copy, retaining only its control block. Weak.new()
 creates an empty weak handle without allocation or a T. It does not keep T alive.
@@ -4240,6 +4262,8 @@ construction errors belong to std.text; alloc below denotes std.alloc.
 pub enum Utf8Error { InvalidSequence(int) }
 pub enum SliceError { Bounds, Boundary(int) }
 pub struct InvalidText { pub bytes: Bytes, pub error: Utf8Error }
+pub enum TextCause { Utf8(Utf8Error), Allocation(alloc.AllocationError) }
+pub struct TextError { pub bytes: Bytes, pub cause: TextCause }
 pub struct FreezeError { pub builder: TextBuilder, pub error: alloc.AllocationError }
 pub enum AppendWithinError { Range(SliceError), Allocation(alloc.AllocationError) }
 
@@ -4254,8 +4278,8 @@ impl[origin data] TextView[origin data] {
 impl Text {
     pub fn new() -> Self
     pub fn from_static(part: TextView[origin static]) -> Self
-    pub fn from_bytes(bytes: Bytes) -> Result[Self,InvalidText]
-    pub fn from_view(part: TextView) -> Self
+    pub fn from_bytes(bytes: Bytes) -> Result[Self,TextError]
+    pub fn from_view(part: TextView) -> Result[Self,alloc.AllocationError]
     pub fn len(self: ref Self) -> int
     pub fn count_scalars(self: ref Self) -> int
     pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
@@ -4272,13 +4296,11 @@ impl TextBuilder {
     pub fn from_bytes(bytes: Bytes) -> Result[Self,InvalidText]
     pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
     pub fn as_bytes[origin a](self: ref[a] Self) -> ByteView[origin a]
-    pub fn append(self: mut Self, part: TextView)
-    pub fn try_append(self: mut Self, part: TextView) -> Result[void,alloc.AllocationError]
-    pub fn try_append_within(self: mut Self, start: int, end: int)
+    pub fn append(self: mut Self, part: TextView) -> Result[void,alloc.AllocationError]
+    pub fn append_within(self: mut Self, start: int, end: int)
         -> Result[void,AppendWithinError]
     pub fn into_bytes(self: Self) -> Bytes
-    pub fn freeze(self: Self) -> Text
-    pub fn try_freeze(self: Self) -> Result[Text,FreezeError]
+    pub fn freeze(self: Self) -> Result[Text,FreezeError]
 }
 ```
 
@@ -4287,16 +4309,18 @@ Report the first invalid sequence's starting byte offset, including truncated ta
 reject overlong encodings, surrogates and values beyond U+10FFFF. InvalidText returns
 the actual rejected Bytes with no input loan or reconstruction. TextBuilder.from_bytes
 takes the actual buffer and capacity without allocation or copying; into_bytes
-recovers that buffer. Text.from_bytes
-validates then freezes, with fatal hosted metadata OOM. Recoverable freezing instead
-uses try_freeze, returning the actual builder on refusal without allocating its error.
-Freeze can transfer compatible byte backing without a byte copy, but may allocate
-managed metadata. No silent COW or second policy under optimization is promised.
+recovers that buffer. Text.from_bytes validates first, then preflights freezing:
+TextError returns the actual Bytes on UTF-8 or metadata/allocation refusal, with
+unchanged contents and capacity and no allocated diagnostic. freeze likewise returns
+the actual builder on refusal. Freeze can transfer compatible byte backing without
+a byte copy, but may allocate managed metadata. No silent COW or second policy under
+optimization is promised.
 
 Text.from_view explicitly copies the selected bytes into independent compact
-backing, with hosted fatal OOM. It must not retain a large source buffer to pretend
-compaction succeeded. range/try_range instead retain the managed backing and may
-keep the whole allocation. They return owning Text, not a lifetime-extended view.
+backing and returns Result[Text,alloc.AllocationError]. Compaction uses this same
+typed copying contract, not a fatal allocation escape hatch. It must not retain a
+large source buffer to pretend compaction succeeded. range/try_range instead retain
+the managed backing and may keep the whole allocation. They return owning Text, not a lifetime-extended view.
 Static backing may be retained without a count or allocation.
 
 slice/try_slice borrow; check bounds first, then start and end scalar boundaries,
@@ -4312,7 +4336,7 @@ covering the full accepted backing. Named Copy values must be moved into recover
 an ordinary read preserves an alias. Static backing or incompatible representations
 may refuse rather than allocate or copy. A copying conversion has a separate name.
 
-Builder append preserves UTF-8 without rescanning validated prefixes. try_append
+Builder append preserves UTF-8 without rescanning validated prefixes. It
 preflights the whole addition before insertion; refusal preserves actual contents
 and capacity, including deterministic int/layout limits. Empty input allocates
 nothing. No further recoverable allocation/callback occurs after copying starts.
@@ -4320,7 +4344,7 @@ A source borrowed from the destination conflicts even when its view is Copy; an
 independent compact copy ends that overlap before append. Source/callback effects
 are not rolled back.
 
-try_append_within instead duplicates the builder's own entry range [start,end).
+append_within instead duplicates the builder's own entry range [start,end).
 With entry length L, first check 0 <= start <= end <= L, then start and end scalar
 boundaries in that order, including empty ranges. Failure returns Range with the same
 pure SliceError coordinates and no allocation, content or capacity change. Only a
@@ -4353,17 +4377,19 @@ an owning managed range is not a substitute for that storage guarantee.
 
 ### Owned text interpolation
 
-f"count={count}, sum={sum}" constructs an owned valid Text snapshot, not a borrowed
-deferred plan. Literal parts use ordinary text escapes; {{ and }} denote literal
-braces. Fields contain expressions, evaluated and rendered with Display left-to-right.
+f"count={count}, sum={sum}" returns Result[Text,alloc.AllocationError], constructing
+an owned valid Text snapshot on success, not a borrowed deferred plan. Literal parts
+use ordinary text escapes; {{ and }} denote literal braces. Fields contain expressions, evaluated and rendered with Display left-to-right.
 Each field's formatting use and temporary cleanup complete before the next field.
 The result retains no loans to formatted inputs. Unmatched braces diagnose.
 
-Default allocation refusal is fatal under hosted storage policy; explicit fallible
-text builders use typed failure. Interpolation may allocate; ordinary print
-does not first build this Text. Fusion is allowed only when evaluation, cleanup,
-effects and allocation policy remain equivalent. A format-specification DSL beyond
-default Display is not selected; typed formatting adapters remain ordinary APIs.
+Allocating interpolation uses a TextBuilder sink whose Error is AllocationError;
+fragment growth and final freezing propagate that actual cause. Refusal discards the
+partial local builder, not earlier field effects; later fields do not run. Display's
+fixed sink-error interface does not gain a second error channel. Interpolation may
+allocate; ordinary print does not first build this Text. Fusion is allowed only when
+evaluation, cleanup, effects and typed refusal remain equivalent. A
+format-specification DSL beyond default Display is not selected; typed formatting adapters remain ordinary APIs.
 
 ## 11. Errors, hosted entry, and I/O
 
@@ -4684,8 +4710,11 @@ before presentation. Typed Display failure is the sink's Error.
 A byte writer implements TextSink through an adapter accepting validated fragments.
 A TextBuilder sink reserves a whole fragment before commitment so allocation refusal
 preserves valid UTF-8. Custom Display cannot assert arbitrary bytes valid. Standard
-scalar formatting uses bounded scratch, not a heap builder; custom formatters retain
-ordinary effects and allocation. Byte output may accept a prefix inside a scalar.
+scalar formatting uses bounded scratch, not a heap builder. Custom formatters retain
+ordinary effects, but their fixed Result[void,S.Error] cannot propagate a distinct
+AllocationError: prepare owned state before formatting, handle refusal locally or
+explicitly terminate, or choose a different interface. Byte output may accept a
+prefix inside a scalar.
 
 stdout constructs an ordinary handle to process-owned buffering; destroying that
 handle does not discard accepted pending bytes. Exclusivity concerns the handle,

@@ -58,7 +58,7 @@ fn scan(input: TextView) -> Result[List[Line], Cause] {
             Option.None => { return Err(Cause.Syntax(SyntaxError.MissingSeparator(start))) }
         }
         let line = Line { start, key_end, value_start: key_end + 1, end: cursor }
-        match lines.try_push(line) {
+        match lines.push(line) {
             Ok(_) => {},
             Err(error) => { return Err(Cause.Allocation(error.error)) }
         }

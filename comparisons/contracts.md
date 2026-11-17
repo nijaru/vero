@@ -236,7 +236,7 @@ annotation was compiled.
   cannot: its effectful formatter transforms the source directly into output once,
   then needs the transformed range again. Replaying formatting changes effects;
   a scratch builder requires another owner and two payload copies. The selected
-  [TextBuilder.try_append_within](../docs/core-design.md#text-storage-and-views)
+  [TextBuilder.append_within](../docs/core-design.md#text-storage-and-views)
   uses checked offsets plus full reservation, preserving UTF-8 and typed refusal
   without weakening overlap exclusion or selecting COW. This is a 2026-11-16
   source/contract comparison, not Vero execution or a measured speedup. The local
@@ -1256,8 +1256,10 @@ erasure and explicit mapping are distinct policies. General structural unions wo
 need a coherent ordinary-data design, not an error-only inference exception.
 
 The adopted trade-off keeps recoverable outcomes ordinary values and makes
-propagation convenient, while retaining defined traps for bugs and explicit API
-policies for fatal allocation or output failure. It replaces the draft's typed
+propagation convenient, while retaining defined traps for bugs and explicit caller
+policies for fatal allocation or output failure. Ordinary allocating APIs now use
+[typed refusal by default](../docs/core-design.md#allocation-policy), not a fatal
+hosted convenience paired with a try_X alias. It replaces the draft's typed
 channel, not the existing ownership or cleanup obligations. A new Result-producing
 block is not adopted with this choice. General resumable control remains a separate
 question with stronger obligations, not an assumed destination. The
@@ -1672,8 +1674,8 @@ follows from adopting that model.
 
 In the accepted design, owning a lookup result is not itself a missing capability.
 [Text.from_view](../docs/core-design.md#text-storage-and-views) already specifies
-an independent compact copy with fatal allocation; TextBuilder.new, try_append and
-try_freeze provide the recoverable copying/freezing path. The borrowed Document.find result is an API choice.
+an independent compact copy with typed refusal; TextBuilder.new is allocation-free,
+while append and freeze likewise return typed refusal. The borrowed Document.find result is an API choice.
 Neither copied Text nor an independently owning shared handle must become Copy
 merely to support repeated read-only calls or an owned, repeatably invoked reader.
 
@@ -1759,6 +1761,46 @@ silently changing acquisition during helper extraction. Static/empty Text has it
 representation caveat. Managed-root/claim/lease checks, weak-upgrade ordering,
 real allocation refusal, deep destruction and cycle retention remain unqualified
 Vero routes. This 2026-11-16 source review adds no native execution evidence.
+
+
+### Default allocation refusal
+
+The same [configured report](../docs/specimens/numeric-report/application/README.md)
+validates every stride, reserves the full plan and only then publishes state.
+Reconfiguration refusal preserves the old plan. Report computation/output keep the
+actual Document, partial Summary and exhausted policy state; completion retry does
+not replay the body. Making construction fallible must preserve these outcomes,
+not hide an unwrap inside an allegedly recoverable application. A fixed bool
+predicate or Display/Drop interface does not implicitly acquire an allocation error:
+prepare before invocation, handle locally, deliberately terminate or change its
+interface. By-value opaque inline predicates do not need heap storage for opacity.
+
+Vero's [selected policy](../docs/core-design.md#allocation-policy) returns typed
+refusal from ordinary allocating APIs with a hosted default allocator. Constructor
+refusal returns the actual uninserted affine owner, including borrowed cleanup
+state, through helpers and recovery. The [source controls](../docs/specimens/error-composition/README.md)
+name both outcomes but do not force native refusal. Infallible empty/inline
+construction stays plain. No ambient mode changes a return type.
+
+Primary contracts/source checked 2026-11-17 at the pinned versions below, not a
+claim about every allocation path or the latest toolchain:
+
+| Model | Allocation failure contract | Consequence for the same report/refactor |
+|---|---|---|
+| Rust 1.85.0 | [handle_alloc_error](https://doc.rust-lang.org/1.85.0/std/alloc/fn.handle_alloc_error.html) diverges; hosted std defaults to abort. Vec offers explicit fallible reserve; experimental Box.try_new does not return the actual input T | Ordinary setup need not propagate allocation errors, but application recovery requires choosing fallible APIs throughout; a Result wrapper alone cannot recover an already consumed target |
+| Go 1.23.0 | [runtime allocation paths](https://github.com/golang/go/blob/go1.23.0/src/runtime/malloc.go) use fatal throw on storage exhaustion, not ordinary returned error | Concise function/slice construction does not establish typed allocator recovery or deterministic affine cleanup |
+| Swift 6.0 | [swift_slowAlloc](https://github.com/swiftlang/swift/blob/swift-6.0-RELEASE/stdlib/public/runtime/Heap.cpp) crashes when allocation returns null | Ordinary Array/closure authoring commonly has fatal allocation beneath it; COW snapshots do not provide the actual refused affine input |
+| Zig 0.15.1 | [ArrayList.append](https://github.com/ziglang/zig/blob/0.15.1/lib/std/array_list.zig) takes allocator context explicitly and returns Allocator.Error | Recoverable storage policy is explicit and compositional, at allocator-context and error-handling cost; this is not Vero's hosted-default signature |
+| C++23 N4950 | [operator new](https://timsong-cpp.github.io/cppwp/n4950/new.delete.single) normally throws bad_alloc; nothrow storage allocation returns null | Exceptions can propagate without Result-bearing signatures; nothrow allocation alone neither handles constructor exceptions nor returns an unchanged moved target |
+
+Default Result refusal makes transitive recovery visible at signature, branch and
+owner-carrying error-payload ABI cost. Those costs are unmeasured; it is not a
+universal improvement over fatal defaults, explicit allocator context or exceptions.
+Errors themselves require no new allocation or Copy/static/clone workaround. Full
+reserve covers count/layout/ZST/metadata and promised insertions, not independent
+later payload copies. OS overcommit termination, stack exhaustion, traps and RC
+count overflow remain outside allocator-refusal recovery. These are source-contract
+comparisons, not Vero checking/execution, native OOM injection or performance proof.
 
 ### Reusable static computation
 

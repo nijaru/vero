@@ -70,8 +70,9 @@ keep its fields private even when an application enum stores it.
 Plan.from_config first validates every stride, returning InvalidStride with the
 zero-based occurrence before allocation. It then reserves the complete entry count.
 Allocation refusal returns a typed error with the borrowed configuration unchanged;
-no partial plan is published. The successful reservation covers every subsequent
-insertion. This is a non-resumable construction policy, not a progressed-prefix
+no partial plan is published. The successful full count/layout/metadata reservation
+covers every subsequent insertion, justifying the covered push unwraps; it does not
+cover separate payload allocations. This is a non-resumable construction policy, not a progressed-prefix
 retry protocol. reconfigure builds a replacement before assigning it to the
 continuing plan: refusal preserves its existing state; success installs fresh state.
 
@@ -110,12 +111,21 @@ including fresh borrowed row inputs, admission failure and resource cleanup.
 
 ## Additional abstraction controls
 
-These files are not called by ordinary report main:
+These files are not called by ordinary report main. The affine label/cache controls
+explicitly unwrap allocating Text construction as fatal fixture caller policy, not
+an allocation invariant or application recovery. Their fixed bool predicates and
+void installation/Drop policies do not acquire a hidden AllocationError channel;
+labels are prepared before invocation. By-value opaque predicates stay inline and
+need no heap merely for opacity.
+
+These additional controls cover:
 
 - [paths.vro](paths.vro): one effectful PathSource projection; embedded NUL gives
   InvalidPath before host I/O, and the error survives local path/backing destruction.
 - [calls.vro](calls.vro): ordinary helper extraction, explicit policy forwarding,
   borrowed Text presentation, Option propagation, typed packs and canonical defaults.
+  messages propagates actual allocation refusal from Text copies/interpolation as
+  MessageError.Allocation and output errors as MessageError.Output.
   [api.vro](api.vro) re-exports canonical identities.
 - [interfaces.vro](interfaces.vro): full-arity universal counter contracts at scalar
   and affine record inputs. An empty traversal still destroys its acquired threshold.
