@@ -2423,9 +2423,13 @@ it does not create another callable arity or relax the full-arity body contract.
 
 Each initializer has an independently established result-type scheme D and finite
 applicability equalities obtained by ordinary bounded matching of D to its parameter
-type P. Uniform defaults need no extra equalities. Default types use the declaration's
-public binders and existing checked type identities, including static items, opaque
-results and literal families with their actual dependencies. A caller's desired
+type P, retaining the existing adjustments for independently exposed input shapes.
+Uniform defaults need no extra equalities. Establish this scheme using declaration-
+local checking and its ordinary literal inference, not a future caller's chosen type;
+unresolved schemes or cyclic inference do not authorize a guess or body recheck.
+Default types use the declaration's public binders and existing checked type
+identities, including static items, opaque results and literal families with their
+actual dependencies. A caller's desired
 instantiation cannot choose or retype the initializer, expose a private representation,
 or manufacture a new higher-ranked contract.
 
@@ -2520,8 +2524,9 @@ default's independently validated applicability equalities.
 Overrides inherit that canonical initializer; no implementation-selected = _ exists.
 Full callable adaptation never synthesizes or evaluates defaults. An API whose
 constructor must consume another owned input can expose construction and installation
-as separate full-arity operations; type inference does not relax slot readiness. Ordinary fixed-T helpers carry an explicit result
-parameter F; naming a producer's output family is not required for such storage.
+as separate full-arity operations; type inference does not relax slot readiness.
+Ordinary fixed-T helpers carry an explicit result parameter F; naming a producer's
+output family is not required for such storage.
 The [cache application](specimens/numeric-report/application/cache.vro) preserves
 that separation without constructing an unused minimum on its supplied path.
 
@@ -4784,8 +4789,9 @@ pub trait Display {
 
 Display/TextSink belong to std.fmt. io.Output extends minimal Write with
 flush(self:mut Self)->Result[void,Self.Error]. print is the ordinary Write-only
-presentation operation with a default destination; flushing remains separate. Text/TextView print
-UTF-8 unquoted; integers use decimal, bool true/false, void (), and floats use the
+presentation operation with a default destination; flushing remains separate.
+Text/TextView print UTF-8 unquoted; integers use decimal, bool true/false, void (),
+and floats use the
 scalar diagnostic spelling below. References/Box forward readable targets, not
 addresses. User records/enums implement Display explicitly; Debug grants none.
 Arbitrary bytes require fmt.bytes; application projection may fail explicitly
@@ -4814,16 +4820,17 @@ writer has no stdout equality or constructor. Stdout is an ordinary library defa
 not a print intrinsic, runtime writer-type branch or global destination mutation.
 
 Destroying a handle does not discard accepted process-owned pending bytes or flush
-them. Exclusivity concerns the handle, not global uniqueness of stdout. Normal entry first cleans main/error, then flushes
-stdout and stderr in that order, attempting both after ordinary refusal. Late refusal
+them. Exclusivity concerns the handle, not global uniqueness of stdout. Normal entry
+first cleans main/error, then flushes stdout and stderr in that order, attempting
+both after ordinary refusal. Late refusal
 changes zero to one but preserves nonzero status. Traps have no unwind/flush promise.
 A flush is not durability. Acceptance into a buffer is not flush, and rerendering may
 duplicate an accepted prefix; resumable encoders keep their actual cursor.
 
 std.text.TextSource retains its ordinary shared receiver view contract for generic
 text-source APIs; it does not insert an ordinary-call conversion or override print's
-checked default applicability. Source wrappers retain their actual storage leases. Filesystem
-PathSource uses the explicit shared projection in [bounded filesystem input](#bounded-filesystem-input).
+checked default applicability. Source wrappers retain their actual storage leases.
+Filesystem PathSource uses the explicit shared projection in [bounded filesystem input](#bounded-filesystem-input).
 
 ### Buffered writers and explicit completion
 
@@ -5151,7 +5158,10 @@ bounds, public type properties, explicit projections, fixed receiver adjustments
 types, acquisitions/borrows, reserved versus active call operands, place and
 initialization state, actual loans, origin/domain proofs,
 access-relative readiness proofs and retained derivatives, control edges, captures, cleanup
-operations, and resolved numeric/library operations.
+operations, and resolved numeric/library operations. Retain checked default type/
+applicability contracts separately from the particular call's supplied slots and
+selected initializer operations. Emission cannot reconstruct those choices from
+source or recheck a default under a favorable caller substitution.
 The same checked access contract drives call dependencies, retained cleanup loans,
 implicit hook checking, and lowering. These consumers must not independently infer
 different permissions from a callee's body or erase a retained loan at return/Drop.
@@ -5297,7 +5307,11 @@ system as a prerequisite, not as an impossible later design. The destruction-awa
 calculus, signature syntax, address-space formation and concurrent memory model are
 not yet source facilities; they remain excluded until specified and qualified.
 The four proof dimensions are architectural constraints, not new marker traits that
-users can assert without checking.
+users can assert without checking. Only selected omitted initializers contribute
+default-specific operations to a call. An explicit serial/device sink must not
+acquire an unused stdout initializer's hosted operations merely because that default
+is available. Its actual writer, rendering, acquisition and cleanup still need their
+own supported-operation proofs; this rule does not establish target portability.
 
 Scope protection must precede destruction of every borrowed backing owner, including
 an owner captured by a callback that submits work and then returns. Joining only
