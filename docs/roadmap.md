@@ -87,6 +87,10 @@ now packages an already-produced outcome generically. Next qualify production of
 owned generic result through a callback, checked against its public contract. The
 checker must carry the family supplier and cleanup obligations through the indirect
 call; it cannot reuse a named function's proof or treat an unknown supplier as absent.
+In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
+shows that matching input/output types do not promise to return the same owner:
+one target returns the input, and another destroys it and creates a replacement.
+Do not infer whole-owner transport from type equality after specialization.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.

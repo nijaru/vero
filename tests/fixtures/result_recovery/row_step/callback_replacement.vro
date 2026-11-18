@@ -1,0 +1,43 @@
+import "fold.vro" as fold
+
+struct Token { id: I64 }
+impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+struct Row['data] { label: ByteView['data], token: Token }
+type Step = for[origin data] fnptr(Row['data]) -> Result[Row['data], Row['data]]
+
+fn refuse['data](row: Row['data]) -> Result[Row['data], Row['data]] { Err(row) }
+fn replace_row['data](row: Row['data]) -> Result[Row['data], Row['data]] {
+    let id = row.token.id
+    let _ = row
+    Err(Row { label: b"replacement", token: Token { id: id + 1 } })
+}
+
+fn exercise(replace: Bool) -> Result[void, IoError] {
+    var label = bytes()
+    label.push(b'A')
+    let step: Step = if replace { replace_row } else { refuse }
+    let outcome = step(Row { label: label.view(), token: Token { id: 20 } })
+    let packed = fold.resolve(
+        Row { label: b"prefix", token: Token { id: 10 } },
+        outcome,
+        Row { label: b"tail", token: Token { id: 30 } },
+    )
+    match packed {
+        Ok(_) => { assert(false) },
+        Err(rows) => {
+            assert(rows.item.token.id == if replace { 21 } else { 20 })
+            print_view(rows.item.label)?
+            print_view(b"\n")?
+        },
+    }
+    label.push(b'B')
+    print_view(label.view())?
+    print_view(b"\n")?
+    Ok(())
+}
+
+fn main() -> Result[void, IoError] {
+    exercise(false)?
+    exercise(true)?
+    Ok(())
+}

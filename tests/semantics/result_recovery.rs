@@ -78,6 +78,26 @@ fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
 }
 
 #[test]
+fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
+    let directory = Directory::new();
+    directory.write(
+        "fold.vro",
+        include_str!("../fixtures/result_recovery/row_step/fold.vro"),
+    );
+    let entry = directory.write(
+        "main.vro",
+        include_str!("../fixtures/result_recovery/row_step/callback_replacement.vro"),
+    );
+    let binary = directory.build_file(&entry, "row-step-replacement");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"A\n10\n20\n30\nAB\n20\nreplacement\n10\n21\n30\nAB\n",
+        b"",
+    );
+}
+
+#[test]
 fn catch_chains_apply_the_parser_budget_incrementally() {
     let source = format!("fn main()->I64{{r{} }}", " catch _=>{r}".repeat(5000));
     let error = check_source(&source)
