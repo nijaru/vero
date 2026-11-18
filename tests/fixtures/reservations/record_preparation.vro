@@ -17,7 +17,20 @@ fn build(refuse: Bool) -> Result[Group, Refusal] {
     Ok(Group { a: Guard { id: 1 }, b: Guard { id: 2 }, c: last(refuse)? })
 }
 
-fn main() -> Result[void, IoError] {
+fn make(a: Guard, b: Guard, c: Guard) -> Group {
+    let _ = print_i64(70)
+    Group { a, b, c }
+}
+
+fn direct(refuse: Bool) -> Result[Group, Refusal] {
+    Ok(make(Guard { id: 1 }, Guard { id: 2 }, last(refuse)?))
+}
+
+fn indirect(refuse: Bool, make: fnptr(Guard, Guard, Guard) -> Group) -> Result[Group, Refusal] {
+    Ok(make(Guard { id: 1 }, Guard { id: 2 }, last(refuse)?))
+}
+
+fn exercise(build: fnptr(Bool) -> Result[Group, Refusal]) -> Result[void, IoError] {
     match build(true) {
         Err(error) => { print_i64(error.code)? },
         Ok(_) => { print_i64(-1)? },
@@ -26,5 +39,14 @@ fn main() -> Result[void, IoError] {
         Ok(group) => { print_i64(80)?; let _ = group },
         Err(_) => { print_i64(-2)? },
     }
+    Ok(())
+}
+
+fn through_pointer(refuse: Bool) -> Result[Group, Refusal] { indirect(refuse, make) }
+
+fn main() -> Result[void, IoError] {
+    exercise(build)?
+    exercise(direct)?
+    exercise(through_pointer)?
     Ok(())
 }

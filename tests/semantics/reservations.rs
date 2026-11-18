@@ -4,7 +4,7 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
-fn record_preparation_cleans_only_acquired_fields_on_failure() {
+fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
     let directory = Directory::new();
     let binary = directory.build(
         include_str!("../fixtures/reservations/record_preparation.vro"),
@@ -13,7 +13,12 @@ fn record_preparation_cleans_only_acquired_fields_on_failure() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"2\n1\n7\n80\n90\n1\n2\n3\n",
+        concat!(
+            "2\n1\n7\n80\n90\n1\n2\n3\n",     // literal
+            "2\n1\n7\n70\n80\n90\n1\n2\n3\n", // direct call
+            "2\n1\n7\n70\n80\n90\n1\n2\n3\n", // indirect call
+        )
+        .as_bytes(),
         b"",
     );
 

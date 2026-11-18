@@ -82,8 +82,11 @@ failure and cleanup policies. Their remaining unsupported forms are implementati
 dependencies, not evidence that another collection API must be designed first.
 The owned fold needs ordinary traits, associated types, callable values and loop
 control; the lending variant additionally needs origin-indexed result families and
-retained-candidate loans. Those dependencies must compose with generic destruction,
-not bypass it through special collection permissions.
+retained-candidate loans. First extend the [concrete row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
+to a callback that returns an owned generic result checked against its public contract.
+Keep retry of the original refused owner and abandonment with exact cleanup as
+acceptance controls. Add the full fold and then lending as their dependencies become
+available; do not bypass generic destruction through special collection permissions.
 
 Use an existing required behavior to select a dependency-closed compiler slice.
 Name the exact source and observable success, rejection and cleanup outcomes;
