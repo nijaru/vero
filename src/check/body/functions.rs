@@ -120,8 +120,10 @@ impl FunctionChecker<'_> {
         let actual = crate::ir::Signature::pointer(contract);
         let mut ports = self
             .program
-            .borrow_leaves(&actual.result)
+            .inhabited(&actual.result)
+            .then(|| self.program.borrow_leaves(&actual.result))
             .into_iter()
+            .flatten()
             .map(|(path, leaf)| (Port::Result(path), leaf.ty()))
             .collect::<Vec<_>>();
         ports.extend(

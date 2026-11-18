@@ -861,8 +861,12 @@ and independent nested pointers.
 Thus `fnptr() -> Bytes` is still an owning factory. Returned loans retain their
 actual backing data; they need not retain an unrelated temporary metadata slot.
 
-T010 still identifies unsupported owned opaque-family producers, writable opaque
-families, repeated descriptor outputs/writable slots, and nested contracts that
+A publicly uninhabited result such as `(T, Never)` publishes no return value.
+It can therefore appear in an indirect call contract even when T is opaque.
+This does not permit writable opaque-family parameters or remove argument checks.
+
+T010 still identifies unsupported normally returning owned opaque-family producers,
+writable opaque families, repeated descriptor outputs/writable slots, and nested contracts that
 depend on an outer invocation binder. Specializing `identity[T](T) -> T` with a
 reference does not create the descriptor-output proof available to a declared
 `borrow[T](&T) -> &T`. Such family-to-descriptor adaptation remains unsupported.

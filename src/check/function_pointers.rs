@@ -112,7 +112,13 @@ fn contract_supported(
         }
         return Ok(());
     }
-    for (path, leaf) in program.borrow_leaves(&contract.result) {
+    // No result ports are published by an invocation that cannot return.
+    for (path, leaf) in program
+        .inhabited(&contract.result)
+        .then(|| program.borrow_leaves(&contract.result))
+        .into_iter()
+        .flatten()
+    {
         if matches!(leaf, Leaf::Family(_)) {
             return Err(unsupported(
                 span,

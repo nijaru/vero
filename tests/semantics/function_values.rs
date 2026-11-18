@@ -135,6 +135,18 @@ fn main()->I64{
             "11\n17\n",
         ),
         (
+            "uninhabited-generic-pointer-result",
+            r#"fn stop[T:Sized](value:&T)->(T,Never){assert(false);loop{}}
+fn invoke[T:Sized](value:&T, callback:fnptr(&T)->(T,Never))->I64{callback(value)}
+fn main()->I64{
+    let value=bytes()
+    let _=print_i64(37)
+    invoke(&value,stop[Bytes])
+}
+"#,
+            "37\n",
+        ),
+        (
             "nested-never-function-pointer",
             r#"fn stop()->Never{assert(false);loop{}}
 fn factory[T](value:&T)->fnptr()->Never{stop}
