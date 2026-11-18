@@ -83,10 +83,13 @@ dependencies, not evidence that another collection API must be designed first.
 The owned fold needs ordinary traits, associated types, callable values and loop
 control; the lending variant additionally needs origin-indexed result families and
 retained-candidate loans. The [row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
-now packages an already-produced outcome generically. Next qualify production of an
-owned generic result through a callback, checked against its public contract. The
-checker must carry the family supplier and cleanup obligations through the indirect
-call; it cannot reuse a named function's proof or treat an unknown supplier as absent.
+now packages an already-produced outcome generically. First qualify the
+[generic forwarding refactor](design-witnesses.md#fallible-collection-ownership):
+produce the result through an indirect call before adding the fold loop. Establish
+which supplier and cleanup guarantees the callable interface publishes and check
+target adaptation against them before specialization can erase the distinction
+between rigid T and a concrete type. Invocation must use the interface guarantee,
+not one named target's proof; an unknown supplier is not an absent supplier.
 In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
 shows that matching input/output types do not promise to return the same owner:
 one target returns the input, and another destroys it and creates a replacement.

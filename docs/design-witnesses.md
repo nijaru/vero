@@ -2965,6 +2965,33 @@ per-owner counters 0 until disposal, then all parent counters 1. Temporary inspe
 references must end before growth. Do not infer which parent counter is free from
 numeric tags or a private helper body.
 
+Before the full fold, qualify the refactor of the [native borrowed-row caller](../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
+that changes only its forwarding helper to the following shape. This is design-only:
+the current checker rejects the owned generic pointer result.
+
+```vero
+fn advance[T](callback: fnptr(T) -> Result[T, T], row: T) -> Result[T, T] {
+    callback(row)
+}
+```
+
+Keep the runtime choice of accept/refuse. Move the helper into the imported
+library so its definition checks without either target body. The spelling above
+is the usability target, not a decision to encode a supplier guarantee in every
+pointer type. The result must permit mutation
+through the returned row and still reject a direct write to its backing storage
+before that row ends. The original row must not be usable after delivery. Run
+both branches with the original Drop trace. Then repeat with two separately
+borrowed `T` arguments and a callback that can select either and dispose the other:
+keep both possibilities until the public result distinguishes them, rather than
+assuming that the first input is returned. A callback that actually promises to
+return its refused input does so by its API's behavior, not by type equality.
+The [concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
+must still run unchanged. Also pass that replacement-capable pointer to the generic
+helper: either its public contract is sufficient and the actual replacement and
+Drop trace are preserved, or adaptation rejects at the interface boundary. It must
+never silently acquire a promise to return the original input.
+
 This deliberate owned handoff is not mandatory collection syntax. Borrowing source
 and target can leave them caller-owned while returning just the refusal. A general
 stateful step also needs an explicit continuation policy: this fold returns I/S/E,
