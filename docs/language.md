@@ -861,9 +861,10 @@ and independent nested pointers.
 Thus `fnptr() -> Bytes` is still an owning factory. Returned loans retain their
 actual backing data; they need not retain an unrelated temporary metadata slot.
 
-A publicly uninhabited result such as `(T, Never)` publishes no return value.
-It can therefore appear in an indirect call contract even when T is opaque.
-This does not permit writable opaque-family parameters or remove argument checks.
+A function pointer's result can include a publicly impossible variant without
+requiring borrowing evidence for that variant's payload. An entirely uninhabited
+result publishes no value at all. These rules use the result type, not what the
+callback happens to construct, and do not remove argument checks.
 
 T010 still identifies unsupported normally returning owned opaque-family producers,
 writable opaque families, repeated descriptor outputs/writable slots, and nested contracts that

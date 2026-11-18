@@ -451,23 +451,38 @@ impl CheckedProgram {
     }
 
     pub(crate) fn borrow_leaves(&self, ty: &Ty) -> Vec<(Vec<Component>, Leaf)> {
-        self.components(ty, false)
+        self.components(ty, false, false)
+    }
+
+    // A pointer can publish only ports that occur in an inhabitable result.
+    // Named-declaration proofs still use the full schema, including absence.
+    pub(crate) fn returnable_borrow_leaves(&self, ty: &Ty) -> Vec<(Vec<Component>, Leaf)> {
+        self.components(ty, false, true)
     }
 
     // Only custom cleanup reads descriptors. Automatic cleanup recursively
     // destroys owned fields, but never follows a plain reference or view.
     pub(crate) fn cleanup_components(&self, ty: &Ty) -> Vec<(Vec<Component>, Leaf)> {
-        self.components(ty, true)
+        self.components(ty, true, false)
     }
 
-    fn components(&self, ty: &Ty, cleanup_only: bool) -> Vec<(Vec<Component>, Leaf)> {
+    fn components(
+        &self,
+        ty: &Ty,
+        cleanup_only: bool,
+        returnable: bool,
+    ) -> Vec<(Vec<Component>, Leaf)> {
         fn visit(
             program: &CheckedProgram,
             ty: &Ty,
             path: &mut Vec<Component>,
             leaves: &mut Vec<(Vec<Component>, Leaf)>,
             cleanup_only: bool,
+            returnable: bool,
         ) {
+            if returnable && !program.inhabited(ty) {
+                return;
+            }
             if let Ty::Parameter(parameter) = ty {
                 leaves.push((path.clone(), Leaf::Family(*parameter)));
                 return;
@@ -490,13 +505,13 @@ impl CheckedProgram {
                 };
                 for (component, child) in shape.components() {
                     path.push(component);
-                    visit(program, &child, path, leaves, cleanup_only);
+                    visit(program, &child, path, leaves, cleanup_only, returnable);
                     path.pop();
                 }
             }
         }
         let mut leaves = vec![];
-        visit(self, ty, &mut vec![], &mut leaves, cleanup_only);
+        visit(self, ty, &mut vec![], &mut leaves, cleanup_only, returnable);
         leaves
     }
 }

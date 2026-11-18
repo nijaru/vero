@@ -436,12 +436,15 @@ impl FunctionChecker<'_> {
             }
         }
         let mut output = vec![];
-        for (index, (path, leaf)) in self
-            .program
-            .borrow_leaves(&signature.result)
-            .into_iter()
-            .enumerate()
-        {
+        let result_leaves = if header.declaration.is_some() {
+            self.program.borrow_leaves(&signature.result)
+        } else {
+            self.program.returnable_borrow_leaves(&signature.result)
+        };
+        let opaque_result = result_leaves
+            .iter()
+            .any(|(_, leaf)| matches!(leaf, crate::ir::borrowing::Leaf::Family(_)));
+        for (index, (path, leaf)) in result_leaves.into_iter().enumerate() {
             if exact_families && !family_result.may_contain(&path) {
                 continue;
             }
@@ -881,13 +884,7 @@ impl FunctionChecker<'_> {
         // Plain symbolic reference results have no whole-family or hook image
         // carrying their shell choices. Seed those public alternatives, without
         // factoring apart the coupled graphs of opaque or hook-bearing results.
-        if !self.program.has_drop_hook(&header.signature.result)
-            && !self
-                .program
-                .borrow_leaves(&header.signature.result)
-                .iter()
-                .any(|(_, leaf)| matches!(leaf.ty(), Ty::Parameter(_)))
-        {
+        if !self.program.has_drop_hook(&header.signature.result) && !opaque_result {
             self.capabilities
                 .seed_sum_shapes(self.program, &header.signature.result, &result);
         }

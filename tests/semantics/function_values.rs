@@ -307,6 +307,33 @@ fn main()->I64{
 }
 
 #[test]
+fn indirect_results_skip_impossible_payloads_and_keep_live_owners() {
+    let source = r#"
+struct Token { id: I64 }
+impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+enum Outcome[T] { Ready(Token), Impossible((T, Never)) }
+fn make[T: Sized](id: I64) -> Outcome[T] { Outcome.Ready(Token { id }) }
+fn run[T: Sized](make: fnptr(I64) -> Outcome[T]) -> I64 {
+    match make(37) {
+        Outcome.Ready(token) => { token.id },
+    }
+}
+fn main() -> I64 { run[Bytes](make[Bytes]) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "live-pointer-result");
+    expect(&Command::new(binary).output().unwrap(), 37, b"37\n", b"");
+
+    let live = source.replace("Impossible((T, Never))", "Impossible(T)");
+    assert_ne!(live, source);
+    let error = check_source(&live)
+        .err()
+        .expect("a publicly possible generic result still needs ownership evidence");
+    assert_eq!(error.code, "T010", "{error:?}");
+    assert!(error.message.contains("owned value of a type parameter"));
+}
+
+#[test]
 fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
     for (source, reason) in [
         (
