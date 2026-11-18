@@ -1613,7 +1613,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 | view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
 | view_mut() | Exclusive List -> &mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
-| get(index) / get_mut(index) | Shared/exclusive Slice[T] referent -> Option[&T] / Option[&mut T] |
+| get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[&T] / Option[&mut T] |
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (&mut Slice[T], &mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
@@ -1628,8 +1628,9 @@ Copies, helper results, and stored slice references retain the actual owner loan
 Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
 
-Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source methods.
-They return None for negative, high or empty-slice indices before forming any
+List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
+methods. The List methods forward through a view of the same storage. They
+return None for negative, high or empty-sequence indices before forming any
 element address; Some borrows the selected T without moving, cloning or destroying
 it. They require only intrinsic Sized T, not Copy or static. Dot calls capture the
 sequence referent before index-argument effects, unlike place indexing's late
@@ -1703,7 +1704,7 @@ bound or a consuming-split requirement.
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
 is not an alias for &Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
 remains Bytes-only; List.at is removed. Array and generic slice slicing are
-not delivered. List get/get_mut wrappers are not implemented; use a slice view.
+not delivered.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
 requires Copy; `&sequence[index]` and `&mut sequence[index]` do not. Exclusive borrowing

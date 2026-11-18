@@ -26,6 +26,7 @@ pub(super) enum Owner {
     Enum(usize),
     Bytes,
     Slice,
+    List,
 }
 
 pub(super) fn owner(ty: &Ty) -> Option<Owner> {
@@ -34,6 +35,7 @@ pub(super) fn owner(ty: &Ty) -> Option<Owner> {
         Ty::Enum(id, _) => Some(Owner::Enum(*id)),
         Ty::Bytes => Some(Owner::Bytes),
         Ty::Slice(_) => Some(Owner::Slice),
+        Ty::List(_) => Some(Owner::List),
         _ => None,
     }
 }
@@ -68,7 +70,7 @@ impl<'a> Names<'a> {
                 let primitive = matches!((path.as_slice(), self.inputs[module].standard),
                     ([name], Some(crate::stdlib::Module::Alloc)) if name == "Bytes")
                     || matches!((path.as_slice(), self.inputs[module].standard),
-                    ([name], Some(crate::stdlib::Module::Slice)) if name == "Slice");
+                    ([name], Some(crate::stdlib::Module::Slice)) if matches!(name.as_str(), "Slice" | "List"));
                 if !primitive && path.len() == 1 && super::reserved_name(&path[0]) {
                     return Err(Diagnostic::new(
                         *span,
@@ -120,11 +122,11 @@ impl<'a> Names<'a> {
                         .iter()
                         .position(|input| input.standard == Some(crate::stdlib::Module::Alloc))
                         .expect("prelude Bytes defining module"),
-                    Owner::Slice => self
+                    Owner::Slice | Owner::List => self
                         .inputs
                         .iter()
                         .position(|input| input.standard == Some(crate::stdlib::Module::Slice))
-                        .expect("prelude Slice defining module"),
+                        .expect("prelude sequence defining module"),
                 };
                 if defining_module != module {
                     return Err(Diagnostic::new(
@@ -144,13 +146,13 @@ impl<'a> Names<'a> {
                         "primitive Bytes implementation has no origin binders or custom Drop",
                     ));
                 }
-                if owner == Owner::Slice
+                if matches!(owner, Owner::Slice | Owner::List)
                     && (*destructor || !implementation_parameters.origins.is_empty())
                 {
                     return Err(Diagnostic::new(
                         *span,
                         "T001",
-                        "primitive Slice implementation has no origin binders or custom Drop",
+                        "primitive sequence implementation has no origin binders or custom Drop",
                     ));
                 }
                 if *destructor {
@@ -207,7 +209,7 @@ impl<'a> Names<'a> {
                             .variants
                             .iter()
                             .any(|(name, _)| name == &function.name),
-                        Owner::Bytes | Owner::Slice => false,
+                        Owner::Bytes | Owner::Slice | Owner::List => false,
                     };
                     let receiver = function
                         .params

@@ -500,7 +500,7 @@ impl ValueTypes<'_> {
         if prefix.is_empty() {
             return Ok(None);
         }
-        let primitive = prefix == ["Bytes"] || prefix == ["Slice"];
+        let primitive = prefix == ["Bytes"] || prefix == ["Slice"] || prefix == ["List"];
         let field = if let ast::ExprKind::Bracket { base, .. } = &callee.kind {
             base.as_ref()
         } else {
@@ -519,6 +519,7 @@ impl ValueTypes<'_> {
         let nominal = match self.symbol(prefix) {
             _ if prefix == ["Bytes"] => Some(MemberOwner::Bytes),
             _ if prefix == ["Slice"] => Some(MemberOwner::Slice),
+            _ if prefix == ["List"] => Some(MemberOwner::List),
             Some(Symbol::Record(id)) => Some(MemberOwner::Record(id)),
             Some(Symbol::Enum(id)) => Some(MemberOwner::Enum(id)),
             Some(Symbol::Alias(_)) => owner(
@@ -551,7 +552,7 @@ impl ValueTypes<'_> {
                 MemberOwner::Enum(id) => {
                     self.nominal(Owner::Enum(id), type_arguments, None, base.span)?
                 }
-                MemberOwner::Slice => {
+                MemberOwner::Slice | MemberOwner::List => {
                     self.local(&base.type_form().expect("primitive type prefix"))?
                 }
                 MemberOwner::Bytes => {

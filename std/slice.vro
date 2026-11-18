@@ -1,3 +1,13 @@
+impl[T] List[T] {
+    pub fn get['s](self: &'s List[T], index: int) -> Option[&'s T] {
+        self.view().get(index)
+    }
+
+    pub fn get_mut['s](self: &'s mut List[T], index: int) -> Option[&'s mut T] {
+        self.view_mut().get_mut(index)
+    }
+}
+
 # A named call keeps each acquired element slot distinct for opaque T.
 fn exchange_slots[T: Sized](left: &mut T, right: &mut T) { swap(left, right) }
 

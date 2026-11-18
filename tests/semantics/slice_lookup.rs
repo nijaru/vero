@@ -37,6 +37,43 @@ fn native_lookup_bounds_source_methods_and_closed_function_values() {
 }
 
 #[test]
+fn list_lookup_composes_without_an_explicit_view() {
+    let source = r#"
+struct Row { id: I64, contents: Bytes }
+impl Drop for Row {
+    fn drop(self: &mut Row) { let _ = print_i64(self.id) }
+}
+fn main() -> I64 {
+    var rows: List[Row] = list()
+    match rows.get(0) { .None => {}, Some(_) => { return 1 } }
+    rows.push(Row { id: 7, contents: bytes() })
+    match List[Row].get(&rows, -1) { .None => {}, Some(_) => { return 2 } }
+    let set = rows.get_mut(0)
+    match set {
+        Some(row) => { row.contents.push(b'A') },
+        .None => { return 3 },
+    }
+    match rows.get(0) {
+        Some(row) => { assert(row.contents.at(0) == b'A') },
+        .None => { return 4 },
+    }
+    match rows.get_mut(int.MAX) {
+        .None => { rows.push(Row { id: 8, contents: bytes() }) },
+        Some(_) => { return 5 },
+    }
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "list-lookup");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n8\n", b"");
+
+    let conflict = "rows.push(Row { id: 9, contents: bytes() })";
+    let invalid = source.replace("match set {", &format!("{conflict}\n    match set {{"));
+    rejected_at(&invalid, "B002", "live loan", conflict);
+}
+
+#[test]
 fn lookup_some_retains_backing_but_none_selection_does_not() {
     for conflict in ["values.push(30)", "let _=values", "let _=parent.len()"] {
         let source = format!(
