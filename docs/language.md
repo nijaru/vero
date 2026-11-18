@@ -1638,7 +1638,8 @@ metadata read. Replacing an independent owned descriptor does not retarget a ret
 reference; actual borrowed descriptor-slot leases remain and shared shells cannot
 call get_mut. Ordinary associated paths also work. Function values such as
 `Slice[int].get_mut` and `List[int].get_mut` fix the element type while borrowing
-the receiver anew on each call.
+the receiver anew on each call. You can omit the element type (`List.get_mut`)
+when a call or annotation determines it.
 
 The [imported generic cursor](../tests/fixtures/lookup/cursor.vro) composes Option,
 replace, matching, split_at_mut and get_mut. It takes out its ready remainder,

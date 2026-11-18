@@ -79,12 +79,13 @@ fn list_lookup_method_value_keeps_element_type_and_borrows_per_call() {
 fn main() -> I64 {
     var rows: List[int] = list()
     rows.push(4)
-    let find = List[int].get_mut
+    let find = List.get_mut
     match find(&mut rows, 0) {
         Some(row) => { *row = 5 },
         .None => { return 1 },
     }
-    match find(&mut rows, 1) {
+    let find_explicit = List[int].get_mut
+    match find_explicit(&mut rows, 1) {
         .None => { rows.push(6) },
         Some(_) => { return 2 },
     }
@@ -95,6 +96,13 @@ fn main() -> I64 {
     let directory = Directory::new();
     let binary = directory.build(source, "list-lookup-method-value");
     expect(&Command::new(binary).output().unwrap(), 0, b"11\n", b"");
+
+    rejected_at(
+        "fn main()->I64{let find=List.get_mut;0}",
+        "T001",
+        "cannot infer this type argument; write it explicitly",
+        "List",
+    );
 }
 
 #[test]

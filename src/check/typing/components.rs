@@ -32,17 +32,20 @@ impl Components {
 
     pub fn application(&mut self, span: crate::source::Span, terms: Vec<Ty>) -> Result<()> {
         let mut pending = terms.iter().collect::<Vec<_>>();
-        let mut alias = false;
+        let mut inferred_arguments = false;
         while let Some(ty) = pending.pop() {
             match ty {
                 Ty::TypeVariable(variable) => {
                     self.variable(*variable);
-                    alias |= matches!(variable, TypeVariable::Alias(..) | TypeVariable::Call(..));
+                    inferred_arguments |= matches!(
+                        variable,
+                        TypeVariable::TypeArgument(..) | TypeVariable::Call(..)
+                    );
                 }
                 _ => pending.extend(ty.terms()),
             }
         }
-        if alias {
+        if inferred_arguments {
             self.applications.insert(span, terms);
         }
         self.check_applications()
@@ -176,7 +179,13 @@ impl Components {
                     TypeVariable::Input(_) => "input result",
                     TypeVariable::Payload(_) => "pattern payload",
                     TypeVariable::Case(_) => "contextual enum",
-                    TypeVariable::Alias(_, _) => "alias argument",
+                    TypeVariable::TypeArgument(_, _) => {
+                        return Err(Diagnostic::new(
+                            variable.span(),
+                            "T001",
+                            "cannot infer this type argument; write it explicitly or add a type annotation",
+                        ));
+                    }
                     TypeVariable::Call(_, _) => "function type argument",
                 };
                 return Err(Diagnostic::new(

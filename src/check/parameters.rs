@@ -412,7 +412,7 @@ impl Scope {
             matches!(self.owner, Owner::Function(_)) || self.infer_types,
             "local type inference"
         );
-        Ty::TypeVariable(crate::ir::TypeVariable::Alias(span, index))
+        Ty::TypeVariable(crate::ir::TypeVariable::TypeArgument(span, index))
     }
 
     pub fn type_parameter(&self, name: &str) -> Option<TypeParameter> {
