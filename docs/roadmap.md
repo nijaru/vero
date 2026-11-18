@@ -190,11 +190,10 @@ stale. Align and review affected programs before dependent compiler work, as
    distinction between lower_bound's insertion position and exact lookup. Keep this
    progression readable as its relationships are qualified; do not bury it under
    more edge cases. The [runnable sort](../examples/basics/sort.vro) already covers
-   affine rows, a concrete-error function pointer and stable retry. Extend that
-   route to arbitrary comparator errors and retained callback state. Direct indexed
-   exchange across sibling slices is qualified for borrow-free affine rows. Generic
-   elements with opaque borrowing still use the separately checked helper; joint
-   access alone does not identify their distinct stored ownership graphs.
+   affine rows, a concrete-error function pointer and stable retry using `Slice.swap`.
+   Extend that route to arbitrary comparator errors and retained callback state.
+   The method keeps split and initialized exchange internal; separate tracking of
+   stored exclusive descriptors at indexed places is still a checker dependency.
 2. **Integrate the records application.** Build on the
    [everyday report](specimens/numeric-report/application/README.md) and
    [text index](specimens/text-records/README.md): load, validate, sort/index, query,

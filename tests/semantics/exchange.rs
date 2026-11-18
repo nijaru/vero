@@ -3,6 +3,67 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn slice_swap_checks_bounds_and_keeps_affine_rows_intact() {
+    let source = r#"
+struct Row['a] { id: I64, label: ByteView['a] }
+impl['a] Drop for Row['a] {
+    fn drop(self: &mut Row['a]) { let _ = print_i64(self.id) }
+}
+fn main() -> I64 {
+    var a = bytes()
+    a.push(b'A')
+    var b = bytes()
+    b.push(b'B')
+    {
+        var rows: List[Row] = list()
+        rows.push(Row { id: 10, label: a.view() })
+        rows.push(Row { id: 20, label: b.view() })
+        let view = rows.view_mut()
+        view.swap(0, 0)
+        assert(view[0].id == 10)
+        view.swap(0, 1)
+        assert(view[0].id == 20 && view[0].label.at(0) == b'B')
+        view.swap(1, 0)
+        assert(view[0].id == 10 && view[0].label.at(0) == b'A')
+        assert(view[1].id == 20 && view[1].label.at(0) == b'B')
+    }
+    a.push(b'!')
+    b.push(b'!')
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "slice-swap");
+    expect(&Command::new(binary).output().unwrap(), 0, b"10\n20\n", b"");
+
+    let readonly = source.replace("rows.view_mut()", "rows.view()");
+    let error = vero::check_source(&readonly)
+        .err()
+        .expect("a shared view cannot exchange elements");
+    assert_eq!(error.code, "B004", "{error:?}");
+
+    let empty = directory.build(
+        "fn main() { var values: List[int] = list(); values.view_mut().swap(0, 0) }",
+        "slice-swap-empty",
+    );
+    let output = Command::new(empty).output().unwrap();
+    assert_eq!(output.status.code(), Some(70), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("precondition failed"));
+
+    for (index, call) in ["view.swap(2, 2)", "view.swap(0, -1)"]
+        .into_iter()
+        .enumerate()
+    {
+        let source = source.replace("view.swap(0, 0)", call);
+        let binary = directory.build(&source, &format!("slice-swap-invalid-{index}"));
+        let output = Command::new(binary).output().unwrap();
+        assert_eq!(output.status.code(), Some(70), "{output:?}");
+        assert!(output.stdout.is_empty(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("precondition failed"));
+    }
+}
+
+#[test]
 fn indexed_swap_uses_disjoint_sibling_slice_authority() {
     let source = r#"
 struct Row { id: I64, payload: Bytes }

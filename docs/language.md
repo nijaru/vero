@@ -1519,14 +1519,10 @@ comparator function pointer, without boundary conversions. Its int caller and th
 [affine borrowed-row caller](../tests/fixtures/shared_search/main.vro) use the same
 algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
 [sort.vro](../examples/basics/sort.vro) adds a bounded stable mutable route using
-an indirect comparator with a concrete error, `split_at_mut`, and an ordinary
-`Sized` exchange helper. The comparator's refusal leaves the actual initialized
-permutation in place. Direct indexed `swap` across sibling slices uses proved
-joint exclusive access for borrow-free element types, including affine records.
-An element type with stored borrows or an opaque generic component still needs
-separately tracked storage; the generic example uses the helper for that reason.
-An opaque generic error from the indirect comparator is not supported. These examples do not deliver the complete
-trait-based algorithm specimen.
+an indirect comparator with a concrete error and `Slice.swap`. The comparator's
+refusal leaves the actual initialized permutation in place. An opaque generic
+error from the indirect comparator is not supported. These examples do not
+deliver the complete trait-based algorithm specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit
@@ -1667,7 +1663,15 @@ Zero-sized elements retain logical positions even when their addresses coincide.
 
 Dot splitting reborrows the sequence referent before evaluating mid. An immutable
 binding holding an exclusive slice can split; var is needed only to replace its
-descriptor. Nested splits, tuple field moves/destructuring, generic transport and
+descriptor. `view.swap(left, right)` requires an exclusive slice and checks both
+indexes before exchanging initialized elements. Equal valid indexes are a no-op;
+invalid indexes trap, even when equal. The standard method splits the slice and
+uses a separately checked exchange helper. It does not copy, allocate, or drop
+an element. Direct indexed `swap` across sibling slices can use their disjointness
+for borrow-free elements; tracking separate stored borrowers through coarse
+indexed places remains limited.
+
+Nested splits, tuple field moves/destructuring, generic transport and
 named public wrappers preserve actual ancestry and the checked result's joint access.
 For example, this generic helper can return both children after its local descriptor
 slot ends:
@@ -1940,7 +1944,7 @@ The 2026-11-16 [design corrections](core-design.md) also select bounded Array/Li
 slice-input views, guard-once per arm, uniform reference/carried result-origin
 elision and success-transparent catch. The current rules and qualification above
 still describe the older implemented behavior; adopting those contracts does not
-change it. List.pop, Slice.swap, TextBuilder.append_within and the
+change it. List.pop, TextBuilder.append_within and the
 [duplicated-owner diagnostics](core-design.md#duplicated-owner-diagnostics) are design
 API/diagnostic requirements until separately delivered. Runtime callable erasure
 remains an unselected interface question, not an accepted standard owner or an

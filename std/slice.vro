@@ -1,4 +1,21 @@
+# A named call keeps each acquired element slot distinct for opaque T.
+fn exchange_slots[T: Sized](left: &mut T, right: &mut T) { swap(left, right) }
+
 impl[T] Slice[T] {
+    pub fn swap(self: &mut Slice[T], left: int, right: int) {
+        let length = self.len()
+        assert(0 <= left && left < length)
+        assert(0 <= right && right < length)
+        if left == right { return }
+        if left < right {
+            let (low, high) = self.split_at_mut(right)
+            exchange_slots(&mut low[left], &mut high[0])
+        } else {
+            let (low, high) = self.split_at_mut(left)
+            exchange_slots(&mut high[0], &mut low[right])
+        }
+    }
+
     pub fn get['s](self: &'s Slice[T], index: int) -> Option[&'s T] {
         if index < 0 || index >= self.len() {
             None

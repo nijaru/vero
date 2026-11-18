@@ -1,13 +1,5 @@
 # Stable insertion sort over initialized elements. A refused comparison makes
 # no exchange; the caller retains the current permutation.
-fn exchange_slots[T: Sized](left: &mut T, right: &mut T) { swap(left, right) }
-
-fn exchange[T](data: &mut Slice[T], left: int, right: int) {
-    # The split proves that the two element places are disjoint.
-    let (low, high) = data.split_at_mut(right)
-    exchange_slots(&mut low[left], &mut high[0])
-}
-
 pub struct Refusal { pub key: int }
 
 pub fn try_insertion_sort[T](
@@ -21,7 +13,7 @@ pub fn try_insertion_sort[T](
             let left = slot - 1
             let smaller = before(&data[slot], &data[left])?
             if !smaller { break }
-            exchange(&mut *data, left, slot)
+            data.swap(left, slot)
             slot = left
         }
         index = index + 1

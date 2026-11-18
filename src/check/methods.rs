@@ -232,7 +232,10 @@ impl<'a> Names<'a> {
                         receiver,
                         destructor: *destructor,
                     };
-                    if super::reserved_name(&function.name)
+                    // The free exchange intrinsic and the embedded Slice method
+                    // are distinct lookup forms. Other reserved names stay reserved.
+                    let slice_swap = owner == Owner::Slice && function.name == "swap";
+                    if (super::reserved_name(&function.name) && !slice_swap)
                         || (!destructor && function.name == "drop")
                         || collision
                         || self
