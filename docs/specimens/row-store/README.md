@@ -57,8 +57,10 @@ Do not extrapolate its recovery to unknown T or Drop.
 
 The [native row-step control](../../../tests/fixtures/result_recovery/row_step/main.vro)
 qualifies a smaller route: a concrete function pointer returns the refused row,
-and an imported helper preserves the accepted prefix and deferred tail. It does
-not implement this specimen's generic iterator, collection policy, or closure.
+and a generic helper packages its result with the accepted prefix and deferred
+tail without requiring Copy. A separate caller instantiates that same helper
+with exclusive references and checks that the refusal keeps the original loan.
+Neither route implements this specimen's generic callback, iterator, or closure.
 
 The generic insert function forwards unknown T into any Store[T]; fold.try_run fixes
 its T and store type once while preserving fresh invocation borrows. The first

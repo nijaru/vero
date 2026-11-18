@@ -303,6 +303,10 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
         ),
         ("struct Factory[T]{make:fnptr()->T}", "owned opaque"),
         (
+            "struct Refused[T]{item:T}\nfn step[T](item:T,insert:fnptr(T)->Result[void,Refused[T]])->Result[void,Refused[T]]{insert(item)}",
+            "owned opaque",
+        ),
+        (
             "fn identity[T](value:T)->T{value}\nfn main()->I64{let f=identity[&'static I64];0}",
             "checked descriptor ports",
         ),

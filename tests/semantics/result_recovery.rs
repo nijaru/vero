@@ -36,8 +36,8 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
 
     // The callback cannot return an owner and leave its caller's original live.
     let invalid = library.replace(
-        "match insert(next) {",
-        "let result = insert(next)\n    let _ = next\n    match result {",
+        "let outcome = insert(next)",
+        "let outcome = insert(next)\n    let _ = next",
     );
     assert_ne!(invalid, library);
     directory.write("fold.vro", invalid);
@@ -46,6 +46,43 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
         .expect("use after move accepted");
     assert!(error.contains("B001: next was moved"), "{error}");
     assert!(error.contains("moved here"), "{error}");
+}
+
+#[test]
+fn imported_generic_outcome_keeps_refused_item_backing_live() {
+    let directory = Directory::new();
+    directory.write(
+        "fold.vro",
+        include_str!("../fixtures/result_recovery/row_step/fold.vro"),
+    );
+    let source = r#"
+import "fold.vro" as fold
+
+fn main() -> I64 {
+    var prefix = 1
+    var item = 2
+    var tail = 3
+    let outcome = fold.resolve(&mut prefix, Err(&mut item), &mut tail)
+    match outcome {
+        Err(refused) => { *refused.item = 9 },
+        Ok(_) => { assert(false) },
+    }
+    assert(prefix == 1 && tail == 3)
+    item
+}
+"#;
+    let entry = directory.write("main.vro", source);
+    let binary = directory.build_file(&entry, "row-step-borrowed");
+    expect(&Command::new(binary).output().unwrap(), 9, b"", b"");
+
+    let invalid = source.replace("match outcome {", "item = 4\n    match outcome {");
+    assert_ne!(invalid, source);
+    let entry = directory.write("invalid.vro", invalid);
+    let error = vero::compile(&entry)
+        .err()
+        .expect("the generic refusal still retains the original loan");
+    assert!(error.contains("B002: live loan"), "{error}");
+    assert!(error.contains("item = 4"), "{error}");
 }
 
 #[test]
