@@ -170,7 +170,7 @@ upgrade and another protocol acquisition; it is not given private access privile
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
 | `registry.reentrant_cleanup` | Detaching while the writer is held returns Busy. Destroying one displaced resource under that writer records Busy once; destroying the next after detach returns records ready once. Final strong release destroys the installed resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
-| `registry.recovery_helpers` | Fresh recovery returns 3; a helper's named-Copy receiver first refuses with the actual handle, which then recovers 5 after parameter cleanup; explicit-move forwarding recovers 7 immediately | One intentional duplicated-owner warning at recover_duplicate, no consuming-method magic or specialization-time acquisition change |
+| `registry.recovery_helpers` | Fresh recovery returns 3; a helper's named-Copy receiver first refuses with the actual handle, which then recovers 5 after parameter cleanup; explicit-move forwarding recovers 7 immediately; unique extraction returns 9 and a surviving weak handle cannot upgrade | One intentional duplicated-owner warning at recover_duplicate, no consuming-method magic or specialization-time acquisition change |
 
 Allocating Shared.new and collection setup explicitly unwrap their Result as
 fatal fixture caller policy, not an allocation invariant. BorrowCell.new remains
@@ -327,7 +327,7 @@ Item[origin s] predicate instead, the assignment would type-check and obstruct r
 ```vero
 fn stash_rejected[origin s](source: mut[s] SharedReplay) -> void {
     let first: Option[ByteView[origin s]] = None
-    let _ = iter.find_lending(source, fn[var first](item) {
+    let _ = iter.find_lending(mut deref source, fn[var first](item) {
         if let Some(previous) = ref first { return previous[0] == item.bytes[0] }
         first = Some(item.bytes)
         false

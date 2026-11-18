@@ -209,8 +209,12 @@ allocation or raw slice formation here:
   constructors select explicit error variants. Numeric conversion is explicit.
 
 Pool, lender, filter, mutable callback, refusal ownership, buffering and completion
-are not left behind an abstract boundary. Source and Writer are ordinary traits;
-the specimen supplies concrete implementations. Standard allocation/slice primitives
+are not left behind an abstract boundary. Source and the local Writer are ordinary traits; the specimen supplies concrete
+implementations. The local Writer combines progress and flush with fixed error
+types for these fault controls; it is not the standard `io.Write` or
+[`io.ProgressWrite`](../../core-design.md#buffered-writers-and-explicit-completion).
+When PrefixError offers its inner writer one byte, a reported count of two traps
+before translation even if two would fit the outer input. Standard allocation/slice primitives
 are the trusted boundary, not a second interpreter or inferred private-body authority.
 
 ## Attempts to break composition

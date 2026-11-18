@@ -98,5 +98,12 @@ pub fn recovery_helpers() -> bool {
         Ok(value) => { value == 7 },
         Err(_) => { false }
     }
-    fresh and refused and moved
+    let root = Shared.new(9).unwrap()
+    let weak = root.downgrade()
+    let extracted = (move root).try_unwrap().unwrap()
+    let closed = match weak.upgrade() {
+        Option.None => { true },
+        Some(_) => { false },
+    }
+    fresh and refused and moved and extracted == 9 and closed
 }

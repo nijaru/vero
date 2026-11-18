@@ -543,15 +543,15 @@ fn within_failures() -> bool {
 }
 
 fn within_spare_capacity() -> bool {
-    var bytes = match copy(b"e\xCC\x81\0") {
+    let bytes = match copy(b"e\xCC\x81\0") {
         Ok(bytes) => { bytes },
         Err(_) => { return false }
     }
-    if let Err(_) = bytes.reserve(64) { return false }
     var output = match text.TextBuilder.from_bytes(bytes) {
         Ok(output) => { output },
         Err(_) => { return false }
     }
+    if let Err(_) = output.reserve(64) { return false }
     if let Err(_) = output.append_within(1, 4) { return false }
     document.equal(output.as_bytes(), b"e\xCC\x81\0\xCC\x81\0")
 }

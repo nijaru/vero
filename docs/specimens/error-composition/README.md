@@ -84,8 +84,9 @@ an otherwise unconstrained integer uses i64. Its checked application must record
 that default; a numeric value of one alone would not establish the selected width.
 No later i64 annotation supplies that context in the driver.
 
-The outer keep default exposes Mark[i64] for `.Item(number)`, so ordinary scalar
-acquisition snapshots 7 and permits the subsequent write to number. Replacing its
+A `Mark[i64]` annotation on the item passed to `keep` explicitly fixes the scalar
+input, so ordinary Copy snapshots 7 and permits the subsequent write to number. `keep(.Item(number))`
+without other nominal context rejects: generic fallback does not discover the enum. Replacing its
 payload with ref number rejects: an owning i64 input is not a shared-view request.
 In `keep(Mark.Item(ref number))`, the constructor independently supplies Mark's
 identity; its reference payload infers before fallback and observes the updated 8.

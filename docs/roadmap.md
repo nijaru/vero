@@ -114,7 +114,6 @@ program benefit or conflict justifies it, not to preserve an obsolete draft.
 | Open question | Discriminating program or comparison |
 |---|---|
 | Broader reference transparency | The [selected reference-input contract](core-design.md#reference-inspection) remains the baseline. Broader operator read-through, automatic target snapshots and replacement descriptor syntax are unchosen. Compare concrete remaining friction in nested inspection, generic/helper extraction, captures, stored references and address spaces against explicit target access. Preserve actual leases and ordinary unknown-T ownership; compare complete semantics, not punctuation or a primitive-only exception. The [primary-source comparison](../comparisons/contracts.md#reference-transparency-and-source-clarity) separates current contracts from historical proposals and unfinished directions. |
-| Contextual generic inference predictability | Compare fallback-unlocked contextual constructors with qualified constructors and explicit annotations through the loader. Qualification may expose nominal identity earlier, but must not change reference acquisition or snapshot a payload. Compare diagnostic and editing costs while preserving fixed generic plans and exact operand types. |
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
@@ -476,8 +475,8 @@ core, not decisions waiting for the future diagnostic framework.
 Complete partial initialized records and generic custom Drop with the value/reference
 migration. Preserve the new disposal timing and explicit Copy promises in callers.
 Preserve exact-hole repair, no affine-field extraction through a Drop ancestor,
-and held-result checks against remaining cleanup. Preserve pre-arm match-head cleanup,
-pre-branch bool-condition cleanup, and per-operand logical cleanup while completing
+and held-result checks against remaining cleanup. Preserve pre-arm disposal of selected pattern residue while keeping match support
+through the surrounding full expression, pre-branch bool-condition cleanup, and per-operand logical cleanup while completing
 the remaining pattern-control forms. Freeze decisions before destruction and keep
 earlier outer call preparations outside each inner region. Preserve
 [Copy-only consuming patterns](design-witnesses.md#copy-bindings-under-custom-drop):

@@ -911,11 +911,13 @@ controls under [Core's preparation lifecycle](core-design.md#call-preparation-an
   published view and any protected outgoing error's loans survive cancellation;
   recovery cannot reuse the target exclusively while either is retained. An outer
   still-continuable boundary keeps its own reservations.
-- For fields declared a,b,c but initialized b,a followed by failure in c, destroy
-  acquired fields a then b, without the incomplete whole-value Drop hook. For written
-  capture entries b,a followed by failure, destroy b then a. Auxiliary owners retain
-  their ordinary region order; reservation never turns acquired fields/captures into
-  reverse-order anonymous temporaries.
+- For fields declared a,b,c, prepare observable guards 1,2 then propagate failure
+  while evaluating c. A field literal, a direct constructor and a full-arity
+  constructor pointer all clean 2,1, without calling the incomplete value's Drop.
+  Changing written preparation order changes the failure trace; changing only the
+  constructor spelling does not. Written capture entries 1,2 then failure also
+  clean 2,1. Completed products/environments retain their own normal order.
+  Auxiliary owners retain their ordinary regions.
 
 ## Assignment observes the complete old RHS
 

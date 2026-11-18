@@ -207,7 +207,8 @@ fn contextual_defaults() -> bool {
     let byte: u8 = 11
     let .Item(third) = Mark.Item(byte) else { return false }
     var number: i64 = 7
-    let snapshot = keep(.Item(number))
+    let item: Mark[i64] = .Item(number)
+    let snapshot = keep(item)
     number = 8
     let descriptor = keep(Mark.Item(ref number))
     let .Item(saved) = snapshot else { return false }

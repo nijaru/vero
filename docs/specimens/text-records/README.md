@@ -54,7 +54,7 @@ fails the driver; main returns 0 only when all cases pass.
 | `range_failures` | Interior empty slice fails; its error survives fallible append; outside/negative slices fail Bounds; empty boundary and empty append succeed; explicit independent Text copy then append produces `éxéx` | Nonborrowing errors across continuing growth, ordinary overlap exclusion, visible temporary/copy cost when a range really is output-derived |
 | `generated_output_reuse` | The formatter changes `é&` into `é&amp;` directly in output and runs once; saved bytes [4,11) produce exact `one=é&amp;|two=é&amp;` | Output-derived reuse without source replay, temporary substring or overlapping view |
 | `within_failures` | Invalid empty/start/end boundaries and negative/reversed/outside ranges leave `éé` unchanged; Bounds wins over an invalid start boundary, and start wins over end; pure retained Boundary(1) survives append; valid end-empty and range duplication produce `ééé` | Entry-range validation, error independence, no partial insertion |
-| `within_spare_capacity` | Reserve byte capacity before converting the actual buffer; duplicate the combining mark plus NUL, yielding bytes `65 CC 81 00 CC 81 00` | Scalar versus grapheme boundaries, embedded NUL, existing capacity; no measured allocator-call claim |
+| `within_spare_capacity` | Reserve capacity on the existing builder; duplicate the combining mark plus NUL, yielding bytes `65 CC 81 00 CC 81 00` | Scalar versus grapheme boundaries, embedded NUL, existing capacity; no measured allocator-call claim |
 | `fallible_preview` | First preview accepts 6 bytes; second accepts 5 before refusal, total 11; historical error permits a raw `|` readiness control, no flush | Per-callback error coordinates are not a render cursor; partial external bytes survive local Text cleanup |
 | `observer_ownership` | First callback emits the actual watched error; observer guard drops once while error remains live; missing name invokes no callback and drops both captured owners | Protected generic E, initialized capture detachment, cleanup on invoked and never-invoked paths |
 | `resumable_report` | After Document cleanup, first send accepts 12 report bytes while sink emitted 11 and buffer retains `C3`; Text slicing at cursor 12 fails Boundary; move report and resume byte suffix `A9 LF`; downstream flush fails after all 14 bytes; retry completion, yielding exact report once and two flush calls | Valid owned Text with an interior-scalar delivery cursor, retained old-buffer bytes, historical error, no rerendering or prefix replay |
@@ -193,8 +193,8 @@ owner-identity tokens, snapshots or permissions for later destructive edits.
 The [standard API contract](../../core-design.md#text-storage-and-views) owns validation,
 reservation, refusal and complexity. within_failures keeps a pure error across later
 editing and tests bounds before scalar boundaries, including empty ranges.
-within_spare_capacity deliberately prepares an existing reserve through Bytes and
-transfers that actual buffer into TextBuilder. It does not infer an allocator count
+within_spare_capacity reserves additional bytes on the initialized TextBuilder
+before appending its own range. It does not infer an allocator count
 from bytes alone. Forced growth, deterministic size/layout refusal, unchanged
 capacity and real allocator-refusal behavior still need separately qualified runtime
 checks. No Vero checking, native execution, allocation injection or speedup follows

@@ -274,8 +274,8 @@ constant-expression rules in section 6, not arbitrary compile-time execution.
 ### Declarations, modules, and lookup
 
 A canonical directory is one module. Its immediate .vro files share declarations,
-nominal ownership and privacy; subdirectories are separate modules. File splitting
-within that directory changes neither identity nor visibility. Source filenames/spans
+nominal ownership and privacy; subdirectories are separate modules. File splitting within that directory preserves identity and visibility when the
+moved declarations retain their effective imports, aliases and trait scope. Source filenames/spans
 are diagnostic locations, not another nominal owner; derived anonymous identities
 remain associated with their canonical enclosing declaration. There is no part
 declaration, required index filename, executable top-level code or file-order
@@ -1581,8 +1581,11 @@ succeeds before publication, or refusal preserves the original allocation, capac
 and initialized contents. Relocation transfers existing elements without invoking
 their Drop hooks. Covered subsequent pushes require no further allocation while
 that capacity remains available and intervening insertions have not consumed the
-reserved space. This is a public reservation
-contract, not an assumption about a particular growth factor.
+reserved space. Successful incremental growth has amortized O(1) element relocation
+per single-element push, excluding explicit capacity changes, allocation work and
+refused attempts. No particular growth factor is promised. A preferred growth target
+beyond count/layout limits is not itself a CapacityOverflow when the required layout
+fits; choose a legal growth target.
 
 A List also provides ordinary fallible bulk copying:
 
@@ -1684,8 +1687,9 @@ when the application requires small retained storage or unique old-buffer recove
 
 Select reference counting, not tracing collection, for the initial managed values.
 A strong handle retains its backing. Last strong release first makes weak upgrades
-fail, then immediately runs payload cleanup and releases that backing through its
-recorded allocator; reentrant cleanup cannot resurrect the root.
+fail, then immediately runs payload cleanup and relinquishes payload ownership;
+reentrant cleanup cannot resurrect the root. Physical reclamation uses its recorded
+allocator and is subject to the control-block lifetime below.
 Nested destruction follows the ordinary specified field order. It is not deferred
 to an unspecified collector, worker, or later allocation. Count overflow traps
 rather than wrapping. Duplication allocates no backing and calls no user copy hook;
@@ -1746,8 +1750,12 @@ Weak[T] is also Copy without T:Copy, retaining only its control block. Weak.new(
 creates an empty weak handle without allocation or a T. It does not keep T alive.
 Shared.downgrade borrows a strong handle to create a weak one. An upgrade either
 returns a new strong handle to the
-same live allocation or None. The control block survives until the last weak handle
-ends. Strong cycles are not collected and can retain resources indefinitely; weak
+same live root or None. Closing upgrades starts teardown, not control-block
+reclamation. Teardown holds a control-block claim through payload destruction or
+unique extraction, including reentrant cleanup that releases the last weak handle.
+Reclaim the control block only after teardown and all weak claims end. If payload
+and control block share an allocation, that allocation also waits for both; this
+never delays logical payload destruction. Strong cycles are not collected and can retain resources indefinitely; weak
 edges or explicit cycle breaking are the application's responsibility. Weak upgrade
 and strong-count changes are synchronized. Ownership counts are atomic; this does
 not synchronize payload mutation or make arbitrary T safe to send or share.
@@ -2251,21 +2259,26 @@ retain their separate rules; elided input origins create no extra explicit vecto
 Resolve each local inference region in these stages:
 
 1. Expose input shapes supplied independently by public declarations, explicit type
-   arguments, annotations and expected contracts. Select shared-input adjustment
-   under section 2; infer otherwise unknown value inputs from operands' own types,
-   including reference layers. Saturate the resulting public argument and callable
-   constraints. Operand-driven discovery of a reference type does not reclassify a
-   value input as a borrowing input. Include the checked applicability constraints
-   of omitted value arguments as public argument constraints before fallback or
-   acquisition-plan freezing. Supplied arguments activate none of their defaults'
-   constraints; no initializer executes during inference.
+   arguments, annotations and expected contracts. First saturate exact constraints
+   from ordinary value operands, result/expected types, callable contracts and
+   omitted-argument applicability, without using target suggestions from unresolved
+   shared inputs. Then resolve independently exposed shared inputs under section 2:
+   use fixed targets where known, otherwise collect immediate target suggestions
+   jointly. For `fn probe[T](view: ref T, exact: T) {}` and `r: ref int`,
+   `probe(r, r)` fixes T to `ref int` from `exact` and borrows the slot of r for
+   `view`. Swapping formal and actual positions preserves that choice. If a circular
+   dependency would require guessing a target to choose a public contract, require
+   an annotation. Operand-driven discovery of a reference type does not reclassify
+   an otherwise unknown value input as borrowing. Supplied arguments contribute no
+   default applicability; no initializer executes during inference.
 2. At a fallback boundary, collect declared defaults for every eligible unresolved
    parameter before applying any of them. Install each declared fallback at most
    once and solve those equations together, including dependencies on earlier
    arguments. Defaults attached to the same unresolved inference root must agree;
    traversal order cannot suppress a competing default.
-3. Propagate newly exposed public contracts, including contextual enum identities.
-   Newly exposed holes undergo ordinary inference and operand fallback before their
+3. Propagate newly exposed public contracts. Generic fallback cannot discover the
+   nominal identity behind a contextual enum case. Newly exposed holes otherwise
+   undergo ordinary inference and operand fallback before their
    own default boundary. A still-unresolved dependency is not another choice of the
    same fallback. Never reopen a determined argument to improve a bound, permission
    or later default.
@@ -2289,10 +2302,11 @@ and u8 defaults on the same still-unbound local root reject together. Explicit
 arguments or independent constraints can fix that root before either default applies.
 
 
-A generic fallback may unlock a contextual enum identity, not convert a payload.
-With outer default Mark[i64], `keep(.Item(ref number))` rejects: ref i64 is not i64.
-Qualified `keep(Mark.Item(ref number))` may infer Mark[ref i64] before fallback
-and retains the actual loan. A Mark[i64] annotation rejects either reference payload.
+A generic fallback cannot discover a contextual enum identity. An otherwise
+unconstrained `keep(.Item(number))` rejects even with outer default Mark[i64];
+bind `let item: Mark[i64] = .Item(number)` and pass `item` to fix the owning scalar input. Qualified
+`keep(Mark.Item(ref number))` may infer Mark[ref i64] before fallback and retains
+the actual loan. A Mark[i64] context rejects a reference payload.
 
 An unapplied named generic function preserves declaration binders, labels and
 requirements and canonical declaration identity as a static function item. Its
@@ -2425,7 +2439,8 @@ Each initializer has an independently established result-type scheme D and finit
 applicability equalities obtained by ordinary bounded matching of D to its parameter
 type P, retaining the existing adjustments for independently exposed input shapes.
 Uniform defaults need no extra equalities. Establish this scheme using declaration-
-local checking and its ordinary literal inference, not a future caller's chosen type;
+local checking, including any parameter type context already fixed by the declaration
+(`minimum: u64 = 0` checks the literal as u64), not a future caller's chosen type;
 unresolved schemes or cyclic inference do not authorize a guess or body recheck.
 Default types use the declaration's public binders and existing checked type
 identities, including static items, opaque results and literal families with their
@@ -2602,8 +2617,9 @@ constructor function values. They do not abbreviate record constructors, arbitra
 static members, methods or constants. A bare identifier keeps its existing binding/
 value lookup; leading dot explicitly requests a case and never searches local names.
 
-The enum identity must be determined by ordinary public type constraints independently
-of the case name. An annotation, a scrutinee, a selected parameter/result contract,
+The enum identity must be determined by ordinary public type constraints before
+generic fallback and independently of the case name. Once the identity is known,
+its remaining arguments may still infer or use their ordinary defaults. An annotation, a scrutinee, a selected parameter/result contract,
 or later local uses may supply it. Constraints may flow through constructors and
 ordinary generic call/callable contracts: `lookup.ok_or(.Missing(name))` and
 `result.map_err(.Read)` are admitted when the selected public Result interfaces
@@ -3018,8 +3034,8 @@ explicit.
 
 
 A trait requirement's concrete defaults belong to its canonical declaration and are
-inherited by overrides, not replaced by concrete versus trait spelling. They check
-at fixed types across the declared domain. Parameter slots map by public position,
+inherited by overrides, not replaced by concrete versus trait spelling. They use the trait's declared domain and the initializer's own checked
+applicability, as specified under [value defaults](#value-defaults-and-call-shape-contracts). Parameter slots map by public position,
 not body-local names. Auxiliary regions and failure exits follow ordinary invocation.
 Formatting preserves written versus inherited result annotations.
 
@@ -3580,8 +3596,8 @@ choose a different source capture policy.
 Explicit borrowed initializers acquire exactly their written reference layer, not
 an implicit owner borrow. A plain reference capture is still a descriptor. Capture
 initializer failure belongs to the surrounding admitted region, not the callback.
-Interrupted construction destroys completed captures in construction order while
-protecting the outgoing value; initializer auxiliaries keep ordinary region order.
+Interrupted construction destroys prepared captures under [ordinary interruption
+cleanup](#interrupted-preparation-and-destruction), not completed-environment cleanup.
 
 Capture permissions and invocation access serve different purposes. A plain
 anonymous `fn` without explicit self infers the required shared, exclusive or owning
@@ -4009,11 +4025,12 @@ extension or a private harmless-destructor exception.
 ### Interrupted preparation and destruction
 
 Prepared operands are retained until transferred, their call/construction preparation
-finishes, or that boundary is abandoned. Abandoned record/variant construction
-cleans acquired fields in declaration order, not reverse temporary-completion order;
-its incomplete whole-value Drop hook does not run. Completed capture entries clean
-in construction order. Reservation cancellation does not reclassify those owners
-or erase loans published by their cleanup. Interleaved lexical/expression regions unwind
+finishes, or that boundary is abandoned. Protect the outgoing value and cancel
+only abandoned reservations. Undelivered prepared owners clean in reverse completion
+order within their preparation region. This includes record/variant literals,
+direct and indirect constructor calls and capture construction. There is no partial
+whole-value Drop hook. A completed aggregate or environment follows its own normal
+cleanup order. Cancellation neither rolls back effects nor erases published loans. Interleaved lexical/expression regions unwind
 innermost first. Return/break/propagation acquisition occurs before remaining cleanup; cleanup
 cannot invalidate a held result. Partial records clean up only present descendants;
 conditional presence uses conditional destruction flags. Trap, allocator termination,
@@ -4098,7 +4115,7 @@ integer; typed operands never change width or arithmetic policy retrospectively.
 participate in numeric-literal fallback or contextual width selection.
 
 Lengths, capacities and positions in one collection use int, with valid lengths
-in 0..int.max. Negative get/get_mut indexes return None; indexing traps. Slicing
+satisfying `0 <= len <= int.max`. Negative get/get_mut indexes return None; indexing traps. Slicing
 requires `0 <= start <= end <= len`, and split positions require `0 <= mid <= len`;
 fallible slicing reports Bounds for violated bounds. Array lengths must be
 nonnegative constant ints. Object byte extents, rounded layouts and collection
@@ -4380,6 +4397,7 @@ impl TextBuilder {
     pub fn from_bytes(bytes: Bytes) -> Result[Self,InvalidText]
     pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
     pub fn as_bytes[origin a](self: ref[a] Self) -> ByteView[origin a]
+    pub fn reserve(self: mut Self, additional: int) -> Result[void,alloc.AllocationError]
     pub fn append(self: mut Self, part: TextView) -> Result[void,alloc.AllocationError]
     pub fn append_within(self: mut Self, start: int, end: int)
         -> Result[void,AppendWithinError]
@@ -4420,7 +4438,11 @@ covering the full accepted backing. Named Copy values must be moved into recover
 an ordinary read preserves an alias. Static backing or incompatible representations
 may refuse rather than allocate or copy. A copying conversion has a separate name.
 
-Builder append preserves UTF-8 without rescanning validated prefixes. It
+Builder `reserve` uses the List reservation contract with additional bytes: it
+preserves length and UTF-8, leaves contents and capacity unchanged on refusal, and
+covers subsequent valid `append` and `append_within` additions while that capacity
+remains. It does not reserve `freeze` metadata. Builder append preserves UTF-8
+without rescanning validated prefixes. It
 preflights the whole addition before insertion; refusal preserves actual contents
 and capacity, including deterministic int/layout limits. Empty input allocates
 nothing. No further recoverable allocation/callback occurs after copying starts.
@@ -4835,21 +4857,41 @@ Filesystem PathSource uses the explicit shared projection in [bounded filesystem
 ### Buffered writers and explicit completion
 
 Flushing is not atomicity: failure may follow partial bytes or all bytes plus a
-failed flush. Errors without progress counts do not permit safe full-input retry. General writers provide:
+failed flush. Neither `io.Write` nor `io.Output` alone promises a retry offset.
+Resumable byte delivery instead uses the separate `io.ProgressWrite` capability:
+
+```vero
+pub struct WriteFailure[E] { pub accepted: int, pub cause: E }
+pub enum WriteAllCause[E] { Refused(E), NoProgress }
+pub trait ProgressWrite {
+    type Error
+    fn write(self: mut Self, input: ByteView) -> Result[int,WriteFailure[Self.Error]]
+}
+pub fn write_all_progress[W: ProgressWrite](mut writer: W, input: ByteView)
+    -> Result[void,WriteFailure[WriteAllCause[W.Error]]]
+```
+
+The wrapper retains the actual typed cause without allocation or conversion.
+`ProgressWrite` does not imply flush or install a blanket `Write` implementation.
+An ordinary `Write` adapter can delegate its `write_all` to `write_all_progress`;
+it may expose or deliberately discard the count according to its own error contract.
+Completion remains separate:
 
 | Operation | Contract |
 |---|---|
-| write(input) | Result[int,WriteError], possibly a prefix accepted |
-| write_all(input) | Result[void,WriteError], cumulative accepted count on error |
 | flush() | Drain pending data downstream and successfully flush it; retain unaccepted/pending state on failure |
 | finish() | Consume and perform specified fallible completion/release |
 | sync/durability operation | Separate explicit durability guarantee |
 
-Both successful counts and WriteError.accepted must be in 0..input.len(); the
-error owns its cause. A protocol violation traps before progress arithmetic rather
-than being clamped or reclassified as recoverable I/O failure. Acceptance includes
-owned buffering, not merely OS submission. write_all converts a nonempty
-zero-count success into NoProgress rather than looping; empty writes succeed with zero.
+Every progress count, on success or failure, is relative to the exact slice offered
+and satisfies `0 <= accepted <= input.len()`. Check it before advancing a cursor
+or translating it into an outer input's coordinates, even when the translated count
+would fit the outer range. A violation traps. Acceptance includes owned buffering,
+not merely OS submission. `write_all_progress` accumulates counts across attempts,
+returns the actual cause in `Refused` on the first error, and returns `NoProgress`
+on a nonempty zero-count success. It succeeds on empty input without calling the
+sink. Progress does not guarantee liveness or retryability: the concrete writer's
+error contract must say whether the same logical output remains live for retry.
 Buffered construction is fallible and returns a live underlying writer on allocation refusal. Retained bytes are copied
 into owned storage, never a silently retained caller view.
 
@@ -4878,7 +4920,7 @@ Scoped helpers are ordinary library code. The chosen owned-output helper is:
 
 ```vero
 enum CompletionError {
-    Drain { error: WriteError, release: Option[CloseError] },
+    Drain { error: WriteFailure[WriteAllCause[IoError]], release: Option[CloseError] },
     Flush { error: FlushError, release: Option[CloseError] },
     Release(CloseError),
 }
@@ -5454,7 +5496,10 @@ value-default availability, checked default result types and applicability equal
 formation/backing obligations, bounds and origin relationships, associated equations,
 canonical root identities/export boundaries, opaque dependency/family identity,
 visibility/construction rights and checked
-Copy/variance/inhabitation promises. Preserve every retained requirement, including
+Copy/variance/inhabitation promises. Preserve ordered public constructor slots even
+when field names and types would otherwise sort identically: swapping two fields of
+`Pair(int, int)` can change `Pair(1, 2).left` and must appear in the diff. Preserve
+every retained requirement, including
 phantom/erased arguments.
 Normalized input contracts, not target-binder versus descriptor local spelling,
 determine interface identity. Publish only actually promised layout/target facts;
