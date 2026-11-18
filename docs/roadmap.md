@@ -85,19 +85,21 @@ control; the lending variant additionally needs origin-indexed result families a
 retained-candidate loans. The [row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
 now packages an already-produced outcome generically. First qualify the
 [generic forwarding refactor](design-witnesses.md#fallible-collection-ownership):
-produce the result through an indirect call before adding the fold loop. Establish
-which supplier and cleanup guarantees the callable interface publishes and check
-target adaptation against them before specialization can erase the distinction
-between rigid T and a concrete type. Invocation must use the interface guarantee,
-not one named target's proof; an unknown supplier is not an absent supplier.
+produce the result through an indirect call before adding the fold loop. Start
+with a conservative ownership and loan envelope for owned inputs and one active
+result arm. Retain every input dependency the instantiated interface can carry
+into that arm, and model cleanup of inputs not retained by the result. A result
+with no caller-owned dependency is not necessarily absent: a concrete target can
+construct a fresh owner. Check function-item adaptation against the same interface
+before lowering; an invocation must not use a selected target's private proof.
 In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
 shows that matching input/output types do not promise to return the same owner:
 one target returns the input, and another destroys it and builds a replacement
 borrowing from a separate argument. A model that unions only whole-T suppliers
 would miss that second loan. Do not infer whole-owner transport from type equality
-after specialization. First decide how a callable interface either preserves that
-loan conservatively or excludes the target at adaptation; do not change the
-meaning of existing concrete pointers. The
+after specialization. Use the ordinary unrestricted interface first, not a new
+annotation that excludes replacements. Revisit a more precise contract only if a
+real caller needs a guarantee beyond ordinary result usability and origin bounds. The
 [two-input control](../tests/fixtures/result_recovery/row_step/callback_supplier.vro)
 keeps both possible loans live through one concrete pointer type. The generic
 route also needs target adaptation: specializing `first[T,U](T,U) -> T` to

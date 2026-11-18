@@ -2976,9 +2976,7 @@ fn advance[T](callback: fnptr(T) -> Result[T, T], row: T) -> Result[T, T] {
 ```
 
 Keep the runtime choice of accept/refuse. Move the helper into the imported
-library so its definition checks without either target body. The spelling above
-is the usability target, not a decision to encode a supplier guarantee in every
-pointer type. The result must permit mutation
+library so its definition checks without either target body. The pointer is an ordinary callable type, not a promise to return its input. The result must permit mutation
 through the returned row and still reject a direct write to its backing storage
 before that row ends. The original row must not be usable after delivery. Run
 both branches with the original Drop trace. Then repeat with two separately
@@ -2987,10 +2985,11 @@ keep both possibilities until the public result distinguishes them, rather than
 assuming that the first input is returned. A callback that actually promises to
 return its refused input does so by its API's behavior, not by type equality.
 The [concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
-must still run unchanged. Also pass that replacement-capable pointer to the generic
-helper: either its public contract is sufficient and the actual replacement and
-Drop trace are preserved, or adaptation rejects at the interface boundary. It must
-never silently acquire a promise to return the original input.
+must still run unchanged. Extend the generic helper with a second argument
+of independent type U, then pass the replacement-capable pointer through it.
+Retain the loan from the separate argument while the result is held, and preserve
+the replacement's label and the Drop trace. The generic helper must not require
+T and U to coincide or the callback to return its original row.
 
 This deliberate owned handoff is not mandatory collection syntax. Borrowing source
 and target can leave them caller-owned while returning just the refusal. A general

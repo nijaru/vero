@@ -3383,8 +3383,20 @@ and captured implementation origins cannot be promoted to universal binders. The
 are public interface instantiations/adaptations, not source rechecking. A noncapturing closure may become an expected compatible pointer;
 capturing closures never implicitly become pointers. Direct and indirect calls with
 the same caller interface have the same argument acquisition/reservation rules,
-independent of target-body
-knowledge. Taking a bound method requires an explicit closure; no hidden environment
+independent of target-body knowledge.
+
+An enclosing rigid type parameter does not make its function pointer parametric in
+that type. In `advance[T](step: fnptr(T) -> Result[T,T], item: T)`, the helper is
+checked for any permitted T, but `step` at a concrete instantiation may have been
+written specifically for that T. Either arm can carry a replacement. Invocation
+must preserve dependencies that the instantiated interface permits, including
+loans supplied through a differently typed argument; it must also account for
+cleanup of acquired inputs. The result is usable as T, not evidence that a
+particular input survived, that a particular dependency ended, or that cleanup
+had no effect. Reusing a named generic definition's whole-value proof for an
+unrestricted pointer is not a valid implementation of this contract.
+
+Taking a bound method requires an explicit closure; no hidden environment
 allocation or receiver lifetime extension is introduced.
 
 A nominal type exposes one callable contract through a public inherent `call`
