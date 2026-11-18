@@ -863,10 +863,16 @@ is therefore an alternative, not a prerequisite for a unified Vero print.
 Vero selects a general checked applicability contract for each default, not a print
 exception: omission adds its ordinary matching equalities before generic fallback;
 a supplied argument activates neither those equalities nor its initializer. The body
-keeps its original universal contract. Swift's independence restrictions prevent
-implicit type joining; Vero's strict equality model can instead diagnose conflicting
-shared-binder defaults without a join. This adds default-local refinement checking,
-public type/applicability metadata and diagnostics, not free inference from bodies.
+keeps its original universal contract. Swift 5.7 restricts the inferred binder to
+one parameter location and restricts same-type links to binders not inferred by that
+expression. That narrower rule would still cover the report's default writer and
+policy. Vero instead uses the same exact equality for written and omitted operands:
+compatible constraints agree and incompatible ones diagnose at the call. It needs
+no declaration-level test of which slots may share a binder and no common-type
+search. The trade-off is that an all-omitted call can reject even though supplying
+one argument works. The shared-binder pair in the report is an inference control,
+not an application requirement. This adds default-local refinement checking and
+interface metadata, not inference from bodies.
 
 The result is print(values,to:mut writer), with stdout selected on omission and the
 actual W.Error retained on explicit sinks. A runtime flush flag cannot remove an
@@ -883,6 +889,11 @@ Vero's invocation-time default evaluation remains distinct from Python's
 [definition-time defaults](https://docs.python.org/3.15/tutorial/controlflow.html#default-argument-values).
 [Kotlin's call rules](https://kotlinlang.org/spec/expressions.html#function-calls-and-property-access)
 provide the contrasting written-operand order followed by omitted initializers.
+[C++23 draft N4950](https://timsong-cpp.github.io/cppwp/n4950/temp.deduct.type)
+excludes a parameter using a default argument from template deduction. That
+alternative needs a separate generic default or an explicit wrapper for this report;
+plain wrappers could preserve the same write/error and flush behavior, at the cost
+of a second name and no single exact item for both call shapes.
 None of these comparisons executes Vero or establishes its error, backing or
 optimization contracts. Swift's
 [typed pack proposal](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0393-parameter-packs.md)

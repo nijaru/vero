@@ -27,7 +27,7 @@ Once implemented, the required outcome is exit zero with no stdout or stderr.
 | Mixed capture construction | `capture_remainder` | Explicit initialization retargets the outer shared descriptor to second; inferred value capture then duplicates that descriptor; subsequent outer rebinding does not retarget it; the unused guard drops once |
 | Consuming completion | `consuming_cleanup`, `with_completion`, `finish`, `completion_ownership` | A consuming call destroys a read-only body's affine captured guard; failed completion destroys produced U, success returns actual U; every guard drops once |
 | Admission/retry | `admitted`, `admission_retry` | Explicit self returns pending work intact rather than reconstructing captures |
-| Callback scope and cleanup | `scoped.nested`, `scoped.check` | Success returns the actual receipt after AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the failed buffer; skipped captures clean up; mutable invocation repeats; Copy permits consuming copies |
+| Callback scope and cleanup | `scoped.nested`, `scoped.check` | Success returns the actual receipt after AB and one flush; body refusal drops it and discards pending A; completion refusal drops it but returns the failed buffer; a skipped borrowing callback leaves the receipt live, then a skipped owning callback drops it once; mutable invocation repeats; Copy permits consuming copies |
 | Lending callback | `viewer`, `peek`, `labeled_viewer`, `peek_labeled`, `bounded_viewer`, `peek_bounded`, `lending_counter`, `tick`, `external_view`, `external_labeled`, `lending_callbacks` | Receiver-lending borrows actual environments; static labels do not erase loans; a stated mixed-input relation survives short-lived limits; external-data results can outlive callback metadata |
 
 ## Authoring and refactoring
@@ -45,7 +45,12 @@ a helper needs a larger record. Indexing still selects the base path rather than
 effectful runtime element; bounds/index work remains at invocation. Explicit `[value]`
 and final `..` select value acquisition (Copy snapshots or affine transfers). Escape
 failure never retries as ownership; returned readers need explicit value capture.
-Owned slots are not made writable by inferred invocation access: use explicit var
+In `scoped.skipped`, consuming invocation alone does not transfer a borrowed
+receipt. Changing the body from inspecting its field to consuming the receipt
+transfers it at construction, even though `skip` never invokes it. A use of the
+receipt after the second call must diagnose that move, pointing to the consuming
+use in the body. An explicit `[receipt]` can pin that handoff. Owned slots are not
+made writable by inferred invocation access: use explicit var
 for private writable state. The immutable-descriptor caller exercises
 [unique-immutable inferred capture](../../core-design.md#contextual-closures-and-captures),
 not a writable metadata slot or an ordinary shared reference with extra authority.

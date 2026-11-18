@@ -5440,6 +5440,9 @@ from shared or writable-storage borrowing; do not print it as an ordinary ref ty
 with stronger authority. Retain source provenance rather than presenting lowered
 temporary fields as new reservation eligibility. A conflict explains the selected
 view and real storage lease; suggest explicit borrowing only where that child is legal.
+When inferred capture makes a later use invalid, identify the construction site,
+selected capture path and mode, and body use requiring that mode. For an inferred
+transfer, make clear that the move happened at construction, not invocation.
 Mark local implementation information as local rather than an exported guarantee.
 Show capture acquisition and cleanup order, distinguishing written entries from
 declaration/path-ordered inferred captures, their access demands and subsumed field paths. This makes a helper extraction
@@ -5469,7 +5472,10 @@ formation/origin obligations, static callable binders and fixed receiver access.
 Show existing reachable anonymous default identities with their exposed properties,
 not their hidden representation or new construction rights. Node inspection distinguishes a retained
 item declaration from a full-arity projection or abstract callable contract.
-Show invocation-local default backing as a region constraint, not a static origin
+At a call, show which slots were omitted and the type constraints they contributed;
+a conflict identifies the omitted slot and the competing written argument, explicit
+application, expected type or other omitted slot. A full-arity call reports no
+active default constraints. Show invocation-local default backing as a region constraint, not a static origin
 or runtime solver identity. Reachable private identities do not imply accessible
 constructors/fields. Aliases retain canonical declaration identity in both text and
 JSON; these facts come from the same checked public interface.

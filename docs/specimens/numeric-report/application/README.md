@@ -200,9 +200,12 @@ A runtime choice between distinct declarations cannot unify their defaults merel
 because full signatures agree. Public lookup and receiver access still apply.
 Default-only equalities never enter the full generic body or an unused pointer
 projection. Explicitly applying default_identity[u64] while omitting its u8 value
-rejects; conflicting omitted defaults diagnose instead of joining types. Unknown
-T copying still needs declaration evidence, and a default borrowing dead invocation
-backing cannot escape. The guarded factory's own result type establishes P; a
+rejects at that slot. Change `default_pair`'s first default to `3i64`: omitting both
+must diagnose the two conflicting defaults, while supplying `first: 5u8` leaves
+only the second default active and still yields `(5u8, 4u8)`. The generic and
+pointer full-arity controls still add no default constraints. Unknown T copying
+still needs declaration evidence, and a default borrowing dead invocation backing
+cannot escape. The guarded factory's own result type establishes P; a
 provided closure neither has that type nor inherits its refusal path.
 
 The counter default only reads receiver state before body entry; it leaves no child

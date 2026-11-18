@@ -68,8 +68,10 @@ fn skip[F](body: F) -> bool where F: consume fn() -> void { false }
 
 fn skipped(drops: mut int) -> bool {
     let receipt = Receipt { value: 7, drops: mut deref drops }
-    let result = skip(consume fn[receipt]() { let _ = receipt })
-    not result and deref drops == 1
+    let observed = skip(consume fn() { let _ = receipt.value })
+    let still_owned = receipt.value == 7 and deref receipt.drops == 0
+    let consumed = skip(fn() { let _ = receipt })
+    not observed and still_owned and not consumed and deref drops == 1
 }
 
 fn repeat[F](var body: F) -> (int, int) where F: mut fn() -> int {
