@@ -122,7 +122,7 @@ fn contract_supported(
         if matches!(leaf, Leaf::Family(_)) {
             return Err(unsupported(
                 span,
-                "indirect calls cannot yet produce owned opaque families; use a concrete result or a reference shell",
+                "the compiler does not yet support a function pointer returning an owned value of a type parameter, even inside a record or variant",
             ));
         }
         if !Port::Result(path).finite() {
