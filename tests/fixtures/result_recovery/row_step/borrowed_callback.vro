@@ -1,0 +1,28 @@
+import "fold.vro" as fold
+
+struct Token { id: I64 }
+impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+struct Row['a] { target: &'a mut I64, token: Token }
+type Insert = fnptr(Row) -> Result[Row, Row]
+fn accept['a](row: Row['a]) -> Result[Row['a], Row['a]] { Ok(row) }
+fn refuse['a](row: Row['a]) -> Result[Row['a], Row['a]] { Err(row) }
+fn advance['a](callback: Insert, row: Row['a]) -> Result[Row['a], Row['a]] { callback(row) }
+fn exercise(choice: Bool) {
+    var prefix = 1
+    var item = 2
+    var tail = 3
+    let insert: Insert = if choice { accept } else { refuse }
+    let outcome = advance(insert, Row { target: &mut item, token: Token { id: 20 } })
+    let packed = fold.resolve(
+        Row { target: &mut prefix, token: Token { id: 10 } },
+        outcome,
+        Row { target: &mut tail, token: Token { id: 30 } },
+    )
+    match packed {
+        Ok(rows) => { assert(choice); *rows.next.target = 8 },
+        Err(rows) => { assert(!choice); *rows.item.target = 9 },
+    }
+    assert(prefix == 1 && tail == 3)
+    let _ = print_i64(item)
+}
+fn main() -> I64 { exercise(false); exercise(true); 0 }

@@ -49,40 +49,32 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
 }
 
 #[test]
-fn imported_generic_outcome_keeps_refused_item_backing_live() {
+fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
     let directory = Directory::new();
     directory.write(
         "fold.vro",
         include_str!("../fixtures/result_recovery/row_step/fold.vro"),
     );
-    let source = r#"
-import "fold.vro" as fold
-
-fn main() -> I64 {
-    var prefix = 1
-    var item = 2
-    var tail = 3
-    let outcome = fold.resolve(&mut prefix, Err(&mut item), &mut tail)
-    match outcome {
-        Err(refused) => { *refused.item = 9 },
-        Ok(_) => { assert(false) },
-    }
-    assert(prefix == 1 && tail == 3)
-    item
-}
-"#;
+    let source = include_str!("../fixtures/result_recovery/row_step/borrowed_callback.vro");
     let entry = directory.write("main.vro", source);
     let binary = directory.build_file(&entry, "row-step-borrowed");
-    expect(&Command::new(binary).output().unwrap(), 9, b"", b"");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"10\n20\n30\n9\n10\n20\n30\n8\n",
+        b"",
+    );
 
-    let invalid = source.replace("match outcome {", "item = 4\n    match outcome {");
-    assert_ne!(invalid, source);
-    let entry = directory.write("invalid.vro", invalid);
-    let error = vero::compile(&entry)
-        .err()
-        .expect("the generic refusal still retains the original loan");
-    assert!(error.contains("B002: live loan"), "{error}");
-    assert!(error.contains("item = 4"), "{error}");
+    for next in ["let packed =", "match packed {"] {
+        let invalid = source.replace(next, &format!("item = 4\n    {next}"));
+        assert_ne!(invalid, source);
+        let entry = directory.write("invalid.vro", invalid);
+        let error = vero::compile(&entry)
+            .err()
+            .expect("the outcome still retains the original loan");
+        assert!(error.contains("B002: live loan"), "{error}");
+        assert!(error.contains("item = 4"), "{error}");
+    }
 }
 
 #[test]
