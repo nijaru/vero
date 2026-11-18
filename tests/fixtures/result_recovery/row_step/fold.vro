@@ -1,0 +1,17 @@
+pub struct Row { pub id: I64, pub payload: List[U8] }
+impl Drop for Row {
+    fn drop(self: &mut Row) -> void { let _ = print_i64(self.id) }
+}
+
+pub struct Pending { pub first: Row, pub next: Row, pub tail: Row }
+pub struct Refused { pub prefix: Row, pub item: Row, pub tail: Row }
+pub type Insert = fnptr(Row) -> Result[Row, Row]
+
+# A fixed three-row cut through the fold. The caller has already accepted first.
+pub fn advance(pending: Pending, insert: Insert) -> Result[Pending, Refused] {
+    let Pending { first, next, tail } = pending
+    match insert(next) {
+        Ok(item) => { Ok(Pending { first, next: item, tail }) },
+        Err(item) => { Err(Refused { prefix: first, item, tail }) }
+    }
+}

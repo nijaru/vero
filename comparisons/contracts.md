@@ -1986,6 +1986,45 @@ qualification of those transformations remains separate from this contract revie
 | Clean | uniqueness/destructive update as a model note | not executed; no loan contract |
 | Hylo/Austral/Valen | scoped projection, linear destruction and refusal as kernels | whole-CLI composition, Vero qualification |
 
+## Compiler feedback and validation reference points
+
+Primary-source review, 2026-11-18; no new external executions.
+
+- Check-only commands are established: [Cargo check](https://doc.rust-lang.org/cargo/commands/cargo-check.html),
+  [Clang syntax and semantic checking](https://clang.llvm.org/docs/CommandGuide/clang.html),
+  and [TypeScript noEmit](https://www.typescriptlang.org/tsconfig/noEmit.html) stop before
+  producing native or emitted program output. This is separate from checking generic
+  bodies against declared requirements, as in [Rust](https://doc.rust-lang.org/error_codes/E0277.html)
+  and [Go](https://go.dev/blog/intro-generics). The
+  [Mojo SPLASH keynote](https://www.youtube.com/watch?v=9-97SB5XJh4) gives a rationale
+  for checking before specialization, not a cost measurement or a reason to move
+  Vero's observable cleanup to the last use of a loan.
+- The [Rust performance survey](https://blog.rust-lang.org/2025/09/10/rust-compiler-performance-survey-2025-results/)
+  identifies small-edit rebuilds as a pain point. The
+  [VS Code TypeScript 7 comparison](https://code.visualstudio.com/blogs/2026/06/26/iterating-faster-with-ts-7)
+  reports checking, watch startup, and editor readiness separately. Use the same
+  separation in [Vero measurements](../docs/conformance.md#development-cost-measurements);
+  do not transfer the reported speedups or assume a checker bottleneck.
+- The [Polonius Alpha tracker](https://github.com/rust-lang/rust/issues/160456)
+  describes nightly activation; [field-limited views](https://goals.rust-lang.org/2026/roadmap-borrow-checker-within.html)
+  are a distinct experiment. Improve conditional and retained-loan precision without
+  granting authority from private bodies. Compare narrow helper inputs and named
+  split views before introducing receiver access-set syntax.
+- [The ownership learning study](https://cs.brown.edu/people/sk/Publications/Papers/Published/cgk-grounded-model-rust-ownership/)
+  supports explaining which operation changed a permission, not selecting Vero
+  syntax for fluent authors. Use helper extraction, capture changes and callable
+  projection to test whether reviewers can predict ownership and defaults.
+  [Hazelnut](https://www.cs.cmu.edu/~comar/hazelnut-popl17/) is an incomplete-code
+  research model, not a requirement for a structural editor.
+- [Finding Typing Compiler Bugs](https://doi.org/10.1145/3519939.3523427) suggests
+  generating related inputs with a known acceptance relationship. For Vero, pair
+  inline and extracted helpers only when their public authority and cleanup are
+  equivalent, and pair them with deliberate invalid moves or escapes.
+  [RustBelt](https://plv.mpi-sws.org/rustbelt/popl18/paper.pdf) proves safety for a
+  modeled subset; [Alive2](https://web.ist.utl.pt/nuno.lopes/pubs/alive2-pldi21.pdf)
+  validates bounded LLVM transformations. Neither substitutes for Vero source
+  acceptance tests or an oracle for native cleanup behavior.
+
 ## Source verification
 
 Every port's application source was re-read against this page rather than trusted from

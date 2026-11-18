@@ -18,6 +18,37 @@ fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
 }
 
 #[test]
+fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
+    let directory = Directory::new();
+    let library = include_str!("../fixtures/result_recovery/row_step/fold.vro");
+    directory.write("fold.vro", library);
+    let entry = directory.write(
+        "main.vro",
+        include_str!("../fixtures/result_recovery/row_step/main.vro"),
+    );
+    let binary = directory.build_file(&entry, "row-step");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n10\n20\n30\n0\n1\n2\n10\n20\n30\n",
+        b"",
+    );
+
+    // The callback cannot return an owner and leave its caller's original live.
+    let invalid = library.replace(
+        "match insert(next) {",
+        "let result = insert(next)\n    let _ = next\n    match result {",
+    );
+    assert_ne!(invalid, library);
+    directory.write("fold.vro", invalid);
+    let error = vero::compile(&entry)
+        .err()
+        .expect("use after move accepted");
+    assert!(error.contains("B001: next was moved"), "{error}");
+    assert!(error.contains("moved here"), "{error}");
+}
+
+#[test]
 fn catch_chains_apply_the_parser_budget_incrementally() {
     let source = format!("fn main()->I64{{r{} }}", " catch _=>{r}".repeat(5000));
     let error = check_source(&source)

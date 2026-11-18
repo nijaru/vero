@@ -244,6 +244,9 @@ unsettled Vero questions.
 | Mojo [local program](mojo/README.md), [evolution/current API review](contracts.md#mojos-evolution-is-part-of-the-comparison) and [argument/reference proposal](https://github.com/modular/modular/blob/main/Mojo/proposals/resyntaxing-arg-conventions-and-refs.md) | Historical goals and adopted/released changes versus 1.2.0 source contracts; the October 2024 proposal excludes its future directions. Local 1.1.0 execution remains separate from current source review |
 | Koka [book](https://koka-lang.github.io/koka/doc/book.html), [local program](koka/README.md), and [focused models](probes/README.md) | Effect/handler composition, scoped projections, uniqueness and linear alternatives; select the relevant model and its exact evidence route rather than treating newer syntax as a benefit itself |
 
+For check-only commands, rebuild measurements, ownership diagnostics and compiler
+testing research, see [compiler feedback and validation reference points](contracts.md#compiler-feedback-and-validation-reference-points).
+
 ## What is and is not matched
 
 Compare observable application behavior separately from interface guarantees:

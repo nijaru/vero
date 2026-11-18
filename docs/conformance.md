@@ -86,6 +86,32 @@ and existing-output preservation on failure. Report latency and storage improvem
 together with runtime or debugging regressions; do not infer a general language-speed
 ranking from one workload.
 
+### Small-program native build profile
+
+On 2026-11-18 at `fbb6f20`, macOS arm64 / Apple M3 Max, Rust 1.100.0,
+LLVM 23.1.5, and the debug CLI from `cargo build --locked --bin vero`, five
+unwrapped fresh CLI processes per route gave the following medians (ms).
+Native runs used the normal `-O2` path with no persistent build cache. The records
+entry used `examples/records/input.txt`; both executable outputs were checked.
+
+| Workload | Check | Build and run | Runtime rustc | LLVM version probes | Final clang |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `examples/records/main.vro` | 79 | 798 | 151 | 68 | 141 |
+| `examples/basics/sort.vro` | 97 | 810 | 149 | 67 | 142 |
+
+The last three columns are from a separate five-run series: forwarding wrappers
+selected with `RUSTC` and `LLVM_BIN_DIR` timed the real subprocesses. Actual
+MLIR lowering, translation, IR linking and optimization together accounted for
+about 90 ms per workload in that series. Wrapper startup is excluded from child
+timings; these columns do not partition the unwrapped CLI totals. Final clang
+includes machine-code generation and linking, and frontend MLIR emission was not
+isolated. No changes were made to code or cache state between invocations.
+
+Runtime compilation is repeated and comparable in cost to final clang, but this
+does not establish the net benefit of caching it. Compare cache misses and hits,
+including toolchain validation and artifact access. This sample does not cover
+edit invalidation, memory, or release-CLI latency.
+
 ### Indirect-call result ABI cost
 
 On 2026-11-14, macOS arm64 / Apple M3 Max, Rust 1.100.0 and LLVM 23.1.5,
@@ -264,6 +290,7 @@ of the unused function-pointer case at depth 12 and no timing assertions.
 | Lexical Result recovery | tests/semantics/result_recovery.rs; tests/fixtures/result_recovery/{ownership,control}.vro | Native actual generic affine success/error forwarding, record/constructor error patterns, selected-only outer-owner acquisition, ignored-error and head cleanup before continuation, retained success ownership, guard release, prepared outer owners/reservations, operand return/propagation, handler propagation and enclosing loop exits; left-associated/grouped recovery and formatter round trips. Checker coverage includes public emptiness, ordinary success inference, impossible-handler checking, unknown-component/selective-pattern/custom-Drop/shared-affine/view-retention negatives, and incremental T010 rejection of long catch chains. Current syntax only: prefix try, pipes, reference-binding leaves and complete design specimens are not qualified by these fixtures. |
 | Checked indexing | tests/semantics/indexing.rs; tests/fixtures/collections/checked_indexing.vro | Native List/Slice Copy reads, shared/exclusive generic element helpers, affine borrowed rows and stored references, current slice-slot retargeting (including owned fields) and old children, repeated loop targets, direct growth versus preformed views, nested slot stability, RHS/base/index effects, indexed-callee snapshots before argument mutation, initialized replacement and exact cleanup, return/break abandonment, moved/reinitialized bases, ZST counts, negative/high/empty (including Never-element) bounds before addresses with no unwind; intended-span readonly, affine extraction, dynamic exclusive-pair, temporary escape, backing mutation and continuing reference-storage lease negatives; checker component demand through static/nested-field retargets, whole-value continuations minus overwritten fields, RHS reads, branch/loop/guard retries, sibling and alias retention, observing cleanup, and non-killing coarse Element writes; neutral bracket classification and formatter round trips. No Array, optional lookup, generic slicing/splitting or byte-alias qualification. |
 | Interrupted record preparation | [literal fixture](../tests/fixtures/reservations/record_preparation.vro); tests/semantics/reservations.rs | Native `?` preserves the actual error, cleans the prepared fields in reverse order and skips the incomplete record hook; successful construction runs the completed hook and field cleanup. Checker rejects a later write conflicting with a prepared field loan. Does not qualify construction reservations or constructor function values |
+| Imported row-step refusal and continuation | [row-step fixture](../tests/fixtures/result_recovery/row_step/main.vro); tests/semantics/result_recovery.rs | Fixed concrete callback result preserves prefix, refused owner and deferred tail for abandonment or repair; native cleanup order and checker-only use-after-move control. Not a generic fold, lending iterator or stateful closure. |
 | Bounded stable mutable sort | [sort example](../examples/basics/sort.vro); tests/semantics/entry.rs | Imported generic element exchange via split and a separately checked helper, concrete-error pointer comparator, retained permutation on refusal, stable retry and exact Drop trace; no arbitrary generic error or stateful closure claim |
 | Generic shared search | tests/semantics/shared_search.rs; examples/basics/search_algorithm.vro; tests/fixtures/shared_search | Native lower-bound search through an extracted helper and imported module, int and affine borrowed-row callers, duplicate/empty/past-end cases, unsized keys and exactly-once row cleanup. Returned row references survive temporary query configuration and do not retain a mutable query key; sequence-owner and stored-key mutation reject at the mutation while a result lives, then pass after its last use. This qualifies the named function-pointer route, not traits, closures, sorting or lazy lending adapters. |
 | Generic argument mapping | tests/semantics/generic_arguments.rs; tests/fixtures/generic_arguments; src/parser.rs tests | Native imported mixed-origin/type records, aliases and enums; interleaved binders, independent owner/member vectors, nested type origins, full/abbreviated equivalence, absent/empty/partial local applications and named function-value inference, nominal/builtin annotation suffixes and later uses, input-origin suffix elision, affine owning cleanup; wrong-kind and excess arguments, unresolved phantom types, erased Copy/Sized/outlives obligations and missing required named-interface types reject. Defaults and const arguments are not qualified by this route. |

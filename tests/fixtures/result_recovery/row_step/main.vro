@@ -1,0 +1,44 @@
+import "fold.vro" as fold
+
+fn row(id: I64, byte: U8) -> fold.Row {
+    var payload: List[U8] = list()
+    payload.push(byte)
+    fold.Row { id, payload }
+}
+
+fn refuse(item: fold.Row) -> Result[fold.Row, fold.Row] { Err(item) }
+fn accept(item: fold.Row) -> Result[fold.Row, fold.Row] { Ok(item) }
+
+fn exercise(retry: Bool) -> void {
+    let initial = fold.Pending { first: row(10, b'A'), next: row(20, b'B'), tail: row(30, b'C') }
+    let insert: fold.Insert = refuse
+    let failure = match fold.advance(initial, insert) {
+        Err(failure) => { failure },
+        Ok(_) => { assert(false); return },
+    }
+    assert(failure.prefix.payload[0] == b'A')
+    assert(failure.item.payload[0] == b'B')
+    assert(failure.tail.payload[0] == b'C')
+    let _ = print_i64(1)
+    if retry {
+        let fold.Refused { prefix, item: var item, tail } = failure
+        item.payload[0] = b'D'
+        let restored = fold.Pending { first: prefix, next: item, tail }
+        match fold.advance(restored, accept) {
+            Ok(rows) => {
+                assert(rows.first.payload[0] == b'A')
+                assert(rows.next.payload[0] == b'D')
+                assert(rows.tail.payload[0] == b'C')
+                let _ = print_i64(2)
+            },
+            Err(_) => { assert(false) },
+        }
+    }
+}
+
+fn main() -> I64 {
+    exercise(false)
+    let _ = print_i64(0)
+    exercise(true)
+    0
+}
