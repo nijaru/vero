@@ -31,6 +31,7 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         "struct Maker[T]{}\nimpl[T] Maker[T]{fn id(value:T)->T{value}}\nfn main()->I64{let f=Maker[I64].id;f(8)}",
         "type Factory=fnptr()->Bytes\nfn make()->Bytes{bytes()}\nstruct Job{run:Factory}\nfn select()->Factory{make}\nfn main()->I64{let job=Job{run:select()};I64.from(job.run().len())}",
         "fn id[T](x:T)->T{x}\nfn main()->I64{let f:fnptr(Bytes)->Bytes=id;let b=f(bytes());I64.from(b.len())}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[&'static I64];0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -349,7 +350,7 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "returning an owned value of a type parameter",
         ),
         (
-            "fn identity[T](value:T)->T{value}\nfn main()->I64{let f=identity[&'static I64];0}",
+            "fn first[T,U](value:T,_other:U)->T{value}\nfn main()->I64{let f=first[&'static I64,I64];0}",
             "checked descriptor ports",
         ),
         (

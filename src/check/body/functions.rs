@@ -130,6 +130,23 @@ impl FunctionChecker<'_> {
                 .into_iter()
                 .map(|(source, ty)| (Port::Slot(source), ty)),
         );
+        // Only a single owned T, returned whole either directly or in one
+        // Result arm. No other input or continuing slot can supply a value,
+        // and no two result owners coexist. Check the family's publication
+        // proof below instead of inferring lineage from equal concrete types.
+        let whole_paths = match (&header.signature.params[..], &header.signature.result) {
+            ([input], result) if matches!(input.ty, Ty::Parameter(_)) => match result {
+                result if *result == input.ty => vec![vec![]],
+                Ty::Result(ok, error) if **ok == input.ty && **error == input.ty => self
+                    .program
+                    .borrow_leaves(result)
+                    .into_iter()
+                    .map(|(path, _)| path)
+                    .collect(),
+                _ => vec![],
+            },
+            _ => vec![],
+        };
         let mut declared = self
             .program
             .borrow_leaves(&header.signature.result)
@@ -146,19 +163,42 @@ impl FunctionChecker<'_> {
                 .filter(|(_, ty)| ty.borrow().is_some())
                 .map(|(source, ty)| (Port::Slot(source), ty)),
         );
+        let mut whole_results = std::collections::BTreeSet::new();
         for (port, ty) in ports {
             let access = ty.borrow().expect("admitted finite descriptor output").1;
-            if !port.finite()
-                || !declared
-                    .get(&port)
-                    .is_some_and(|ty| ty.borrow().is_some_and(|(_, declared)| declared == access))
+            let exact_descriptor = declared
+                .get(&port)
+                .is_some_and(|ty| ty.borrow().is_some_and(|(_, declared)| declared == access));
+            if port.finite() && exact_descriptor {
+                continue;
+            }
+            if port.finite()
+                && let Port::Result(path) = &port
+                && let Some(whole) = whole_paths.iter().find(|whole| path.starts_with(whole))
             {
+                whole_results.insert(Port::Result(whole.clone()));
+            } else {
                 return Err(Diagnostic::new(
                     span,
                     "T010",
                     "borrowed function-value outputs require checked descriptor ports; opaque-family and repeated output adaptation is not supported yet",
                 ));
             }
+        }
+        use crate::check::authority::{
+            Access, Requirement,
+            proof::{Fact, Proof},
+        };
+        for port in whole_results {
+            self.proofs.accesses.push(Access {
+                kind: Requirement::Family,
+                permission: Proof::fact(Fact::Family(crate::ir::borrowing::FamilyContract {
+                    function: header.function(),
+                    port,
+                    exposure: crate::ir::borrowing::Exposure::Full,
+                })),
+                span,
+            });
         }
         Ok(())
     }

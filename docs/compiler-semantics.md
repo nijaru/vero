@@ -248,14 +248,19 @@ during typing. Anonymous output certificates identify the pointer contract, not 
 fabricated declaration ID. Finite ports use the same normal-return validity and
 Exclusive-lineage obligations as named calls. Formation validates the actual
 producer's unspecialized descriptor-port mapping, not extra published facts.
-An unused function value therefore cannot gate an unrelated outgoing guarantee.
+For a named function taking one owned T and returning T or Result[T,T],
+formation may instead discharge finite concrete result ports with the checked
+whole-family publication fact for each corresponding arm. This is an obligation
+on the named item at formation; subsequent pointer calls use their structural
+interface, not that item's lineage. Newly exposed writable ports do not use
+this rule. An unused function value cannot gate an unrelated outgoing guarantee.
 Every producer body is checked, including unused targets; no runtime certificate
 or analysis of possible code-pointer targets is needed.
 
 Owned opaque-family producers, writable opaque families, repeated descriptor
 outputs/writable slots and dependent nested invocation binders remain rejected.
-Specializing an owned-family result to a reference does not establish the missing
-descriptor-port publication mapping. These gaps do not justify bypassing ordinary
+Outside the single-input adaptation above, specializing an owned-family result
+does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.
 
 ### Type aliases and generic headers
