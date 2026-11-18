@@ -3,6 +3,51 @@ use std::process::Command;
 use support::{Directory, expect};
 
 #[test]
+fn indexed_swap_uses_disjoint_sibling_slice_authority() {
+    let source = r#"
+struct Row { id: I64, payload: Bytes }
+impl Drop for Row {
+    fn drop(self: &mut Row) { let _ = print_i64(self.id) }
+}
+fn row(id: I64, byte: U8) -> Row {
+    var payload = bytes()
+    payload.push(byte)
+    Row { id, payload }
+}
+fn exchange(data: &mut Slice[Row], index: int) {
+    let (low, high) = data.split_at_mut(1)
+    swap(&mut low[index], &mut high[index])
+}
+fn main() -> Result[void, IoError] {
+    var rows: List[Row] = list()
+    rows.push(row(1, b'A'))
+    rows.push(row(2, b'B'))
+    exchange(rows.view_mut(), 0)
+    print_view(rows[0].payload.view())?
+    print_view(rows[1].payload.view())?
+    print_view(b"\n")?
+    Ok(())
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "sibling-slice-exchange");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"BA\n2\n1\n",
+        b"",
+    );
+
+    for right in ["&mut low[index]", "&mut low[0]"] {
+        let conflicting = source.replace("&mut high[index]", right);
+        let error = vero::check_source(&conflicting)
+            .err()
+            .expect("one slice does not prove distinct dynamic indexes");
+        assert_eq!(error.code, "B002", "{error:?}");
+    }
+}
+
+#[test]
 fn whole_value_exchange_keeps_children_on_the_selected_descriptor_slot() {
     let source = r#"
 struct Slot[T]{item:T}

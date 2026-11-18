@@ -182,9 +182,16 @@ impl FunctionChecker<'_> {
             let right_place = right_place.expect("swap has two captured targets");
             let left_addresses = self.physical(left);
             let right_addresses = self.physical(right_place);
+            // Sibling slice elements can have overlapping *summaries* despite
+            // having disjoint activated access. This does not distinguish the
+            // stored graphs of two elements, so only use it for borrow-free
+            // payloads. Keep normal invalidation and stores either way.
             if left_addresses
                 .iter()
                 .any(|left| right_addresses.iter().any(|right| left.overlaps(right)))
+                && (self.program.contains_borrow(ty)
+                    || self.joint_place_access(left, right_place)
+                        != crate::check::authority::proof::Proof::yes())
             {
                 return Err(Diagnostic::new(
                     span,

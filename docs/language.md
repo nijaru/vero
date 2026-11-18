@@ -1516,9 +1516,11 @@ algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
 [sort.vro](../examples/basics/sort.vro) adds a bounded stable mutable route using
 an indirect comparator with a concrete error, `split_at_mut`, and an ordinary
 `Sized` exchange helper. The comparator's refusal leaves the actual initialized
-permutation in place. Direct indexed `swap` across sibling slices may still reject
-on coarse element footprints, and an opaque generic error from the indirect
-comparator is not supported. These examples do not deliver the complete
+permutation in place. Direct indexed `swap` across sibling slices uses proved
+joint exclusive access for borrow-free element types, including affine records.
+An element type with stored borrows or an opaque generic component still needs
+separately tracked storage; the generic example uses the helper for that reason.
+An opaque generic error from the indirect comparator is not supported. These examples do not deliver the complete
 trait-based algorithm specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
