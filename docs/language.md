@@ -1636,8 +1636,9 @@ it. They require only intrinsic Sized T, not Copy or static. Dot calls capture t
 sequence referent before index-argument effects, unlike place indexing's late
 metadata read. Replacing an independent owned descriptor does not retarget a returned
 reference; actual borrowed descriptor-slot leases remain and shared shells cannot
-call get_mut. Ordinary associated paths and closed `Slice[int].get_mut` function
-values also work.
+call get_mut. Ordinary associated paths also work. Function values such as
+`Slice[int].get_mut` and `List[int].get_mut` fix the element type while borrowing
+the receiver anew on each call.
 
 The [imported generic cursor](../tests/fixtures/lookup/cursor.vro) composes Option,
 replace, matching, split_at_mut and get_mut. It takes out its ready remainder,

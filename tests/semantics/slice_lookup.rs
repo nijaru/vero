@@ -74,6 +74,30 @@ fn main() -> I64 {
 }
 
 #[test]
+fn list_lookup_method_value_keeps_element_type_and_borrows_per_call() {
+    let source = r#"
+fn main() -> I64 {
+    var rows: List[int] = list()
+    rows.push(4)
+    let find = List[int].get_mut
+    match find(&mut rows, 0) {
+        Some(row) => { *row = 5 },
+        .None => { return 1 },
+    }
+    match find(&mut rows, 1) {
+        .None => { rows.push(6) },
+        Some(_) => { return 2 },
+    }
+    let _ = print_int(rows[0] + rows[1])
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "list-lookup-method-value");
+    expect(&Command::new(binary).output().unwrap(), 0, b"11\n", b"");
+}
+
+#[test]
 fn lookup_some_retains_backing_but_none_selection_does_not() {
     for conflict in ["values.push(30)", "let _=values", "let _=parent.len()"] {
         let source = format!(
@@ -97,12 +121,16 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
         "exclusive &mut reference",
         "shell.get_mut(0)",
     );
-    rejected_at(
-        "impl[T] Slice[T]{fn invented(self:&Slice[T])->int{0}};fn main()->I64{0}",
-        "T001",
-        "nominal",
-        "impl[T] Slice[T]{fn invented(self:&Slice[T])->int{0}}",
-    );
+    for sequence in ["Slice", "List"] {
+        let implementation =
+            format!("impl[T] {sequence}[T]{{fn invented(self:&{sequence}[T])->int{{0}}}}");
+        rejected_at(
+            &format!("{implementation};fn main()->I64{{0}}"),
+            "T001",
+            "nominal",
+            &implementation,
+        );
+    }
 }
 
 #[test]
