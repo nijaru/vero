@@ -3,6 +3,32 @@ use crate::support;
 use std::process::Command;
 use support::{Directory, expect};
 
+#[test]
+fn record_preparation_cleans_only_acquired_fields_on_failure() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        include_str!("../fixtures/reservations/record_preparation.vro"),
+        "record-preparation",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"2\n1\n7\n80\n90\n1\n2\n3\n",
+        b"",
+    );
+
+    const RECORD: &str = "struct Pair['r]{view:&'r I64,value:I64}";
+    let legal = format!(
+        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:&n,value:n+1}};*pair.view+pair.value}}"
+    );
+    vero::check_source(&legal).unwrap();
+    let conflict = format!(
+        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:&n,value:{{n=3;2}}}};*pair.view}}"
+    );
+    let error = vero::check_source(&conflict).err().expect("prepared loan");
+    assert_eq!(error.code, "B002", "{error:?}");
+}
+
 const HEADER: &str = "fn set_to(slot:&mut I64,value:I64)->void{*slot=value}\nfn pair(a:&mut I64,b:&mut I64)->void{*a=1;*b=2}";
 
 #[test]

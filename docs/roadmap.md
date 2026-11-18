@@ -179,7 +179,10 @@ stale. Align and review affected programs before dependent compiler work, as
    retry, stability and cleanup cases instead of writing another sort. Preserve the
    distinction between lower_bound's insertion position and exact lookup. Keep this
    progression readable as its relationships are qualified; do not bury it under
-   more edge cases.
+   more edge cases. The [runnable sort](../examples/basics/sort.vro) already covers
+   affine rows, a concrete-error function pointer and stable retry. Extend that
+   route to arbitrary comparator errors and retained callback state. The extracted
+   exchange helper does not qualify direct indexed exchange across sibling slices.
 2. **Integrate the records application.** Build on the
    [everyday report](specimens/numeric-report/application/README.md) and
    [text index](specimens/text-records/README.md): load, validate, sort/index, query,

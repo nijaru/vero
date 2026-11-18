@@ -1,0 +1,30 @@
+struct Guard { id: I64 }
+impl Drop for Guard {
+    fn drop(self: &mut Guard) { let _ = print_i64(self.id) }
+}
+
+struct Group { a: Guard, b: Guard, c: Guard }
+impl Drop for Group {
+    fn drop(self: &mut Group) { let _ = print_i64(90) }
+}
+
+struct Refusal { code: I64 }
+fn last(refuse: Bool) -> Result[Guard, Refusal] {
+    if refuse { Err(Refusal { code: 7 }) } else { Ok(Guard { id: 3 }) }
+}
+
+fn build(refuse: Bool) -> Result[Group, Refusal] {
+    Ok(Group { a: Guard { id: 1 }, b: Guard { id: 2 }, c: last(refuse)? })
+}
+
+fn main() -> Result[void, IoError] {
+    match build(true) {
+        Err(error) => { print_i64(error.code)? },
+        Ok(_) => { print_i64(-1)? },
+    }
+    match build(false) {
+        Ok(group) => { print_i64(80)?; let _ = group },
+        Err(_) => { print_i64(-2)? },
+    }
+    Ok(())
+}

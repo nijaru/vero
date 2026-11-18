@@ -1513,7 +1513,13 @@ calls a generic shared-Slice lower-bound module with native int arithmetic and a
 comparator function pointer, without boundary conversions. Its int caller and the
 [affine borrowed-row caller](../tests/fixtures/shared_search/main.vro) use the same
 algorithm; neither T nor K needs Copy, and reference-only K may be unsized.
-This qualifies bounded shared search, not the complete trait-based algorithm specimen.
+[sort.vro](../examples/basics/sort.vro) adds a bounded stable mutable route using
+an indirect comparator with a concrete error, `split_at_mut`, and an ordinary
+`Sized` exchange helper. The comparator's refusal leaves the actual initialized
+permutation in place. Direct indexed `swap` across sibling slices may still reject
+on coarse element footprints, and an opaque generic error from the indirect
+comparator is not supported. These examples do not deliver the complete
+trait-based algorithm specimen.
 
 F32/F64 use IEEE binary formats, nearest ties-to-even, gradual underflow, signed zero,
 infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No implicit

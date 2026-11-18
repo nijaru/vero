@@ -25,6 +25,7 @@ Replace `hello.vro` with another file to run it.
 | [functions.vro](basics/functions.vro) | Function arguments/results, `var`, arithmetic and `while` | `42`, `0`, `1`, `2` |
 | [callbacks.vro](basics/callbacks.vro) | A specialized generic function value, an indirect helper call and an owning list factory | `42` |
 | [borrowed_callbacks.vro](basics/borrowed_callbacks.vro) | One comparator reused for borrowed rows with independent backing-data scopes | `1`, `0` |
+| [sort.vro](basics/sort.vro) | Stable sort of affine rows; retry after a comparison refuses, then search the sorted result | `4`, `0`, `2`, `11`, `12`, `30`, `40` |
 | [search.vro](basics/search.vro) | Generic shared-slice lower-bound search with native int indexes and a borrowed comparator | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
 | [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
 | [borrowing.vro](basics/borrowing.vro) | A borrowed record with inferred helper origins; consuming metadata does not copy the bytes | `AB`, `AB` |
@@ -49,6 +50,12 @@ In `borrowed_callbacks.vro`, the pointer captures neither a row nor its backing
 buffer. Each call borrows its two rows independently; the same comparator works
 with buffers in separate scopes. This does not require a generic Slice or a
 closure environment.
+In `sort.vro`, one exchange completes before the comparator returns key `4`
+as its refusal. The caller checks the retained permutation, retries it, then
+searches for keys `1` and `2`. The final four lines are the actual token drops
+in stable sorted order. The example uses a plain function pointer with a concrete
+error type, not a capturing or generic-error comparator.
+
 In `search.vro`, the caller lends its list to the reusable
 [search module](basics/search_algorithm.vro). The comparator borrows each element
 and key; neither generic type needs Copy, and the key need not be Sized.
