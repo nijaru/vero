@@ -93,7 +93,13 @@ not one named target's proof; an unknown supplier is not an absent supplier.
 In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
 shows that matching input/output types do not promise to return the same owner:
 one target returns the input, and another destroys it and creates a replacement.
-Do not infer whole-owner transport from type equality after specialization.
+Do not infer whole-owner transport from type equality after specialization. The
+[two-input control](../tests/fixtures/result_recovery/row_step/callback_supplier.vro)
+keeps both possible loans live through one concrete pointer type. The generic
+route also needs target adaptation: specializing `first[T,U](T,U) -> T` to
+that concrete pointer currently rejects because its borrowed result ports come
+from an opaque family, not declared descriptors. Removing the invocation-side
+restriction alone would not enable the refactor.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.
@@ -357,7 +363,8 @@ representation is not a constraint to preserve:
    preparation, lowering, optimization, and linking. Use the
    [measurement protocol](conformance.md#development-cost-measurements) before
    attributing a bottleneck to ownership or selecting an optimization.
-2. First remove repeated invariant work: cache unchanged compiled runtime artifacts.
+2. If representative edit–run workflows warrant it, evaluate reuse of unchanged
+   compiled runtime artifacts against the measured uncached path.
    Key reuse by runtime content, resolved toolchain/target, and flags; retain matching
    native library requirements with the cached artifacts. Publish atomically, handle
    concurrent builders, and reject stale or incomplete entries. Cache misses retain
@@ -368,8 +375,8 @@ representation is not a constraint to preserve:
    arithmetic, bounds, and cleanup. Keep useful backtraces and make full debugging
    available. [Initial optimization probes](conformance.md#native-optimization-level-probes)
    found a modest build-time saving but did not measure generated-code quality or
-   runtime throughput. Keep the existing default; prioritize runtime artifact
-   reuse before adding a development profile.
+   runtime throughput. Keep the existing default unless broader workflow evidence
+   justifies a change.
 4. Once public interface facts are coherent, add incremental reuse of checked work
    and affected native instances. Interface identity includes bounds, conditional
    Copy/variance, and dependency contracts; generic body changes invalidate affected

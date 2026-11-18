@@ -98,6 +98,27 @@ fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
 }
 
 #[test]
+fn one_pointer_contract_can_return_either_owned_loan() {
+    let source = include_str!("../fixtures/result_recovery/row_step/callback_supplier.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "callback-supplier");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"20\n10\n10\n20\n",
+        b"",
+    );
+
+    for write in ["left = 7", "right = 7"] {
+        let invalid = source.replace(
+            "*selected.target = 3",
+            &format!("{write}\n        *selected.target = 3"),
+        );
+        crate::rejected_at(&invalid, "B002", "live loan", write);
+    }
+}
+
+#[test]
 fn catch_chains_apply_the_parser_budget_incrementally() {
     let source = format!("fn main()->I64{{r{} }}", " catch _=>{r}".repeat(5000));
     let error = check_source(&source)

@@ -1,0 +1,23 @@
+struct Row['data] { target: &'data mut I64, id: I64 }
+impl['data] Drop for Row['data] {
+    fn drop(self: &mut Row['data]) { let _ = print_i64(self.id) }
+}
+
+type Select = for[origin data] fnptr(Row['data], Row['data]) -> Row['data]
+
+fn first['data](left: Row['data], _right: Row['data]) -> Row['data] { left }
+fn second['data](_left: Row['data], right: Row['data]) -> Row['data] { right }
+
+fn exercise(select_second: Bool) {
+    var left = 1
+    var right = 2
+    let choose: Select = if select_second { second } else { first }
+    {
+        let selected = choose(Row { target: &mut left, id: 10 }, Row { target: &mut right, id: 20 })
+        *selected.target = 3
+    }
+    assert(left == if select_second { 1 } else { 3 })
+    assert(right == if select_second { 3 } else { 2 })
+}
+
+fn main() -> I64 { exercise(false); exercise(true); 0 }
