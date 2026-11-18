@@ -78,6 +78,39 @@ fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
 }
 
 #[test]
+fn named_generic_refusal_can_form_a_concrete_callback() {
+    let source = r#"
+struct Token { id: I64 }
+impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+struct Row['data] { target: &'data mut I64, token: Token }
+struct Refused[T] { item: T }
+fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { item }) }
+fn retry['data](row: Row['data]) -> Row['data] {
+    let step = refuse[Row['data]]
+    match step(row) {
+        Ok(_) => { loop {} },
+        Err(refusal) => { refusal.item },
+    }
+}
+fn main() -> I64 {
+    var value = 3
+    {
+        let row = retry(Row { target: &mut value, token: Token { id: 20 } })
+        *row.target = 4
+    }
+    let _ = print_i64(value)
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "generic-refusal-item");
+    expect(&Command::new(binary).output().unwrap(), 0, b"20\n4\n", b"");
+
+    let invalid = source.replace("*row.target = 4", "value = 5\n        *row.target = 4");
+    crate::rejected_at(&invalid, "B002", "live loan", "value = 5");
+}
+
+#[test]
 fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
     let directory = Directory::new();
     directory.write(

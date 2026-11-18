@@ -358,6 +358,10 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "checked descriptor ports",
         ),
         (
+            "struct Wrapped[T]{item:T}\nimpl[T] Drop for Wrapped[T]{fn drop(self:&mut Wrapped[T]){}}\nfn wrap[T](item:T)->Wrapped[T]{Wrapped{item}}\nfn main()->I64{let f=wrap[&'static I64];0}",
+            "checked descriptor ports",
+        ),
+        (
             "type Erase[T]=I64\nfn bad[U]()->I64{let n:Erase[fnptr()->U]=0;n}",
             "returning an owned value of a type parameter",
         ),

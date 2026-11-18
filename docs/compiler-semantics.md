@@ -249,9 +249,10 @@ fabricated declaration ID. Finite ports use the same normal-return validity and
 Exclusive-lineage obligations as named calls. Formation validates the actual
 producer's unspecialized descriptor-port mapping, not extra published facts.
 For a named function taking only whole owned type parameters and returning
-one of those types directly or in each arm of a Result, formation may instead
-discharge finite concrete result ports with the checked
-whole-family publication fact for each corresponding arm. This is an obligation
+one such type directly or per Result arm, formation may discharge finite concrete
+result ports with the checked whole-family publication fact for each corresponding
+arm. The family can sit under single-field record shells without custom Drop;
+the checked path names the family inside the shell, not the whole arm. This is an obligation
 on the named item at formation; subsequent pointer calls use their structural
 interface, not that item's lineage. Newly exposed writable ports do not use
 this rule. An unused function value cannot gate an unrelated outgoing guarantee.

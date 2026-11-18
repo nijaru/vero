@@ -136,22 +136,12 @@ impl FunctionChecker<'_> {
         // and their possible cleanup, not just this item's formal suppliers.
         let signature = header.signature;
         let supplies = |ty: &Ty| signature.params.iter().any(|input| &input.ty == ty);
-        let whole_paths = if !signature.params.is_empty()
-            && signature
-                .params
-                .iter()
-                .all(|input| matches!(input.ty, Ty::Parameter(_)))
+        let whole_paths = if signature
+            .params
+            .iter()
+            .all(|input| matches!(input.ty, Ty::Parameter(_)))
         {
-            match &signature.result {
-                Ty::Parameter(_) if supplies(&signature.result) => vec![vec![]],
-                Ty::Result(ok, error) if supplies(ok) && supplies(error) => self
-                    .program
-                    .borrow_leaves(&signature.result)
-                    .into_iter()
-                    .map(|(path, _)| path)
-                    .collect(),
-                _ => vec![],
-            }
+            self.pointer_family_paths(&signature.result, &supplies)
         } else {
             vec![]
         };
@@ -209,6 +199,45 @@ impl FunctionChecker<'_> {
             });
         }
         Ok(())
+    }
+
+    // Peel hook-free single-field record shells and the top-level Result.
+    // Every output family is either the sole owned payload or in a disjoint
+    // arm. Coexisting families, extra fields and repeated paths still need
+    // a joint publication proof, not independent proofs for each leaf.
+    fn pointer_family_paths(
+        &self,
+        result: &Ty,
+        supplies: &impl Fn(&Ty) -> bool,
+    ) -> Vec<Vec<crate::ir::borrowing::Component>> {
+        use crate::ir::borrowing::Component;
+        let alternatives = match result {
+            Ty::Result(ok, error) => vec![
+                (vec![Component::Variant(0)], ok.as_ref().clone()),
+                (vec![Component::Variant(1)], error.as_ref().clone()),
+            ],
+            result => vec![(vec![], result.clone())],
+        };
+        let mut paths = vec![];
+        for (mut path, mut ty) in alternatives {
+            while let Ty::Record(id, _) = &ty {
+                if self.program.records[*id].fields.len() != 1
+                    || self.program.destructor(&ty).is_some()
+                {
+                    break;
+                }
+                ty = self.program.field_type(&ty, 0);
+                path.push(Component::Field(0));
+            }
+            if matches!(ty, Ty::Parameter(_)) && supplies(&ty) {
+                paths.push(path);
+            } else if self.program.contains_borrow(&ty) {
+                // Do not combine this bounded proof with a descriptor or
+                // opaque result outside the supported shell.
+                return vec![];
+            }
+        }
+        paths
     }
 
     pub(super) fn prepared_call(
