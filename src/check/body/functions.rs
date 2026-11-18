@@ -130,22 +130,30 @@ impl FunctionChecker<'_> {
                 .into_iter()
                 .map(|(source, ty)| (Port::Slot(source), ty)),
         );
-        // Only a single owned T, returned whole either directly or in one
-        // Result arm. No other input or continuing slot can supply a value,
-        // and no two result owners coexist. Check the family's publication
-        // proof below instead of inferring lineage from equal concrete types.
-        let whole_paths = match (&header.signature.params[..], &header.signature.result) {
-            ([input], result) if matches!(input.ty, Ty::Parameter(_)) => match result {
-                result if *result == input.ty => vec![vec![]],
-                Ty::Result(ok, error) if **ok == input.ty && **error == input.ty => self
+        // Whole, owned inputs only. A single active result family can
+        // publish its concrete descriptor leaves using its checked
+        // publication fact. The pointer call still accounts for all inputs
+        // and their possible cleanup, not just this item's formal suppliers.
+        let signature = header.signature;
+        let supplies = |ty: &Ty| signature.params.iter().any(|input| &input.ty == ty);
+        let whole_paths = if !signature.params.is_empty()
+            && signature
+                .params
+                .iter()
+                .all(|input| matches!(input.ty, Ty::Parameter(_)))
+        {
+            match &signature.result {
+                Ty::Parameter(_) if supplies(&signature.result) => vec![vec![]],
+                Ty::Result(ok, error) if supplies(ok) && supplies(error) => self
                     .program
-                    .borrow_leaves(result)
+                    .borrow_leaves(&signature.result)
                     .into_iter()
                     .map(|(path, _)| path)
                     .collect(),
                 _ => vec![],
-            },
-            _ => vec![],
+            }
+        } else {
+            vec![]
         };
         let mut declared = self
             .program

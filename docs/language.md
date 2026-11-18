@@ -868,10 +868,10 @@ callback happens to construct, and do not remove argument checks.
 
 T010 still identifies unsupported normally returning owned opaque-family producers,
 writable opaque families, repeated descriptor outputs/writable slots, and nested contracts that
-depend on an outer invocation binder. A named generic function with one owned
-`T` input can form a concrete pointer returning `T` or `Result[T,T]` with finite
-borrowed result ports. The compiler checks whole-value publication for each used
-result arm. This does not admit opaque pointer results, newly exposed writable
+depend on an outer invocation binder. A named generic function taking only whole
+owned type parameters can form a concrete pointer returning one of those types
+or a `Result` of two such types, with finite borrowed result ports. The compiler
+checks whole-value publication for each used result arm. This does not admit opaque pointer results, newly exposed writable
 ports, or general family-to-descriptor adaptation.
 These are implementation gaps, not additional language restrictions. Recursive
 targets use the same normal-return contracts as named calls; merely forming an

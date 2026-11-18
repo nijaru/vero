@@ -3,17 +3,25 @@ impl['data] Drop for Row['data] {
     fn drop(self: &mut Row['data]) { let _ = print_i64(self.id) }
 }
 
-type Select = for[origin data] fnptr(Row['data], Row['data]) -> Row['data]
+type Select['data] = fnptr(Row['data], Row['data]) -> Row['data]
 
-fn first['data](left: Row['data], _right: Row['data]) -> Row['data] { left }
-fn second['data](_left: Row['data], right: Row['data]) -> Row['data] { right }
+fn first[T, U](left: T, _right: U) -> T { left }
+fn second[T, U](_left: T, right: U) -> U { right }
+
+fn choose_row['data](select_second: Bool, left: Row['data], right: Row['data]) -> Row['data] {
+    let choose: Select['data] = if select_second {
+        second[Row['data], Row['data]]
+    } else {
+        first[Row['data], Row['data]]
+    }
+    choose(left, right)
+}
 
 fn exercise(select_second: Bool) {
     var left = 1
     var right = 2
-    let choose: Select = if select_second { second } else { first }
     {
-        let selected = choose(Row { target: &mut left, id: 10 }, Row { target: &mut right, id: 20 })
+        let selected = choose_row(select_second, Row { target: &mut left, id: 10 }, Row { target: &mut right, id: 20 })
         *selected.target = 3
     }
     assert(left == if select_second { 1 } else { 3 })

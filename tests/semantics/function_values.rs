@@ -350,7 +350,11 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "returning an owned value of a type parameter",
         ),
         (
-            "fn first[T,U](value:T,_other:U)->T{value}\nfn main()->I64{let f=first[&'static I64,I64];0}",
+            "fn first[T,U](value:T,_other:&U)->T{value}\nfn main()->I64{let f=first[&'static I64,I64];0}",
+            "checked descriptor ports",
+        ),
+        (
+            "fn pair[T](value:T)->(T,T) where T:Copy{(value,value)}\nfn main()->I64{let f=pair[&'static I64];0}",
             "checked descriptor ports",
         ),
         (

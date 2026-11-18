@@ -102,12 +102,12 @@ annotation that excludes replacements. Revisit a more precise contract only if a
 real caller needs a guarantee beyond ordinary result usability and origin bounds. The
 [two-input control](../tests/fixtures/result_recovery/row_step/callback_supplier.vro)
 keeps both possible loans live through one concrete pointer type. The generic
-route also needs target adaptation. Single-owned-input `T -> T` and
-`T -> Result[T,T]` items now form concrete finite-result pointers using their
-checked publication obligations. Specializing `first[T,U](T,U) -> T` to
-that concrete pointer currently rejects because its borrowed result ports come
-from an opaque family, not declared descriptors. Removing the invocation-side
-restriction alone would not enable the refactor.
+route also needs target adaptation. The two-input control now specializes
+`first[T,U](T,U) -> T` and `second[T,U](T,U) -> U` to the same concrete
+pointer using their checked publication obligations. Both actual argument loans
+remain possible at the indirect call, regardless of which formal type the named
+function returns. The remaining forwarding gap is the call through a pointer
+whose result still contains a rigid type parameter.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.
