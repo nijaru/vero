@@ -112,6 +112,29 @@ does not establish the net benefit of caching it. Compare cache misses and hits,
 including toolchain validation and artifact access. This sample does not cover
 edit invalidation, memory, or release-CLI latency.
 
+### Native optimization-level probes
+
+On the same host and toolchain at `7b5584b`, temporary LLVM wrappers changed
+only program optimization; embedded Rust runtime compilation stayed at `-O2`.
+The debug CLI ran the records and sort workloads in fresh processes, with the
+order rotated, one warmup per variant and workload, and seven measured runs.
+All runs checked exit status, expected stdout and empty stderr. Median wall
+times for `vero run` (ms):
+
+| Workload | Both stages `-O2` | Both stages `-O1` | Both stages `-O0` |
+| --- | ---: | ---: | ---: |
+| Records | 801 | 784 | 734 |
+| Sort | 795 | 791 | 733 |
+
+A second wrapper replaced `opt -O2` with `opt -passes=verify` and left clang
+at `-O2`. Over nine measured pairs per workload after warmup, alternating
+order, the median paired saving was 21 ms for records (776 vs. 748 ms medians)
+and 15 ms for sort (787 vs. 770 ms medians). Disabling clang's IR passes
+instead did not consistently improve both workloads. Keep explicit LLVM
+verification: this clang driver passes `-disable-llvm-verifier` by default for
+IR input. These probes did not measure executable throughput, code size, or
+debugging quality and did not change the shipped pipeline.
+
 ### Overlapping LLVM discovery with runtime compilation
 
 On the same host and toolchain, compared the serial route at `c8884a3` with

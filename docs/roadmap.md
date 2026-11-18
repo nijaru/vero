@@ -366,7 +366,10 @@ representation is not a constraint to preserve:
 3. Evaluate a faster development optimization level and suitable debug information
    separately from optimized builds. Preserve identical source rules, checked
    arithmetic, bounds, and cleanup. Keep useful backtraces and make full debugging
-   available; choose defaults from measured workflows, not smallest artifacts alone.
+   available. [Initial optimization probes](conformance.md#native-optimization-level-probes)
+   found a modest build-time saving but did not measure generated-code quality or
+   runtime throughput. Keep the existing default; prioritize runtime artifact
+   reuse before adding a development profile.
 4. Once public interface facts are coherent, add incremental reuse of checked work
    and affected native instances. Interface identity includes bounds, conditional
    Copy/variance, and dependency contracts; generic body changes invalidate affected
