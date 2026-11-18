@@ -5,7 +5,7 @@ use crate::ir::CheckedProgram;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 /// Build in the caller's private staging directory; installation is its owner.
 pub(crate) fn build(
@@ -21,24 +21,30 @@ pub(crate) fn build(
     let runtime_archive = directory.join("libvero_runtime.a");
     write(&runtime_source, include_str!("runtime.rs"))?;
     let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
-    let output = execute(
-        rustc
-            .args([
-                "--edition=2024",
-                "--crate-type=staticlib",
-                "--crate-name=vero_runtime",
-                "-Ccodegen-units=1",
-                "-Cpanic=abort",
-                "-Copt-level=2",
-                "--color=never",
-                "--print=native-static-libs",
-                "--emit=llvm-ir,link",
-            ])
-            .arg("--out-dir")
-            .arg(directory)
-            .arg(&runtime_source),
-        "runtime Rust compiler",
-    )?;
+    let runtime = rustc
+        .args([
+            "--edition=2024",
+            "--crate-type=staticlib",
+            "--crate-name=vero_runtime",
+            "-Ccodegen-units=1",
+            "-Cpanic=abort",
+            "-Copt-level=2",
+            "--color=never",
+            "--print=native-static-libs",
+            "--emit=llvm-ir,link",
+        ])
+        .arg("--out-dir")
+        .arg(directory)
+        .arg(&runtime_source)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("cannot invoke runtime Rust compiler: {error}"))?;
+    // Tool discovery does not depend on runtime artifacts. Always collect the
+    // runtime child, even when discovery fails, before releasing staging.
+    let tools = Tools::discover();
+    let output = checked_output(runtime.wait_with_output(), "runtime Rust compiler")?;
     let diagnostics = String::from_utf8_lossy(&output.stderr);
     let native_libraries = diagnostics
         .lines()
@@ -48,7 +54,7 @@ pub(crate) fn build(
         .map_err(|error| format!("cannot read runtime LLVM IR: {error}"))?;
     let triple = llvm_header(&runtime_text, "target triple")?;
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
-    let tools = Tools::discover()?;
+    let tools = tools?;
     let source = directory.join("program.mlir");
     let lowered = directory.join("program.lowered.mlir");
     let translated = directory.join("program.ll");
@@ -128,9 +134,11 @@ fn write(path: &Path, text: &str) -> Result<(), String> {
 }
 
 fn execute(command: &mut Command, role: &str) -> Result<Output, String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("cannot invoke {role}: {error}"))?;
+    checked_output(command.output(), role)
+}
+
+fn checked_output(output: std::io::Result<Output>, role: &str) -> Result<Output, String> {
+    let output = output.map_err(|error| format!("cannot invoke {role}: {error}"))?;
     if !output.status.success() {
         return Err(format!(
             "{role} failed ({}; compiler invariant or toolchain error):\n{}{}",

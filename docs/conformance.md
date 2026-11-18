@@ -112,6 +112,26 @@ does not establish the net benefit of caching it. Compare cache misses and hits,
 including toolchain validation and artifact access. This sample does not cover
 edit invalidation, memory, or release-CLI latency.
 
+### Overlapping LLVM discovery with runtime compilation
+
+On the same host and toolchain, compared the serial route at `c8884a3` with
+LLVM version checks overlapping runtime compilation. One warmup per binary and
+workload preceded nine fresh-process pairs with alternating order. Both builds
+used the same inputs and native `-O2` path; every run checked exit status, stdout,
+and empty stderr. Numbers are end-to-end milliseconds for `vero run`.
+
+| CLI profile / workload | Serial median (range) | Overlapped median (range) | Median paired saving |
+| --- | ---: | ---: | ---: |
+| Debug / records | 809 (762–884) | 730 (715–856) | 57 |
+| Debug / sort | 876 (828–965) | 787 (761–886) | 71 |
+| Release / records | 748 (711–856) | 667 (646–834) | 59 |
+| Release / sort | 756 (747–828) | 681 (671–759) | 75 |
+
+This removes version checks from the serial path on these workloads, without
+caching them or the runtime. It does not measure throughput of concurrent builds.
+The native toolchain failure test also exercises simultaneous runtime and LLVM
+failure, with the runtime diagnostic taking precedence and existing output preserved.
+
 ### Indirect-call result ABI cost
 
 On 2026-11-14, macOS arm64 / Apple M3 Max, Rust 1.100.0 and LLVM 23.1.5,

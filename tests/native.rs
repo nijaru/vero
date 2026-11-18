@@ -1541,11 +1541,14 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
     let directory = Directory::new();
     let source = directory.write("main.vro", "fn main() -> I64 { 0 }");
     let binary = directory.build_file(&source, "existing");
+    let missing_llvm = directory.as_ref().join("no-llvm");
     let failed_toolchain = directory.write("failed-rustc", "#!/bin/sh\nexit 23\n");
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&failed_toolchain, fs::Permissions::from_mode(0o755)).unwrap();
+    // Runtime diagnostics take precedence even if LLVM discovery also fails.
     let failed = cli()
         .env("RUSTC", &failed_toolchain)
+        .env("LLVM_BIN_DIR", &missing_llvm)
         .arg("build")
         .arg(&source)
         .arg("-o")
@@ -1617,7 +1620,6 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
         expect(&Command::new(&binary).output().unwrap(), 0, b"", b"");
     }
     fs::write(&source, "fn main() -> I64 { 7 }").unwrap();
-    let missing_llvm = directory.as_ref().join("no-llvm");
     expect(
         &cli()
             .env("LLVM_BIN_DIR", &missing_llvm)

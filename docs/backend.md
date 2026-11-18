@@ -53,7 +53,9 @@ compiler executable.
 an exclusive private staging directory in the output parent. The pipeline is:
 
 1. Compile the embedded runtime to LLVM IR and a static archive, using one
-   code-generation unit, optimization level 2, and panic abort.
+   code-generation unit, optimization level 2, and panic abort. Check the LLVM
+   tool versions while the runtime compiler runs. Collect the runtime compiler's
+   result even if the version check fails; runtime preparation errors take precedence.
 2. Take the target triple and data layout from that runtime IR, instantiate
    checked function templates with concrete types, then emit MLIR.
 3. Verify and lower MLIR, then translate it to LLVM IR.
