@@ -92,8 +92,12 @@ between rigid T and a concrete type. Invocation must use the interface guarantee
 not one named target's proof; an unknown supplier is not an absent supplier.
 In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
 shows that matching input/output types do not promise to return the same owner:
-one target returns the input, and another destroys it and creates a replacement.
-Do not infer whole-owner transport from type equality after specialization. The
+one target returns the input, and another destroys it and builds a replacement
+borrowing from a separate argument. A model that unions only whole-T suppliers
+would miss that second loan. Do not infer whole-owner transport from type equality
+after specialization. First decide how a callable interface either preserves that
+loan conservatively or excludes the target at adaptation; do not change the
+meaning of existing concrete pointers. The
 [two-input control](../tests/fixtures/result_recovery/row_step/callback_supplier.vro)
 keeps both possible loans live through one concrete pointer type. The generic
 route also needs target adaptation: specializing `first[T,U](T,U) -> T` to

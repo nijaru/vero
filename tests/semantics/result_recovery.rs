@@ -84,17 +84,32 @@ fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
         "fold.vro",
         include_str!("../fixtures/result_recovery/row_step/fold.vro"),
     );
-    let entry = directory.write(
-        "main.vro",
-        include_str!("../fixtures/result_recovery/row_step/callback_replacement.vro"),
-    );
+    let source = include_str!("../fixtures/result_recovery/row_step/callback_replacement.vro");
+    let entry = directory.write("main.vro", source);
     let binary = directory.build_file(&entry, "row-step-replacement");
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"A\n10\n20\n30\nAB\n20\nreplacement\n10\n21\n30\nAB\n",
+        b"A\n10\n20\n30\nAB/ZY\n20\nZ\n10\n21\n30\nAB/ZY\n",
         b"",
     );
+
+    for write in ["label.push(b'B')", "spare.push(b'Y')"] {
+        let invalid = source.replacen(
+            "    match packed {",
+            &format!("    {write}\n    match packed {{"),
+            1,
+        );
+        assert_ne!(invalid, source);
+        let entry = directory.write("main.vro", &invalid);
+        let error = vero::compile(&entry)
+            .err()
+            .expect("the result may still borrow this buffer");
+        assert!(
+            error.contains("B002: live loan") && error.contains(write),
+            "{error}"
+        );
+    }
 }
 
 #[test]
