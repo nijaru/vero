@@ -871,8 +871,8 @@ writable opaque families, repeated descriptor outputs/writable slots, and nested
 depend on an outer invocation binder. A named generic function taking only whole
 owned type parameters can form a concrete pointer returning one of those types
 or a `Result` carrying one such value per arm, with finite borrowed result ports.
-A result arm may wrap that value in single-field records without custom Drop,
-as in `Result[void, Refused[T]]`. The compiler checks whole-value publication
+A result arm may wrap that value in records without custom Drop, alongside
+fields that carry no loans and need no cleanup, as in `Result[void, Refused[T]]`. The compiler checks whole-value publication
 for each used result arm. This does not admit opaque pointer results, newly exposed writable
 ports, or general family-to-descriptor adaptation.
 These are implementation gaps, not additional language restrictions. Recursive

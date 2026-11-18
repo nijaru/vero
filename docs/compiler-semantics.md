@@ -251,8 +251,9 @@ producer's unspecialized descriptor-port mapping, not extra published facts.
 For a named function taking only whole owned type parameters and returning
 one such type directly or per Result arm, formation may discharge finite concrete
 result ports with the checked whole-family publication fact for each corresponding
-arm. The family can sit under single-field record shells without custom Drop;
-the checked path names the family inside the shell, not the whole arm. This is an obligation
+arm. Record shells may contain one borrowing field alongside metadata that
+needs no cleanup. They must have no custom Drop. The checked path names the
+family inside the shell, not the whole arm. This is an obligation
 on the named item at formation; subsequent pointer calls use their structural
 interface, not that item's lineage. Newly exposed writable ports do not use
 this rule. An unused function value cannot gate an unrelated outgoing guarantee.

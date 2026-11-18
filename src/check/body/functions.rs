@@ -130,6 +130,9 @@ impl FunctionChecker<'_> {
                 .into_iter()
                 .map(|(source, ty)| (Port::Slot(source), ty)),
         );
+        if ports.is_empty() {
+            return Ok(());
+        }
         // Whole, owned inputs only. A single active result family can
         // publish its concrete descriptor leaves using its checked
         // publication fact. The pointer call still accounts for all inputs
@@ -201,10 +204,9 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
-    // Peel hook-free single-field record shells and the top-level Result.
-    // Every output family is either the sole owned payload or in a disjoint
-    // arm. Coexisting families, extra fields and repeated paths still need
-    // a joint publication proof, not independent proofs for each leaf.
+    // Peel record shells with one borrowing field and ordinary metadata.
+    // The top-level Result keeps its arms disjoint. Coexisting borrowing
+    // fields and repeated paths still need a joint publication proof.
     fn pointer_family_paths(
         &self,
         result: &Ty,
@@ -221,13 +223,24 @@ impl FunctionChecker<'_> {
         let mut paths = vec![];
         for (mut path, mut ty) in alternatives {
             while let Ty::Record(id, _) = &ty {
-                if self.program.records[*id].fields.len() != 1
-                    || self.program.destructor(&ty).is_some()
-                {
+                if self.program.destructor(&ty).is_some() {
                     break;
                 }
-                ty = self.program.field_type(&ty, 0);
-                path.push(Component::Field(0));
+                let mut field = None;
+                for index in 0..self.program.records[*id].fields.len() {
+                    let child = self.program.field_type(&ty, index);
+                    if self.program.contains_borrow(&child) {
+                        if field.is_some() {
+                            return vec![];
+                        }
+                        field = Some((index, child));
+                    } else if self.program.needs_drop(&child) {
+                        return vec![];
+                    }
+                }
+                let Some((index, child)) = field else { break };
+                ty = child;
+                path.push(Component::Field(index));
             }
             if matches!(ty, Ty::Parameter(_)) && supplies(&ty) {
                 paths.push(path);

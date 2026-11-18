@@ -83,13 +83,13 @@ fn named_generic_refusal_can_form_a_concrete_callback() {
 struct Token { id: I64 }
 impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
 struct Row['data] { target: &'data mut I64, token: Token }
-struct Refused[T] { item: T }
-fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { item }) }
+struct Refused[T] { reason: I64, item: T }
+fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { reason: 17, item }) }
 fn retry['data](row: Row['data]) -> Row['data] {
     let step = refuse[Row['data]]
     match step(row) {
         Ok(_) => { loop {} },
-        Err(refusal) => { refusal.item },
+        Err(refusal) => { assert(refusal.reason == 17); refusal.item },
     }
 }
 fn main() -> I64 {
