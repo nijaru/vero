@@ -1590,7 +1590,8 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::Star => return Err(self.error("use 'deref' to access a reference target")),
-            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Deref => {
+            Kind::Bang => return Err(self.error("use 'not' for Boolean negation")),
+            Kind::Minus | Kind::Not | Kind::Tilde | Kind::Move | Kind::Deref => {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
@@ -1601,7 +1602,7 @@ impl<'a> Parser<'a> {
                     Kind::Move => ExprKind::Move(Box::new(value)),
                     Kind::Deref => ExprKind::Deref(Box::new(value)),
                     Kind::Minus => ExprKind::Unary(Unary::Neg, Box::new(value)),
-                    Kind::Bang => ExprKind::Unary(Unary::Not, Box::new(value)),
+                    Kind::Not => ExprKind::Unary(Unary::Not, Box::new(value)),
                     Kind::Tilde => ExprKind::Unary(Unary::BitNot, Box::new(value)),
                     _ => unreachable!("prefix token was checked before consumption"),
                 };
@@ -2459,7 +2460,7 @@ mod tests {
 
     #[test]
     fn precedence_associativity_and_suffixes() {
-        let block = body("!a || b && c == d + e * f");
+        let block = body("not a || b && c == d + e * f");
         let (not, and) = bin(block.tail.as_ref().unwrap(), Binary::Or);
         assert!(matches!(not.kind, ExprKind::Unary(Unary::Not, _)));
         let (_, eq) = bin(and, Binary::And);
@@ -3025,6 +3026,17 @@ pub fn handle(var
                 "{text}"
             );
         }
+    }
+
+    #[test]
+    fn symbolic_negation_reports_not_and_inequality_still_parses() {
+        let error = parse("fn f(x: Bool) -> Bool { !x }", 0).unwrap_err();
+        assert!(error.message.contains("use 'not'"));
+        let expr = body("not (a != b)").tail.unwrap();
+        let ExprKind::Unary(Unary::Not, operand) = expr.kind else {
+            panic!("negation");
+        };
+        assert!(matches!(operand.kind, ExprKind::Binary(Binary::Ne, ..)));
     }
 
     #[test]

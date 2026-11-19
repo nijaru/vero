@@ -12,7 +12,7 @@ pub fn try_insertion_sort[T](
         while slot > 0 {
             let left = slot - 1
             let smaller = before(&data[slot], &data[left])?
-            if !smaller { break }
+            if not smaller { break }
             data.swap(left, slot)
             slot = left
         }

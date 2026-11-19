@@ -11,11 +11,11 @@ fn exercise(first:Bool)->Result[I64,IoError]{
         {
             var left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             var right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            if !first{swap(left.get_mut(),right.get_mut())}
+            if not first{swap(left.get_mut(),right.get_mut())}
             var selected=chooser.relay(first,Wrap{item:left},Wrap{item:right})
             print_i64(deref deref selected.item.get())?
             let spare=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
-            selected=chooser.relay(!first,selected,Wrap{item:spare})
+            selected=chooser.relay(not first,selected,Wrap{item:spare})
             print_i64(deref deref selected.item.get())?
         }
         {

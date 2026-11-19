@@ -13,7 +13,7 @@ impl ['data] Line['data] {
     }
 
     pub fn finish(self: &mut Line['data]) {
-        if !self.finished {
+        if not self.finished {
             self.output.push(10)
             self.finished = true
         }

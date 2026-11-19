@@ -47,7 +47,7 @@ fn erased[T]()->Done[T]{}
 fn ready[T:Sized]()->Bool{true}
 fn indirect[T:Sized]()->Bool{let f:fnptr()->Bool=ready[T];f()}
 fn main()->I64{
-    if !indirect[Token](){return 7}
+    if not indirect[Token](){return 7}
     let _=empty[Token]()
     let _=erased[Token]()
     var a=Token{id:1}

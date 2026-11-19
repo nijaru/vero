@@ -1899,7 +1899,7 @@ data.push(65)
 var saved:List[ByteView]=list()
 let alias=&mut saved
 var done=false
-while !done {alias.push(data.view());done=true}
+while not done {alias.push(data.view());done=true}
 data.push(66)
 print_view(alias[0])?
 Ok(0)

@@ -288,7 +288,7 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
             "List[".repeat(1000),
             "]".repeat(1000)
         ),
-        format!("fn main()->Bool{{{}true}}", "!".repeat(1000)),
+        format!("fn main()->Bool{{{}true}}", "not ".repeat(1000)),
         format!("fn main()->I64{{{}0}}", "0+".repeat(1000)),
         format!("fn f()->I64{{x{}}}", ".field".repeat(1000)),
         format!("fn f()->I64{{match 0{{E{}=>{{0}}}}}}", ".Case".repeat(1000)),

@@ -1,5 +1,5 @@
 pub fn assert(condition: Bool) {
-    if !condition {
+    if not condition {
         _trap()
     }
 }

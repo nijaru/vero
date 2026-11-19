@@ -22,7 +22,7 @@ fn exercise(choice: Bool) {
     )
     match packed {
         Ok(rows) => { assert(choice); deref rows.next.target = 8 },
-        Err(rows) => { assert(!choice); deref rows.item.target = 9 },
+        Err(rows) => { assert(not choice); deref rows.item.target = 9 },
     }
     assert(prefix == 1 && tail == 3)
     let _ = print_i64(item)

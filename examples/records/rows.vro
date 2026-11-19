@@ -93,14 +93,14 @@ pub fn parse(input: Bytes) -> Result[Index, ParseError] {
     while cursor < input.len() {
         let byte = input.at(cursor)
         if byte == 10 {
-            if !has_equals {
+            if not has_equals {
                 return Err(ParseError.MissingEquals(start))
             }
             rows.push(Row {key_start: start, key_end: equals, value_end: cursor})
             start = cursor + 1
             has_equals = false
         } else {
-            if !has_equals {
+            if not has_equals {
                 if byte == 61 {
                     if cursor == start {
                         return Err(ParseError.InvalidByte(cursor))
@@ -108,7 +108,7 @@ pub fn parse(input: Bytes) -> Result[Index, ParseError] {
                     equals = cursor
                     has_equals = true
                 } else {
-                    if !key_byte(byte) {
+                    if not key_byte(byte) {
                         return Err(ParseError.InvalidByte(cursor))
                     }
                 }

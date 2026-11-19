@@ -4,13 +4,13 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const RETAINER: &str = r#"
-pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{if !keep{deref slot=Err(0)}}
+pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{if not keep{deref slot=Err(0)}}
 pub fn relay[T](keep:Bool,slot:&mut Result[T,I64])->void{retain(keep,slot)}
-pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->void{if !keep{deref slot=Ok(0)}}
+pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->void{if not keep{deref slot=Ok(0)}}
 pub fn ignore[T](slot:&mut Result[T,I64])->void{let moved=slot;let _=moved}
 pub enum Maybe[T]{Kept(T),Empty}
 impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(101)}}
-pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->void{if !keep{deref slot=Maybe.Empty}}
+pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->void{if not keep{deref slot=Maybe.Empty}}
 "#;
 
 fn resources() -> Directory {

@@ -452,7 +452,7 @@ One continuing optional slot also supports this bound:
 
 ```vero
 fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{
-    if !keep{deref slot=Err(0)}
+    if not keep{deref slot=Err(0)}
 }
 ```
 
@@ -1472,7 +1472,8 @@ Native and fixed-width integer operators require matching types except independe
 typed shift counts. Bool is not numeric. No implicit numeric/reference conversion,
 mixed arithmetic, user operators, or chaining of comparisons. Precedence is postfix
 calls/fields/?, then prefix, multiplicative, additive, shifts, bitwise &, ^, |,
-comparisons, &&, ||. Postfix binds before minus; use `(-1).method()` for a negative
+comparisons, &&, ||. Write `not` for prefix Boolean negation; `!=` remains
+inequality. Postfix binds before minus; use `(-1).method()` for a negative
 receiver. The formatter groups bitwise/comparison mixtures.
 
 Integer literals support decimal, 0x, 0b, separators between digits, no suffixes.
