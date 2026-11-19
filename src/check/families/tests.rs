@@ -277,6 +277,7 @@ fn main()->I64{0}
                     | "optional_choice_nested"
                     | "optional_choice_three_variants"
                     | "ok_or"
+                    | "optional_three_inputs"
             ) {
                 OpaqueEffects::Finite(FiniteEffects::Owned)
             } else {

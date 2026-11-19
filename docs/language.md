@@ -328,8 +328,9 @@ or cleanup, and shell hooks do not qualify for this constructor route; it does n
 extend the optional-input or continuing-slot cases below.
 
 Hook-free owned sums and record products also compose when their alternatives
-contain different numbers of opaque owners, up to two coexistent owners at each
-boundary. For example:
+contain different numbers of opaque owners. The general finite case supports two
+coexistent owners; three direct owned inputs of the same generic type also support
+up to three coexistent results in hook-free shells. For example:
 
 ```vero
 struct Diagnostic{code:I64}

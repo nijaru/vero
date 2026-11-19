@@ -518,7 +518,9 @@ and the ordinary native callee still performs cleanup. These whole-sum routes do
 infer private current tags.
 
 `FiniteEffects::Owned` extends finite dispositions to hook-free owned sum/product
-schemas with at most two coexistent opaque owners. At least one source or result
+schemas with at most two coexistent opaque owners, or three direct owned inputs
+of the same rigid family and up to three result owners. Candidate assignments and
+cleanup orders are charged as they are generated. At least one source or result
 case must contain an opaque owner; an unused or phantom generic parameter alone
 does not select this route. Known-only descriptor interfaces keep ordinary symbolic
 call analysis instead of expanding unrelated metadata alternatives. The classifier

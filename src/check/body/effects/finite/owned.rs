@@ -149,15 +149,26 @@ impl FunctionChecker<'_> {
             for destination in &destinations {
                 self.alternative_work.charge(1, span)?;
                 let mut assignments = vec![];
-                assignments_for(&source, destination, &mut vec![], &mut assignments);
+                assignments_for(
+                    &source,
+                    destination,
+                    &mut vec![],
+                    &mut assignments,
+                    &mut self.alternative_work,
+                    span,
+                )?;
                 for assignment in assignments {
-                    let discarded = (0..source.owners.len())
+                    let mut discarded = (0..source.owners.len())
                         .filter(|index| !assignment.contains(index))
                         .collect::<Vec<_>>();
-                    let mut orders = vec![discarded.clone()];
-                    if discarded.len() == 2 {
-                        orders.push(discarded.into_iter().rev().collect());
-                    }
+                    let mut orders = vec![];
+                    cleanup_orders(
+                        &mut discarded,
+                        0,
+                        &mut orders,
+                        &mut self.alternative_work,
+                        span,
+                    )?;
                     for order in orders {
                         self.alternative_work.charge(1, span)?;
                         self.restore(before.clone());
@@ -395,17 +406,41 @@ fn assignments_for(
     destination: &Case,
     selected: &mut Vec<usize>,
     result: &mut Vec<Vec<usize>>,
-) {
+    budget: &mut crate::check::typing::PatternBudget,
+    span: Span,
+) -> Result<()> {
+    budget.charge(1, span)?;
     if selected.len() == destination.owners.len() {
         result.push(selected.clone());
-        return;
+        return Ok(());
     }
     let color = destination.owners[selected.len()].1;
     for (index, (_, parameter)) in source.owners.iter().enumerate() {
         if *parameter == color && !selected.contains(&index) {
             selected.push(index);
-            assignments_for(source, destination, selected, result);
+            assignments_for(source, destination, selected, result, budget, span)?;
             selected.pop();
         }
     }
+    Ok(())
+}
+
+fn cleanup_orders(
+    remaining: &mut [usize],
+    fixed: usize,
+    orders: &mut Vec<Vec<usize>>,
+    budget: &mut crate::check::typing::PatternBudget,
+    span: Span,
+) -> Result<()> {
+    budget.charge(1, span)?;
+    if fixed == remaining.len() {
+        orders.push(remaining.to_vec());
+        return Ok(());
+    }
+    for next in fixed..remaining.len() {
+        remaining.swap(fixed, next);
+        cleanup_orders(remaining, fixed + 1, orders, budget, span)?;
+        remaining.swap(fixed, next);
+    }
+    Ok(())
 }

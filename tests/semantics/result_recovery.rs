@@ -26,6 +26,45 @@ fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
 }
 
 #[test]
+fn three_owner_envelope_preserves_the_selected_row_and_drops_the_rest() {
+    let source = r#"
+struct Row['a] { target: mut[a] I64, id: I64 }
+impl['a] Drop for Row['a] { fn drop(self: mut Row['a]) { let _ = print_i64(self.id) } }
+fn step[T](first: T, current: T, tail: T, accept: Bool) -> Result[T, T] {
+    if accept { Ok(first) } else { Err(current) }
+}
+fn exercise(accept: Bool) {
+    var a = 1
+    var b = 2
+    var c = 3
+    match step(Row { target: mut a, id: 10 }, Row { target: mut b, id: 20 }, Row { target: mut c, id: 30 }, accept) {
+        Ok(row) => { deref row.target = 11 },
+        Err(row) => { deref row.target = 22 },
+    }
+    assert(a == if accept { 11 } else { 1 })
+    assert(b == if accept { 2 } else { 22 })
+    assert(c == 3)
+}
+fn main() -> I64 { exercise(true); exercise(false); 0 }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "three-owner-envelope");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"30\n20\n10\n30\n10\n20\n",
+        b"",
+    );
+    for write in ["a = 99", "b = 99", "c = 99"] {
+        let invalid = source.replace(
+            "deref row.target = 22",
+            &format!("{write}; deref row.target = 22"),
+        );
+        crate::rejected_at(&invalid, "B002", "live loan", write);
+    }
+}
+
+#[test]
 fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
     let directory = Directory::new();
     install_row_fold(&directory);

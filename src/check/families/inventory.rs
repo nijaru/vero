@@ -399,8 +399,19 @@ fn closed_owned(program: &CheckedProgram, signature: &Signature) -> bool {
     // A phantom/unused type parameter does not make known descriptor ports an
     // opaque-owner operation. Leave those to ordinary symbolic call analysis,
     // rather than expanding an unrelated product of metadata alternatives.
+    let fixed_family_inputs = || {
+        let mut owner = None;
+        signature.params.iter().all(|param| {
+            if let Ty::Parameter(parameter) = param.ty {
+                !program.copyable(&param.ty) && *owner.get_or_insert(parameter) == parameter
+            } else {
+                super::owner_metadata(program, &param.ty)
+            }
+        })
+    };
     matches!((inputs, output), (Some(inputs), Some(output))
-        if inputs <= 2 && output <= 2 && (inputs != 0 || output != 0))
+        if (inputs <= 2 && output <= 2 && (inputs != 0 || output != 0))
+            || (inputs == 3 && output <= 3 && fixed_family_inputs()))
 }
 
 // One of at most two whole operands can survive in one payload, or every
