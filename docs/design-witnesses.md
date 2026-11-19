@@ -2190,85 +2190,30 @@ still reject. Empty domains, recursive goals and implementation search cannot
 manufacture equality or a hidden output bound. Public labels and full arity select
 one interface before solving holes; access failure cannot retry a different one.
 
-Required default-region outcomes, under
-[Core's ordered rules](core-design.md#value-defaults-and-call-shape-contracts):
+The [default callers](specimens/numeric-report/application/README.md#canonical-defaults-and-full-arity-projections)
+distinguish exact-item omission from full-arity projection. Replacing the constant
+scale with an earlier parameter, a runtime call, or a borrow of a local rejects
+at the declaration. A declaration `fn choose[T](value: T = 7u8) -> T` also rejects:
+a default cannot fix T, even if all current callers supply u8. A checked default
+outside the fixed scalar or literal-view types cannot be used to construct owners
+or hold loans. Changing the normalized value is an interface change.
 
-- A default ref Owner = ref Owner { ... } remains usable through the body. A later
-  parameter with Drop borrowing it ends before that backing Owner.
-- A later default auxiliary Watch may copy an earlier shared descriptor of
-  default-local backing. Its cleanup ends before that earlier backing owner;
-  preserve per-parameter interleaving, not all auxiliaries first or last. An
-  invocation-lived Watch borrowing an earlier owned parameter instead rejects
-  the declaration: cleanup order cannot restore its promised body-entry access.
-- forward(first:Bytes, second:Bytes=first) rejects: moving first into second leaves
-  the promised first slot unavailable at full-arity body entry. Use a separate
-  forwarding operation or a valid borrowed second input, not a body-use heuristic.
-- Moving a later borrowing carrier into earlier parameter storage rejects if its
-  destructor would run after the later default's backing owner. Moving a carrier
-  does not move its backing auxiliary region.
-- A refusing initializer preserves completed effects and available actual inputs.
-  Already supplied later owners still clean up; later omitted initializers never
-  run. Default-local backing still borrowed by cleanup cannot move out.
-- A returned view of default-local backing rejects even if discarded by the caller;
-  an externally borrowed source may supply a returned external view. Nested explicit
-  blocks and short boolean/guard regions are not hoisted into the root default region.
-  Match support belongs to its containing region, including an invocation-duration
-  root default: it may support that default argument through the invocation, not a
-  returned view after the argument/default backing is destroyed.
-- Written arguments evaluate before default prologue work, including named operands
-  out of declaration order. Direct exclusive reservations activate before defaults.
-  Supplied arguments preserve the one declared return schema and receiver access;
-  ordinary type instantiation can still determine a different T or writer error.
-- A checked canonical declaration identity retains its defaults through exact-item
-  bindings, fields, tuples, identity helpers and static application. Concrete nominal
-  call syntax and its public call method select the same initializer. Abstract
-  bounds, pointers and opaque interfaces remain full-arity; specialization or
-  runtime target selection cannot recover defaults. Anonymous literals declare none.
-  The application's [default callers](specimens/numeric-report/application/README.md#canonical-defaults-and-full-arity-projections)
-  own complete transport, effect and prologue-refusal observations.
-
-Typed-default applicability must compose with those same rules:
-
-- default_identity[T](value:T=7u8) selects u8 on omission and the actual supplied
-  type otherwise. A generic fallback T=u64 cannot override the omitted value's u8
-  constraint; direct Array matching similarly precedes a const-length fallback.
-- Explicit default_identity[u64]() rejects. A desired result/error cannot retarget
-  a fixed default or reverse-infer a writer from its associated Error.
-- Shared type binders do not require a type join: incompatible omitted defaults
-  reject jointly. A typed earlier u8 cannot satisfy a later omitted i64 default.
-  Supplying that later slot activates neither its initializer nor its constraints.
-- Each default is checked under only its own matching equalities. A second default
-  cannot use the first's W=Stdout fact to propagate IoError into arbitrary W.Error.
-- A selected default must independently satisfy the affected public bounds:
-  W:Write does not itself certify a non-Write default type. Missing Copy evidence
-  cannot become an inferred omission-only requirement.
-- Full bodies cannot copy unknown T merely because one omitted path selects u8.
-  Existing earlier-parameter readiness and default-local-backing escape rejections
-  still apply. A handle to process-owned storage is not a static borrow of its
-  invocation-local descriptor slot.
-- Exact-item transport retains default applicability; full-arity pointers and
-  abstract bounds do not activate it. Fully applied invocation-result queries do
-  not execute or select omitted initializers or expose default-type reflection.
-- Changing an initializer's u8 default to u64 changes inspect/API applicability
-  facts even with an unchanged written T parameter. Source-less clients require
-  its checked implementation as well as that interface metadata.
-
-The application default_type_inference and default_factory_effects controls own
-complete selected-type, supplied-affine-owner, factory/refusal and cleanup traces.
-Their supplied path must not run the default factory, even when that factory would
-refuse. Returning an ordinary state/error does not erase its actual dependencies.
+The prepared-call route acquires the written owner before fallible work starts,
+then destroys it on refusal without running later preparation. Moving preparation
+into an earlier written argument could instead refuse before the owner exists.
+That refactor changes behavior; it is not a mechanical rewrite of omission.
 
 Printing uses ordinary mapped shared-reference packs. Affine reports and managed
 Text stay caller-owned without per-argument ref; presentation does not acquire a
 managed claim merely to read it. Empty print writes a newline; sep/end have concrete
 TextView defaults. print returns Result; print_or_exit is the explicitly fatal
-convenience. Both select stdout through the ordinary to default; an explicit
-Write-only sink keeps its actual error type and constructs no stdout handle.
+convenience. Both target stdout. `print_to` with an explicit Write-only sink keeps
+its actual error type and constructs no stdout handle.
 Written operands finish before rendering, but earlier shared inputs already
 constrain later writes. There is no print-only borrowing or implicit error lifting.
 The [Write-only workflow](specimens/numeric-report/application/workflow.vro) renders
 the same Summary through a generic forwarding helper into a sink with no Output
-implementation. Neither printing operation has a flush flag; flushing is an explicit
+implementation. No printing operation has a flush flag; flushing is an explicit
 Output operation. Requiring Output of that nonflushing helper, or adding an
 unconditional flush, breaks this control. Qualifying io.Output.flush selects the
 public trait operation without relying on a module import to activate its methods.
@@ -3368,8 +3313,8 @@ syntax or evidence that one execution model works everywhere:
 - **No trace-only effects or automatic promotion.** Invoke an ordinary callback twice
   whose checked source writes once per invocation: tracing cannot move those writes
   solely to compilation. An empty traversal still acquires/cleans its owned callback.
-  A per-call value default cannot become per-element work by implicit promotion;
-  explicit map invokes a default-bearing function per element under its normal rules.
+  Implicit promotion cannot select a different call shape or recover defaults for
+  an abstract callable; explicit map invokes its callback per element.
 - **Failure before publication.** Compare `replacement = compute(input)?` followed by
   publication with an explicitly pending/materialized operation. A blocking contract
   must not report success then surface an execution failure after publication. A
@@ -3710,8 +3655,9 @@ or remove a public field, variant, member, blanket/generated implementation and
 wildcard export; retain their client-relevant facts, not private field paths.
 Select an exported type alias and its public method, preserving alias route and
 canonical identity; reject module/wildcard selectors and dependency-private access.
-Changing only a value-default initializer can leave interface facts identical:
-api-diff exit 0 is not behavior equivalence. Target/semantic/schema mismatches
+Changing a normalized value default changes the interface facts. Rewriting its
+expression without changing the value does not. API-diff exit 0 still is not
+behavior equivalence. Target/semantic/schema mismatches
 must diagnose rather than compare as equal. These are future artifact/selector
 checks, not implemented goldens.
 

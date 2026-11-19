@@ -364,7 +364,7 @@ A shadowable fixed prelude supplies resolved standard identities: Copy/Drop/Size
 Uninhabited, Array/Box/List/Shared/Weak/Seq, Slice, Bytes/ByteView/ByteViewMut,
 Text/TextBuilder/TextView/Utf8Error/SliceError/NumericError,
 Option/Some/None, Result/Ok/Err, Iterator/IntoIterator/Lender,
-and drop/replace/swap/assert/print/print_or_exit. Operator traits live
+and drop/replace/swap/assert/print/print_to/print_or_exit. Operator traits live
 in std.ops; other library names require imports. There are no executable top-level
 owner initializers, mutable globals or source static-owner declarations. Only
 literal text/byte backing is implicitly static; constants are values, not owner slots.
@@ -990,8 +990,7 @@ Borrowing also accepts a non-place operand: evaluate/acquire it into an anonymou
 owner in the applicable expression region, then borrow it. Explicit mut creates a
 writable anonymous owner, not permission to mutate an immutable named place. Thus `inspect(ref make_value())` and `inspect(ref 1)` keep their temporary owner
 through the invocation. mut make_value() likewise borrows its anonymous writable
-owner. Root default-initializer owners instead have the invocation-duration regions
-specified by [value defaults](#value-defaults-and-call-shape-contracts). Nested explicit blocks,
+owner. Nested explicit blocks,
 short boolean/guard regions and iteration regions retain their own boundaries. This is not use-directed lifetime extension;
 the reference cannot outlive that owner, and a binding or numeric literal does not
 promote it to static storage. Shared borrowing grants no writable permission.
@@ -2275,8 +2274,8 @@ Resolve each local inference region in these stages:
 
 1. Expose input shapes supplied independently by public declarations, explicit type
    arguments, annotations and expected contracts. First saturate exact constraints
-   from ordinary value operands, result/expected types, callable contracts and
-   omitted-argument applicability, without using target suggestions from unresolved
+   from ordinary value operands, result/expected types and callable contracts,
+   without using target suggestions from unresolved
    shared inputs. Then resolve independently exposed shared inputs under section 2:
    use fixed targets where known, otherwise collect immediate target suggestions
    jointly. For `fn probe[T](view: ref T, exact: T) {}` and `r: ref int`,
@@ -2284,8 +2283,8 @@ Resolve each local inference region in these stages:
    `view`. Swapping formal and actual positions preserves that choice. If a circular
    dependency would require guessing a target to choose a public contract, require
    an annotation. Operand-driven discovery of a reference type does not reclassify
-   an otherwise unknown value input as borrowing. Supplied arguments contribute no
-   default applicability; no initializer executes during inference.
+   an otherwise unknown value input as borrowing. Omitted value arguments supply no
+   inference constraints.
 2. At a fallback boundary, collect declared defaults for every eligible unresolved
    parameter before applying any of them. Install each declared fallback at most
    once and solve those equations together, including dependencies on earlier
@@ -2437,128 +2436,37 @@ type arguments are not subtyped by origin variance.
 
 ### Value defaults and call-shape contracts
 
-A named declaration parameter may use name: Type = expression. A call may omit it
-when the checked callable type or selected lookup identifies that canonical
-declaration at source-checking time. This includes declaration/import-alias/dot
-calls, unprojected static function items transported through bindings, fields,
-tuples or identity helpers, and explicit static applications. Concrete nominal
-invocation selects the same public inherent call declaration as its dot spelling.
-No runtime target analysis or specialization recovers declaration identity.
-Defaults remain the declaration's initializers and lexical environment; transporting
-an item neither copies initializer code nor creates another callable arity.
-They run only on omission, in its invocation prologue. A default may determine
-otherwise generic arguments through the checked applicability contract below;
-it does not create another callable arity or relax the full-arity body contract.
+A named declaration parameter may use `name: Type = constant`. Its type must
+normalize at declaration checking to bool, an integer or float primitive, TextView
+or ByteView. For bool and numeric types use a closed expression from the scalar
+constant grammar in section 6, checked at the declared type, including eligible
+const-function calls. For views use a corresponding plain text or byte literal with
+static backing. The view's declared origin (including an elided input origin)
+uses ordinary adaptation from static; omission neither fixes that origin to static
+in the signature nor changes its relationships to other arguments or results. No default may depend on invocation arguments, the receiver,
+in-scope generic binders or runtime state. It supplies no inference constraints,
+even when the call otherwise has unresolved generic arguments. Generic type and
+const defaults remain a separate facility.
 
-Each initializer has an independently established result-type scheme D and finite
-applicability equalities obtained by ordinary bounded matching of D to its parameter
-type P, retaining the existing adjustments for independently exposed input shapes.
-Uniform defaults need no extra equalities. Establish this scheme using declaration-
-local checking, including any parameter type context already fixed by the declaration
-(`minimum: u64 = 0` checks the literal as u64), not a future caller's chosen type;
-unresolved schemes or cyclic inference do not authorize a guess or body recheck.
-Default types use the declaration's public binders and existing checked type
-identities, including static items, opaque results and literal families with their
-actual dependencies. A caller's desired
-instantiation cannot choose or retype the initializer, expose a private representation,
-or manufacture a new higher-ranked contract.
+Check and normalize the value once at the declaration. Overflow, failed formation
+and other constant-evaluation errors diagnose there, independent of callers.
+Defaults are not runtime initializers: a call evaluates its written operands in
+ordinary source order, then fills omitted slots with the checked values before
+invocation. No default executes user code at runtime, creates temporary backing,
+borrows another slot or propagates with `?`. Reservations, acquisition and
+parameter cleanup follow ordinary call rules. Use an ordinary named wrapper for
+stateful or fallible preparation; the wrapper's arguments are acquired before its
+body executes and clean up normally if preparation refuses.
 
-Check each initializer once under the declaration requirements and its own matching
-equalities; freeze its acquisition/capture plan after those types resolve. Independently
-prove that the default substitution satisfies affected declaration bounds and public
-formation domains. An assumed requirement on the binder being fixed is not evidence
-that its selected default type satisfies that requirement: W:Write does not itself
-prove DefaultType:Write. Unaffected generic assumptions and coherent implementation
-facts remain usable. No recursive goal or exhausted proof budget supplies evidence.
+A call may omit a slot only when static lookup or the exact callable type identifies
+the canonical declaration. Imports, exact-item storage and static application keep
+that identity. Concrete nominal invocation and its inherent `call` spelling select
+the same declaration; a selected trait method uses the trait's default, not an
+implementation-specific replacement. Function pointers, abstract/opaque callable
+contracts and applied result queries use full arity. Runtime target selection and
+specialization never recover defaults. Anonymous literals have no parameter defaults.
+Omission does not create a second callable arity.
 
-The full function body is checked once under only the original declaration
-requirements, with every logical parameter initialized. It cannot use default-only
-equalities. An initializer cannot borrow another default's equalities: the other
-argument may be supplied. Equalities must follow from its argument type matching,
-not from guessing whatever would make its operations or propagation succeed.
-No inferred omission-only Copy/trait requirements, inverse associated-output search,
-symbolic arithmetic inversion, implicit type joining, conversion or error lifting
-is added. Direct const matching can infer N=2 from Array[u8,N] and Array[u8,2];
-it cannot solve N+1=2 by inversion.
-
-At a call, conjoin the contracts of exactly the omitted slots with ordinary written
-argument, annotation and expected-result constraints, before generic type/const
-fallback defaults. They are mandatory argument constraints, not fallback preferences.
-Solve them jointly; operand or default traversal order cannot choose a winner.
-An explicitly supplied value activates neither that initializer nor its equalities.
-Unused defaults also impose no constraints on full-arity callable/pointer adaptation.
-
-```vero
-fn default_identity[T](value: T = 7u8) -> T { value }
-let small = default_identity()        # T = u8
-let wide = default_identity(9u64)     # T = u64; no default runs
-```
-
-Explicit default_identity[u64]() rejects: the omitted argument is u8, not a
-caller-retargeted literal. A declared generic fallback T=u64 would not override the
-omitted value's T=u8 constraint. Multiple defaults may share a binder: for
-f[T](first:T=1i64,second:T=2u8), omitting both rejects incompatible equalities,
-while supplying first as u8 permits second's default. There is no common-type search.
-Likewise f[T](earlier:T,later:T=1i64) permits omission only when the ordinary input
-constraints agree with T=i64; a typed u8 earlier argument cannot be widened.
-
-These contracts are declaration-owned checked interface facts, not an
-omission-indexed callable/result family or a user-visible default-type reflection
-facility. They preserve one ordinary parameter/result schema, instantiated by
-the actual call's resolved arguments.
-
-Abstract callable bounds, function pointers and opaque callable interfaces require
-complete arity. They publish a full contract, not the hidden declaration's defaults.
-A generic identity can return an exact item to a caller that knows its type, but an
-unknown F's body gains no omission capability from eventual instantiation. Selecting
-between distinct declarations at runtime does not select a common default merely
-because signatures match. Exact-item storage is consequently coupled to that item;
-interchangeable callbacks need explicit arguments or a nominal wrapper with its own
-default-bearing call declaration. Anonymous literals have no value defaults.
-There are no = _ promises, user-written omitted predicates, omission-mask type
-indices, intersection-selected call shapes, parameter reflection or default-type
-reflection. Checked applicability is ordinary declaration interface metadata.
-Callable-constraint aliases remain transparent names for a complete contract.
-
-Written operands evaluate once in source order. Activate their eligible reservations,
-then initialize omitted parameters in declaration order in the invocation prologue.
-Defaults see earlier final logical parameter slots and the declaration's lexical
-scope, not themselves/later parameters/caller locals. No second frame move may
-invalidate their loans. Every parameter must be initialized and jointly usable at
-body entry. A default cannot consume an affine earlier parameter while promising
-both, or retain a child that prevents an earlier input's promised access. Temporary
-reads or mutation through an earlier reference may finish before the body. An
-invocation-lived auxiliary borrowing an earlier owned parameter's storage therefore
-rejects the declaration, even if this body only reads that parameter or a caller supplies
-all defaults. A copied shared descriptor may instead support another shared view
-of external data or earlier default-local backing without borrowing its own slot.
-Defaults cannot return/break into the body. A default may propagate through the
-declaration's ordinary return carrier under the same public protocol as its body,
-checked using its own applicability equalities only. A different initializer's
-refinement or a desired error conversion supplies no proof. The same declared
-return schema applies when every argument is supplied.
-
-The root of each omitted initializer has an invocation-duration auxiliary region.
-Nested blocks and short boolean/guard regions retain their own boundaries; match
-support belongs to its containing region. This is a construction-time
-rule, not use-directed extension. After protecting success/error and cleaning inner
-regions, destroy initialized parameters in reverse position, each followed by its
-remaining default auxiliaries in reverse completion order, then a consumed receiver.
-This also applies to prologue failure, including supplied later slots. Skip actual
-absent/transferred components. Supplied-argument auxiliaries keep their caller region.
-Moving a carrier does not move its backing region. No default view may escape dead
-invocation backing; cleanup must remain compatible with every outgoing holder.
-
-Trait methods may declare defaults checked under the trait contract and each
-default's independently validated applicability equalities.
-Overrides inherit that canonical initializer; no implementation-selected = _ exists.
-Full callable adaptation never synthesizes or evaluates defaults. An API whose
-constructor must consume another owned input can expose construction and installation
-as separate full-arity operations; type inference does not relax slot readiness.
-Ordinary fixed-T helpers carry an explicit result parameter F; naming a producer's
-output family is not required for such storage.
-The [cache application](specimens/numeric-report/application/cache.vro) preserves
-that separation without constructing an unused minimum on its supplied path.
 
 ### Typed packs
 
@@ -2728,7 +2636,7 @@ callable constraint, as in [SummaryCall](specimens/numeric-report/application/in
 Its declared parameters follow ordinary kind, bound and application rules. Expanding
 it preserves the complete callable access, inputs/labels, invocation binders/domain,
 result and existing opaque-family identities. It introduces no nominal trait identity,
-implementation family, value-default initializer or standalone erased value type.
+implementation family or standalone erased value type.
 Satisfaction is satisfaction of that underlying public contract, not a new nominal
 implementation. This restricted callable-constraint form is not a general alias
 for arbitrary trait combinations. An ordinary trait with members/default methods
@@ -3059,9 +2967,9 @@ explicit.
 
 
 A trait requirement's concrete defaults belong to its canonical declaration and are
-inherited by overrides, not replaced by concrete versus trait spelling. They use the trait's declared domain and the initializer's own checked
-applicability, as specified under [value defaults](#value-defaults-and-call-shape-contracts). Parameter slots map by public position,
-not body-local names. Auxiliary regions and failure exits follow ordinary invocation.
+inherited by overrides, not replaced by concrete versus trait spelling. The checked
+[default values](#value-defaults-and-call-shape-contracts) map by public position,
+not body-local names.
 Formatting preserves written versus inherited result annotations.
 
 An omitted method-binder list introduces fresh rigid binders without adding the
@@ -3510,8 +3418,7 @@ Its own invocation binders are not free indices. Publishing that application is
 part of checking the provider, not permission for clients to inspect its body.
 Preserve genuine phantom indices, but do not add unrelated enclosing binders to a
 literal's family. Real recursive type dependencies still pass the ordinary occurs
-and cycle checks. Typed-default applicability may refer to that existing literal
-family; it does not introduce an omission-indexed result family.
+and cycle checks.
 
 An independently available expected callable interface supplies omitted parameter/
 result types and omitted origins inside written types of an anonymous literal.
@@ -3971,8 +3878,7 @@ rechecking is introduced.
 
 Normal exits destroy initialized owners exactly once, excluding transferred values.
 Locals drop in reverse declaration order; owned parameters follow locals in reverse
-parameter order, with each parameter's default auxiliaries immediately afterward
-as specified by [value defaults](#value-defaults-and-call-shape-contracts);
+parameter order;
 record/tuple fields and active variant payload fields in declaration order;
 list/array elements in ascending index order; captures in reverse construction order.
 For consuming invocation, the closure environment or nominal callable is the
@@ -4041,7 +3947,7 @@ Successful ? and catch, ordinary operands, constructor inputs, call arguments an
 pipes add no full-expression boundary. Catch failure cleans only its operand
 checkpoint before recovery. Earlier prepared outer arguments and reservations are
 not part of an inner checkpoint. Transferred callee parameters retain callee cleanup;
-explicit blocks, root-default regions and declaration initializers retain their
+explicit blocks and declaration initializers retain their
 own boundaries. Parentheses and formatting create none. Nested regions cannot be
 revived or silently enlarged by expected types or later uses.
 
@@ -4055,8 +3961,8 @@ whether a later borrow happens to need it. In particular, matching a temporary b
 and using boolean if on it need not have identical temporary cleanup.
 
 Protect outgoing values before cleanup and preserve every real data/slot lease.
-No view may survive its actual owner region, conflict with residual/arm-local Drop,
-or outlive a default initializer's invocation backing. Cleanup can publish resources
+No view may survive its actual owner region or conflict with residual/arm-local Drop.
+Cleanup can publish resources
 into continuing storage; ending a branch, checkpoint or carrier is not a universal
 release promise. These are syntactic region contracts, not use-directed lifetime
 extension or a private harmless-destructor exception.
@@ -4623,7 +4529,7 @@ auxiliaries in that surrounding region in their original completion order. On Er
 protect the actual error, acquire pattern bindings and dispose ignored components,
 then destroy remaining operand auxiliaries before entering the handler. Earlier outer
 prepared operands and reservations are not part of that cleanup. Nested blocks,
-control heads, invocations and defaults retain their own boundaries; already-destroyed
+control heads and invocations retain their own boundaries; already-destroyed
 owners cannot be revived. Handler bindings have ordinary block cleanup. Retained
 payloads must survive the applicable cleanup with their real data and slot ancestry;
 no owner is extended beyond its existing region, hook skipped or lease erased.
@@ -4797,7 +4703,7 @@ contract; resumable input and observed resource release require a different API.
 print("Hello", name)?
 print("count:", count, sep: ", ", end: "!\n")?
 print(report)?
-print(report, to: mut writer)?
+print_to(report, to: mut writer)?
 io.Output.flush(mut writer)?
 print_or_exit("finished")
 ```
@@ -4815,33 +4721,30 @@ explicit snapshot first when that is intended. All arguments finish before rende
 Display and cleanup retain their ordinary effects. Borrowing a named Text does not
 create another owning managed claim merely to present it.
 
-print returns Result[void,W.Error] and accepts a named to destination. Omitting it
-uses the ordinary typed-default contract W=io.Stdout; supplying it preserves the
-actual writer and its own error type, without constructing or imposing a stdout
-handle. Ordinary failure is recoverable by default; Result remains must-use.
-print_or_exit has the same destination/defaults and is the explicit hosted convenience
-returning void, terminating with status one on observed output failure without
-unwind. That terminal path promises no normal owner/error cleanup or completion.
-There are no print_to or try_print aliases. Failure may follow a rendered prefix:
-neither operation promises atomic output or a whole-message retry receipt.
-Stateful resumable encoders retain their actual encoded owner/cursor instead.
+print uses stdout and returns Result[void,io.IoError]. print_to borrows an
+explicit named `to` writer and returns Result[void,W.Error]; it does not construct
+a stdout handle or require Output. print_or_exit is the stdout convenience that
+terminates with status one on observed output failure without unwind. That terminal
+path promises no normal owner/error cleanup or completion. Failure may follow a
+rendered prefix; none of these operations promises atomic output or a whole-message
+retry receipt. Resumable encoders retain their actual encoded owner/cursor instead.
 
-Both render values in order, separator between, then terminator. Zero values still
-write the terminator. Neither operation flushes or has a flush flag: completion is
-an explicit Output operation, including for stdout. This keeps the same generic
-print usable with a Write-only sink without a fake flush implementation or a
-value-dependent capability requirement. The default separator/end are TextView
-values; an owned custom separator spells its view explicitly.
+Each renders values in order, separator between, then terminator. Zero values still
+write the terminator. None flushes or has a flush flag: completion is an explicit
+Output operation, including for stdout. The separator/end are TextView defaults;
+an owned custom separator spells its view explicitly.
 
 ```vero
-pub fn print[W: io.Write, ...T: fmt.Display](
-    values: ...ref T, to: mut W = mut io.stdout(),
-    sep: TextView = " ", end: TextView = "\n",
+pub fn print[...T: fmt.Display](
+    values: ...ref T, sep: TextView = " ", end: TextView = "\n",
+) -> Result[void,io.IoError]
+
+pub fn print_to[W: io.Write, ...T: fmt.Display](
+    values: ...ref T, to: mut W, sep: TextView = " ", end: TextView = "\n",
 ) -> Result[void,W.Error]
 
-pub fn print_or_exit[W: io.Write, ...T: fmt.Display](
-    values: ...ref T, to: mut W = mut io.stdout(),
-    sep: TextView = " ", end: TextView = "\n",
+pub fn print_or_exit[...T: fmt.Display](
+    values: ...ref T, sep: TextView = " ", end: TextView = "\n",
 ) -> void
 
 pub trait TextSink {
@@ -4854,8 +4757,7 @@ pub trait Display {
 ```
 
 Display/TextSink belong to std.fmt. io.Output extends minimal Write with
-flush(self:mut Self)->Result[void,Self.Error]. print is the ordinary Write-only
-presentation operation with a default destination; flushing remains separate.
+flush(self:mut Self)->Result[void,Self.Error]. Flushing remains separate from printing.
 Text/TextView print UTF-8 unquoted; integers use decimal, bool true/false, void (),
 and floats use the
 scalar diagnostic spelling below. References/Box forward readable targets, not
@@ -4878,12 +4780,11 @@ output lock across user Display calls. Stdout implements Write[Error=IoError] an
 Output. IoError is Sized and outlives origin static: it can own error information,
 but contains no loan into a temporary stdout handle. Neither type is implicitly Copy.
 
-The omitted to initializer borrows its actual local handle owner in the invocation's
-default auxiliary region. Process-owned buffering does not give that local address
-static provenance. The descriptor ends before its handle backing, and no returned
-view/error may retain that local backing. A full-arity print projection for another
-writer has no stdout equality or constructor. Stdout is an ordinary library default,
-not a print intrinsic, runtime writer-type branch or global destination mutation.
+The stdout wrappers create their ordinary local handle after argument preparation,
+then borrow it into the writer operation. Process-owned buffering does not give the
+handle's local address static provenance. No returned IoError borrows it.
+`print_to` never constructs that handle; selecting the entry point makes the sink
+policy explicit without overloads or a runtime writer-type branch.
 
 Destroying a handle does not discard accepted process-owned pending bytes or flush
 them. Exclusivity concerns the handle, not global uniqueness of stdout. Normal entry
@@ -4894,8 +4795,8 @@ A flush is not durability. Acceptance into a buffer is not flush, and rerenderin
 duplicate an accepted prefix; resumable encoders keep their actual cursor.
 
 std.text.TextSource retains its ordinary shared receiver view contract for generic
-text-source APIs; it does not insert an ordinary-call conversion or override print's
-checked default applicability. Source wrappers retain their actual storage leases.
+text-source APIs; it does not insert an ordinary-call conversion. Source wrappers
+retain their actual storage leases.
 Filesystem PathSource uses the explicit shared projection in [bounded filesystem input](#bounded-filesystem-input).
 
 ### Buffered writers and explicit completion
@@ -5244,10 +5145,8 @@ bounds, public type properties, explicit projections, fixed receiver adjustments
 types, acquisitions/borrows, reserved versus active call operands, place and
 initialization state, actual loans, origin/domain proofs,
 access-relative readiness proofs and retained derivatives, control edges, captures, cleanup
-operations, and resolved numeric/library operations. Retain checked default type/
-applicability contracts separately from the particular call's supplied slots and
-selected initializer operations. Emission cannot reconstruct those choices from
-source or recheck a default under a favorable caller substitution.
+operations, and resolved numeric/library operations. Retain normalized defaults and
+which slots a call supplies. Emission cannot reconstruct those choices from source.
 The same checked access contract drives call dependencies, retained cleanup loans,
 implicit hook checking, and lowering. These consumers must not independently infer
 different permissions from a callee's body or erase a retained loan at return/Drop.
@@ -5329,7 +5228,6 @@ a compiler may parallelize/offload them only when their observable meaning is
 preserved, just as for other optimizations.
 
 Scheduling cannot silently change source-observable callback counts/effects,
-value-default evaluation,
 short-circuit behavior, failure priority or ordered destruction. An API that admits
 unordered work, recomputation or a different reduction grouping must state that
 meaning, including callback/capture cleanup. Read-only access, Copy, empty errors,
@@ -5377,7 +5275,7 @@ new syntax. The extension architecture separates four admission questions:
 | Ownership/access | Ready initialized ownership and compatible actual loans; not concurrent or device safety |
 | Concurrent transfer/sharing | Permitted cross-executor transfer/shared use, including cleanup executor affinity; not implied by Copy, shared references or atomic reference counts |
 | Representation/address accessibility | Target-relative layout and reachable address spaces; origins establish validity, not host/device accessibility |
-| Supported operations | Acquisition, defaults, invocation, replacement, error construction and recursive cleanup all supported under the promised operational ceiling |
+| Supported operations | Acquisition, invocation, replacement, error construction and recursive cleanup must all be supported |
 
 Address space is distinct from origin. No future target adapter may reinterpret a
 host reference as a universal pointer, narrow native integers silently, or treat a
@@ -5387,10 +5285,9 @@ checked representation, not change generic acquisition or redo source acceptance
 The four proof dimensions are architectural constraints, not new marker traits that
 users can assert without checking. No source facility for declaring operational
 restrictions is selected; the [extension evaluation](roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries)
-must account for acquisition, selected defaults, indirect calls and cleanup, not only
-the invoked body. An explicit sink skips the unused stdout initializer under the
-ordinary call rule; that does not establish portability of the selected writer,
-rendering operations or cleanup.
+must account for acquisition, indirect calls and cleanup, not only the invoked
+body. The explicit-writer route does not use stdout; that alone does not establish
+portability of the writer, rendering operations or cleanup.
 
 Scope protection must precede destruction of every borrowed backing owner, including
 an owner captured by a callback that submits work and then returns. Joining only
@@ -5503,19 +5400,11 @@ No runtime addresses, solver node/loan IDs, favorable instantiated-body proofs o
 private-layout readiness recipes become a user protocol. Inspection neither changes
 source acceptance nor claims that an actual runtime value is currently ready.
 
-Declaration inspection must publish canonical value-default ownership/availability,
-independently checked result-type schemes and applicability equalities, public
-formation/origin obligations, static callable binders and fixed receiver access.
-Show existing reachable anonymous default identities with their exposed properties,
-not their hidden representation or new construction rights. Node inspection distinguishes a retained
-item declaration from a full-arity projection or abstract callable contract.
-At a call, show which slots were omitted and the type constraints they contributed;
-a conflict identifies the omitted slot and the competing written argument, explicit
-application, expected type or other omitted slot. A full-arity call reports no
-active default constraints. Show invocation-local default backing as a region constraint, not a static origin
-or runtime solver identity. Reachable private identities do not imply accessible
-constructors/fields. Aliases retain canonical declaration identity in both text and
-JSON; these facts come from the same checked public interface.
+Declaration inspection publishes canonical default ownership and normalized values
+alongside the ordinary public contract. Node inspection distinguishes an exact item
+from a full-arity projection and identifies filled slots at a call. Defaults add no
+type constraints or backing regions. Aliases retain canonical declaration identity
+in both text and JSON.
 
 ### Stable interface artifacts and build inputs
 
@@ -5535,8 +5424,8 @@ generated implementations; and module/selected/wildcard re-export routes with
 resolved canonical targets. Private field paths and implementation bodies remain
 omitted. Include parameter/result types, public labels, declared generic defaults
 (including type/const values), exported compile-time constant values and const-function eligibility, canonical
-value-default availability, checked default result types and applicability equalities,
-formation/backing obligations, bounds and origin relationships, associated equations,
+value-default availability and normalized values,
+formation obligations, bounds and origin relationships, associated equations,
 canonical root identities/export boundaries, opaque dependency/family identity,
 visibility/construction rights and checked
 Copy/variance/inhabitation promises. Preserve ordered public constructor slots even
@@ -5554,7 +5443,7 @@ not newly accessible names, fields or constructors.
 
 `vero api-diff BEFORE AFTER` reads two compatible artifacts and reports facts grouped
 as added/removed exports, members, variants and implementations; changed types,
-labels, generic defaults, value-default availability/types/applicability and exported
+labels, generic defaults, value-default availability/values and exported
 constant values;
 strengthened or changed requirements; changed result/dependency families; and lost
 published guarantees. Exit 0 means identical published interface facts in compatible
@@ -5563,22 +5452,13 @@ means invalid/incompatible artifacts or usage. Additions are not automatically c
 compatible: wildcard resolution, exhaustive matching and coherence can affect users.
 A diff neither chooses a release version nor proves all clients compatible.
 
-Changing a default from 7u8 to 7u64 changes its public applicability even if the
-written parameter remains T. Changing initializer operations without changing that
-contract can still change behavior.
+Changing a default from 2 to 3 changes a published interface fact; rewriting its
+expression without changing its checked value does not. Source-less clients use
+that value, not initializer source or executable default entry points.
 
-Source-less compilation dependencies must additionally carry checked initializer
-code or compiled default entry points with their transitive dependencies and canonical
-ownership. The API artifact is metadata, not executable initialization. Clients
-instantiate those checked operations; they do not reparse or recheck initializer
-source, infer new applicability or recover hidden callable defaults. Cache invalidation
-must include the implementation dependencies as well as the interface facts.
-
-A changed const-function body, default initializer or public default-method body can
-change behavior even when its callable shape stays fixed. Do not label unchanged type facts as proof of
-behavior, ABI or performance equivalence. A separate source/behavior review remains
-necessary; do not expose private bodies or import their stronger permissions to make
-the artifact appear more precise.
+A changed const-function body, wrapper body or public default-method body can
+change behavior even when its published interface facts stay fixed. Do not label
+unchanged facts as proof of behavior, ABI or performance equivalence.
 
 Deterministic checking/building declares its input graph: source/dependency contents,
 standard library and toolchain identities, target/data model, relevant options,

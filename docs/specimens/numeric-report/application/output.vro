@@ -14,10 +14,10 @@ pub struct OutputFailure[E] {
 # Inspect caller-owned work. No input loading, policy invocation or flush.
 pub fn write_summary[W: io.Write](mut output: W, summary: ref Summary)
     -> Result[void, OutputFailure[W.Error]] {
-    print("count:", summary.count, to: mut output) catch error => {
+    print_to("count:", summary.count, to: mut output) catch error => {
         return Err(OutputFailure { stage: .Count, error })
     }
-    print("sum:", summary.sum, to: mut output) catch error => {
+    print_to("sum:", summary.sum, to: mut output) catch error => {
         return Err(OutputFailure { stage: .Sum, error })
     }
     Ok(())
@@ -48,7 +48,7 @@ pub fn report_document[F, W: io.Write](
     document: ref records.Document, mut keep: F, mut output: W,
 ) -> Result[Summary, ReportFailure[W.Error]]
 where F: mut fn(u64) -> bool {
-    let summary = summarize(document, mut keep).map_err(.Summary)?
+    let summary = summarize_with(document, mut keep).map_err(.Summary)?
     write_summary(mut output, ref summary) catch failure => {
         return Err(.Output { summary, failure })
     }

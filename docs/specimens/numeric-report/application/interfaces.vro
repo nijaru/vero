@@ -19,7 +19,7 @@ where C: SummaryCall {
 }
 
 fn use_interface(document: ref Document) -> Result[void, SummaryFailure] {
-    through(summarize, document)
+    through(summarize_with, document)
 }
 
 trait Ranked {

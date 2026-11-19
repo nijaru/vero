@@ -13,7 +13,7 @@ fn compare_routes(document: ref Document) -> Result[void, SummaryFailure] {
     let indirect = compute(document)?
     assert(direct.count == indirect.count and direct.sum == indirect.sum)
     let minimum = 20u64
-    let selected = compute(document, fn [minimum](value: u64) -> bool {
+    let selected = summarize_with(document, fn [minimum](value: u64) -> bool {
         value >= minimum
     })?
     print_or_exit("selected:", selected.count, "sum:", selected.sum)
@@ -76,6 +76,6 @@ fn show_twice[...T: fmt.Display](values: ...ref T) -> Result[void, io.IoError] {
 
 fn write_and_keep[W: io.Write, T: fmt.Display](mut output: W, value: T)
     -> Result[T, (T, W.Error)] {
-    print(value, to: mut output) catch error => { return Err((value, error)) }
+    print_to(value, to: mut output) catch error => { return Err((value, error)) }
     Ok(value)
 }

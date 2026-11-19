@@ -15,7 +15,7 @@ fn policy_document(input: ByteView) -> Result[records.Document, FixtureError] {
 fn through_policy[F](document: ref records.Document, keep: F)
     -> Result[Summary, SummaryFailure]
 where F: mut fn(u64) -> bool {
-    summarize(document, keep)
+    summarize_with(document, keep)
 }
 
 fn same_summary(ref summary: Summary, count: int, sum: u64) -> bool {
