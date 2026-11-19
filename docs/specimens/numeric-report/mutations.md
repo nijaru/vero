@@ -265,6 +265,8 @@ Use [the application loader and path control](application/README.md) with the
 - Ban eager nested receiving calls and split the last pipe_argument_slots case into
   two stages. Its input/outer-callable/outer-argument/inner-argument trace changes
   from 1,2,3,4 to 1,4,2,3 despite returning 7. Do not call that a preserved refactor.
+  On refusal before invocation, also preserve the [prepared-owner order](../../design-witnesses.md#pipe-argument-slots):
+  passing the marker does not move the input into a nested preparation region.
 - Put the selected call inside a conditional, short-circuit operand, or deferred
   body. One textual slot does not guarantee eager, once-only delivery. Ordinary
   unrelated RHS expressions may still use those constructs.

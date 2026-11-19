@@ -3549,6 +3549,14 @@ same result through a nonpiped call. Its nested-call trace is 1/2/3/4: input, ou
 callable, outer earlier argument, inner later argument. Splitting that stage changes
 these effects and is not an automatic semantics-preserving repair.
 
+For an interruption control, replace the scalar input and earlier outer argument
+with affine guards A and B. In `make_A() |> outer(make_B(), receive(_, prepare()?))`,
+let `prepare` refuse after the marker is reached. Neither call invokes; B drops
+before A because the marker does not rehome A into the inner preparation. Move the
+fallible operand before the marker (adjusting the receiver signature accordingly):
+the same two prepared owners drop in the same order. If recovery stays within the
+argument and still produces its value, neither prepared owner is abandoned.
+
 The following forms reject before any insertion guess or hidden closure construction:
 
 - `x |> f()` and `x |> f(_, _)`: missing or multiple input slots, even for Copy x.

@@ -5111,13 +5111,18 @@ Outside a pipe, `f(_, a)` does not construct a function.
 Resolve the receiving call's complete argument contract and input preparation plan
 before evaluation. Evaluate and prepare the input once under that plan, before every
 RHS callee/receiver/argument. A selected shared borrow or sequence view begins here,
-not at the marker; it constrains intervening RHS effects. At the marker deliver that
-prepared operand without reevaluation or another acquisition.
-An input can transfer before a later RHS use even when its parameter position is
-last. Remaining arguments evaluate in written order; cleanup follows parameter
-positions after delivery. Before delivery, an abandoned prepared owner cleans once
-in its existing region. Effects/transfers are not rolled back. A delivered operand
-cannot be cleaned again by a later pipe stage's failure.
+not at the marker; it constrains intervening RHS effects. At the marker, associate
+the prepared operand with that argument slot without reevaluation or acquisition.
+An owning input leaves its original source at preparation, even if its slot is
+last. Until the selected call actually takes the operand, it belongs to the
+region containing the pipe input; reaching the marker does not move it into the
+receiving call's preparation region. If preparation exits before invocation,
+unwind crossed RHS regions first, then clean the pipe input in its original
+region, once, in reverse completion order within that region. This is the same
+before and after the marker. A failure handled without abandoning the receiving
+call leaves the still-needed operand prepared. Once invocation takes an owner,
+normal callee parameter cleanup applies; a later RHS failure cannot destroy it
+again. Effects and transfers are not rolled back.
 
 Pipes associate left and add no cleanup region or borrowing rule beyond the receiving
 input's ordinary plan, including an explicit child borrow when written.
