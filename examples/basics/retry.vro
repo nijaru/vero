@@ -1,0 +1,54 @@
+import "retry_policy.vro" as policy
+
+struct Row['a] {
+    key: &'a mut I64
+}
+impl ['a] Drop for Row['a] {
+    fn drop(self: &mut Row['a]) {
+        let _ = print_i64(*self.key)
+    }
+}
+
+fn even(row: &Row) -> Bool {
+    *row.key % 2 == 0
+}
+fn positive(row: &Row) -> Bool {
+    *row.key > 0
+}
+
+fn store['a](rows: &mut List[Row['a]], row: Row['a], strict: Bool) {
+    let accepts: fnptr(&Row['a]) -> Bool = if strict {
+        even
+    } else {
+        positive
+    }
+    match policy.admit(row, accepts) {
+        Ok(ready) => {
+            rows.push(ready)
+        },
+        Err(refused) => {
+            *refused.key = *refused.key + 1
+            match policy.admit(refused, accepts) {
+                Ok(ready) => {
+                    rows.push(ready)
+                },
+                Err(_) => {
+                    assert(false)
+                },
+            }
+        },
+    }
+}
+
+fn main() -> I64 {
+    var first = 3
+    var second = 5
+    {
+        var rows = list()
+        store(&mut rows, Row {key: &mut first}, true)
+        store(&mut rows, Row {key: &mut second}, false)
+        assert(rows.len() == 2)
+    }
+    assert(first == 4 && second == 5)
+    0
+}

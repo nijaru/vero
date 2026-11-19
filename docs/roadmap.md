@@ -85,7 +85,11 @@ control; the lending variant additionally needs origin-indexed result families a
 retained-candidate loans. The [row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
 now packages an already-produced outcome generically. First qualify the
 [generic forwarding refactor](design-witnesses.md#fallible-collection-ownership):
-produce the result through an indirect call before adding the fold loop. Start
+produce the result through an indirect call before adding the fold loop. The
+[runnable retry example](../examples/basics/retry.vro) already covers borrowed
+policy: the helper owns and returns the item, while the callback only inspects it.
+Do not count that route as support for callbacks that acquire or replace the item.
+For the owning route, start
 with a conservative ownership and loan envelope for owned inputs and one active
 result arm. Retain every input dependency the instantiated interface can carry
 into that arm, and model cleanup of inputs not retained by the result. A result

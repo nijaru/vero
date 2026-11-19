@@ -27,6 +27,7 @@ Replace `hello.vro` with another file to run it.
 | [borrowed_callbacks.vro](basics/borrowed_callbacks.vro) | One comparator reused for borrowed rows with independent backing-data scopes | `1`, `0` |
 | [sort.vro](basics/sort.vro) | Stable sort of affine rows; retry after a comparison refuses, then search the sorted result | `4`, `0`, `2`, `11`, `12`, `30`, `40` |
 | [search.vro](basics/search.vro) | Generic shared-slice lower-bound search with native int indexes and a borrowed comparator | `0`, `0`, `2`, `3`, `4`, `0`, `-1` |
+| [retry.vro](basics/retry.vro) | Select an admission policy at runtime; edit and retry the original refused row | `4`, `5` |
 | [collections.vro](basics/collections.vro) | A typed list, indexed reads, shared borrowing and ownership transfer | `30`, `2`, `60`, `3` |
 | [borrowing.vro](basics/borrowing.vro) | A borrowed record with inferred helper origins; consuming metadata does not copy the bytes | `AB`, `AB` |
 | [generics.vro](basics/generics.vro) | One borrowed-record API for different types; select a type without repeating origin arguments | `42`, `65` |
@@ -61,6 +62,13 @@ In `search.vro`, the caller lends its list to the reusable
 and key; neither generic type needs Copy, and the key need not be Sized.
 The [native search fixture](../tests/fixtures/shared_search/main.vro) also uses
 that module with affine rows containing borrowed keys and observes their cleanup.
+In `retry.vro`, the [generic admission helper](basics/retry_policy.vro) owns the
+row while the policy only inspects it. Failure returns that same row, so the caller
+can edit its key and try again. The list eventually owns both rows; the printed
+keys come from their destructors. This split is useful when policy only needs to
+inspect the item. A callback that consumes or replaces the item needs a different
+contract.
+
 In `errors.vro`, the domain failure is handled by `report`; only a printing
 failure propagates from `main`. This is not an implicit error conversion.
 
