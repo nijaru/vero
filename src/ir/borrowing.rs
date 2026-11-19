@@ -62,6 +62,9 @@ pub(crate) struct Alternative {
 pub(crate) struct Family {
     pub parameter: TypeParameter,
     pub alternatives: BTreeSet<Alternative>,
+    // An opaque result from a structural policy, not an incoming occurrence.
+    // This evidence is local to a body checked as an exact policy relay.
+    pub policy_result: bool,
     pub exposure: Exposure,
     pub positions: BTreeSet<Position>,
 }
@@ -79,6 +82,7 @@ impl Family {
                 source,
                 calls: BTreeSet::new(),
             }]),
+            policy_result: false,
             exposure,
             positions: BTreeSet::from([position]),
         }
@@ -87,6 +91,7 @@ impl Family {
     fn merge(&mut self, other: &Self) {
         assert_eq!(self.parameter, other.parameter, "same occurrence type");
         self.alternatives.extend(other.alternatives.iter().cloned());
+        self.policy_result |= other.policy_result;
         self.positions.extend(other.positions.iter().cloned());
         self.exposure = self.exposure.max(other.exposure);
     }

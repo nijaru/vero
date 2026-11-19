@@ -39,11 +39,83 @@ pub(super) fn can_produce_family(program: &CheckedProgram, signature: &Signature
     .unwrap_or(true)
 }
 
-fn has_family_result(program: &CheckedProgram, contract: &PointerContract) -> bool {
-    program
-        .returnable_borrow_leaves(&contract.result)
-        .iter()
-        .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
+pub(super) fn has_family_result(program: &CheckedProgram, contract: &PointerContract) -> bool {
+    contract.result.has_parameters()
+        && program
+            .returnable_borrow_leaves(&contract.result)
+            .iter()
+            .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
+}
+
+// The first compositional boundary is a relay of owned operands. Its public
+// result admits the same envelope as its callback, never whole-input identity.
+// The body checker separately verifies that the checked body has this effect.
+pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<usize> {
+    let mut policy = None;
+    for (index, param) in sig.params.iter().enumerate() {
+        if let Ty::FunctionPointer(contract) = &param.ty {
+            if policy.is_some() || !has_family_result(program, contract) {
+                return None;
+            }
+            policy = Some((index, contract));
+        } else if !matches!(param.ty, Ty::Parameter(_)) {
+            return None;
+        }
+    }
+    let (index, contract) = policy?;
+    (contract.result == sig.result
+        && sig
+            .params
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != index)
+            .map(|(_, param)| &param.ty)
+            .eq(contract.params.iter()))
+    .then_some(index)
+}
+
+fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContract) -> bool {
+    if contract.origin_count != 0
+        || contract
+            .params
+            .iter()
+            .any(|ty| !matches!(ty, Ty::Parameter(_)))
+    {
+        return false;
+    }
+    let mut result = &contract.result;
+    if let Ty::Result(ok, error) = result {
+        result = match (ok.as_ref(), error.as_ref()) {
+            (Ty::Unit | Ty::Never, error) => error,
+            (ok, Ty::Unit | Ty::Never) => ok,
+            _ => return false,
+        };
+    }
+    let mut ty = result.clone();
+    let mut depth = 0;
+    while let Ty::Record(id, _) = ty {
+        depth += 1;
+        if depth > super::aliases::MAX_EXPANDED_NODES {
+            return false;
+        }
+        if program.destructor(&ty).is_some() {
+            return false;
+        }
+        let mut selected = None;
+        for field in 0..program.records[id].fields.len() {
+            let child = program.field_type(&ty, field);
+            if (program.contains_borrow(&child) || program.needs_drop(&child))
+                && selected.replace(child).is_some()
+            {
+                return false;
+            }
+        }
+        let Some(child) = selected else {
+            return false;
+        };
+        ty = child;
+    }
+    matches!(ty, Ty::Parameter(_))
 }
 
 fn visit_contracts<'a>(
@@ -154,7 +226,7 @@ fn contract_supported(
         return Ok(());
     }
     for (path, leaf) in program.returnable_borrow_leaves(&contract.result) {
-        if matches!(leaf, Leaf::Family(_)) {
+        if matches!(leaf, Leaf::Family(_)) && !abstract_result_supported(program, contract) {
             return Err(unsupported(
                 span,
                 "the compiler does not yet support a function pointer returning an owned value of a type parameter, even inside a record or variant",

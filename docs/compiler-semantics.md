@@ -416,8 +416,13 @@ for `List[T] -> List[T]`, preservation on an error alternative lacking T, or con
 of one family when another can be destroyed. A callback input whose result can
 produce an opaque family disqualifies these inventory fast paths: a concrete
 target can destroy an input and return a replacement without changing the count.
-Source admission still rejects those callback results until their invocation
-and publication are checked.
+For checked whole-value policy relays, a symbolic policy result is distinct
+from both an incoming occurrence and absence. The checker verifies the relay on
+checked IR: it transfers the owned parameters to the policy and returns its
+result, without additional effects. At a concrete call to the relay, the same
+structural invocation analysis as a direct pointer call computes reachable writes,
+cleanup effects and result dependencies from the instantiated callback contract.
+No selected target body or specialized relay body is checked at the call site.
 
 Such a call skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes

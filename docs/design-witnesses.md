@@ -2966,8 +2966,10 @@ references must end before growth. Do not infer which parent counter is free fro
 numeric tags or a private helper body.
 
 Before the full fold, qualify the refactor of the [native borrowed-row caller](../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
-that changes only its forwarding helper to the following shape. This is design-only:
-the current checker rejects the owned generic pointer result.
+that changes only its forwarding helper to the following shape. The
+[imported generic retry relay](../tests/fixtures/result_recovery/row_step/generic_retry.vro)
+currently qualifies one ownership-bearing result arm; the two-arm shape below
+remains a design witness.
 
 ```vero
 fn advance[T](callback: fnptr(T) -> Result[T, T], row: T) -> Result[T, T] {

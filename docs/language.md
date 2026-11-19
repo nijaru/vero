@@ -871,15 +871,21 @@ requiring borrowing evidence for that variant's payload. An entirely uninhabited
 result publishes no value at all. These rules use the result type, not what the
 callback happens to construct, and do not remove argument checks.
 
-T010 still identifies unsupported normally returning owned opaque-family producers,
+An imported generic helper can pass its whole owned parameters to a callback and
+return the callback's result unchanged, including `Result[void, Refused[T]]`.
+The result can carry a loan from a differently typed input, or be a fresh owner
+with no input loans. The checker uses the instantiated callback contract, not the
+selected target's body. See the [generic retry example](../tests/fixtures/result_recovery/row_step/generic_retry_main.vro).
+
+T010 still identifies unsupported producers outside this forwarding case,
 writable opaque families, repeated descriptor outputs/writable slots, and nested contracts that
 depend on an outer invocation binder. A named generic function taking only whole
 owned type parameters can form a concrete pointer returning one of those types
 or a `Result` carrying one such value per arm, with finite borrowed result ports.
 A result arm may wrap that value in records without custom Drop, alongside
 fields that carry no loans and need no cleanup, as in `Result[void, Refused[T]]`. The compiler checks whole-value publication
-for each used result arm. This does not admit opaque pointer results, newly exposed writable
-ports, or general family-to-descriptor adaptation.
+for each used result arm. This does not admit newly exposed writable ports or general
+family-to-descriptor adaptation.
 These are implementation gaps, not additional language restrictions. Recursive
 targets use the same normal-return contracts as named calls; merely forming an
 unused function value does not constrain unrelated returned data.

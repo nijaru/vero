@@ -283,6 +283,7 @@ impl<'a> FunctionChecker<'a> {
         mut body: crate::ir::Block,
         span: Span,
     ) -> Result<authority::Draft> {
+        self.verify_policy_relay(&body, span)?;
         if body.ty != Ty::Never {
             let _ = self.consume_block_result(&body);
             let retained = body

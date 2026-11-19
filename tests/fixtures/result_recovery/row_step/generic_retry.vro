@@ -1,0 +1,14 @@
+pub struct Refused[T] { pub item: T, pub reason: I64 }
+
+pub fn attempt[T, S](
+    item: T,
+    source: S,
+    policy: fnptr(T, S) -> Result[void, Refused[T]],
+) -> Result[void, Refused[T]] {
+    let outcome = policy(item, source)
+    outcome
+}
+
+pub fn fresh[T](policy: fnptr() -> T) -> T {
+    return policy()
+}

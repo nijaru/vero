@@ -83,11 +83,10 @@ dependencies, not evidence that another collection API must be designed first.
 The owned fold needs ordinary traits, associated types, callable values and loop
 control; the lending variant additionally needs origin-indexed result families and
 retained-candidate loans. The [row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
-now packages an already-produced outcome generically. First qualify the
-[generic forwarding refactor](design-witnesses.md#fallible-collection-ownership):
-produce the result through an indirect call before adding the fold loop. Start
-with a conservative ownership and loan envelope for owned inputs and one active
-result arm. Retain every input dependency the instantiated interface can carry
+packages an already-produced outcome generically. The [imported retry relay](../tests/fixtures/result_recovery/row_step/generic_retry.vro)
+now produces the result through the indirect call, with whole owned inputs and one
+active result family. Broaden this route to the [generic forwarding refactor](design-witnesses.md#fallible-collection-ownership)
+with ownership-bearing success and refusal before adding the fold loop. Retain every input dependency the instantiated interface can carry
 into that arm, and model cleanup of inputs not retained by the result. A result
 with no caller-owned dependency is not necessarily absent: a concrete target can
 construct a fresh owner. Check function-item adaptation against the same interface
@@ -106,8 +105,8 @@ route also needs target adaptation. The two-input control now specializes
 `first[T,U](T,U) -> T` and `second[T,U](T,U) -> U` to the same concrete
 pointer using their checked publication obligations. Both actual argument loans
 remain possible at the indirect call, regardless of which formal type the named
-function returns. The remaining forwarding gap is the call through a pointer
-whose result still contains a rigid type parameter.
+function returns. Generic composition beyond returning the policy's result unchanged
+and multiple ownership-bearing result arms still need qualification.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.

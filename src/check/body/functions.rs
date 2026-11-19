@@ -6,6 +6,51 @@ use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
 impl FunctionChecker<'_> {
+    pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
+        let sig = &self.program.signatures[self.function];
+        let Some(policy) = crate::check::function_pointers::relay_policy(self.program, sig) else {
+            return Ok(());
+        };
+        fn forwarded(value: &Expr, index: usize) -> bool {
+            let mut value = value;
+            while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &value.kind {
+                value = inner;
+            }
+            matches!(value.kind, ExprKind::Local(local) if local == index)
+        }
+        use crate::ir::Stmt;
+        let call = match (body.statements.as_slice(), body.tail.as_deref()) {
+            ([], tail) => tail,
+            ([Stmt::Return(value)], None) => Some(value),
+            ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => Some(value),
+            _ => None,
+        };
+        let valid = call.is_some_and(|call| {
+            let ExprKind::Call {
+                target: Call::Pointer(callee),
+                args,
+                ..
+            } = &call.kind
+            else {
+                return false;
+            };
+            let inputs = (0..sig.params.len()).filter(|&i| i != policy);
+            forwarded(callee, policy)
+                && args.len() + 1 == sig.params.len()
+                && args.iter().zip(inputs).all(|(arg, i)| {
+                    arg.storage == crate::ir::OperandStorage::Owned && forwarded(&arg.value, i)
+                })
+        });
+        if !valid {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "opaque policy output currently requires forwarding the owned parameters directly to the callback and returning its result",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn function_value(&mut self, span: Span) -> Result<Expr> {
         let facts = self
             .typing
@@ -117,6 +162,13 @@ impl FunctionChecker<'_> {
         let Ty::FunctionPointer(contract) = ty else {
             unreachable!("checked function value type")
         };
+        if crate::check::function_pointers::has_family_result(self.program, contract) {
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "function item adaptation is not supported for a pointer with a still-opaque result family",
+            ));
+        }
         let actual = crate::ir::Signature::pointer(contract);
         let mut ports = self
             .program

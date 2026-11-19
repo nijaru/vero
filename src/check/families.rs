@@ -244,7 +244,17 @@ impl<'a> Suppliers<'a> {
     // proves provenance and exposure, not permission to project T or ignore real
     // storage loans. Invocation envelopes and destruction storage check apart.
     pub fn ownership(&self, function: usize, expected: TypeParameter, family: &Family) -> Proof {
-        if family.parameter != expected || family.alternatives.is_empty() {
+        if family.parameter != expected || (family.alternatives.is_empty() && !family.policy_result)
+        {
+            return Proof::no();
+        }
+        if family.policy_result
+            && super::function_pointers::relay_policy(
+                self.program,
+                &self.program.signatures[function],
+            )
+            .is_none()
+        {
             return Proof::no();
         }
         let Some(declaration) = self.declaration(function, expected) else {

@@ -382,15 +382,15 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
     for (source, reason) in [
         (
             "fn bad[T](old:T,make:fnptr()->T)->T{make()}",
+            "whole-value relay boundary",
+        ),
+        (
+            "struct Factory[T]{make:fnptr(I64)->T}",
             "returning an owned value of a type parameter",
         ),
         (
-            "struct Factory[T]{make:fnptr()->T}",
-            "returning an owned value of a type parameter",
-        ),
-        (
-            "struct Refused[T]{item:T}\nfn step[T](item:T,insert:fnptr(T)->Result[void,Refused[T]])->Result[void,Refused[T]]{insert(item)}",
-            "returning an owned value of a type parameter",
+            "struct Refused[T]{item:T}\nfn step[T](item:T,insert:fnptr(T)->Result[void,Refused[T]])->Result[void,Refused[T]]{let _ = 1; insert(item)}",
+            "forwarding the owned parameters",
         ),
         (
             "fn first[T,U](value:T,_other:ref U)->T{value}\nfn main()->I64{let f=first[ref[static] I64,I64];0}",
@@ -405,7 +405,7 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "checked descriptor ports",
         ),
         (
-            "type Erase[T]=I64\nfn bad[U]()->I64{let n:Erase[fnptr()->U]=0;n}",
+            "type Erase[T]=I64\nfn bad[U]()->I64{let n:Erase[fnptr(I64)->U]=0;n}",
             "returning an owned value of a type parameter",
         ),
         (

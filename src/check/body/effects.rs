@@ -116,6 +116,82 @@ impl FunctionChecker<'_> {
             signature.params.len(),
             "checked call arguments"
         );
+        use crate::check::function_pointers;
+        if header.declaration.is_some() {
+            if let Some(policy) = function_pointers::relay_policy(self.program, signature) {
+                // Evaluate the relay's public envelope, not its selected target's
+                // body or the type-equal subset of its arguments. In particular
+                // concrete ports in the result can borrow from any input.
+                let policy_type = header.ty(&signature.params[policy].ty);
+                let Ty::FunctionPointer(contract) = &policy_type else {
+                    unreachable!("checked policy parameter shape");
+                };
+                if function_pointers::has_family_result(self.program, contract) {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "policy relay calls require concrete result capabilities",
+                    ));
+                }
+                function_pointers::validate(self.program, &policy_type, span, true)?;
+                let projected = crate::ir::Signature::pointer(contract);
+                let projected = CallHeader::pointer(&projected, vec![]);
+                let operands = values
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, value)| (i != policy).then_some(*value))
+                    .collect::<Vec<_>>();
+                return self.function_effects(&projected, &operands, site);
+            }
+        } else if signature.result.has_parameters()
+            && self
+                .program
+                .returnable_borrow_leaves(&signature.result)
+                .iter()
+                .any(|(_, leaf)| matches!(leaf, crate::ir::borrowing::Leaf::Family(_)))
+        {
+            let enclosing = &self.program.signatures[self.function];
+            let eligible =
+                function_pointers::relay_policy(self.program, enclosing).is_some_and(|policy| {
+                    let Ty::FunctionPointer(contract) = &enclosing.params[policy].ty else {
+                        unreachable!()
+                    };
+                    contract.result == signature.result
+                        && contract
+                            .params
+                            .iter()
+                            .eq(signature.params.iter().map(|p| &p.ty))
+                });
+            if !eligible {
+                return Err(Diagnostic::new(
+                    span,
+                    "T010",
+                    "opaque policy results are supported only at a whole-value relay boundary",
+                ));
+            }
+            let mut result = Borrowing::default();
+            for (path, leaf) in self.program.returnable_borrow_leaves(&signature.result) {
+                let crate::ir::borrowing::Leaf::Family(parameter) = leaf else {
+                    return Err(Diagnostic::new(
+                        span,
+                        "T010",
+                        "opaque policy results cannot share a boundary with explicit descriptor results yet",
+                    ));
+                };
+                result.insert_family(
+                    path.clone(),
+                    crate::ir::borrowing::Family {
+                        parameter,
+                        alternatives: Default::default(),
+                        policy_result: true,
+                        exposure: crate::ir::borrowing::Exposure::Full,
+                        positions: [crate::ir::capabilities::Position::Expression(span, path)]
+                            .into(),
+                    },
+                );
+            }
+            return Ok(result);
+        }
         let opaque_effects = header.declaration.map_or(OpaqueEffects::General, |id| {
             self.suppliers.opaque_effects(id)
         });

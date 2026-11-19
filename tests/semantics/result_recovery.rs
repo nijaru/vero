@@ -149,6 +149,49 @@ fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
 }
 
 #[test]
+fn imported_generic_policy_relays_actual_refusal_and_fresh_owners() {
+    let library = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
+    let source = include_str!("../fixtures/result_recovery/row_step/generic_retry_main.vro");
+    let directory = Directory::new();
+    directory.write("generic_retry.vro", library);
+    let entry = directory.write("main.vro", source);
+    let binary = directory.build_file(&entry, "generic-retry");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n1\n3\n4\n5\n9\n",
+        b"",
+    );
+
+    for write in ["a = 7", "b = 7"] {
+        let invalid = source.replace(
+            "deref refused.item.target = 99",
+            &format!("{write}; deref refused.item.target = 99"),
+        );
+        let entry = directory.write("main.vro", &invalid);
+        let error = vero::compile(&entry)
+            .err()
+            .expect("refusal must retain either loan");
+        assert!(
+            error.contains("B002: live loan") && error.contains(write),
+            "{error}"
+        );
+    }
+    let moved = source.replace(
+        "let outcome = retry.attempt(Row { target: mut a, id: 1 }, Spare { target: mut b }, policy)",
+        "let row = Row { target: mut a, id: 1 }\n        let outcome = retry.attempt(row, Spare { target: mut b }, policy)\n        let _ = row",
+    );
+    let entry = directory.write("main.vro", &moved);
+    let error = vero::compile(&entry)
+        .err()
+        .expect("policy acquired the row");
+    assert!(
+        error.contains("B001:") && error.contains("let _ = row"),
+        "{error}"
+    );
+}
+
+#[test]
 fn fixed_policy_origin_preserves_exclusive_refusal_from_either_input() {
     let source =
         include_str!("../fixtures/result_recovery/row_step/callback_exclusive_replacement.vro");
