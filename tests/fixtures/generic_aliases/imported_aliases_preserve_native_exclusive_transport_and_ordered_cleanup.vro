@@ -8,10 +8,10 @@ fn forward['a](x:types.Ref['a,I64])->types.Id[&'a mut I64] { x }
 fn main()->I64 {
     var n=7
     let p:types.Id[_]=forward(&mut n)
-    *p=9
+    deref p=9
     let observed:types.CopyId[_]=&n
     let retained=observed
-    let _=print_i64(*observed+*retained-n)
+    let _=print_i64(deref observed+deref retained-n)
     var guards:types.Id=list()
     guards.push(Ok(Guard{value:1}))
     guards.push(Err(()))

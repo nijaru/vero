@@ -50,7 +50,7 @@ fn ok_or_acquires_the_error_even_when_the_receiver_is_some() {
         "let _=error",
     );
     rejected_at(
-        "fn main()->I64{var value=Some(7);let selected=value.as_mut().ok_or(0);value=None;let _=match selected{Ok(n)=>{*n},Err(n)=>{n}};0}",
+        "fn main()->I64{var value=Some(7);let selected=value.as_mut().ok_or(0);value=None;let _=match selected{Ok(n)=>{deref n},Err(n)=>{n}};0}",
         "B002",
         "live loan",
         "value=None",
@@ -66,7 +66,7 @@ fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
         "data.push(1)",
     );
     let source = format!(
-        "{POOL}fn main()->I64{{var backing=7;var pool=Pool.new(&mut backing);let selected=Some(1).ok_or(pool.checkout().unwrap());match selected{{Ok(_)=>{{}},Err(lease)=>{{let _=lease}}}};backing=9;let lease=pool.checkout().unwrap();let _=**lease.get();0}}"
+        "{POOL}fn main()->I64{{var backing=7;var pool=Pool.new(&mut backing);let selected=Some(1).ok_or(pool.checkout().unwrap());match selected{{Ok(_)=>{{}},Err(lease)=>{{let _=lease}}}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
     );
     rejected_at(&source, "B002", "live loan", "backing=9");
 }

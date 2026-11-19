@@ -12,9 +12,9 @@ fn exercise(good:Bool)->Result[I64,IoError]{
             let lease=a.checkout() catch _=>{return Ok(1)}
             let input=seed(good,&diagnostic,lease)
             let outcome=relay(input)
-            match outcome{Ok(actual)=>{print_i64(**actual.get())?},Err(note)=>{print_i64(note.code)?}}
+            match outcome{Ok(actual)=>{print_i64(deref deref actual.get())?},Err(note)=>{print_i64(note.code)?}}
         }
-        {let lease=a.checkout() catch _=>{return Ok(2)};print_i64(**lease.get())?}
+        {let lease=a.checkout() catch _=>{return Ok(2)};print_i64(deref deref lease.get())?}
     }
     diagnostic.code=42;x=11
     Ok(0)

@@ -34,10 +34,10 @@ fn combine(owner: Trace, value: I64) -> I64 {
     let _ = owner
     value
 }
-fn set_to(slot: &mut I64, value: I64) -> void { *slot = value }
+fn set_to(slot: &mut I64, value: I64) -> void { deref slot = value }
 struct Guard['a] { slot: &'a mut I64 }
 impl['a] Drop for Guard['a] {
-    fn drop(self: &mut Guard['a]) -> void { *self.slot = 7 }
+    fn drop(self: &mut Guard['a]) -> void { deref self.slot = 7 }
 }
 impl['a] Guard['a] {
     fn rejected(self: &Guard['a]) -> Result[I64, I64] { Err(1) }

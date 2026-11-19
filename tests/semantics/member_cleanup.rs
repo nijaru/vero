@@ -84,7 +84,7 @@ fn cleanup_keeps_independent_copies_but_retires_the_destroyed_population() {
         ),
         (
             "composed-backing",
-            "struct Child['a]{n:&'a mut I64}\nimpl['a] Drop for Child['a]{fn drop(self:&mut Child['a])->void{*self.n=*self.n+1}}\nstruct Outer['a]{child:Child['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->void{}}\nfn main()->I64{var n=0;var xs:List[Outer]=list();xs.push(Outer{child:Child{n:&mut n}});n=9;0}",
+            "struct Child['a]{n:&'a mut I64}\nimpl['a] Drop for Child['a]{fn drop(self:&mut Child['a])->void{deref self.n=deref self.n+1}}\nstruct Outer['a]{child:Child['a]}\nimpl['a] Drop for Outer['a]{fn drop(self:&mut Outer['a])->void{}}\nfn main()->I64{var n=0;var xs:List[Outer]=list();xs.push(Outer{child:Child{n:&mut n}});n=9;0}",
             "B002",
         ),
         (

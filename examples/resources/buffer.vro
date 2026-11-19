@@ -24,7 +24,7 @@ pub fn try_append['pool, 'data](
     if part.len() > limit {
         Err(Refused {item: lease, requested: part.len(), limit})
     } else {
-        append(&mut * *lease.get_mut(), part)
+        append(&mut deref deref lease.get_mut(), part)
         Ok(lease)
     }
 }

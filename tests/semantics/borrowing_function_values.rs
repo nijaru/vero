@@ -5,17 +5,17 @@ use vero::check_source;
 #[test]
 fn pointer_inputs_bind_fresh_origins_and_outputs_preserve_their_relations() {
     for source in [
-        "fn read(value:&I64)->I64{*value}\nfn main()->I64{let f:fnptr(&I64)->I64=read;let left=3;let _=f(&left);let right=7;f(&right)}",
-        "type Inspect=fnptr(&I64)->I64\nfn read(value:&I64)->I64{*value}\nfn main()->I64{let f:Inspect=read;let n=7;f(&n)}",
+        "fn read(value:&I64)->I64{deref value}\nfn main()->I64{let f:fnptr(&I64)->I64=read;let left=3;let _=f(&left);let right=7;f(&right)}",
+        "type Inspect=fnptr(&I64)->I64\nfn read(value:&I64)->I64{deref value}\nfn main()->I64{let f:Inspect=read;let n=7;f(&n)}",
         "fn view(data:&Bytes)->ByteView{data.view()}\nfn main()->I64{let f:fnptr(&Bytes)->ByteView=view;var data=bytes();data.push(65);let part=f(&data);I64.from(part.len())}",
-        "fn first['a,'b](left:&'a I64,right:&'b I64)->&'a I64{left}\nfn main()->I64{let f:for[origin a,origin b] fnptr(&'a I64,&'b I64)->&'a I64=first;let left=7;let result={let right=9;f(&left,&right)};*result}",
-        "fn less['a](left:&'a I64,right:&'a I64)->Bool{*left<*right}\nfn main()->I64{let f:fnptr(&I64,&I64)->Bool=less;let left=3;let right=7;if f(&left,&right){0}else{1}}",
+        "fn first['a,'b](left:&'a I64,right:&'b I64)->&'a I64{left}\nfn main()->I64{let f:for[origin a,origin b] fnptr(&'a I64,&'b I64)->&'a I64=first;let left=7;let result={let right=9;f(&left,&right)};deref result}",
+        "fn less['a](left:&'a I64,right:&'a I64)->Bool{deref left<deref right}\nfn main()->I64{let f:fnptr(&I64,&I64)->Bool=less;let left=3;let right=7;if f(&left,&right){0}else{1}}",
         "struct Row['data]{key:ByteView['data],rank:I64}\ntype Compare=fnptr(&Row,&Row)->Bool\nfn less(left:&Row,right:&Row)->Bool{left.rank<right.rank}\nfn main()->I64{let f:Compare=less;let left=Row{key:b\"a\",rank:3};let right=Row{key:b\"b\",rank:7};if f(&left,&right){0}else{1}}",
-        "fn apply[T](f:fnptr(&T)->Bool,value:&T)->Bool{f(value)}\nfn positive(value:&I64)->Bool{*value>0}\nfn main()->I64{let n=7;if apply(positive,&n){0}else{1}}",
+        "fn apply[T](f:fnptr(&T)->Bool,value:&T)->Bool{f(value)}\nfn positive(value:&I64)->Bool{deref value>0}\nfn main()->I64{let n=7;if apply(positive,&n){0}else{1}}",
         "fn apply['data](f:fnptr(ByteView['data])->int,value:ByteView['data])->int{f(value)}\nfn length(value:ByteView)->int{value.len()}\nfn main()->I64{I64.from(apply(length,b\"a\"))}",
-        "fn id[T](value:T)->T{value}\nfn read(value:&I64)->I64{*value}\nfn main()->I64{let f=id(read);let n=3;let _=f(&n);let m=7;f(&m)}",
+        "fn id[T](value:T)->T{value}\nfn read(value:&I64)->I64{deref value}\nfn main()->I64{let f=id(read);let n=3;let _=f(&n);let m=7;f(&m)}",
         "type Consumer[T]=fnptr(T)->I64\nfn consume[T](value:T)->I64{7}\nfn id[T](value:T)->T{value}\nfn main()->I64{let f:Consumer[_]=consume;let g=id(f);g(7)}",
-        "type Factory[T]=fnptr(T)->fnptr(&I64)->I64\nfn read(value:&I64)->I64{*value}\nfn supply[T](value:T)->fnptr(&I64)->I64{read}\nfn id[T](value:T)->T{value}\nfn main()->I64{let f:Factory[_]=supply;let g=id(f(7));let n=3;g(&n)}",
+        "type Factory[T]=fnptr(T)->fnptr(&I64)->I64\nfn read(value:&I64)->I64{deref value}\nfn supply[T](value:T)->fnptr(&I64)->I64{read}\nfn id[T](value:T)->T{value}\nfn main()->I64{let f:Factory[_]=supply;let g=id(f(7));let n=3;g(&n)}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -33,14 +33,14 @@ fn indirect_borrowing_keeps_direct_call_retention_and_fixed_origins() {
         ),
         (
             "fn exclusive(value:&mut I64)->&mut I64{value}",
-            "var value=1;let p=CALL(&mut value);value=2;*p",
+            "var value=1;let p=CALL(&mut value);value=2;deref p",
         ),
         (
-            "fn read(value:&'static I64)->I64{*value}",
+            "fn read(value:&'static I64)->I64{deref value}",
             "let value=7;CALL(&value)",
         ),
         (
-            "fn add(value:&mut I64,amount:I64)->void{*value=*value+amount}",
+            "fn add(value:&mut I64,amount:I64)->void{deref value=deref value+amount}",
             "var value=1;CALL(&mut value,{value=value+1;10});value",
         ),
     ] {
@@ -226,7 +226,7 @@ fn public_adaptation_preserves_result_correlations_instead_of_inspecting_bodies(
         error.message,
         "expected for[origin call0, origin call1] fnptr(&'call0 I64, &'call1 I64) -> &'call0 I64, found for[origin call0] fnptr(&'call0 I64, &'call0 I64) -> &'call0 I64"
     );
-    let source = "fn same['a](a:&'a I64,b:&'a I64)->&'a I64{a}\nfn main()->I64{let f:for[origin a,origin b where origin a:origin b] fnptr(&'a I64,&'b I64)->&'b I64=same;let n=3;let m=7;*f(&n,&m)}";
+    let source = "fn same['a](a:&'a I64,b:&'a I64)->&'a I64{a}\nfn main()->I64{let f:for[origin a,origin b where origin a:origin b] fnptr(&'a I64,&'b I64)->&'b I64=same;let n=3;let m=7;deref f(&n,&m)}";
     check_source(source).unwrap();
 }
 
@@ -263,8 +263,8 @@ fn native_recursive_contracts_preserve_independent_values_and_callee_snapshots()
 #[test]
 fn unused_function_values_do_not_gate_unrelated_publication() {
     for source in [
-        "fn relay(value:&I64)->&I64{let unused=relay;value}\nfn main()->I64{let n=7;*relay(&n)}",
-        "fn relay(value:&mut I64)->&mut I64{let unused=relay;value}\nfn main()->I64{var n=7;*relay(&mut n)}",
+        "fn relay(value:&I64)->&I64{let unused=relay;value}\nfn main()->I64{let n=7;deref relay(&n)}",
+        "fn relay(value:&mut I64)->&mut I64{let unused=relay;value}\nfn main()->I64{var n=7;deref relay(&mut n)}",
         "fn ghost()->&'static I64{ghost()}\nfn independent()->ByteView['static]{let unused=ghost;b\"A\"}\nfn main()->I64{I64.from(independent().len())}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));

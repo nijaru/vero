@@ -1,11 +1,11 @@
 
 struct Pair { left: I64, right: I64 }
-fn bump(n: &mut I64) -> I64 { *n = *n + 1
-*n }
+fn bump(n: &mut I64) -> I64 { deref n = deref n + 1
+deref n }
 fn combine(a: I64, b: I64) -> I64 { a * 10 + b }
-fn both(a: &mut I64, b: &mut I64) -> I64 { *a = *a + 1
-*b = *b + 1
-*a + *b }
+fn both(a: &mut I64, b: &mut I64) -> I64 { deref a = deref a + 1
+deref b = deref b + 1
+deref a + deref b }
 fn owned(input: Bytes) -> Bytes { input }
 fn taken(input: ByteView) -> I64 { I64.from(input.len()) }
 fn success(input: Bytes) -> Result[Bytes, IoError] { Ok(move input) }

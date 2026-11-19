@@ -52,7 +52,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
             "B001",
         ),
         (
-            "enum E{A(Bytes)}\nfn f(e:&E)->I64{match *e{_=>{0}}}\nfn main()->I64{0}",
+            "enum E{A(Bytes)}\nfn f(e:&E)->I64{match deref e{_=>{0}}}\nfn main()->I64{0}",
             "B001",
         ),
         (

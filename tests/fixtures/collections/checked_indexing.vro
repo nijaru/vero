@@ -1,7 +1,7 @@
 fn element['data,T](s:&'data Slice[T],i:int)->&'data T{&s[i]}
 fn element_mut['data,T](s:&'data mut Slice[T],i:int)->&'data mut T{&mut s[i]}
 fn install[T](s:&mut Slice[T],i:int,value:T)->void{s[i]=value}
-fn add(target:&mut int,delta:int)->void{*target=*target+delta}
+fn add(target:&mut int,delta:int)->void{deref target=deref target+delta}
 struct Token{n:I64}
 impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}}
 struct Row['a]{key:&'a int,token:Token}
@@ -27,29 +27,29 @@ fn main()->Result[I64,IoError]{
  var v=first.view()
  let held=&v[{v=second.view();0}]
  first.push(11)
- print_int(*held)?
+ print_int(deref held)?
  v=first.view()
- let explicit=&(*v)[{v=second.view();0}]
+ let explicit=&(deref v)[{v=second.view();0}]
  first.push(12)
- print_int(*explicit)?
+ print_int(deref explicit)?
  {
   var mutable=first.view_mut()
   let current=&mutable[{mutable=second.view_mut();0}]
   first.push(13)
-  print_int(*current)?
+  print_int(deref current)?
  }
  let old=&first.view()[0]
  v=first.view()
  let child=&v[0]
  v=second.view()
- print_int(*old+*child)?
+ print_int(deref old+deref child)?
  print_int(v[0])?
  var round=0
  while round<3{
   v=first.view()
   let next=&v[{v=second.view();0}]
   first.push(30)
-  print_int(*next)?
+  print_int(deref next)?
   round=round+1
  }
  print_int(first[{first.push(40);first.len()-1}])?
@@ -59,21 +59,21 @@ fn main()->Result[I64,IoError]{
  let escaped=loop{let _=outer[0].inner[{break 12}]}
  print_int(escaped)?
  var writable=make(7)
- *element_mut(writable.view_mut(),0)=8
- print_int(*element(writable.view(),0))?
+ deref element_mut(writable.view_mut(),0)=8
+ print_int(deref element(writable.view(),0))?
  add(&mut writable[0],writable[0])
  print_int(writable[0])?
  let n=17
  var refs:List[&int]=list();refs.push(&n)
- print_int(**element(refs.view(),0))?
+ print_int(deref deref element(refs.view(),0))?
  let key=23
  {
   var rows:List[Row]=list();rows.push(Row{key:&key,token:Token{n:71}})
   let row=element(rows.view(),0)
-  print_int(*row.key)?
+  print_int(deref row.key)?
   install(rows.view_mut(),0,Row{key:&key,token:Token{n:72}})
   let writable_row=element_mut(rows.view_mut(),0)
-  print_int(*writable_row.key)?
+  print_int(deref writable_row.key)?
  }
  var numbers:List[I64]=list();numbers.push(0)
  target(&mut numbers)[{let _=marked(3);0}]=marked(1)

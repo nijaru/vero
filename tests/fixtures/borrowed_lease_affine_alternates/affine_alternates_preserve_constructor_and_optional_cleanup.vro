@@ -7,5 +7,5 @@ pub fn choose[T](first:Bool,left:Result[T,Code],right:Result[T,Code])->Result[T,
     if first{left}else{right}
 }
 pub fn retain[T](keep:Bool,slot:&mut Result[T,Code])->void{
-    if !keep{*slot=Err(Code{value:37})}
+    if !keep{deref slot=Err(Code{value:37})}
 }

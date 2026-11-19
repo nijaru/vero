@@ -6,7 +6,7 @@ fn main()->I64{
     var n=3;let old=replace(&mut n,n+1);
     let _=print_i64(old);let _=print_i64(n);
     var a=1;var b=2;var p=&mut a;
-    let prior=replace(&mut p,{*p=7;&mut b});
-    let _=print_i64(*prior);let _=print_i64(*p);
+    let prior=replace(&mut p,{deref p=7;&mut b});
+    let _=print_i64(deref prior);let _=print_i64(deref p);
     let _=print_i64(escape());0
 }

@@ -7,12 +7,12 @@ struct Ticket['a] {
 }
 impl ['a] Drop for Ticket['a] {
     fn drop(self: &mut Ticket['a]) -> void {
-        *self.drops = *self.drops + 1
+        deref self.drops = deref self.drops + 1
     }
 }
 
 fn make_error['a](drops: &'a mut int, built: &mut int) -> Ticket['a] {
-    *built = *built + 1
+    deref built = deref built + 1
     Ticket {drops}
 }
 
@@ -29,14 +29,14 @@ fn accounting(present: Bool) -> void {
     assert(built == 1)
     match selected {
         Ok(item) => {
-            assert(*item.drops == 0)
+            assert(deref item.drops == 0)
             assert(error_drops == 1)
             let _ = item
             assert(item_drops == 1)
         },
         Err(error) => {
             assert(item_drops == 0)
-            assert(*error.drops == 0)
+            assert(deref error.drops == 0)
             let _ = error
             assert(error_drops == 1)
         }
@@ -88,11 +88,11 @@ fn publication() -> void {
         let selected = Some(&mut outgoing).ok_or(lease)
         match selected {
             Ok(n) => {
-                *n = 7
+                deref n = 7
                 var again = pool.checkout().unwrap()
-                * *again.get_mut() = 11
-                assert(*n == 7)
-                let _ = print_int(* *again.get())
+                deref deref again.get_mut() = 11
+                assert(deref n == 7)
+                let _ = print_int(deref deref again.get())
             },
             Err(lease) => {
                 let _ = lease
@@ -103,7 +103,7 @@ fn publication() -> void {
         let selected = missing.ok_or(pool.checkout().unwrap())
         match selected {
             Err(lease) => {
-                assert(* *lease.get() == 11)
+                assert(deref deref lease.get() == 11)
                 let _ = lease
             },
             Ok(_) => {
@@ -111,7 +111,7 @@ fn publication() -> void {
             }
         }
         let again = pool.checkout().unwrap()
-        assert(* *again.get() == 11)
+        assert(deref deref again.get() == 11)
     }
     assert(outgoing == 7)
     let _ = print_int(backing)
@@ -139,7 +139,7 @@ fn main() -> I64 {
     values.push(23)
     match lookup(values.view(), 0) {
         Ok(value) => {
-            let _ = print_int(*value)
+            let _ = print_int(deref value)
         },
         Err(_) => {
             return 1

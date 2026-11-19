@@ -17,14 +17,14 @@ fn main() -> I64 {
         let _ = print_i64(1)
         0
     }) {
-        Some(value) => { *value = 11; let _ = print_int(*value) },
+        Some(value) => { deref value = 11; let _ = print_int(deref value) },
         .None => { return 91 }
     }
     let _ = print_int(parent[0])
     let found = parent.get_mut(0)
     parent = first.view_mut()
     let _ = match found {
-        Some(value) => { *value = 51 },
+        Some(value) => { deref value = 51 },
         .None => { return 92 }
     }
     let _ = print_int(parent[0])

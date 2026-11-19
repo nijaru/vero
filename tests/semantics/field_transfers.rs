@@ -253,11 +253,11 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
             "B003",
         ),
         (
-            "struct H['a]{p:&'a mut int};fn f()->int{var n:int=0;let h=H{p:&mut n};let child=&mut *h.p;let moved=h.p;*child}",
+            "struct H['a]{p:&'a mut int};fn f()->int{var n:int=0;let h=H{p:&mut n};let child=&mut deref h.p;let moved=h.p;deref child}",
             "B002",
         ),
         (
-            "struct P['a]{first:&'a mut int,second:&'a mut int};fn f()->int{var n:int=0;let p=&mut n;let _=(P{first:&mut *p,second:&mut *p}).first;0}",
+            "struct P['a]{first:&'a mut int,second:&'a mut int};fn f()->int{var n:int=0;let p=&mut n;let _=(P{first:&mut deref p,second:&mut deref p}).first;0}",
             "B002",
         ),
     ] {

@@ -23,8 +23,8 @@ struct Returned['s,'d,'c]{
 }
 impl['s,'d,'c] Drop for Returned['s,'d,'c]{
     fn drop(self:&mut Returned['s,'d,'c])->void{
-        *self.slot=self.backup
-        *self.count=*self.count+1
+        deref self.slot=self.backup
+        deref self.count=deref self.count+1
     }
 }
 "#;
@@ -39,7 +39,7 @@ fn body(operation: &str, observed: &str) -> String {
     {operation}
     let _ = move handle
     m = 3
-    print_i64(*{observed})?
+    print_i64(deref {observed})?
     Ok(0)
 "#
     )
@@ -54,7 +54,7 @@ fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
         "var handles:List[Handle]=list();handles.push(Handle{slot:&mut pointer,backup:&m});let handle=empty(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:&mut Handle['s,'d])->void{{*self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
+            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:&mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
             body(operation, "pointer")
         );
         let Err(error) = vero::check_source(&source) else {
@@ -75,10 +75,10 @@ fn main()->Result[I64,IoError]{
     var n=1;var m=2;var count=0;var pointer=&n
     {
         let owner=forward(Returned{slot:&mut pointer,backup:&m,count:&mut count})
-        print_i64(**owner.slot)?
-        print_i64(*owner.count)?
+        print_i64(deref deref owner.slot)?
+        print_i64(deref owner.count)?
     }
-    print_i64(*pointer)?
+    print_i64(deref pointer)?
     print_i64(count)?
     m=3
     print_i64(m)?
@@ -146,19 +146,19 @@ fn main() -> Result[I64, IoError] {
             times = times + 1
         }
         let carried = inventory.packet(owners)
-        print_i64(* *carried.item.left.slot)?
-        print_i64(* *carried.item.right.slot)?
-        print_i64(*carried.item.left.count + *carried.item.right.count)?
+        print_i64(deref deref carried.item.left.slot)?
+        print_i64(deref deref carried.item.right.slot)?
+        print_i64(deref carried.item.left.count + deref carried.item.right.count)?
     }
-    print_i64(*first)?
-    print_i64(*second)?
+    print_i64(deref first)?
+    print_i64(deref second)?
     print_i64(n)?
     print_i64(m)?
     b = 8;
     d = 9
     print_i64(b)?
     print_i64(d)?
-    print_i64(*old)?
+    print_i64(deref old)?
     Ok(0)
 }
 "#].concat();

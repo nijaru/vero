@@ -13,16 +13,16 @@ fn inspect[T](value:&T)->void{}
 fn relay(value:&mut I64)->&mut I64{value}
 fn local(var value:I64)->I64{value=value+1;value}
 fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
-    *value=10;value=next;*value=20;value
+    deref value=10;value=next;deref value=20;value
 }
 "#;
     for body in [
         "let token=Token{n:7};consume(token)",
         "let n=7;identity(n)+n+local(n)",
         "let token=Token{n:7};inspect(&token);consume(token)",
-        "var n=7;let parent=&mut n;let child=relay(&mut *parent);*child=8;*parent",
-        "var n=7;let parent=&mut n;let moved=relay(parent);*moved",
-        "var n=1;var m=2;let result=redirect(&mut n,&mut m);*result=30;n+m",
+        "var n=7;let parent=&mut n;let child=relay(&mut deref parent);deref child=8;deref parent",
+        "var n=7;let parent=&mut n;let moved=relay(parent);deref moved",
+        "var n=1;var m=2;let result=redirect(&mut n,&mut m);deref result=30;n+m",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -33,7 +33,7 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
             "B001",
         ),
         (
-            "fn main()->I64{var n=7;let p=&mut n;let q=relay(p);*p}",
+            "fn main()->I64{var n=7;let p=&mut n;let q=relay(p);deref p}",
             "B001",
         ),
         (

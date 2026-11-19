@@ -6,7 +6,7 @@ struct Token['a] {
 }
 impl ['a] Drop for Token['a] {
     fn drop(self: &mut Token['a]) -> void {
-        let _ = print_int(*self.key + self.n)
+        let _ = print_int(deref self.key + self.n)
     }
 }
 
@@ -16,15 +16,15 @@ fn borrowed() -> void {
         var pool = resources.Pool.new(&mut backing)
         {
             var lease = pool.checkout().unwrap()
-            * *lease.get_mut() = 11
+            deref deref lease.get_mut() = 11
         }
         {
             var lease = pool.checkout().unwrap()
-            let _ = print_int(* *lease.get())
-            * *lease.get_mut() = 12
+            let _ = print_int(deref deref lease.get())
+            deref deref lease.get_mut() = 12
         }
         let detached = pool.checkout().unwrap().detach()
-        *detached = 13
+        deref detached = 13
         match pool.checkout() {
             .None => {
                 let _ = print_int(0)

@@ -508,7 +508,7 @@ mod tests {
             ),
             ("while stop(){return move p}", "&'a mut I64", "value", false),
             (
-                "if stop(){let r:Result[void,&'slot I64]=Err(&**p);r?;}else{()}",
+                "if stop(){let r:Result[void,&'slot I64]=Err(&deref deref p);r?;}else{()}",
                 "Result[void,&'slot I64]",
                 "slot",
                 false,
@@ -516,7 +516,7 @@ mod tests {
             ("if {return move p}{}", "&'a mut I64", "value", true),
             ("while {return move p}{}", "&'a mut I64", "value", true),
             (
-                "if {let r:Result[Never,&'slot I64]=Err(&**p);r?}{}",
+                "if {let r:Result[Never,&'slot I64]=Err(&deref deref p);r?}{}",
                 "Result[void,&'slot I64]",
                 "slot",
                 true,

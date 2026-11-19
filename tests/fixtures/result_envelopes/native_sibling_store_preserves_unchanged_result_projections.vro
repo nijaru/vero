@@ -4,7 +4,7 @@ fn prepare['s,'d](slot:&'s mut Pair['d],out:&'s mut Pair['d],a:&'d mut I64,b:&'d
     slot.left=a;slot.right=b;slot
 }
 fn identity['o,'s,'d](slot:&'o mut &'s mut Pair['d])->&'o mut &'s mut Pair['d]{slot}
-fn set['s,'d](target:&'s mut &'d mut I64,value:&'d mut I64)->void{*target=value}
+fn set['s,'d](target:&'s mut &'d mut I64,value:&'d mut I64)->void{deref target=value}
 fn exercise(first:Bool,call:Bool)->void{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6;var g=7;
     var slot=Pair{left:&mut a,right:&mut b};var out=Pair{left:&mut c,right:&mut d};
@@ -12,7 +12,7 @@ fn exercise(first:Bool,call:Bool)->void{
     var outer=selected;
     let result=identity(&mut outer);
     if first{if call{set(&mut result.left,&mut g)}else{result.left=&mut g}}else{let _=0};
-    *result.right=9;
+    deref result.right=9;
     let _=print_i64(f);let _=print_i64(g);
 }
 fn main()->I64{exercise(true,false);exercise(false,false);exercise(true,true);exercise(false,true);0}

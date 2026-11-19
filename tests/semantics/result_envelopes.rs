@@ -7,9 +7,9 @@ use vero::check_source;
 #[test]
 fn suspended_ancestors_reject_before_nested_result_publication() {
     for definition in [
-        "fn bad['s,'d](slot:&'s mut &'d mut I64,out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s mut &'d mut I64{*out=&mut *parent;*slot=parent;slot}",
-        "fn identity['s,'d](slot:&'s mut &'d mut I64)->&'s mut &'d mut I64{slot}\nfn bad['s,'d](slot:&'s mut &'d mut I64,out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s mut &'d mut I64{let result=identity(slot);*out=&mut *parent;*result=parent;result}",
-        "struct Wrapper['d]{parent:&'d mut I64}\nfn bad['s,'d](slot:&'s mut Wrapper['d],out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s Wrapper['d]{*out=&mut *parent;slot.parent=parent;&*slot}",
+        "fn bad['s,'d](slot:&'s mut &'d mut I64,out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s mut &'d mut I64{deref out=&mut deref parent;deref slot=parent;slot}",
+        "fn identity['s,'d](slot:&'s mut &'d mut I64)->&'s mut &'d mut I64{slot}\nfn bad['s,'d](slot:&'s mut &'d mut I64,out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s mut &'d mut I64{let result=identity(slot);deref out=&mut deref parent;deref result=parent;result}",
+        "struct Wrapper['d]{parent:&'d mut I64}\nfn bad['s,'d](slot:&'s mut Wrapper['d],out:&'s mut &'d mut I64,parent:&'d mut I64)->&'s Wrapper['d]{deref out=&mut deref parent;slot.parent=parent;&deref slot}",
     ] {
         let source = format!("{definition}\nfn main()->I64{{0}}");
         let error = check_source(&source)
@@ -29,16 +29,19 @@ fn identity['s,'d](slot:&'s mut &'d mut I64)->&'s mut &'d mut I64{slot}
 fn main()->I64{
     var n=1;var slot=&mut n;
     let result=identity(&mut slot);
-    let child=&mut **result;
-    **result=4;
-    *child
+    let child=&mut deref deref result;
+    deref deref result=4;
+    deref child
 }
 "#;
     let error = check_source(source)
         .err()
         .expect("readiness is not a waiver for a later borrowed-slot guard");
     assert_eq!(error.code, "B002", "{}", error.message);
-    assert_eq!(&source[error.span.start..error.span.end], "**result");
+    assert_eq!(
+        &source[error.span.start..error.span.end],
+        "deref deref result"
+    );
 }
 
 #[test]

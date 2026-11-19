@@ -54,8 +54,8 @@ fn main()->Result[I64,IoError]{{
             {inside}
         }}
         {after}
-        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(**lease.get())?}}
-        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(**lease.get())?}}
+        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
+        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(deref deref lease.get())?}}
     }}
     Ok(0)
 }}
@@ -89,7 +89,7 @@ fn optional_input_acquisition_and_outside_shared_copies_remain_checked() {
             r#"
 {CHOOSER}
 struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(*self.p)}}}}
+impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->I64{{
     var x=7;var y=9
     let left:Result[Observe,I64]=Ok(Observe{{p:&mut x}})
@@ -106,9 +106,9 @@ fn main()->I64{{
     for original in ["left", "right"] {
         let source = program(
             &format!(
-                "let child=match &{original}{{Ok(value)=>{{&*value.p}},Err(_)=>{{return 1}}}}"
+                "let child=match &{original}{{Ok(value)=>{{&deref value.p}},Err(_)=>{{return 1}}}}"
             ),
-            "let _=print_i64(*child)",
+            "let _=print_i64(deref child)",
         );
         let error = vero::check_source(&source)
             .err()
@@ -121,7 +121,7 @@ fn main()->I64{{
     }
     let copied = |mutation| {
         format!(
-            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left:Result[&I64,I64]=Ok(&x);let right:Result[&I64,I64]=Ok(&y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{*l+*r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
+            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left:Result[&I64,I64]=Ok(&x);let right:Result[&I64,I64]=Ok(&y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{deref l+deref r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
         )
     };
     vero::check_source(&copied(""))

@@ -1,14 +1,14 @@
 
 struct Counter['a] { count: &'a mut I64 }
 impl['a] Drop for Counter['a] {
-    fn drop(self: &mut Counter['a]) -> void { *self.count = *self.count + 1 }
+    fn drop(self: &mut Counter['a]) -> void { deref self.count = deref self.count + 1 }
 }
 impl['a] Counter['a] { fn choose(self: &Counter['a], value: Bool) -> Bool { value } }
 struct Flip['a] { flag: &'a mut Bool }
-impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> void { *self.flag = false } }
+impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> void { deref self.flag = false } }
 struct Publish['s, 'd] { sink: &'s mut Result[&'d I64, void], value: &'d I64 }
 impl['s, 'd] Drop for Publish['s, 'd] {
-    fn drop(self: &mut Publish['s, 'd]) -> void { *self.sink = Ok(self.value) }
+    fn drop(self: &mut Publish['s, 'd]) -> void { deref self.sink = Ok(self.value) }
 }
 fn yes[T](value: &T) -> Bool { true }
 fn main() -> I64 {
@@ -18,21 +18,21 @@ fn main() -> I64 {
     let _ = (Counter { count: &mut count }).choose(false) || { let _ = print_i64(count); true }
     while (Counter { count: &mut count }).choose(true) { let _ = print_i64(count); break }
     var flag = true
-    if *(Flip { flag: &mut flag }).flag {
+    if deref (Flip { flag: &mut flag }).flag {
         let _ = print_i64(if flag { 100 } else { 200 })
     } else { let _ = print_i64(300) }
     flag = true
-    let _ = *(Flip { flag: &mut flag }).flag && { let _ = print_i64(if flag { 101 } else { 201 }); false }
+    let _ = deref (Flip { flag: &mut flag }).flag && { let _ = print_i64(if flag { 101 } else { 201 }); false }
     flag = true
-    while *(Flip { flag: &mut flag }).flag { let _ = print_i64(if flag { 102 } else { 202 }); break }
+    while deref (Flip { flag: &mut flag }).flag { let _ = print_i64(if flag { 102 } else { 202 }); break }
     let n = 7
     var out: Result[&I64, void] = Err(())
     if yes(&Publish { sink: &mut out, value: &n }) {
-        let _ = print_i64(match out { Ok(p) => { *p }, Err(_) => { -1 } })
+        let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
     } else {}
     out = Err(())
     let _ = yes(&Publish { sink: &mut out, value: &n }) && {
-        let _ = print_i64(match out { Ok(p) => { *p }, Err(_) => { -1 } })
+        let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
         true
     }
     0

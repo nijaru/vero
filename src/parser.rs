@@ -1589,7 +1589,8 @@ impl<'a> Parser<'a> {
                     },
                 });
             }
-            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Star => {
+            Kind::Star => return Err(self.error("use 'deref' to access a reference target")),
+            Kind::Minus | Kind::Bang | Kind::Tilde | Kind::Move | Kind::Deref => {
                 let token = self.bump();
                 if multiline {
                     self.newlines();
@@ -1598,7 +1599,7 @@ impl<'a> Parser<'a> {
                 let span = start.join(value.span);
                 let kind = match token.kind {
                     Kind::Move => ExprKind::Move(Box::new(value)),
-                    Kind::Star => ExprKind::Deref(Box::new(value)),
+                    Kind::Deref => ExprKind::Deref(Box::new(value)),
                     Kind::Minus => ExprKind::Unary(Unary::Neg, Box::new(value)),
                     Kind::Bang => ExprKind::Unary(Unary::Not, Box::new(value)),
                     Kind::Tilde => ExprKind::Unary(Unary::BitNot, Box::new(value)),
@@ -2478,7 +2479,7 @@ mod tests {
         let (_, complement) = bin(mul, Binary::Mul);
         assert!(matches!(complement.kind, ExprKind::Unary(Unary::BitNot, _)));
 
-        let block = body("*p & 7");
+        let block = body("deref p & 7");
         assert!(matches!(
             bin(block.tail.as_ref().unwrap(), Binary::BitAnd).0.kind,
             ExprKind::Deref(_)
@@ -2828,7 +2829,7 @@ pub fn handle(var
 
     #[test]
     fn function_origin_headers_treat_newlines_as_whitespace_until_body() {
-        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nvar\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut *left\n}";
+        let text = "pub\nfn\nchoose\n[\n'a,\n'b,\n'out,\n]\n(\nvar\nleft\n:\n&\n'a\nmut\nrows\n.\nItem,\nright: ByteView\n[\n'b\n],\n)\n->\nByteView\n[\n'out\n]\nwhere\n'a\n:\n'out,\n'b:\n'out,\n{\n&mut deref left\n}";
         let module = parse(text, 8).unwrap();
         let Decl::Function(function) = &module.declarations[0] else {
             panic!()
@@ -3027,8 +3028,19 @@ pub fn handle(var
     }
 
     #[test]
+    fn prefix_star_reports_deref_and_infix_star_still_multiplies() {
+        let error = parse("fn read(p: &I64) -> I64 { *p }", 0).unwrap_err();
+        assert!(error.message.contains("use 'deref'"));
+        let block = body("deref p * 2");
+        let ExprKind::Binary(Binary::Mul, left, _) = block.tail.unwrap().kind else {
+            panic!("multiplication");
+        };
+        assert!(matches!(left.kind, ExprKind::Deref(_)));
+    }
+
+    #[test]
     fn borrow_and_deref_prefixes_bind_below_suffixes_above_binary_operators() {
-        let block = body("&mut *get().field + *other * factor");
+        let block = body("&mut deref get().field + deref other * factor");
         let (borrow, product) = bin(block.tail.as_ref().unwrap(), Binary::Add);
         let ExprKind::Borrow {
             exclusive: true,
@@ -3050,7 +3062,8 @@ pub fn handle(var
             ExprKind::Deref(_)
         ));
 
-        let block = body("*slot = & &value\n(*slot).field = *other\n(*slot).method()");
+        let block =
+            body("deref slot = & &value\n(deref slot).field = deref other\n(deref slot).method()");
         let StmtKind::Assign { target, value } = &block.statements[0].kind else {
             panic!()
         };
@@ -3140,7 +3153,7 @@ pub fn handle(var
             "&&value",
             "&&&value",
             "&&&&value",
-            "&&mut *slot",
+            "&&mut deref slot",
             "&&get().field",
             "&mut &&value",
         ] {
@@ -3201,7 +3214,7 @@ pub fn handle(var
 
     #[test]
     fn reference_prefixes_do_not_change_expression_newline_or_semicolon_rules() {
-        let block = body("&value\n*reference\n");
+        let block = body("&value\nderef reference\n");
         assert_eq!(block.statements.len(), 1);
         assert!(matches!(
             block.statements[0].kind,
@@ -3212,9 +3225,9 @@ pub fn handle(var
         ));
         assert!(matches!(block.tail.unwrap().kind, ExprKind::Deref(_)));
         assert!(body("&value;\n").tail.is_none());
-        assert!(body("*reference;\n").tail.is_none());
+        assert!(body("deref reference;\n").tail.is_none());
         assert!(matches!(
-            body("(&\nmut\n*reference)").tail.unwrap().kind,
+            body("(&\nmut\nderef reference)").tail.unwrap().kind,
             ExprKind::Borrow {
                 exclusive: true,
                 ..
@@ -3373,7 +3386,7 @@ pub fn handle(var
         // The parser preserves nominal origin applications; their support and
         // origin relationships are deliberately decided by the checker.
         assert!(parse("fn f(x: Custom['a]) -> Custom['static] {}", 0).is_ok());
-        let text = "fn f['a](x: &mut List[&'a Item]) -> ByteView['a] where 'a:'a { &mut *x }";
+        let text = "fn f['a](x: &mut List[&'a Item]) -> ByteView['a] where 'a:'a { &mut deref x }";
         for (end, _) in text.char_indices() {
             if let Err(error) = parse(&text[..end], 0) {
                 assert!(error.span.end <= end);

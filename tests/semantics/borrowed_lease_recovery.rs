@@ -11,7 +11,7 @@ fn imported_recovery_preserves_actual_owners_and_republishes_both_pools() {
     directory.write("recovery.vro", RECOVERY);
     let main = include_str!("../fixtures/borrowed_lease_recovery/main.vro");
     let packaged = main.replace(
-        "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(**actual.get())?\n            let _ = actual",
+        "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(deref deref actual.get())?\n            let _ = actual",
         "let _ = recovery.package(good, left, right)",
     );
     assert_ne!(packaged, main);
@@ -78,11 +78,11 @@ fn main()->Result[I64,IoError]{{
             {between}
             let actual=recover(outcome)
             {retained}
-            print_i64(**actual.get())?
+            print_i64(deref deref actual.get())?
         }}
         {after}
-        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(**lease.get())?}}
-        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(**lease.get())?}}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(deref deref lease.get())?}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(deref deref lease.get())?}}
     }}
     x=11;y=13
     Ok(0)
@@ -142,7 +142,12 @@ fn public_recovery_fates_retain_both_receivers_and_returned_backings() {
 
 #[test]
 fn recovery_cannot_acquire_an_owner_with_a_live_getter_view() {
-    let source = program("let held=left.get()", "print_i64(**held)?", "", "");
+    let source = program(
+        "let held=left.get()",
+        "print_i64(deref deref held)?",
+        "",
+        "",
+    );
     let start = source.rfind("attempt(true,left,right)").unwrap() + "attempt(true,".len();
     let error = vero::check_source(&source)
         .err()
@@ -157,7 +162,7 @@ fn recovery_cannot_acquire_an_owner_with_a_live_getter_view() {
     let source = program(
         "",
         "let held=match &outcome{Ok(lease)=>{lease.get()},Err(Rejected{item,state:_})=>{item.get()}}",
-        "print_i64(**held)?",
+        "print_i64(deref deref held)?",
         "",
     );
     let start = source.rfind("recover(outcome)").unwrap() + "recover(".len();
@@ -207,17 +212,17 @@ fn produce['a](good:Bool,left:&'a mut I64,right:&'a mut I64)->Result[&'a mut I64
 }}
 #[copy] struct CopyRejected[T]{{item:T,state:T}}
 fn copy_recover[T](input:Result[T,CopyRejected[T]])->T{{input catch CopyRejected{{item,state}}=>{{let _=state;item}}}}
-fn read['a](input:&Result[&'a I64,CopyRejected[&'a I64]])->&'a I64{{copy_recover(*input)}}
+fn read['a](input:&Result[&'a I64,CopyRejected[&'a I64]])->&'a I64{{copy_recover(deref input)}}
 fn main()->Result[I64,IoError]{{
     var x=7;var y=9
     let actual=relay(Err(Rejected{{item:&mut x,state:&mut y}}))
-    *actual=8
+    deref actual=8
     let _=actual
     let actual=recover(produce(true,&mut x,&mut y))
-    *actual=10
+    deref actual=10
     let _=actual
     let input=Err(CopyRejected{{item:&x,state:&y}})
-    print_i64(*read(&input))?
+    print_i64(deref read(&input))?
     print_i64(x+y)?
     Ok(0)
 }}
@@ -265,7 +270,7 @@ fn main()->I64{{
     let actual=recover(attempt(true,left,right))
     let _=actual
     x=11
-    *left+*right
+    deref left+deref right
 }}
 "#
     );

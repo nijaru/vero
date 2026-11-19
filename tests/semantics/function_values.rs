@@ -40,7 +40,7 @@ fn generic_dispatch_infers_a_borrowing_owned_input_from_the_callback() {
     let source = r#"
 struct Row['a] { target: &'a mut I64 }
 impl['a] Drop for Row['a] {
-    fn drop(self: &mut Row['a]) { *self.target = *self.target + 1 }
+    fn drop(self: &mut Row['a]) { deref self.target = deref self.target + 1 }
 }
 fn consume[T](item: T) {}
 fn dispatch[T](callback: fnptr(T) -> void, item: T) { callback(item) }
@@ -147,7 +147,7 @@ fn uninhabited_pointer_adaptation_preserves_direction_and_storage_invariance() {
             "=require",
         ),
         (
-            "fn stop()->Never{loop{}}\nfn integer()->I64{0}\nfn set_pointer(slot:&mut fnptr()->I64)->void{*slot=integer}\nfn main()->I64{var f:fnptr()->Never=stop;set_pointer(&mut f);0}",
+            "fn stop()->Never{loop{}}\nfn integer()->I64{0}\nfn set_pointer(slot:&mut fnptr()->I64)->void{deref slot=integer}\nfn main()->I64{var f:fnptr()->Never=stop;set_pointer(&mut f);0}",
             "set_pointer(&mut f)",
         ),
     ] {
@@ -204,7 +204,7 @@ fn main()->I64{
         ),
         (
             "wide-never-function-pointer",
-            r#"fn stop(value:&I64)->Never{let _=print_i64(*value);assert(false);loop{}}
+            r#"fn stop(value:&I64)->Never{let _=print_i64(deref value);assert(false);loop{}}
 fn main()->I64{
     let callback:fnptr(&I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop
     let _=callback(&73)

@@ -94,7 +94,7 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "",
         ),
         (
-            "struct R{n:I64};fn f(v:&R)->void{match v{R{n:var value}=>{*value=1}}}",
+            "struct R{n:I64};fn f(v:&R)->void{match v{R{n:var value}=>{deref value=1}}}",
             "B004",
             "",
         ),
@@ -116,7 +116,7 @@ const NATIVE: &str = r#"
 struct Trace{n:I64}
 impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Bag{first:Trace,flag:Bool,code:U8,last:Trace}
-fn head(count:&mut I64)->Bag{*count=*count+1;Bag{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}}}
+fn head(count:&mut I64)->Bag{deref count=deref count+1;Bag{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}}}
 fn select(v:Bag)->I64{
     match v{
         Bag{first:kept,flag:true,code:0..=9,..}=>{1000+kept.n},
@@ -136,7 +136,7 @@ fn detached['d](v:Holder['d])->&'d mut I64{
     match v{Holder{inner:R{flag:true,n}}=>{n},Holder{inner:R{flag:false,n}}=>{n}}
 }
 fn borrowed['h,'d](v:&'h mut Holder['d])->&'h mut I64{match v{Holder{inner:R{n,..}}=>{n}}}
-fn inspect(v:&Holder)->I64{match v{Holder{inner:R{flag:true,n}}=>{*n},_=>{0}}}
+fn inspect(v:&Holder)->I64{match v{Holder{inner:R{flag:true,n}}=>{deref n},_=>{0}}}
 fn layers['s,'d](v:&'s &'d R)->&'s &'d R{match v{R{flag:false,..}=>{v},rest=>{rest}}}
 struct Mixed[T]{n:T,b:Bool}
 fn refined()->I8{
@@ -164,12 +164,12 @@ fn main()->Result[I64,IoError]{
         let holder=Holder{inner:&mut r}
         print_i64(inspect(&holder))?
         let n=detached(holder)
-        *n=60
+        deref n=60
     }
     {
         var r=R{flag:true,n:70}
         var holder=Holder{inner:&mut r}
-        {let n=borrowed(&mut holder);*n=80}
+        {let n=borrowed(&mut holder);deref n=80}
         print_i64(inspect(&holder))?
     }
     {

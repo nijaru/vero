@@ -41,7 +41,7 @@ fn main()->Result[I64,IoError] {
     print_view(pair.second)?
     let n=17
     let point=Point{value:&n,piece:b"point"}
-    print_i64(*point.value)?
+    print_i64(deref point.value)?
     let token:Token['static]=Token{}
     print_i64(token_size(&token))?
     var entries:List[Link]=list()

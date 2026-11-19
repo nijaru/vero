@@ -7,25 +7,25 @@ fn exercise['data](seed: ByteView['data], good: Bool) -> Result[I64, IoError] {
     let parent = &mut x
     let other = &mut y
     let metadata: joint.Batch['data] = joint.Batch { first: Err(0), second: Err(0) }
-    let outcome = joint.forward(good, metadata, &mut *parent, &mut *other)
+    let outcome = joint.forward(good, metadata, &mut deref parent, &mut deref other)
     match outcome {
         Ok(item) => {
-            *item = *item + 10
-            print_i64(*item)?
+            deref item = deref item + 10
+            print_i64(deref item)?
         },
         Err(joint.Rejected { item, state, metadata }) => {
-            *item = *item + 10
-            *state = *state + 20
-            print_i64(*item)?
-            print_i64(*state)?
+            deref item = deref item + 10
+            deref state = deref state + 20
+            print_i64(deref item)?
+            print_i64(deref state)?
             match metadata.first { Ok(view) => { print_view(view)? }, Err(_) => {} }
             match metadata.second { Ok(view) => { print_view(view)? }, Err(_) => {} }
         }
     }
-    *parent = *parent + 1
-    *other = *other + 1
-    print_i64(*parent)?
-    print_i64(*other)?
+    deref parent = deref parent + 1
+    deref other = deref other + 1
+    print_i64(deref parent)?
+    print_i64(deref other)?
     Ok(0)
 }
 

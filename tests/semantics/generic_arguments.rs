@@ -48,7 +48,7 @@ fn argument_mapping_is_chosen_before_inference_and_never_skips_types() {
         "fn pick['left,L,'right,R](left:&'left L,right:&'right R)->&'right R{right}\n";
     for arguments in ["[I64]", "['_]", "['_ ,I64,'_]"] {
         check_source(&format!(
-            "{declarations}\nfn main()->I64{{let n=1;*pick{arguments}(&n,&n)}}"
+            "{declarations}\nfn main()->I64{{let n=1;deref pick{arguments}(&n,&n)}}"
         ))
         .unwrap();
     }
@@ -98,7 +98,7 @@ fn inferred_suffixes_preserve_bounds_ambiguity_and_explicit_named_interfaces() {
         ("fn bad()->void{let _:ErasedCopy[Affine]=()}", "Copy"),
         ("fn bad()->void{let _:ErasedSized[Slice[int]]=()}", "Sized"),
         (
-            "fn bad(value:&Slice[int])->void{let _=identity[](*value)}",
+            "fn bad(value:&Slice[int])->void{let _=identity[](deref value)}",
             "Sized",
         ),
         (
@@ -155,8 +155,7 @@ fn omitted_origins_preserve_explicit_relationships_and_alias_obligations() {
             "",
         ),
         (
-            "fn bad(value:&I64)->I64{\
-             let local={let n=7;forward[I64](&n)};*local}",
+            "fn bad(value:&I64)->I64{let local={let n=7;forward[I64](&n)};deref local}",
             "B003",
             "",
         ),

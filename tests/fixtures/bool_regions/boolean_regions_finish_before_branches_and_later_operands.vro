@@ -9,7 +9,7 @@ fn combine(owner: Trace, value: I64) -> I64 {
     let _ = owner
     value
 }
-fn set(slot: &mut I64, value: I64) -> void { *slot = value }
+fn set(slot: &mut I64, value: I64) -> void { deref slot = value }
 fn prepare(owner: Trace, value: Bool) -> Bool { let _ = owner; value }
 fn head_return(exit: Bool) -> I64 {
     if prepare(Trace { n: 130 }, if exit { return 13 } else { false }) { 0 } else { 1 }

@@ -144,7 +144,7 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
             "B003",
         ),
         (
-            "enum E[T]{A(T)};fn f(v:&mut E[I64])->void{let x=&mut *v;let y:E[I64]=.A(1);*v=y;let _=x;()}",
+            "enum E[T]{A(T)};fn f(v:&mut E[I64])->void{let x=&mut deref v;let y:E[I64]=.A(1);deref v=y;let _=x;()}",
             "B002",
         ),
     ] {
@@ -184,7 +184,7 @@ fn main()->I64{
  let .Some(c)=early() else{return 9}
  let source=5
  let .Item(n)=view(&source)
- let _=print_i64(*n)
+ let _=print_i64(deref n)
  let _:Slot[U8]=if true{.None}else{.Some(255)}
  0
 }

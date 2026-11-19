@@ -19,7 +19,7 @@ fn main() -> I64 {
     let number = Box { value: 7 }
     let seven = 7
     let reference = Holder { value: &seven }
-    *number.get() + *reference.get()
+    deref number.get() + deref reference.get()
 }
 "#;
     check_source(source).unwrap();

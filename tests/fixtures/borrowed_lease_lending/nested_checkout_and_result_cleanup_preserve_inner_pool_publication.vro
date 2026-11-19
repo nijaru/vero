@@ -11,8 +11,8 @@ fn main()->Result[I64,IoError]{
             var input=pool.Pool.new(items)
             let result=input.checkout();let _=result
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y)?;Ok(0)
 }

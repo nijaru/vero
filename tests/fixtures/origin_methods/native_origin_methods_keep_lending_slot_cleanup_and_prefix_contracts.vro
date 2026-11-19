@@ -3,12 +3,12 @@ pub struct Row['a] { data:ByteView['a], n:I64, owned:Bytes }
 pub type Alias['a]=Row['a]
 impl['data] Row['data] {
     pub fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1,owned:bytes()}}
-    pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:&I64)->Row['data]{Row{data:data,n:*n,owned:bytes()}}
+    pub fn new_with['other](data:ByteView['data],other:ByteView['other],n:&I64)->Row['data]{Row{data:data,n:deref n,owned:bytes()}}
     pub fn print(self:&Row['data])->Result[void,IoError]{print_view(self.data)}
     pub fn independent['other](self:&Row['data],data:ByteView['other])->ByteView['other]{data}
     pub fn bump['r](self:&'r mut Row['data])->void{self.n=self.n+1}
     pub fn peek['r](self:&'r Row['data])->&'r I64{&self.n}
-    pub fn redirect['r](slot:&mut &'r mut Row['data],other:&'r mut Row['data])->void{*slot=move other}
+    pub fn redirect['r](slot:&mut &'r mut Row['data],other:&'r mut Row['data])->void{deref slot=move other}
     pub fn finish(self:Row['data])->I64{self.n}
     fn hidden(self:&Row['data])->I64{self.n}
 }

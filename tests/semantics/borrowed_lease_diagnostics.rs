@@ -25,7 +25,7 @@ fn imported_borrowed_diagnostics_compose_with_recovery_and_complete_disposal() {
             .replace("recovery.attempt(good, &diagnostic, left, right)", &call)
             .replace("let actual = recovery.recover(outcome)", &finish);
         if name == "discard" {
-            main = main.replace("            print_i64(**actual.get())?\n", "");
+            main = main.replace("            print_i64(deref deref actual.get())?\n", "");
         }
         assert!(main.contains(&call) && main.contains(&finish));
         let file = directory.write("main.vro", main);
@@ -239,7 +239,7 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
                     },
                 );
             if name == "discard" {
-                main = main.replace("            print_i64(**actual.get())?\n", "");
+                main = main.replace("            print_i64(deref deref actual.get())?\n", "");
             }
             assert!(
                 main.contains(&format!("messages.{attempt}(good,diagnostic,left,right)"))
@@ -564,9 +564,9 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
         vero::check_source(&source).unwrap();
         let conflict = source.replace(
             "    match outcome {",
-            "    *parent = 99\n    match outcome {",
+            "    deref parent = 99\n    match outcome {",
         );
-        reject_at(&conflict, "*parent = 99", "*parent");
+        reject_at(&conflict, "deref parent = 99", "deref parent");
 
         // Even a producer that installs literals can retain either old supplier
         // under its public type. The caller may not use its private body.
@@ -615,15 +615,15 @@ fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{{
             }}
             let outcome=attempt(good,metadata,left,right)
             match outcome{{
-                Ok(item)=>{{print_view(*item.get())?}},
+                Ok(item)=>{{print_view(deref item.get())?}},
                 Err(Rejected{{item,state,metadata}})=>{{
                     let _=metadata
-                    print_view(*item.get())?;print_view(*state.get())?
+                    print_view(deref item.get())?;print_view(deref state.get())?
                 }}
             }}
         }}
-        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_view(*lease.get())?}}
-        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_view(*lease.get())?}}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_view(deref lease.get())?}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_view(deref lease.get())?}}
     }}
     first.push(33);second.push(33)
     print_view(first.view())?;print_view(second.view())?;print_view(b"\n")?

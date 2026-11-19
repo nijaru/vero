@@ -10,7 +10,7 @@ impl Counter {
     pub fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
     pub fn bump['a](self:&'a mut Counter,n:I64)->void { self.value=self.value+n }
     pub fn inspect['a](self:&'a Counter)->I64 { self.value }
-    pub fn redirect['a](slot:&mut &'a mut Counter,other:&'a mut Counter)->void { *slot=move other }
+    pub fn redirect['a](slot:&mut &'a mut Counter,other:&'a mut Counter)->void { deref slot=move other }
     fn hidden(self:Counter)->I64 { self.value }
 }
 pub struct Bag { data:Bytes }
@@ -25,5 +25,5 @@ impl Count { pub fn doubled(self:Count)->I64 { self.get()+self.get() } }
 pub enum Code { Ready(I64), Empty }
 impl Code {
     pub fn new(n:I64)->Code { Code.Ready(n) }
-    pub fn value(self:&Code)->I64 { match self { Code.Ready(n)=>{*n},Code.Empty=>{0} } }
+    pub fn value(self:&Code)->I64 { match self { Code.Ready(n)=>{deref n},Code.Empty=>{0} } }
 }

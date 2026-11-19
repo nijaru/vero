@@ -13,7 +13,7 @@ fn main()->I64 {
     let _=print_i64(I64.from(small.value))
     var n=1
     let h=forward(Hold[&mut I64]{value:&mut n})
-    *h.value=9
+    deref h.value=9
     let _=print_i64(n)
     {
         let a=Hold[Guard]{value:Guard{tag:1}}

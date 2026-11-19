@@ -9,11 +9,11 @@ fn exercise(good: Bool) -> Result[I64, IoError] {
             let right = b.checkout() catch _ => { return Ok(2) }
             let outcome = recovery.attempt(good, left, right)
             let actual = recovery.recover(outcome)
-            print_i64(**actual.get())?
+            print_i64(deref deref actual.get())?
             let _ = actual
         }
-        { let lease = a.checkout() catch _ => { return Ok(3) }; print_i64(**lease.get())? }
-        { let lease = b.checkout() catch _ => { return Ok(4) }; print_i64(**lease.get())? }
+        { let lease = a.checkout() catch _ => { return Ok(3) }; print_i64(deref deref lease.get())? }
+        { let lease = b.checkout() catch _ => { return Ok(4) }; print_i64(deref deref lease.get())? }
     }
     x = 11; y = 13; print_i64(x+y)?
     Ok(0)

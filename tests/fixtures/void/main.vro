@@ -33,7 +33,7 @@ fn main() {
     discard(())
     var slot: void = ()
     let target: &mut () = &mut slot
-    *target = ()
+    deref target = ()
     var units: List[void] = list()
     units.push(())
     let structural: List[()] = units

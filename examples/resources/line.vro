@@ -9,7 +9,7 @@ impl ['data] Line['data] {
     }
 
     pub fn get['call](self: &'call Line['data]) -> &'call Bytes {
-        & *self.output
+        &deref self.output
     }
 
     pub fn finish(self: &mut Line['data]) {

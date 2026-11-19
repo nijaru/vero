@@ -225,6 +225,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Let
         | Kind::Var
         | Kind::Mut
+        | Kind::Deref
         | Kind::Move
         | Kind::While
         | Kind::Loop

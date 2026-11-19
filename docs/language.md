@@ -175,12 +175,12 @@ or imports.
 ```vero
 fn identity[T](value: T) -> T { value }
 fn reference[T](value: &T) -> &T { value }
-fn copied[T: Copy](value: &T) -> T { *value }
+fn copied[T: Copy](value: &T) -> T { deref value }
 fn discard[T](value: T) -> void {}
 fn choose[T](first: Bool, left: T, right: T) -> T {
     if first { left } else { right }
 }
-fn overwrite[T](target: &mut T, value: T) -> void { *target = value }
+fn overwrite[T](target: &mut T, value: T) -> void { deref target = value }
 fn main() -> I64 {
     var data = choose(true, bytes(), bytes())
     overwrite(&mut data, bytes())
@@ -397,7 +397,7 @@ private replacement does not prove that the old message backing is released, nor
 that an initially absent field stays absent. An `&mut Diagnostic` can update its
 counter and borrowed message while transferring resource owners, then end
 independently of the returned T. Passing a named exclusive descriptor transfers
-it; use `&mut *parent` to create a child when the parent must remain usable after
+it; use `&mut deref parent` to create a child when the parent must remain usable after
 recovery.
 
 Borrowed nominal metadata may have Drop while remaining within that Shared-only
@@ -452,7 +452,7 @@ One continuing optional slot also supports this bound:
 
 ```vero
 fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{
-    if !keep{*slot=Err(0)}
+    if !keep{deref slot=Err(0)}
 }
 ```
 
@@ -716,9 +716,9 @@ referent or storage type jointly. An `&I64` and an `& &I64` therefore conflict i
 order; `observe[I64]` permits both views. Fresh owners use ordinary temporaries without
 lifetime extension. Explicit `move` acquires the original operand before viewing it.
 
-Owning scalar inputs do not copy reference targets implicitly. Write `f(*reference)`
+Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
 for that acquisition. An `&mut T` input transfers an existing descriptor unless the
-caller explicitly creates a child with `&mut *parent`; it never requests an automatic
+caller explicitly creates a child with `&mut deref parent`; it never requests an automatic
 exclusive reborrow. Borrowed target-binding leaves from the accepted
 [reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
 Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
@@ -799,7 +799,7 @@ implemented: their place-first in-place call contract is distinct from plain =.
 owner while installing the new owner without destruction. `swap[T](left: &mut T,
 right: &mut T) -> void` exchanges nonoverlapping initialized storage. Supply explicit
 references: `replace(&mut value,next)` or a final owned `target` descriptor; use
-`&mut *target` when retaining that descriptor. Exchanging reference descriptor slots
+`&mut deref target` when retaining that descriptor. Exchanging reference descriptor slots
 uses `swap(&mut first,&mut second)`, not a pointee exchange.
 
 Exchange preserves invariant embedded origins; its outer reference origins are
@@ -1047,7 +1047,9 @@ explicit syntax. A bound method value needs a closure, which is not implemented.
 ### References and function origins
 
 `&place` borrows shared; `&mut place` requires writable authority and creates exclusive
-access; `*reference` is a place. Field/method lookup follows references. Shared children
+access; `deref reference` names the target place of one reference layer. Prefix `*`
+is not a dereference operator; infix `*` remains multiplication. Field/method lookup
+follows references. Shared children
 suspend parent writes; exclusive children suspend conflicting reads/writes. Last use
 can end a loan without destroying storage. Relocation preserves children; replacing
 a descriptor does not retarget prior children. A shared path cannot exercise an
@@ -1200,7 +1202,7 @@ two borrowed descriptor slots without making their referents appear to alias:
 
 ```vero
 fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I64) -> void {
-    swap(&mut *left, &mut *right)
+    swap(&mut deref left, &mut deref right)
 }
 ```
 
@@ -1307,7 +1309,7 @@ field binds `&T` even when T is Copy, and a stored `&'data mut T` binds
 `&'slot &'data mut T`; an exclusive parent yields `&'slot mut &'data mut T`. Shared
 shells clamp nested access read-only. `match reference` acquires the descriptor
 itself before structural matching, so an exclusive descriptor is transferred;
-write `match &mut *reference` to reborrow when the original must remain usable.
+write `match &mut deref reference` to reborrow when the original must remain usable.
 Pattern bindings freeze at declaration checking: specialization does not turn a
 transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
 retain type-validity evidence; transferred reference patterns use the ordinary
@@ -1630,7 +1632,7 @@ original input may duplicate it. Structured native causes/writers are not delive
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
-`&mut Slice[T]` can therefore call it and be explicitly reborrowed with `&*view`.
+`&mut Slice[T]` can therefore call it and be explicitly reborrowed with `&deref view`.
 Copies, helper results, and stored slice references retain the actual owner loans.
 Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
@@ -1694,7 +1696,7 @@ fn halves['s, T](data: &'s mut Slice[T], mid: int)
 ```
 
 Ordinary free-function inputs still transfer exclusive descriptors; write
-`halves(&mut *parent, mid)` to reborrow one. The backing owner and conflicting parent
+`halves(&mut deref parent, mid)` to reborrow one. The backing owner and conflicting parent
 access remain blocked until the actual children and descendants end. Implicit
 plain-reference cleanup need not dereference a suspended parent.
 An actual lease through `&'slot mut &'data mut Slice[T]` remains slot-limited;

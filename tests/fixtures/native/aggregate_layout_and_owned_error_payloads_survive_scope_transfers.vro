@@ -11,14 +11,14 @@ fn make() -> Bundle {
 fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
 fn read(data: &Bytes) -> I64 { I64.from(data.len()) }
 fn fail(effects: &mut I64) -> Result[List[Bytes], Failure] {
-    *effects = *effects + 1
+    deref effects = deref effects + 1
     Err(Failure.Input(bytes()))
 }
 fn partial(effects: &mut I64) -> Result[Bundle, Failure] {
-    Ok(Bundle { mark: true, data: bytes(), spare: fail(&mut *effects)? })
+    Ok(Bundle { mark: true, data: bytes(), spare: fail(&mut deref effects)? })
 }
 fn early(keep: Bundle, effects: &mut I64) -> Result[Bundle, Failure] {
-    let _ = fail(&mut *effects)?
+    let _ = fail(&mut deref effects)?
     Ok(move keep)
 }
 fn main() -> I64 {

@@ -123,7 +123,7 @@ struct Touch['slot,'data]{cell:&'slot mut Cell['data]}
 impl['slot,'data] Drop for Touch['slot,'data]{
  fn drop(self:&mut Touch['slot,'data])->void{
   self.cell.value=self.cell.value+1
-  let _=print_i64(*self.cell.link)
+  let _=print_i64(deref self.cell.link)
  }
 }
 fn main()->I64{
@@ -146,7 +146,7 @@ impl['slot,'data] Drop for Publish['slot,'data]{
  fn drop(self:&mut Publish['slot,'data])->void{
   let source=replace(&mut self.source,Err(()))
   match source{
-   Ok(source)=>{*self.destination=&*source},
+   Ok(source)=>{deref self.destination=&deref source},
    Err(_)=>{}
   }
  }
@@ -162,7 +162,7 @@ fn main()->I64{
   let forwarded=relay(items)
  }
  a=9
- *output
+ deref output
 }
 "#,
             "a=9",
@@ -187,12 +187,12 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "shared-copy-retention",
-            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded[0].get()};backing.push(65);I64.from(saved.len())",
+            "var backing=bytes();let saved={var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()};backing.push(65);I64.from(saved.len())",
             "B002",
         ),
         (
             "shared-readonly",
-            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);*forwarded[0].get()=b\"x\";0",
+            "var backing=bytes();var available=pool.Pool.new(backing.view());var leases:List[pool.Lease[ByteView]]=list();let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};leases.push(lease);let forwarded=relay(leases);deref forwarded[0].get()=b\"x\";0",
             "B004",
         ),
         (
@@ -207,17 +207,17 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "moved",
-            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let moved=lease;*lease.get()",
+            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let moved=lease;deref lease.get()",
             "B001",
         ),
         (
             "shared",
-            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};*lease.get()=9;0",
+            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};deref lease.get()=9;0",
             "B004",
         ),
         (
             "held",
-            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let held=lease.get();let detached=lease.detach();*held",
+            "var available=pool.Pool.new(1);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let held=lease.get();let detached=lease.detach();deref held",
             "B002",
         ),
         (

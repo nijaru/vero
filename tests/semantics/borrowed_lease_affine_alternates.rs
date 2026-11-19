@@ -48,8 +48,8 @@ fn exercise(first_present:Bool,second_present:Bool)->Result[I64,IoError]{
             let forwarded=forward(items)
             let _=forwarded
         }
-        {match first.checkout(){Ok(lease)=>{print_i64(**lease.get())?},Err(_)=>{print_i64(0)?}}}
-        {match second.checkout(){Ok(lease)=>{print_i64(**lease.get())?},Err(_)=>{print_i64(0)?}}}
+        {match first.checkout(){Ok(lease)=>{print_i64(deref deref lease.get())?},Err(_)=>{print_i64(0)?}}}
+        {match second.checkout(){Ok(lease)=>{print_i64(deref deref lease.get())?},Err(_)=>{print_i64(0)?}}}
     }
     print_i64(a+b)?;Ok(0)
 }

@@ -27,7 +27,7 @@ fn implementation_origins_constrain_headers_not_only_results_or_called_bodies() 
         "var b=bytes();b.push(65);let row=Row.new(b.view());I64.from(row.read().len())",
         "var b=bytes();let row=Alias['_].new(b.view());I64.from(row.independent['static](b\"S\").len())",
         "let row=Row['static].new(b\"S\");row.size()",
-        "var row=Row.new(b\"S\");row.bump();let p=row.borrow();*p",
+        "var row=Row.new(b\"S\");row.bump();let p=row.borrow();deref p",
         "Token['static].count()+Token.count()",
     ] {
         vero::check_source(&format!("{DECLARATIONS}\nfn main()->I64{{{body}}}"))
@@ -116,7 +116,7 @@ fn elided(value:&I64)->&I64{value}
         "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](&p,b\"S\",&n).len())",
         "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",&n);I64.from(p.borrow['_]().len())",
         "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](&p).len())",
-        "let n=1;*elided(&n)",
+        "let n=1;deref elided(&n)",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
@@ -126,7 +126,7 @@ fn elided(value:&I64)->&I64{value}
             "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);p.select['_,'_,'_,'_](b\"S\",&n).len();0",
             "T001",
         ),
-        ("let n=1;*elided['_](&n)", "T001"),
+        ("let n=1;deref elided['_](&n)", "T001"),
         (
             "let n=1;Pair['static,'static].new['static,'_](b\"A\",b\"B\",b\"C\",&n);0",
             "T001",
@@ -174,13 +174,13 @@ fn main()->Result[I64,IoError]{
     a.print()?
     print_view(a.independent['static](b"S"))?
     a.bump()
-    print_i64(*r.Row['_].peek['_](&a))?
+    print_i64(deref r.Row['_].peek['_](&a))?
     var b=r.Row.new(b"B")
     var p=&mut a
     r.Row.redirect(&mut p,&mut b)
     p.bump()
-    print_i64(*a.peek())?
-    print_i64(*b.peek())?
+    print_i64(deref a.peek())?
+    print_i64(deref b.peek())?
     print_i64((move b).finish())?
     match fail(move a){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(b"E")?}}
     print_i64(r.Token['static].count())?

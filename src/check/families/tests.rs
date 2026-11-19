@@ -35,7 +35,7 @@ fn shell_affine_alternate[T](value:T)->AffineAlternate[T]{AffineAlternate{value:
 fn affine_optional[T](value:T)->Result[T,Unavailable]{Ok(value)}
 fn affine_choice[T](left:T,right:T)->Result[T,Unavailable]{let _=right;Ok(left)}
 fn affine_inputs[T](left:Result[T,Unavailable],right:Result[T,Unavailable])->Result[T,Unavailable]{left}
-fn affine_slot[T](slot:&mut Result[T,Unavailable])->void{*slot=Err(Unavailable.Empty)}
+fn affine_slot[T](slot:&mut Result[T,Unavailable])->void{deref slot=Err(Unavailable.Empty)}
 fn hooked_alternate[T](value:T)->Result[T,Hooked[I64]]{Ok(value)}
 fn hooked_inputs[T](left:Result[T,Hooked[I64]],right:Result[T,Hooked[I64]])->Result[T,Hooked[I64]]{left}
 fn hooked_slot[T](slot:&mut Result[T,Hooked[I64]])->void{}
@@ -60,7 +60,7 @@ fn borrowed[T](value:&mut T)->void{}
 fn exchange[T](slot:&mut T,value:T)->T{replace(slot,value)}
 fn swap_slots[T:Sized](first:&mut T,second:&mut T)->void{swap(first,second)}
 fn discard_extra[T](slot:&mut T,value:T)->void{let _=value}
-fn clear_slot[T](slot:&mut Result[T,I64])->void{*slot=Err(0)}
+fn clear_slot[T](slot:&mut Result[T,I64])->void{deref slot=Err(0)}
 fn slot_controls[T](_flag:Bool,slot:&mut Result[I64,T],_code:I64)->void{}
 fn nominal_slot[T](slot:&mut Maybe[T])->void{}
 fn copy_slot[T](slot:&mut Result[T,I64])->void where T:Copy{}
@@ -130,6 +130,9 @@ fn main()->I64{0}
     .unwrap();
     let suppliers = Suppliers::new(&program);
     for (function, signature) in program.signatures.iter().enumerate() {
+        if program.functions[function].body.span.source != 0 {
+            continue; // This inventory describes declarations in the fixture, not the embedded stdlib.
+        }
         assert_eq!(
             suppliers.opaque_effects(function),
             if matches!(
@@ -379,6 +382,9 @@ fn main()->I64{0}
     .unwrap();
     let suppliers = Suppliers::new(&program);
     for (function, signature) in program.signatures.iter().enumerate() {
+        if program.functions[function].body.span.source != 0 {
+            continue; // This inventory describes declarations in the fixture, not the embedded stdlib.
+        }
         let expected = if matches!(
             signature.name.as_str(),
             "scalar"

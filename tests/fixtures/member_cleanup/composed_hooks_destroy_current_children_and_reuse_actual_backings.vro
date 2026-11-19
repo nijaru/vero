@@ -4,23 +4,23 @@ struct Counted['a,'b]{writer:line.Line['a],count:&'b mut I64}
 impl['a,'b] Drop for Counted['a,'b]{
     fn drop(self:&mut Counted['a,'b])->void{
         self.writer.finish()
-        *self.count=*self.count+1
+        deref self.count=deref self.count+1
     }
 }
 fn forward['a,'b](xs:List[Counted['a,'b]])->List[Counted['a,'b]]{xs}
 struct Child['a]{value:&'a mut I64}
 impl['a] Drop for Child['a]{
     fn drop(self:&mut Child['a])->void{
-        *self.value=*self.value+10
-        let _=print_i64(*self.value)
+        deref self.value=deref self.value+10
+        let _=print_i64(deref self.value)
     }
 }
 enum Choice['a]{First(Child['a]),Last(Child['a]),Empty}
 impl['a] Drop for Choice['a]{
     fn drop(self:&mut Choice['a])->void{
         match self{
-            Choice.First(child)=>{*child.value=*child.value+1},
-            Choice.Last(child)=>{*child.value=*child.value+1},
+            Choice.First(child)=>{deref child.value=deref child.value+1},
+            Choice.Last(child)=>{deref child.value=deref child.value+1},
             Choice.Empty=>{}
         }
     }

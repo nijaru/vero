@@ -5,13 +5,13 @@ fn consume(value:Guard)->void{let _=print_i64(value.n+1)}
 fn modify(value:&mut Guard)->void{value.n=value.n+10}
 fn local(var value:I64)->I64{value=value+1;value}
 fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
-    *value=10;value=next;*value=20;value
+    deref value=10;value=next;deref value=20;value
 }
 fn main()->I64{
     let owner=Guard{n:1};consume(owner);
     {var guard=Guard{n:3};modify(&mut guard);let _=print_i64(4)};
     let immutable=Guard{n:7};
-    var n=1;var m=2;let descriptor=redirect(&mut n,&mut m);*descriptor=30;
+    var n=1;var m=2;let descriptor=redirect(&mut n,&mut m);deref descriptor=30;
     let _=print_i64(n);let _=print_i64(m);
     let copy=5;let _=print_i64(local(copy));let _=print_i64(copy);
     0

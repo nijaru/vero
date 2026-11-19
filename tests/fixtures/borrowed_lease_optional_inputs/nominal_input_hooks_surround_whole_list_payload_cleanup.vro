@@ -15,19 +15,19 @@ fn exercise(keep:Bool,first:Bool,swap_payloads:Bool)->Result[I64,IoError]{
             var right:List[pool.Lease[&mut I64]]=list();right.push(three);right.push(four)
             let result=chooser.nominal(swap_payloads,keep,chooser.Maybe.Kept(left),first,chooser.Maybe.Kept(right),first)
             match &result{
-                chooser.Maybe.Kept(values)=>{print_i64(**values[0].get())?;print_i64(**values[1].get())?},
+                chooser.Maybe.Kept(values)=>{print_i64(deref deref values[0].get())?;print_i64(deref deref values[1].get())?},
                 chooser.Maybe.Empty=>{
-                    {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
-                    {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
-                    {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(**lease.get())?}
-                    {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(8)}};print_i64(**lease.get())?}
+                    {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(deref deref lease.get())?}
+                    {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(deref deref lease.get())?}
+                    {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(deref deref lease.get())?}
+                    {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(8)}};print_i64(deref deref lease.get())?}
                 }
             }
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(9)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(10)}};print_i64(**lease.get())?}
-        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(11)}};print_i64(**lease.get())?}
-        {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(12)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(9)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(10)}};print_i64(deref deref lease.get())?}
+        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(11)}};print_i64(deref deref lease.get())?}
+        {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(12)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y+z+w)?;Ok(0)
 }

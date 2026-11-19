@@ -1,6 +1,6 @@
 struct Token['a]{counter:&'a mut int}
 impl['a] Drop for Token['a]{
-    fn drop(self:&mut Token['a])->void{*self.counter=*self.counter+1}
+    fn drop(self:&mut Token['a])->void{deref self.counter=deref self.counter+1}
 }
 fn identity[T](value:T)->T{value}
 fn discard[T](value:T)->void{()}

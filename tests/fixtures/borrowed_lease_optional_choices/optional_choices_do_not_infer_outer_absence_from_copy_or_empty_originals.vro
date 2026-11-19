@@ -17,7 +17,7 @@ fn main()->Result[I64,IoError]{
     match chooser.relay(false,11,true,13,true){Ok(_)=>{return Ok(5)},Err(code)=>{print_i64(code)?}}
     {
         let result=chooser.nominal(true,11,false,13,false)
-        match &result{chooser.Maybe.Kept(value)=>{print_i64(*value)?},chooser.Maybe.Empty=>{return Ok(6)}}
+        match &result{chooser.Maybe.Kept(value)=>{print_i64(deref value)?},chooser.Maybe.Empty=>{return Ok(6)}}
     }
     Ok(0)
 }

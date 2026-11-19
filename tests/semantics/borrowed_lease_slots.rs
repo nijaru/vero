@@ -4,13 +4,13 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const RETAINER: &str = r#"
-pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{if !keep{*slot=Err(0)}}
+pub fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{if !keep{deref slot=Err(0)}}
 pub fn relay[T](keep:Bool,slot:&mut Result[T,I64])->void{retain(keep,slot)}
-pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->void{if !keep{*slot=Ok(0)}}
+pub fn reverse[T](keep:Bool,slot:&mut Result[I64,T])->void{if !keep{deref slot=Ok(0)}}
 pub fn ignore[T](slot:&mut Result[T,I64])->void{let moved=slot;let _=moved}
 pub enum Maybe[T]{Kept(T),Empty}
 impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(101)}}
-pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->void{if !keep{*slot=Maybe.Empty}}
+pub fn nominal[T](keep:Bool,slot:&mut Maybe[T])->void{if !keep{deref slot=Maybe.Empty}}
 "#;
 
 fn resources() -> Directory {
@@ -42,8 +42,8 @@ fn exercise()->Result[I64,IoError]{{
             {inside}
         }}
         {after}
-        {{let lease=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(**lease.get())?}}
-        {{let lease=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(**lease.get())?}}
+        {{let lease=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
+        {{let lease=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(deref deref lease.get())?}}
     }}
     Ok(0)
 }}
@@ -78,7 +78,7 @@ fn slot_calls_require_ready_payloads_and_preserve_external_shared_copies() {
             r#"
 {RETAINER}
 struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(*self.p)}}}}
+impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->I64{{
     var n=7
     var slot:Result[Observe,I64]=Ok(Observe{{p:&mut n}})
@@ -92,8 +92,8 @@ fn main()->I64{{
     };
     vero::check_source(&observed("", "")).expect("an unsuspended observing payload is valid");
     let source = observed(
-        "let child=match &slot{Ok(value)=>{&*value.p},Err(_)=>{return 1}}",
-        "let _=print_i64(*child)",
+        "let child=match &slot{Ok(value)=>{&deref value.p},Err(_)=>{return 1}}",
+        "let _=print_i64(deref child)",
     );
     let error = vero::check_source(&source)
         .err()
@@ -105,7 +105,7 @@ fn main()->I64{{
 
     let program = |mutation| {
         format!(
-            "{RETAINER}\nfn main()->I64{{var n=7;let original=&n;var slot:Result[&I64,I64]=Ok(original);retain(false,&mut slot);{mutation};*original}}"
+            "{RETAINER}\nfn main()->I64{{var n=7;let original=&n;var slot:Result[&I64,I64]=Ok(original);retain(false,&mut slot);{mutation};deref original}}"
         )
     };
     vero::check_source(&program("")).expect("discarding a copied payload preserves its original");

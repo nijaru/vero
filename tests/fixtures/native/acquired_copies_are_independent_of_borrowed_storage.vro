@@ -5,17 +5,17 @@ struct Flags { enabled: Bool }
 struct Packet { data: Bytes, count: I64 }
 #[copy]
 enum Choice { Value(Row), Empty }
-fn and_flag(flag: &mut Bool) -> Bool { true && *flag }
+fn and_flag(flag: &mut Bool) -> Bool { true && deref flag }
 fn or_field(flags: &Flags) -> Bool { false || flags.enabled }
 fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
 fn copy_row(source: &mut Row) -> Row {
-    let copy = *source
+    let copy = deref source
     source.count = 9
     copy
 }
 fn copy_choice(source: &mut Choice) -> Choice {
-    let copy = *source
-    *source = Choice.Empty
+    let copy = deref source
+    deref source = Choice.Empty
     copy
 }
 fn main() -> Result[I64, IoError] {

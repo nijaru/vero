@@ -94,7 +94,7 @@ fn native_empty_split_children_still_bounds_check_zero_sized_elements() {
 
 #[test]
 fn split_retains_parent_backing_and_affinity_until_last_child_use() {
-    for split in ["parent.split_at_mut(2)", "split(&mut *parent,2)"] {
+    for split in ["parent.split_at_mut(2)", "split(&mut deref parent,2)"] {
         for conflict in [
             "let _=parent.len()",
             "let _=parent",
@@ -106,7 +106,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
             );
             rejected_at(&source, "B002", "live loan", conflict);
         }
-        check_source(&format!("{PREFIX}fn main()->I64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};let head=&mut a[0];b[0]=9;let _=*head;let (c,d)=a.split_at_mut(1);c[0]=10;d[0]=20;let _=b[0];let _=c[0]+d[0];let _=parent.len();items.push(5);0}}")).unwrap();
+        check_source(&format!("{PREFIX}fn main()->I64{{{ITEMS}let parent=items.view_mut();let (a,b)={split};let head=&mut a[0];b[0]=9;let _=deref head;let (c,d)=a.split_at_mut(1);c[0]=10;d[0]=20;let _=b[0];let _=c[0]+d[0];let _=parent.len();items.push(5);0}}")).unwrap();
     }
     rejected_at(
         &format!(
@@ -119,7 +119,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
     // Unlike split children, two ordinary indexed borrows have no joint-access
     // proof: the caller can supply equal indices, regardless of their names.
     rejected_at(
-        "fn pair(s:&mut Slice[int],i:int,j:int)->void{let first=&mut s[i];let second=&mut s[j];let _=*first+*second;()}",
+        "fn pair(s:&mut Slice[int],i:int,j:int)->void{let first=&mut s[i];let second=&mut s[j];let _=deref first+deref second;()}",
         "B002",
         "live loan",
         "let second=&mut s[j]",
@@ -128,7 +128,7 @@ fn split_retains_parent_backing_and_affinity_until_last_child_use() {
 
 #[test]
 fn split_keeps_actual_storage_leases_and_readonly_shells() {
-    for body in ["slot.split_at_mut(1)", "split(&mut **slot,1)"] {
+    for body in ["slot.split_at_mut(1)", "split(&mut deref deref slot,1)"] {
         rejected_at(
             &format!(
                 "{PREFIX}fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->(&'data mut Slice[int],&'data mut Slice[int]){{{body}}}"
@@ -138,8 +138,8 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
             body,
         );
     }
-    for receiver in ["slot", "*slot", "**shell"] {
-        let declaration = if receiver == "**shell" {
+    for receiver in ["slot", "deref slot", "deref deref shell"] {
+        let declaration = if receiver == "deref deref shell" {
             "fn invalid(shell:&&&mut Slice[int])->void"
         } else {
             "fn invalid(slot:&&mut Slice[int])->void"
@@ -151,7 +151,7 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
             &format!("({receiver}).split_at_mut(0)"),
         );
     }
-    for through in ["(&mut *slot).split_at_mut(2)", "slot.split_at_mut(2)"] {
+    for through in ["(&mut deref slot).split_at_mut(2)", "slot.split_at_mut(2)"] {
         let source = format!(
             "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=items.view_mut();let pointer=&mut slot;let (a,b)={};slot=spare.view_mut();let _=a[0]+b[0];0}}",
             through.replace("slot", "pointer")
@@ -204,7 +204,7 @@ fn native_split_regions_protect_captured_nested_index_storage_across_call_routes
         let before =
             format!("{PREFIX}fn main()->I64{{{setup}{acquire}let left=pair.0;let right=pair.1;");
         let source = format!(
-            "{before}let n=left[0][{{let (a,b)=right.split_at_mut(1);a[0].push(9);let _=b.len();0}}];let _=print_int(n);let held=&mut right[0][0];let (a,b)=left.split_at_mut(1);a[0].push(5);b[0].push(6);let _=print_int(*held);let _=print_int(a[0].len()+b[0].len());0}}"
+            "{before}let n=left[0][{{let (a,b)=right.split_at_mut(1);a[0].push(9);let _=b.len();0}}];let _=print_int(n);let held=&mut right[0][0];let (a,b)=left.split_at_mut(1);a[0].push(5);b[0].push(6);let _=print_int(deref held);let _=print_int(a[0].len()+b[0].len());0}}"
         );
         let directory = Directory::new();
         let binary = directory.build(&source, &format!("split-index-{name}"));
@@ -236,22 +236,22 @@ fn native_split_keeps_nested_descriptor_slot_guards_without_confusing_sibling_st
         "split(items.view_mut(),1)",
     ] {
         let before = format!(
-            "{PREFIX}struct Entry['a]{{v:&'a mut int}};fn main()->I64{{var x=1;var y=2;var z=3;var items:List[Entry]=list();items.push(Entry{{v:&mut x}});items.push(Entry{{v:&mut y}});let (left,right)={route};let h=&mut *left[0].v;"
+            "{PREFIX}struct Entry['a]{{v:&'a mut int}};fn main()->I64{{var x=1;var y=2;var z=3;var items:List[Entry]=list();items.push(Entry{{v:&mut x}});items.push(Entry{{v:&mut y}});let (left,right)={route};let h=&mut deref left[0].v;"
         );
         let directory = Directory::new();
         let source = format!(
-            "{before}right[0].v=&mut z;*h=7;let _=print_int(*h);let _=print_int(*right[0].v);0}}"
+            "{before}right[0].v=&mut z;deref h=7;let _=print_int(deref h);let _=print_int(deref right[0].v);0}}"
         );
         let binary = directory.build(&source, "split-nested-slots");
         expect(&Command::new(binary).output().unwrap(), 0, b"7\n3\n", b"");
         rejected_at(
-            &format!("{before}left[0].v=&mut z;let _=*h;0}}"),
+            &format!("{before}left[0].v=&mut z;let _=deref h;0}}"),
             "B002",
             "borrowed descriptor storage",
             "left[0].v=&mut z",
         );
         rejected_at(
-            &format!("{before}let _=items;let _=*h;0}}"),
+            &format!("{before}let _=items;let _=deref h;0}}"),
             "B002",
             "live loan",
             "let _=items",

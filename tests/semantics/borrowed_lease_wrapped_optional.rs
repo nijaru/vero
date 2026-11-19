@@ -47,8 +47,8 @@ fn main()->Result[I64,IoError]{{
             {inside}
         }}
         {after}
-        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(**lease.get())?}}
-        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(**lease.get())?}}
+        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
+        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(deref deref lease.get())?}}
     }}
     print_i64(x+y)?;Ok(0)
 }}
@@ -127,16 +127,16 @@ fn exercise(keep:Bool)->Result[I64,IoError]{
             let result=FACTORY(keep,Observe{item:items})
             print_i64(RESULT.marker)?
             match &RESULT.value{
-                Err(value)=>{print_i64(**value.item[0].get())?;print_i64(**value.item[1].get())?},
+                Err(value)=>{print_i64(deref deref value.item[0].get())?;print_i64(deref deref value.item[1].get())?},
                 Ok(code)=>{
-                    print_i64(*code)?
-                    {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}
-                    {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
+                    print_i64(deref code)?
+                    {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(deref deref lease.get())?}
+                    {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(deref deref lease.get())?}
                 }
             }
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y)?;Ok(0)
 }

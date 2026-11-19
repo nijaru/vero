@@ -1,9 +1,9 @@
 
 struct Row['data]{key:ByteView['data],rank:I64}
 fn less(left:&Row,right:&Row)->Bool{left.rank<right.rank}
-fn read(value:&I64)->I64{*value}
-fn add(value:&mut I64,amount:I64)->void{*value=*value+amount}
-fn subtract(value:&mut I64,amount:I64)->void{*value=*value-amount}
+fn read(value:&I64)->I64{deref value}
+fn add(value:&mut I64,amount:I64)->void{deref value=deref value+amount}
+fn subtract(value:&mut I64,amount:I64)->void{deref value=deref value-amount}
 fn view(data:&Bytes)->ByteView{data.view()}
 fn identity[T](value:T)->T{value}
 fn main()->Result[void,IoError]{

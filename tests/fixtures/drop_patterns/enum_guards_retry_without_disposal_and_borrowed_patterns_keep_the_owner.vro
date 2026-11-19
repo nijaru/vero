@@ -28,7 +28,7 @@ fn main() -> I64 {
     {
         let event = Event.Full(Payload { n: 6, child: Mark { n: 4 } })
         match &event {
-            Event.Full(Payload { n, .. }) => { let _ = print_i64(*n) },
+            Event.Full(Payload { n, .. }) => { let _ = print_i64(deref n) },
             Event.Empty => {}
         }
         let _ = print_i64(70)

@@ -4,12 +4,12 @@ use support::{Directory, expect};
 
 const EDIT: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{deref self.value=deref self.value+1}}
 "#;
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{target:&'slot mut ByteView['data],source:&'data Bytes}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->void{*self.target=self.source.view()}
+    fn drop(self:&mut Publish['slot,'data])->void{deref self.target=self.source.view()}
 }
 "#;
 
@@ -20,7 +20,7 @@ fn native_field_hooks_mutate_referents_and_preserve_slot_results_across_exits() 
 {EDIT}
 {PUBLISH}
 struct Read['a]{{value:&'a I64}}
-impl['a] Drop for Read['a]{{fn drop(self:&mut Read['a])->void{{let _=print_i64(*self.value)}}}}
+impl['a] Drop for Read['a]{{fn drop(self:&mut Read['a])->void{{let _=print_i64(deref self.value)}}}}
 fn take['a](edit:Edit['a])->void{{}}
 fn error()->Result[void,IoError]{{Err(IoError.Read)}}
 fn fail['a](edit:Edit['a])->Result[void,IoError]{{error()?;Ok(())}}
@@ -29,13 +29,13 @@ fn number_error()->Result[I64,IoError]{{Err(IoError.Read)}}
 fn abandon['a](value:&'a mut I64)->Result[void,IoError]{{unfinished(Edit{{value:move value}},number_error()?);Ok(())}}
 fn publish_error['slot,'data](publish:Publish['slot,'data])->Result[void,IoError]{{error()?;Ok(())}}
 fn snapshot['a](view:&mut ByteView['a],source:&'a Bytes)->ByteView['a]{{
-    let before=*view
-    let publish=Publish{{target:&mut *view,source:source}}
+    let before=deref view
+    let publish=Publish{{target:&mut deref view,source:source}}
     before
 }}
 fn main()->I64{{
     var n=0
-    {{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}}
+    {{let edit=Edit{{value:&mut n}};let read=Read{{value:&deref edit.value}}}}
     let _=print_i64(n)
     take(Edit{{value:&mut n}})
     let _=print_i64(n)
@@ -50,7 +50,7 @@ fn main()->I64{{
     {{var edit=Edit{{value:&mut n}};edit=Edit{{value:&mut m}}}}
     let _=print_i64(n)
     let _=print_i64(m)
-    let observed=*Edit{{value:&mut n}}.value
+    let observed=deref Edit{{value:&mut n}}.value
     let _=print_i64(observed)
     let _=print_i64(n)
     var a=bytes()
@@ -80,19 +80,19 @@ fn implicit_field_cleanup_requires_supplied_unsuspended_referents() {
     for body in [
         "var n=0;{let edit=Edit{value:&mut n}};n",
         "var n=0;{let edit=Edit{value:&mut n};let relocated=move edit};n",
-        "var n=0;let _=*Edit{value:&mut n}.value;n",
+        "var n=0;let _=deref Edit{value:&mut n}.value;n",
     ] {
         vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}")).unwrap();
     }
     let read = r#"
 struct Read['a]{value:&'a I64}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=print_i64(*self.value)}}
+impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=print_i64(deref self.value)}}
 "#;
     // The child's implicit last use occurs before the parent's cleanup.
-    vero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&*edit.value}}}};n}}")).unwrap();
+    vero::check_source(&format!("{EDIT}\n{read}\nfn main()->I64{{var n=0;{{let edit=Edit{{value:&mut n}};let read=Read{{value:&deref edit.value}}}};n}}")).unwrap();
     for body in [
         "var n=0;let edit=Edit{value:&mut n};n",
-        "var n=0;let result={let edit=Edit{value:&mut n};&*edit.value};*result",
+        "var n=0;let result={let edit=Edit{value:&mut n};&deref edit.value};deref result",
     ] {
         let error = vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
             .err()
@@ -100,7 +100,7 @@ impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=print_i64(*se
         assert_eq!(error.code, "B002", "{body}: {}", error.message);
     }
     let preparations = r#"
-impl['a] Edit['a]{fn read(self:&Edit['a])->I64{*self.value}}
+impl['a] Edit['a]{fn read(self:&Edit['a])->I64{deref self.value}}
 fn take_later['a](edit:Edit['a],value:I64)->void{}
 fn add(a:I64,b:I64)->I64{a+b}
 "#;
@@ -145,11 +145,11 @@ fn main()->I64{
 #[test]
 fn full_expression_cleanup_observes_newly_stored_child_demand() {
     for body in [
-        "var n=0;let p=&*Edit{value:&mut n}.value;*p",
-        "var n=0;let p:&I64=&*Edit{value:&mut n}.value;*p",
-        "var n=0;let p=&mut *Edit{value:&mut n}.value;*p",
-        "var n=0;var p=&n;p=&*Edit{value:&mut n}.value;*p",
-        "var n=0;var spare=0;var p=&mut spare;p=&mut *Edit{value:&mut n}.value;*p",
+        "var n=0;let p=&deref Edit{value:&mut n}.value;deref p",
+        "var n=0;let p:&I64=&deref Edit{value:&mut n}.value;deref p",
+        "var n=0;let p=&mut deref Edit{value:&mut n}.value;deref p",
+        "var n=0;var p=&n;p=&deref Edit{value:&mut n}.value;deref p",
+        "var n=0;var spare=0;var p=&mut spare;p=&mut deref Edit{value:&mut n}.value;deref p",
     ] {
         let error = vero::check_source(&format!("{EDIT}\nfn main()->I64{{{body}}}"))
             .err()
@@ -159,7 +159,7 @@ fn full_expression_cleanup_observes_newly_stored_child_demand() {
     // No continuation demand means the child is no longer used; last use is
     // still distinct from lexical descriptor destruction.
     vero::check_source(&format!(
-        "{EDIT}\nfn main()->I64{{var n=0;let p=&*Edit{{value:&mut n}}.value;n}}"
+        "{EDIT}\nfn main()->I64{{var n=0;let p=&deref Edit{{value:&mut n}}.value;n}}"
     ))
     .unwrap();
 }
@@ -176,7 +176,7 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
     );
     assert_eq!(vero::check_source(&immutable).err().unwrap().code, "B004");
     let taken = format!(
-        "{PUBLISH}\nfn bad['a](view:&mut ByteView['a],source:Bytes)->void{{let publish=Publish{{target:&mut *view,source:&source}}}}\nfn main()->I64{{0}}"
+        "{PUBLISH}\nfn bad['a](view:&mut ByteView['a],source:Bytes)->void{{let publish=Publish{{target:&mut deref view,source:&source}}}}\nfn main()->I64{{0}}"
     );
     assert_eq!(vero::check_source(&taken).err().unwrap().code, "B003");
     // Immediate disposal shortens the guard's storage, not the caller slot
@@ -199,11 +199,11 @@ fn destructor_writes_keep_surviving_caller_slots_valid() {
 fn field_cleanup_accepts_independent_exclusive_and_shared_collection_routes() {
     let inner = "struct Inner['a]{value:&'a mut I64}\nstruct Inspect['a,'b]{inner:&'a Inner['b]}";
     let read = format!(
-        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{let _=print_i64(*self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{let _=print_i64(deref self.inner.value)}}}}\nfn main()->I64{{var n=0;let inner=Inner{{value:&mut n}};let inspect=Inspect{{inner:&inner}};0}}"
     );
     vero::check_source(&read).unwrap();
     let write = format!(
-        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{*self.inner.value=1}}}}\nfn main()->I64{{0}}"
+        "{inner}\nimpl['a,'b] Drop for Inspect['a,'b]{{fn drop(self:&mut Inspect['a,'b])->void{{deref self.inner.value=1}}}}\nfn main()->I64{{0}}"
     );
     assert_eq!(vero::check_source(&write).err().unwrap().code, "B004");
     for declarations in [
@@ -219,8 +219,8 @@ const COLLECTION_FIELDS: &str = r#"
 struct Mixed['a]{counter:&'a mut I64,views:List[&'a I64]}
 impl['a] Drop for Mixed['a]{
     fn drop(self:&mut Mixed['a])->void{
-        *self.counter=*self.counter+I64.from(self.views.len())
-        let _=print_i64(*self.views[0])
+        deref self.counter=deref self.counter+I64.from(self.views.len())
+        let _=print_i64(deref self.views[0])
     }
 }
 struct Rows['slot,'data]{views:&'slot mut List[&'data I64]}
@@ -254,7 +254,7 @@ fn main()->I64{
     views.push(&first)
     {let rows=Rows{views:&mut views}}
     let _=print_i64(I64.from(views.len()))
-    let _=print_i64(*views[1])
+    let _=print_i64(deref views[1])
     0
 }
 "#;
@@ -307,7 +307,7 @@ struct Carrier['slot,'data] {
 }
 impl['slot,'data] Drop for Carrier['slot,'data]{
     fn drop(self:&mut Carrier['slot,'data])->void{
-        *self.target=replace(&mut self.item,b"")
+        deref self.target=replace(&mut self.item,b"")
     }
 }
 "#;

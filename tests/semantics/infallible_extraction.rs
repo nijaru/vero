@@ -69,7 +69,7 @@ fn extraction_does_not_invent_empty_errors_convert_or_bypass_ownership() {
             "expected IoError",
         ),
         (
-            "fn f(input:&Result[Bytes,Never])->Bytes{(*input)?}",
+            "fn f(input:&Result[Bytes,Never])->Bytes{(deref input)?}",
             "B001",
             "borrowed",
         ),

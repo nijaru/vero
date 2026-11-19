@@ -21,11 +21,11 @@ fn main()->Result[I64,IoError]{
             }
             {
                 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
-                print_i64(**left.get())?
+                print_i64(deref deref left.get())?
             }
             {
                 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-                print_i64(**right.get())?
+                print_i64(deref deref right.get())?
             }
             round=round+1
         }

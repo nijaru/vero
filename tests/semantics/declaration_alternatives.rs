@@ -90,7 +90,7 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
             "",
         ),
         (
-            "fn f(v:&Result[I64,I64])->void{let Ok(var x)|Err(var x)=v;*x=2}",
+            "fn f(v:&Result[I64,I64])->void{let Ok(var x)|Err(var x)=v;deref x=2}",
             "B004",
             "",
         ),
@@ -187,7 +187,7 @@ fn repeated()->void{
     }
 }
 fn inside(v:Result[I64,I64])->I64{let Ok(n)|Err(n)=v;var i=0;while i<n{i=i+1};i}
-fn once(counter:&mut I64)->P{*counter=*counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
+fn once(counter:&mut I64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
 struct Cell{p:Trace,q:Trace,tag:Bool}
 struct Pair{left:Cell,right:Cell}
 fn nested(v:Pair)->I64{
@@ -199,7 +199,7 @@ fn nested(v:Pair)->I64{
     x.n*100+y.n
 }
 enum Watched{A(I64),B(I64)}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{let Watched.A(n)|Watched.B(n)=&*self;let _=print_i64(*n)}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{let Watched.A(n)|Watched.B(n)=&deref self;let _=print_i64(deref n)}}
 struct Holder['d]{r:&'d mut Watched}
 fn detached['d](v:Holder['d])->&'d mut I64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
 fn main()->Result[I64,IoError]{
@@ -212,14 +212,14 @@ fn main()->Result[I64,IoError]{
     discarded(Ok(Trace{n:55}))
     print_i64(wrapped(Err(3)))?;print_i64(conditional(true,Ok(4)))?;print_i64(through_match(Err(5)))?
     var v:Result[I64,I64]=Err(60)
-    {let n=view(&mut v);*n=61}
-    print_i64(match &v{Ok(n)|Err(n)=>{*n}})?
+    {let n=view(&mut v);deref n=61}
+    print_i64(match &v{Ok(n)|Err(n)=>{deref n}})?
     let item=returned(P{a:Trace{n:71},b:Trace{n:72},tag:false});print_i64(item.n)?;let _=item
     let _=failed(P{a:Trace{n:81},b:Trace{n:82},tag:false})
     print_i64(jumped(P{a:Trace{n:85},b:Trace{n:86},tag:false}))?
     repeated();print_i64(inside(Err(3)))?
     print_i64(nested(Pair{left:Cell{p:Trace{n:91},q:Trace{n:92},tag:true},right:Cell{p:Trace{n:101},q:Trace{n:102},tag:false}}))?
-    {var watched=Watched.B(110);let n=detached(Holder{r:&mut watched});*n=111}
+    {var watched=Watched.B(110);let n=detached(Holder{r:&mut watched});deref n=111}
     Ok(0)
 }
 "#;

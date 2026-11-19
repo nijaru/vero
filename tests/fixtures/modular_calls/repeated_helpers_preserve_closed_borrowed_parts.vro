@@ -14,8 +14,8 @@ pub fn work['a](p:&'a mut Processor)->Work['a]{
 pub fn update['a](a:&mut Accounting['a],config:&Config,message:ByteView)->void{
     a.statistics.messages=a.statistics.messages+1;
     a.statistics.bytes=a.statistics.bytes+I64.from(message.len())*config.multiplier;
-    *a.audit=*a.audit+1
+    deref a.audit=deref a.audit+1
 }
 pub fn report['a](a:&Accounting['a])->void{
-    let _=print_i64(a.statistics.messages);let _=print_i64(a.statistics.bytes);let _=print_i64(*a.audit)
+    let _=print_i64(a.statistics.messages);let _=print_i64(a.statistics.bytes);let _=print_i64(deref a.audit)
 }

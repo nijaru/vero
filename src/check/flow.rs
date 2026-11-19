@@ -897,7 +897,7 @@ mod tests {
 
     #[test]
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
-        let syntax = function("fn f(p:&'static mut I64,value:I64)->void{*p=value}");
+        let syntax = function("fn f(p:&'static mut I64,value:I64)->void{deref p=value}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -905,7 +905,8 @@ mod tests {
         assert_eq!(flow.after[&value.span], Live::from([0]));
         assert!(flow.after[&target.span].is_empty());
 
-        let syntax = function("fn f(slot:&mut I64,value:I64)->void{*slot=value; use(*slot)}");
+        let syntax =
+            function("fn f(slot:&mut I64,value:I64)->void{deref slot=value; use(deref slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -921,7 +922,7 @@ mod tests {
         assert!(flow.after[&target.span].is_empty());
         assert!(flow.after[&value.span].is_empty());
 
-        let syntax = function("fn f()->void{*{let lhs=pointer();lhs}={let rhs=1;rhs}}");
+        let syntax = function("fn f()->void{deref {let lhs=pointer();lhs}={let rhs=1;rhs}}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");

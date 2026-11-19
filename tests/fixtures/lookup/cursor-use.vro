@@ -14,14 +14,14 @@ fn main() -> I64 {
         Some(value) => { value },
         .None => { return 92 }
     }
-    *first = 11
-    *second = 22
-    let _ = print_int(*first + *second)
+    deref first = 11
+    deref second = 22
+    let _ = print_int(deref first + deref second)
     let third = match cursor.next() {
         Some(value) => { value },
         .None => { return 93 }
     }
-    let _ = print_int(*third)
+    let _ = print_int(deref third)
     let _ = match cursor.next() {
         .None => { 0 },
         Some(_) => { return 94 }

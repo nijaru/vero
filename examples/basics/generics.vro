@@ -17,10 +17,10 @@ fn main() -> Result[I64, IoError] {
         # Select the type explicitly; the data origin is still inferred.
         as_ref[I64](&borrowed)
     }
-    print_i64(*reference)?
+    print_i64(deref reference)?
 
     let byte: U8 = 65
     let borrowed = wrap(&byte)
-    print_u64(U64.from(*as_ref(&borrowed)))?
+    print_u64(U64.from(deref as_ref(&borrowed)))?
     Ok(0)
 }

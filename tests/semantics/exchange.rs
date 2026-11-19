@@ -124,9 +124,9 @@ fn main()->I64{
         var left=Handle{slot:&mut first}
         let right=Handle{slot:&mut second}
         let old=exchange(&mut left,right)
-        let child=&mut *left.slot.item
-        touch(&mut *old.slot)
-        *child=9
+        let child=&mut deref left.slot.item
+        touch(&mut deref old.slot)
+        deref child=9
     }
     let _=print_i64(a)
     let _=print_i64(b)
@@ -136,10 +136,11 @@ fn main()->I64{
     let directory = Directory::new();
     let binary = directory.build(source, "selected-slot");
     expect(&Command::new(binary).output().unwrap(), 0, b"1\n9\n", b"");
-    let error =
-        vero::check_source(&source.replace("touch(&mut *old.slot)", "touch(&mut *left.slot)"))
-            .err()
-            .expect("the actual selected slot stays guarded");
+    let error = vero::check_source(
+        &source.replace("touch(&mut deref old.slot)", "touch(&mut deref left.slot)"),
+    )
+    .err()
+    .expect("the actual selected slot stays guarded");
     assert_eq!(error.code, "B002");
 }
 
@@ -168,9 +169,9 @@ fn main()->Result[I64,IoError]{
             Handle{slot:&mut first,item:Slot{item:&mut a}},
             Handle{slot:&mut second,item:Slot{item:&mut b}},
             Handle{slot:&mut third,item:Slot{item:&mut c}})
-        swap(&mut *handles.first.slot,&mut handles.first.item)
-        swap(&mut *handles.second.slot,&mut handles.second.item)
-        swap(&mut *handles.third.slot,&mut handles.third.item)
+        swap(&mut deref handles.first.slot,&mut handles.first.item)
+        swap(&mut deref handles.second.slot,&mut handles.second.item)
+        swap(&mut deref handles.third.slot,&mut handles.third.item)
     }
     spare_a.push(88)
     spare_b.push(89)
@@ -188,9 +189,10 @@ fn main()->Result[I64,IoError]{
     let directory = Directory::new();
     let binary = directory.build(source, "selected-canonical-slots");
     expect(&Command::new(binary).output().unwrap(), 0, b"XYZABC\n", b"");
-    let error = vero::check_source(
-        &source.replace("swap(&mut *handles.third.slot,&mut handles.third.item)", ""),
-    )
+    let error = vero::check_source(&source.replace(
+        "swap(&mut deref handles.third.slot,&mut handles.third.item)",
+        "",
+    ))
     .err()
     .expect("an unselected slot still retains its spare");
     assert_eq!(error.code, "B002");
@@ -217,12 +219,12 @@ fn main()->Result[I64,IoError]{
         let Pair{left:left,right:right}=pair(&mut a,&mut b)
         swap(left,right)
     }
-    print_i64(*a*10+*b)?
+    print_i64(deref a*10+deref b)?
     {
         let Parts{left:left,right:right}=parts(&mut a,&mut b)
         swap(left,right)
     }
-    print_i64(*a*10+*b)?
+    print_i64(deref a*10+deref b)?
     Ok(0)
 }
 "#;
@@ -245,18 +247,18 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
 "#;
     for body in [
         "var x=1;var y=2;swap(&mut x,&mut y);let old=replace[U8](&mut x,255);I64.from(old)+I64.from(x)",
-        "var x=1;var y=2;var p=&mut x;swap(&mut *p,&mut *{p=&mut y;move p});x+y",
+        "var x=1;var y=2;var p=&mut x;swap(&mut deref p,&mut deref {p=&mut y;move p});x+y",
         "var p=Pair{a:bytes(),b:bytes()};let old=replace(&mut p.a,bytes());swap(&mut p.a,&mut p.b);I64.from(old.len()+p.a.len())",
-        "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,&mut y);*old=3;*r=4;x+y",
-        "var x=1;var y=2;var a=&mut x;var b=&mut y;let Refs{a:a,b:b}=refs(a,b);*a=3;*b=4;x+y",
-        "var x=1;var y=2;var a=&mut x;let Refs{a:a,b:old}=take_old(a,&mut y);*old=3;*a=4;x+y",
-        "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(&mut h.p,&mut y);*old=3;*h.p=4;x+y",
+        "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,&mut y);deref old=3;deref r=4;x+y",
+        "var x=1;var y=2;var a=&mut x;var b=&mut y;let Refs{a:a,b:b}=refs(a,b);deref a=3;deref b=4;x+y",
+        "var x=1;var y=2;var a=&mut x;let Refs{a:a,b:old}=take_old(a,&mut y);deref old=3;deref a=4;x+y",
+        "var x=1;var y=2;var h=Holder{p:&mut x};let old=replace(&mut h.p,&mut y);deref old=3;deref h.p=4;x+y",
         "var r:Result[Bytes,IoError]=Ok(bytes());let old=replace[Result[Bytes,IoError]](&mut r,Err(IoError.Read));let _=move old;0",
         "var x=1;while x<3{let old=replace(&mut x,3);let _=old};x",
         "var a=bytes();var b=bytes();var x=Row{piece:a.view()};var y=Row{piece:b.view()};let p=choose(&mut x,&mut y);let old=replace(p,Row{piece:b\"N\"});I64.from(old.piece.len())",
         "var x=1;let old=replace(&mut x,x);old+x",
         // The reservation protects r's descriptor slot, not its disjoint pointee.
-        "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,{*r=3;&mut y});*old+*r",
+        "var x=1;var y=2;var r=&mut x;let old=replace(&mut r,{deref r=3;&mut y});deref old+deref r",
         "var x=1;replace(&mut x,stop())",
         "replace(stop(),{var b=bytes();move b})",
     ] {
@@ -282,7 +284,7 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
         ),
         ("var x=1;swap(&mut x,&mut x);x", "B002"),
         (
-            "var x=1;var r=&mut x;let child=&mut *r;let old=replace(&mut r,move child);*old=2;*r=3;x",
+            "var x=1;var r=&mut x;let child=&mut deref r;let old=replace(&mut r,move child);deref old=2;deref r=3;x",
             "B002",
         ),
         (
@@ -294,13 +296,13 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
             "B002",
         ),
         ("var x=1;let _=replace(&mut x,{x=3;2});x", "B002"),
-        ("var x=1;let p=&x;let _=replace(&mut x,2);*p", "B002"),
+        ("var x=1;let p=&x;let _=replace(&mut x,2);deref p", "B002"),
         (
             "var x=1;var y=2;var z=3;var r=&mut x;let _=replace(&mut r,{r=&mut y;&mut z});x+y+z",
             "B002",
         ),
         (
-            "var x=1;var y=2;var r=&mut x;let child=&mut *r;let old=replace(&mut r,&mut y);*old=5;*child=4;x+y",
+            "var x=1;var y=2;var r=&mut x;let child=&mut deref r;let old=replace(&mut r,&mut y);deref old=5;deref child=4;x+y",
             "B002",
         ),
         (
@@ -329,7 +331,7 @@ fn take_old['a](var a:&'a mut I64,b:&'a mut I64)->Refs['a]{let previous=replace(
         assert_eq!(vero::check_source(source).err().unwrap().code, "B003");
     }
     for source in [
-        "fn f['a](x:&'a I64)->I64{*x}\nfn main()->I64{f[I64](&1)}",
+        "fn f['a](x:&'a I64)->I64{deref x}\nfn main()->I64{f[I64](&1)}",
         "struct R['a]{x:&'a I64}\nfn main()->I64{let _=R[I64]{x:&1};0}",
     ] {
         assert_eq!(vero::check_source(source).err().unwrap().code, "T001");
@@ -358,21 +360,21 @@ fn joint_storage_origins_preserve_outside_loans_and_rigid_limits() {
         (
             r#"
 fn launder['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void{
- *left=&mut **right
+ deref left=&mut deref deref right
 }
 fn main()->I64{0}
 "#,
             "B003",
-            "&mut **right",
+            "&mut deref deref right",
         ),
         (
             r#"
 fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void{}
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
- let held=&*a
+ let held=&deref a
  touch(&mut a,&mut b)
- *held
+ deref held
 }
 "#,
             "B002",
@@ -381,17 +383,17 @@ fn main()->I64{
         (
             r#"
 fn lend['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->&'s mut I64{
- swap(&mut *left,&mut *right)
- &mut **left
+ swap(&mut deref left,&mut deref right)
+ &mut deref deref left
 }
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  let child=lend(&mut a,&mut b)
- *a+*child
+ deref a+deref child
 }
 "#,
             "B002",
-            "*a",
+            "deref a",
         ),
         (
             r#"
@@ -399,7 +401,7 @@ fn touch['s,'a](left:&'s mut &'a mut I64,right:&'s mut &'a mut I64)->void where 
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  touch(&mut a,&mut b)
- *a+*b
+ deref a+deref b
 }
 "#,
             "B003",
@@ -411,11 +413,11 @@ fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->void{}
 fn main()->I64{
  var x=1;var y=2;var a=&mut x;var b=&mut y
  touch(&mut a,&mut b)
- *a+*b
+ deref a+deref b
 }
 "#,
             "B002",
-            "*a",
+            "deref a",
         ),
     ] {
         let error = vero::check_source(source)
@@ -454,8 +456,16 @@ fn nested_collection_results_keep_shared_paths_readonly_and_carriers_borrowed() 
     let definition =
         "fn forward['p,'data](xs:List[&'p mut &'data mut I64])->List[&'p mut &'data mut I64]{xs}\n";
     for (tail, code, conflicting_use) in [
-        ("let shared=&out;**shared[0]=9;0", "B004", "**shared[0]"),
-        ("let held=&**out[0];let _=out;*held", "B002", "out"),
+        (
+            "let shared=&out;deref deref shared[0]=9;0",
+            "B004",
+            "deref deref shared[0]",
+        ),
+        (
+            "let held=&deref deref out[0];let _=out;deref held",
+            "B002",
+            "out",
+        ),
     ] {
         let source = format!(
             "{definition}fn main()->I64{{var a=1;var b=2;var ra=&mut a;var rb=&mut b;var xs:List[&mut &mut I64]=list();xs.push(&mut ra);xs.push(&mut rb);let out=forward(xs);{tail}}}"

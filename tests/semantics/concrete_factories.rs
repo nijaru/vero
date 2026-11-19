@@ -6,7 +6,7 @@ use vero::check_source;
 
 const DECLARATIONS: &str = r#"
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{deref self.value=deref self.value+1}}
 fn empty['a]()->List[Edit['a]]{list()}
 fn relay['a]()->List[Edit['a]]{empty()}
 fn forward['a](values:List[Edit['a]])->List[Edit['a]]{values}
@@ -45,7 +45,7 @@ fn main()->Result[I64,IoError]{{
     {{let values=fill(&mut b);print_int(values.len())?}}
     let code=match accept_or_refuse(&mut a,false){{Ok(edit)=>{{0}},Err(code)=>{{code}}}}
     print_i64(code)?
-    {{let pair=mixed(&mut b);*pair.counter=*pair.counter+1}}
+    {{let pair=mixed(&mut b);deref pair.counter=deref pair.counter+1}}
     a=a+10
     print_i64(a)?
     print_i64(b)?
@@ -123,17 +123,17 @@ fn conditional_factory_contracts_hide_tags_and_preserve_actual_sources_and_groun
             "real eligible suppliers remain dependencies even on an empty runtime path",
         ),
         (
-            "fn main()->I64{match ref_error(){Ok(parent)=>{let child=&*parent;*parent=2;*child},Err(_)=>{0}}}",
+            "fn main()->I64{match ref_error(){Ok(parent)=>{let child=&deref parent;deref parent=2;deref child},Err(_)=>{0}}}",
             "B002",
             "opaque parent access still observes a retained child's suspension",
         ),
         (
-            "fn consume['a](value:&'a mut I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{let child=&*parent;consume(parent);*child},Err(_)=>{0}}}",
+            "fn consume['a](value:&'a mut I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{let child=&deref parent;consume(parent);deref child},Err(_)=>{0}}}",
             "B002",
             "owning acquisition cannot bypass an opaque child's suspension",
         ),
         (
-            "fn use_value(value:&mut I64,n:I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{use_value(&mut *parent,{*parent=2;0});0},Err(_)=>{0}}}",
+            "fn use_value(value:&mut I64,n:I64)->void{}\nfn main()->I64{match ref_error(){Ok(parent)=>{use_value(&mut deref parent,{deref parent=2;0});0},Err(_)=>{0}}}",
             "B002",
             "a pending opaque address reservation forbids an intervening write",
         ),

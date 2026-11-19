@@ -272,8 +272,8 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
             var value=5
             let handle=lib.Handle['_]{p:&mut value}
             let lib.Handle['_]{p}=move handle
-            *p=9
-            print_i64(*p)?
+            deref p=9
+            print_i64(deref p)?
             Ok(0)
         }
     "#,
@@ -320,8 +320,8 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
         pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
         pub fn cleanup['a](owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
-        pub fn bump['a](p:&'a mut I64)->&'a mut I64{*p=*p+1;p}
-        pub fn rebind['a](slot:&mut &'a I64,next:&'a I64)->&'a I64{*slot=next;*slot}
+        pub fn bump['a](p:&'a mut I64)->&'a mut I64{deref p=deref p+1;p}
+        pub fn rebind['a](slot:&mut &'a I64,next:&'a I64)->&'a I64{deref slot=next;deref slot}
         fn hidden['a](v:ByteView['a])->ByteView['a]{v}
     "#,
     );
@@ -337,15 +337,15 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             print_view(lib.cleanup['_](bytes(),b"C")?)?
             var number=6
             let p=lib.bump['_](&mut number)
-            print_i64(*p)?
+            print_i64(deref p)?
             number=8
             print_i64(number)?
             let left=12
             let right=13
             var slot:&I64=&left
             let result=lib.rebind['_](&mut slot,&right)
-            print_i64(*result)?
-            print_i64(*slot)?
+            print_i64(deref result)?
+            print_i64(deref slot)?
             Ok(0)
         }
     "#,
@@ -466,7 +466,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             Ok(Family{tag:tag,owned:move owned,values:move values})
         }
         pub fn identity['a](p:Ref['a])->Ref['a]{p}
-        pub fn mutate['a](p:Exclusive['a])->void{*p=7}
+        pub fn mutate['a](p:Exclusive['a])->void{deref p=7}
         pub fn strict['a](tag:ByteView['a],token:Relay['a])->I64{I64.from(tag.len())+token+app.tick()}
     "#,
     );
@@ -489,7 +489,7 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             let exclusive=&mut number
             lib.mutate(move exclusive)
             let shared:lib.Ref['_]=lib.identity(&number)
-            print_i64(*shared)?
+            print_i64(deref shared)?
             print_i64(lib.strict(b"Q",4))?
             Ok(0)
         }
@@ -670,10 +670,10 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
             print_i64(I64.from(last))?
             var x=1;var y=2;var p=&mut x
             let old=loop{let saved=move p;p=&mut y;break saved}
-            *old=7;*p=8
+            deref old=7;deref p=8
             print_i64(x)?;print_i64(y)?
             let final_pointer=forward(&mut x)
-            *final_pointer=9
+            deref final_pointer=9
             print_i64(x)?
             Ok(())
         }
@@ -774,8 +774,8 @@ struct Pending {{ data: Bytes, marker: I64, n: I64 }}
 enum Choice {{ Value(I64) }}
 fn consume(b: Bytes) -> I64 {{ I64.from(b.len()) }}
 fn number(n: I64) -> I64 {{ n }}
-fn mutate(n: &mut I64) -> I64 {{ *n = *n + 1
-*n }}
+fn mutate(n: &mut I64) -> I64 {{ deref n = deref n + 1
+deref n }}
 fn effect(n: I64) -> I64 {{ let _ = print_i64(n)
 n }}
 fn scenario(flag: Bool) -> I64 {{ {body} }}
@@ -888,8 +888,8 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
             r#"
 struct Handle['a] { p: &'a mut I64 }
 fn make['a](p: &'a mut I64)->Handle['a] { Handle {p:move p} }
-fn read['a](h:&Handle['a])->I64 {*h.p}
-fn increment['a](h:&mut Handle['a])->void {*h.p = *h.p + 1}
+fn read['a](h:&Handle['a])->I64 {deref h.p}
+fn increment['a](h:&mut Handle['a])->void {deref h.p = deref h.p + 1}
 fn main()->Result[I64,IoError] {
  var x = 10
  var h = make(&mut x)
@@ -909,12 +909,12 @@ fn main()->Result[I64,IoError] {
 struct Point { x:I64,y:I64 }
 struct Pair['a] { left:&'a mut I64,right:&'a mut I64 }
 fn split['a](p:&'a mut Point)->Pair['a] {Pair{left:&mut p.x,right:&mut p.y}}
-fn edit['a](p:&Pair['a])->I64 {*p.left+*p.right}
+fn edit['a](p:&Pair['a])->I64 {deref p.left+deref p.right}
 fn main()->Result[I64,IoError]{
  var point=Point{x:1,y:2}
  let pair=split(&mut point)
- *pair.left=3
- *pair.right=4
+ deref pair.left=3
+ deref pair.right=4
  print_i64(edit(&pair))?
  print_i64(point.x+point.y)?
  Ok(0)
@@ -930,7 +930,7 @@ fn main()->Result[I64,IoError]{
 struct Handle['a] { p: &'a mut I64 }
 fn rebind_field['outer,'a](h:&'outer mut Handle['a], n:&'a mut I64)->&'outer mut I64 {
  h.p = move n
- &mut *h.p
+ &mut deref h.p
 }
 struct Rebound['a] { original:Handle['a], current:Handle['a] }
 fn rebind['a](var h:Handle['a], n:Handle['a])->Rebound['a] {
@@ -943,23 +943,23 @@ fn main()->Result[I64,IoError] {
  var c=30
  var d=40
  var h=Handle {p:&mut a}
- let old=&*h.p
+ let old=&deref h.p
  h.p=&mut b
- *h.p=21
- print_i64(*old)?
+ deref h.p=21
+ print_i64(deref old)?
  let child=rebind_field(&mut h,&mut c)
- *child=31
- print_i64(*child)?
- *h.p=32
- print_i64(*h.p)?
+ deref child=31
+ print_i64(deref child)?
+ deref h.p=32
+ print_i64(deref h.p)?
  var other=Handle {p:&mut d}
  let Rebound{original:original,current:other}=rebind(h,other)
- let rebound=&mut *other.p
- *rebound=41
- print_i64(*rebound)?
- *other.p=42
- print_i64(*other.p)?
- print_i64(*original.p)?
+ let rebound=&mut deref other.p
+ deref rebound=41
+ print_i64(deref rebound)?
+ deref other.p=42
+ print_i64(deref other.p)?
+ print_i64(deref original.p)?
  Ok(0)
 }
 "#,
@@ -976,11 +976,11 @@ fn bundle['a](p:&'a mut I64, mark:I64)->Bundle['a] {
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
 fn attempt['a](b:&mut Bundle['a],replacement:&'a mut I64)->Result[I64,IoError]{
- *b=Bundle{p:move replacement,data:fail()?}
- Ok(*b.p)
+ deref b=Bundle{p:move replacement,data:fail()?}
+ Ok(deref b.p)
 }
 fn consume['a](b:Bundle['a])->Result[void,IoError]{
- print_i64(*b.p)?
+ print_i64(deref b.p)?
  print_view(b.data.view())?
  Ok(())
 }
@@ -990,7 +990,7 @@ fn main()->Result[I64,IoError]{
  var b=bundle(&mut x,65)
  let moved=move b
  b=move moved
- match attempt(&mut b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(*b.p)?}}
+ match attempt(&mut b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(deref b.p)?}}
  consume(move b)?
  print_i64(x)?
  print_i64(y)?

@@ -4,7 +4,7 @@ fn main() -> Result[I64, IoError] {
     let spare: I64 = 0
     var parent = &mut first
     var saved: &I64 = &spare
-    *{
+    deref {
         print_i64(2)?
         parent = &mut second
         &mut saved
@@ -12,8 +12,8 @@ fn main() -> Result[I64, IoError] {
         print_i64(1)?
         parent
     }
-    print_i64(*saved)?
-    print_i64(*parent)?
+    print_i64(deref saved)?
+    print_i64(deref parent)?
     first = 6
     print_i64(first)?
     Ok(0)

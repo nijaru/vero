@@ -1,7 +1,7 @@
 
 struct Tagged['a] { value: I64, count: &'a mut I64 }
 impl['a] Drop for Tagged['a] {
-    fn drop(self: &mut Tagged['a]) -> void { *self.count = *self.count + 1 }
+    fn drop(self: &mut Tagged['a]) -> void { deref self.count = deref self.count + 1 }
 }
 struct Scalar { n: I64 }
 impl Drop for Scalar {
@@ -15,8 +15,8 @@ impl Drop for Empty {
     fn drop(self: &mut Empty) -> void { let _ = print_i64(11) }
 }
 fn observe(count: &mut I64) -> I64 {
-    let Tagged { value, .. } = Tagged { value: 7, count: &mut *count }
-    value + *count
+    let Tagged { value, .. } = Tagged { value: 7, count: &mut deref count }
+    value + deref count
 }
 fn main() -> I64 {
     var count = 0

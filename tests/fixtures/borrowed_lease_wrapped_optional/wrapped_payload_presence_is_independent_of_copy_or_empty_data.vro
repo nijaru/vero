@@ -4,7 +4,7 @@ fn main()->Result[I64,IoError]{
     var x=7
     let shared=&x
     let _=wrapper.make(false,shared)
-    print_i64(*shared)?
+    print_i64(deref shared)?
     let wrapper.MaybeBox{value:copied}=wrapper.make(true,9)
     match copied{Ok(value)=>{print_i64(value)?},Err(_)=>{return Ok(1)}}
     let empty:List[&mut I64]=list()

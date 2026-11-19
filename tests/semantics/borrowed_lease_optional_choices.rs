@@ -48,8 +48,8 @@ fn exercise(first:Bool)->Result[I64,IoError]{{
             {inside}
         }}
         {after}
-        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(**lease.get())?}}
-        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(**lease.get())?}}
+        {{let lease=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(3)}}}};print_i64(deref deref lease.get())?}}
+        {{let lease=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(4)}}}};print_i64(deref deref lease.get())?}}
     }}
     Ok(0)
 }}
@@ -84,7 +84,7 @@ fn both_originals_require_readiness_and_external_shared_copies_survive() {
             r#"
 {CHOOSER}
 struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(*self.p)}}}}
+impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->I64{{
     var x=7;var y=9
     let left=Observe{{p:&mut x}};let right=Observe{{p:&mut y}}
@@ -99,8 +99,8 @@ fn main()->I64{{
     vero::check_source(&observed("", "")).expect("both unsuspended originals can be disposed");
     for original in ["left", "right"] {
         let source = observed(
-            &format!("let child=&*{original}.p"),
-            "let _=print_i64(*child)",
+            &format!("let child=&deref {original}.p"),
+            "let _=print_i64(deref child)",
         );
         let error = vero::check_source(&source)
             .err()
@@ -113,7 +113,7 @@ fn main()->I64{{
     }
     let copied = |mutation| {
         format!(
-            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left=&x;let right=&y;let _=choose(false,left,true,right,true);{mutation};*left+*right}}"
+            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left=&x;let right=&y;let _=choose(false,left,true,right,true);{mutation};deref left+deref right}}"
         )
     };
     vero::check_source(&copied("")).expect("disposing acquired copies preserves their originals");

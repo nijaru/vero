@@ -6,7 +6,7 @@ fn pass_error['a](r: Result[I64, ByteView['a]]) -> Result[I64, ByteView['a]] { l
 Ok(n + 1) }
 fn reference(r: Result[&I64, void]) -> Result[&I64, void] { r }
 fn mixed['a](r: Result[ByteView['a], Bytes]) -> Result[ByteView['a], Bytes] { r }
-fn save['a](r: &mut Result[ByteView['a], void], v: ByteView['a]) -> void { *r = Ok(v) }
+fn save['a](r: &mut Result[ByteView['a], void], v: ByteView['a]) -> void { deref r = Ok(v) }
 fn main() -> Result[I64, IoError] {
 var data = bytes()
 data.push(65)
@@ -21,7 +21,7 @@ let r4: Result[I64, ByteView] = Err(b"propagated\n")
 match pass_error(r4) { Ok(n) => { print_i64(n)? }, Err(v) => { print_view(v)? } }
 let n = 7
 let r5: Result[&I64, void] = Ok(&n)
-match reference(r5) { Ok(p) => { print_i64(*p)? }, Err(e) => { () } }
+match reference(r5) { Ok(p) => { print_i64(deref p)? }, Err(e) => { () } }
 let r6: Result[ByteView, Bytes] = Ok(b"affine\n")
 match mixed(move r6) { Ok(v) => { print_view(v)? }, Err(e) => { print_i64(I64.from(e.len()))? } }
 var r7: Result[ByteView, void] = Err(())

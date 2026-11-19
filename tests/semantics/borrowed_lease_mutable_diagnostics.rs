@@ -91,11 +91,7 @@ fn mutable_metadata_cannot_preserve_pre_call_tag_assumptions() {
         let source = original.replace(
             needle,
             &format!(
-                "            let selected = match &diagnostic.phase {{
-                Phase.Fresh(_) => {{ &tag_right }}, Phase.Advanced(_) => {{ &tag_left }}
-            }}
-            tag_left = 21
-            print_i64(*selected)?\n{needle}"
+                "            let selected = match &diagnostic.phase {{\n                Phase.Fresh(_) => {{ &tag_right }}, Phase.Advanced(_) => {{ &tag_left }}\n            }}\n            tag_left = 21\n            print_i64(deref selected)?\n{needle}"
             ),
         );
         reject_at(&source, "B002", "tag_left = 21", "tag_left");
@@ -109,7 +105,10 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
             "    {\n        var a",
             "    let parent = &mut diagnostic\n    {\n        var a",
         )
-        .replace("&mut diagnostic, left, right", "&mut *parent, left, right")
+        .replace(
+            "&mut diagnostic, left, right",
+            "&mut deref parent, left, right",
+        )
         .replace(
             "diagnostic.code = diagnostic.code + 100",
             "parent.code = parent.code + 100",
@@ -126,14 +125,15 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
         b"1\n7\n7\n9\n24\n101\n11\n7\n7\n9\n24\n111\n",
         b"",
     );
-    let transferred = program(&parent.replace("&mut *parent, left, right", "parent, left, right"));
+    let transferred =
+        program(&parent.replace("&mut deref parent, left, right", "parent, left, right"));
     reject_at(&transferred, "B001", "parent.code + 100", "parent.code");
     let moved_local = parent
         .replace(
             "    let parent = &mut diagnostic",
             "    let parent = &mut diagnostic\n    let argument = parent",
         )
-        .replace("&mut *parent, left, right", "argument, left, right");
+        .replace("&mut deref parent, left, right", "argument, left, right");
     reject_at(
         &program(&moved_local),
         "B001",

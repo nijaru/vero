@@ -13,15 +13,15 @@ fn shared_packet(packet:&Packet)->I64{
     match packet{Packet.Data(data)=>{I64.from(data.len())},Packet.Empty=>{0}}
 }
 fn exclusive_packet(packet:&mut Packet)->I64{
-    match &mut *packet{Packet.Data(data)=>{data.push(66);I64.from(data.len())},Packet.Empty=>{0}}
+    match &mut deref packet{Packet.Data(data)=>{data.push(66);I64.from(data.len())},Packet.Empty=>{0}}
 }
 fn take_packet(packet:Packet)->Bytes{
     match packet{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}
 }
 fn first(pair:&Pair)->&I64{match pair{Pair.One(n)=>{n},Pair.Two(n)=>{n}}}
-fn read_wrap['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{**v}}}
-fn write_wrap['a](wrapped:&mut Wrap['a])->I64{match &mut *wrapped{Wrap.Wrap(v)=>{**v=7;**v}}}
-fn take_pick['a](value:Pick['a])->I64{match value{Pick.Empty=>{0},Pick.Full(v)=>{*v}}}
+fn read_wrap['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
+fn write_wrap['a](wrapped:&mut Wrap['a])->I64{match &mut deref wrapped{Wrap.Wrap(v)=>{deref deref v=7;deref deref v}}}
+fn take_pick['a](value:Pick['a])->I64{match value{Pick.Empty=>{0},Pick.Full(v)=>{deref v}}}
 fn touch(value:&Packet)->I64{0}
 fn same['a](value:&'a Packet)->&'a Packet{match value{whole=>{whole}}}
 fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}}}}
@@ -44,7 +44,7 @@ fn main()->Result[I64,IoError]{{
     print_view(data.view())?;
     print_view(b"\n")?;
     let pair=Pair.One(3)
-    print_i64(*first(&pair))?
+    print_i64(deref first(&pair))?
     var n=1
     var wrapped=Wrap.Wrap(&mut n)
     print_i64(read_wrap(&wrapped))?
@@ -53,9 +53,9 @@ fn main()->Result[I64,IoError]{{
     var pick=Pick.Full(&mut m)
     {{
         let child=match &mut pick{{Pick.Full(v)=>{{v}},Pick.Empty=>{{loop{{}}}}}}
-        **child=10
+        deref deref child=10
     }}
-    match &mut pick{{Pick.Full(v)=>{{**v=11;()}},Pick.Empty=>{{()}}}}
+    match &mut pick{{Pick.Full(v)=>{{deref deref v=11;()}},Pick.Empty=>{{()}}}}
     let _=pick
     print_i64(m)?
     let picked=take_pick(Pick.Full(&mut m))
@@ -93,7 +93,7 @@ fn fallback(packet:Packet)->Bytes{{
 fn remaining['a](value:&'a mut Pair)->&'a mut Pair{{
     match value{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
-fn observe['a](value:&'a Pair,count:&mut I64)->&'a Pair{{*count=*count+1;value}}
+fn observe['a](value:&'a Pair,count:&mut I64)->&'a Pair{{deref count=deref count+1;value}}
 fn keep[T](value:Result[T,I64])->Result[T,I64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
@@ -110,21 +110,21 @@ fn main()->Result[I64,IoError]{{
     var pair=Pair.Two(7)
     var count=0
     let shared=match observe(&pair,&mut count){{Pair.One(n)=>{{loop{{}}}},whole=>{{whole}}}}
-    print_i64(*first(shared))?
+    print_i64(deref first(shared))?
     print_i64(count)?
     {{
         let exclusive=remaining(&mut pair)
-        match &mut *exclusive{{Pair.One(n)=>{{*n=8;()}},whole=>{{
-            match whole{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{*n=9;()}}}}
+        match &mut deref exclusive{{Pair.One(n)=>{{deref n=8;()}},whole=>{{
+            match whole{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{deref n=9;()}}}}
         }}}}
     }}
-    print_i64(*first(&pair))?
+    print_i64(deref first(&pair))?
     {{
         var descriptor=&mut pair
         let layers=match &mut descriptor{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
-        match &mut **layers{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{*n=11;()}}}}
+        match &mut deref deref layers{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{deref n=11;()}}}}
     }}
-    print_i64(*first(&pair))?
+    print_i64(deref first(&pair))?
     dispose(Traced.First(Trace{{n:31}}))
     dispose(Traced.Last(Trace{{n:32}}))
     let kept=keep[Trace](Ok(Trace{{n:33}}))
@@ -200,11 +200,11 @@ fn bool_patterns_require_complete_typed_coverage_and_ordinary_borrowing() {
             "B003",
         ),
         (
-            "fn main()->I64{var value=false;var p=&mut value;match p{true=>{()},false=>{()}};*p= true;0}",
+            "fn main()->I64{var value=false;var p=&mut value;match p{true=>{()},false=>{()}};deref p= true;0}",
             "B001",
         ),
         (
-            "fn main()->I64{var value=false;var p=&mut value;match &p{true=>{0},whole=>{**whole=true;0}}}",
+            "fn main()->I64{var value=false;var p=&mut value;match &p{true=>{0},whole=>{deref deref whole=true;0}}}",
             "B004",
         ),
     ] {
@@ -227,7 +227,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B002",
         ),
         (
-            "enum Wrap['a]{Wrap(&'a mut I64)}\nfn f['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{**v=9;0}}}\nfn main()->I64{0}",
+            "enum Wrap['a]{Wrap(&'a mut I64)}\nfn f['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v=9;0}}}\nfn main()->I64{0}",
             "B004",
         ),
         (
@@ -239,7 +239,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "T001",
         ),
         (
-            "fn main()->I64{var n=7;var p=&mut n;match p{_=>{()}};*p}",
+            "fn main()->I64{var n=7;var p=&mut n;match p{_=>{()}};deref p}",
             "B001",
         ),
         (
@@ -255,7 +255,7 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B001",
         ),
         (
-            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;match &p{E.B=>{0},whole=>{**whole=E.B;0}}}",
+            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;match &p{E.B=>{0},whole=>{deref deref whole=E.B;0}}}",
             "B004",
         ),
         (

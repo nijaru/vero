@@ -114,8 +114,8 @@ fn main()->I64{{
         assert!(error.message.contains(message), "{source}: {error:?}");
     }
     for declaration in [
-        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->&'data Slice[int]{&**slot}",
-        "struct Holder['data]{value:&'data mut Slice[int]}\nfn invalid['slot,'data](slot:&'slot mut Holder['data])->&'data Slice[int]{&*slot.value}",
+        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->&'data Slice[int]{&deref deref slot}",
+        "struct Holder['data]{value:&'data mut Slice[int]}\nfn invalid['slot,'data](slot:&'slot mut Holder['data])->&'data Slice[int]{&deref slot.value}",
     ] {
         let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
             .err()
@@ -128,7 +128,7 @@ fn main()->I64{{
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
-        "fn invalid(value:&&mut Slice[int])->void{let child=&mut **value}\nfn main()->I64{0}",
+        "fn invalid(value:&&mut Slice[int])->void{let child=&mut deref deref value}\nfn main()->I64{0}",
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
     ] {
         let error = check_source(source)
@@ -162,7 +162,7 @@ fn main()->I64{
     let _=print_int(count)
     let mutable=items.view_mut()
     let _=print_int(mutable.len())
-    let shared=&*mutable
+    let shared=&deref mutable
     let _=print_int(shared.len())
     let _=print_int(mutable.len())
     items.push(Token{id:74})
@@ -189,8 +189,8 @@ fn main()->I64{
 fn slices_reject_owned_layouts_for_sized_reason() {
     for declaration in [
         "fn invalid(value:Slice[int])->void{}",
-        "fn invalid(value:&Slice[int])->void{let local=*value}",
-        "fn invalid(value:&Slice[int])->void{let _=*value}",
+        "fn invalid(value:&Slice[int])->void{let local=deref value}",
+        "fn invalid(value:&Slice[int])->void{let _=deref value}",
         "fn invalid(value:fnptr(Slice[int])->void)->void{}",
         "fn invalid(value:fnptr()->Slice[int])->void{}",
         "fn invalid[T](value:&T)->void{let items:&Slice[T]=loop{}}",

@@ -6,7 +6,7 @@ use vero::check_source;
 
 #[test]
 fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
-    for implementation in ["*saved=b\"fixed\"", "*saved=parent.view()"] {
+    for implementation in ["deref saved=b\"fixed\"", "deref saved=parent.view()"] {
         let header = format!(
             "fn reset['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->void{{{implementation}}}\n"
         );
@@ -29,7 +29,7 @@ fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
 fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     let handles =
         "struct Handles['slot,'data]{parent:&'slot mut &'data mut I64,child:&'slot mut I64}\n";
-    let local = "var n=1;var parent=&mut n;let outer=&mut parent;let child=&mut **outer;let value=Handles{parent:outer,child:child};";
+    let local = "var n=1;var parent=&mut n;let outer=&mut parent;let child=&mut deref deref outer;let value=Handles{parent:outer,child:child};";
     // Explicit discard is acquisition too; only implicit plain descriptor
     // cleanup can release a suspended owner without exercising its referent.
     let source = format!("{handles}fn main()->I64{{{local}let _=move value;0}}");
@@ -47,7 +47,7 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     assert_eq!(error.code, "B002", "{}", error.message);
     assert!(error.message.contains("borrowed descriptor storage"));
     let source = format!(
-        "{handles}fn bad['slot,'data](parent:&'slot mut &'data mut I64)->Handles['slot,'data]{{let child=&mut **parent;Handles{{parent:parent,child:child}}}}\nfn main()->I64{{0}}"
+        "{handles}fn bad['slot,'data](parent:&'slot mut &'data mut I64)->Handles['slot,'data]{{let child=&mut deref deref parent;Handles{{parent:parent,child:child}}}}\nfn main()->I64{{0}}"
     );
     let error = check_source(&source)
         .err()
@@ -62,16 +62,16 @@ fn mutually_exclusive_guarded_payloads_are_not_coexistent() {
         r#"
 enum Choice['slot,'data]{Parent(&'slot mut &'data mut I64),Child(&'slot mut I64)}
 fn choose['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Choice['slot,'data]{
-    if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
+    if first{Choice.Parent(parent)}else{Choice.Child(&mut deref deref parent)}
 }
 fn consume['slot,'data](value:Choice['slot,'data])->void{}
 fn exercise['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->void{
-    let chosen=if first{Choice.Parent(parent)}else{Choice.Child(&mut **parent)}
+    let chosen=if first{Choice.Parent(parent)}else{Choice.Child(&mut deref deref parent)}
     consume(chosen)
 }
 enum Child['s]{Empty,Full(&'s mut I64)}
 fn conditional['s,'d](parent:&'s mut &'d mut I64,out:&mut Child['s],first:Bool)->Result[&'s mut &'d mut I64,IoError]{
-    if first{Ok(parent)}else{*out=Child.Full(&mut **parent);Err(IoError.Read)}
+    if first{Ok(parent)}else{deref out=Child.Full(&mut deref deref parent);Err(IoError.Read)}
 }
 fn main()->I64{var n=1;var parent=&mut n;exercise(&mut parent,true);exercise(&mut parent,false);0}
 "#,
@@ -103,8 +103,8 @@ fn direct['a](value:&'a mut I64,count:I64)->&'a mut I64{value}
 fn show(value:I64)->void{let _=print_i64(value);}
 fn main()->I64{
     var a=1;var b=2;
-    let first=direct(&mut a,3);*first=7;show(*first);
-    let second=relay(&mut b,3);*second=9;show(*second);
+    let first=direct(&mut a,3);deref first=7;show(deref first);
+    let second=relay(&mut b,3);deref second=9;show(deref second);
     0
 }
 "#;
@@ -236,11 +236,11 @@ fn update['a](a:&mut Accounting['a])->void{
 enum Maybe['a]{Empty,Full(&'a mut Statistics)}
 struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
 fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->void{
-    match &mut *spare{
+    match &mut deref spare{
         Maybe.Empty=>{loop{}},
         Maybe.Full(other)=>{swap(&mut a.statistics,other)}
     }
-    let previous=replace(&mut *spare,Maybe.Empty);
+    let previous=replace(&mut deref spare,Maybe.Empty);
     match previous{
         Maybe.Empty=>{loop{}},
         Maybe.Full(parent)=>{
@@ -266,17 +266,17 @@ fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->void{
 
 #[test]
 fn ordinary_results_are_ready_through_the_declared_interface() {
-    let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=next;&mut **slot}\n";
-    check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);*child=3;let n=*child;*slot=4;n+*slot}}")).unwrap();
+    let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{deref slot=next;&mut deref deref slot}\n";
+    check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);deref child=3;let n=deref child;deref slot=4;n+deref slot}}")).unwrap();
 
     let peers = "struct Peers['a]{left:&'a mut I64,right:&'a mut I64}\nfn peers['a](left:&'a mut I64,right:&'a mut I64)->Peers['a]{Peers{left:left,right:right}}\n";
-    check_source(&format!("{peers}fn main()->I64{{var a=1;var b=2;let Peers{{left:left,right:right}}=peers(&mut a,&mut b);*left=3;*right=4;a+b}}")).unwrap();
+    check_source(&format!("{peers}fn main()->I64{{var a=1;var b=2;let Peers{{left:left,right:right}}=peers(&mut a,&mut b);deref left=3;deref right=4;a+b}}")).unwrap();
 
     for invalid in [
         // Same signature as lend, but returns an ancestor suspended by the slot.
-        "fn bad['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{*slot=&mut *next;move next}",
+        "fn bad['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{deref slot=&mut deref next;move next}",
         // A record's coexistent exclusive results must be usable together.
-        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn bad['a](parent:&'a mut I64)->Pair['a]{let child=&mut *parent;Pair{parent:parent,child:child}}",
+        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn bad['a](parent:&'a mut I64)->Pair['a]{let child=&mut deref parent;Pair{parent:parent,child:child}}",
     ] {
         let source = format!("{invalid}\nfn main()->I64{{0}}");
         let error = check_source(&source)

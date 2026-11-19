@@ -1,16 +1,16 @@
 
 struct ViewGuard['v, 'c] { value: &'v I64, count: &'c mut I64 }
 impl['v, 'c] Drop for ViewGuard['v, 'c] {
-    fn drop(self: &mut ViewGuard['v, 'c]) -> void { *self.count = *self.count + 1 }
+    fn drop(self: &mut ViewGuard['v, 'c]) -> void { deref self.count = deref self.count + 1 }
 }
 struct Flip['a] { flag: &'a mut Bool }
-impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> void { *self.flag = false } }
-impl['a] Flip['a] { fn read(self: &Flip['a]) -> Bool { *self.flag } }
+impl['a] Drop for Flip['a] { fn drop(self: &mut Flip['a]) -> void { deref self.flag = false } }
+impl['a] Flip['a] { fn read(self: &Flip['a]) -> Bool { deref self.flag } }
 fn main() -> I64 {
     let value = 7
     var count = 0
     match ((ViewGuard { value: &value, count: &mut count }).value) {
-        view => { let _ = print_i64(*view + count) }
+        view => { let _ = print_i64(deref view + count) }
     }
     var flag = true
     match (Flip { flag: &mut flag }).read() {

@@ -96,7 +96,7 @@ fn main() -> I64 {
     var value = 3
     {
         let row = retry(Row { target: &mut value, token: Token { id: 20 } })
-        *row.target = 4
+        deref row.target = 4
     }
     let _ = print_i64(value)
     0
@@ -106,7 +106,10 @@ fn main() -> I64 {
     let binary = directory.build(source, "generic-refusal-item");
     expect(&Command::new(binary).output().unwrap(), 0, b"20\n4\n", b"");
 
-    let invalid = source.replace("*row.target = 4", "value = 5\n        *row.target = 4");
+    let invalid = source.replace(
+        "deref row.target = 4",
+        "value = 5\n        deref row.target = 4",
+    );
     crate::rejected_at(&invalid, "B002", "live loan", "value = 5");
 }
 
@@ -159,8 +162,8 @@ fn one_pointer_contract_can_return_either_owned_loan() {
 
     for write in ["left = 7", "right = 7"] {
         let invalid = source.replace(
-            "*selected.target = 3",
-            &format!("{write}\n        *selected.target = 3"),
+            "deref selected.target = 3",
+            &format!("{write}\n        deref selected.target = 3"),
         );
         crate::rejected_at(&invalid, "B002", "live loan", write);
     }
@@ -247,7 +250,7 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "requires a Result",
         ),
         (
-            "fn f(r:&Result[Bytes,Bytes])->Bytes{(*r) catch error=>{error}}",
+            "fn f(r:&Result[Bytes,Bytes])->Bytes{(deref r) catch error=>{error}}",
             "B001",
             "borrowed",
         ),
@@ -295,13 +298,13 @@ fn catch_does_not_extend_head_owners_to_preserve_forwarded_views() {
     let prefix =
         "struct Holder{n:I64};impl Holder{fn read(self:&Holder)->Result[&I64,Never]{Ok(&self.n)}}";
     check_source(&format!(
-        "{prefix}\nfn main()->I64{{*((Holder{{n:1}}).read()?)}}"
+        "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read()?)}}"
     ))
     .unwrap_or_else(|error| {
         panic!("ordinary extraction should keep its expression region: {error:?}")
     });
     let error = check_source(&format!(
-        "{prefix}\nfn main()->I64{{*((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
+        "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
     ))
     .err()
     .expect("catch must destroy the unnamed owner before forwarding its view");

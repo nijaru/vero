@@ -2,10 +2,10 @@
 fn by_value(value:Bool)->I64{match value{true=>{11},false=>{13}}}
 fn by_shared(value:&Bool)->I64{match value{false=>{19},true=>{17}}}
 fn by_exclusive(value:&mut Bool)->I64{
-    match value{true=>{23},whole=>{*whole=true;29}}
+    match value{true=>{23},whole=>{deref whole=true;29}}
 }
 fn nested(value:&&Bool)->I64{match value{true=>{31},false=>{37}}}
-fn input(count:&mut I64)->Bool{*count=*count+1;false}
+fn input(count:&mut I64)->Bool{deref count=deref count+1;false}
 fn choose[T](flag:Bool,left:T,right:T)->T{match flag{true=>{left},false=>{right}}}
 fn unreachable_tail(value:Bool)->I64{
     match value{true=>{41},false=>{43},whole=>{bytes()}}
@@ -24,7 +24,7 @@ fn main()->Result[I64,IoError]{
     {
         var descriptor=&mut flag
         let layers=match &mut descriptor{true=>{loop{}},whole=>{whole}}
-        **layers=true
+        deref deref layers=true
     }
     print_i64(by_value(flag))?
     var count=0

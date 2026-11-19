@@ -21,8 +21,8 @@ fn exercise(choice: Bool) {
         Row { target: &mut tail, token: Token { id: 30 } },
     )
     match packed {
-        Ok(rows) => { assert(choice); *rows.next.target = 8 },
-        Err(rows) => { assert(!choice); *rows.item.target = 9 },
+        Ok(rows) => { assert(choice); deref rows.next.target = 8 },
+        Err(rows) => { assert(!choice); deref rows.item.target = 9 },
     }
     assert(prefix == 1 && tail == 3)
     let _ = print_i64(item)

@@ -27,10 +27,10 @@ fn run(first: Bool) -> I64 {
     var n = 1
     var m = 2
     let pair = relay(&mut n, &mut m, first)
-    let child = &mut *pair.left
-    *child = 7
-    *pair.right = 9
-    let _ = print_i64(*child)
+    let child = &mut deref pair.left
+    deref child = 7
+    deref pair.right = 9
+    let _ = print_i64(deref child)
     let _ = print_i64(n)
     let _ = print_i64(m)
     0
@@ -46,7 +46,7 @@ fn main() -> I64 { let _ = run(true); run(false) }
         b"7\n7\n9\n7\n9\n7\n",
         b"",
     );
-    let bad = source.replace("*pair.right = 9", "*pair.left = 9");
+    let bad = source.replace("deref pair.right = 9", "deref pair.left = 9");
     let error = check_source(&bad)
         .err()
         .expect("a fresh child still suspends its own parent");
@@ -69,7 +69,7 @@ fn main() -> I64 {
     let Pair { left: left, right: right } = move pack(&mut n, &mut m)
     let _ = move right
     m = 7
-    *left = 9
+    deref left = 9
     0
 }
 "#
@@ -89,12 +89,12 @@ fn main() -> I64 {
     let kept = {
         var slot = &mut m
         let holder = &mut slot
-        let guarded = &mut **holder
+        let guarded = &mut deref deref holder
         let Pair { left: left, right: right } = move pack(&mut n, guarded)
         let _ = move right
         left
     }
-    *kept = 9
+    deref kept = 9
     0
 }
 "#
@@ -122,7 +122,7 @@ fn main() -> I64 {
     let Pair { left: left, right: right } = move pack(&mut n, &mut m)
     let _ = move right
     m = 7
-    *left = 9
+    deref left = 9
     0
 }
 "#,
@@ -136,21 +136,21 @@ fn readonly_copy_suppliers_do_not_restore_embedded_exclusive_access() {
 struct Cell['a] { ptr: &'a mut I64 }
 #[copy]
 struct View['a] { cell: &'a Cell['a] }
-fn copied[T: Copy](value: &T) -> T { *value }
+fn copied[T: Copy](value: &T) -> T { deref value }
 
 fn main() -> I64 {
     var n = 1
     let cell = Cell { ptr: &mut n }
     let view = View { cell: &cell }
     let result = copied(&view)
-    let _ = print_i64(*result.cell.ptr)
+    let _ = print_i64(deref result.cell.ptr)
     0
 }
 "#;
     check_source(source).expect("Copy extraction retains readonly paths");
     let bad = source.replace(
-        "let _ = print_i64(*result.cell.ptr)",
-        "*result.cell.ptr = 9",
+        "let _ = print_i64(deref result.cell.ptr)",
+        "deref result.cell.ptr = 9",
     );
     let error = check_source(&bad)
         .err()
@@ -170,10 +170,10 @@ fn main() -> I64 {
     var m = 2
     var refs = Refs { left: &mut n, right: &mut m }
     let held = lend(&mut refs)
-    let child = &mut *held.left
-    *held.right = 9
-    *child = 7
-    let _ = print_i64(*child)
+    let child = &mut deref held.left
+    deref held.right = 9
+    deref child = 7
+    let _ = print_i64(deref child)
     let _ = print_i64(n)
     let _ = print_i64(m)
     0
@@ -190,7 +190,7 @@ fn main() -> I64 {
     let bad = source
         .replace("var m = 2", "var m = 2\n    var spare = 0")
         .replace(
-            "*held.right = 9",
+            "deref held.right = 9",
             "let _ = replace(&mut held.left, &mut spare)",
         );
     let error = check_source(&bad)

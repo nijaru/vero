@@ -23,7 +23,7 @@ fn main() -> I64 {
     { let _=propagate[I64](Ok(7)) }
     var n = 4
     match propagate(Err(&mut n)) {
-        Ok(value) => {}, Err(value) => { *value = 40 }
+        Ok(value) => {}, Err(value) => { deref value = 40 }
     }
     let _=print_i64(n)
     0

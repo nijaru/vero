@@ -5,10 +5,10 @@ use support::{Directory, expect};
 
 #[test]
 fn shared_views_validate_exclusive_sources_before_weakening() {
-    let declarations = "fn read(a:&I64,b:I64)->I64{*a+b};fn refs(a:&I64,b:&I64)->I64{*a+*b};fn metadata(a:& &mut I64,b:I64)->I64{**a+b}";
+    let declarations = "fn read(a:&I64,b:I64)->I64{deref a+b};fn refs(a:&I64,b:&I64)->I64{deref a+deref b};fn metadata(a:& &mut I64,b:I64)->I64{deref deref a+b}";
     for body in [
         "var n=7;read(&mut n,n)",
-        "let n=7;var p=&n;read(&mut p,*p)",
+        "let n=7;var p=&n;read(&mut p,deref p)",
         "var n=7;metadata(&mut n,n)",
         "var n=7;let f:fnptr(&I64,I64)->I64=read;f(&mut n,n)",
         "var n=7;refs(&mut n,&n)",
@@ -19,7 +19,7 @@ fn shared_views_validate_exclusive_sources_before_weakening() {
     for (body, code) in [
         ("let n=7;read(&mut n,n)", "B004"),
         ("var n=7;let p=&n;refs(&mut n,p)", "B002"),
-        ("var n=7;let p=&n;metadata(&mut n,*p)", "B002"),
+        ("var n=7;let p=&n;metadata(&mut n,deref p)", "B002"),
     ] {
         let error = vero::check_source(&format!("{declarations};fn main()->I64{{{body}}}"))
             .err()
@@ -34,16 +34,16 @@ fn shared_views_preserve_component_demand_across_receiving_routes() {
 struct H['a,'b]{p:&'a mut I64,q:&'b mut I64}
 struct Hold['a]{value:&'a I64}
 enum Choice['a]{Item(&'a I64)}
-fn read(p:&I64)->I64{*p}
+fn read(p:&I64)->I64{deref p}
 "#;
     for tail in [
         "read(h.p)",
         "let f:fnptr(&I64)->I64=read;f(h.p)",
-        "let r:&I64=h.p;*r",
-        "let r:&I64={h.p};*r",
-        "let held=Hold{value:h.p};*held.value",
-        "let refs:(&I64,I64)=(h.p,0);let(r,_)=refs;*r",
-        "let choice=Choice.Item(h.p);match choice{.Item(p)=>{*p}}",
+        "let r:&I64=h.p;deref r",
+        "let r:&I64={h.p};deref r",
+        "let held=Hold{value:h.p};deref held.value",
+        "let refs:(&I64,I64)=(h.p,0);let(r,_)=refs;deref r",
+        "let choice=Choice.Item(h.p);match choice{.Item(p)=>{deref p}}",
     ] {
         let source = format!(
             "{declarations}fn main()->I64{{var n=7;var m=8;let h=H{{p:&mut n,q:&mut m}};m=9;{tail}}}"
@@ -60,32 +60,32 @@ impl Packet {
     fn take(self: Packet) -> Bytes { let Packet { bytes } = self; bytes }
 }
 fn relay(bytes: Bytes) -> Bytes { bytes }
-fn shared(value: &I64) -> I64 { *value }
-fn nested(value: & &I64) -> I64 { **value }
-fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(value: &mut I64) -> void { *value = *value + 1 }
+fn shared(value: &I64) -> I64 { deref value }
+fn nested(value: & &I64) -> I64 { deref deref value }
+fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { deref value }
+fn edit(value: &mut I64) -> void { deref value = deref value + 1 }
 fn lend(value: &mut I64) -> &mut I64 { value }
-fn scalar(value: &mut I64) -> void { *value = *value + 1 }
-fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = other }
+fn scalar(value: &mut I64) -> void { deref value = deref value + 1 }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { deref slot = other }
 struct Holder['a] { p: &'a I64 }
 fn hold['a,'b](slot: &'b mut Holder['a]) -> &'b mut Holder['a] { slot }
-fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { *slot.p }
+fn inspect['a,'b](slot: &'b Holder['a]) -> I64 { deref slot.p }
 "#;
     for body in [
         "let a=bytes();let b=a;let c=relay(b);let packet=Packet{bytes:c};I64.from(packet.take().len())",
         "let packet=Packet{bytes:bytes()};let Packet{bytes}=packet;I64.from(bytes.len())",
         "let a=move bytes();I64.from(relay(a).len())",
         "let n=7;shared(&n)",
-        "let n=7;let _=print_i64(*(&n));0",
-        "let n=7;var refs:List[&I64]=list();refs.push(&n);*refs[0]",
+        "let n=7;let _=print_i64(deref (&n));0",
+        "let n=7;var refs:List[&I64]=list();refs.push(&n);deref refs[0]",
         "var n=7;shared(&n)",
-        "let n=7;var h=Holder{p:&n};let parent=hold(&mut h);inspect(&*parent)",
+        "let n=7;var h=Holder{p:&n};let parent=hold(&mut h);inspect(&deref parent)",
         "let n=7;let p=&n;nested(&p)+nested(&p)",
-        "let n=7;let r=&n;let p=inside(&r);*p",
-        "var n=1;let parent=&mut n;edit(&mut *parent);edit(&mut *parent);*parent",
-        "var n=1;let parent=&mut n;let child=lend(&mut *parent);*child=4;*parent",
+        "let n=7;let r=&n;let p=inside(&r);deref p",
+        "var n=1;let parent=&mut n;edit(&mut deref parent);edit(&mut deref parent);deref parent",
+        "var n=1;let parent=&mut n;let child=lend(&mut deref parent);deref child=4;deref parent",
         "var n=1;edit(&mut n);scalar(&mut n);n",
-        "var n=1;var m=2;var p=&mut n;let q=&mut m;redirect(&mut p,&mut *q);*p=7;*q",
+        "var n=1;var m=2;var p=&mut n;let q=&mut m;redirect(&mut p,&mut deref q);deref p=7;deref q",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}: {}", error.code, error.message));
@@ -115,7 +115,7 @@ fn record_shorthand_uses_ordinary_lookup_acquisition_and_loans() {
             "loan",
         ),
         (
-            "var n=1;let value=&mut n;let child=&mut *value;let held=Hold{value};*held.value=3;*child=2;0",
+            "var n=1;let value=&mut n;let child=&mut deref value;let held=Hold{value};deref held.value=3;deref child=2;0",
             "B002",
             "loan",
         ),
@@ -159,7 +159,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(value.n + held.value.n)?
     let value = &n
     let shared = Hold { value }
-    print_i64(*value + *shared.value)?
+    print_i64(deref value + deref shared.value)?
     {
         let n = 11
         let value = Item { n }
@@ -195,7 +195,7 @@ fn main() -> Result[I64, IoError] {
 #[test]
 fn shared_input_planning_preserves_value_inputs_and_joint_inference() {
     let declarations = r#"
-fn read(value: &I64) -> I64 { *value }
+fn read(value: &I64) -> I64 { deref value }
 fn inspect(value: &Bytes) -> int { value.len() }
 fn observe[T](left: &T, right: &T) -> void {}
 fn observe_refs[T](left: & &T, right: & &T) -> void {}
@@ -204,7 +204,7 @@ fn pair[T](left: T, right: T) -> void {}
 fn identity[T](value: T) -> T { value }
 struct PairRef['a,T] { left: &'a T, right: &'a T }
 struct Out[T] { value: T }
-fn inspect_out(value: &Out[&I64]) -> I64 { *value.value }
+fn inspect_out(value: &Out[&I64]) -> I64 { deref value.value }
 struct Payload[T] { values: List[T] }
 fn via_payload[T](left: Payload[T], right: T) -> void {}
 fn via_payload_reversed[T](left: T, right: Payload[T]) -> void {}
@@ -213,20 +213,20 @@ fn wrap[T](value: T) -> Out[T] { Out { value } }
     for body in [
         "let data=bytes();let _=inspect(data);I64.from(data.len())",
         "let n:I64=7;let p=&n;let q=&p;read(q)",
-        "var n:I64=7;let p=&mut n;let _=read(p);*p=8;*p",
+        "var n:I64=7;let p=&mut n;let _=read(p);deref p=8;deref p",
         "let n:I64=7;let p=&n;let q=&p;observe[I64](p,q);observe[I64](q,p);0",
         "let n:I64=7;let p=&n;let q=&p;observe(q,q);0",
         "let n:I64=7;let p=&n;let q=&p;mixed(q,n);0",
-        "let n:I64=7;let p=identity(&n);*p",
+        "let n:I64=7;let p=identity(&n);deref p",
         "let n:I64=7;read(identity(n))",
         "let n:I64=7;read(identity(&n))",
         "let n:I64=7;let p=&n;let q=&p;let r=&q;observe_refs[I64](q,r);observe_refs[I64](r,q);0",
-        "let n:I64=7;let p=identity[&I64](n);*p",
-        "let n:I64=7;let out:Out[&I64]=wrap(n);*out.value",
+        "let n:I64=7;let p=identity[&I64](n);deref p",
+        "let n:I64=7;let out:Out[&I64]=wrap(n);deref out.value",
         "let n:I64=7;let out=wrap(n);let _:Out[&I64]=out;n",
         "let n:I64=7;inspect_out(wrap(n))",
         "let n:I64=7;inspect_out(identity(wrap(n)))",
-        "let n:I64=7;let p=&n;let q=&p;let pair:PairRef[I64]=PairRef{left:p,right:q};*pair.left+*pair.right",
+        "let n:I64=7;let p=&n;let q=&p;let pair:PairRef[I64]=PairRef{left:p,right:q};deref pair.left+deref pair.right",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -259,18 +259,18 @@ enum Choice['a] { Item(&'a I64) }
 enum Flag { Ready }
 fn accept(value: &Flag) -> void {}
 fn view(value: &I64) -> &I64 { value }
-fn read(value: &I64) -> I64 { *value }
+fn read(value: &I64) -> I64 { deref value }
 fn identity[T](value: T) -> T { value }
 fn inspect(value: &Bytes) -> int { value.len() }
 fn bytes_view(value: &Bytes) -> ByteView { value.view() }
-fn edit(value: &mut I64) -> void { *value = 8 }
+fn edit(value: &mut I64) -> void { deref value = 8 }
 "#;
     for body in [
-        "let n:I64=7;let p:&I64=n;*p",
+        "let n:I64=7;let p:&I64=n;deref p",
         "let n:I64=7;let p=&n;let q=&p;let f:fnptr(&I64)->I64=read;f(q)",
-        "let n:I64=7;let held=Hold{value:n};*held.value",
-        "let n:I64=7;let held:Choice=Choice.Item(n);let Choice.Item(p)=held;*p",
-        "let n:I64=7;*view(n)",
+        "let n:I64=7;let held=Hold{value:n};deref held.value",
+        "let n:I64=7;let held:Choice=Choice.Item(n);let Choice.Item(p)=held;deref p",
+        "let n:I64=7;deref view(n)",
         "let n:I64=7;let _=inspect(bytes());n",
         "accept(.Ready);0",
         "accept(identity(.Ready));0",
@@ -283,16 +283,16 @@ fn edit(value: &mut I64) -> void { *value = 8 }
             "let data=bytes();let _=inspect(move data);I64.from(data.len())",
             "B001",
         ),
-        ("let n:I64=7;let p=&n;let _=read(move *p);0", "B001"),
+        ("let n:I64=7;let p=&n;let _=read(move deref p);0", "B001"),
         (
-            "var n:I64=7;let parent=&mut n;let child=&mut *parent;let _=read(parent);*child",
+            "var n:I64=7;let parent=&mut n;let child=&mut deref parent;let _=read(parent);deref child",
             "B002",
         ),
         (
-            "var n:I64=7;let parent=&mut n;let shared=&parent;edit(&mut **shared);0",
+            "var n:I64=7;let parent=&mut n;let shared=&parent;edit(&mut deref deref shared);0",
             "B004",
         ),
-        ("let p:&I64=identity(7);*p", "B003"),
+        ("let p:&I64=identity(7);deref p", "B003"),
         (
             "var data=bytes();let view=bytes_view(data);data.push(7);I64.from(view.len())",
             "B002",
@@ -328,10 +328,10 @@ impl Drop for Item {
     fn drop(self: &mut Item) -> void { let _=print_i64(self.n) }
 }
 fn inspect(value: &Item) -> I64 { value.n }
-fn make(calls: &mut I64) -> Item { *calls=*calls+1;Item{n:11} }
-fn first(value: &I64, ignored: I64) -> I64 { *value }
-fn nested(value: & &I64) -> I64 { **value }
-fn metadata(value: & &mut I64, ignored: I64) -> I64 { **value }
+fn make(calls: &mut I64) -> Item { deref calls=deref calls+1;Item{n:11} }
+fn first(value: &I64, ignored: I64) -> I64 { deref value }
+fn nested(value: & &I64) -> I64 { deref deref value }
+fn metadata(value: & &mut I64, ignored: I64) -> I64 { deref deref value }
 fn shape[T](value: T, read: fnptr(&T)->I64) -> I64 { read(value) }
 fn main() -> Result[I64, IoError] {
     let item=Item{n:10}
@@ -344,11 +344,11 @@ fn main() -> Result[I64, IoError] {
     let m=9
     var p=&n
     print_i64(first(p,{p=&m;0}))?
-    print_i64(*p)?
+    print_i64(deref p)?
     var reserved=5
     print_i64(first(&mut reserved,reserved))?
     var r=&n
-    print_i64(first(&mut r,*r))?
+    print_i64(first(&mut r,deref r))?
     print_i64(metadata(&mut reserved,reserved))?
     reserved=6
     print_i64(reserved)?
@@ -373,8 +373,8 @@ fn main() -> Result[I64, IoError] {
 #[test]
 fn shared_inputs_borrow_without_implicit_exclusive_or_owning_adjustment() {
     let declarations = r#"
-fn read(value:&I64)->I64{*value}
-fn nested(value:& &I64)->I64{**value}
+fn read(value:&I64)->I64{deref value}
+fn nested(value:& &I64)->I64{deref deref value}
 fn relay(value:&mut I64)->&mut I64{value}
 fn reference[T](value:&T)->&T{value}
 struct Counter{n:I64}
@@ -383,15 +383,15 @@ impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
     for body in [
         "let n=7;let p=&n;read(reference(p))",
         "let n=7;let p=&n;nested(&p)",
-        "var n=7;let parent=&mut n;let child=relay(&mut *parent);*child=8;read(&*parent)",
-        "var n=7;let parent=&mut n;let transferred=relay(parent);*transferred=8;*transferred",
-        "let c=Counter{n:7};*c.peek()+*Counter.peek(&c)",
+        "var n=7;let parent=&mut n;let child=relay(&mut deref parent);deref child=8;read(&deref parent)",
+        "var n=7;let parent=&mut n;let transferred=relay(parent);deref transferred=8;deref transferred",
+        "let c=Counter{n:7};deref c.peek()+deref Counter.peek(&c)",
         "let n=7;read(n)",
         "let n=7;read(&(&n))",
         "var n=7;read(&mut n)",
         "let n=7;nested(&n)",
         "let n=7;reference(n);0",
-        "let c=Counter{n:7};*Counter.peek(c)",
+        "let c=Counter{n:7};deref Counter.peek(c)",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -400,7 +400,7 @@ impl Counter{fn peek(self:&Counter)->&I64{&self.n}}
         ("let n=7;I64.from(&n)", "T001"),
         ("var n=7;let _=relay(n);0", "T001"),
         (
-            "var n=7;let parent=&mut n;let child=relay(parent);*child=8;*parent",
+            "var n=7;let parent=&mut n;let child=relay(parent);deref child=8;deref parent",
             "B001",
         ),
     ] {
@@ -438,24 +438,24 @@ struct Counter { n: I64 }
 impl Counter { fn take(self: Counter) -> I64 { self.n } }
 fn number(n: I64) -> I64 { n }
 fn take(bytes: Bytes) -> void {}
-fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
-fn edit(value: &mut I64) -> void { *value = 2 }
+fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { deref value }
+fn edit(value: &mut I64) -> void { deref value = 2 }
 fn lend(value: &mut I64) -> &mut I64 { value }
-fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = other }
+fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { deref slot = other }
 "#;
     for (body, code) in [
         ("let a=bytes();let b=a;I64.from(a.len()+b.len())", "B001"),
         ("let a=Item{n:11};let b=a;a.take()", "B001"),
         (
-            "var n=1;let parent=&mut n;let child=&mut *parent;let copied=number(*parent);*child=2;copied",
+            "var n=1;let parent=&mut n;let child=&mut deref parent;let copied=number(deref parent);deref child=2;copied",
             "B002",
         ),
         (
-            "var c=Counter{n:1};let parent=&mut c;let child=&mut *parent;let n=parent.take();child.n=2;n",
+            "var c=Counter{n:1};let parent=&mut c;let child=&mut deref parent;let n=parent.take();child.n=2;n",
             "B002",
         ),
         (
-            "var n=1;let parent=&mut n;let child=&mut *parent;let copied=I64.from(*parent);*child=2;copied",
+            "var n=1;let parent=&mut n;let child=&mut deref parent;let copied=I64.from(deref parent);deref child=2;copied",
             "B002",
         ),
         (
@@ -464,26 +464,26 @@ fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = ot
         ),
         ("let a=bytes();if true{take(a)};I64.from(a.len())", "B001"),
         (
-            "var n=1;let parent=&mut n;edit(move parent);*parent",
+            "var n=1;let parent=&mut n;edit(move parent);deref parent",
             "B001",
         ),
         (
-            "var n=1;let parent=&mut n;let child=lend(&mut *parent);*parent+*child",
+            "var n=1;let parent=&mut n;let child=lend(&mut deref parent);deref parent+deref child",
             "B002",
         ),
         (
-            "var n=1;let p=&mut n;let child=&*p;edit(&mut *p);*child",
+            "var n=1;let p=&mut n;let child=&deref p;edit(&mut deref p);deref child",
             "B002",
         ),
         (
-            "var n=1;let p=&mut n;let read=&p;edit(&mut **read);0",
+            "var n=1;let p=&mut n;let read=&p;edit(&mut deref deref read);0",
             "B004",
         ),
         ("let n=1;edit(&mut n);n", "B004"),
-        ("let p={let n=7;let r=&n;inside(&r)};*p", "B003"),
-        ("let p=inside(&(&7));*p", "B003"),
+        ("let p={let n=7;let r=&n;inside(&r)};deref p", "B003"),
+        ("let p=inside(&(&7));deref p", "B003"),
         (
-            "var n=7;let p=&mut n;var refs:List[&mut I64]=list();refs.push(p);*p",
+            "var n=7;let p=&mut n;var refs:List[&mut I64]=list();refs.push(p);deref p",
             "B001",
         ),
         (
@@ -498,7 +498,7 @@ fn redirect['a](slot: &mut &'a mut I64, other: &'a mut I64) -> void { *slot = ot
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     vero::check_source("fn relay(input:Bytes)->Bytes{input}\nfn main()->I64{0}").unwrap();
-    let error = vero::check_source("fn steal(input:&Bytes)->Bytes{*input}\nfn main()->I64{0}")
+    let error = vero::check_source("fn steal(input:&Bytes)->Bytes{deref input}\nfn main()->I64{0}")
         .err()
         .expect("shared inspector cannot transfer borrowed storage");
     assert_eq!(error.code, "B001");
@@ -540,7 +540,7 @@ fn explicit_move_invalidates_copy_sources_in_value_positions() {
             "let again = value",
         ),
         (
-            "fn bad()->I64{let value=7;let pointer=&value;let acquired=move pointer;let again = pointer;*acquired}",
+            "fn bad()->I64{let value=7;let pointer=&value;let acquired=move pointer;let again = pointer;deref acquired}",
             "let again = pointer",
         ),
         (
@@ -567,19 +567,19 @@ fn explicit_move_invalidates_copy_sources_in_value_positions() {
 fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
     for (source, message, operation) in [
         (
-            "fn bad(value:&I64)->I64{move *value}",
+            "fn bad(value:&I64)->I64{move deref value}",
             "borrowed storage",
-            "move *value",
+            "move deref value",
         ),
         (
-            "fn bad(value:&mut I64)->I64{move *value}",
+            "fn bad(value:&mut I64)->I64{move deref value}",
             "borrowed storage",
-            "move *value",
+            "move deref value",
         ),
         (
-            "fn bad['a,'b](value:&'b &'a I64)->&'a I64{move *value}",
+            "fn bad['a,'b](value:&'b &'a I64)->&'a I64{move deref value}",
             "borrowed storage",
-            "move *value",
+            "move deref value",
         ),
         (
             "#[copy] struct Pair{left:I64,right:I64};fn bad(value:&Pair)->I64{move value.left}",
@@ -600,9 +600,7 @@ fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
         crate::rejected_at(source, "B001", message, operation);
     }
     vero::check_source(
-        "struct Guard{n:I64};impl Drop for Guard{fn drop(self:&mut Guard)->void{}}; \
-         fn read(value:&I64)->I64{*value};fn read_mut(value:&mut I64)->I64{*value}; \
-         fn field(value:Guard)->I64{value.n};fn element(values:List[I64])->I64{values[0]}",
+        "struct Guard{n:I64};impl Drop for Guard{fn drop(self:&mut Guard)->void{}}; fn read(value:&I64)->I64{deref value};fn read_mut(value:&mut I64)->I64{deref value}; fn field(value:Guard)->I64{value.n};fn element(values:List[I64])->I64{values[0]}",
     )
     .unwrap();
 }
@@ -610,19 +608,19 @@ fn explicit_move_rejects_copy_extraction_from_borrowed_and_indexed_storage() {
 #[test]
 fn forced_copy_transfers_preserve_backing_loans_and_descriptor_storage_guards() {
     crate::rejected_at(
-        "fn bad()->I64{var n=7;let pointer=&n;let acquired=move pointer;n=9;*acquired}",
+        "fn bad()->I64{var n=7;let pointer=&n;let acquired=move pointer;n=9;deref acquired}",
         "B002",
         "loan",
         "n=9",
     );
     crate::rejected_at(
-        "fn bad()->I64{let n=7;let pointer=&n;let metadata=&pointer;let acquired=move pointer;**metadata+*acquired}",
+        "fn bad()->I64{let n=7;let pointer=&n;let metadata=&pointer;let acquired=move pointer;deref deref metadata+deref acquired}",
         "B002",
         "loan",
         "move pointer",
     );
     crate::rejected_at(
-        "#[copy] struct Pair{left:I64,right:I64};fn bad()->I64{let pair=Pair{left:1,right:2};let observed=&pair.left;let acquired=move pair.left;*observed+acquired}",
+        "#[copy] struct Pair{left:I64,right:I64};fn bad()->I64{let pair=Pair{left:1,right:2};let observed=&pair.left;let acquired=move pair.left;deref observed+acquired}",
         "B002",
         "loan",
         "move pair.left",
@@ -643,7 +641,7 @@ struct Envelope { left: I64, item: Item }
 fn force[T:Copy](value:T)->T { move value }
 fn add(left:I64,right:I64)->I64 { left+right }
 fn make(calls:&mut I64)->Pair {
-    *calls = *calls+1
+    deref calls = deref calls+1
     Pair { left:13, right:21 }
 }
 fn main()->Result[I64,IoError] {
@@ -660,7 +658,7 @@ fn main()->Result[I64,IoError] {
     let target=11
     let pointer=&target
     let forwarded=force(move pointer)
-    print_i64(*forwarded)?
+    print_i64(deref forwarded)?
     var calls=0
     let selected=(move move make(&mut calls)).left
     print_i64(calls)?
@@ -700,11 +698,11 @@ impl Item {
 }
 struct Packet { item: Item }
 fn relay(item: Item) -> Item { item }
-fn edit(value: &mut I64) -> void { *value = *value + 1 }
+fn edit(value: &mut I64) -> void { deref value = deref value + 1 }
 fn lend(value: &mut I64) -> &mut I64 { value }
 fn scalar(var value: I64) -> I64 { value = value + 1; value }
-fn shared(value: &I64) -> I64 { *value }
-fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { *value }
+fn shared(value: &I64) -> I64 { deref value }
+fn inside['a,'b](value: &'b &'a I64) -> &'a I64 { deref value }
 fn main() -> Result[I64, IoError] {
     let first = Item { id: 11 }
     let second = relay(TRANSFER first)
@@ -713,18 +711,18 @@ fn main() -> Result[I64, IoError] {
     print_i64((TRANSFER item).take())?
     var n = 1
     let parent = &mut n
-    edit(&mut *parent)
-    edit(&mut *parent)
-    let child = lend(&mut *parent)
-    *child = 7
-    let result = shared(&*parent)
+    edit(&mut deref parent)
+    edit(&mut deref parent)
+    let child = lend(&mut deref parent)
+    deref child = 7
+    let result = shared(&deref parent)
     let shared_result = &result
-    print_i64(*inside(&shared_result))?
+    print_i64(deref inside(&shared_result))?
     let transferred = lend(parent)
-    *transferred = 8
-    print_i64(*transferred)?
-    print_i64(scalar(*transferred))?
-    print_i64(*transferred)?
+    deref transferred = 8
+    print_i64(deref transferred)?
+    print_i64(scalar(deref transferred))?
+    print_i64(deref transferred)?
     let last = Item { id: 22 }
     Ok(0)
 }

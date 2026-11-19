@@ -14,12 +14,12 @@ fn exercise(first:Bool)->Result[I64,IoError]{
             var left:List[pool.Lease[&mut I64]]=list();left.push(one);left.push(two)
             var right:List[pool.Lease[&mut I64]]=list();right.push(three);right.push(four)
             let selected=chooser.relay(first,left,right)
-            print_i64(**selected[0].get())?;print_i64(**selected[1].get())?
+            print_i64(deref deref selected[0].get())?;print_i64(deref deref selected[1].get())?
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
-        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(**lease.get())?}
-        {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(8)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(deref deref lease.get())?}
+        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(deref deref lease.get())?}
+        {let lease=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(8)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y+z+w)?;Ok(0)
 }

@@ -75,7 +75,7 @@ fn cycle_context()->int{
     let z:U8=match a{0..=255=>{0},_=>{c}}
     x+y+int.from(z)
 }
-fn head(counter:&mut I64)->U8{*counter=*counter+1;11}
+fn head(counter:&mut I64)->U8{deref counter=deref counter+1;11}
 fn main()->Result[I64,IoError]{
     var failures=0
     var index=0
@@ -107,9 +107,9 @@ fn main()->Result[I64,IoError]{
     {
         var inner=&mut byte
         let outer=&mut inner
-        match outer{0..=9=>{()},remaining=>{**remaining=23;()}}
+        match outer{0..=9=>{()},remaining=>{deref deref remaining=23;()}}
     }
-    print_i64(match &byte{0x00..=0b1111=>{0},remaining=>{I64.from(*remaining)}})?
+    print_i64(match &byte{0x00..=0b1111=>{0},remaining=>{I64.from(deref remaining)}})?
     let n=7
     let late=match n{0..=255=>{29},_=>{true}}
     let fixed:U8=n
@@ -188,7 +188,7 @@ fn integer_patterns_validate_domain_coverage_bounds_and_reference_acquisition() 
             "B001",
         ),
         (
-            "fn f()->I64{let n:U8=5;match &n{0..=9=>{()},var r=>{*r=3;()}};0}",
+            "fn f()->I64{let n:U8=5;match &n{0..=9=>{()},var r=>{deref r=3;()}};0}",
             "B004",
         ),
         ("fn f(n:U8)->I64{match n{0..=>{1},_=>{2}}}", "parse"),

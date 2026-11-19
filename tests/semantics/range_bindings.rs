@@ -26,7 +26,7 @@ struct Watched{byte:U8}
 impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(I64.from(self.byte))}}
 enum Event{Byte(U8),Other}
 fn id[T](value:T)->T{value}
-fn head(count:&mut I64)->U8{*count=*count+1;17}
+fn head(count:&mut I64)->U8{deref count=deref count+1;17}
 fn late()->void{let n=7;let 0..=255=n;let _:U8=n}
 fn dependent()->U8{
     let a=300
@@ -45,8 +45,8 @@ fn main()->Result[I64,IoError]{
     print_i64(count)?
     var value:U8=17
     let r=&mut value
-    let 0..=255=&mut *r
-    *r=18
+    let 0..=255=&mut deref r
+    deref r=18
     let 0..=255=r
     print_i64(I64.from(value))?
     {
@@ -134,7 +134,7 @@ fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access
             "",
         ),
         (
-            "fn f()->void{var n:U8=7;let r=&mut n;let child=&*r;let 0..=255=r;let _=*child}",
+            "fn f()->void{var n:U8=7;let r=&mut n;let child=&deref r;let 0..=255=r;let _=deref child}",
             "B002",
             "",
         ),

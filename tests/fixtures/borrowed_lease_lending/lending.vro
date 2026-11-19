@@ -14,20 +14,20 @@ fn main()->Result[I64,IoError]{
             var input=source.Source.new(Observe{item:items})
             {
                 let chosen=match source.nonempty(&mut input){Ok(frame)=>{frame},Err(_)=>{return Ok(3)}}
-                print_i64(**chosen.lease.get().item[0].get())?
-                print_i64(**chosen.lease.get().item[1].get())?
+                print_i64(deref deref chosen.lease.get().item[0].get())?
+                print_i64(deref deref chosen.lease.get().item[1].get())?
             }
             print_i64(input.cursor)?
             {
                 let last=match input.next(){Ok(frame)=>{frame},Err(_)=>{return Ok(4)}}
-                print_i64(**last.lease.get().item[0].get())?
-                print_i64(**last.lease.get().item[1].get())?
+                print_i64(deref deref last.lease.get().item[0].get())?
+                print_i64(deref deref last.lease.get().item[1].get())?
             }
             print_i64(input.cursor)?
             match input.next(){Err(code)=>{print_i64(code)?},Ok(_)=>{return Ok(5)}}
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(7)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y)?;Ok(0)
 }

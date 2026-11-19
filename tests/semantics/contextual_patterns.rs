@@ -127,11 +127,11 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             "B001",
         ),
         (
-            "fn f(v:&&mut Result[I64,Never])->void{let .Ok(x)=v;*x=1;()}",
+            "fn f(v:&&mut Result[I64,Never])->void{let .Ok(x)=v;deref x=1;()}",
             "B004",
         ),
         (
-            "fn f(v:&mut Result[I64,I64])->void{let .Ok(x)=&mut *v else{return};let _=replace(v,Err(1));*x=3;()}",
+            "fn f(v:&mut Result[I64,I64])->void{let .Ok(x)=&mut deref v else{return};let _=replace(v,Err(1));deref x=3;()}",
             "B002",
         ),
         (
@@ -148,7 +148,7 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             .unwrap_or_else(|| panic!("accepted {source}"));
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
-    check_source("enum E{A(I64)};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(v:&E)->I64{let .A(x)=v;*x}").unwrap();
+    check_source("enum E{A(I64)};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(v:&E)->I64{let .A(x)=v;deref x}").unwrap();
 }
 
 const NATIVE: &str = r#"
@@ -175,8 +175,8 @@ fn failed(v:Choice[Trace])->I64{
 }
 fn edit(v:&mut Choice[I64])->I64{
  let .Left(var x)=v else{return -1}
- *x=*x+1
- *x
+ deref x=deref x+1
+ deref x
 }
 enum E{A,B}
 enum Shell[T]{Some(T),Empty}

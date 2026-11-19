@@ -2,7 +2,7 @@ struct Token{n:int}
 impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
 enum Packet{Item((Token,int))}
 fn produce(count:&mut int)->(Bool,(Token,Token)){
-    *count=*count+1
+    deref count=deref count+1
     (true,(Token{n:1},Token{n:2}))
 }
 fn early(value:(Bool,int))->int{let (true,n)=value else{return 0};n}
@@ -16,17 +16,17 @@ fn main()->Result[I64,IoError]{
     let output={
         let product=(&n,())
         let (slot,())=&product
-        *slot
+        deref slot
     }
-    print_int(*output)?
+    print_int(deref output)?
     var writable:int=0
     var product=(&mut writable,5)
     {
         let (slot,tag)=&mut product
-        **slot=6
-        *tag=7
+        deref deref slot=6
+        deref tag=7
     }
-    print_int(*product.0)?
+    print_int(deref product.0)?
     print_int(product.1)?
     print_int(early((false,9)))?
     print_int(early((true,9)))?

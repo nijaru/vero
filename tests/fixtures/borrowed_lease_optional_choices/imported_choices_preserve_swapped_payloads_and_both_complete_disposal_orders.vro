@@ -14,17 +14,17 @@ fn exercise(swap_payloads:Bool,keep:Bool,first:Bool,left_first:Bool,keep_again:B
             let result=chooser.relay(keep,Wrap{marker:101,item:left},first,Wrap{marker:202,item:right},left_first)
             match result{
                 Ok(value)=>{
-                    print_i64(**value.item.get())?
+                    print_i64(deref deref value.item.get())?
                     let spare=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
                     let again=chooser.reverse(keep_again,false,value,Wrap{marker:303,item:spare})
-                    match &again{Err(selected)=>{print_i64(**selected.item.get())?},Ok(_)=>{print_i64(0)?}}
+                    match &again{Err(selected)=>{print_i64(deref deref selected.item.get())?},Ok(_)=>{print_i64(0)?}}
                 },
                 Err(_)=>{print_i64(0)?}
             }
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(**lease.get())?}
-        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(deref deref lease.get())?}
+        {let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y+z)?;Ok(0)
 }

@@ -93,7 +93,7 @@ fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
         b"",
     );
     rejected_at(
-        "fn main()->I64{var value=Some(7);let found=value.as_mut();value=None;let _=match found{Some(n)=>{*n},.None=>{0}};0}",
+        "fn main()->I64{var value=Some(7);let found=value.as_mut();value=None;let _=match found{Some(n)=>{deref n},.None=>{0}};0}",
         "B002",
         "live loan",
         "value=None",
@@ -104,12 +104,7 @@ fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
 fn native_unwrap_transfers_affine_payloads_and_reference_origins() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}};\
-         fn extract[T](value:Option[T])->T{value.unwrap()};\
-         fn main()->I64{\
-         let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;\
-         {let token=extract_token(Some(Token{n:41}));let _=print_int(token.n);let _=extract(Some(token));};\
-         var backing=7;let reference=extract(Some(&mut backing));*reference=8;let _=print_int(backing);0}",
+        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}};fn extract[T](value:Option[T])->T{value.unwrap()};fn main()->I64{let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;{let token=extract_token(Some(Token{n:41}));let _=print_int(token.n);let _=extract(Some(token));};var backing=7;let reference=extract(Some(&mut backing));deref reference=8;let _=print_int(backing);0}",
         "option-unwrap",
     );
     expect(
@@ -124,7 +119,7 @@ fn native_unwrap_transfers_affine_payloads_and_reference_origins() {
 #[test]
 fn unwrap_keeps_payload_slot_leases_and_ordinary_affine_acquisition() {
     rejected_at(
-        "fn main()->I64{var value=Some(7);let found=value.as_mut().unwrap();value=None;let _=*found;0}",
+        "fn main()->I64{var value=Some(7);let found=value.as_mut().unwrap();value=None;let _=deref found;0}",
         "B002",
         "live loan",
         "value=None",

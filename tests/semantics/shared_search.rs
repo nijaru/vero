@@ -29,9 +29,9 @@ import "search.vro" as search
 struct Token{id:I64}
 impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
 struct Row['data]{key:&'data int,token:Token}
-fn before(row:&Row,key:&int)->Bool{*row.key<*key}
+fn before(row:&Row,key:&int)->Bool{deref row.key<deref key}
 "#;
-    let use_result = "match found{Ok(row)=>{let _=print_int(*row.key)},Err(_)=>{}}";
+    let use_result = "match found{Ok(row)=>{let _=print_int(deref row.key)},Err(_)=>{}}";
     for mutation in ["rows.push(Row{key:&key,token:Token{id:72}})", "key=9"] {
         for live_after_mutation in [false, true] {
             let directory = Directory::new();

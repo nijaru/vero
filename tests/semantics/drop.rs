@@ -76,7 +76,7 @@ fn inspect['a,'b](envelope:Envelope['a,'b])->I64 where 'a:'b {{
 }}
 fn copied['a](slot:&mut &'a I64)->&'a I64 {{
     let guard=Log{{n:3}}
-    *slot
+    deref slot
 }}
 struct Pair['a] {{first:&'a mut I64,second:&'a mut I64}}
 fn relocated['a](pair:Pair['a])->Pair['a] {{
@@ -94,10 +94,10 @@ fn main()->Result[I64,IoError] {{
     var b=20
     var slot=&a
     let result=copied(&mut slot)
-    print_i64(*result)?
+    print_i64(deref result)?
     let pair=relocated(Pair{{first:&mut a,second:&mut b}})
-    *pair.first=11
-    *pair.second=22
+    deref pair.first=11
+    deref pair.second=22
     print_i64(a+b)?
     var owner=bytes()
     owner.push(65)
@@ -245,7 +245,7 @@ fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
-    let read = format!("{LOG}\nfn ignore(local:&Log)->void{{*local;}}\nfn main()->I64{{0}}");
+    let read = format!("{LOG}\nfn ignore(local:&Log)->void{{deref local;}}\nfn main()->I64{{0}}");
     assert_eq!(vero::check_source(&read).err().unwrap().code, "B001");
     let generic = "fn ignore[T](value:T)->void{value;}\nfn main()->I64{0}";
     let program = vero::check_source(generic).unwrap();
@@ -361,8 +361,8 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for (declarations, code) in [
         ("impl Drop for Log {fn drop(self:&mut Log)->void{}}", "N001"),
         ("impl Log {fn drop(self:Log)->void{}}", "N001"),
-        ("struct C{item:Log}\nfn bad(c:&C)->C{*c}", "B001"),
-        ("enum E{One(Log)}\nfn bad(e:&E)->E{*e}", "B001"),
+        ("struct C{item:Log}\nfn bad(c:&C)->C{deref c}", "B001"),
+        ("enum E{One(Log)}\nfn bad(e:&E)->E{deref e}", "B001"),
     ] {
         assert_eq!(
             vero::check_source(&format!("{LOG}\n{declarations}\nfn main()->I64{{0}}"))
@@ -403,7 +403,7 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             "T001",
         ),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn drop(self:&mut R)->void{let moved=move *self}}",
+            "struct R{n:I64}\nimpl Drop for R{fn drop(self:&mut R)->void{let moved=move deref self}}",
             "B001",
         ),
         (

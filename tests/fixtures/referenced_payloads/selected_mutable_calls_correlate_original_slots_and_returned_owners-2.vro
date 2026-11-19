@@ -1,11 +1,11 @@
 
-fn install['a](value:&mut &'a mut I64,replacement:&'a mut I64,ignored:I64)->void{*value=move replacement}
+fn install['a](value:&mut &'a mut I64,replacement:&'a mut I64,ignored:I64)->void{deref value=move replacement}
 fn main()->I64{
     var n=0;var m=10;var k=20
     {
         var left=&mut n;var right=&mut m;var cursor=&mut left
-        install(&mut *cursor,&mut k,{cursor=&mut right;0})
-        *left=*left+1;*right=*right+2
+        install(&mut deref cursor,&mut k,{cursor=&mut right;0})
+        deref left=deref left+1;deref right=deref right+2
     }
     let _=print_i64(n);let _=print_i64(m);let _=print_i64(k);0
 }

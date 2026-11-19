@@ -1,11 +1,11 @@
 
 struct Pointer['a,T] { value: &'a mut T }
 fn from_result[T](target: Result[&mut T,I64], value:T)->void {
-    match target { Ok(slot) => { *slot=value }, Err(error) => {} }
+    match target { Ok(slot) => { deref slot=value }, Err(error) => {} }
 }
 fn from_record['a,T](holder: Pointer['a,T], value:T)->void {
     let Pointer { value:slot } = move holder
-    *slot=value
+    deref slot=value
 }
 fn main()->I64 {
     var n=1

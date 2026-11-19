@@ -135,11 +135,11 @@ fn parameterized_declaration_classification_preserves_shared_dags() {
 
 #[test]
 fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
-    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});*h.value=7;n}").unwrap();
+    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});deref h.value=7;n}").unwrap();
     for (code, source) in [
         (
             "B002",
-            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let h=Hold[&mut I64]{value:&mut n};n=2;*h.value}",
+            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let h=Hold[&mut I64]{value:&mut n};n=2;deref h.value}",
         ),
         (
             "B003",
@@ -147,7 +147,7 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
         ),
         (
             "B004",
-            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->void{*h.value=2}\nfn main()->I64{0}",
+            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->void{deref h.value=2}\nfn main()->I64{0}",
         ),
         (
             "B002",

@@ -42,7 +42,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     for body in [
         "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:bytes(),b:2},n:3};I64.from(a.len())+b",
         "let e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
-        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match &mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);*b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
+        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match &mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
         "let Outer{..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
         "let Outer{inner:Inner{a:_,b:_},n:_,..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
     ] {
@@ -125,9 +125,9 @@ struct Inner['a]{parent:&'a mut I64,child:&'a mut I64}
 struct Outer['a]{inner:Inner['a]}
 fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
 "#;
-    check_source(&format!("{relocated}*child=3;*parent}}")).unwrap();
+    check_source(&format!("{relocated}deref child=3;deref parent}}")).unwrap();
     rejects(
-        &format!("{relocated}let child=&mut *parent;let read=*parent;*child+read}}"),
+        &format!("{relocated}let child=&mut deref parent;let read=deref parent;deref child+read}}"),
         "B002",
     );
     // Named extraction leaves the enclosing subtree incomplete for whole use.
@@ -243,8 +243,8 @@ fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})
     print_i64(I64.from(lend(&e).len()))?
-    let n=match &e{Event.Full(Outer{inner:Inner{n,data},..})=>{*n+I64.from(data.len())}}
-    match &mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);*n=7;()}}
+    let n=match &e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+I64.from(data.len())}}
+    match &mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);deref n=7;()}}
     print_i64(n)?
     match e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}
     Ok(0)

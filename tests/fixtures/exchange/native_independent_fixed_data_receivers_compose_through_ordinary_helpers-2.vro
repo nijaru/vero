@@ -7,9 +7,9 @@ fn main()->Result[I64,IoError]{
  var x=1;var y=2
  {
   var a=&mut x;var b=&mut y
-  slots.exchange(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
-  slots.keep(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
-  slots.equivalent(&mut a,&mut b);print_i64(*a)?;print_i64(*b)?
+  slots.exchange(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
+  slots.keep(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
+  slots.equivalent(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
  }
  print_i64(x+y)?
  var z=3;var w=4
@@ -17,11 +17,11 @@ fn main()->Result[I64,IoError]{
   var left:List[&mut I64]=list();left.push(&mut x);left.push(&mut y)
   var right:List[&mut I64]=list();right.push(&mut z);right.push(&mut w)
   apply(&mut left,&mut right)
-  print_i64(*left[0])?;print_i64(*left[1])?
-  print_i64(*right[0])?;print_i64(*right[1])?
+  print_i64(deref left[0])?;print_i64(deref left[1])?
+  print_i64(deref right[0])?;print_i64(deref right[1])?
   apply(&mut left,&mut right)
-  print_i64(*left[0])?;print_i64(*left[1])?
-  print_i64(*right[0])?;print_i64(*right[1])?
+  print_i64(deref left[0])?;print_i64(deref left[1])?
+  print_i64(deref right[0])?;print_i64(deref right[1])?
  }
  x=5;y=6;z=7;w=8;print_i64(x+y+z+w)?;Ok(0)
 }

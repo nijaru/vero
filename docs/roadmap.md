@@ -558,6 +558,9 @@ owns meaning; this sequence chooses implementation order, not another specificat
 
 ### Source migration is semantic, not textual
 
+Explicit dereferencing now uses `deref` in the compiler. Borrow types and
+expressions still need the `ref`/`mut` syntax cutover and target-binding work.
+
 | Earlier construct | Semantic migration |
 |---|---|
 | Unmarked affine `x: T` reads | Choose `x: ref T`, a borrowed view by value, or genuine owned T from intent |

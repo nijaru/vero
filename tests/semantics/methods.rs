@@ -13,7 +13,7 @@ impl Counter {
     fn get(self:Counter)->I64 { self.value }
     fn len(self:Counter)->I64 { self.value }
     fn read_ref(c:&Counter)->I64 { c.value }
-    fn from['a](n:&'a I64)->Counter { Counter{value:*n} }
+    fn from['a](n:&'a I64)->Counter { Counter{value:deref n} }
     fn take(self:Counter)->I64 { self.value }
     fn add(self:&mut Counter,n:I64)->void { self.value=self.value+n }
     fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
@@ -24,20 +24,20 @@ impl Counter {
 }
 "#;
     for body in [
-        "var c=Counter.new(1);c.add(2);let n=c.get();let p=c.peek();*p+n",
+        "var c=Counter.new(1);c.add(2);let n=c.get();let p=c.peek();deref p+n",
         "var c=Counter.new(1);c.bump(2);var r=&mut c;r.bump(3);Counter.slot(&mut r);r.inspect()",
         "var c=Counter.new(1);let r=&c;r.get()",
         "var c=Counter.new(1);let r=&mut c;r.inspect();r.bump(2);0",
-        "let c=Counter.new(1);let p=c.peek['_]();*p",
+        "let c=Counter.new(1);let p=c.peek['_]();deref p",
         "let c=Counter.new(1);let n=c.take();c.get()+n",
         "let c=Counter.new(1);c.take()",
         "let c=Counter.new(1);Counter.read_ref(&c)",
         "var c=Counter.new(1);Counter.add(&mut c,2);Counter.get(c)",
         "var c=Counter.new(1);(&mut c).bump(2);c.get()",
         "var c=Counter.new(1);c.inspect()",
-        "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();*p+r.len()",
+        "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();deref p+r.len()",
         "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
-        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(&mut *p);p.inspect()",
+        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(&mut deref p);p.inspect()",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
@@ -57,8 +57,11 @@ impl Counter {
         ("let c=Counter.new(1);c.bump(2);0", "B004"),
         ("var c=Counter.new(1);c.slot();0", "T001"),
         ("var c=Counter.new(1);Counter.slot(&mut (&mut c));0", "B004"),
-        ("let p=Counter.new(1).peek();*p", "B003"),
-        ("let c=Counter.new(1);let p=c.peek['static]();*p", "B003"),
+        ("let p=Counter.new(1).peek();deref p", "B003"),
+        (
+            "let c=Counter.new(1);let p=c.peek['static]();deref p",
+            "B003",
+        ),
         (
             "var c=Counter.new(1);let r=&mut c;let p=&r;p.bump(1);0",
             "B004",
@@ -72,7 +75,10 @@ impl Counter {
             "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(p);p.inspect()",
             "B001",
         ),
-        ("var c=Counter.new(1);let p=c.peek();c.add(1);*p", "B002"),
+        (
+            "var c=Counter.new(1);let p=c.peek();c.add(1);deref p",
+            "B002",
+        ),
         ("var c=Counter.new(1);Counter.get()", "T001"),
         ("let c=Counter.new(1);c.new(2);0", "T001"),
         ("let c=Counter.new(1);let f=c.get;0", "T010"),

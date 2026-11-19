@@ -5,7 +5,7 @@ fn main()->Result[I64,IoError] {
     token.count=3
     print_i64(token.count)?
     print_i64(vault.secret(&token))?
-    print_i64(*vault.borrow(&token))?
+    print_i64(deref vault.borrow(&token))?
     let open=vault.Open{value:9}
     let vault.Open{value:opened}=open
     print_i64(opened)?

@@ -7,9 +7,9 @@ fn main()->Result[I64,IoError]{
   let out=pointees.forward(xs)
   let twice=pointees.forward(out)
   let composed=pointees.relay(twice)
-  print_i64(**composed[0])?
+  print_i64(deref deref composed[0])?
   let _=pointees.clear(composed)
  }
- print_i64(*ra)?;print_i64(*rb)?
+ print_i64(deref ra)?;print_i64(deref rb)?
  a=3;b=4;print_i64(a+b)?;Ok(0)
 }

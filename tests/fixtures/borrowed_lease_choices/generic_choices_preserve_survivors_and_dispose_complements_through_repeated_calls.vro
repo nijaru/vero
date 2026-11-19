@@ -13,22 +13,22 @@ fn exercise(first:Bool)->Result[I64,IoError]{
             var right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             if !first{swap(left.get_mut(),right.get_mut())}
             var selected=chooser.relay(first,Wrap{item:left},Wrap{item:right})
-            print_i64(**selected.item.get())?
+            print_i64(deref deref selected.item.get())?
             let spare=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             selected=chooser.relay(!first,selected,Wrap{item:spare})
-            print_i64(**selected.item.get())?
+            print_i64(deref deref selected.item.get())?
         }
         {
             let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-            print_i64(**lease.get())?
+            print_i64(deref deref lease.get())?
         }
         {
             let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}}
-            print_i64(**lease.get())?
+            print_i64(deref deref lease.get())?
         }
         {
             let lease=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(6)}}
-            print_i64(**lease.get())?
+            print_i64(deref deref lease.get())?
         }
     }
     print_i64(x+y+z)?;Ok(0)

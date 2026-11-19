@@ -148,7 +148,7 @@ cargo run --locked -- run examples/resources/views.vro
 
 It prints `A`, `A`, `B`, `A`, `AC`, `BD` on separate lines and exits zero.
 Collection cleanup returns the actual views to their pools for another checkout.
-Copying a ByteView through `*forwarded[0].get()` copies only the shared descriptor,
+Copying a ByteView through `deref forwarded[0].get()` copies only the shared descriptor,
 not a lease or buffer. That copy remains valid after both the collection and pools
 end. Only after its last use can the original buffers grow.
 

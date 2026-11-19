@@ -401,7 +401,7 @@ fn call_types_infer_from_arguments_later_numeric_uses_and_expected_results() {
 
 #[test]
 fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
-    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:&Row['owner],p:&'call I64,q:&I64)->I64{*p+*q}}\nfn main()->I64{0}").unwrap();
+    let program = crate::check_source("struct Row['data]{data:ByteView['data]}\nimpl['owner] Row['owner]{fn bind[T,'call](self:&Row['owner],p:&'call I64,q:&I64)->I64{deref p+deref q}}\nfn main()->I64{0}").unwrap();
     let function = program
         .signatures
         .iter()

@@ -19,7 +19,7 @@ fn alternatives_share_names_types_and_joint_match_coverage() {
         "enum E{A(I64),B(I64)};fn f(v:Result[E,Never])->I64{match v{Ok((E.A(n)|E.B(n)))=>{n}}}",
         "struct P{a:I64,b:I64};enum E{A(P),B(P)};fn f(v:E)->I64{match v{E.A(P{a:x,b:y})|E.B(P{b:y,a:x})=>{x+y}}}",
         "fn f['a](v:&'a mut Result[I64,I64])->&'a mut I64{match v{Ok(n)|Err(n)=>{n}}}",
-        "fn f(v:&Result[I64,I64])->I64{match v{Ok(var n)|Err(var n)=>{let v=*n;n=n;v}}}",
+        "fn f(v:&Result[I64,I64])->I64{match v{Ok(var n)|Err(var n)=>{let v=deref n;n=n;v}}}",
         "fn f[T](v:T)->T{match v{x|x=>{x}}}",
         "fn f(v:Result[Bool,Never])->I64{match v{Ok((true|(true|false)))=>{1}}}",
         "enum E{Dead(Never),Live};fn f(v:E)->I64{match v{E.Dead(_)|E.Live=>{1}}}",
@@ -84,7 +84,7 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "custom Drop",
         ),
         (
-            "fn f(v:&Result[I64,I64])->void{match v{Ok(var n)|Err(var n)=>{*n=1}}}",
+            "fn f(v:&Result[I64,I64])->void{match v{Ok(var n)|Err(var n)=>{deref n=1}}}",
             "B004",
             "",
         ),
@@ -94,7 +94,7 @@ fn alternatives_reject_changed_contracts_and_preserve_source_checks() {
             "",
         ),
         (
-            "struct Inner{n:I64};struct P['a]{direct:&'a I64,nested:&'a Inner};fn f['a](v:P['a])->I64{match v{P{direct:x,nested:_}|P{direct:_,nested:Inner{n:x}}=>{*x}}}",
+            "struct Inner{n:I64};struct P['a]{direct:&'a I64,nested:&'a Inner};fn f['a](v:P['a])->I64{match v{P{direct:x,nested:_}|P{direct:_,nested:Inner{n:x}}=>{deref x}}}",
             "T001",
             "same acquisition kind",
         ),
@@ -201,10 +201,10 @@ fn repeated()->void{
     }
 }
 enum Watched{A(I64),B(I64)}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{match &*self{Watched.A(n)|Watched.B(n)=>{let _=print_i64(*n)}}}}
+impl Drop for Watched{fn drop(self:&mut Watched)->void{match &deref self{Watched.A(n)|Watched.B(n)=>{let _=print_i64(deref n)}}}}
 struct Holder['d]{r:&'d mut Watched}
 fn detached['d](v:Holder['d])->&'d mut I64{match v{Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=>{n}}}
-fn once(counter:&mut I64)->P{*counter=*counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
+fn once(counter:&mut I64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
 fn main()->Result[I64,IoError]{
     var counter=0
     order(once(&mut counter));print_i64(counter)?
@@ -215,15 +215,15 @@ fn main()->Result[I64,IoError]{
     }))?
     let item=take(Err(Trace{n:51}));print_i64(item.n)?;let _=item
     var v:Result[I64,I64]=Err(60)
-    {let n=view(&mut v);*n=*n+1}
-    print_i64(match &v{Ok(n)|Err(n)=>{*n}})?
+    {let n=view(&mut v);deref n=deref n+1}
+    print_i64(match &v{Ok(n)|Err(n)=>{deref n}})?
     print_i64(classify(0))?;print_i64(classify(255))?
     let item=returned(P{a:Trace{n:71},b:Trace{n:72},tag:false})
     print_i64(item.n)?;let _=item
     let _=failed(P{a:Trace{n:81},b:Trace{n:82},tag:false})
     print_i64(jumped(P{a:Trace{n:85},b:Trace{n:86},tag:false}))?
     repeated()
-    {var watched=Watched.B(110);let n=detached(Holder{r:&mut watched});*n=111}
+    {var watched=Watched.B(110);let n=detached(Holder{r:&mut watched});deref n=111}
     Ok(0)
 }
 "#;

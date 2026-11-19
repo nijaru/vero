@@ -14,7 +14,7 @@ fn early() -> I64 {
     match (Trace { n: 80 }).flag() { true if { return 9 } => { 0 }, _ => { 0 } }
 }
 fn fail() -> Result[Bool, I64] { Err(91) }
-fn set_to(slot: &mut I64, value: I64) -> void { *slot = value }
+fn set_to(slot: &mut I64, value: I64) -> void { deref slot = value }
 fn prepare(owner: Trace, flag: Bool) -> Bool { let _ = owner; flag }
 fn head_return(exit: Bool) -> I64 {
     match prepare(Trace { n: 120 }, if exit { return 10 } else { true }) {

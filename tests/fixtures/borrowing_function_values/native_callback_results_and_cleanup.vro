@@ -1,13 +1,13 @@
 struct Row['data]{key:ByteView['data]}
 struct Edit['a]{counter:&'a mut I64,id:I64}
 impl['a] Drop for Edit['a]{
-    fn drop(self:&mut Edit['a])->void{*self.counter=*self.counter+1;let _=print_i64(self.id)}
+    fn drop(self:&mut Edit['a])->void{deref self.counter=deref self.counter+1;let _=print_i64(self.id)}
 }
 fn borrow[T](value:&T)->&T{value}
 fn relay[T](f:fnptr(&T)->&T,value:&T)->&T{f(value)}
 fn exclusive(value:&mut I64)->&mut I64{value}
 fn key['data](row:&Row['data])->ByteView['data]{row.key}
-fn read(value:&I64)->I64{*value}
+fn read(value:&I64)->I64{deref value}
 fn reader()->fnptr(&I64)->I64{read}
 fn identity[T](value:T)->T{value}
 fn discard[T](value:T)->I64{11}
@@ -20,9 +20,9 @@ fn abandon(counter:&mut I64)->Result[void,I64]{
 }
 fn main()->Result[void,IoError]{
     let n=3
-    print_i64(*relay(borrow,&n))?
+    print_i64(deref relay(borrow,&n))?
     var value=4
-    {let f:fnptr(&mut I64)->&mut I64=exclusive;let p=f(&mut value);*p=*p+1}
+    {let f:fnptr(&mut I64)->&mut I64=exclusive;let p=f(&mut value);deref p=deref p+1}
     print_i64(value)?
     var data=bytes()
     data.push(65)

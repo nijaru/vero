@@ -97,7 +97,7 @@ fn origin_omission_does_not_infer_types_or_bind_declaration_origins() {
         "type Ref['a]=&'a I64\nstruct Bad{value:Ref}",
         "type Bad=&'_ I64",
         "struct Bad{value:ByteView['_]}",
-        "fn elided(value:&I64)->&I64{value}\nfn main()->I64{let n=7;*elided['_](&n)}",
+        "fn elided(value:&I64)->&I64{value}\nfn main()->I64{let n=7;deref elided['_](&n)}",
     ] {
         let error = check_source(source)
             .err()

@@ -43,7 +43,7 @@ fn main() -> I64 {
         }
         first.value = 11
         second.value = 22
-        let _ = print_int(*first.key + first.value + *second.key + second.value)
+        let _ = print_int(deref first.key + first.value + deref second.key + second.value)
     }
     {
         var a = 5
@@ -60,9 +60,9 @@ fn main() -> I64 {
             Some(value) => { value },
             .None => { return 101 }
         }
-        *first.key = 11
-        *second.key = 22
-        let _ = print_int(*first.key + *second.key)
+        deref first.key = 11
+        deref second.key = 22
+        let _ = print_int(deref first.key + deref second.key)
     }
     {
         var tokens: List[Token] = list()

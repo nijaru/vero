@@ -168,7 +168,7 @@ fn detached_long_child_is_independent_of_the_replaced_current_slot() {
     let source = r#"
 fn detach['s,'d](slot:&'s mut &'d mut I64,spare:&'d mut I64)->&'d mut I64{
     let old=replace(slot,spare)
-    &mut *old
+    &mut deref old
 }
 fn main()->Result[I64,IoError]{
     var x=7;var y=9
@@ -176,10 +176,10 @@ fn main()->Result[I64,IoError]{
         var slot=&mut x
         {
             let child=detach(&mut slot,&mut y)
-            print_i64(*slot)?
-            *child=8;print_i64(*child)?
+            print_i64(deref slot)?
+            deref child=8;print_i64(deref child)?
         }
-        print_i64(*slot)?
+        print_i64(deref slot)?
     }
     print_i64(x+y)?;Ok(0)
 }
@@ -193,8 +193,8 @@ fn main()->Result[I64,IoError]{
         b"",
     );
     let invalid = source.replace(
-        "    &mut *old",
-        "    let child=&mut *old\n    *slot=old\n    child",
+        "    &mut deref old",
+        "    let child=&mut deref old\n    deref slot=old\n    child",
     );
     let error = vero::check_source(&invalid)
         .err()
@@ -252,14 +252,14 @@ fn relay['slot,'data](slot:&'slot mut &'data mut I64,child:&'data mut I64)->&'da
 fn exercise(first:Bool)->I64{
     var x=1;var y=2;var a=&mut x;var b=&mut y
     let args=if first{
-        Arguments{slot:&mut b,child:&mut *a}
+        Arguments{slot:&mut b,child:&mut deref a}
     }else{
-        Arguments{slot:&mut a,child:&mut *b}
+        Arguments{slot:&mut a,child:&mut deref b}
     }
     let Arguments{slot:slot,child:child}=args
     let result=relay(slot,child)
-    let observed=*a
-    *result=3
+    let observed=deref a
+    deref result=3
     observed
 }
 fn main()->I64{exercise(true)}
@@ -267,7 +267,7 @@ fn main()->I64{exercise(true)}
     for (source, conflicting_use) in [
         (backing.as_str(), "a.push(67)"),
         (getter.as_str(), "forwarded"),
-        (outside, "*a"),
+        (outside, "deref a"),
     ] {
         let error = vero::check_source(source)
             .err()

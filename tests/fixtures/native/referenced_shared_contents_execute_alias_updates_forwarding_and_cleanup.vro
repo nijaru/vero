@@ -14,11 +14,11 @@ fn independent['a](piece:ByteView['a])->ByteView['a]{
 }
 fn owned_piece['r,'a](owned:&'r Owned['a])->ByteView['a]{owned.piece}
 fn save_owned['a](owned:&'a mut Owned['a],piece:ByteView['a])->void{owned.piece=piece}
-fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{*slot=b"P";*slot}
+fn reset_slot['a](slot:&mut ByteView['a])->ByteView['static]{deref slot=b"P";deref slot}
 fn reset_row['a](row:&mut Row['a])->ByteView['static]{row.piece=b"Q";row.piece}
 fn reset_branch['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
-    if first {*slot=b"R"}else{*slot=b"S"}
-    *slot
+    if first {deref slot=b"R"}else{deref slot=b"S"}
+    deref slot
 }
 fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->void{
     row.piece=data.view()
@@ -26,8 +26,8 @@ fn release_row['a](row:&mut Row['a],data:&'a mut Bytes)->void{
     data.set(0,85)
 }
 fn release_slot['a](slot:&mut ByteView['a],data:&'a mut Bytes)->void{
-    *slot=data.view()
-    *slot=b"V"
+    deref slot=data.view()
+    deref slot=b"V"
     data.set(0,87)
 }
 fn main()->Result[I64,IoError] {
@@ -37,7 +37,7 @@ copy(&row)}
     let row:Row['static]=Row{piece:b"B",other:b"unused"}
     let pointer=&row
     print_view(nested(&pointer))?
-    print_view(*slot(pointer))?
+    print_view(deref slot(pointer))?
     let equal:&Row['static]=equivalent(pointer)
     print_view(equal.piece)?
     var left=bytes()
@@ -66,7 +66,7 @@ copy(&row)}
     var first=Row{piece:b"J",other:b"unused"}
     var second=Row{piece:b"K",other:b"unused"}
     var parent=&mut first
-    let child=&*parent
+    let child=&deref parent
     parent=&mut second
     print_view(child.piece)?
     parent.piece=b"L"

@@ -37,6 +37,13 @@ mod tests {
     }
 
     #[test]
+    fn dereference_spacing_is_distinct_from_multiplication() {
+        let formatted = format("fn f(p:&&I64)->I64{deref deref p*2}").unwrap();
+        assert!(formatted.contains("deref deref p * 2"));
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn contextual_cases_use_prefix_spacing_without_changing_member_dots() {
         let source = "fn f()->E{let .Some(.A)=E.Some(.A);return (.Some(.A))}";
         let expected =

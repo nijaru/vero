@@ -7,7 +7,7 @@ use vero::check_source;
 const HELPERS: &str = r#"
 fn discard[T](value:T)->void{}
 fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}
-fn overwrite[T](target:&mut T,value:T)->void{*target=value}
+fn overwrite[T](target:&mut T,value:T)->void{deref target=value}
 "#;
 
 #[test]
@@ -66,7 +66,7 @@ fn native_cleanup_of_borrowed_owners_releases_only_ended_occurrences() {
 {HELPERS}
 struct Edit['a]{{counter:&'a mut I64}}
 impl['a] Drop for Edit['a]{{
-    fn drop(self:&mut Edit['a])->void{{*self.counter=*self.counter+1}}
+    fn drop(self:&mut Edit['a])->void{{deref self.counter=deref self.counter+1}}
 }}
 fn discard_result[T](value:Result[T,I64])->void{{}}
 fn main()->I64{{
@@ -202,11 +202,11 @@ fn main()->I64{
 "#;
     for (operation, rejected) in [
         (
-            "let child=&*old.slot.item;discard(old);let _=child.len();0",
+            "let child=&deref old.slot.item;discard(old);let _=child.len();0",
             "old",
         ),
         (
-            "*old.slot=Slot{item:&mut fresh};fresh.push(70);let _=old.slot.item.len();0",
+            "deref old.slot=Slot{item:&mut fresh};fresh.push(70);let _=old.slot.item.len();0",
             "fresh.push(70)",
         ),
     ] {
@@ -262,7 +262,7 @@ fn main()->I64 {
 const PUBLISH: &str = r#"
 struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->void{*self.slot=self.item}
+    fn drop(self:&mut Publish['slot,'data])->void{deref self.slot=self.item}
 }
 "#;
 
@@ -293,10 +293,10 @@ fn main()->I64{{
     var untouched=&initial
     let before=slot
     {invocation}
-    let _=print_i64(*before)
-    let _=print_i64(*slot)
+    let _=print_i64(deref before)
+    let _=print_i64(deref slot)
     item=10
-    let _=print_i64(*before)
+    let _=print_i64(deref before)
     0
 }}
 "#
@@ -314,15 +314,15 @@ fn main()->I64{{
     for (code, body) in [
         (
             "B002",
-            "let initial=7;var item=9;var slot=&initial;discard(Publish{slot:&mut slot,item:&item});item=10;*slot",
+            "let initial=7;var item=9;var slot=&initial;discard(Publish{slot:&mut slot,item:&item});item=10;deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;{let item=9;discard(Publish{slot:&mut slot,item:&item})};*slot",
+            "let initial=7;var slot=&initial;{let item=9;discard(Publish{slot:&mut slot,item:&item})};deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;discard(Publish{slot:&mut slot,item:&9});*slot",
+            "let initial=7;var slot=&initial;discard(Publish{slot:&mut slot,item:&9});deref slot",
         ),
     ] {
         let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->I64{{{body}}}");
@@ -347,7 +347,7 @@ fn main()->I64{{
     var untouched=&initial
     consume(&mut untouched,Wrap{{value:Publish{{slot:&mut slot,item:&item}}}})
     item=10
-    *slot
+    deref slot
 }}
 "#
     );
@@ -367,11 +367,11 @@ fn opaque_cleanup_does_not_skip_known_siblings_or_held_results() {
     let declarations = r#"
 struct Mixed[T,'a]{value:T,view:&'a I64}
 struct Edit['a]{p:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.p=7}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{deref self.p=7}}
 struct Both[U,'a]{unknown:U,guard:Edit['a]}
 fn bad['a,T,U](out:T,discarded:U,p:&'a mut I64)->Mixed[T,'a]{
     let both=Both{unknown:discarded,guard:Edit{p:p}}
-    Mixed{value:out,view:&*both.guard.p}
+    Mixed{value:out,view:&deref both.guard.p}
 }
 fn main()->I64{0}
 "#;
@@ -381,7 +381,7 @@ fn main()->I64{0}
     assert_eq!(error.code, "B002", "{error:?}");
     let shared = declarations
         .replace("p:&'a mut I64", "p:&'a I64")
-        .replace("*self.p=7", "let _=print_i64(*self.p)");
+        .replace("deref self.p=7", "let _=print_i64(deref self.p)");
     check_source(&shared).unwrap();
 }
 
@@ -390,7 +390,7 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     for (code, source) in [
         (
             "B002",
-            "fn bad[T](var value:T,new:T)->T{let held=&value;value=new;let _=&*held;value}\nfn main()->I64{0}",
+            "fn bad[T](var value:T,new:T)->T{let held=&value;value=new;let _=&deref held;value}\nfn main()->I64{0}",
         ),
         (
             "B003",
@@ -410,9 +410,9 @@ fn main()->I64{{
     var n=7
     let other=2
     let graph=Graph{{parent:&mut n,child:&other}}
-    let child=&*graph.parent
+    let child=&deref graph.parent
     discard(graph)
-    *child
+    deref child
 }}
 "#
     );

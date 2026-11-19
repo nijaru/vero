@@ -6,7 +6,7 @@ pub fn attempt['slot,'view,'data,T](good:Bool,diagnostic:&'slot Diagnostic['view
 pub fn recover['slot,'view,'data,T](input:Result[T,Rejected['slot,'view,'data,T]])->T{
     input catch Rejected{item,state,diagnostic}=>{
         let _=state
-        match diagnostic.message{Ok(view)=>{let _=(*view).at(0)},Err(_)=>{}}
+        match diagnostic.message{Ok(view)=>{let _=(deref view).at(0)},Err(_)=>{}}
         item
     }
 }

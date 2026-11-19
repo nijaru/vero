@@ -16,19 +16,19 @@ fn exercise(swap_payloads:Bool,keep:Bool,keep_again:Bool)->Result[I64,IoError]{
             retainer.ignore(&mut slot);retainer.relay(keep,&mut slot);retainer.relay(true,&mut slot)
             match slot{
                 Ok(value)=>{
-                    print_i64(**value.item.left.get())?;print_i64(**value.item.right.get())?
+                    print_i64(deref deref value.item.left.get())?;print_i64(deref deref value.item.right.get())?
                     var mirrored:Result[I64,Wrap[Pair[pool.Lease[&mut I64]]]]=Err(value)
                     retainer.reverse(keep_again,&mut mirrored);retainer.reverse(true,&mut mirrored)
                     match &mirrored{
                         Ok(_)=>{print_i64(0)?},
-                        Err(value)=>{print_i64(**value.item.left.get())?;print_i64(**value.item.right.get())?}
+                        Err(value)=>{print_i64(deref deref value.item.left.get())?;print_i64(deref deref value.item.right.get())?}
                     }
                 },
                 Err(_)=>{print_i64(0)?}
             }
         }
-        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(**lease.get())?}
-        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(**lease.get())?}
+        {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}};print_i64(deref deref lease.get())?}
+        {let lease=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}};print_i64(deref deref lease.get())?}
     }
     print_i64(x+y)?;Ok(0)
 }

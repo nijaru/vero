@@ -12,10 +12,10 @@ fn exercise(good:Bool)->Result[I64,IoError]{
             let outcome=messages.attempt(good,diagnostic,left,right)
             let actual=messages.recover(outcome)
             message.push(33)
-            print_i64(**actual.get())?
+            print_i64(deref deref actual.get())?
         }
-        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(**lease.get())?}
-        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(**lease.get())?}
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?}
     }
     x=11;y=13;print_i64(x+y)?;print_view(message.view())?;print_view(b"\n")?
     Ok(0)

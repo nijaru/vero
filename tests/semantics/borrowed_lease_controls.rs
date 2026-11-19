@@ -6,7 +6,7 @@ const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_recovery/recover
 const CONTROLS: &str = r#"
 pub struct Decision { pub allow: Bool }
 pub fn scalar_control[T](good: &Bool, item: T, state: T) -> Result[T, Rejected[T]] {
-    attempt(*good, item, state)
+    attempt(deref good, item, state)
 }
 pub fn record_control[T](good: &Decision, item: T, state: T) -> Result[T, Rejected[T]] {
     attempt(good.allow, item, state)
@@ -68,7 +68,7 @@ fn imported_shared_controls_preserve_recovery_and_release_argument_loans() {
     let main = original
         .replace("var x = 7; var y = 9", "var x = 7; var y = 9; var control=recovery.Decision{allow:good}")
         .replace(
-            "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(**actual.get())?\n            let _ = actual",
+            "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(deref deref actual.get())?\n            let _ = actual",
             "recovery.discard_control(&control, left, right); control.allow=false",
         );
     assert!(main.contains("recovery.discard_control(&control, left, right)"));
@@ -101,11 +101,11 @@ fn main()->Result[I64,IoError]{{
             {between}
             let actual=recover(outcome)
             {retained}
-            print_i64(**actual.get())?
+            print_i64(deref deref actual.get())?
         }}
         {after}
-        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(**lease.get())?}}
-        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(**lease.get())?}}
+        {{let lease=a.checkout() catch _=>{{return Ok(3)}};print_i64(deref deref lease.get())?}}
+        {{let lease=b.checkout() catch _=>{{return Ok(4)}};print_i64(deref deref lease.get())?}}
     }}
     x=11;y=13
     Ok(0)
@@ -177,7 +177,7 @@ fn acquiring_a_shared_control_does_not_end_an_outside_holder() {
         "outside",
         "",
         "",
-        "control=false;print_i64(if *outside{1}else{0})?",
+        "control=false;print_i64(if deref outside{1}else{0})?",
     );
     reject_at(&source, "control=false", "control");
 }
@@ -194,7 +194,7 @@ fn main()->Result[I64,IoError]{{
     var a=Pool.new(&mut x);var b=Pool.new(&mut y)
     let left=a.checkout() catch _=>{{return Ok(1)}}
     let right=b.checkout() catch _=>{{return Ok(2)}}
-    let observer=&**left.get()
+    let observer=&deref deref left.get()
     let outcome=record_control(observer,left,right)
     let _=recover(outcome)
     Ok(0)

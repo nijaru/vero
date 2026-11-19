@@ -1,5 +1,5 @@
 struct Guard['a]{target:&'a mut int}
-impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{*self.target=*self.target+100}}
+impl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{deref self.target=deref self.target+100}}
 struct Parts['a]{guard:Guard['a],other:&'a mut int}
 fn exercise(flag:Bool,take_guard:Bool)->Result[void,IoError]{
     var a:int=0
@@ -8,7 +8,7 @@ fn exercise(flag:Bool,take_guard:Bool)->Result[void,IoError]{
         let parts=if flag{Parts{guard:Guard{target:&mut a},other:&mut b}}else{Parts{guard:Guard{target:&mut b},other:&mut a}}
         if take_guard{let _=parts.guard}
         let extracted=parts.other
-        *extracted=10
+        deref extracted=10
     }
     print_int(a)?
     print_int(b)?
@@ -25,7 +25,7 @@ fn selected(flag:Bool)->Result[void,IoError]{
             &mut a
         }else{parts.other}
     }
-    *result=10
+    deref result=10
     print_int(a)?
     print_int(b)?
     Ok(())
@@ -46,9 +46,9 @@ fn repair()->Result[void,IoError]{
         n=n+1
     }
     let whole=pointers
-    *extracted=11
-    *whole.first=22
-    *whole.second=33
+    deref extracted=11
+    deref whole.first=22
+    deref whole.second=33
     print_int(x)?
     print_int(y)?
     print_int(z)?

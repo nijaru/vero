@@ -39,7 +39,7 @@ pub fn run() -> Result[I64, IoError] {
             leases.push(right)
             let forwarded = forward(leases)
             # Copy the shared descriptor, not the buffer or the lease.
-            let saved = *forwarded[0].get()
+            let saved = deref forwarded[0].get()
             print_line(saved)?
             saved
         }
@@ -53,7 +53,7 @@ pub fn run() -> Result[I64, IoError] {
                     return Ok(3)
                 }
             }
-            print_line(*left.get())?
+            print_line(deref left.get())?
         }
         {
             let right = match second.checkout() {
@@ -64,7 +64,7 @@ pub fn run() -> Result[I64, IoError] {
                     return Ok(4)
                 }
             }
-            print_line(*right.get())?
+            print_line(deref right.get())?
         }
         saved
     }

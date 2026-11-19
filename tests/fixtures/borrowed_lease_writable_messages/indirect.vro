@@ -25,10 +25,10 @@ fn exercise(which:Bool)->Result[I64,IoError] {
         let selected=if which{&mut a}else{&mut b}
         let actual=rotate(selected,&left,&right)
         a.code=a.code+100;b.code=b.code+100
-        print_view(*actual.view)?;print_view(b"\n")?
+        print_view(deref actual.view)?;print_view(b"\n")?
         first.push(33);second.push(33)
         print_i64(a.code+b.code)?
-        if which{*a.note.view}else{*b.note.view}
+        if which{deref a.note.view}else{deref b.note.view}
     }
     print_view(saved)?;print_view(b"\n")?
     before.push(33);after.push(33)

@@ -1,6 +1,6 @@
 
 struct Edit['a]{value:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{*self.value=*self.value+1}}
+impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{deref self.value=deref self.value+1}}
 enum Work['a]{Empty,Left(Edit['a]),Right(Edit['a])}
 struct WorkPair['a]{left:Work['a],right:Work['a]}
 fn noop['a](left:Work['a],right:Work['a])->WorkPair['a]{WorkPair{left:move left,right:move right}}

@@ -14,8 +14,8 @@ fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
         "fn f(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}",
         "fn f(v:Bool)->void{let true|false=v else{return};()}",
         "fn f(v:Result[I64,I64])->I64{let x=9;let Ok(x)=v else{return x};x}",
-        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=v else{return 0};*x=*x+1;*x}",
-        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=&mut *v else{*v=Ok(1);return 0};*x}",
+        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=v else{return 0};deref x=deref x+1;deref x}",
+        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=&mut deref v else{deref v=Ok(1);return 0};deref x}",
         "fn f['a](v:&'a Result[I64,I64])->&'a I64{let Ok(x)=v else{loop{}};x}",
         "fn f(v:Result[I64,I64])->I64{let Ok(x)=v\nelse\n{return 0};x}",
         "fn f(v:I64)->Bool{loop{let x=v else{break 1};let _=x;break true}}",
@@ -93,12 +93,12 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "fn f(v:&mut Result[I64,I64])->void{let Ok(x)=&mut *v else{return};let _=replace(v,Err(2));*x=3;()}",
+            "fn f(v:&mut Result[I64,I64])->void{let Ok(x)=&mut deref v else{return};let _=replace(v,Err(2));deref x=3;()}",
             "B002",
             "",
         ),
         (
-            "fn f(v:&Result[&mut I64,I64])->void{let Ok(x)=v else{return};**x=1;()}",
+            "fn f(v:&Result[&mut I64,I64])->void{let Ok(x)=v else{return};deref deref x=1;()}",
             "B004",
             "",
         ),
@@ -108,7 +108,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "struct R{n:I64};impl R{fn get(self:&R)->Result[&I64,void]{Ok(&self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};*x}",
+            "struct R{n:I64};impl R{fn get(self:&R)->Result[&I64,void]{Ok(&self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};deref x}",
             "B003",
             "temporary owner",
         ),
@@ -118,7 +118,7 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "custom Drop",
         ),
         (
-            "struct Clear['a]{p:&'a mut Bytes};impl['a] Drop for Clear['a]{fn drop(self:&mut Clear['a])->void{*self.p=bytes()}};fn f['a](p:&'a mut Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
+            "struct Clear['a]{p:&'a mut Bytes};impl['a] Drop for Clear['a]{fn drop(self:&mut Clear['a])->void{deref self.p=bytes()}};fn f['a](p:&'a mut Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
             "B002",
             "live loan",
         ),
@@ -167,9 +167,9 @@ fn ordered(v:Pair)->I64{
 fn range(v:U8)->I64{let 1..=3=v else{return 8};0}
 fn empty_range(v:I64)->I64{let 2..=1=v else{return 1}}
 fn empty_payload(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}
-fn increment(v:&mut Result[I64,I64])->I64{let Ok(n)=v else{return -1};*n=*n+1;*n}
-fn reference(v:&Result[I64,I64])->I64{let Ok(n)=v else{return -2};*n}
-fn repair(v:&mut Result[I64,I64])->I64{let Ok(n)=&mut *v else{*v=Ok(20);return 0};*n}
+fn increment(v:&mut Result[I64,I64])->I64{let Ok(n)=v else{return -1};deref n=deref n+1;deref n}
+fn reference(v:&Result[I64,I64])->I64{let Ok(n)=v else{return -2};deref n}
+fn repair(v:&mut Result[I64,I64])->I64{let Ok(n)=&mut deref v else{deref v=Ok(20);return 0};deref n}
 fn borrowed(v:&Result[Trace,Trace])->void{let Ok(n)=v else{let _=print_i64(810);return};let _=n}
 fn looped()->I64{
     var i=0
@@ -198,11 +198,11 @@ fn auxiliary()->I64{
     n
 }
 struct Publish['s,'d]{sink:&'s mut Result[&'d I64,void],value:&'d I64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{*self.sink=Ok(self.value)}}
+impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}}
 fn published['a](n:&'a I64)->I64{
     var out:Result[&'a I64,void]=Err(())
     let Ok(_):Result[void,Publish]=Err(Publish{sink:&mut out,value:n}) else{
-        return match out{Ok(value)=>{*value},Err(_)=>{-3}}
+        return match out{Ok(value)=>{deref value},Err(_)=>{-3}}
     }
     0
 }

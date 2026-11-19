@@ -11,6 +11,6 @@ fn main() -> I64 {
     let first = advance(&mut slot, &mut b);
     let second = advance(&mut slot, &mut c);
     first.value = 11; second.value = 22; slot.value = 33;
-    let _ = print_int(*first.key + *second.key + first.value + second.value + slot.value);
+    let _ = print_int(deref first.key + deref second.key + first.value + second.value + slot.value);
     0
 }

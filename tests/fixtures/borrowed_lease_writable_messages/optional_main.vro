@@ -11,13 +11,13 @@ fn exercise['data](seed:ByteView['data])->Result[I64,IoError] {
             let right=b.checkout() catch _=>{return Ok(2)}
             let actual=optional_recovery.finish(&mut diagnostic,left,right)
             diagnostic.code=diagnostic.code+100
-            print_i64(**actual.get())?
+            print_i64(deref deref actual.get())?
         }
-        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(**lease.get())?}
-        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(**lease.get())?}
+        {let lease=a.checkout() catch _=>{return Ok(3)};print_i64(deref deref lease.get())?}
+        {let lease=b.checkout() catch _=>{return Ok(4)};print_i64(deref deref lease.get())?}
     }
     x=11;y=13;print_i64(x+y)?
-    let saved=match &diagnostic.message{Ok(view)=>{*view},Err(_)=>{b"?"}}
+    let saved=match &diagnostic.message{Ok(view)=>{deref view},Err(_)=>{b"?"}}
     print_view(saved)?;print_view(b"\n")?
     Ok(0)
 }

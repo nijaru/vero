@@ -27,7 +27,7 @@ fn root_remaining(flag:Bool)->U8{
     let value=if flag{Choice.Empty()}else{Choice.Value(n)}
     match value{Choice.Value(0..=255)=>{1},Choice.Value(_)=>{2},_=>{n}}
 }
-fn head['a](count:&mut I64,byte:&'a mut U8)->Event['a]{*count=*count+1;Event.Byte(byte)}
+fn head['a](count:&mut I64,byte:&'a mut U8)->Event['a]{deref count=deref count+1;Event.Byte(byte)}
 fn choose[T](value:Result[U8,T],fallback:T)->T{
     match value{Ok(0..=9)=>{fallback},Ok(_)=>{fallback},Err(owned)=>{owned}}
 }
@@ -83,7 +83,7 @@ fn main()->Result[I64,IoError]{
     var count=0
     let selected=match head(&mut count,&mut byte){
         Event.Byte(0..=9)=>{0},
-        Event.Byte(var descriptor)=>{*descriptor=41;I64.from(*descriptor)},
+        Event.Byte(var descriptor)=>{deref descriptor=41;I64.from(deref descriptor)},
         Event.Other(owner)=>{owner.n}
     }
     print_i64(selected)?;print_i64(count)?;print_i64(I64.from(byte))?
@@ -95,10 +95,10 @@ fn main()->Result[I64,IoError]{
     let third=choose(Err(Trace{n:63}),Trace{n:64});let _=third
     var flag=true
     let descriptor=&mut flag
-    let event:Result[&mut Bool,I64]=Ok(&mut *descriptor)
+    let event:Result[&mut Bool,I64]=Ok(&mut deref descriptor)
     let _=match &event{Ok(false)=>{0},Ok(true)=>{1},Err(_)=>{2}}
-    let _=match event{Ok(false)=>{0},Ok(value)=>{*value=false;1},Err(_)=>{2}}
-    print_i64(if *descriptor{1}else{0})?
+    let _=match event{Ok(false)=>{0},Ok(value)=>{deref value=false;1},Err(_)=>{2}}
+    print_i64(if deref descriptor{1}else{0})?
 "#,
     );
     for (name, min, max) in kinds {

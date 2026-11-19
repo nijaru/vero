@@ -17,7 +17,7 @@ impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 fn replace_item[T](value:Result[T,I64],replacement:T)->T{
     match value{Ok(var item)=>{item=replacement;item},Err(_)=>{replacement}}
 }
-fn read(value:&Number)->I64{match value{Number.Value(n)=>{*n}}}
+fn read(value:&Number)->I64{match value{Number.Value(n)=>{deref n}}}
 fn main()->Result[I64,IoError]{
     let Outer{pair:Pair{left:var left,right},other}=Outer{pair:Pair{left:2,right:3},other:5}
     left=left+right
@@ -40,10 +40,10 @@ fn main()->Result[I64,IoError]{
     },Message.Empty=>{()}}
     var number=Number.Value(23)
     let other=29
-    match &number{Number.Value(var slot)=>{slot=&other;print_i64(*slot)?;()}}
-    match &mut number{Number.Value(slot)=>{*slot=37;()}}
+    match &number{Number.Value(var slot)=>{slot=&other;print_i64(deref slot)?;()}}
+    match &mut number{Number.Value(slot)=>{deref slot=37;()}}
     var other=41
-    match &mut number{Number.Value(var slot)=>{slot=&mut other;*slot=43;()}}
+    match &mut number{Number.Value(var slot)=>{slot=&mut other;deref slot=43;()}}
     print_i64(other)?
     print_i64(read(&number))?
     {
@@ -82,7 +82,7 @@ fn pattern_writability_does_not_upgrade_siblings_references_or_ownership() {
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match &value{E.Value(var n)=>{*n=2;0}}}",
+            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match &value{E.Value(var n)=>{deref n=2;0}}}",
             "B004",
         ),
         (

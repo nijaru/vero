@@ -568,7 +568,7 @@ fn main()->I64{0}
             r#"
 fn lazy['a,'slot](target:&'slot mut List[&'a I64],flag:Bool)->int
 where 'a:'slot{
-    if flag{*target=list()}
+    if flag{deref target=list()}
     target.len()
 }
 fn pick['a,'slot](flag:Bool,left:&'slot mut List[&'a I64],
@@ -619,8 +619,8 @@ fn main()->I64{0}
         let program = crate::check_source(&format!(
             r#"
 {TYPES}
-fn mutate(choice:&mut Choice)->void{{*choice=Choice.Full(Leaf{{n:1}})}}
-fn write(target:&mut Choice)->void{{*target=Choice.Full(Leaf{{n:2}})}}
+fn mutate(choice:&mut Choice)->void{{deref choice=Choice.Full(Leaf{{n:1}})}}
+fn write(target:&mut Choice)->void{{deref target=Choice.Full(Leaf{{n:2}})}}
 fn probe()->I64{{
     var choice=Choice.Empty
     let old=replace(&mut choice,Choice.Full(Leaf{{n:0}}))
@@ -677,12 +677,12 @@ impl Drop for Leaf{fn drop(self:&mut Leaf)->void{}}
 enum Inner{Empty,Full(Leaf)}
 enum Outer{A(Inner),B(Inner),C(Inner)}
 fn get(value:&Outer)->&Inner{match value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
-fn get_mut(value:&mut Outer)->&mut Inner{match &mut *value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
+fn get_mut(value:&mut Outer)->&mut Inner{match &mut deref value{Outer.A(inner)=>{inner},Outer.B(inner)=>{inner},Outer.C(inner)=>{inner}}}
 fn probe()->I64{
     var outer=Outer.C(Inner.Empty)
     let selected=get(&outer)
     match selected{Inner.Empty=>{},Inner.Full(leaf)=>{}};
-    *get_mut(&mut outer)=Inner.Empty
+    deref get_mut(&mut outer)=Inner.Empty
     let moved=move outer
     0
 }
@@ -782,8 +782,8 @@ fn main()->I64{0}
             r#"
 {TYPES}
 fn probe(target:&mut &mut Choice,flag:Bool)->void{{
-    if flag{{**target=Choice.Empty}}
-    match &mut **target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
+    if flag{{deref deref target=Choice.Empty}}
+    match &mut deref deref target{{Choice.Empty=>{{}},Choice.Full(leaf)=>{{}}}}
 }}
 fn main()->I64{{0}}
 "#

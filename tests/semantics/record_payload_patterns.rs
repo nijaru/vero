@@ -66,7 +66,7 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "",
         ),
         (
-            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f(v:&E)->void{let _=match v{E.Full(R{flag:true,n})=>{*n=1},_=>{()}}}",
+            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f(v:&E)->void{let _=match v{E.Full(R{flag:true,n})=>{deref n=1},_=>{()}}}",
             "B004",
             "",
         ),
@@ -148,7 +148,7 @@ impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
 struct Package{first:Trace,flag:Bool,code:U8,last:Trace}
 enum Event{Data(Package),Other(Trace)}
 fn head(count:&mut I64)->Event{
-    *count=*count+1
+    deref count=deref count+1
     Event.Data(Package{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}})
 }
 fn select(v:Event)->I64{
@@ -177,7 +177,7 @@ fn project['d](v:Borrow['d])->&'d mut I64{
 }
 fn inspect(v:&Borrow)->I64{
     match v{
-        Borrow.Full(Layer{inner:Watched{flag:true,code:10..=255,value}})=>{*value},
+        Borrow.Full(Layer{inner:Watched{flag:true,code:10..=255,value}})=>{deref value},
         Borrow.Full(_)=>{0},Borrow.Empty=>{0}
     }
 }
@@ -211,7 +211,7 @@ fn main()->Result[I64,IoError]{
         let v=Borrow.Full(Layer{inner:&mut watched})
         print_i64(inspect(&v))?
         let value=project(v)
-        *value=60
+        deref value=60
     }
 "#;
 

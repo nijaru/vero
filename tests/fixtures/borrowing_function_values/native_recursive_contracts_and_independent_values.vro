@@ -8,7 +8,7 @@ fn ignored_factory()->Callback{ignored}
 fn ignored()->ByteView['static]{independent(ignored_factory())}
 fn literal_factory()->Callback{base}
 
-fn set[T](slot:&mut T,value:T)->void{*slot=value}
+fn set[T](slot:&mut T,value:T)->void{deref slot=value}
 fn replaced()->ByteView['static]{
     var callback:Callback=replaced
     set(&mut callback,base)
@@ -38,7 +38,7 @@ fn chain()->Chain{Chain{next:chain,id:9}}
 
 fn main()->I64{
     let n=7
-    let _=print_i64(*relay(&n))
+    let _=print_i64(deref relay(&n))
     let _=print_i64(I64.from(ignored().len()))
     let callback=literal_factory()
     let _=print_i64(I64.from(callback().len()))

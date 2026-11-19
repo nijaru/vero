@@ -22,7 +22,7 @@ print_view(b"\n")?
 let n=7
 var refs:List[&I64]=list()
 refs.push(&n)
-print_i64(*refs[0])?
+print_i64(deref refs[0])?
 var wrapped:List[Result[ByteView,void]]=list()
 wrapped.push(Ok(b"wrapped\n"))
 wrapped.push(Err(()))

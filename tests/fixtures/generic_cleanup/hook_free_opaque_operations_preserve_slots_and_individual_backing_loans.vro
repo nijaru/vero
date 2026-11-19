@@ -7,7 +7,7 @@ fn pair[T](left: T, right: T) -> Pair[T] {
 fn consume[T](var values: Pair[T]) -> void {
     swap(&mut values.left, &mut values.right)
 }
-fn install[T](slot: &mut T, incoming: T) -> void {*slot = incoming}
+fn install[T](slot: &mut T, incoming: T) -> void {deref slot = incoming}
 fn exchange[T](slot: &mut T, incoming: T) -> T {replace(slot, incoming)}
 fn discard[T](value: T) -> void {}
 fn consume_list[T](values: List[T]) -> void {}

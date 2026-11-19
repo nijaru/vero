@@ -11,7 +11,7 @@ fn sources(text: bool, reset: bool) -> (String, String) {
     if reset {
         helper = helper.replace(
             "    diagnostic.code=diagnostic.code+1\n",
-            "    let previous=replace(&mut *diagnostic,Diagnostic{code:0,message:replacement})\n    let _=previous\n    diagnostic.code=diagnostic.code+1\n",
+            "    let previous=replace(&mut deref diagnostic,Diagnostic{code:0,message:replacement})\n    let _=previous\n    diagnostic.code=diagnostic.code+1\n",
         );
     }
     if text {
@@ -170,8 +170,8 @@ fn abandoned_calls_return_acquired_leases_without_destroying_the_borrowed_observ
             "after.view(),left,{if cancel{break};right})",
         )
         .replace(
-            "                print_i64(**actual.get())?",
-            "                print_i64(**actual.get())?\n                break",
+            "                print_i64(deref deref actual.get())?",
+            "                print_i64(deref deref actual.get())?\n                break",
         );
     assert!(main.contains("if cancel{break}"));
     let directory = Directory::new();

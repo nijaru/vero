@@ -20,7 +20,7 @@ fn shared_keys() -> void {
     let second = nested.advance(&mut link, &mut sc)
     first.value = 11;
     second.value = 22
-    let _ = print_int(*first.key + *second.key + first.value + second.value)
+    let _ = print_int(deref first.key + deref second.key + first.value + second.value)
 }
 
 struct ExclusiveCell['key] {
@@ -43,9 +43,9 @@ fn exclusive_keys() -> void {
     let second = nested.advance(&mut link, &mut sc)
     first.value = 11;
     second.value = 22
-    *first.key = 11;
-    *second.key = 22
-    let _ = print_int(*first.key + *second.key + first.value + second.value)
+    deref first.key = 11;
+    deref second.key = 22
+    let _ = print_int(deref first.key + deref second.key + first.value + second.value)
 }
 
 fn swapped_descriptors() -> void {
@@ -63,7 +63,7 @@ fn swapped_descriptors() -> void {
     let second = nested.advance_swapped(&mut link, &mut sc)
     first.value = 11;
     second.value = 22
-    let _ = print_int(*first.key + *second.key + first.value + second.value)
+    let _ = print_int(deref first.key + deref second.key + first.value + second.value)
 }
 
 fn main() -> I64 {

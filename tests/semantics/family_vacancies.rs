@@ -11,7 +11,7 @@ fn identity[T](value:T)->T{value}
 fn relay[T,E](error:E)->Result[T,E]{identity(empty[T,E](error))}
 fn nested[T]()->Result[Maybe[T],I64]{Ok(Maybe.Empty)}
 fn discard_source[T,U](value:U)->Result[T,I64]{Err(0)}
-fn fill[T](slot:&mut Result[T,I64],value:T)->void{*slot=Ok(value)}
+fn fill[T](slot:&mut Result[T,I64],value:T)->void{deref slot=Ok(value)}
 fn choose[T](value:T,flag:Bool)->Result[T,I64]{
     if flag{empty[T,I64](0)}else{Ok(value)}
 }
@@ -61,7 +61,7 @@ fn main()->I64{{
     let _=print_i64(n)
     var slot=empty[&mut I64,I64](0)
     fill(&mut slot,&mut n)
-    match slot{{Ok(value)=>{{*value=8}},Err(error)=>{{}}}}
+    match slot{{Ok(value)=>{{deref value=8}},Err(error)=>{{}}}}
     let _=print_i64(n)
     0
 }}
@@ -107,7 +107,7 @@ fn slot(value:&mut Result[I64,I64])->&mut Result[I64,I64]{{value}}
 fn main()->I64{{
     var value:Result[I64,I64]=Ok(1)
     let pointer=slot(&mut value)
-    *pointer=empty[I64,I64](0)
+    deref pointer=empty[I64,I64](0)
     let pointer=slot(&mut value)
     let previous=replace(pointer,empty[I64,I64](2))
     match previous{{Ok(number)=>{{let _=print_i64(number)}},Err(number)=>{{let _=print_i64(number)}}}}

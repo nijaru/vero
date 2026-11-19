@@ -14,16 +14,16 @@ fn main()->Result[I64,IoError]{
                 if round==1{items=helpers.clear(items)}
                 items=helpers.relay(items)
                 items=helpers.relay(items)
-                if round==0{print_i64(**items[0].get())?;print_i64(**items[1].get())?}
+                if round==0{print_i64(deref deref items[0].get())?;print_i64(deref deref items[1].get())?}
                 else{print_int(items.len())?}
             }
             {
                 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
-                print_i64(**left.get())?
+                print_i64(deref deref left.get())?
             }
             {
                 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-                print_i64(**right.get())?
+                print_i64(deref deref right.get())?
             }
             round=round+1
         }
