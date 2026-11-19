@@ -3861,8 +3861,10 @@ helper's warning/refusal outcomes; an aliased try_unwrap call is runtime refusal
 not a static rejection. No cleanup or refusal rolls back earlier effects. Reader
 count exhaustion refuses without changing state or allocating. Nested cell mutation
 under an outer read guard remains explicit and legal, not evidence of deep purity.
-Concurrent payload use requires a separate synchronization contract; atomic root
-counts alone provide no permission. These are source obligations, not executed tests.
+These traces require no concurrent claim access or atomic count guarantee. The
+closed-root observation still holds on synchronous reentry, including when cleanup
+releases another weak claim. Cross-executor claim use needs its own contract.
+These are source obligations, not executed tests.
 
 ## Inherited implementation contracts
 

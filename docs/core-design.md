@@ -1704,8 +1704,9 @@ reentrant cleanup cannot resurrect the root. Physical reclamation uses its recor
 allocator and is subject to the control-block lifetime below.
 Nested destruction follows the ordinary specified field order. It is not deferred
 to an unspecified collector, worker, or later allocation. Count overflow traps
-rather than wrapping. Duplication allocates no backing and calls no user copy hook;
-its retain may still require an atomic operation. Stack exhaustion has the fatal,
+rather than wrapping. Duplication allocates no backing and calls no user copy hook.
+It retains managed backing when present; it need not perform an atomic operation.
+Stack exhaustion has the fatal,
 no-unwind policy rather than a recoverable destructor channel.
 
 
@@ -1721,8 +1722,9 @@ runs T's ordered cleanup. A live root borrow keeps a strong handle alive, so ano
 handle can be released without destroying that borrowed payload. Unique extraction
 succeeds only when no other strong claim survives; together with the source handle's
 ordinary borrow check, that establishes a ready owned T on success. It does not
-silently remove a child loan or restore a suspended payload. Weak upgrades race
-through that same atomic transition and cannot revive an extracted payload.
+silently remove a child loan or restore a suspended payload. Unique extraction
+closes weak upgrades before handing out T, just as final release closes them before
+running T's cleanup.
 
 Track the root's embedded origins and possible T-cleanup uses through every handle.
 Last release may publish a borrowed resource into continuing storage exactly as T's
@@ -1768,10 +1770,14 @@ unique extraction, including reentrant cleanup that releases the last weak handl
 Reclaim the control block only after teardown and all weak claims end. If payload
 and control block share an allocation, that allocation also waits for both; this
 never delays logical payload destruction. Strong cycles are not collected and can retain resources indefinitely; weak
-edges or explicit cycle breaking are the application's responsibility. Weak upgrade
-and strong-count changes are synchronized. Ownership counts are atomic; this does
-not synchronize payload mutation or make arbitrary T safe to send or share.
-Concurrency APIs and their transfer proofs remain a later qualification boundary.
+edges or explicit cycle breaking are the application's responsibility.
+Managed backing is execution-confined in this baseline: no interface permits
+concurrent access to a root's claims, including via distinct handles, weak upgrade,
+or cleanup on another executor. Counts may therefore use non-atomic updates.
+Single-execution reentry remains legal, so closing the root before payload cleanup
+or extraction is still required. A future API that permits concurrent claims must
+specify transfer, synchronization and cleanup together; an atomic implementation
+of these counts would not itself publish any such permission.
 
 Consuming `try_unwrap` returns the actual T when the caller owns the only strong
 handle; otherwise it returns the actual unchanged strong handle as refusal data.
@@ -1877,7 +1883,7 @@ origin covariance where T permits, retaining its actual control and storage leas
 this never retags or exposes the underlying invariant cell, nor introduces T-dependent
 writeback or destruction through its protocol token. None of these types is Copy. Nested cells may still mutate under an outer read guard: shared is not deep
 immutability or purity. No concurrent payload-sharing permission follows from this
-single-execution protocol or from atomic Shared reference counts.
+single-execution protocol or from implementation details of Shared reference counting.
 
 Shared[BorrowCell[T]] permits explicit shared identity. Copying/releasing another
 strong handle or attempting acquisition requires protocol usability, not hidden
@@ -4300,6 +4306,8 @@ affine mutable UTF-8 buffer. Bytes remains affine arbitrary-byte storage; TextVi
 is a nonowning validated view. Literal text remains static TextView; explicit
 Text.from_static gives it an owning static-backed value without allocation.
 Text.new is empty and allocation-free. Copy retains backing, not a byte snapshot.
+Managed Text backing follows the same execution confinement as Shared; literal
+static backing needs no reference count.
 Lengths/offsets are int byte counts. count_scalars scans; grapheme segmentation and
 normalization remain separate work. as_bytes is constant-time shared access.
 Safe validated text never exposes mutable raw bytes. Text/TextBuilder and their
@@ -5273,7 +5281,7 @@ new syntax. The extension architecture separates four admission questions:
 | Proof | What it must establish; what it does not imply |
 |---|---|
 | Ownership/access | Ready initialized ownership and compatible actual loans; not concurrent or device safety |
-| Concurrent transfer/sharing | Permitted cross-executor transfer/shared use, including cleanup executor affinity; not implied by Copy, shared references or atomic reference counts |
+| Concurrent transfer/sharing | Permitted cross-executor transfer/shared use, including cleanup executor affinity; not implied by Copy, shared references or the representation of reference counts |
 | Representation/address accessibility | Target-relative layout and reachable address spaces; origins establish validity, not host/device accessibility |
 | Supported operations | Acquisition, invocation, replacement, error construction and recursive cleanup must all be supported |
 

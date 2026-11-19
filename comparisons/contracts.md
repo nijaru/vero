@@ -1806,6 +1806,11 @@ compiler's structural Copy support does not implement that managed contract. The
 strong/weak claims, payload/storage leases, conditional final-payload cleanup,
 overflow, cycles and recoverable owner-preserving operations. Those are language
 and library decisions, not conclusions established by the foreign native controls.
+The registry distinguishes closing a root from synchronizing its counts: its
+reentrant destructor must see a closed root even in a single execution. Giving
+that execution atomic counts would preserve the trace but would neither make the
+cell concurrently shareable nor qualify concurrent weak upgrades. The baseline
+confines claims to one execution and leaves count representation unspecified.
 
 Unique recovery must consume the actual named claim: `(move shared).try_unwrap()`.
 Ordinary acquisition of a named Copy handle would retain another claim, preserving
@@ -1813,6 +1818,14 @@ the original and preventing an assumed uniqueness success. Source last use and
 consume-callability do not force transfer. Fresh results flow without an artificial
 second claim. Recovery still checks full compatible backing and outstanding loans;
 forced move is not permission to extract through a live borrow.
+
+An affine-handle rewrite makes all three registry installs spell `events.share()`:
+each install creates a genuine second owner for the retired entry. Conversely,
+the `Text` transfer from interpolation through `Ok` into a retained report needs
+no second owner; that rewrite removes the forced moves there. Borrowed formatting
+changes in neither model. Generic code that intentionally forks an owner could
+no longer rely on `Copy` for these types; it would need an explicit operation or
+capability. This is a source trade-off, separate from the counter representation.
 
 Immutable persistent data beside affine mutable storage preserves the latter's
 explicit reserve/recovery guarantees. No implicit COW allocation is inserted into
