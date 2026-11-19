@@ -83,14 +83,17 @@ fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContrac
     {
         return false;
     }
-    let mut result = &contract.result;
-    if let Ty::Result(ok, error) = result {
-        result = match (ok.as_ref(), error.as_ref()) {
-            (Ty::Unit | Ty::Never, error) => error,
-            (ok, Ty::Unit | Ty::Never) => ok,
-            _ => return false,
-        };
+    // Result arms are exclusive, so each can carry one whole opaque owner.
+    // This does not qualify products with coexisting opaque owners.
+    match &contract.result {
+        Ty::Result(ok, error) => [ok.as_ref(), error.as_ref()]
+            .into_iter()
+            .all(|arm| matches!(arm, Ty::Unit | Ty::Never) || whole_result_arm(program, arm)),
+        result => whole_result_arm(program, result),
     }
+}
+
+fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
     let mut ty = result.clone();
     let mut depth = 0;
     while let Ty::Record(id, _) = ty {

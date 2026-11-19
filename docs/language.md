@@ -872,7 +872,8 @@ result publishes no value at all. These rules use the result type, not what the
 callback happens to construct, and do not remove argument checks.
 
 An imported generic helper can pass its whole owned parameters to a callback and
-return the callback's result unchanged, including `Result[void, Refused[T]]`.
+return the callback's result unchanged. A `Result` can carry one whole generic
+owner in each arm, including inside a record such as `Refused[T]`.
 The result can carry a loan from a differently typed input, or be a fresh owner
 with no input loans. The checker uses the instantiated callback contract, not the
 selected target's body. See the [generic retry example](../tests/fixtures/result_recovery/row_step/generic_retry_main.vro).

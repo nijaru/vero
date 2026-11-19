@@ -9,6 +9,14 @@ pub fn attempt[T, S](
     outcome
 }
 
+pub fn advance[T](policy: fnptr(T) -> Result[T, T], row: T) -> Result[T, T] {
+    policy(row)
+}
+
+pub fn choose[T](policy: fnptr(T, T) -> Result[T, Refused[T]], first: T, second: T) -> Result[T, Refused[T]] {
+    policy(first, second)
+}
+
 pub fn fresh[T](policy: fnptr() -> T) -> T {
     return policy()
 }

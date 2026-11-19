@@ -385,6 +385,10 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "whole-value relay boundary",
         ),
         (
+            "fn bad[T](first:T,second:T,policy:fnptr(T,T)->Result[(T,T),T])->Result[(T,T),T]{policy(first,second)}",
+            "returning an owned value of a type parameter",
+        ),
+        (
             "struct Factory[T]{make:fnptr(I64)->T}",
             "returning an owned value of a type parameter",
         ),

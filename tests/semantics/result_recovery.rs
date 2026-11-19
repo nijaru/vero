@@ -192,6 +192,39 @@ fn imported_generic_policy_relays_actual_refusal_and_fresh_owners() {
 }
 
 #[test]
+fn imported_policy_returns_owned_success_and_refusal_in_separate_arms() {
+    let directory = Directory::new();
+    directory.write(
+        "generic_retry.vro",
+        include_str!("../fixtures/result_recovery/row_step/generic_retry.vro"),
+    );
+    let source = include_str!("../fixtures/result_recovery/row_step/generic_outcome_main.vro");
+    let entry = directory.write("main.vro", source);
+    let binary = directory.build_file(&entry, "generic-outcome");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"20\n10\n10\n20\n30\n",
+        b"",
+    );
+
+    for target in ["deref row.target = 31", "deref row.target = 41"] {
+        for write in ["a = 7", "b = 7"] {
+            assert_eq!(source.matches(target).count(), 1);
+            let invalid = source.replace(target, &format!("{write}; {target}"));
+            let entry = directory.write("main.vro", &invalid);
+            let error = vero::compile(&entry)
+                .err()
+                .expect("either loan may survive in either arm");
+            assert!(
+                error.contains("B002: live loan") && error.contains(write),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
 fn fixed_policy_origin_preserves_exclusive_refusal_from_either_input() {
     let source =
         include_str!("../fixtures/result_recovery/row_step/callback_exclusive_replacement.vro");

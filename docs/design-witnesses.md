@@ -2967,9 +2967,8 @@ numeric tags or a private helper body.
 
 Before the full fold, qualify the refactor of the [native borrowed-row caller](../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
 that changes only its forwarding helper to the following shape. The
-[imported generic retry relay](../tests/fixtures/result_recovery/row_step/generic_retry.vro)
-currently qualifies one ownership-bearing result arm; the two-arm shape below
-remains a design witness.
+[imported outcome fixture](../tests/fixtures/result_recovery/row_step/generic_outcome_main.vro)
+exercises both arms through the generic helper.
 
 ```vero
 fn advance[T](callback: fnptr(T) -> Result[T, T], row: T) -> Result[T, T] {
