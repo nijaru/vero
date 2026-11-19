@@ -1,8 +1,0 @@
-# The predicate inspects the item; only this helper decides where it goes.
-pub fn admit[T](item: T, accepts: fnptr(&T) -> Bool) -> Result[T, T] {
-    if accepts(&item) {
-        Ok(item)
-    } else {
-        Err(item)
-    }
-}
