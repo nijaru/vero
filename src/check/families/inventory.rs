@@ -185,7 +185,9 @@ fn fixed_ports(
 }
 
 pub(super) fn transports(program: &CheckedProgram, signature: &Signature) -> Vec<super::Transport> {
-    if signature.parameters.types.is_empty() {
+    if signature.parameters.types.is_empty()
+        || super::super::function_pointers::can_produce_family(program, signature)
+    {
         return vec![];
     }
     let mut terms = signature
@@ -255,7 +257,11 @@ pub(super) fn opaque_effects(
 ) -> super::OpaqueEffects {
     use super::OpaqueEffects;
 
-    if signature.parameters.types.is_empty() {
+    if signature.parameters.types.is_empty()
+        || super::super::function_pointers::can_produce_family(program, signature)
+    {
+        // Without a closed source inventory, even equal counts can hide a
+        // disposal and a fresh owner. Select no inventory-based fast path.
         return OpaqueEffects::General;
     }
     let owned_or_general = || {

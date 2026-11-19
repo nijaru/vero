@@ -15,17 +15,58 @@ pub(super) fn validate(
     span: Span,
     complete: bool,
 ) -> Result<()> {
-    if !contains_pointer(program, root) {
-        return Ok(());
+    if visit_contracts(program, [root], |contract| {
+        contract_supported(program, contract, span, complete)?;
+        Ok(false)
+    })?
+    .is_none()
+    {
+        return Err(super::aliases::size_limit(span));
     }
-    let mut pending = vec![root.clone()];
+    Ok(())
+}
+
+// A concrete target can create a replacement for a caller's rigid T. In
+// particular, equal input/output counts no longer prove conservation, nor do
+// they prove that an absent caller source makes a result impossible.
+pub(super) fn can_produce_family(program: &CheckedProgram, signature: &Signature) -> bool {
+    visit_contracts(
+        program,
+        signature.params.iter().map(|parameter| &parameter.ty),
+        |contract| Ok(has_family_result(program, contract)),
+    )
+    .unwrap_or(None)
+    .unwrap_or(true)
+}
+
+fn has_family_result(program: &CheckedProgram, contract: &PointerContract) -> bool {
+    program
+        .returnable_borrow_leaves(&contract.result)
+        .iter()
+        .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
+}
+
+fn visit_contracts<'a>(
+    program: &CheckedProgram,
+    roots: impl IntoIterator<Item = &'a Ty>,
+    mut visit: impl FnMut(&PointerContract) -> Result<bool>,
+) -> Result<Option<bool>> {
+    let mut pending = roots
+        .into_iter()
+        .filter(|ty| contains_pointer(program, ty))
+        .cloned()
+        .collect::<Vec<_>>();
+    // Match the previous left-to-right validation of independent roots.
+    pending.reverse();
     let mut seen = BTreeSet::new();
     while let Some(ty) = pending.pop() {
         if !seen.insert(ty.clone()) {
             continue;
         }
-        if let Ty::FunctionPointer(contract) = &ty {
-            contract_supported(program, contract, span, complete)?;
+        if let Ty::FunctionPointer(contract) = &ty
+            && visit(contract)?
+        {
+            return Ok(Some(true));
         }
         pending.extend(ty.terms().cloned());
         match &ty {
@@ -55,10 +96,10 @@ pub(super) fn validate(
             _ => {}
         }
         if seen.len() > super::aliases::MAX_EXPANDED_NODES {
-            return Err(super::aliases::size_limit(span));
+            return Ok(None);
         }
     }
-    Ok(())
+    Ok(Some(false))
 }
 
 fn contract_supported(

@@ -454,6 +454,32 @@ fn inventories_follow_the_supplied_contract_not_a_registered_declaration() {
 }
 
 #[test]
+fn callback_producer_disqualifies_inventory_based_owner_transport() {
+    let program =
+        crate::check_source("fn relay[T](item:T,_callback:fnptr(T)->void)->T{item}").unwrap();
+    let mut signature = program.signatures[0].clone();
+    let item = signature.params[0].ty.clone();
+    assert_eq!(
+        inventory::opaque_effects(&program, &signature),
+        OpaqueEffects::Preserved
+    );
+    assert_eq!(inventory::transports(&program, &signature).len(), 1);
+
+    // Construct the candidate interface directly: source admission must
+    // continue rejecting this shape until its invocation is modeled.
+    let Ty::FunctionPointer(mut callback) = signature.params[1].ty.clone() else {
+        panic!("policy pointer");
+    };
+    callback.result = Ty::Result(Box::new(Ty::Unit), Box::new(item));
+    signature.params[1].ty = Ty::Tuple(vec![Ty::Bool, Ty::FunctionPointer(callback)]);
+    assert_eq!(
+        inventory::opaque_effects(&program, &signature),
+        OpaqueEffects::General
+    );
+    assert!(inventory::transports(&program, &signature).is_empty());
+}
+
+#[test]
 fn suppliers_follow_rigid_parameters_and_declared_copy_exposure() {
     let program = crate::check_source(
         r#"

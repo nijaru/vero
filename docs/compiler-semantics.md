@@ -413,7 +413,11 @@ every supplied occurrence
 survives whole. This permits permutations and finite product/enum transport, including
 optional inputs whose empty case cannot return normally. It does not imply membership
 for `List[T] -> List[T]`, preservation on an error alternative lacking T, or conservation
-of one family when another can be destroyed.
+of one family when another can be destroyed. A callback input whose result can
+produce an opaque family disqualifies these inventory fast paths: a concrete
+target can destroy an input and return a replacement without changing the count.
+Source admission still rejects those callback results until their invocation
+and publication are checked.
 
 Such a call skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes
