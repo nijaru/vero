@@ -62,6 +62,48 @@ fn main() -> I64 { exercise(true); exercise(false); 0 }
 }
 
 #[test]
+fn imported_owned_loop_resumes_after_the_refused_item_without_replay() {
+    let directory = Directory::new();
+    directory.write(
+        "owned_loop.vro",
+        include_str!("../fixtures/result_recovery/row_step/owned_loop.vro"),
+    );
+    let source = include_str!("../fixtures/result_recovery/row_step/owned_loop_main.vro");
+    let entry = directory.write("main.vro", source);
+    let binary = directory.build_file(&entry, "owned-loop");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"100\n101\n10\n20\n30\n100\n101\n202\n10\n21\n30\n200\n201\n202\n10\n20\n30\n100\n101\n",
+        b"",
+    );
+
+    let invalid = source.replace(
+        "state.push(item)",
+        "state.push(item)\n                let _ = item",
+    );
+    assert_ne!(invalid, source);
+    let entry = directory.write("main.vro", invalid);
+    let error = vero::compile(&entry)
+        .err()
+        .expect("retry acquired the item");
+    assert!(error.contains("B001: item was moved"), "{error}");
+
+    let use_item = "deref failure.item.target = 42";
+    for backing in ["prefix", "current", "tail"] {
+        let write = format!("{backing} = 99");
+        let invalid = source.replace(use_item, &format!("{write}\n            {use_item}"));
+        assert_ne!(invalid, source);
+        let entry = directory.write("main.vro", invalid);
+        let error = vero::compile(&entry).err().expect("live recovery loan");
+        assert!(
+            error.contains("B002: live loan") && error.contains(&write),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
     let directory = Directory::new();
     install_row_fold(&directory);

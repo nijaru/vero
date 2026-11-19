@@ -1,0 +1,80 @@
+import "owned_loop.vro" as fold
+
+struct Row { id: I64, payload: List[U8] }
+impl Drop for Row { fn drop(self: mut Row) { let _ = print_i64(self.id) } }
+
+fn row(id: I64, byte: U8) -> Row {
+    var payload: List[U8] = list()
+    payload.push(byte)
+    Row { id, payload }
+}
+
+fn bounded(count: int) -> Bool {
+    let _ = print_int(100 + count)
+    count < 1
+}
+
+fn unbounded(count: int) -> Bool {
+    let _ = print_int(200 + count)
+    true
+}
+
+fn exercise(retry: Bool, limit: Bool) {
+    var items = fold.cursor[Row]()
+    items.push(row(10, b'A'))
+    items.push(row(20, b'B'))
+    items.push(row(30, b'C'))
+    let policy: fnptr(int) -> Bool = if limit { bounded } else { unbounded }
+    let outcome = fold.run(items, list(), policy)
+    match outcome {
+        Ok(rows) => { assert(not limit and rows.len() == 3) },
+        Err(failure) => {
+            assert(limit and failure.state.len() == 1)
+            assert(failure.state[0].id == 10 and failure.item.id == 20)
+            if retry {
+                let fold.Failure { state: var state, item: var item, remaining } = failure
+                item.id = 21
+                item.payload[0] = b'D'
+                state.push(item)
+                match fold.run(remaining, state, unbounded) {
+                    Ok(rows) => {
+                        assert(rows.len() == 3)
+                        assert(rows[0].id == 10 and rows[0].payload[0] == b'A')
+                        assert(rows[1].id == 21 and rows[1].payload[0] == b'D')
+                        assert(rows[2].id == 30 and rows[2].payload[0] == b'C')
+                    },
+                    Err(_) => { assert(false) },
+                }
+            }
+        },
+    }
+}
+
+struct LoanRow['a] { target: mut[a] I64 }
+
+fn exercise_loans() {
+    var prefix = 1
+    var current = 2
+    var tail = 3
+    var items = fold.cursor[LoanRow]()
+    items.push(LoanRow { target: mut prefix })
+    items.push(LoanRow { target: mut current })
+    items.push(LoanRow { target: mut tail })
+    match fold.run(items, list(), bounded) {
+        Err(failure) => {
+            deref failure.item.target = 42
+            assert(failure.state.len() == 1)
+            let _ = failure
+        },
+        Ok(_) => { assert(false) },
+    }
+    assert(prefix == 1 and current == 42 and tail == 3)
+}
+
+fn main() -> I64 {
+    exercise(false, true)
+    exercise(true, true)
+    exercise(false, false)
+    exercise_loans()
+    0
+}

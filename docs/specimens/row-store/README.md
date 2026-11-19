@@ -61,7 +61,11 @@ and packages its result with the accepted prefix and deferred tail without
 requiring Copy. A [second caller](../../../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
 selects the callback at runtime. In either arm all three returned exclusive loans
 are usable together, and direct writes to their backing places are rejected
-while they are live. This is a fixed step, not the iterator or fold loop.
+while they are live. The [owned-loop control](../../../tests/fixtures/result_recovery/row_step/owned_loop_main.vro)
+extends this to a generic cursor and List state. Its count-based policy stops
+before inserting the refused item; the caller repairs that item and resumes
+from the returned cursor. It does not implement the specimen's trait-based
+store, callable state, or fallible allocation.
 
 The generic insert function forwards unknown T into any Store[T]; fold.try_run fixes
 its T and store type once while preserving fresh invocation borrows. The first

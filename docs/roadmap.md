@@ -108,8 +108,10 @@ remain possible at the indirect call, regardless of which formal type the named
 function returns. A generic helper can match the policy result and add a record
 wrapper and scalar metadata while preserving the tag and owner. The fixed
 [generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) now carries
-its prefix and tail through the same boundary as the callback result. The full
-fold still needs the iterator, store and loop contract.
+its prefix and tail through the same boundary as the callback result. The [owned-loop control](../tests/fixtures/result_recovery/row_step/owned_loop_main.vro)
+now consumes a generic cursor into a List and resumes from its actual remainder.
+The general fold still needs iterator and store traits and a fallible callable
+that acquires the item and mutates the state.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.
