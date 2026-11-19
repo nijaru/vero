@@ -68,7 +68,14 @@ owns the planned implementation work. Measurements below qualify only their name
 workloads.
 
 Record exact compiler/source revisions, host/target, Rust/LLVM versions, optimization
-and debug settings, cache state, and repeated-run conditions. Measure separately:
+and debug settings, cache state, and repeated-run conditions. On a noisy host,
+prefer reproducible work counts when they answer the question, and use phase profiles
+to locate the work. For latency claims, interleave equivalent baseline and candidate
+runs and report the spread; if it obscures the difference, report the result as
+inconclusive. A timeout is an incomplete run, not a timing sample or evidence of
+a regression. Do not use wall-clock thresholds in correctness tests.
+
+Measure separately:
 
 - Source checking and diagnostic latency, without native tool invocation.
 - Clean native builds, warm unchanged builds, small body edits, and public-interface
