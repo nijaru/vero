@@ -2,6 +2,14 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
+const ROW_FOLD: &str = include_str!("../fixtures/result_recovery/row_step/fold.vro");
+const RETRY_RELAY: &str = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
+
+fn install_row_fold(directory: &Directory) {
+    directory.write("generic_retry.vro", RETRY_RELAY);
+    directory.write("fold.vro", ROW_FOLD);
+}
+
 #[test]
 fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
     let source = include_str!("../fixtures/result_recovery/control.vro");
@@ -20,8 +28,7 @@ fn native_catch_preserves_enclosing_exits_and_grouping_after_formatting() {
 #[test]
 fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
     let directory = Directory::new();
-    let library = include_str!("../fixtures/result_recovery/row_step/fold.vro");
-    directory.write("fold.vro", library);
+    install_row_fold(&directory);
     let entry = directory.write(
         "main.vro",
         include_str!("../fixtures/result_recovery/row_step/main.vro"),
@@ -35,11 +42,11 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
     );
 
     // The callback cannot return an owner and leave its caller's original live.
-    let invalid = library.replace(
-        "let outcome = insert(next)",
-        "let outcome = insert(next)\n    let _ = next",
+    let invalid = ROW_FOLD.replace(
+        "let outcome = retry.advance(insert, next)",
+        "let outcome = retry.advance(insert, next)\n    let _ = next",
     );
-    assert_ne!(invalid, library);
+    assert_ne!(invalid, ROW_FOLD);
     directory.write("fold.vro", invalid);
     let error = vero::compile(&entry)
         .err()
@@ -51,10 +58,7 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
 #[test]
 fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
     let directory = Directory::new();
-    directory.write(
-        "fold.vro",
-        include_str!("../fixtures/result_recovery/row_step/fold.vro"),
-    );
+    install_row_fold(&directory);
     let source = include_str!("../fixtures/result_recovery/row_step/borrowed_callback.vro");
     let entry = directory.write("main.vro", source);
     let binary = directory.build_file(&entry, "row-step-borrowed");
@@ -66,14 +70,18 @@ fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
     );
 
     for next in ["let packed =", "match packed {"] {
-        let invalid = source.replace(next, &format!("item = 4\n    {next}"));
-        assert_ne!(invalid, source);
-        let entry = directory.write("invalid.vro", invalid);
-        let error = vero::compile(&entry)
-            .err()
-            .expect("the outcome still retains the original loan");
-        assert!(error.contains("B002: live loan"), "{error}");
-        assert!(error.contains("item = 4"), "{error}");
+        for write in ["prefix = 4", "item = 4", "tail = 4"] {
+            let invalid = source.replace(next, &format!("{write}\n    {next}"));
+            assert_ne!(invalid, source);
+            let entry = directory.write("invalid.vro", invalid);
+            let error = vero::compile(&entry)
+                .err()
+                .expect("all three carried loans must remain live");
+            assert!(
+                error.contains("B002: live loan") && error.contains(write),
+                "{error}"
+            );
+        }
     }
 }
 
@@ -116,10 +124,7 @@ fn main() -> I64 {
 #[test]
 fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
     let directory = Directory::new();
-    directory.write(
-        "fold.vro",
-        include_str!("../fixtures/result_recovery/row_step/fold.vro"),
-    );
+    install_row_fold(&directory);
     let source = include_str!("../fixtures/result_recovery/row_step/callback_replacement.vro");
     let entry = directory.write("main.vro", source);
     let binary = directory.build_file(&entry, "row-step-replacement");

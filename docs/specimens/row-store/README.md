@@ -56,14 +56,14 @@ Do not extrapolate its recovery to unknown T or Drop.
 ## Fallible collection and continuation
 
 The [native row-step control](../../../tests/fixtures/result_recovery/row_step/main.vro)
-qualifies a smaller route: a concrete function pointer returns the refused row,
-and a generic helper packages its result with the accepted prefix and deferred
-tail without requiring Copy. A [second caller](../../../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
-selects a concrete callback at runtime and passes its result through the same
-helper. Both result arms carry an affine row with an exclusive loan; the caller
-can mutate through the recovered row, but not directly through its backing
-storage while the result retains that loan. Neither route implements this
-specimen's generic callback, iterator, or closure.
+qualifies a smaller route: an imported generic helper invokes the row policy,
+and a second generic helper packages its result with the accepted prefix and
+deferred tail without requiring Copy. A [second caller](../../../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
+selects the callback at runtime while already holding the borrowed prefix and tail.
+Both arms return three affine rows whose exclusive loans remain usable together.
+Direct writes to any of the three backing places are rejected while the rows are
+live. This is a fixed step, not yet a single generic fold boundary or this
+specimen's generic iterator or closure.
 
 The generic insert function forwards unknown T into any Store[T]; fold.try_run fixes
 its T and store type once while preserving fresh invocation borrows. The first
