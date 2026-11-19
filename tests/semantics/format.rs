@@ -7,9 +7,9 @@ use support::Directory;
 fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     let source = concat!(
         "# UTF-8 é; #[must_use] in a comment\r\n",
-        "#[must_use]pub struct Row['a]{pub value:&'a I64, count:I64}\n",
-        "type Read['a]=& &'a I64\n",
-        "fn f['a](var x:&'a I64)->&'a I64 where 'a:'static {x}\n",
+        "#[must_use]pub struct Row['a]{pub value:ref[a] I64, count:I64}\n",
+        "type Read['a]=ref ref[a] I64\n",
+        "fn f['a](var x:ref[a] I64)->ref[a] I64 where 'a:'static {x}\n",
         "fn main()->I64{let raw=\"#not a comment é\\0\";",
         "let a=0xFF;let b=0b1_0;let c=1.00e+0;",
         "if a&b==b {1}else{0}}\n",
@@ -18,9 +18,9 @@ fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     assert!(
         formatted.starts_with("# UTF-8 é; #[must_use] in a comment\n#[must_use]\npub struct Row")
     );
-    assert!(formatted.contains("value: &'a I64"));
-    assert!(formatted.contains("var x: &'a I64"));
-    assert!(formatted.contains("type Read['a] = & &'a I64"));
+    assert!(formatted.contains("value: ref[a] I64"));
+    assert!(formatted.contains("var x: ref[a] I64"));
+    assert!(formatted.contains("type Read['a] = ref ref[a] I64"));
     assert!(formatted.contains("\"#not a comment é\\0\""));
     assert!(
         formatted.contains("0xFF") && formatted.contains("0b1_0") && formatted.contains("1.00e+0")
@@ -96,19 +96,23 @@ fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() 
 #[test]
 fn nested_references_format_idempotently_without_changing_logical_and() {
     let source = concat!(
-        "type Nested['a]=& &'a mut Item\n",
-        "fn f(x:& &Item)->void{let Wrap[& &Item]{value: binding}=x;",
-        "& &value;& &mut deref slot;& & &value;",
-        "a and & &value or b;match x{Wrap[& &Item].Some(value)=>{value}}}\n",
+        "type Nested['a]=ref mut[a] Item\n",
+        "fn f(x:ref ref Item)->void{let Wrap[ref ref Item]{value: binding}=x;",
+        "ref ref value;ref mut deref slot;ref ref ref value;",
+        "a and ref ref value or b;match x{Wrap[ref ref Item].Some(value)=>{value}}}\n",
     );
     let formatted = vero::format_source(source).unwrap();
-    assert!(formatted.contains("type Nested['a] = & &'a mut Item"));
-    assert!(formatted.contains("x: & &Item"));
-    assert!(formatted.contains("& &value;"));
-    assert!(formatted.contains("& &mut deref slot;"));
-    assert!(formatted.contains("& & &value;"));
-    assert!(formatted.contains("a and & &value or b"));
-    assert!(formatted.contains("Wrap[& &Item]"));
+    assert!(formatted.contains("type Nested['a] = ref mut[a] Item"));
+    assert!(formatted.contains("x: ref ref Item"));
+    assert_eq!(
+        vero::format_source("type Pair['a] = ref [a](I64,I64)\n").unwrap(),
+        "type Pair['a] = ref[a] (I64, I64)\n"
+    );
+    assert!(formatted.contains("ref ref value;"));
+    assert!(formatted.contains("ref mut deref slot;"));
+    assert!(formatted.contains("ref ref ref value;"));
+    assert!(formatted.contains("a and ref ref value or b"));
+    assert!(formatted.contains("Wrap[ref ref Item]"));
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
 }
 
@@ -194,23 +198,23 @@ fn formatted_native_program_preserves_tails_cleanup_literals_and_operand_effects
     let source = r#"
 #[must_use]struct Resource{n:I64}
 impl Resource{fn new(n:I64)->Resource{Resource{n:n}}}
-impl Drop for Resource{fn drop(self:&mut Resource)->void{let _=print_i64(self.n);}}
-fn forward['a](x:&'a I64)->&'a I64{x}
+impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n);}}
+fn forward['a](x:ref[a] I64)->ref[a] I64{x}
 fn marked(n:I64)->I64{let _=print_i64(n);n}
 fn unit()->void{99;}
 fn main()->Result[I64,IoError]{
 let first=Resource.new(1);let second=Resource.new(2);
-var n=0;let inner=&n;let r=&inner;print_i64(deref deref r)?;
+var n=0;let inner=ref n;let r=ref inner;print_i64(deref deref r)?;
 
 let minimum:I8=-128;print_i64(I64.from(minimum))?;
 let f:F32=1.0000000596046448;print_i64(if f>1{1}else{0})?;
-print_view(b"é#\0")?;print_i64(deref forward(&3))?;
+print_view(b"é#\0")?;print_i64(deref forward(ref 3))?;
 let bits=if marked(5)&marked(1)==1{7}else{9};print_i64(bits)?;
 let tail={40+2
 };print_i64(tail)?;unit();
 
 'outer:loop{while n<2{n=n+1;continue;};break 'outer;};
-var x=1;let old=replace(&mut x,2);swap(&mut x,&mut n);print_i64(old+x+n)?;
+var x=1;let old=replace(mut x,2);swap(mut x,mut n);print_i64(old+x+n)?;
 let result:Result[I64,NumericError]=(8).try_add(1);
 let value=match result{Ok(v)=>{v},Err(e)=>{0}};print_i64(value)?;Ok(0)
 }

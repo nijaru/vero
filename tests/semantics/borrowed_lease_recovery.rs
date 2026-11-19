@@ -69,7 +69,7 @@ fn program(before: &str, between: &str, retained: &str, after: &str) -> String {
 fn main()->Result[I64,IoError]{{
     var x=7;var y=9
     {{
-        var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+        var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=a.checkout() catch _=>{{return Ok(1)}}
             let right=b.checkout() catch _=>{{return Ok(2)}}
@@ -161,7 +161,7 @@ fn recovery_cannot_acquire_an_owner_with_a_live_getter_view() {
 
     let source = program(
         "",
-        "let held=match &outcome{Ok(lease)=>{lease.get()},Err(Rejected{item,state:_})=>{item.get()}}",
+        "let held=match ref outcome{Ok(lease)=>{lease.get()},Err(Rejected{item,state:_})=>{item.get()}}",
         "print_i64(deref deref held)?",
         "",
     );
@@ -206,23 +206,23 @@ fn concrete_unknown_sum_entries_preserve_returned_reference_provenance() {
     let source = format!(
         r#"
 {RECOVERY}
-fn relay['a](input:Result[&'a mut I64,Rejected[&'a mut I64]])->&'a mut I64{{recover(input)}}
-fn produce['a](good:Bool,left:&'a mut I64,right:&'a mut I64)->Result[&'a mut I64,Rejected[&'a mut I64]]{{
+fn relay['a](input:Result[mut[a] I64,Rejected[mut[a] I64]])->mut[a] I64{{recover(input)}}
+fn produce['a](good:Bool,left:mut[a] I64,right:mut[a] I64)->Result[mut[a] I64,Rejected[mut[a] I64]]{{
     if good{{let _=right;Ok(left)}}else{{Err(Rejected{{item:left,state:right}})}}
 }}
 #[copy] struct CopyRejected[T]{{item:T,state:T}}
 fn copy_recover[T](input:Result[T,CopyRejected[T]])->T{{input catch CopyRejected{{item,state}}=>{{let _=state;item}}}}
-fn read['a](input:&Result[&'a I64,CopyRejected[&'a I64]])->&'a I64{{copy_recover(deref input)}}
+fn read['a](input:ref Result[ref[a] I64,CopyRejected[ref[a] I64]])->ref[a] I64{{copy_recover(deref input)}}
 fn main()->Result[I64,IoError]{{
     var x=7;var y=9
-    let actual=relay(Err(Rejected{{item:&mut x,state:&mut y}}))
+    let actual=relay(Err(Rejected{{item:mut x,state:mut y}}))
     deref actual=8
     let _=actual
-    let actual=recover(produce(true,&mut x,&mut y))
+    let actual=recover(produce(true,mut x,mut y))
     deref actual=10
     let _=actual
-    let input=Err(CopyRejected{{item:&x,state:&y}})
-    print_i64(deref read(&input))?
+    let input=Err(CopyRejected{{item:ref x,state:ref y}})
+    print_i64(deref read(ref input))?
     print_i64(x+y)?
     Ok(0)
 }}
@@ -266,7 +266,7 @@ fn recovered_copy_values_do_not_consume_outside_shared_holders() {
 {RECOVERY}
 fn main()->I64{{
     var x=7;var y=9
-    let left=&x;let right=&y
+    let left=ref x;let right=ref y
     let actual=recover(attempt(true,left,right))
     let _=actual
     x=11

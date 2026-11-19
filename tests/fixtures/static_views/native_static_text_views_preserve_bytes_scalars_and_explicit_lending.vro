@@ -1,12 +1,12 @@
 
 struct Row['a]{text:TextView['a]}
 fn mark()->TextView['static]{let _=print_i64(1);"Aé🌍\0é"}
-fn choose['a,'b](text:TextView['a],raw:&'b Bytes)->TextView['a]{let _=raw; text}
+fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{let _=raw; text}
 fn bytes_of['a](text:TextView['a])->ByteView['a]{text.as_bytes()}
 fn main()->Result[I64,IoError]{
     let row=Row{text:mark()}
     var raw=bytes()
-    let text=choose(row.text,&raw)
+    let text=choose(row.text,ref raw)
     raw.push(255)
     print_i64(I64.from(text.len()))?
     print_i64(I64.from(text.count_scalars()))?

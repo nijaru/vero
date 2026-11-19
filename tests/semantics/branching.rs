@@ -14,12 +14,12 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
     for source in [
         "fn f(n:I64)->I64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}\nfn main()->I64{f(2)}",
         "fn main()->I64{if true{return 7}else\nif false{8}else{9}}",
-        "enum E{A(Bytes),B}\nfn main()->I64{let e=E.A(bytes());match &e{_=>{()}};let moved=move e;0}",
-        "enum E{A(Bytes),B}\nfn main()->I64{var e=E.A(bytes());match &mut e{_=>{e=E.B;()}};0}",
+        "enum E{A(Bytes),B}\nfn main()->I64{let e=E.A(bytes());match ref e{_=>{()}};let moved=move e;0}",
+        "enum E{A(Bytes),B}\nfn main()->I64{var e=E.A(bytes());match mut e{_=>{e=E.B;()}};0}",
         "fn f(x:Result[Never,I64])->I64{loop{match x{Err(n)=>{return n},_=>{break true}}}}\nfn main()->I64{f(Err(7))}",
         "enum Empty{}\nfn f(x:Empty)->Never{match x{_=>{()}}}\nfn main()->I64{0}",
         "fn main()->I64{match 7{_=>{0}}}",
-        "enum E{A}\nimpl Drop for E{fn drop(self:&mut E)->void{}}\nfn main()->I64{match E.A{E.A=>{0},_=>{0}}}",
+        "enum E{A}\nimpl Drop for E{fn drop(self:mut E)->void{}}\nfn main()->I64{match E.A{E.A=>{0},_=>{0}}}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
         let formatted = vero::format_source(source).unwrap();
@@ -52,11 +52,11 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
             "B001",
         ),
         (
-            "enum E{A(Bytes)}\nfn f(e:&E)->I64{match deref e{_=>{0}}}\nfn main()->I64{0}",
+            "enum E{A(Bytes)}\nfn f(e:ref E)->I64{match deref e{_=>{0}}}\nfn main()->I64{0}",
             "B001",
         ),
         (
-            "enum E{A}\nfn main()->I64{let e=E.A;match &mut e{_=>{0}}}",
+            "enum E{A}\nfn main()->I64{let e=E.A;match mut e{_=>{0}}}",
             "B004",
         ),
         (
@@ -67,7 +67,7 @@ fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
         rejects(source, code);
     }
     check_source(
-        "struct Hold['a]{owner:&'a Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:&owner});match e{_=>{let taken=move owner;()}};0}",
+        "struct Hold['a]{owner:ref[a] Bytes}\nimpl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}\nenum E['a]{A(Hold['a]),B}\nfn main()->I64{let owner=bytes();let e=E.A(Hold{owner:ref owner});match e{_=>{let taken=move owner;()}};0}",
     ).unwrap();
 }
 
@@ -81,8 +81,8 @@ type Text = words
 .
 Text
 struct Row['a]{view:ByteView['a]}
-type Borrow['a] = &
-'a
+type Borrow['a] = ref[a]
+
 Count
 impl['a] Row
 ['a]

@@ -35,7 +35,7 @@ fn conversions_keep_source_typing_policies_and_result_obligations_explicit() {
         "type Small=F32\nfn main()->I64{let _:Result[Small,NumericError]=Small.try_from(1.0);let _=U8.try_from(1.0);let _=U8.try_from_trunc(-0.5);0}",
         "fn use32(x:F32)->void{()}\nfn main()->I64{let x=1.0;let _=I64.try_from(x);use32(x);0}",
         "fn stop()->Never{loop{}}\nfn main()->I64{F32.round_from(stop())}",
-        "fn main()->I64{let n:F32=1;let _=F64.round_from(deref (&n));0}",
+        "fn main()->I64{let n:F32=1;let _=F64.round_from(deref (ref n));0}",
     ] {
         check_source(source).unwrap_or_else(|e| panic!("{}: {source}", e.message));
     }

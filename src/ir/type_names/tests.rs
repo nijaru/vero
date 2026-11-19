@@ -5,12 +5,12 @@ use crate::ir::origins::{Bounds, Owner};
 fn source_contract_names_are_alpha_normalized_and_round_trip() {
     for (source, expected) in [
         (
-            "for[origin a] fnptr(&'a I64)->&'a I64",
-            "for[origin call0] fnptr(&'call0 I64) -> &'call0 I64",
+            "for[origin a] fnptr(ref[a] I64)->ref[a] I64",
+            "for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64",
         ),
         (
-            "for[origin renamed] fnptr(&'renamed I64)->&'renamed I64",
-            "for[origin call0] fnptr(&'call0 I64) -> &'call0 I64",
+            "for[origin renamed] fnptr(ref[renamed] I64)->ref[renamed] I64",
+            "for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64",
         ),
         (
             "for[where T:Sized] fnptr()->Bool",
@@ -19,8 +19,8 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
         ("fnptr(T)->Bool", "for[where T: Sized] fnptr(T) -> Bool"),
         ("((I64,),(),(Bool,I64))", "((I64,), void, (Bool, I64))"),
         (
-            "for[origin a,origin b] fnptr(&'a mut I64,&'b mut I64)->(&'a mut I64,&'b mut I64)",
-            "for[origin call0, origin call1] fnptr(&'call0 mut I64, &'call1 mut I64) -> (&'call0 mut I64, &'call1 mut I64)",
+            "for[origin a,origin b] fnptr(mut[a] I64,mut[b] I64)->(mut[a] I64,mut[b] I64)",
+            "for[origin call0, origin call1] fnptr(mut[call0] I64, mut[call1] I64) -> (mut[call0] I64, mut[call1] I64)",
         ),
         (
             "for[where T:Copy] fnptr(T)->Bool",
@@ -31,28 +31,28 @@ fn source_contract_names_are_alpha_normalized_and_round_trip() {
             "for[origin call0] fnptr() -> Bool",
         ),
         (
-            "fnptr(&'static I64)->&'static I64",
-            "fnptr(&'static I64) -> &'static I64",
+            "fnptr(ref[static] I64)->ref[static] I64",
+            "fnptr(ref[static] I64) -> ref[static] I64",
         ),
         (
-            "fnptr(fnptr(&I64)->&I64,fnptr(&I64)->&I64)->Bool",
-            "fnptr(for[origin call0] fnptr(&'call0 I64) -> &'call0 I64, for[origin call1] fnptr(&'call1 I64) -> &'call1 I64) -> Bool",
+            "fnptr(fnptr(ref I64)->ref I64,fnptr(ref I64)->ref I64)->Bool",
+            "fnptr(for[origin call0] fnptr(ref[call0] I64) -> ref[call0] I64, for[origin call1] fnptr(ref[call1] I64) -> ref[call1] I64) -> Bool",
         ),
         (
-            "for[origin a,origin b where 'a:'b] fnptr(&'a I64,&'b I64)->&'b I64",
-            "for[origin call0, origin call1 where 'call0: 'call1] fnptr(&'call0 I64, &'call1 I64) -> &'call1 I64",
+            "for[origin a,origin b where 'a:'b] fnptr(ref[a] I64,ref[b] I64)->ref[b] I64",
+            "for[origin call0, origin call1 where 'call0: 'call1] fnptr(ref[call0] I64, ref[call1] I64) -> ref[call1] I64",
         ),
         (
             "fnptr(ByteView,TextView)->Bool",
             "for[origin call0, origin call1] fnptr(ByteView['call0], TextView['call1]) -> Bool",
         ),
         (
-            "fnptr(&Row)->Bool",
-            "for[origin call0, origin call1 where 'call1: 'call0] fnptr(&'call0 Row['call1]) -> Bool",
+            "fnptr(ref Row)->Bool",
+            "for[origin call0, origin call1 where 'call1: 'call0] fnptr(ref[call0] Row['call1]) -> Bool",
         ),
         (
-            "Result[List[fnptr(&mut I64)->void],fnptr(&I64)->I64]",
-            "Result[List[for[origin call0] fnptr(&'call0 mut I64) -> void], for[origin call1] fnptr(&'call1 I64) -> I64]",
+            "Result[List[fnptr(mut I64)->void],fnptr(ref I64)->I64]",
+            "Result[List[for[origin call0] fnptr(mut[call0] I64) -> void], for[origin call1] fnptr(ref[call1] I64) -> I64]",
         ),
     ] {
         let declaration = |contract| {

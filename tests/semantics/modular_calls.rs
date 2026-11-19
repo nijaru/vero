@@ -8,9 +8,9 @@ use vero::check_source;
 fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
     for implementation in ["deref saved=b\"fixed\"", "deref saved=parent.view()"] {
         let header = format!(
-            "fn reset['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->void{{{implementation}}}\n"
+            "fn reset['a](saved:mut ByteView['a],parent:mut[a] mut Bytes)->void{{{implementation}}}\n"
         );
-        let setup = "var owner=bytes();var parent=&mut owner;var saved=b\"start\";reset(&mut saved,&mut parent);";
+        let setup = "var owner=bytes();var parent=mut owner;var saved=b\"start\";reset(mut saved,mut parent);";
         let bad = format!("{header}fn main()->I64{{{setup}parent.push(1);I64.from(saved.len())}}");
         let error = check_source(&bad)
             .err()
@@ -28,8 +28,8 @@ fn mutable_call_permissions_do_not_depend_on_a_private_static_clear() {
 #[test]
 fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     let handles =
-        "struct Handles['slot,'data]{parent:&'slot mut &'data mut I64,child:&'slot mut I64}\n";
-    let local = "var n=1;var parent=&mut n;let outer=&mut parent;let child=&mut deref deref outer;let value=Handles{parent:outer,child:child};";
+        "struct Handles['slot,'data]{parent:mut[slot] mut[data] I64,child:mut[slot] I64}\n";
+    let local = "var n=1;var parent=mut n;let outer=mut parent;let child=mut deref deref outer;let value=Handles{parent:outer,child:child};";
     // Explicit discard is acquisition too; only implicit plain descriptor
     // cleanup can release a suspended owner without exercising its referent.
     let source = format!("{handles}fn main()->I64{{{local}let _=move value;0}}");
@@ -47,7 +47,7 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
     assert_eq!(error.code, "B002", "{}", error.message);
     assert!(error.message.contains("borrowed descriptor storage"));
     let source = format!(
-        "{handles}fn bad['slot,'data](parent:&'slot mut &'data mut I64)->Handles['slot,'data]{{let child=&mut deref deref parent;Handles{{parent:parent,child:child}}}}\nfn main()->I64{{0}}"
+        "{handles}fn bad['slot,'data](parent:mut[slot] mut[data] I64)->Handles['slot,'data]{{let child=mut deref deref parent;Handles{{parent:parent,child:child}}}}\nfn main()->I64{{0}}"
     );
     let error = check_source(&source)
         .err()
@@ -60,20 +60,20 @@ fn ordinary_boundaries_do_not_erase_guards_between_owned_components() {
 fn mutually_exclusive_guarded_payloads_are_not_coexistent() {
     check_source(
         r#"
-enum Choice['slot,'data]{Parent(&'slot mut &'data mut I64),Child(&'slot mut I64)}
-fn choose['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->Choice['slot,'data]{
-    if first{Choice.Parent(parent)}else{Choice.Child(&mut deref deref parent)}
+enum Choice['slot,'data]{Parent(mut[slot] mut[data] I64),Child(mut[slot] I64)}
+fn choose['slot,'data](parent:mut[slot] mut[data] I64,first:Bool)->Choice['slot,'data]{
+    if first{Choice.Parent(parent)}else{Choice.Child(mut deref deref parent)}
 }
 fn consume['slot,'data](value:Choice['slot,'data])->void{}
-fn exercise['slot,'data](parent:&'slot mut &'data mut I64,first:Bool)->void{
-    let chosen=if first{Choice.Parent(parent)}else{Choice.Child(&mut deref deref parent)}
+fn exercise['slot,'data](parent:mut[slot] mut[data] I64,first:Bool)->void{
+    let chosen=if first{Choice.Parent(parent)}else{Choice.Child(mut deref deref parent)}
     consume(chosen)
 }
-enum Child['s]{Empty,Full(&'s mut I64)}
-fn conditional['s,'d](parent:&'s mut &'d mut I64,out:&mut Child['s],first:Bool)->Result[&'s mut &'d mut I64,IoError]{
-    if first{Ok(parent)}else{deref out=Child.Full(&mut deref deref parent);Err(IoError.Read)}
+enum Child['s]{Empty,Full(mut[s] I64)}
+fn conditional['s,'d](parent:mut[s] mut[d] I64,out:mut Child['s],first:Bool)->Result[mut[s] mut[d] I64,IoError]{
+    if first{Ok(parent)}else{deref out=Child.Full(mut deref deref parent);Err(IoError.Read)}
 }
-fn main()->I64{var n=1;var parent=&mut n;exercise(&mut parent,true);exercise(&mut parent,false);0}
+fn main()->I64{var n=1;var parent=mut n;exercise(mut parent,true);exercise(mut parent,false);0}
 "#,
     )
     .unwrap();
@@ -95,16 +95,16 @@ fn native_result_and_continuing_guards_preserve_opposite_branches() {
 fn recursive_exclusive_results_have_the_same_data_contract_as_direct_results() {
     let directory = Directory::new();
     let source = r#"
-fn relay['a](value:&'a mut I64,count:I64)->&'a mut I64{
+fn relay['a](value:mut[a] I64,count:I64)->mut[a] I64{
     if count==0{value}else{other(value,count-1)}
 }
-fn other['a](value:&'a mut I64,count:I64)->&'a mut I64{relay(value,count)}
-fn direct['a](value:&'a mut I64,count:I64)->&'a mut I64{value}
+fn other['a](value:mut[a] I64,count:I64)->mut[a] I64{relay(value,count)}
+fn direct['a](value:mut[a] I64,count:I64)->mut[a] I64{value}
 fn show(value:I64)->void{let _=print_i64(value);}
 fn main()->I64{
     var a=1;var b=2;
-    let first=direct(&mut a,3);deref first=7;show(deref first);
-    let second=relay(&mut b,3);deref second=9;show(deref second);
+    let first=direct(mut a,3);deref first=7;show(deref first);
+    let second=relay(mut b,3);deref second=9;show(deref second);
     0
 }
 "#;
@@ -116,23 +116,23 @@ fn main()->I64{
 #[test]
 fn recursive_shared_results_and_slots_preserve_supplied_data() {
     let source = r#"
-enum Pick['data]{Empty,Full(&'data mut I64)}
-struct Observe['slot,'data]{value:&'slot Pick['data]}
-impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:&mut Observe['slot,'data])->void{}}
-fn direct['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{value}
-fn relay['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{
+enum Pick['data]{Empty,Full(mut[data] I64)}
+struct Observe['slot,'data]{value:ref[slot] Pick['data]}
+impl['slot,'data] Drop for Observe['slot,'data]{fn drop(self:mut Observe['slot,'data])->void{}}
+fn direct['slot,'data](value:ref[slot] Pick['data],count:I64)->ref[slot] Pick['data]{value}
+fn relay['slot,'data](value:ref[slot] Pick['data],count:I64)->ref[slot] Pick['data]{
     if count==0{value}else{other(value,count-1)}
 }
-fn other['slot,'data](value:&'slot Pick['data],count:I64)->&'slot Pick['data]{relay(value,count)}
-fn slot['slot,'data](value:&mut &'slot Pick['data],count:I64)->void{
+fn other['slot,'data](value:ref[slot] Pick['data],count:I64)->ref[slot] Pick['data]{relay(value,count)}
+fn slot['slot,'data](value:mut ref[slot] Pick['data],count:I64)->void{
     if count>0{slot(value,count-1)}
 }
 fn main()->I64{
     var a=7;var b=9;
-    var left=Pick.Full(&mut a);var right=Pick.Full(&mut b);
-    let first=Observe{value:direct(&left,3)};let _=move first;let _=move left;
+    var left=Pick.Full(mut a);var right=Pick.Full(mut b);
+    let first=Observe{value:direct(ref left,3)};let _=move first;let _=move left;
     let _=print_i64(a);
-    var selected=&right;slot(&mut selected,3);
+    var selected=ref right;slot(mut selected,3);
     let second=Observe{value:relay(selected,3)};let _=move second;let _=move right;
     let _=print_i64(b);
     0
@@ -147,11 +147,11 @@ fn main()->I64{
 #[test]
 fn required_shared_data_does_not_repair_weak_repeated_sources() {
     let declarations = r#"
-fn weak['slot](value:&'slot I64)->List[&'slot I64]{weak(value)}
+fn weak['slot](value:ref[slot] I64)->List[ref[slot] I64]{weak(value)}
 "#;
     check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
     let source = format!(
-        "{declarations}\nfn bad['slot](value:&'slot I64)->&'slot I64{{weak(value)[0]}}\nfn main()->I64{{0}}"
+        "{declarations}\nfn bad['slot](value:ref[slot] I64)->ref[slot] I64{{weak(value)[0]}}\nfn main()->I64{{0}}"
     );
     let error = check_source(&source)
         .err()
@@ -163,10 +163,9 @@ fn weak['slot](value:&'slot I64)->List[&'slot I64]{weak(value)}
 
 #[test]
 fn exclusive_normal_return_contracts_allow_recursive_definitions() {
-    for result in ["&'static mut I64", "Handle['static]"] {
+    for result in ["mut[static] I64", "Handle['static]"] {
         let source = format!(
-            "struct Handle['a]{{value:&'a mut I64}}\n\
-             fn ghost()->{result}{{ghost()}}\nfn main()->I64{{0}}"
+            "struct Handle['a]{{value:mut[a] I64}}\nfn ghost()->{result}{{ghost()}}\nfn main()->I64{{0}}"
         );
         // Definition checking validates a normal-return contract, not
         // termination. Separate authority tests assert no established facts.
@@ -202,50 +201,50 @@ fn repeated_helpers_preserve_closed_borrowed_parts() {
 fn suspended_detached_parents_cannot_be_reinstalled() {
     for helper in [
         r#"
-struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],replacement:&'a mut Statistics)->void{
-    let parent=replace(&mut a.statistics,replacement);
-    let child:&'a mut I64=&mut parent.count;
-    let _=replace(&mut a.statistics,parent);a.audit=child
+struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] I64}
+fn update['a](a:mut Accounting['a],replacement:mut[a] Statistics)->void{
+    let parent=replace(mut a.statistics,replacement);
+    let child:mut[a] I64=mut parent.count;
+    let _=replace(mut a.statistics,parent);a.audit=child
 }
 "#,
         r#"
 struct Spare{statistics:Statistics}
-struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],spare:&'a mut Spare)->void{
-    let parent=replace(&mut a.statistics,&mut spare.statistics);
-    let child:&'a mut I64=&mut parent.count;
-    let _=replace(&mut a.statistics,parent);a.audit=child
+struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] I64}
+fn update['a](a:mut Accounting['a],spare:mut[a] Spare)->void{
+    let parent=replace(mut a.statistics,mut spare.statistics);
+    let child:mut[a] I64=mut parent.count;
+    let _=replace(mut a.statistics,parent);a.audit=child
 }
 "#,
         r#"
-enum Maybe['a]{Empty,Full(&'a mut Statistics)}
-struct Accounting['a]{statistics:Maybe['a],audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a])->void{
-    let previous=replace(&mut a.statistics,Maybe.Empty);
+enum Maybe['a]{Empty,Full(mut[a] Statistics)}
+struct Accounting['a]{statistics:Maybe['a],audit:mut[a] I64}
+fn update['a](a:mut Accounting['a])->void{
+    let previous=replace(mut a.statistics,Maybe.Empty);
     match previous{
         Maybe.Empty=>{()},
         Maybe.Full(parent)=>{
-            let child:&'a mut I64=&mut parent.count;
+            let child:mut[a] I64=mut parent.count;
             a.statistics=Maybe.Full(parent);a.audit=child
         }
     }
 }
 "#,
         r#"
-enum Maybe['a]{Empty,Full(&'a mut Statistics)}
-struct Accounting['a]{statistics:&'a mut Statistics,audit:&'a mut I64}
-fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->void{
-    match &mut deref spare{
+enum Maybe['a]{Empty,Full(mut[a] Statistics)}
+struct Accounting['a]{statistics:mut[a] Statistics,audit:mut[a] I64}
+fn update['a](a:mut Accounting['a],spare:mut Maybe['a])->void{
+    match mut deref spare{
         Maybe.Empty=>{loop{}},
-        Maybe.Full(other)=>{swap(&mut a.statistics,other)}
+        Maybe.Full(other)=>{swap(mut a.statistics,other)}
     }
-    let previous=replace(&mut deref spare,Maybe.Empty);
+    let previous=replace(mut deref spare,Maybe.Empty);
     match previous{
         Maybe.Empty=>{loop{}},
         Maybe.Full(parent)=>{
-            let child:&'a mut I64=&mut parent.count;
-            let _=replace(&mut a.statistics,parent);a.audit=child
+            let child:mut[a] I64=mut parent.count;
+            let _=replace(mut a.statistics,parent);a.audit=child
         }
     }
 }
@@ -266,17 +265,17 @@ fn update['a](a:&mut Accounting['a],spare:&mut Maybe['a])->void{
 
 #[test]
 fn ordinary_results_are_ready_through_the_declared_interface() {
-    let lend = "fn lend['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{deref slot=next;&mut deref deref slot}\n";
-    check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=&mut a;let child=lend(&mut slot,&mut b);deref child=3;let n=deref child;deref slot=4;n+deref slot}}")).unwrap();
+    let lend = "fn lend['slot,'data](slot:mut[slot] mut[data] I64,next:mut[data] I64)->mut[slot] I64{deref slot=next;mut deref deref slot}\n";
+    check_source(&format!("{lend}fn main()->I64{{var a=1;var b=2;var slot=mut a;let child=lend(mut slot,mut b);deref child=3;let n=deref child;deref slot=4;n+deref slot}}")).unwrap();
 
-    let peers = "struct Peers['a]{left:&'a mut I64,right:&'a mut I64}\nfn peers['a](left:&'a mut I64,right:&'a mut I64)->Peers['a]{Peers{left:left,right:right}}\n";
-    check_source(&format!("{peers}fn main()->I64{{var a=1;var b=2;let Peers{{left:left,right:right}}=peers(&mut a,&mut b);deref left=3;deref right=4;a+b}}")).unwrap();
+    let peers = "struct Peers['a]{left:mut[a] I64,right:mut[a] I64}\nfn peers['a](left:mut[a] I64,right:mut[a] I64)->Peers['a]{Peers{left:left,right:right}}\n";
+    check_source(&format!("{peers}fn main()->I64{{var a=1;var b=2;let Peers{{left:left,right:right}}=peers(mut a,mut b);deref left=3;deref right=4;a+b}}")).unwrap();
 
     for invalid in [
         // Same signature as lend, but returns an ancestor suspended by the slot.
-        "fn bad['slot,'data](slot:&'slot mut &'data mut I64,next:&'data mut I64)->&'slot mut I64{deref slot=&mut deref next;move next}",
+        "fn bad['slot,'data](slot:mut[slot] mut[data] I64,next:mut[data] I64)->mut[slot] I64{deref slot=mut deref next;move next}",
         // A record's coexistent exclusive results must be usable together.
-        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn bad['a](parent:&'a mut I64)->Pair['a]{let child=&mut deref parent;Pair{parent:parent,child:child}}",
+        "struct Pair['a]{parent:mut[a] I64,child:mut[a] I64}\nfn bad['a](parent:mut[a] I64)->Pair['a]{let child=mut deref parent;Pair{parent:parent,child:child}}",
     ] {
         let source = format!("{invalid}\nfn main()->I64{{0}}");
         let error = check_source(&source)

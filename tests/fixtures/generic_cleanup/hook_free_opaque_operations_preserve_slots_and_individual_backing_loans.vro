@@ -1,14 +1,14 @@
 struct Slot[T] {item: T}
-struct Handle['a, T] {slot: &'a mut Slot[T]}
+struct Handle['a, T] {slot: mut[a] Slot[T]}
 struct Pair[T] {left: T, right: T}
 fn pair[T](left: T, right: T) -> Pair[T] {
     Pair {left: left, right: right}
 }
 fn consume[T](var values: Pair[T]) -> void {
-    swap(&mut values.left, &mut values.right)
+    swap(mut values.left, mut values.right)
 }
-fn install[T](slot: &mut T, incoming: T) -> void {deref slot = incoming}
-fn exchange[T](slot: &mut T, incoming: T) -> T {replace(slot, incoming)}
+fn install[T](slot: mut T, incoming: T) -> void {deref slot = incoming}
+fn exchange[T](slot: mut T, incoming: T) -> T {replace(slot, incoming)}
 fn discard[T](value: T) -> void {}
 fn consume_list[T](values: List[T]) -> void {}
 fn run(mode: I64) -> Result[I64, IoError] {
@@ -17,11 +17,11 @@ fn run(mode: I64) -> Result[I64, IoError] {
     var b = bytes()
     b.push(66)
     {
-        var second = Slot {item: &mut b}
+        var second = Slot {item: mut b}
         {
-            var first = Slot {item: &mut a}
-            var left = Handle {slot: &mut first}
-            let right = Handle {slot: &mut second}
+            var first = Slot {item: mut a}
+            var left = Handle {slot: mut first}
+            let right = Handle {slot: mut second}
             print_view(left.slot.item.view())?
             print_view(b"\n")?
             if mode == 1 {
@@ -30,12 +30,12 @@ fn run(mode: I64) -> Result[I64, IoError] {
             } else if mode == 0 {
                 consume(pair(left, right))
             } else if mode == 2 {
-                install(&mut left, right)
+                install(mut left, right)
                 print_view(left.slot.item.view())?
                 print_view(b"\n")?
                 discard(left)
             } else if mode == 3 {
-                let old = exchange(&mut left, right)
+                let old = exchange(mut left, right)
                 print_view(old.slot.item.view())?
                 print_view(b"\n")?
                 print_view(left.slot.item.view())?

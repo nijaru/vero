@@ -1,6 +1,6 @@
-struct Row['data] { target: &'data mut I64, id: I64 }
+struct Row['data] { target: mut[data] I64, id: I64 }
 impl['data] Drop for Row['data] {
-    fn drop(self: &mut Row['data]) { let _ = print_i64(self.id) }
+    fn drop(self: mut Row['data]) { let _ = print_i64(self.id) }
 }
 
 type Select['data] = fnptr(Row['data], Row['data]) -> Row['data]
@@ -21,7 +21,7 @@ fn exercise(select_second: Bool) {
     var left = 1
     var right = 2
     {
-        let selected = choose_row(select_second, Row { target: &mut left, id: 10 }, Row { target: &mut right, id: 20 })
+        let selected = choose_row(select_second, Row { target: mut left, id: 10 }, Row { target: mut right, id: 20 })
         deref selected.target = 3
     }
     assert(left == if select_second { 1 } else { 3 })

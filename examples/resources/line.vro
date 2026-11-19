@@ -1,18 +1,18 @@
 pub struct Line['data] {
-    output: &'data mut Bytes,
+    output: mut[data] Bytes,
     finished: Bool,
 }
 
 impl ['data] Line['data] {
-    pub fn new(output: &'data mut Bytes) -> Line['data] {
+    pub fn new(output: mut[data] Bytes) -> Line['data] {
         Line {output, finished: false}
     }
 
-    pub fn get['call](self: &'call Line['data]) -> &'call Bytes {
-        &deref self.output
+    pub fn get['call](self: ref[call] Line['data]) -> ref[call] Bytes {
+        ref deref self.output
     }
 
-    pub fn finish(self: &mut Line['data]) {
+    pub fn finish(self: mut Line['data]) {
         if not self.finished {
             self.output.push(10)
             self.finished = true
@@ -21,7 +21,7 @@ impl ['data] Line['data] {
 }
 
 impl ['data] Drop for Line['data] {
-    fn drop(self: &mut Line['data]) {
+    fn drop(self: mut Line['data]) {
         self.finish()
     }
 }

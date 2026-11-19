@@ -10,8 +10,8 @@ fn slices_preserve_descriptor_types_origins_and_source_retention() {
 fn try_cut['a](text:TextView['a])->Result[TextView['a],SliceError]{text.try_slice(0,text.len())}
 fn main()->Result[I64,SliceError]{let text=try_cut(cut("é"))?;Ok(I64.from(text.count_scalars()))}"#,
         r#"type Failure=SliceError
-fn cut['a](raw:&'a Bytes)->Result[ByteView['a],Failure]{raw.try_slice(0,raw.len())}
-fn main()->I64{var raw=bytes();match cut(&raw){Ok(part)=>{I64.from(part.len())},Err(error)=>{raw.push(255);match error{Failure.Bounds=>{1},Failure.Boundary(offset)=>{I64.from(offset)}}}}}"#,
+fn cut['a](raw:ref[a] Bytes)->Result[ByteView['a],Failure]{raw.try_slice(0,raw.len())}
+fn main()->I64{var raw=bytes();match cut(ref raw){Ok(part)=>{I64.from(part.len())},Err(error)=>{raw.push(255);match error{Failure.Bounds=>{1},Failure.Boundary(offset)=>{I64.from(offset)}}}}}"#,
         r#"struct Row['a]{part:TextView['a]}
 fn main()->Result[I64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var saved:List[TextView]=list();saved.push(row.part);Ok(I64.from(saved[0].count_scalars()))}"#,
     ] {
@@ -19,13 +19,13 @@ fn main()->Result[I64,SliceError]{let row=Row{part:"é".try_slice(0,2)?};var sav
     }
     for source in [
         r#"fn main()->I64{var raw=bytes();let result=raw.try_slice(0,0);raw.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
-        r#"fn cut['a](raw:&'a Bytes)->Result[ByteView['a],SliceError]{raw.try_slice(0,raw.len())}
-fn main()->I64{var raw=bytes();let result=cut(&raw);raw.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn cut['a](raw:ref[a] Bytes)->Result[ByteView['a],SliceError]{raw.try_slice(0,raw.len())}
+fn main()->I64{var raw=bytes();let result=cut(ref raw);raw.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
         r#"fn main()->I64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let part=text.slice(0,0);raw.push(255);I64.from(part.count_scalars())}"#,
         r#"fn main()->I64{var raw=bytes();let text=match TextView.validate(raw.view()){Ok(text)=>{text},Err(error)=>{let _=error;return 0}};let result=text.try_slice(0,0);raw.push(255);match result{Ok(part)=>{I64.from(part.count_scalars())},Err(error)=>{let _=error;0}}}"#,
         r#"fn main()->I64{let result=bytes().try_slice(0,0);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
         r#"fn main()->I64{let part={let raw=bytes();match raw.try_slice(0,0){Ok(part)=>{part},Err(error)=>{let _=error;return 0}}};I64.from(part.len())}"#,
-        r#"fn main()->I64{var raw=bytes();let parent=&mut raw;let result=parent.try_slice(0,0);parent.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
+        r#"fn main()->I64{var raw=bytes();let parent=mut raw;let result=parent.try_slice(0,0);parent.push(255);match result{Ok(part)=>{I64.from(part.len())},Err(error)=>{let _=error;0}}}"#,
     ] {
         assert!(
             vero::check_source(source).is_err_and(|error| error.code.starts_with('B')),
@@ -99,7 +99,7 @@ fn byte_outcome(raw:ByteView,start:int,end:int)->I64{{match raw.try_slice(start,
     Ok(part)=>{{1000+I64.from(part.len())}},
     Err(error)=>{{match error{{Failure.Bounds=>{{-1}},Failure.Boundary(offset)=>{{I64.from(offset)}}}}}}
 }}}}
-fn from_owner['a](raw:&'a Bytes)->Result[ByteView['a],Failure]{{raw.try_slice(0,raw.len())}}
+fn from_owner['a](raw:ref[a] Bytes)->Result[ByteView['a],Failure]{{raw.try_slice(0,raw.len())}}
 fn validated['a](raw:ByteView['a])->TextView['a]{{match TextView.validate(raw){{Ok(text)=>{{text}},Err(error)=>{{let _=error;""}}}}}}
 fn main()->Result[I64,SliceError]{{
     let text="Aé🌍\0é"
@@ -111,7 +111,7 @@ fn main()->Result[I64,SliceError]{{
     let _=print_view(b"\xc0\x80".try_slice(0,2)?)
     var raw=bytes()
     raw.push(195);raw.push(169)
-    let whole=from_owner(&raw)?
+    let whole=from_owner(ref raw)?
     let part=validated(whole).try_slice(0,2)?
     let _=print_i64(I64.from(part.count_scalars()))
     raw.push(65)
@@ -196,7 +196,7 @@ fn native_slicing_operands_run_once_before_errors_and_traps() {
         let source = format!(
             r#"
 struct Mark{{n:I64}}
-impl Drop for Mark{{fn drop(self:&mut Mark)->void{{let _=print_i64(self.n)}}}}
+impl Drop for Mark{{fn drop(self:mut Mark)->void{{let _=print_i64(self.n)}}}}
 fn mark()->TextView['static]{{let _=print_i64(1);"Aé"}}
 fn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}
 fn main()->{output}{{let _guard=Mark{{n:9}};{expression}}}

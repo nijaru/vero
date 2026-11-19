@@ -7,10 +7,10 @@ use vero::check_source;
 #[test]
 fn collection_counts_offsets_and_byte_elements_use_native_types() {
     for source in [
-        "fn length(b:&Bytes)->int{b.len()}\nfn main()->I64{I64.from(length(&bytes()))}",
+        "fn length(b:ref Bytes)->int{b.len()}\nfn main()->I64{I64.from(length(ref bytes()))}",
         "fn main()->I64{var xs:List[U8]=list();xs.push(7);var i=0;let value=xs[i];i=i+1;let length:int=xs.len();I64.from(length+i)+I64.from(value)}",
         "fn slice['a](v:ByteView['a],start:int,end:int)->ByteView['a]{v.slice(start,end)}\nfn main()->I64{let length:int=slice(b\"AB\",0,2).len();I64.from(length)}",
-        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(b:&mut Bytes,byte:U8)->void{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(&mut b,byte);byte=255;append(&mut b,byte);I64.from(first(b.view()))}",
+        "fn first(v:ByteView)->U8{v.at(0)}\nfn append(b:mut Bytes,byte:U8)->void{b.push(byte);b.set(0,byte)}\nfn main()->I64{var b=bytes();var byte=0;append(mut b,byte);byte=255;append(mut b,byte);I64.from(first(b.view()))}",
         "fn main()->I64{var b=bytes();b.push(U8.wrapping_from(256));b.set(0,U8.saturating_from(-1));I64.from(b.at(0))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
@@ -114,7 +114,7 @@ fn native_size_offsets_trap_after_operands_without_unwinding() {
         ),
     ] {
         let source = format!(
-            "struct Log{{n:I64}}\nimpl Drop for Log{{fn drop(self:&mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->U8{{let _=print_i64(2);66}}\nfn main()->I64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[I64]=list();items.push(7);{body};0}}"
+            "struct Log{{n:I64}}\nimpl Drop for Log{{fn drop(self:mut Log)->void{{let _=print_i64(self.n)}}}}\nfn offset(mark:I64,value:int)->int{{let _=print_i64(mark);value}}\nfn byte()->U8{{let _=print_i64(2);66}}\nfn main()->I64{{let guard=Log{{n:9}};var data=bytes();data.push(65);var items:List[I64]=list();items.push(7);{body};0}}"
         );
         let binary = directory.build(&source, "native-bounds");
         expect(

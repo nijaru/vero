@@ -6,11 +6,11 @@ fn exercise(good:Bool)->Result[I64,IoError] {
     var diagnostic=recovery.Diagnostic{code:0,message:before.view()}
     var x=7;var y=9
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=a.checkout() catch _=>{return Ok(1)}
             let right=b.checkout() catch _=>{return Ok(2)}
-            let outcome=recovery.attempt(good,&mut diagnostic,after.view(),left,right)
+            let outcome=recovery.attempt(good,mut diagnostic,after.view(),left,right)
             let actual=recovery.recover(outcome)
             diagnostic.code=diagnostic.code+100
             print_view(diagnostic.message)?;print_view(b"\n")?

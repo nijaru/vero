@@ -897,7 +897,7 @@ mod tests {
 
     #[test]
     fn assignment_liveness_and_bindings_follow_rhs_then_late_target() {
-        let syntax = function("fn f(p:&'static mut I64,value:I64)->void{deref p=value}");
+        let syntax = function("fn f(p:mut[static] I64,value:I64)->void{deref p=value}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");
@@ -906,7 +906,7 @@ mod tests {
         assert!(flow.after[&target.span].is_empty());
 
         let syntax =
-            function("fn f(slot:&mut I64,value:I64)->void{deref slot=value; use(deref slot)}");
+            function("fn f(slot:mut I64,value:I64)->void{deref slot=value; use(deref slot)}");
         let flow = resolve(&syntax).unwrap();
         let StmtKind::Assign { target, value } = &syntax.body.statements[0].kind else {
             panic!("assignment");

@@ -1,7 +1,7 @@
 
 import std.alloc
 struct Guard{number:I64}
-impl Drop for Guard{fn drop(self:&mut Guard)->void{let _=print_i64(self.number)}}
+impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.number)}}
 fn main()->I64{
     let _guard=Guard{number:7}
     var target=bytes()

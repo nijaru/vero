@@ -7,8 +7,8 @@ fn owning_text_is_a_private_library_record_with_ordinary_moves_and_loans() {
     for source in [
         r#"import std.text
 type Text=text.Text
-fn lend['a](value:&'a Text)->TextView['a]{value.view()}
-fn main()->I64{var value=Text.from_view("é");let part=lend(&value);let n=part.count_scalars();value.append("🌍");let raw=(move value).into_bytes();I64.from(n+raw.len())}"#,
+fn lend['a](value:ref[a] Text)->TextView['a]{value.view()}
+fn main()->I64{var value=Text.from_view("é");let part=lend(ref value);let n=part.count_scalars();value.append("🌍");let raw=(move value).into_bytes();I64.from(n+raw.len())}"#,
         r#"import std.text as words
 fn main()->Result[I64,words.InvalidText]{var raw=bytes();raw.push(195);raw.push(169);let value=words.Text.from_bytes(move raw)?;Ok(I64.from(value.count_scalars()))}"#,
         r#"import std.text
@@ -49,9 +49,9 @@ fn main()->I64{let value=text.Text.new();let _=value.data;0}"#,
 fn main()->I64{let _=text.Text.from_view(b"\xff");0}"#,
         r#"import std.text
 fn main()->I64{var value=text.Text.new();value.append(b"\xff");0}"#,
-        r#"fn main()->I64{let _=_text_view(&bytes());0}"#,
+        r#"fn main()->I64{let _=_text_view(ref bytes());0}"#,
         r#"import std.text
-fn main()->I64{let _=text._text_view(&bytes());0}"#,
+fn main()->I64{let _=text._text_view(ref bytes());0}"#,
     ] {
         assert!(vero::check_source(source).is_err(), "{source}");
     }
@@ -90,7 +90,7 @@ fn main()->I64{let value:text.Text=maker.make();I64.from(value.count_scalars())}
     directory.write(
         "std/text.vro",
         r#"pub struct Text{pub data:Bytes}
-pub fn forge['a](raw:&'a Bytes)->TextView['a]{_text_view(raw)}"#,
+pub fn forge['a](raw:ref[a] Bytes)->TextView['a]{_text_view(raw)}"#,
     );
     let main = directory.write(
         "forged.vro",

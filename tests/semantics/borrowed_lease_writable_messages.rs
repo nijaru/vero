@@ -138,7 +138,7 @@ fn initially_absent_message_slots_do_not_invent_opaque_suppliers() {
     let source = program(helper, main);
     let conflict = source.replace(
         "    x=11;y=13;print_i64(x+y)?",
-        "    var left=1;var right=2\n    let selected=match &diagnostic.message{Ok(_)=>{&left},Err(_)=>{&right}}\n    left=21\n    print_i64(deref selected)?\n    x=11;y=13;print_i64(x+y)?",
+        "    var left=1;var right=2\n    let selected=match ref diagnostic.message{Ok(_)=>{ref left},Err(_)=>{ref right}}\n    left=21\n    print_i64(deref selected)?\n    x=11;y=13;print_i64(x+y)?",
     );
     reject_at(&conflict, "left=21", "left");
 }
@@ -148,8 +148,8 @@ fn opaque_view_cleanup_publishes_into_its_pool_not_the_known_message_slot() {
     let helper = include_str!("../fixtures/borrowed_lease_writable_messages/optional_recovery.vro");
     let main = include_str!("../fixtures/borrowed_lease_writable_messages/optional_main.vro")
         .replace("var x=7;var y=9", "var x=bytes();x.push(65);var y=bytes();y.push(66)")
-        .replace("&mut x", "x.view()")
-        .replace("&mut y", "y.view()")
+        .replace("mut x", "x.view()")
+        .replace("mut y", "y.view()")
         .replace("print_i64(deref deref actual.get())?", "print_view(deref actual.get())?;print_view(b\"\\n\")?")
         .replace("print_i64(deref deref lease.get())?", "print_view(deref lease.get())?;print_view(b\"\\n\")?")
         .replace("x=11;y=13;print_i64(x+y)?", "x.push(33);y.push(33);print_view(x.view())?;print_view(b\"\\n\")?;print_view(y.view())?;print_view(b\"\\n\")?");

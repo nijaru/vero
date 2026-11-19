@@ -11,7 +11,7 @@ const ITEMS: &str = "var values:List[int]=list();values.push(10);values.push(20)
 fn native_lookup_bounds_source_methods_and_closed_function_values() {
     let directory = Directory::new();
     let binary = directory.build(
-        "fn present[T](data:&Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->I64{var values:List[int]=list();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(&'s mut Slice[int],int)->Option[&'s mut int]=Slice[int].get_mut;let _=match get(&mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[Never]=list();let _=print_int(present(empty.view(),0));var units:List[void]=list();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
+        "fn present[T](data:ref Slice[T],index:int)->int{match data.get(index){Some(_)=>{1},.None=>{0}}};fn main()->I64{var values:List[int]=list();values.push(10);values.push(20);let shared=values.view();let _=print_int(present(shared,-1));let _=print_int(present(shared,int.MAX));let _=print_int(present(shared,2));let _=print_int(present(shared,0));let _=match Slice[int].get(shared,1){Some(value)=>{print_int(deref value)},.None=>{return 91}};let exclusive=values.view_mut();let _=match exclusive.get_mut(0){Some(value)=>{deref value=11},.None=>{return 92}};let get:for[origin s]fnptr(mut[s] Slice[int],int)->Option[mut[s] int]=Slice[int].get_mut;let _=match get(mut deref exclusive,1){Some(value)=>{deref value=22},.None=>{return 93}};let _=print_int(values[0]+values[1]);var empty:List[Never]=list();let _=print_int(present(empty.view(),0));var units:List[void]=list();units.push(());let _=print_int(present(units.view(),0));let _=print_int(present(units.view(),1));0}",
         "slice-lookup",
     );
     expect(
@@ -27,13 +27,13 @@ fn list_lookup_composes_without_an_explicit_view() {
     let source = r#"
 struct Row { id: I64, contents: Bytes }
 impl Drop for Row {
-    fn drop(self: &mut Row) { let _ = print_i64(self.id) }
+    fn drop(self: mut Row) { let _ = print_i64(self.id) }
 }
 fn main() -> I64 {
     var rows: List[Row] = list()
     match rows.get(0) { .None => {}, Some(_) => { return 1 } }
     rows.push(Row { id: 7, contents: bytes() })
-    match List[Row].get(&rows, -1) { .None => {}, Some(_) => { return 2 } }
+    match List[Row].get(ref rows, -1) { .None => {}, Some(_) => { return 2 } }
     let set = rows.get_mut(0)
     match set {
         Some(row) => { row.contents.push(b'A') },
@@ -66,12 +66,12 @@ fn main() -> I64 {
     var rows: List[int] = list()
     rows.push(4)
     let find = List.get_mut
-    match find(&mut rows, 0) {
+    match find(mut rows, 0) {
         Some(row) => { deref row = 5 },
         .None => { return 1 },
     }
     let find_explicit = List[int].get_mut
-    match find_explicit(&mut rows, 1) {
+    match find_explicit(mut rows, 1) {
         .None => { rows.push(6) },
         Some(_) => { return 2 },
     }
@@ -109,15 +109,15 @@ fn lookup_some_retains_backing_but_none_selection_does_not() {
 fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
     rejected_at(
         &format!(
-            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let shell=&parent;let _=shell.get_mut(0);0}}"
+            "fn main()->I64{{{ITEMS}let parent=values.view_mut();let shell=ref parent;let _=shell.get_mut(0);0}}"
         ),
         "B004",
-        "exclusive &mut reference",
+        "exclusive mut reference",
         "shell.get_mut(0)",
     );
     for sequence in ["Slice", "List"] {
         let implementation =
-            format!("impl[T] {sequence}[T]{{fn invented(self:&{sequence}[T])->int{{0}}}}");
+            format!("impl[T] {sequence}[T]{{fn invented(self:ref {sequence}[T])->int{{0}}}}");
         rejected_at(
             &format!("{implementation};fn main()->I64{{0}}"),
             "T001",
@@ -130,14 +130,14 @@ fn lookup_requires_exclusive_referent_capability_and_trusted_defining_module() {
 #[test]
 fn lookup_preserves_real_descriptor_storage_leases() {
     rejected_at(
-        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->Option[&'data mut int]{slot.get_mut(0)}",
+        "fn invalid['slot,'data](slot:mut[slot] mut[data] Slice[int])->Option[mut[data] int]{slot.get_mut(0)}",
         "B003",
         "origin",
         "slot.get_mut(0)",
     );
     rejected_at(
         &format!(
-            "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=&mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
+            "fn main()->I64{{{ITEMS}var spare:List[int]=list();spare.push(9);var slot=values.view_mut();let pointer=mut slot;let found=pointer.get_mut(0);slot=spare.view_mut();let _=match found{{Some(n)=>{{deref n}},.None=>{{0}}}};0}}"
         ),
         "B002",
         "storage",
@@ -169,10 +169,10 @@ fn native_borrowing_referent_exchange_keeps_long_results_separate_from_current_s
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"366\n", b"");
     rejected_at(
-        "struct Cell['key]{key:&'key int,value:int};fn invalid['slot,'data,'key](slot:&'slot mut &'data mut Cell['key])->&'data mut Cell['key]{&mut deref deref slot}",
+        "struct Cell['key]{key:ref[key] int,value:int};fn invalid['slot,'data,'key](slot:mut[slot] mut[data] Cell['key])->mut[data] Cell['key]{mut deref deref slot}",
         "B003",
         "origin",
-        "&mut deref deref slot",
+        "mut deref deref slot",
     );
 }
 

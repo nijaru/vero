@@ -20,13 +20,13 @@ fn native_irrefutable_ranges_preserve_acquisition_projection_and_cleanup() {
         r#"
 struct Box[T]{item:T}
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 struct Frame{first:Trace,byte:U8,last:Trace}
 struct Watched{byte:U8}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(I64.from(self.byte))}}
+impl Drop for Watched{fn drop(self:mut Watched)->void{let _=print_i64(I64.from(self.byte))}}
 enum Event{Byte(U8),Other}
 fn id[T](value:T)->T{value}
-fn head(count:&mut I64)->U8{deref count=deref count+1;17}
+fn head(count:mut I64)->U8{deref count=deref count+1;17}
 fn late()->void{let n=7;let 0..=255=n;let _:U8=n}
 fn dependent()->U8{
     let a=300
@@ -38,33 +38,33 @@ fn dependent()->U8{
 fn main()->Result[I64,IoError]{
     late()
     let -9223372036854775808..=9223372036854775807=I64.from(7)
-    let Box{item:0..=255}=&Box{item:U8.from(6)}
+    let Box{item:0..=255}=ref Box{item:U8.from(6)}
     print_i64(I64.from(dependent()))?
     var count=0
-    let 0..=255=head(&mut count)
+    let 0..=255=head(mut count)
     print_i64(count)?
     var value:U8=17
-    let r=&mut value
-    let 0..=255=&mut deref r
+    let r=mut value
+    let 0..=255=mut deref r
     deref r=18
     let 0..=255=r
     print_i64(I64.from(value))?
     {
         let watched=Watched{byte:U8.from(45)}
-        let Watched{byte:0..=255}=&watched
+        let Watched{byte:0..=255}=ref watched
         print_i64(41)?
         ()
     }
     let holder=Box{item:U8.from(9)}
-    let Box{item:0..=255}=id(loop{break &holder})
-    var nested=Box{item:&mut value}
-    let Box{item:0..=255}=&nested
-    let Box{item:0..=255}=&mut nested
+    let Box{item:0..=255}=id(loop{break ref holder})
+    var nested=Box{item:mut value}
+    let Box{item:0..=255}=ref nested
+    let Box{item:0..=255}=mut nested
     let Box{item:0..=255}=nested
     print_i64(I64.from(value))?
     var event=Event.Byte(U8.from(10))
-    match &mut event{Event.Byte(0..=255)=>{()},Event.Other()=>{()}}
-    match &event{Event.Byte(0..=255)=>{()},Event.Other()=>{()}}
+    match mut event{Event.Byte(0..=255)=>{()},Event.Other()=>{()}}
+    match ref event{Event.Byte(0..=255)=>{()},Event.Other()=>{()}}
     match event{Event.Byte(0..=255)=>{()},Event.Other()=>{()}}
     let Frame{last:_,byte:0..=255,first:kept}=Frame{
         first:Trace{n:31},byte:U8.from(7),last:Trace{n:32}
@@ -77,7 +77,7 @@ fn main()->Result[I64,IoError]{
     }
     source.push_str("Ok(0)}\n");
     for (name, min, max) in kinds {
-        source.push_str(&format!("fn check_{name}(var value:{name})->void{{let {min}..={max}=value;var {min}..={max}=&value;let {min}..={max}=&mut value;let {min}..={max}=& &value}}\n"));
+        source.push_str(&format!("fn check_{name}(var value:{name})->void{{let {min}..={max}=value;var {min}..={max}=ref value;let {min}..={max}=mut value;let {min}..={max}=ref ref value}}\n"));
     }
     let formatted = vero::format_source(&source).unwrap();
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
@@ -129,17 +129,17 @@ fn integer_bindings_reject_refutable_domains_invalid_bounds_and_suspended_access
             "entire scrutinee type",
         ),
         (
-            "fn f()->void{var n:U8=7;let r=&mut n;let 0..=255=r;let again=r}",
+            "fn f()->void{var n:U8=7;let r=mut n;let 0..=255=r;let again=r}",
             "B001",
             "",
         ),
         (
-            "fn f()->void{var n:U8=7;let r=&mut n;let child=&deref r;let 0..=255=r;let _=deref child}",
+            "fn f()->void{var n:U8=7;let r=mut n;let child=ref deref r;let 0..=255=r;let _=deref child}",
             "B002",
             "",
         ),
         (
-            "struct R{n:U8,payload:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(r:R)->void{let R{n:0..=255,payload}=r}",
+            "struct R{n:U8,payload:Bytes};impl Drop for R{fn drop(self:mut R)->void{}};fn f(r:R)->void{let R{n:0..=255,payload}=r}",
             "B001",
             "custom Drop",
         ),

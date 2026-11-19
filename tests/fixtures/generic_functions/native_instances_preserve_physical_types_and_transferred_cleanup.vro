@@ -1,12 +1,12 @@
 
 fn id[T](value:T)->T { value }
-fn reference[T](value:&T)->&T { value }
-fn forward[T](value:&T)->&T { reference(value) }
-fn inspected_id[T](value:T)->T { let _=reference(&value);value }
+fn reference[T](value:ref T)->ref T { value }
+fn forward[T](value:ref T)->ref T { reference(value) }
+fn inspected_id[T](value:T)->T { let _=reference(ref value);value }
 struct Pair[T] { left:T, right:T }
 fn relay[T](left:T,right:T)->Pair[T] { pack(left,right) }
 fn pack[T](left:T,right:T)->Pair[T] { Pair[T]{left:left,right:right} }
-fn exchange[T](slot:&mut T,incoming:T)->T { replace(slot,incoming) }
+fn exchange[T](slot:mut T,incoming:T)->T { replace(slot,incoming) }
 struct Quad[T] { first:T, second:T, third:T, fourth:T }
 fn quad[T](a:T,b:T,c:T,d:T)->Quad[T] {
     Quad{first:a,second:b,third:c,fourth:d}
@@ -14,7 +14,7 @@ fn quad[T](a:T,b:T,c:T,d:T)->Quad[T] {
 fn route_quad[T](value:Quad[T])->Quad[T] { value }
 struct Guard { tag:I64 }
 impl Drop for Guard {
-    fn drop(self:&mut Guard)->void { let _=print_i64(self.tag) }
+    fn drop(self:mut Guard)->void { let _=print_i64(self.tag) }
 }
 fn main()->I64 {
     let small=inspected_id(id[U8](7))
@@ -22,18 +22,18 @@ fn main()->I64 {
     let _=print_u64(wide)
     let _=print_i64(I64.from(small))
     var n=1
-    let parent=id(&mut n)
+    let parent=id(mut n)
     deref parent=9
-    let _=print_i64(deref forward(&n))
+    let _=print_i64(deref forward(ref n))
     { let _=inspected_id(id(Guard{tag:99})) }
     var left=3
     var right=4
-    var pointer=&mut left
-    let child=&deref pointer
+    var pointer=mut left
+    let child=ref deref pointer
     let _=print_i64(deref child)
     # The ordinary wrapper does not promise inverse Result-to-Slot authority.
     # The explicitly specified initialized primitive transports exact owners.
-    let old=replace(&mut pointer,&mut right)
+    let old=replace(mut pointer,mut right)
     let pair=relay(old,move pointer)
     let _=print_i64(deref pair.left)
     deref pair.right=11
@@ -42,7 +42,7 @@ fn main()->I64 {
     var b=2
     var c=3
     var d=4
-    var current=quad(&mut a,&mut b,&mut c,&mut d)
+    var current=quad(mut a,mut b,mut c,mut d)
     current=route_quad(current)
     var rounds=0
     while rounds<2 {

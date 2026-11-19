@@ -5,24 +5,24 @@ use support::{Directory, expect};
 
 const HEADER: &str = r#"
 struct Handle['slot,'data] {
-    slot: &'slot mut &'data I64,
-    backup: &'data I64,
+    slot: mut[slot] ref[data] I64,
+    backup: ref[data] I64,
 }
 fn id[T](value: T) -> T { value }
-fn inspect[T](value: &mut T) -> void {}
-fn readonly[T](value: &T) -> void {}
+fn inspect[T](value: mut T) -> void {}
+fn readonly[T](value: ref T) -> void {}
 fn empty[T](values:List[T])->List[T]{let _=values;list()}
 fn keep[T,U](value:T,_discarded:U)->T{value}
 "#;
 
 const RETURNED: &str = r#"
 struct Returned['s,'d,'c]{
-    slot:&'s mut &'d I64,
-    backup:&'d I64,
-    count:&'c mut I64,
+    slot:mut[s] ref[d] I64,
+    backup:ref[d] I64,
+    count:mut[c] I64,
 }
 impl['s,'d,'c] Drop for Returned['s,'d,'c]{
-    fn drop(self:&mut Returned['s,'d,'c])->void{
+    fn drop(self:mut Returned['s,'d,'c])->void{
         deref self.slot=self.backup
         deref self.count=deref self.count+1
     }
@@ -34,7 +34,7 @@ fn body(operation: &str, observed: &str) -> String {
         r#"
     var n = 1
     var m = 2
-    var pointer = &n
+    var pointer = ref n
     let old = pointer
     {operation}
     let _ = move handle
@@ -48,13 +48,13 @@ fn body(operation: &str, observed: &str) -> String {
 #[test]
 fn owning_and_borrowed_families_retain_potential_hidden_slot_suppliers() {
     for operation in [
-        "let handle = id(Handle { slot: &mut pointer, backup: &m })",
-        "var handle = Handle { slot: &mut pointer, backup: &m }; inspect(&mut handle)",
-        "let handle = keep(0,Handle{slot:&mut pointer,backup:&m})",
-        "var handles:List[Handle]=list();handles.push(Handle{slot:&mut pointer,backup:&m});let handle=empty(handles)",
+        "let handle = id(Handle { slot: mut pointer, backup: ref m })",
+        "var handle = Handle { slot: mut pointer, backup: ref m }; inspect(mut handle)",
+        "let handle = keep(0,Handle{slot:mut pointer,backup:ref m})",
+        "var handles:List[Handle]=list();handles.push(Handle{slot:mut pointer,backup:ref m});let handle=empty(handles)",
     ] {
         let source = format!(
-            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:&mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
+            "{HEADER}\nimpl['s,'d] Drop for Handle['s,'d]{{fn drop(self:mut Handle['s,'d])->void{{deref self.slot=self.backup}}}}\nfn main()->Result[I64,IoError]{{{}}}",
             body(operation, "pointer")
         );
         let Err(error) = vero::check_source(&source) else {
@@ -70,11 +70,11 @@ fn mandatory_opaque_return_keeps_the_owner_until_its_actual_cleanup() {
     let source = [
         RETURNED,
         r#"
-fn forward[T](value:T)->T{{let _=&value};value}
+fn forward[T](value:T)->T{{let _=ref value};value}
 fn main()->Result[I64,IoError]{
-    var n=1;var m=2;var count=0;var pointer=&n
+    var n=1;var m=2;var count=0;var pointer=ref n
     {
-        let owner=forward(Returned{slot:&mut pointer,backup:&m,count:&mut count})
+        let owner=forward(Returned{slot:mut pointer,backup:ref m,count:mut count})
         print_i64(deref deref owner.slot)?
         print_i64(deref owner.count)?
     }
@@ -100,11 +100,11 @@ fn main()->Result[I64,IoError]{
 #[test]
 fn historical_copies_and_shared_exposure_preserve_their_original_data() {
     let historical = body(
-        "let handle = id(Handle { slot: &mut pointer, backup: &m })",
+        "let handle = id(Handle { slot: mut pointer, backup: ref m })",
         "old",
     );
     let readonly = body(
-        "let handle = Handle { slot: &mut pointer, backup: &m }; readonly(&handle)",
+        "let handle = Handle { slot: mut pointer, backup: ref m }; readonly(ref handle)",
         "pointer",
     );
     let source = format!(
@@ -133,11 +133,11 @@ fn main() -> Result[I64, IoError] {
     var d = 4
     var n = 0
     var m = 0
-    var first = &a
-    var second = &c
+    var first = ref a
+    var second = ref c
     let old = first
     {
-        let owners = inventory.pair(Returned {slot: &mut first, backup: &b, count: &mut n}, Returned {slot: &mut second, backup: &d, count: &mut m})
+        let owners = inventory.pair(Returned {slot: mut first, backup: ref b, count: mut n}, Returned {slot: mut second, backup: ref d, count: mut m})
         let owners = inventory.unwrap(inventory.choice(owners, true))
         var owners = inventory.peel(inventory.Holder {value: Ok(owners)})
         var times = 0

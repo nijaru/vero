@@ -35,7 +35,7 @@ Replace `hello.vro` with another file to run it.
 Every output line ends with LF. All programs handle their sample inputs and
 exit zero with no stderr. Output failures propagate `IoError` instead.
 
-In `collections.vro`, `total(&values)` borrows the list, so the caller can still
+In `collections.vro`, `total(ref values)` borrows the list, so the caller can still
 use it. `append(values)` transfers ownership and returns the grown list; the old
 `values` binding cannot be used afterward. Lengths and indexes use native int.
 In `borrowing.vro`, the record declares that its view depends on external data,
@@ -120,7 +120,7 @@ use the next example.
 ### Leases of exclusive borrowed buffers
 
 [resources/borrowed_leases.vro](resources/borrowed_leases.vro) keeps both Bytes
-owners outside their pools, forwards a `List[pool.Lease[&mut Bytes]]`, and disposes
+owners outside their pools, forwards a `List[pool.Lease[mut Bytes]]`, and disposes
 it through a generic `List[T] -> void` helper:
 
 ```sh

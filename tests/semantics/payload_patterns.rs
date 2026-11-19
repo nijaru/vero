@@ -19,15 +19,15 @@ fn native_scalar_payload_tests_select_before_transfer_and_cleanup() {
     let mut source = String::from(
         r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
-enum Event['a]{Byte(&'a mut U8),Other(Trace)}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
+enum Event['a]{Byte(mut[a] U8),Other(Trace)}
 enum Choice[T]{Empty,Value(T)}
 fn root_remaining(flag:Bool)->U8{
     let n=8
     let value=if flag{Choice.Empty()}else{Choice.Value(n)}
     match value{Choice.Value(0..=255)=>{1},Choice.Value(_)=>{2},_=>{n}}
 }
-fn head['a](count:&mut I64,byte:&'a mut U8)->Event['a]{deref count=deref count+1;Event.Byte(byte)}
+fn head['a](count:mut I64,byte:mut[a] U8)->Event['a]{deref count=deref count+1;Event.Byte(byte)}
 fn choose[T](value:Result[U8,T],fallback:T)->T{
     match value{Ok(0..=9)=>{fallback},Ok(_)=>{fallback},Err(owned)=>{owned}}
 }
@@ -81,7 +81,7 @@ fn main()->Result[I64,IoError]{
     print_i64(errors)?
     var byte:U8=40
     var count=0
-    let selected=match head(&mut count,&mut byte){
+    let selected=match head(mut count,mut byte){
         Event.Byte(0..=9)=>{0},
         Event.Byte(var descriptor)=>{deref descriptor=41;I64.from(deref descriptor)},
         Event.Other(owner)=>{owner.n}
@@ -94,9 +94,9 @@ fn main()->Result[I64,IoError]{
     let second=choose(Ok(U8.from(20)),Trace{n:62});let _=second
     let third=choose(Err(Trace{n:63}),Trace{n:64});let _=third
     var flag=true
-    let descriptor=&mut flag
-    let event:Result[&mut Bool,I64]=Ok(&mut deref descriptor)
-    let _=match &event{Ok(false)=>{0},Ok(true)=>{1},Err(_)=>{2}}
+    let descriptor=mut flag
+    let event:Result[mut Bool,I64]=Ok(mut deref descriptor)
+    let _=match ref event{Ok(false)=>{0},Ok(true)=>{1},Err(_)=>{2}}
     let _=match event{Ok(false)=>{0},Ok(value)=>{deref value=false;1},Err(_)=>{2}}
     print_i64(if deref descriptor{1}else{0})?
 "#,
@@ -172,7 +172,7 @@ fn scalar_payload_patterns_check_domains_coverage_and_remaining_limits() {
             "N002",
         ),
         (
-            "fn f()->void{var n:U8=7;let r=&mut n;let value:Result[&mut U8,I64]=Ok(r);let _=match value{Ok(0..=9)=>{0},_=>{1}};let again=value}",
+            "fn f()->void{var n:U8=7;let r=mut n;let value:Result[mut U8,I64]=Ok(r);let _=match value{Ok(0..=9)=>{0},_=>{1}};let again=value}",
             "B001",
         ),
     ] {

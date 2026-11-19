@@ -4,7 +4,7 @@ struct Ticket {
     number: int
 }
 impl Drop for Ticket {
-    fn drop(self: &mut Ticket) {
+    fn drop(self: mut Ticket) {
         let _ = print_int(self.number)
     }
 }
@@ -32,7 +32,7 @@ fn main() {
     let discard: fnptr(()) -> void = helpers.consume[void]
     discard(())
     var slot: void = ()
-    let target: &mut () = &mut slot
+    let target: mut () = mut slot
     deref target = ()
     var units: List[void] = list()
     units.push(())

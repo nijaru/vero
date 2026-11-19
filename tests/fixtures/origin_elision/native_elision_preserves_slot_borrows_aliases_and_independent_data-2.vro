@@ -2,13 +2,13 @@
 import "views.vro" as v
 fn main()->Result[I64,IoError]{
     let n=7
-    print_i64(deref v.forward(v.direct(&n)))?
-    print_i64(deref v.ignore(&n,0))?
+    print_i64(deref v.forward(v.direct(ref n)))?
+    print_i64(deref v.ignore(ref n,0))?
     let row=v.make(b"AB")
     print_i64(deref row.count())?
-    print_i64(deref v.count(&row))?
-    print_int(v.scoped(&row,b".").len())?
-    match v.fallible(&row){Ok(value)=>{print_i64(deref value)?},Err(_)=>{return Ok(1)}}
+    print_i64(deref v.count(ref row))?
+    print_int(v.scoped(ref row,b".").len())?
+    match v.fallible(ref row){Ok(value)=>{print_i64(deref value)?},Err(_)=>{return Ok(1)}}
     let escaped={let local=v.Row.new(b"XYZ");local.data()}
     print_int(escaped.len())?
     var data=bytes();data.push(65);data.push(66)
@@ -16,13 +16,13 @@ fn main()->Result[I64,IoError]{
         v.Mark.Data(value)=>{print_int(value.len())?}
         v.Mark.Empty=>{return Ok(3)}
     }
-    let limited={let end=2;v.bounded(data.view(),&end)}
+    let limited={let end=2;v.bounded(data.view(),ref end)}
     match v.wrap(v.prefix(limited,1)){
         Ok(value)=>{print_view(value)?;print_view(b"\n")?}
         Err(_)=>{return Ok(2)}
     }
     var value=8
-    let reference=v.reborrow(&mut value)
+    let reference=v.reborrow(mut value)
     deref reference=9
     print_i64(value)?
     print_view(v.labeled(data.view(),b"."))?

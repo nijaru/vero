@@ -9,11 +9,11 @@ use vero::check_source;
 fn loop_replays_warn_once_per_source_statement() {
     for (source, expected) in [
         (
-            "fn main()->I64{var n=0;while n<2{let p=&n;1;let _=deref p;n=n+1};0}",
+            "fn main()->I64{var n=0;while n<2{let p=ref n;1;let _=deref p;n=n+1};0}",
             1,
         ),
         (
-            "fn main()->I64{7;var n=0;while n<2{let p=&n;1;while false{2;};let _=deref p;n=n+1};3;0}",
+            "fn main()->I64{7;var n=0;while n<2{let p=ref n;1;while false{2;};let _=deref p;n=n+1};3;0}",
             4,
         ),
     ] {
@@ -45,7 +45,7 @@ fn irrefutable_declaration_else_warns_from_public_types_not_values() {
             Some("0..=127|128..=255"),
         ),
         (
-            "enum E{Dead(Never),Live(I64)};fn f(v:&E)->I64{let E.Live(n)=v else{return 0};deref n}",
+            "enum E{Dead(Never),Live(I64)};fn f(v:ref E)->I64{let E.Live(n)=v else{return 0};deref n}",
             Some("E.Live(n)"),
         ),
         (
@@ -118,13 +118,14 @@ fn move_notes_come_from_continuing_uninitialized_paths() {
 
 #[test]
 fn loan_note_selects_an_overlapping_candidate() {
-    let source = "fn f(flag:Bool)->I64{var a=0;var b=0;let p=if flag{&mut a}else{&mut b};b=1;let _=deref p;0}";
+    let source =
+        "fn f(flag:Bool)->I64{var a=0;var b=0;let p=if flag{mut a}else{mut b};b=1;let _=deref p;0}";
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     assert_eq!(error.span.start, source.find("b=1").unwrap());
     assert_eq!(error.related.len(), 1, "{error:?}");
     assert_eq!(error.related[0].message, "conflicting loan created here");
-    assert_eq!(error.related[0].span.start, source.find("&mut b").unwrap());
+    assert_eq!(error.related[0].span.start, source.find("mut b").unwrap());
 }
 
 #[test]
@@ -144,7 +145,7 @@ fn pattern_copy_errors_distinguish_generic_proof_from_known_affinity() {
         ),
     ] {
         let source = format!(
-            "struct R[T]{{value:T}};impl[T] Drop for R[T]{{fn drop(self:&mut R[T])->void{{}}}};fn extract{parameters}(owner:R[{ty}])->{ty}{{let R{{value}}=owner;value}}{caller}"
+            "struct R[T]{{value:T}};impl[T] Drop for R[T]{{fn drop(self:mut R[T])->void{{}}}};fn extract{parameters}(owner:R[{ty}])->{ty}{{let R{{value}}=owner;value}}{caller}"
         );
         let error = check_source(&source).err().unwrap();
         assert_eq!(error.code, "B001", "{error:?}");
@@ -165,13 +166,13 @@ fn pattern_copy_errors_distinguish_generic_proof_from_known_affinity() {
 #[test]
 fn pattern_drop_errors_explain_implicit_cleanup_without_releasing_live_results() {
     for body in [
-        "let Guard{pair:Pair{left,..}}=Guard{pair:&mut pair};deref left",
-        "let Guard{pair:Pair{flag:true,left,..}}|Guard{pair:Pair{flag:false,left,..}}=Guard{pair:&mut pair};deref left",
-        "let Guard{pair:Pair{flag:true,left,..}}=Guard{pair:&mut pair}else{return 0};deref left",
-        "match (Guard{pair:&mut pair}){Guard{pair:Pair{left,..}} if deref left>0=>{deref left},_=>{0}}",
+        "let Guard{pair:Pair{left,..}}=Guard{pair:mut pair};deref left",
+        "let Guard{pair:Pair{flag:true,left,..}}|Guard{pair:Pair{flag:false,left,..}}=Guard{pair:mut pair};deref left",
+        "let Guard{pair:Pair{flag:true,left,..}}=Guard{pair:mut pair}else{return 0};deref left",
+        "match (Guard{pair:mut pair}){Guard{pair:Pair{left,..}} if deref left>0=>{deref left},_=>{0}}",
     ] {
         let source = format!(
-            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:&'a mut Pair}};impl['a] Drop for Guard['a]{{fn drop(self:&mut Guard['a])->void{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
+            "struct Pair{{flag:Bool,left:I64}};struct Guard['a]{{pair:mut[a] Pair}};impl['a] Drop for Guard['a]{{fn drop(self:mut Guard['a])->void{{}}}};fn main()->I64{{var pair=Pair{{flag:true,left:1}};{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -282,7 +283,7 @@ fn excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort() {
             ")".repeat(1000)
         ),
         format!("fn main()->I64{{{}", "(".repeat(1000)),
-        format!("fn f(x:{}I64)->void{{}}", "&".repeat(1000)),
+        format!("fn f(x:{}I64)->void{{}}", "ref ".repeat(1000)),
         format!(
             "fn f(x:{}I64{})->void{{}}",
             "List[".repeat(1000),

@@ -1,4 +1,4 @@
 pub struct Product[A,B]{pub first:A,pub second:B}
 pub fn pack[A,B](first:A,second:B)->Product[A,B]{Product{first,second}}
 pub fn first[A,B](value:Product[A,B])->A{value.first}
-pub fn views['a,'b,T](first:&'a mut Slice[T],second:&'b mut Slice[T])->Product[&'a mut Slice[T],&'b mut Slice[T]]{pack(first,second)}
+pub fn views['a,'b,T](first:mut[a] Slice[T],second:mut[b] Slice[T])->Product[mut[a] Slice[T],mut[b] Slice[T]]{pack(first,second)}

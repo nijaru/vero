@@ -15,10 +15,10 @@ pub fn reverse[T](keep:Bool,left:Result[I64,T],first:Bool,right:Result[I64,T])->
     if keep{if first{left}else{right}}else{Ok(0)}
 }
 pub enum Maybe[T]{Kept(T),Empty}
-impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(707)}}
+impl[T] Drop for Maybe[T]{fn drop(self:mut Maybe[T])->void{let _=print_i64(707)}}
 pub fn nominal[T](swap_payloads:Bool,keep:Bool,var left:Maybe[T],first:Bool,var right:Maybe[T],left_first:Bool)->Maybe[T]{
     if swap_payloads{
-        match &mut left{Maybe.Kept(l)=>{match &mut right{Maybe.Kept(r)=>{swap(l,r)},Maybe.Empty=>{}}},Maybe.Empty=>{}}
+        match mut left{Maybe.Kept(l)=>{match mut right{Maybe.Kept(r)=>{swap(l,r)},Maybe.Empty=>{}}},Maybe.Empty=>{}}
     }
     if keep{if first{left}else{right}}else{
         if left_first{let _=left;let _=right}else{let _=right;let _=left}
@@ -46,7 +46,7 @@ fn optional_inputs_retain_possible_receivers_and_published_backings() {
 fn main()->Result[I64,IoError]{{
     var x=7;var y=9
     {{
-        var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+        var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
@@ -88,12 +88,12 @@ fn optional_input_acquisition_and_outside_shared_copies_remain_checked() {
         format!(
             r#"
 {CHOOSER}
-struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
+struct Observe['a]{{p:mut[a] I64}}
+impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->I64{{
     var x=7;var y=9
-    let left:Result[Observe,I64]=Ok(Observe{{p:&mut x}})
-    let right:Result[Observe,I64]=Ok(Observe{{p:&mut y}})
+    let left:Result[Observe,I64]=Ok(Observe{{p:mut x}})
+    let right:Result[Observe,I64]=Ok(Observe{{p:mut y}})
     {before}
     let _=choose(false,left,true,right,true)
     {after}
@@ -106,7 +106,7 @@ fn main()->I64{{
     for original in ["left", "right"] {
         let source = program(
             &format!(
-                "let child=match &{original}{{Ok(value)=>{{&deref value.p}},Err(_)=>{{return 1}}}}"
+                "let child=match ref {original}{{Ok(value)=>{{ref deref value.p}},Err(_)=>{{return 1}}}}"
             ),
             "let _=print_i64(deref child)",
         );
@@ -121,7 +121,7 @@ fn main()->I64{{
     }
     let copied = |mutation| {
         format!(
-            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left:Result[&I64,I64]=Ok(&x);let right:Result[&I64,I64]=Ok(&y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{deref l+deref r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
+            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left:Result[ref I64,I64]=Ok(ref x);let right:Result[ref I64,I64]=Ok(ref y);let _=choose(false,left,true,right,true);{mutation};match left{{Ok(l)=>{{match right{{Ok(r)=>{{deref l+deref r}},Err(_)=>{{1}}}}}},Err(_)=>{{2}}}}}}"
         )
     };
     vero::check_source(&copied(""))

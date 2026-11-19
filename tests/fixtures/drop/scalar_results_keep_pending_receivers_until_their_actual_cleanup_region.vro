@@ -1,7 +1,7 @@
 
 struct R{n:I64}
-impl R{fn value(self:&R)->I64{self.n}}
-impl Drop for R{fn drop(self:&mut R)->void{let _=print_i64(self.n)}}
+impl R{fn value(self:ref R)->I64{self.n}}
+impl Drop for R{fn drop(self:mut R)->void{let _=print_i64(self.n)}}
 fn combine(a:I64,b:I64)->I64{let _=print_i64(30);a+b}
 fn take(r:R)->I64{r.n}
 fn main()->Result[I64,IoError]{

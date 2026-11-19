@@ -38,11 +38,11 @@ fn program(construction: &str, inside: &str, after: &str) -> String {
 fn main()->Result[I64,IoError]{{
     var x=7;var y=9
     {{
-        var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+        var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
-            var items:List[Lease[&mut I64]]=list();items.push(left);items.push(right)
+            var items:List[Lease[mut I64]]=list();items.push(left);items.push(right)
             let result={construction}
             {inside}
         }}
@@ -115,18 +115,18 @@ fn imported_wrappers_retain_or_dispose_hooked_whole_lists_exactly_once() {
 import "pool.vro"
 import "wrapper.vro"
 struct Observe[T]{item:T}
-impl[T] Drop for Observe[T]{fn drop(self:&mut Observe[T])->void{let _=print_i64(909)}}
+impl[T] Drop for Observe[T]{fn drop(self:mut Observe[T])->void{let _=print_i64(909)}}
 fn exercise(keep:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[&mut I64]]=list();items.push(left);items.push(right)
+            var items:List[pool.Lease[mut I64]]=list();items.push(left);items.push(right)
             let result=FACTORY(keep,Observe{item:items})
             print_i64(RESULT.marker)?
-            match &RESULT.value{
+            match ref RESULT.value{
                 Err(value)=>{print_i64(deref deref value.item[0].get())?;print_i64(deref deref value.item[1].get())?},
                 Ok(code)=>{
                     print_i64(deref code)?

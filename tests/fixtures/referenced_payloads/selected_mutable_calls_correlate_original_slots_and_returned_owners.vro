@@ -1,12 +1,12 @@
 
-struct Pair['a]{first:&'a mut I64,second:&'a mut I64}
+struct Pair['a]{first:mut[a] I64,second:mut[a] I64}
 struct Pairs['a]{left:Pair['a],right:Pair['a]}
-fn swap_one['a](var value:Pair['a])->Pair['a]{swap(&mut value.first,&mut value.second);move value}
+fn swap_one['a](var value:Pair['a])->Pair['a]{swap(mut value.first,mut value.second);move value}
 fn swap_pair['a](first:Bool,left:Pair['a],right:Pair['a])->Pairs['a]{if first{Pairs{left:swap_one(move left),right:move right}}else{Pairs{left:move left,right:swap_one(move right)}}}
 fn exercise(first:Bool)->void{
     var n1=1;var n2=2;var m1=10;var m2=20
     {
-        var left=Pair{first:&mut n1,second:&mut n2};var right=Pair{first:&mut m1,second:&mut m2}
+        var left=Pair{first:mut n1,second:mut n2};var right=Pair{first:mut m1,second:mut m2}
         let Pairs{left:left,right:right}=swap_pair(first,move left,move right)
         deref left.first=deref left.first+1;deref left.second=deref left.second+2
         deref right.first=deref right.first+1;deref right.second=deref right.second+2

@@ -13,11 +13,11 @@ struct Outer{pair:Pair,other:I64}
 enum Message{Data(Bytes),Empty}
 enum Number{Value(I64)}
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 fn replace_item[T](value:Result[T,I64],replacement:T)->T{
     match value{Ok(var item)=>{item=replacement;item},Err(_)=>{replacement}}
 }
-fn read(value:&Number)->I64{match value{Number.Value(n)=>{deref n}}}
+fn read(value:ref Number)->I64{match value{Number.Value(n)=>{deref n}}}
 fn main()->Result[I64,IoError]{
     let Outer{pair:Pair{left:var left,right},other}=Outer{pair:Pair{left:2,right:3},other:5}
     left=left+right
@@ -40,12 +40,12 @@ fn main()->Result[I64,IoError]{
     },Message.Empty=>{()}}
     var number=Number.Value(23)
     let other=29
-    match &number{Number.Value(var slot)=>{slot=&other;print_i64(deref slot)?;()}}
-    match &mut number{Number.Value(slot)=>{deref slot=37;()}}
+    match ref number{Number.Value(var slot)=>{slot=ref other;print_i64(deref slot)?;()}}
+    match mut number{Number.Value(slot)=>{deref slot=37;()}}
     var other=41
-    match &mut number{Number.Value(var slot)=>{slot=&mut other;deref slot=43;()}}
+    match mut number{Number.Value(var slot)=>{slot=mut other;deref slot=43;()}}
     print_i64(other)?
-    print_i64(read(&number))?
+    print_i64(read(ref number))?
     {
         let winner=replace_item[Trace](Ok(Trace{n:47}),Trace{n:53})
         print_i64(winner.n)?
@@ -82,11 +82,11 @@ fn pattern_writability_does_not_upgrade_siblings_references_or_ownership() {
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match &value{E.Value(var n)=>{deref n=2;0}}}",
+            "enum E{Value(I64)}\nfn main()->I64{let value=E.Value(1);match ref value{E.Value(var n)=>{deref n=2;0}}}",
             "B004",
         ),
         (
-            "enum E{Value(I64)}\nfn main()->I64{var value=E.Value(1);var replacement=2;match &mut value{E.Value(n)=>{n=&mut replacement;0}}}",
+            "enum E{Value(I64)}\nfn main()->I64{var value=E.Value(1);var replacement=2;match mut value{E.Value(n)=>{n=mut replacement;0}}}",
             "B004",
         ),
         (
@@ -94,7 +94,7 @@ fn pattern_writability_does_not_upgrade_siblings_references_or_ownership() {
             "B001",
         ),
         (
-            "fn main()->I64{let owner=bytes();match &owner{var item=>{let taken:Bytes=item;0}}}",
+            "fn main()->I64{let owner=bytes();match ref owner{var item=>{let taken:Bytes=item;0}}}",
             "T001",
         ),
         ("fn main()->I64{match 1{var _=>{0}}}", "parse"),

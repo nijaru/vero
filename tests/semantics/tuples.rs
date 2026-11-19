@@ -57,7 +57,7 @@ fn structural_types_grouping_unit_aliases_and_local_inference_compose() {
 
 #[test]
 fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_origins() {
-    check_source("fn id['a,T](x:T,tag:&'a int)->T{x};fn f['a](x:&'a int)->void{let _=id[(&'a int,int)]((x,1),x);let _=id[(void,)](((),),x)}").unwrap();
+    check_source("fn id['a,T](x:T,tag:ref[a] int)->T{x};fn f['a](x:ref[a] int)->void{let _=id[(ref[a] int,int)]((x,1),x);let _=id[(void,)](((),),x)}").unwrap();
     rejected(
         "fn id[T](x:T)->T{x};fn f()->void{let int=1;let _=id[(int,)]((1,))}",
         "T001",
@@ -65,7 +65,7 @@ fn neutral_brackets_do_not_confuse_tuple_types_with_runtime_indices_or_nested_or
     );
     for index in ["(0,)", "(0,1)", "()"] {
         rejected(
-            &format!("fn f(items:&List[int])->void{{let _=items[{index}]}}"),
+            &format!("fn f(items:ref List[int])->void{{let _=items[{index}]}}"),
             "T001",
             "int",
         );
@@ -110,7 +110,7 @@ fn tuple_formatting_preserves_singletons_selectors_and_invalid_integer_base_grou
 #[test]
 fn delayed_tuple_patterns_resolve_early_component_holes_after_generic_transport() {
     check_source(
-        "fn id[T](value:T)->T{value};fn pair['a](a:&'a mut int,b:&'a mut int)->(&'a mut int,&'a mut int){(a,b)};fn again['a](a:&'a mut int)->(&'a mut int,void){(a,())};fn f(a:&mut int,b:&mut int)->void{let call:for[origin a] fnptr(&'a mut int,&'a mut int)->(&'a mut int,&'a mut int)=pair;let p=id(call(a,b));let left=p.0;let (value,())=again(left);deref value=9;()}",
+        "fn id[T](value:T)->T{value};fn pair['a](a:mut[a] int,b:mut[a] int)->(mut[a] int,mut[a] int){(a,b)};fn again['a](a:mut[a] int)->(mut[a] int,void){(a,())};fn f(a:mut int,b:mut int)->void{let call:for[origin a] fnptr(mut[a] int,mut[a] int)->(mut[a] int,mut[a] int)=pair;let p=id(call(a,b));let left=p.0;let (value,())=again(left);deref value=9;()}",
     )
     .unwrap();
 }
@@ -125,7 +125,7 @@ fn tuple_formation_requires_sized_children_before_body_reachability() {
     ] {
         rejected(source, "T001", "Sized");
     }
-    check_source("type Views['a,T]=(&'a Slice[T],&'a T);fn f['a,T](x:&'a Slice[T],y:&'a T)->Views['a,T]{(x,y)}").unwrap();
+    check_source("type Views['a,T]=(ref[a] Slice[T],ref[a] T);fn f['a,T](x:ref[a] Slice[T],y:ref[a] T)->Views['a,T]{(x,y)}").unwrap();
 }
 
 const PRODUCTS: &str = "struct Empty{};fn pair()->(Empty,Empty){(Empty{},Empty{})};";
@@ -134,7 +134,11 @@ const PRODUCTS: &str = "struct Empty{};fn pair()->(Empty,Empty){(Empty{},Empty{}
 fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
     for (body, code, operation) in [
         ("let p=pair();let left=p.0;let _=p", "B001", "let _=p"),
-        ("let p=pair();let left=p.0;let _=&p", "B001", "let _=&p"),
+        (
+            "let p=pair();let left=p.0;let _=ref p",
+            "B001",
+            "let _=ref p",
+        ),
         (
             "let p=pair();let left=p.0;let again=p.0",
             "B001",
@@ -189,7 +193,7 @@ fn sparse_tuple_holes_siblings_and_repair_follow_owned_field_rules() {
     }
     for body in [
         "let p=pair();let left=p.0;let right=p.1",
-        "let p=pair();let left=p.0;let right=&p.1;let _=right",
+        "let p=pair();let left=p.0;let right=ref p.1;let _=right",
         "var p=pair();let left=p.0;p.0=Empty{};let whole=p",
         "var p=(pair(),Empty{});let inner=p.0;p.0=pair();let whole=p",
         "var p=pair();if flag{let left=p.0};p.0=Empty{};let whole=p",
@@ -236,35 +240,35 @@ fn tuple_copy_is_componentwise_but_nominal_affinity_and_generic_transfers_remain
 fn tuple_extraction_cannot_make_borrowed_indexed_or_drop_ancestors_partial() {
     for (source, message, operation) in [
         (
-            "struct Empty{};fn f(p:&(Empty,))->Empty{p.0}",
+            "struct Empty{};fn f(p:ref (Empty,))->Empty{p.0}",
             "borrowed storage",
             "p.0",
         ),
         (
-            "struct Empty{};fn f(p:&mut (Empty,))->Empty{p.0}",
+            "struct Empty{};fn f(p:mut (Empty,))->Empty{p.0}",
             "borrowed storage",
             "p.0",
         ),
         (
-            "struct Empty{};fn f(p:&List[(Empty,)])->Empty{p[0].0}",
+            "struct Empty{};fn f(p:ref List[(Empty,)])->Empty{p[0].0}",
             "indexed sequence storage",
             "p[0].0",
         ),
         (
-            "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:&mut Hook)->void{()}};fn f(p:Hook)->Empty{p.p.0}",
+            "struct Empty{};struct Hook{p:(Empty,)};impl Drop for Hook{fn drop(self:mut Hook)->void{()}};fn f(p:Hook)->Empty{p.p.0}",
             "custom Drop",
             "p.p.0",
         ),
     ] {
         rejected_at(source, "B001", message, operation);
     }
-    check_source("struct Token{};impl Drop for Token{fn drop(self:&mut Token)->void{()}};fn first(p:(Token,))->Token{p.0}").unwrap();
+    check_source("struct Token{};impl Drop for Token{fn drop(self:mut Token)->void{()}};fn first(p:(Token,))->Token{p.0}").unwrap();
 }
 
 #[test]
 fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     check_source("fn f(p:(Bool,(int,)))->int{match p{(true,(n,)) if n>0=>{n},(true | false,(n,))=>{n}}};fn unit(p:())->void{match p{()=>{()}}};fn never(p:(Never,int))->void{match p{}}").unwrap();
-    check_source("fn f['a,'b](p:&'a (&'b mut int,int))->&'a &'b mut int{let (first,_)=p;first};fn g['a,'b](p:&'a mut (&'b mut int,int))->&'a mut &'b mut int{let (first,_)=p;first}").unwrap();
+    check_source("fn f['a,'b](p:ref[a] (mut[b] int,int))->ref[a] mut[b] int{let (first,_)=p;first};fn g['a,'b](p:mut[a] (mut[b] int,int))->mut[a] mut[b] int{let (first,_)=p;first}").unwrap();
     for source in [
         "fn f(p:(int,int))->void{let (a,)=p}",
         "fn f(p:(int,))->void{match p{(a,b)=>{()}}}",
@@ -287,10 +291,10 @@ fn tuple_patterns_check_arity_coverage_and_borrow_descriptor_slots() {
     check_source("fn f()->void{let (x,y)=loop{}}").unwrap();
     check_source("fn f()->void{var values=list();let tuple=values[0];let n=tuple.0;values.push((1,true));let _:int=n;()}").unwrap();
     rejected_at(
-        "fn f['a,'b](p:&'a (&'b mut int,))->&'a mut int{let (x,)=p; &mut deref deref x}",
+        "fn f['a,'b](p:ref[a] (mut[b] int,))->mut[a] int{let (x,)=p; mut deref deref x}",
         "B004",
-        "exclusive &mut",
-        "&mut deref deref x",
+        "exclusive mut",
+        "mut deref deref x",
     );
 }
 
@@ -337,7 +341,7 @@ fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privi
     rejected("type A=(B,);type B=(A,);", "T001", "recursive");
     rejected("struct A{value:(A,)}", "T001", "infinite inline");
     rejected(
-        "impl Drop for (int,int){fn drop(self:&mut (int,int))->void{()}}",
+        "impl Drop for (int,int){fn drop(self:mut (int,int))->void{()}}",
         "T001",
         "nominal",
     );
@@ -347,7 +351,7 @@ fn tuple_interfaces_derive_copy_and_expose_private_components_without_body_privi
 fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
     for suffix in [";deref deref value.0+deref value.1", ".0;deref deref value"] {
         let source = format!(
-            "fn main()->I64{{var n=1;let parent=&mut n;let value=(&parent,&mut deref parent){suffix}}}"
+            "fn main()->I64{{var n=1;let parent=mut n;let value=(ref parent,mut deref parent){suffix}}}"
         );
         let error = check_source(&source)
             .err()
@@ -355,38 +359,38 @@ fn tuple_acquisition_is_jointly_ready_before_immediate_projection() {
         assert_eq!(error.code, "B002", "{error:?}");
         assert_eq!(
             &source[error.span.start..error.span.end],
-            "(&parent,&mut deref parent)"
+            "(ref parent,mut deref parent)"
         );
         assert!(error.message.contains("jointly usable"), "{error:?}");
     }
-    let source = "enum Maybe[T]{Empty,Full(T)};fn main()->I64{var n=1;var spare=2;let parent=&mut n;let other=&mut spare;var saved=(&other,());var child=Maybe.Empty;deref {child=Maybe.Full(&mut deref parent);&mut saved}=(&parent,());match child{Maybe.Empty=>{()},Maybe.Full(p)=>{deref p=3}};deref deref saved.0}";
+    let source = "enum Maybe[T]{Empty,Full(T)};fn main()->I64{var n=1;var spare=2;let parent=mut n;let other=mut spare;var saved=(ref other,());var child=Maybe.Empty;deref {child=Maybe.Full(mut deref parent);mut saved}=(ref parent,());match child{Maybe.Empty=>{()},Maybe.Full(p)=>{deref p=3}};deref deref saved.0}";
     let error = check_source(source)
         .err()
         .expect("destination preparation suspends the acquired tuple RHS");
     assert_eq!(error.code, "B002", "{error:?}");
-    assert_eq!(&source[error.span.start..error.span.end], "(&parent,())");
+    assert_eq!(&source[error.span.start..error.span.end], "(ref parent,())");
     for tail in [
-        "let p=(parent,&mut deref child);()",
-        "let p=(parent,&mut deref child).0;()",
+        "let p=(parent,mut deref child);()",
+        "let p=(parent,mut deref child).0;()",
     ] {
         let source =
-            format!("fn f()->void{{var n=1;let parent=&mut n;let child=&mut deref parent;{tail}}}");
+            format!("fn f()->void{{var n=1;let parent=mut n;let child=mut deref parent;{tail}}}");
         rejected_at(&source, "B002", "live loan", tail);
     }
     rejected_at(
-        "fn make()->(int,){(1,)};fn f()->void{let p=&make().0;let _=deref p}",
+        "fn make()->(int,){(1,)};fn f()->void{let p=ref make().0;let _=deref p}",
         "B003",
         "temporary",
-        "let p=&make().0",
+        "let p=ref make().0",
     );
     rejected_at(
-        "fn f()->void{var n=1;var spare=2;var p=(&mut n,);let child={let (slot,)=&mut p;&mut deref deref slot};p.0=&mut spare;deref child=3}",
+        "fn f()->void{var n=1;var spare=2;var p=(mut n,);let child={let (slot,)=mut p;mut deref deref slot};p.0=mut spare;deref child=3}",
         "B002",
         "borrowed descriptor storage",
-        "p.0=&mut spare",
+        "p.0=mut spare",
     );
     rejected_at(
-        "fn f()->void{var n=1;let p=(&n,);n=2;let _=deref p.0}",
+        "fn f()->void{var n=1;let p=(ref n,);n=2;let _=deref p.0}",
         "B002",
         "loan",
         "n=2",

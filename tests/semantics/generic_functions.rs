@@ -9,17 +9,17 @@ fn declarations_freeze_access_and_check_unused_bodies() {
     for source in [
         "fn id[T](value:T)->T{value}\nfn main()->I64{id(7)}",
         "fn ignored[T:Copy](value:T)->void{value;}\nfn main()->I64{0}",
-        "fn inspect[T](value:&T)->void{}\nfn main()->I64{let data=bytes();inspect(&data);I64.from(data.len())}",
+        "fn inspect[T](value:ref T)->void{}\nfn main()->I64{let data=bytes();inspect(ref data);I64.from(data.len())}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let n:U8=id(7);I64.from(n)}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let n=id[_](7);I64.from(n)}",
         "struct Pair[T]{first:T,second:T}\nfn dup[T:Copy](value:T)->Pair[T]{Pair[T]{first:value,second:value}}\nfn main()->I64{let p=dup(7);p.first+p.second}",
         "fn copied[T:Copy](value:T,n:I64)->I64{n}\nfn main()->I64{var n=1;copied(n,{n=2;0})}",
-        "fn reference[T,'a](value:&'a T)->&'a T{value}\nfn main()->I64{let n=7;deref reference[I64,'_](&n)}",
-        "fn reference[T](value:&T)->&T{value}\nfn main()->I64{var n=7;let parent=&mut n;let nested=reference(&parent);deref deref nested}",
-        "fn reference[T](value:&T)->&T{value}\nfn copied[T:Copy](value:&T)->T{deref value}\nfn main()->I64{let n:I64=7;copied(reference(&n))}",
-        "fn reference[T](value:&T)->&T{value}\nfn forward[T](value:&T)->&T{reference(value)}\nfn main()->I64{let n=7;deref forward(&n)}",
-        "fn reference[T](value:&T)->&T{value}\nfn inspected_id[T](value:T)->T{let _=reference(&value);value}\nfn main()->I64{inspected_id(7)}",
-        "struct Hold[T,'a]{p:&'a T}\nfn reference[T](value:&T)->&T{value}\nfn wrap[T](v:&T)->&T{let h:Hold[T,'_]=Hold{p:v};reference(h.p)}\nfn main()->I64{let n=7;deref wrap(&n)}",
+        "fn reference[T,'a](value:ref[a] T)->ref[a] T{value}\nfn main()->I64{let n=7;deref reference[I64,'_](ref n)}",
+        "fn reference[T](value:ref T)->ref T{value}\nfn main()->I64{var n=7;let parent=mut n;let nested=reference(ref parent);deref deref nested}",
+        "fn reference[T](value:ref T)->ref T{value}\nfn copied[T:Copy](value:ref T)->T{deref value}\nfn main()->I64{let n:I64=7;copied(reference(ref n))}",
+        "fn reference[T](value:ref T)->ref T{value}\nfn forward[T](value:ref T)->ref T{reference(value)}\nfn main()->I64{let n=7;deref forward(ref n)}",
+        "fn reference[T](value:ref T)->ref T{value}\nfn inspected_id[T](value:T)->T{let _=reference(ref value);value}\nfn main()->I64{inspected_id(7)}",
+        "struct Hold[T,'a]{p:ref[a] T}\nfn reference[T](value:ref T)->ref T{value}\nfn wrap[T](v:ref T)->ref T{let h:Hold[T,'_]=Hold{p:v};reference(h.p)}\nfn main()->I64{let n=7;deref wrap(ref n)}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -29,7 +29,7 @@ fn declarations_freeze_access_and_check_unused_bodies() {
     for (code, source) in [
         (
             "B002",
-            "fn read[T](value:&T,n:I64)->I64{n}\nfn main()->I64{var n=1;read(&n,{n=2;0})}",
+            "fn read[T](value:ref T,n:I64)->I64{n}\nfn main()->I64{var n=1;read(ref n,{n=2;0})}",
         ),
         (
             "T001",
@@ -66,27 +66,27 @@ fn declarations_freeze_access_and_check_unused_bodies() {
 
 #[test]
 fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
-    check_source("fn main()->I64{var n=1;let parent=&mut n;let child=&deref parent;let _=print_i64(deref child);let relocated=move parent;deref relocated=9;n}").unwrap();
+    check_source("fn main()->I64{var n=1;let parent=mut n;let child=ref deref parent;let _=print_i64(deref child);let relocated=move parent;deref relocated=9;n}").unwrap();
     for (code, source) in [
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let parent=&mut n;let child=&deref parent;let relocated=id(move parent);deref relocated=9;deref child}",
+            "fn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let parent=mut n;let child=ref deref parent;let relocated=id(move parent);deref relocated=9;deref child}",
         ),
         (
             "B002",
-            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
+            "fn id[T](value:T)->T{value}\nstruct Guard['a]{view:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.view.len())}}\nfn main()->I64{var b=bytes();let guard=id(Guard{view:b.view()});b.push(65);0}",
         ),
         (
             "B004",
-            "fn reference[T](value:&T)->&T{value}\nfn main()->I64{var n=1;let parent=&mut n;let readonly=reference(&parent);deref deref readonly=9;0}",
+            "fn reference[T](value:ref T)->ref T{value}\nfn main()->I64{var n=1;let parent=mut n;let readonly=reference(ref parent);deref deref readonly=9;0}",
         ),
         (
             "B003",
-            "fn reference[T](value:&T)->&T{value}\nfn escaped()->&'static I64{let n=1;reference(&n)}\nfn main()->I64{0}",
+            "fn reference[T](value:ref T)->ref T{value}\nfn escaped()->ref[static] I64{let n=1;reference(ref n)}\nfn main()->I64{0}",
         ),
         (
             "B003",
-            "fn reference[T](value:&T)->&T{value}\nfn escaped[T](value:T)->&'static T where T:'static{reference(&value)}\nfn main()->I64{0}",
+            "fn reference[T](value:ref T)->ref T{value}\nfn escaped[T](value:T)->ref[static] T where T:'static{reference(ref value)}\nfn main()->I64{0}",
         ),
         (
             "T001",
@@ -94,7 +94,7 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
         ),
         (
             "T001",
-            "fn requires_static[T](value:&T)->&'static T where T:'static{loop{}}\nfn bad[T](value:&T)->I64{let r=requires_static(value);let _=&deref r;0}\nfn main()->I64{0}",
+            "fn requires_static[T](value:ref T)->ref[static] T where T:'static{loop{}}\nfn bad[T](value:ref T)->I64{let r=requires_static(value);let _=ref deref r;0}\nfn main()->I64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -106,10 +106,10 @@ fn ordinary_calls_and_local_acquisition_require_usable_inputs() {
 
 #[test]
 fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
-    let declarations = "struct Graph['a]{parent:&'a mut I64,child:&'a I64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
+    let declarations = "struct Graph['a]{parent:mut[a] I64,child:ref[a] I64}\nfn id[T](value:T)->T{value}\nfn relay[T](value:T)->T{id(value)}\n";
     for call in ["id(graph)", "id[Graph['_]](graph)", "relay(graph)"] {
         let source = format!(
-            "{declarations}fn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&deref graph.parent;let _={call};deref child}}"
+            "{declarations}fn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:mut n,child:ref other}};let child=ref deref graph.parent;let _={call};deref child}}"
         );
         let error = check_source(&source)
             .err()
@@ -119,8 +119,8 @@ fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
         assert!(error.message.contains("live loan"), "{error:?}");
     }
     for body in [
-        "var n=1;let m=2;let result=relay(Graph{parent:&mut n,child:&m});deref result.parent=3;deref result.parent+deref result.child",
-        "var n=1;let other=2;let graph=Graph{parent:&mut n,child:&other};let child=&deref graph.parent;let result=id(&graph);deref result.parent+deref result.child+deref child",
+        "var n=1;let m=2;let result=relay(Graph{parent:mut n,child:ref m});deref result.parent=3;deref result.parent+deref result.child",
+        "var n=1;let other=2;let graph=Graph{parent:mut n,child:ref other};let child=ref deref graph.parent;let result=id(ref graph);deref result.parent+deref result.child+deref child",
     ] {
         check_source(&format!("{declarations}fn main()->I64{{{body}}}")).unwrap();
     }
@@ -128,10 +128,10 @@ fn generic_owning_inputs_cannot_hide_suspended_aggregate_components() {
 
 #[test]
 fn current_operand_checks_pruned_shared_descendants_before_transfer() {
-    let graph = "struct Graph['s,'a]{parent:&'a mut I64,child:&'s mut &'a I64}\nfn id[T](value:T)->T{value}\nfn consume['s,'a](g:Graph['s,'a])->I64{deref g.parent=9;deref deref g.child}\n";
+    let graph = "struct Graph['s,'a]{parent:mut[a] I64,child:mut[s] ref[a] I64}\nfn id[T](value:T)->T{value}\nfn consume['s,'a](g:Graph['s,'a])->I64{deref g.parent=9;deref deref g.child}\n";
     for call in ["id(graph)", "consume(graph)"] {
         let source = format!(
-            "{graph}fn main()->I64{{var n=1;let other=2;var saved=&other;let graph=Graph{{parent:&mut n,child:&mut saved}};deref graph.child=&deref graph.parent;let _={call};0}}"
+            "{graph}fn main()->I64{{var n=1;let other=2;var saved=ref other;let graph=Graph{{parent:mut n,child:mut saved}};deref graph.child=ref deref graph.parent;let _={call};0}}"
         );
         let error = check_source(&source)
             .err()
@@ -140,7 +140,7 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
         assert_eq!(&source[error.span.start..error.span.end], "graph");
         assert!(error.message.contains("jointly usable"), "{error:?}");
     }
-    let guarded = "struct Graph['s,'d]{slot:&'s mut &'d mut I64,child:&'s &'s I64}\nfn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let other=2;let empty=&other;var slot=&mut n;var graph=Graph{slot:&mut slot,child:&empty};let child=&deref deref graph.slot;graph.child=&child;let _=id(graph);0}";
+    let guarded = "struct Graph['s,'d]{slot:mut[s] mut[d] I64,child:ref[s] ref[s] I64}\nfn id[T](value:T)->T{value}\nfn main()->I64{var n=1;let other=2;let empty=ref other;var slot=mut n;var graph=Graph{slot:mut slot,child:ref empty};let child=ref deref deref graph.slot;graph.child=ref child;let _=id(graph);0}";
     let error = check_source(guarded)
         .err()
         .expect("nested child retains borrowed descriptor storage");
@@ -151,28 +151,28 @@ fn current_operand_checks_pruned_shared_descendants_before_transfer() {
             .message
             .contains("protects borrowed descriptor storage")
     );
-    check_source("enum Either['a]{Parent(&'a mut I64),Read(&'a &'a I64)}\nfn id[T](value:T)->T{value}\nfn test(first:Bool)->void{var n=1;let parent=&mut n;let child=&deref parent;let value=if first{Either.Parent(parent)}else{Either.Read(&child)};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").unwrap();
+    check_source("enum Either['a]{Parent(mut[a] I64),Read(ref[a] ref[a] I64)}\nfn id[T](value:T)->T{value}\nfn test(first:Bool)->void{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{Either.Parent(parent)}else{Either.Read(ref child)};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").unwrap();
     for header in [
         "fn id[T](value:T)->T{value}",
         "fn id['a](value:Graph['a])->void{}",
     ] {
         let source = format!(
-            "enum Parent['a]{{Empty,Full(&'a mut I64)}}\nenum Child['a]{{Empty,Full(&'a &'a I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->void{{var n=1;let parent=&mut n;let child=&deref parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(&child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
+            "enum Parent['a]{{Empty,Full(mut[a] I64)}}\nenum Child['a]{{Empty,Full(ref[a] ref[a] I64)}}\nstruct Graph['a]{{parent:Parent['a],child:Child['a]}}\n{header}\nfn test(first:Bool)->void{{var n=1;let parent=mut n;let child=ref deref parent;let value=if first{{Graph{{parent:Parent.Full(parent),child:Child.Empty}}}}else{{Graph{{parent:Parent.Empty,child:Child.Full(ref child)}}}};let _=id(value)}}\nfn main()->I64{{test(true);test(false);0}}"
         );
         check_source(&source).expect("cross-field branches preserve frontier correlation");
     }
-    check_source("enum Child['s]{Empty,Full(&'s &'s I64)}\nenum Parent['s,'d]{Empty,Full(&'s mut &'d mut I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->void{}\nfn test(first:Bool)->void{var n=1;var slot=&mut n;let parent=&mut slot;let child=&deref deref parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(&child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
+    check_source("enum Child['s]{Empty,Full(ref[s] ref[s] I64)}\nenum Parent['s,'d]{Empty,Full(mut[s] mut[d] I64)}\nstruct Graph['s,'d]{parent:Parent['s,'d],child:Child['s]}\nfn id['s,'d](value:Graph['s,'d])->void{}\nfn test(first:Bool)->void{var n=1;var slot=mut n;let parent=mut slot;let child=ref deref deref parent;let value=if first{Graph{parent:Parent.Full(parent),child:Child.Empty}}else{Graph{parent:Parent.Empty,child:Child.Full(ref child)}};let _=id(value)}\nfn main()->I64{test(true);test(false);0}").expect("cross-field guards need coexistent frontier roles");
 }
 
 #[test]
 fn shared_descendants_remain_held_through_prepared_roots() {
-    let prefix = "struct View['a]{bytes:ByteView['a]}\nstruct Node['a]{next:&'a View['a]}\n";
+    let prefix = "struct View['a]{bytes:ByteView['a]}\nstruct Node['a]{next:ref[a] View['a]}\n";
     for header in [
         "fn keep[T](value:T,n:I64)->T{value}",
-        "fn keep['a](value:&'a Node['a],n:I64)->&'a Node['a]{value}",
+        "fn keep['a](value:ref[a] Node['a],n:I64)->ref[a] Node['a]{value}",
     ] {
         let source = format!(
-            "{prefix}{header}\nfn main()->I64{{var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:&view}};let output=keep(&node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
+            "{prefix}{header}\nfn main()->I64{{var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{bytes.push(65);0}});let _=output.next.bytes.at(0);0}}"
         );
         let error = check_source(&source)
             .err()
@@ -182,7 +182,7 @@ fn shared_descendants_remain_held_through_prepared_roots() {
     }
     let directory = Directory::new();
     let source = format!(
-        "{prefix}fn keep[T](value:T,n:I64)->T{{value}}\nfn main()->I64{{var unrelated=bytes();var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:&view}};let output=keep(&node,{{unrelated.push(65);0}});let _=print_i64(I64.from(output.next.bytes.at(0)));0}}"
+        "{prefix}fn keep[T](value:T,n:I64)->T{{value}}\nfn main()->I64{{var unrelated=bytes();var bytes=bytes();bytes.push(64);let view=View{{bytes:bytes.view()}};let node=Node{{next:ref view}};let output=keep(ref node,{{unrelated.push(65);0}});let _=print_i64(I64.from(output.next.bytes.at(0)));0}}"
     );
     let binary = directory.build(&source, "prepared-shared-descendants");
     expect(&Command::new(binary).output().unwrap(), 0, b"64\n", b"");
@@ -200,7 +200,7 @@ fn declaration_suppliers_preserve_occurrences_and_original_slots() {
     ] {
         // Main and relay precede the callee: suppliers cannot depend on source order.
         let source = format!(
-            "fn main()->I64{{var x=1;var y=2;let pair=relay(&mut x,&mut y);let child=&deref pair.left;{body}}}\n{pack}"
+            "fn main()->I64{{var x=1;var y=2;let pair=relay(mut x,mut y);let child=ref deref pair.left;{body}}}\n{pack}"
         );
         let result = check_source(&source);
         if let Some(code) = code {
@@ -216,7 +216,7 @@ fn declaration_suppliers_preserve_occurrences_and_original_slots() {
             result.unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         }
     }
-    let exchange = "fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}";
+    let exchange = "fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}";
     for (body, code) in [
         (
             "let _=print_i64(deref child);deref old=7;deref parent=9;x+y",
@@ -225,7 +225,7 @@ fn declaration_suppliers_preserve_occurrences_and_original_slots() {
         ("deref old=7;deref child", Some("B002")),
     ] {
         let source = format!(
-            "fn main()->I64{{var x=1;var y=2;var parent=&mut x;let old=exchange(&mut parent,&mut y);let child=&deref old;{body}}}\n{exchange}"
+            "fn main()->I64{{var x=1;var y=2;var parent=mut x;let old=exchange(mut parent,mut y);let child=ref deref old;{body}}}\n{exchange}"
         );
         let result = check_source(&source);
         if let Some(code) = code {

@@ -2,12 +2,12 @@
 import "pool.vro"
 import "chooser.vro"
 struct Wrap[T]{item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{}}
+impl[T] Drop for Wrap[T]{fn drop(self:mut Wrap[T])->void{}}
 fn exercise(first:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
-        var c=pool.Pool.new(&mut z)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
+        var c=pool.Pool.new(mut z)
         {
             var left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             var right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}

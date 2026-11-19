@@ -1,10 +1,10 @@
 
-fn append(n: I64, b: &mut Bytes) -> I64 { b.push(65)
+fn append(n: I64, b: mut Bytes) -> I64 { b.push(65)
 n + I64.from(b.len()) }
 fn last_use() -> I64 {
     var b = bytes()
     let v = b.view()
-    append(I64.from(v.len()), &mut b)
+    append(I64.from(v.len()), mut b)
 }
 fn branch(flag: Bool) -> I64 {
     var a = bytes()

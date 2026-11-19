@@ -10,13 +10,13 @@ fn recursive_constructors_cover_tagged_products_and_public_empty_cases() {
         "enum N{A(Result[Bool,U8]),B,Dead(Never)};struct R{inner:N,flag:Bool};fn f(v:R)->I64{match v{R{inner:N.A(Ok(true)),..}=>{1},R{inner:N.A(Ok(false)),..}=>{2},R{inner:N.A(Err(0..=127)),..}=>{3},R{inner:N.A(Err(128..=255)),..}=>{4},R{inner:N.B,..}=>{5}}}",
         "enum Inner{Only(Never)};enum N{A(Inner),B(Bool)};fn f(v:Result[N,Never])->I64{match v{Ok(N.A(Inner.Only(_)))=>{false},Ok(N.B(true))=>{1},Ok(N.B(false))=>{2}}}",
         "enum E{A,B};struct R{a:E,b:E};fn f(v:R)->I64{match v{R{a:E.A,b:E.A}=>{1},R{a:E.A,b:E.B}=>{2},R{a:E.B,b:E.A}=>{3},R{a:E.B,b:E.B}=>{4}}}",
-        "struct R[T]{inner:Result[I64,T]};fn empty[T]()->R[T]{R{inner:Ok(7)}};fn witness(v:&R[Never])->void{};fn f()->I64{let v=empty();let out=match &v{R{inner:Ok(n)}=>{deref n},R{inner:Err(_)}=>{false}};witness(&v);out}",
-        "struct R[T]{inner:Result[I64,T],flag:Bool};fn empty[T]()->R[T]{R{inner:Ok(7),flag:true}};fn witness(v:&R[Never])->void{};fn f()->I64{let v=empty();let out=match &v{R{inner:Ok(_),..}=>{7},R{flag:true,..}=>{false},_=>{false}};witness(&v);out}",
+        "struct R[T]{inner:Result[I64,T]};fn empty[T]()->R[T]{R{inner:Ok(7)}};fn witness(v:ref R[Never])->void{};fn f()->I64{let v=empty();let out=match ref v{R{inner:Ok(n)}=>{deref n},R{inner:Err(_)}=>{false}};witness(ref v);out}",
+        "struct R[T]{inner:Result[I64,T],flag:Bool};fn empty[T]()->R[T]{R{inner:Ok(7),flag:true}};fn witness(v:ref R[Never])->void{};fn f()->I64{let v=empty();let out=match ref v{R{inner:Ok(_),..}=>{7},R{flag:true,..}=>{false},_=>{false}};witness(ref v);out}",
         "fn f[T](v:Result[Result[T,Never],Never])->T{let Ok(Ok(n))=v;n}",
         "fn f()->I64{let Ok(n):Result[I64,Never]=Ok(7);n}",
         "fn make[T]()->Result[Result[List[T],Never],Never]{Ok(Ok(list()))};fn f()->I64{let Ok(Ok(items)):Result[Result[List[U8],Never],Never]=make();I64.from(items.len())}",
         "struct R[T]{n:T};fn f()->I64{let R{n}:R[U8]=R{n:7};let 0..=255:U8=n;I64.from(n)}",
-        "enum E{Only,Dead(Never)};fn f(v:&E)->void{let E.Only=v;()}",
+        "enum E{Only,Dead(Never)};fn f(v:ref E)->void{let E.Only=v;()}",
         "fn f(v:Result[U8,Never])->U8{match v{Ok(0..=127)=>{0},Ok(128..=255)=>{255}}}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
@@ -55,7 +55,7 @@ fn recursive_constructors_reject_gaps_refutable_declarations_and_bad_ownership()
             "T001",
         ),
         (
-            "enum E{A(Bytes)};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(v:Result[E,Never])->I64{match v{Ok(E.A(n))=>{I64.from(n.len())}}}",
+            "enum E{A(Bytes)};impl Drop for E{fn drop(self:mut E)->void{}};fn f(v:Result[E,Never])->I64{match v{Ok(E.A(n))=>{I64.from(n.len())}}}",
             "B001",
         ),
         (
@@ -67,11 +67,11 @@ fn recursive_constructors_reject_gaps_refutable_declarations_and_bad_ownership()
             "B001",
         ),
         (
-            "enum E{A(I64)};fn f(v:&E)->void{match v{E.A(var n)=>{deref n=1}}}",
+            "enum E{A(I64)};fn f(v:ref E)->void{match v{E.A(var n)=>{deref n=1}}}",
             "B004",
         ),
         (
-            "enum E{A(I64)};struct Holder['d]{r:&'d mut E};fn f['h,'d](v:&'h mut Holder['d])->&'d mut I64{match v{Holder{r:E.A(n)}=>{n}}}",
+            "enum E{A(I64)};struct Holder['d]{r:mut[d] E};fn f['h,'d](v:mut[h] Holder['d])->mut[d] I64{match v{Holder{r:E.A(n)}=>{n}}}",
             "B003",
         ),
         (
@@ -107,7 +107,7 @@ fn scalar_axis_refresh_is_covered_by_the_match_budget() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 struct Pair{a:Trace,b:Trace,flag:Bool}
 enum Choice[T]{Item(T),Empty}
 fn choose(v:Choice[Result[Pair,I64]])->I64{
@@ -132,18 +132,18 @@ fn signed(v:Result[Result[I8,Never],Never])->I64{
 }
 fn extract[T](v:Result[Result[T,Never],Never])->T{let Ok(Ok(n))=v;n}
 enum Watched{Item(I64),Empty}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{match &deref self{Watched.Item(n)=>{let _=print_i64(deref n)},Watched.Empty=>{()}}}}
-struct Holder['d]{r:&'d mut Watched}
-fn detached['d](v:Holder['d])->&'d mut I64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
-fn borrowed['h,'d](v:&'h mut Holder['d])->&'h mut I64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
-fn inspect(v:&Holder)->I64{match v{Holder{r:Watched.Item(n)}=>{deref n},Holder{r:Watched.Empty}=>{0}}}
+impl Drop for Watched{fn drop(self:mut Watched)->void{match ref deref self{Watched.Item(n)=>{let _=print_i64(deref n)},Watched.Empty=>{()}}}}
+struct Holder['d]{r:mut[d] Watched}
+fn detached['d](v:Holder['d])->mut[d] I64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
+fn borrowed['h,'d](v:mut[h] Holder['d])->mut[h] I64{match v{Holder{r:Watched.Item(n)}=>{n},Holder{r:Watched.Empty}=>{loop{}}}}
+fn inspect(v:ref Holder)->I64{match v{Holder{r:Watched.Item(n)}=>{deref n},Holder{r:Watched.Empty}=>{0}}}
 enum Inner{Only(Never)}
 enum Outer{Dead(Inner),Live(Bool)}
 fn live(v:Result[Outer,Never])->I64{match v{Ok(Outer.Dead(Inner.Only(_)))=>{false},Ok(Outer.Live(true))=>{1},Ok(Outer.Live(false))=>{2}}}
-fn once(counter:&mut I64)->Choice[Result[Pair,I64]]{deref counter=deref counter+1;Choice.Item(Ok(Pair{a:Trace{n:11},b:Trace{n:12},flag:true}))}
+fn once(counter:mut I64)->Choice[Result[Pair,I64]]{deref counter=deref counter+1;Choice.Item(Ok(Pair{a:Trace{n:11},b:Trace{n:12},flag:true}))}
 fn main()->Result[I64,IoError]{
     var counter=0
-    print_i64(choose(once(&mut counter)))?
+    print_i64(choose(once(mut counter)))?
     print_i64(counter)?
     print_i64(choose(Choice.Item(Ok(Pair{a:Trace{n:21},b:Trace{n:22},flag:false}))))?
     print_i64(choose(Choice.Item(Err(77))))?
@@ -153,15 +153,15 @@ fn main()->Result[I64,IoError]{
     print_i64(item.n)?;let _=item
     {
         var value=Watched.Item(50)
-        let holder=Holder{r:&mut value}
-        print_i64(inspect(&holder))?
+        let holder=Holder{r:mut value}
+        print_i64(inspect(ref holder))?
         let n=detached(holder);deref n=60
     }
     {
         var value=Watched.Item(70)
-        var holder=Holder{r:&mut value}
-        {let n=borrowed(&mut holder);deref n=80}
-        print_i64(inspect(&holder))?
+        var holder=Holder{r:mut value}
+        {let n=borrowed(mut holder);deref n=80}
+        print_i64(inspect(ref holder))?
     }
     print_i64(live(Ok(Outer.Live(true))))?
     print_i64(live(Ok(Outer.Live(false))))?

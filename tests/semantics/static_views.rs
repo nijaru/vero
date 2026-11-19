@@ -9,8 +9,8 @@ fn literals_keep_validated_text_distinct_from_arbitrary_bytes() {
 fn forward['a](text:TextView['a])->TextView['a]{text}
 fn main()->I64{let text:TextView['static]="é";let raw:ByteView['static]=b"\xff";let _=bytes_of(forward(text));let _=raw;0}"#,
         r#"fn main()->I64{let _="\xF0\x90\x80\x80";let _=b"\xff\x00";0}"#,
-        r#"fn choose['a,'b](text:TextView['a],raw:&'b Bytes)->TextView['a]{text}
-fn main()->I64{var raw=bytes();let text=choose("é",&raw);raw.push(255);I64.from(text.count_scalars())}"#,
+        r#"fn choose['a,'b](text:TextView['a],raw:ref[b] Bytes)->TextView['a]{text}
+fn main()->I64{var raw=bytes();let text=choose("é",ref raw);raw.push(255);I64.from(text.count_scalars())}"#,
     ] {
         vero::check_source(source).unwrap();
     }

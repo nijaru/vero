@@ -15,12 +15,12 @@ pub struct Holder[T] {
     pub value: Result[T, I64]
 }
 impl [T] Drop for Holder[T] {
-    fn drop(self: &mut Holder[T]) -> void {
+    fn drop(self: mut Holder[T]) -> void {
         let _ = print_i64(5)
     }
 }
 pub fn peel[T](var holder: Holder[T]) -> T {
-    match replace(&mut holder.value, Err(0)) {
+    match replace(mut holder.value, Err(0)) {
         Ok(item) => {
             item
         },

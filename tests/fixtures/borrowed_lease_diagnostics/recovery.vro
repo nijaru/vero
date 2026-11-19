@@ -2,9 +2,9 @@ pub struct Diagnostic { pub code: I64 }
 pub struct Rejected['diag, T] {
     pub item: T,
     pub state: T,
-    pub diagnostic: &'diag Diagnostic,
+    pub diagnostic: ref[diag] Diagnostic,
 }
-pub fn attempt['diag, T](good: Bool, diagnostic: &'diag Diagnostic, item: T, state: T) -> Result[T, Rejected['diag, T]] {
+pub fn attempt['diag, T](good: Bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[T, Rejected['diag, T]] {
     if good { let _ = state; Ok(item) } else { Err(Rejected { item, state, diagnostic }) }
 }
 pub fn recover['diag, T](input: Result[T, Rejected['diag, T]]) -> T {
@@ -16,16 +16,16 @@ pub fn recover['diag, T](input: Result[T, Rejected['diag, T]]) -> T {
 }
 pub struct Envelope['diag, T] {
     pub value: Result[T, Rejected['diag, T]],
-    pub diagnostic: &'diag Diagnostic,
+    pub diagnostic: ref[diag] Diagnostic,
 }
-pub fn stage['diag, T](good: Bool, diagnostic: &'diag Diagnostic, item: T, state: T) -> Envelope['diag, T] {
+pub fn stage['diag, T](good: Bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Envelope['diag, T] {
     Envelope { value: attempt(good, diagnostic, item, state), diagnostic }
 }
 pub fn finish['diag, T](envelope: Envelope['diag, T]) -> T {
     let Envelope { value, diagnostic: _ } = envelope
     recover(value)
 }
-pub fn package['diag, T](keep: Bool, diagnostic: &'diag Diagnostic, item: T, state: T) -> Result[Rejected['diag, T], I64] {
+pub fn package['diag, T](keep: Bool, diagnostic: ref[diag] Diagnostic, item: T, state: T) -> Result[Rejected['diag, T], I64] {
     if keep { Ok(Rejected { item, state, diagnostic }) } else { let _ = item; let _ = state; Err(0) }
 }
 pub fn abandon['diag, T](input: Result[Rejected['diag, T], I64]) -> void { let _ = input }

@@ -81,8 +81,8 @@ fn runtime_selected_callback_and_generic_recovery_keep_the_actual_loan() {
 fn named_generic_refusal_can_form_a_concrete_callback() {
     let source = r#"
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
-struct Row['data] { target: &'data mut I64, token: Token }
+impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
+struct Row['data] { target: mut[data] I64, token: Token }
 struct Refused[T] { reason: I64, item: T }
 fn refuse[T](item: T) -> Result[void, Refused[T]] { Err(Refused { reason: 17, item }) }
 fn retry['data](row: Row['data]) -> Row['data] {
@@ -95,7 +95,7 @@ fn retry['data](row: Row['data]) -> Row['data] {
 fn main() -> I64 {
     var value = 3
     {
-        let row = retry(Row { target: &mut value, token: Token { id: 20 } })
+        let row = retry(Row { target: mut value, token: Token { id: 20 } })
         deref row.target = 4
     }
     let _ = print_i64(value)
@@ -245,12 +245,12 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "requires a Result",
         ),
         (
-            "fn f(r:&Result[I64,I64])->I64{r catch error=>{error}}",
+            "fn f(r:ref Result[I64,I64])->I64{r catch error=>{error}}",
             "T001",
             "requires a Result",
         ),
         (
-            "fn f(r:&Result[Bytes,Bytes])->Bytes{(deref r) catch error=>{error}}",
+            "fn f(r:ref Result[Bytes,Bytes])->Bytes{(deref r) catch error=>{error}}",
             "B001",
             "borrowed",
         ),
@@ -275,7 +275,7 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
             "newline",
         ),
         (
-            "struct E{input:Bytes};impl Drop for E{fn drop(self:&mut E)->void{}};fn f(r:Result[Bytes,E])->Bytes{r catch E{input}=>{input}}",
+            "struct E{input:Bytes};impl Drop for E{fn drop(self:mut E)->void{}};fn f(r:Result[Bytes,E])->Bytes{r catch E{input}=>{input}}",
             "B001",
             "custom Drop",
         ),
@@ -295,8 +295,7 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
 
 #[test]
 fn catch_does_not_extend_head_owners_to_preserve_forwarded_views() {
-    let prefix =
-        "struct Holder{n:I64};impl Holder{fn read(self:&Holder)->Result[&I64,Never]{Ok(&self.n)}}";
+    let prefix = "struct Holder{n:I64};impl Holder{fn read(self:ref Holder)->Result[ref I64,Never]{Ok(ref self.n)}}";
     check_source(&format!(
         "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read()?)}}"
     ))

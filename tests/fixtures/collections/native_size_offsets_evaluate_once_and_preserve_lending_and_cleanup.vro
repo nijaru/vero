@@ -1,6 +1,6 @@
 
 struct Token{n:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}}
 fn offset(mark:I64)->int{let _=print_i64(mark);1}
 fn main()->Result[I64,IoError]{
     var data=bytes()

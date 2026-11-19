@@ -4,13 +4,13 @@ use std::process::Command;
 use support::{Directory, expect};
 
 const SOURCE: &str = r#"
-fn read(value: & &I64) -> I64 { deref deref value }
+fn read(value: ref ref I64) -> I64 { deref deref value }
 fn main() -> Result[I64, IoError] {
     let value = 42
-    let descriptor = &value
-    let slot: & &I64 = &descriptor
+    let descriptor = ref value
+    let slot: ref ref I64 = ref descriptor
     print_i64(read(slot))?
-    print_i64(read(& &value))?
+    print_i64(read(ref ref value))?
     Ok(0)
 }
 "#;
@@ -37,19 +37,19 @@ fn nested_references_check_format_and_execute_with_a_named_descriptor() {
 fn nested_references_do_not_extend_temporaries_or_upgrade_shared_access() {
     for (source, code, span_text) in [
         (
-            "fn main()->I64{let value=42;let nested=& &value;deref deref nested}",
+            "fn main()->I64{let value=42;let nested=ref ref value;deref deref nested}",
             "B003",
-            "& &value",
+            "ref ref value",
         ),
         (
-            "fn bad(value: & &mut I64)->void{deref deref value=2}\nfn main()->I64{0}",
+            "fn bad(value: ref mut I64)->void{deref deref value=2}\nfn main()->I64{0}",
             "B004",
             "deref deref value",
         ),
         (
-            "fn main()->I64{let value=42;let nested=&mut & &value;deref deref deref nested}",
+            "fn main()->I64{let value=42;let nested=mut ref ref value;deref deref deref nested}",
             "B004",
-            "&mut & &value",
+            "mut ref ref value",
         ),
     ] {
         let Err(nested) = vero::check_source(source) else {

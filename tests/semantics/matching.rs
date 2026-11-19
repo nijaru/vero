@@ -5,25 +5,25 @@ use support::{Directory, expect};
 use vero::check_source;
 
 const TYPES: &str = r#"
-enum Pick['a]{Empty,Full(&'a mut I64)}
+enum Pick['a]{Empty,Full(mut[a] I64)}
 enum Packet{Data(Bytes),Empty}
 enum Pair{One(I64),Two(I64)}
-enum Wrap['a]{Wrap(&'a mut I64)}
-fn shared_packet(packet:&Packet)->I64{
+enum Wrap['a]{Wrap(mut[a] I64)}
+fn shared_packet(packet:ref Packet)->I64{
     match packet{Packet.Data(data)=>{I64.from(data.len())},Packet.Empty=>{0}}
 }
-fn exclusive_packet(packet:&mut Packet)->I64{
-    match &mut deref packet{Packet.Data(data)=>{data.push(66);I64.from(data.len())},Packet.Empty=>{0}}
+fn exclusive_packet(packet:mut Packet)->I64{
+    match mut deref packet{Packet.Data(data)=>{data.push(66);I64.from(data.len())},Packet.Empty=>{0}}
 }
 fn take_packet(packet:Packet)->Bytes{
     match packet{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}
 }
-fn first(pair:&Pair)->&I64{match pair{Pair.One(n)=>{n},Pair.Two(n)=>{n}}}
-fn read_wrap['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
-fn write_wrap['a](wrapped:&mut Wrap['a])->I64{match &mut deref wrapped{Wrap.Wrap(v)=>{deref deref v=7;deref deref v}}}
+fn first(pair:ref Pair)->ref I64{match pair{Pair.One(n)=>{n},Pair.Two(n)=>{n}}}
+fn read_wrap['a](wrapped:ref Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v}}}
+fn write_wrap['a](wrapped:mut Wrap['a])->I64{match mut deref wrapped{Wrap.Wrap(v)=>{deref deref v=7;deref deref v}}}
 fn take_pick['a](value:Pick['a])->I64{match value{Pick.Empty=>{0},Pick.Full(v)=>{deref v}}}
-fn touch(value:&Packet)->I64{0}
-fn same['a](value:&'a Packet)->&'a Packet{match value{whole=>{whole}}}
+fn touch(value:ref Packet)->I64{0}
+fn same['a](value:ref[a] Packet)->ref[a] Packet{match value{whole=>{whole}}}
 fn take_whole(packet:Packet)->Bytes{match packet{whole=>{match whole{Packet.Data(data)=>{data},Packet.Empty=>{bytes()}}}}}
 "#;
 
@@ -36,29 +36,29 @@ fn native_matching_defaults_to_consuming_and_borrows_explicitly() {
 {TYPES}
 fn main()->Result[I64,IoError]{{
     var packet=Packet.Data(bytes())
-    match &mut packet{{Packet.Data(data)=>{{data.push(65);()}},Packet.Empty=>{{()}}}}
-    let alias=same(&packet)
+    match mut packet{{Packet.Data(data)=>{{data.push(65);()}},Packet.Empty=>{{()}}}}
+    let alias=same(ref packet)
     print_i64(shared_packet(alias))?;
-    print_i64(exclusive_packet(&mut packet))?;
+    print_i64(exclusive_packet(mut packet))?;
     let data=take_packet(packet)
     print_view(data.view())?;
     print_view(b"\n")?;
     let pair=Pair.One(3)
-    print_i64(deref first(&pair))?
+    print_i64(deref first(ref pair))?
     var n=1
-    var wrapped=Wrap.Wrap(&mut n)
-    print_i64(read_wrap(&wrapped))?
-    print_i64(write_wrap(&mut wrapped))?
+    var wrapped=Wrap.Wrap(mut n)
+    print_i64(read_wrap(ref wrapped))?
+    print_i64(write_wrap(mut wrapped))?
     var m=9
-    var pick=Pick.Full(&mut m)
+    var pick=Pick.Full(mut m)
     {{
-        let child=match &mut pick{{Pick.Full(v)=>{{v}},Pick.Empty=>{{loop{{}}}}}}
+        let child=match mut pick{{Pick.Full(v)=>{{v}},Pick.Empty=>{{loop{{}}}}}}
         deref deref child=10
     }}
-    match &mut pick{{Pick.Full(v)=>{{deref deref v=11;()}},Pick.Empty=>{{()}}}}
+    match mut pick{{Pick.Full(v)=>{{deref deref v=11;()}},Pick.Empty=>{{()}}}}
     let _=pick
     print_i64(m)?
-    let picked=take_pick(Pick.Full(&mut m))
+    let picked=take_pick(Pick.Full(mut m))
     print_i64(picked)?
     Ok(0)
 }}
@@ -82,7 +82,7 @@ fn native_mixed_arms_bind_the_original_owner_or_reference_once() {
             r#"
 {TYPES}
 struct Trace{{n:I64}}
-impl Drop for Trace{{fn drop(self:&mut Trace)->void{{let _=print_i64(self.n)}}}}
+impl Drop for Trace{{fn drop(self:mut Trace)->void{{let _=print_i64(self.n)}}}}
 enum Traced{{First(Trace),Last(Trace)}}
 fn dispose(value:Traced)->void{{
     match value{{Traced.First(_)=>{{()}},whole=>{{let _=whole}}}}
@@ -90,14 +90,14 @@ fn dispose(value:Traced)->void{{
 fn fallback(packet:Packet)->Bytes{{
     match packet{{Packet.Empty=>{{bytes()}},whole=>{{take_packet(whole)}}}}
 }}
-fn remaining['a](value:&'a mut Pair)->&'a mut Pair{{
+fn remaining['a](value:mut[a] Pair)->mut[a] Pair{{
     match value{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
-fn observe['a](value:&'a Pair,count:&mut I64)->&'a Pair{{deref count=deref count+1;value}}
+fn observe['a](value:ref[a] Pair,count:mut I64)->ref[a] Pair{{deref count=deref count+1;value}}
 fn keep[T](value:Result[T,I64])->Result[T,I64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
-fn keep_shared['a,T](value:&'a Result[T,I64])->&'a Result[T,I64]{{
+fn keep_shared['a,T](value:ref[a] Result[T,I64])->ref[a] Result[T,I64]{{
     match value{{Err(_)=>{{loop{{}}}},whole=>{{whole}}}}
 }}
 fn main()->Result[I64,IoError]{{
@@ -109,26 +109,26 @@ fn main()->Result[I64,IoError]{{
     let _=fallback(Packet.Empty)
     var pair=Pair.Two(7)
     var count=0
-    let shared=match observe(&pair,&mut count){{Pair.One(n)=>{{loop{{}}}},whole=>{{whole}}}}
+    let shared=match observe(ref pair,mut count){{Pair.One(n)=>{{loop{{}}}},whole=>{{whole}}}}
     print_i64(deref first(shared))?
     print_i64(count)?
     {{
-        let exclusive=remaining(&mut pair)
-        match &mut deref exclusive{{Pair.One(n)=>{{deref n=8;()}},whole=>{{
+        let exclusive=remaining(mut pair)
+        match mut deref exclusive{{Pair.One(n)=>{{deref n=8;()}},whole=>{{
             match whole{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{deref n=9;()}}}}
         }}}}
     }}
-    print_i64(deref first(&pair))?
+    print_i64(deref first(ref pair))?
     {{
-        var descriptor=&mut pair
-        let layers=match &mut descriptor{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
-        match &mut deref deref layers{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{deref n=11;()}}}}
+        var descriptor=mut pair
+        let layers=match mut descriptor{{Pair.One(_)=>{{loop{{}}}},whole=>{{whole}}}}
+        match mut deref deref layers{{Pair.One(n)=>{{()}},Pair.Two(n)=>{{deref n=11;()}}}}
     }}
-    print_i64(deref first(&pair))?
+    print_i64(deref first(ref pair))?
     dispose(Traced.First(Trace{{n:31}}))
     dispose(Traced.Last(Trace{{n:32}}))
     let kept=keep[Trace](Ok(Trace{{n:33}}))
-    let inspected=keep_shared(&kept)
+    let inspected=keep_shared(ref kept)
     match inspected{{Ok(trace)=>{{print_i64(trace.n)?;}},Err(_)=>{{()}}}}
     let _=kept
     Ok(0)
@@ -196,15 +196,15 @@ fn bool_patterns_require_complete_typed_coverage_and_ordinary_borrowing() {
             "N002",
         ),
         (
-            "fn f()->&Bool{let value=false;match &value{true=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "fn f()->ref Bool{let value=false;match ref value{true=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "fn main()->I64{var value=false;var p=&mut value;match p{true=>{()},false=>{()}};deref p= true;0}",
+            "fn main()->I64{var value=false;var p=mut value;match p{true=>{()},false=>{()}};deref p= true;0}",
             "B001",
         ),
         (
-            "fn main()->I64{var value=false;var p=&mut value;match &p{true=>{0},whole=>{deref deref whole=true;0}}}",
+            "fn main()->I64{var value=false;var p=mut value;match ref p{true=>{0},whole=>{deref deref whole=true;0}}}",
             "B004",
         ),
     ] {
@@ -223,43 +223,43 @@ fn matching_rejects_owner_reuse_adjustment_mismatches_and_consuming_drop() {
             "B001",
         ),
         (
-            "enum E{A(Bytes),B}\nfn touch(e:&E)->I64{0}\nfn main()->I64{let e=E.A(bytes());let f=&e;match e{_=>{()}};touch(f)}",
+            "enum E{A(Bytes),B}\nfn touch(e:ref E)->I64{0}\nfn main()->I64{let e=E.A(bytes());let f=ref e;match e{_=>{()}};touch(f)}",
             "B002",
         ),
         (
-            "enum Wrap['a]{Wrap(&'a mut I64)}\nfn f['a](wrapped:&Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v=9;0}}}\nfn main()->I64{0}",
+            "enum Wrap['a]{Wrap(mut[a] I64)}\nfn f['a](wrapped:ref Wrap['a])->I64{match wrapped{Wrap.Wrap(v)=>{deref deref v=9;0}}}\nfn main()->I64{0}",
             "B004",
         ),
         (
-            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:&mut Log)->void{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:&mut E)->void{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(item)=>{0}}}",
+            "struct Log{n:I64}\nimpl Drop for Log{fn drop(self:mut Log)->void{}}\nenum E{Full(Log)}\nimpl Drop for E{fn drop(self:mut E)->void{}}\nfn main()->I64{match E.Full(Log{n:1}){E.Full(item)=>{0}}}",
             "B001",
         ),
         (
-            "enum E{A(I64),B}\nfn f(e:&E)->I64{match e{E.A(n)=>{n},E.B=>{0}}}\nfn main()->I64{0}",
+            "enum E{A(I64),B}\nfn f(e:ref E)->I64{match e{E.A(n)=>{n},E.B=>{0}}}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "fn main()->I64{var n=7;var p=&mut n;match p{_=>{()}};deref p}",
+            "fn main()->I64{var n=7;var p=mut n;match p{_=>{()}};deref p}",
             "B001",
         ),
         (
-            "enum E{A(I64),B}\nfn f(e:&E)->&I64{match e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "enum E{A(I64),B}\nfn f(e:ref E)->ref I64{match e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "enum E{A(I64),B}\nfn f()->&E{let e=E.A(1);match &e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
+            "enum E{A(I64),B}\nfn f()->ref E{let e=E.A(1);match ref e{E.B=>{loop{}},whole=>{whole}}}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;let q=match p{E.B=>{loop{}},whole=>{whole}};match p{_=>{0}}}",
+            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=mut e;let q=match p{E.B=>{loop{}},whole=>{whole}};match p{_=>{0}}}",
             "B001",
         ),
         (
-            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=&mut e;match &p{E.B=>{0},whole=>{deref deref whole=E.B;0}}}",
+            "enum E{A(I64),B}\nfn main()->I64{var e=E.A(1);var p=mut e;match ref p{E.B=>{0},whole=>{deref deref whole=E.B;0}}}",
             "B004",
         ),
         (
-            "fn keep[T](value:Result[T,I64])->Result[T,I64]{match value{Err(_)=>{loop{}},whole=>{whole}}}\nfn bad()->Result[&I64,I64]{let n=1;keep(Ok(&n))}\nfn main()->I64{0}",
+            "fn keep[T](value:Result[T,I64])->Result[T,I64]{match value{Err(_)=>{loop{}},whole=>{whole}}}\nfn bad()->Result[ref I64,I64]{let n=1;keep(Ok(ref n))}\nfn main()->I64{0}",
             "B003",
         ),
         (

@@ -159,13 +159,13 @@ impl<'a> TypeNames<'a> {
                 access,
                 referent,
             } => format!(
-                "&{} {}{}",
-                self.origin(*origin),
+                "{}[{}] {}",
                 if *access == Access::Exclusive {
-                    "mut "
+                    "mut"
                 } else {
-                    ""
+                    "ref"
                 },
+                self.origin(*origin).trim_start_matches('\''),
                 self.ty(referent)
             ),
             Ty::BuiltinEnum(kind) => kind.name().into(),

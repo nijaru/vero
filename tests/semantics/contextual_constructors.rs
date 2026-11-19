@@ -25,14 +25,14 @@ fn cases_receive_public_applied_types_across_the_lexical_region() {
         "enum E{A};fn f()->E{if true{.A}else{E.A}}",
         "enum E{A};fn f()->E{match true{true=>{.A},false=>{E.A}}}",
         "enum E{A};fn f()->E{loop{break .A}}",
-        "enum E{A};fn need(v:&E)->void{};fn f()->void{let v=.A;let .A=&v;need(&v)}",
+        "enum E{A};fn need(v:ref E)->void{};fn f()->void{let v=.A;let .A=ref v;need(ref v)}",
         "enum E{A(Never)};fn f()->E{.A(loop{})}",
         "enum State[T]{Item(T),Empty};fn f()->State[U8]{.Item(loop{})}",
         "type Alias[T]=Result[T,Never];fn f[T](v:T)->Alias[T]{.Ok(v)}",
         "enum E[T]{Item(T)};type Gate[T:Copy]=E[T];fn f()->void{let v:Gate[_]=.Item(1);()}",
-        "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let owner=id(.A);let v=&owner;let _:&E=v;()}",
-        "enum E['a,T]{Item(&'a T)};fn f['a,T](v:&'a T)->E['a,T]{.Item(v)}",
-        "enum E['a]{Item(&'a mut I64)};fn f['a](v:&'a mut I64)->E['a]{let x=.Item(v);x}",
+        "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let owner=id(.A);let v=ref owner;let _:ref E=v;()}",
+        "enum E['a,T]{Item(ref[a] T)};fn f['a,T](v:ref[a] T)->E['a,T]{.Item(v)}",
+        "enum E['a]{Item(mut[a] I64)};fn f['a](v:mut[a] I64)->E['a]{let x=.Item(v);x}",
         "fn f()->Utf8Error{.InvalidSequence(2)}",
         "enum E{A};fn f()->E{let A=1;.A}",
     ] {
@@ -52,8 +52,8 @@ fn pending_payloads_cannot_establish_enclosing_returnability() {
         "-same(.Make(loop{}),A.Other)",
         "same(.Make(loop{}),A.Other)==1",
         "print_i64(same(.Make(loop{}),A.Other))",
-        "&same(.Make(loop{}),A.Other)",
-        "replace(&mut n,same(.Make(loop{}),A.Other))",
+        "ref same(.Make(loop{}),A.Other)",
+        "replace(mut n,same(.Make(loop{}),A.Other))",
     ] {
         let source = format!(
             "enum A{{Make(I64),Other}};enum B{{Done}};enum Choice{{Item(I64)}};\
@@ -125,10 +125,15 @@ fn names_never_discover_identity_or_change_applied_arguments_and_shape() {
 
 #[test]
 fn contextual_elaboration_preserves_actual_ownership_and_origins() {
-    crate::rejected_at("enum E{A};fn f(v:&E)->&E{.A}", "B003", "outlive", ".A");
+    crate::rejected_at(
+        "enum E{A};fn f(v:ref E)->ref E{.A}",
+        "B003",
+        "outlive",
+        ".A",
+    );
     for (source, code) in [
         (
-            "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let v=&id(.A);let _:&E=v;()}",
+            "enum E{A};fn id[T](v:T)->T{v};fn f()->void{let v=ref id(.A);let _:ref E=v;()}",
             "B003",
         ),
         (
@@ -136,15 +141,15 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
             "B001",
         ),
         (
-            "enum E['a]{A(&'a mut I64)};fn f['a](v:&'a I64)->E['a]{.A(v)}",
+            "enum E['a]{A(mut[a] I64)};fn f['a](v:ref[a] I64)->E['a]{.A(v)}",
             "T001",
         ),
         (
-            "enum E['a]{A(&'a mut I64)};fn f['a,'b](v:&'a mut I64)->E['b]{.A(v)}",
+            "enum E['a]{A(mut[a] I64)};fn f['a,'b](v:mut[a] I64)->E['b]{.A(v)}",
             "B003",
         ),
         (
-            "enum E[T]{A(T)};fn f(v:&mut E[I64])->void{let x=&mut deref v;let y:E[I64]=.A(1);deref v=y;let _=x;()}",
+            "enum E[T]{A(T)};fn f(v:mut E[I64])->void{let x=mut deref v;let y:E[I64]=.A(1);deref v=y;let _=x;()}",
             "B002",
         ),
     ] {
@@ -157,10 +162,10 @@ fn contextual_elaboration_preserves_actual_ownership_and_origins() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 enum Slot[T]{Some(T),None}
 enum Error{Bad(Trace)}
-enum View['a,T]{Item(&'a T)}
+enum View['a,T]{Item(ref[a] T)}
 fn id[T](v:T)->T{v}
 fn later()->Slot[Trace]{
  let v=.Some(Trace{n:1})
@@ -169,7 +174,7 @@ fn later()->Slot[Trace]{
 fn generic()->Slot[Trace]{id(.Some(Trace{n:2}))}
 fn early()->Slot[Trace]{id[Error](.Bad({return .Some(Trace{n:6})}))}
 fn fail()->Result[I64,Error]{let n=.Err(.Bad(Trace{n:3}))?;.Ok(n)}
-fn view['a,T](v:&'a T)->View['a,T]{.Item(v)}
+fn view['a,T](v:ref[a] T)->View['a,T]{.Item(v)}
 fn main()->I64{
  let .Some(a)=later() else{return 9}
  let .Some(b)=generic() else{return 9}
@@ -178,12 +183,12 @@ fn main()->I64{
  match r{.Err(.Bad(t))=>{let _=print_i64(t.n)},.Ok(_)=>{()}}
  var values=list()
  values.push(.Some(Trace{n:4}))
- let .Some(t)=&values[0] else{return 9}
- let _: &List[Slot[Trace]]=&values
+ let .Some(t)=ref values[0] else{return 9}
+ let _: ref List[Slot[Trace]]=ref values
  let _=print_i64(t.n)
  let .Some(c)=early() else{return 9}
  let source=5
- let .Item(n)=view(&source)
+ let .Item(n)=view(ref source)
  let _=print_i64(deref n)
  let _:Slot[U8]=if true{.None}else{.Some(255)}
  0

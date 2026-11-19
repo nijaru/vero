@@ -7,11 +7,11 @@ fn main()->Result[I64,IoError] {
     print_i64(a.get())?
     print_i64(deref a.peek['_]())?
     a.bump(4)
-    var r=&mut a
+    var r=mut a
     r.bump(1)
     print_i64(r.inspect())?
     var b=c.Counter.new(9)
-    c.Counter.redirect(&mut r,&mut b)
+    c.Counter.redirect(mut r,mut b)
     r.bump(1)
     print_i64(a.get())?
     print_i64(b.get())?

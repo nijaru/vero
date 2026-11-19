@@ -1,7 +1,7 @@
 
 import "pool.vro"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->Result[I64,IoError]{
     {

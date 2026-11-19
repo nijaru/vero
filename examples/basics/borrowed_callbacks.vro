@@ -3,13 +3,13 @@ struct Row['data] {
     rank: I64,
 }
 
-type Compare = fnptr(&Row, &Row) -> Bool
+type Compare = fnptr(ref Row, ref Row) -> Bool
 
-fn less(left: &Row, right: &Row) -> Bool {
+fn less(left: ref Row, right: ref Row) -> Bool {
     left.rank < right.rank
 }
 
-fn before(left: &Row, right: &Row, compare: Compare) -> Bool {
+fn before(left: ref Row, right: ref Row, compare: Compare) -> Bool {
     compare(left, right)
 }
 
@@ -20,7 +20,7 @@ fn main() -> Result[void, IoError] {
         var data = bytes()
         data.push(65)
         let second = Row {key: data.view(), rank: 7}
-        print_i64(if before(&first, &second, compare) {
+        print_i64(if before(ref first, ref second, compare) {
                 1
             } else {
                 0
@@ -30,7 +30,7 @@ fn main() -> Result[void, IoError] {
         var data = bytes()
         data.push(66)
         let second = Row {key: data.view(), rank: 1}
-        print_i64(if before(&first, &second, compare) {
+        print_i64(if before(ref first, ref second, compare) {
                 1
             } else {
                 0

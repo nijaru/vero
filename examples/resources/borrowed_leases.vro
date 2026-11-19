@@ -1,6 +1,6 @@
 import "pool.vro"
 
-fn forward['pool, 'data](items: List[pool.Lease['pool, &'data mut Bytes]]) -> List[pool.Lease['pool, &'data mut Bytes]] {
+fn forward['pool, 'data](items: List[pool.Lease['pool, mut[data] Bytes]]) -> List[pool.Lease['pool, mut[data] Bytes]] {
     items
 }
 
@@ -13,10 +13,10 @@ pub fn run() -> Result[I64, IoError] {
     var b = bytes()
     b.push(66)
     {
-        var first = pool.Pool.new(&mut a)
-        var second = pool.Pool.new(&mut b)
+        var first = pool.Pool.new(mut a)
+        var second = pool.Pool.new(mut b)
         {
-            var leases: List[pool.Lease[&mut Bytes]] = list()
+            var leases: List[pool.Lease[mut Bytes]] = list()
             let left = match first.checkout() {
                 Ok(lease) => {
                     lease

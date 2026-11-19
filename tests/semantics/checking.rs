@@ -18,7 +18,7 @@ fn modular_bit_methods_preserve_scalar_types_and_normal_argument_checks() {
         "rotate_right",
     ] {
         check_source(&format!(
-            "fn f(x:&I64)->I64{{x.{method}(9223372036854775807)}}\nfn main()->I64{{0}}"
+            "fn f(x:ref I64)->I64{{x.{method}(9223372036854775807)}}\nfn main()->I64{{0}}"
         ))
         .unwrap();
         check_source(&format!("fn main()->I64{{loop {{}}.{method}(1)}}")).unwrap();
@@ -36,7 +36,7 @@ fn modular_bit_methods_preserve_scalar_types_and_normal_argument_checks() {
         }
     }
     let Err(error) =
-        check_source("fn main()->I64{var x=1;let p=&mut x;let n=x.rotate_left(1);deref p+n}")
+        check_source("fn main()->I64{var x=1;let p=mut x;let n=x.rotate_left(1);deref p+n}")
     else {
         panic!("accepted conflicting receiver read")
     };
@@ -158,10 +158,10 @@ fn integer_arithmetic_methods_use_explicit_policies_and_ordinary_reads() {
         }
         for source in [
             format!(
-                "fn main()->I64{{var x=1; let r=&mut x; let answer=x.{policy}_add(1); deref r=2; answer}}"
+                "fn main()->I64{{var x=1; let r=mut x; let answer=x.{policy}_add(1); deref r=2; answer}}"
             ),
             format!(
-                "fn main()->I64{{var x=1; let parent=&mut x; let child=&mut deref parent; let answer=parent.{policy}_neg(); deref child=2; answer}}"
+                "fn main()->I64{{var x=1; let parent=mut x; let child=mut deref parent; let answer=parent.{policy}_neg(); deref child=2; answer}}"
             ),
         ] {
             let Err(error) = check_source(&source) else {
@@ -170,7 +170,7 @@ fn integer_arithmetic_methods_use_explicit_policies_and_ordinary_reads() {
             assert_eq!(error.code, "B002", "{source}: {}", error.message);
         }
     }
-    check_source("type Count=I64\nfn read['a](x:&'a Count)->I64{x.wrapping_add(1)}\nfn main()->I64{var x=7; x.saturating_add({x=9;1})}").unwrap();
+    check_source("type Count=I64\nfn read['a](x:ref[a] Count)->I64{x.wrapping_add(1)}\nfn main()->I64{var x=7; x.saturating_add({x=9;1})}").unwrap();
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn integer_literal_ranges_follow_radix_and_parenthesized_negation() {
 fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
     for source in [
         "fn bits(x:I64,y:I64)->I64{~x & y ^ (x|y) << 1 >> 2}\nfn main()->I64{bits(1,2)}",
-        "fn main()->I64{let n=7;let p=&n;deref p & 3}",
+        "fn main()->I64{let n=7;let p=ref n;deref p & 3}",
         "type Flag=Bool\nfn same(a:Flag,b:Flag)->Bool{a==b}\nfn main()->I64{if same(true,false)!=true {1} else {0}}",
         "fn main()->I64{if (1<2)==true and 3|4==7 {1} else {0}}",
         "fn stop()->Never{stop()}\nfn f()->Never{~stop()}\nfn g()->Never{stop()==false}\nfn main()->I64{0}",
@@ -235,12 +235,12 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
         "fn main()->I64{1 << false}",
         "fn main()->I64{false >> 1}",
         "fn main()->I64{~true}",
-        "fn main()->I64{let n=1;1 & &n}",
+        "fn main()->I64{let n=1;1 & ref n}",
         "fn f()->Bool{true==1}\nfn main()->I64{0}",
         "fn f()->Bool{true<false}\nfn main()->I64{0}",
         "fn f()->Bool{b\"a\"==b\"a\"}\nfn main()->I64{0}",
         "struct R{n:I64}\nfn f(r:R)->Bool{r==r}\nfn main()->I64{0}",
-        "fn f(p:&I64)->Bool{p==p}\nfn main()->I64{0}",
+        "fn f(p:ref I64)->Bool{p==p}\nfn main()->I64{0}",
         "fn stop()->Never{stop()}\nfn f()->Never{stop()==bytes()}\nfn main()->I64{0}",
     ] {
         rejects(source, "T001");
@@ -303,7 +303,7 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
     for fields in [
         "value:Bytes",
         "value:List[I64]",
-        "value:&'static mut I64",
+        "value:mut[static] I64",
         "value:Plain",
         "value:Hold[Bytes]",
         "value:Result[Bytes,I64]",
@@ -316,7 +316,7 @@ fn nominal_copy_is_positive_conditional_and_independent_of_must_use() {
         );
     }
     rejects(
-        "#[copy] struct Bad{}\nimpl Drop for Bad{fn drop(self:&mut Bad)->void{}}\nfn main()->I64{0}",
+        "#[copy] struct Bad{}\nimpl Drop for Bad{fn drop(self:mut Bad)->void{}}\nfn main()->I64{0}",
         "T001",
     );
     rejects(
@@ -348,13 +348,13 @@ fn must_use_nominals_preserve_copyability_and_are_shallow() {
     for source in [
         "type Chunk=Bytes\nfn make()->Chunk{bytes()}\nfn main()->I64{make();0}",
         "fn f()->I64{loop{break bytes()};0}\nfn main()->I64{f()}",
-        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[&'static Ticket]=list();items;0}",
+        "#[must_use] struct Ticket{}\nfn main()->I64{let items:List[ref[static] Ticket]=list();items;0}",
         "#[copy] #[must_use] struct Ticket{}\nfn ignore[T:Copy](value:T)->void{value;}\nfn main()->I64{ignore(Ticket{});0}",
         "#[copy] #[must_use]\nstruct Receipt{number:I64}\nfn main()->I64{let r=Receipt{number:3};let copy=r;let Receipt{number}=copy;r.number+number}",
         "#[must_use] enum Ack{Ready(I64),Empty}\nfn main()->I64{let a=Ack.Ready(7);match a{Ack.Ready(n)=>{n},Ack.Empty=>{0}}}",
         "#[must_use] struct Ticket{}\ntype Alias=Ticket\nfn issue()->Alias{Ticket{}}\nfn main()->I64{let _=issue();0}",
         "struct Wrapper{result:Result[I64,IoError]}\nfn f()->Wrapper{Wrapper{result:Ok(3)}}\nfn main()->I64{let w=f();match w.result{Ok(n)=>{n},Err(e)=>{0}}}",
-        "#[must_use] struct Ticket{}\nstruct Borrowed['a]{p:&'a Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:&ticket};0}",
+        "#[must_use] struct Ticket{}\nstruct Borrowed['a]{p:ref[a] Ticket}\nfn main()->I64{let ticket=Ticket{};Borrowed{p:ref ticket};0}",
         "# #[other] stays a comment\nstruct Plain{}\n# [other] is still a comment\nfn main()->I64{let _=b\"#[other]\";Plain{};0}",
         "#[must_use] enum Empty{}\nfn stop()->Empty{loop{}}\nfn main()->I64{stop()}",
     ] {
@@ -403,7 +403,7 @@ fn must_use_nominals_preserve_copyability_and_are_shallow() {
 #[test]
 fn conflicting_loans_report_the_originating_borrow() {
     let error =
-        check_source("fn main()->I64{var n=0;let p=&mut n;let q=&mut n;deref p=1;deref q=2;n}")
+        check_source("fn main()->I64{var n=0;let p=mut n;let q=mut n;deref p=1;deref q=2;n}")
             .err()
             .unwrap();
     assert_eq!(error.code, "B002");
@@ -501,11 +501,11 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
             "N002",
         ),
         (
-            "type Gate['a]=I64 where 'a:'static\nfn f['a](p:&'a I64)->I64{Gate['a].from(1)}\nfn main()->I64{0}",
+            "type Gate['a]=I64 where 'a:'static\nfn f['a](p:ref[a] I64)->I64{Gate['a].from(1)}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "struct Gate['a] where 'a:'static{}\nfn f['a](p:&'a I64)->I64{let t=Gate['a]{};0}\nfn main()->I64{0}",
+            "struct Gate['a] where 'a:'static{}\nfn f['a](p:ref[a] I64)->I64{let t=Gate['a]{};0}\nfn main()->I64{0}",
             "B003",
         ),
         (
@@ -521,30 +521,30 @@ fn explicit_value_origins_preserve_invariance_bounds_and_complete_patterns() {
 #[test]
 fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
     for source in [
-        "fn id['a](p:&'a I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{id['a](p)}\nfn main()->I64{let n=3;deref id['_](&n)}",
-        "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a](p,&n)}\nfn main()->I64{0}",
+        "fn id['a](p:ref[a] I64)->ref[a] I64{p}\nfn f['a](p:ref[a] I64)->ref[a] I64{id['a](p)}\nfn main()->I64{let n=3;deref id['_](ref n)}",
+        "fn keep['a](p:ref[a] I64,q:ref I64)->ref[a] I64{p}\nfn f['a](p:ref[a] I64)->ref[a] I64{let n=3;keep['a](p,ref n)}\nfn main()->I64{0}",
         "fn shorter['a,'b](v:ByteView['a])->ByteView['b] where 'a:'b{v}\nfn f['a,'b](v:ByteView['a])->ByteView['b] where 'a:'b{shorter['a,'b](v)}\nfn main()->I64{I64.from(shorter['static,'static](b\"A\").len())}",
         "struct Token['a]{}\nfn token['a]()->Token['a]{Token{}}\nfn main()->I64{let token=token['static]();0}",
         "fn gate['a](n:I64)->I64 where 'a:'static{n}\nfn main()->I64{gate['_](1)}",
-        "fn id['a](p:&'a I64)->&'a I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{deref id['static](stop())}",
+        "fn id['a](p:ref[a] I64)->ref[a] I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{deref id['static](stop())}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
     for (source, code) in [
         (
-            "fn id['a](p:&'a I64)->&'a I64{p}\nfn main()->I64{let n=3;deref id['static](&n)}",
+            "fn id['a](p:ref[a] I64)->ref[a] I64{p}\nfn main()->I64{let n=3;deref id['static](ref n)}",
             "B003",
         ),
         (
-            "fn id['a](p:&'a I64)->&'a I64{p}\nfn main()->I64{let n=3;deref id['static,'static](&n)}",
+            "fn id['a](p:ref[a] I64)->ref[a] I64{p}\nfn main()->I64{let n=3;deref id['static,'static](ref n)}",
             "T001",
         ),
         (
-            "fn keep['a](p:&'a I64,q:&I64)->&'a I64{p}\nfn f['a](p:&'a I64)->&'a I64{let n=3;keep['a,'_](p,&n)}\nfn main()->I64{0}",
+            "fn keep['a](p:ref[a] I64,q:ref I64)->ref[a] I64{p}\nfn f['a](p:ref[a] I64)->ref[a] I64{let n=3;keep['a,'_](p,ref n)}\nfn main()->I64{0}",
             "T001",
         ),
         (
-            "fn id['a](p:&'a I64)->&'a I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{deref id['missing](stop())}",
+            "fn id['a](p:ref[a] I64)->ref[a] I64{p}\nfn stop()->Never{loop{}}\nfn main()->I64{deref id['missing](stop())}",
             "N002",
         ),
         (
@@ -552,7 +552,7 @@ fn explicit_call_origins_preserve_declared_bounds_and_incoming_evidence() {
             "T001",
         ),
         (
-            "fn gate['a]()->I64 where 'a:'static{1}\nfn f['a](p:&'a I64)->I64{gate['a]()}\nfn main()->I64{0}",
+            "fn gate['a]()->I64 where 'a:'static{1}\nfn f['a](p:ref[a] I64)->I64{gate['a]()}\nfn main()->I64{0}",
             "B003",
         ),
         ("fn main()->I64{let f=1;f['static](1)}", "T001"),
@@ -576,7 +576,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
         "enum Wrapper{from(I64)}\ntype Alias=Wrapper\nfn main()->I64{match Alias.from(7){Alias.from(n)=>{n}}}",
         "type Gate['a]=I64 where 'a:'static\nfn main()->I64{Gate.from(1)}",
         "fn main()->I64{let I64=1;I64.wrapping_add(2)}",
-        "fn main()->I64{let n=1;I64.from(deref (&n))}",
+        "fn main()->I64{let n=1;I64.from(deref (ref n))}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}\n{source}", error.message));
     }
@@ -591,7 +591,7 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
             "T001",
         ),
         (
-            "fn main()->I64{var n=1;let p=&mut n;let answer=I64.from(n);deref p=2;answer}",
+            "fn main()->I64{var n=1;let p=mut n;let answer=I64.from(n);deref p=2;answer}",
             "B002",
         ),
         ("fn main()->I64{let I64=1;I64.from(2)}", "N002"),
@@ -611,23 +611,23 @@ fn explicit_integer_conversions_use_type_prefixes_and_normal_result_contracts() 
 #[test]
 fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
     for source in [
-        "type Ref['a]=&'a I64\nfn forward['a](p:Ref['a])->Ref['a]{p}\nfn main()->I64{let n=7;let p:Ref['_]=&n;deref forward(p)}",
-        "type Ref['a]=&'a I64\nfn forward(p:Ref)->Ref{p}\nfn main()->I64{let n=7;deref forward(&n)}",
-        "type Unused['x]=I64\nfn choose['a,'b](p:&'a I64,n:Unused['b])->&I64{p}\nfn main()->I64{0}",
-        "type Nested['a,'b]=&'a &'b I64\nfn same['a,'b](p:Nested['a,'b])->Nested['a,'b]{p}\nfn main()->I64{0}",
-        "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn ok['a](p:&'a I64,n:Relay['a])->Relay['a]{n}\nfn pass(p:&'static I64)->I64{ok(p,3)}\nfn main()->I64{0}",
+        "type Ref['a]=ref[a] I64\nfn forward['a](p:Ref['a])->Ref['a]{p}\nfn main()->I64{let n=7;let p:Ref['_]=ref n;deref forward(p)}",
+        "type Ref['a]=ref[a] I64\nfn forward(p:Ref)->Ref{p}\nfn main()->I64{let n=7;deref forward(ref n)}",
+        "type Unused['x]=I64\nfn choose['a,'b](p:ref[a] I64,n:Unused['b])->ref I64{p}\nfn main()->I64{0}",
+        "type Nested['a,'b]=ref[a] ref[b] I64\nfn same['a,'b](p:Nested['a,'b])->Nested['a,'b]{p}\nfn main()->I64{0}",
+        "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn ok['a](p:ref[a] I64,n:Relay['a])->Relay['a]{n}\nfn pass(p:ref[static] I64)->I64{ok(p,3)}\nfn main()->I64{0}",
         "struct Row['a]{pub data:ByteView['a]}\ntype Family['a]=Row['a]\nfn main()->I64{let row:Family['static]=Family{data:b\"A\"};let Family{data}=row;I64.from(data.len())}",
         "enum Choice['a]{Some(ByteView['a]),None}\ntype Family['a]=Choice['a]\nfn main()->I64{let value:Family['static]=Family.Some(b\"A\");match value{Family.Some(data)=>{I64.from(data.len())},Family.None=>{0}}}",
-        "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn f['a](p:&'a I64,b:Box['a])->I64{b.n}\nfn pass(p:&'static I64)->I64{let b:Box['static]=Box{n:9};f(p,b)}\nfn main()->I64{0}",
+        "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn f['a](p:ref[a] I64,b:Box['a])->I64{b.n}\nfn pass(p:ref[static] I64)->I64{let b:Box['static]=Box{n:9};f(p,b)}\nfn main()->I64{0}",
     ] {
         check_source(source).unwrap();
     }
     for (source, code) in [
         (
-            "type Ref['a]=&'a I64\nfn f(p:Ref[I64])->I64{0}\nfn main()->I64{0}",
+            "type Ref['a]=ref[a] I64\nfn f(p:Ref[I64])->I64{0}\nfn main()->I64{0}",
             "T001",
         ),
-        ("type Ref['a,'a]=&'a I64\nfn main()->I64{0}", "N001"),
+        ("type Ref['a,'a]=ref[a] I64\nfn main()->I64{0}", "N001"),
         ("type Ref['static]=I64\nfn main()->I64{0}", "N001"),
         (
             "type Bad['a]=I64 where 'a:'missing\nfn main()->I64{0}",
@@ -643,23 +643,23 @@ fn alias_origin_parameters_preserve_bounds_and_expanded_input_elision() {
             "T001",
         ),
         (
-            "type Unused['x]=I64\nfn bad['a](n:Unused['a])->&I64{&0}\nfn main()->I64{0}",
+            "type Unused['x]=I64\nfn bad['a](n:Unused['a])->ref I64{ref 0}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:&'a I64)->Demand['a]{0}\nfn main()->I64{0}",
+            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:ref[a] I64)->Demand['a]{0}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:&'a I64)->I64{let n:Demand['a]=0;n}\nfn main()->I64{0}",
+            "type Demand['a]=I64 where 'a:'static\nfn bad['a](p:ref[a] I64)->I64{let n:Demand['a]=0;n}\nfn main()->I64{0}",
             "B003",
         ),
         (
-            "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn needs['a](p:&'a I64,n:Relay['a])->I64{n}\nfn main()->I64{let n=1;needs(&n,3)}",
+            "type Demand['a]=I64 where 'a:'static\ntype Relay['b]=Demand['b]\nfn needs['a](p:ref[a] I64,n:Relay['a])->I64{n}\nfn main()->I64{let n=1;needs(ref n,3)}",
             "B003",
         ),
         (
-            "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn bad['a](p:&'a I64)->Box['a]{Box{n:0}}\nfn main()->I64{0}",
+            "type Demand['a]=I64 where 'a:'static\nstruct Box['a]{n:Demand['a]}\nfn bad['a](p:ref[a] I64)->Box['a]{Box{n:0}}\nfn main()->I64{0}",
             "B003",
         ),
         (
@@ -706,7 +706,7 @@ fn transparent_aliases_preserve_identity_ownership_origins_and_inhabitation() {
     for (source, code) in [
         ("type A=A\nfn main()->I64{0}", "T001"),
         (
-            "type A=List[B]\ntype B=&'static A\nfn main()->I64{0}",
+            "type A=List[B]\ntype B=ref[static] A\nfn main()->I64{0}",
             "T001",
         ),
         ("type A=missing\nfn main()->I64{0}", "N002"),
@@ -756,7 +756,7 @@ fn loop_targets_join_only_actual_exits_and_all_backedges() {
         "fn f()->void{loop{break}}",
         "fn f()->Never{loop{break stop()}}",
         "fn f()->Bytes{loop{let b=bytes();break b}}",
-        "fn f['a](p:&'a mut I64)->&'a mut I64{loop{break p}}",
+        "fn f['a](p:mut[a] I64)->mut[a] I64{loop{break p}}",
         "fn f()->I64{while {break}{};0}",
         "fn f()->Never{while {continue}{}}",
         "fn f()->I64{'outer:loop{loop{break 'outer 7}}}",
@@ -765,7 +765,7 @@ fn loop_targets_join_only_actual_exits_and_all_backedges() {
         "fn f()->I64{loop{target(stop(),{break true})}}",
         "fn f(e:Empty)->I64{loop{match e {} }}",
         "fn f(e:Result[Empty,I64])->I64{loop{match e {Ok(x)=>{break true},Err(n)=>{break n}}}}",
-        "fn f()->I64{var x=1;var y=2;var p=&mut x;let old=loop{let saved=move p;p=&mut y;break saved};deref old=7;deref p=8;x+y}",
+        "fn f()->I64{var x=1;var y=2;var p=mut x;let old=loop{let saved=move p;p=mut y;break saved};deref old=7;deref p=8;x+y}",
         "fn f()->I64{var n=0;'scan:while {n=n+1;if n<3{continue 'scan};if n==5{break 'scan};true}{n=n+1};n}",
     ] {
         let source = format!("{support}{function}\nfn main()->I64{{0}}");
@@ -791,7 +791,7 @@ fn loop_targets_join_only_actual_exits_and_all_backedges() {
             "fn f(flag:Bool,b:Bytes)->I64{'outer:loop{loop{let _=move b;continue 'outer}}}",
             "B001",
         ),
-        ("fn f()->&'static I64{loop{let x=1;break &x}}", "B003"),
+        ("fn f()->ref[static] I64{loop{let x=1;break ref x}}", "B003"),
         (
             "fn f()->I64{loop{if stop(){break absent}else{break ()}}}",
             "N002",
@@ -852,7 +852,7 @@ fn affine_transfer_and_exclusive_access() {
     for source in [
         "fn use(x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n=use(x)\nn+I64.from(x.len()) }",
         "fn use(x: Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { let x = bytes()\nlet n = use(move x)\nI64.from(x.len()) }",
-        "fn steal(x: &Bytes) -> Bytes { move deref x }\nfn main() -> I64 { 0 }",
+        "fn steal(x: ref Bytes) -> Bytes { move deref x }\nfn main() -> I64 { 0 }",
         "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = xs[0]\nI64.from(stolen.len()) }",
         "fn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet stolen = move xs[0]\nI64.from(stolen.len()) }",
         "fn use(x: Bytes) -> Bool { true }\nfn main() -> I64 { let x = bytes()\nwhile use(move x) {}\n0 }",
@@ -861,15 +861,15 @@ fn affine_transfer_and_exclusive_access() {
     }
     rejects("fn main() -> I64 { let x = bytes()\nx.push(1)\n0 }", "B004");
     rejects(
-        "fn use(x: &mut Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet shared=&xs;use(&mut shared[0]) }",
+        "fn use(x: mut Bytes) -> I64 { I64.from(x.len()) }\nfn main() -> I64 { var xs: List[Bytes] = list()\nxs.push(bytes())\nlet shared=ref xs;use(mut shared[0]) }",
         "B004",
     );
     rejects(
-        "fn size(input: &Bytes, later: I64) -> I64 { I64.from(input.len()) + later }\nfn main() -> I64 { var input = bytes()\nsize(&input, { input.push(1)\n0 }) }",
+        "fn size(input: ref Bytes, later: I64) -> I64 { I64.from(input.len()) + later }\nfn main() -> I64 { var input = bytes()\nsize(ref input, { input.push(1)\n0 }) }",
         "B002",
     );
     rejects(
-        "fn use(x: &mut Bytes, y: ByteView) -> I64 { I64.from(y.len()) }\nfn main() -> I64 { var x = bytes()\nuse(&mut x, x.view()) }",
+        "fn use(x: mut Bytes, y: ByteView) -> I64 { I64.from(y.len()) }\nfn main() -> I64 { var x = bytes()\nuse(mut x, x.view()) }",
         "B002",
     );
     rejects(
@@ -890,7 +890,7 @@ fn taking_writable_storage_preserves_ownership_and_view_rules() {
             "B004",
         ),
         (
-            "fn edit(var input: Bytes) -> Bytes { input }\nfn forward(input:&Bytes)->Bytes{edit(deref input)}\nfn main()->I64{0}",
+            "fn edit(var input: Bytes) -> Bytes { input }\nfn forward(input:ref Bytes)->Bytes{edit(deref input)}\nfn main()->I64{0}",
             "B001",
         ),
         (
@@ -978,7 +978,7 @@ fn taking_a_view_still_borrows_its_storage_during_the_call() {
         "B002",
     );
     rejects(
-        "fn use(v: ByteView, owner: &mut Bytes) -> I64 { owner.push(1)\nI64.from(v.len()) }\nfn main() -> I64 { var owner = bytes()\nuse(owner.view(), &mut owner) }",
+        "fn use(v: ByteView, owner: mut Bytes) -> I64 { owner.push(1)\nI64.from(v.len()) }\nfn main() -> I64 { var owner = bytes()\nuse(owner.view(), mut owner) }",
         "B002",
     );
 }
@@ -986,10 +986,10 @@ fn taking_a_view_still_borrows_its_storage_during_the_call() {
 #[test]
 fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
     // Scalar reads can end the view before exclusive activation.
-    check_source("fn f(n: I64, b: &mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(I64.from(v.len()), &mut b, I64.from(v.len())) }").unwrap();
+    check_source("fn f(n: I64, b: mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(I64.from(v.len()), mut b, I64.from(v.len())) }").unwrap();
     for source in [
-        "fn f(n: I64, b: &mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nlet result=f(I64.from(v.len()), &mut b, I64.from(v.len()));result+I64.from(v.len()) }",
-        "fn f(v: ByteView, b: &mut Bytes) -> I64 { I64.from(v.len()) }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(v, &mut b) }",
+        "fn f(n: I64, b: mut Bytes, later: I64) -> I64 { n + later }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nlet result=f(I64.from(v.len()), mut b, I64.from(v.len()));result+I64.from(v.len()) }",
+        "fn f(v: ByteView, b: mut Bytes) -> I64 { I64.from(v.len()) }\nfn main() -> I64 { var b = bytes()\nlet v = b.view()\nf(v, mut b) }",
         "fn main() -> I64 { var b = bytes()\nlet v = b.view()\n{ let v = b\"\"\nb.push(1)\nlet _ = v.len() }\nI64.from(v.len()) }",
         "fn main() -> I64 { var a = bytes()\nlet b = bytes()\nvar v = a.view()\nif true { v = b.view() }\na.push(1)\nI64.from(v.len()) }",
         "fn main() -> I64 { var a = bytes()\nlet b = bytes()\nvar v = a.view()\nwhile false { v = b.view() }\na.push(1)\nI64.from(v.len()) }",
@@ -1013,12 +1013,12 @@ fn resolved_liveness_and_reinitialization_preserve_invalid_programs() {
 #[test]
 fn references_preserve_authority_origins_and_retained_candidates() {
     for source in [
-        "fn identity(value: &I64) -> &I64 { value }\nfn main() -> I64 { let x = 3\nderef identity(&x) }",
-        "fn rebind['a](target: &mut &'a mut I64, source: &'a mut I64) -> void { deref target = move source }\nfn main() -> I64 { 0 }",
-        "fn edit(value: &mut I64) -> void { deref value = 4 }\nfn main() -> I64 { var x = 0\nedit(&mut x)\nx }",
-        "fn main() -> I64 { var x = 0\nlet parent = &mut x\nlet child = &deref parent\nlet n = deref child\nlet relocated = move parent\nderef relocated = 4\nn }",
-        "struct Pair { left: I64, right: I64 }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nlet p = &mut pair\nlet a = &mut p.left\nlet b = &mut p.right\nderef a = deref b\nderef a + deref b }",
-        "fn main() -> I64 { var value = 0\nvar parent = &mut value\nvar i = 0\nwhile i < 2 { parent = &mut deref parent\ni = i + 1 }\nderef parent = 3\nvalue }",
+        "fn identity(value: ref I64) -> ref I64 { value }\nfn main() -> I64 { let x = 3\nderef identity(ref x) }",
+        "fn rebind['a](target: mut mut[a] I64, source: mut[a] I64) -> void { deref target = move source }\nfn main() -> I64 { 0 }",
+        "fn edit(value: mut I64) -> void { deref value = 4 }\nfn main() -> I64 { var x = 0\nedit(mut x)\nx }",
+        "fn main() -> I64 { var x = 0\nlet parent = mut x\nlet child = ref deref parent\nlet n = deref child\nlet relocated = move parent\nderef relocated = 4\nn }",
+        "struct Pair { left: I64, right: I64 }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nlet p = mut pair\nlet a = mut p.left\nlet b = mut p.right\nderef a = deref b\nderef a + deref b }",
+        "fn main() -> I64 { var value = 0\nvar parent = mut value\nvar i = 0\nwhile i < 2 { parent = mut deref parent\ni = i + 1 }\nderef parent = 3\nvalue }",
         "fn main() -> I64 { var view = b\"\"\n{ let owner = bytes()\nview = owner.view()\nlet n = view.len() }\nview = b\"new\"\nI64.from(view.len()) }",
     ] {
         check_source(source)
@@ -1030,11 +1030,11 @@ fn references_preserve_authority_origins_and_retained_candidates() {
             "B003",
         ),
         (
-            "fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> void { deref target = source }\nfn bad(target: &mut ByteView['static], input: &Bytes) -> ByteView['static] { save(target, input.view())\nderef target }\nfn main() -> I64 { 0 }",
+            "fn save['a](target: mut ByteView['a], source: ByteView['a]) -> void { deref target = source }\nfn bad(target: mut ByteView['static], input: ref Bytes) -> ByteView['static] { save(target, input.view())\nderef target }\nfn main() -> I64 { 0 }",
             "B003",
         ),
         (
-            "fn bad(value: Bytes, witness: &I64) -> &Bytes { &value }\nfn main() -> I64 { 0 }",
+            "fn bad(value: Bytes, witness: ref I64) -> ref Bytes { ref value }\nfn main() -> I64 { 0 }",
             "B003",
         ),
         (
@@ -1046,60 +1046,60 @@ fn references_preserve_authority_origins_and_retained_candidates() {
             "B003",
         ),
         (
-            "fn main() -> I64 { let x = 0\nlet p = &mut x\nderef p }",
+            "fn main() -> I64 { let x = 0\nlet p = mut x\nderef p }",
             "B004",
         ),
         (
-            "fn main() -> I64 { var x = 0\nvar p = &x\nderef p = 2\nx }",
+            "fn main() -> I64 { var x = 0\nvar p = ref x\nderef p = 2\nx }",
             "B004",
         ),
         (
-            "fn edit(p: & &mut I64) -> void { deref deref p = 2 }\nfn main() -> I64 { 0 }",
+            "fn edit(p: ref mut I64) -> void { deref deref p = 2 }\nfn main() -> I64 { 0 }",
             "B004",
         ),
         (
-            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet relocated = p\nderef relocated + deref p }",
+            "fn main() -> I64 { var x = 0\nlet p = mut x\nlet relocated = p\nderef relocated + deref p }",
             "B001",
         ),
         (
-            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &deref p\nderef p = 2\nderef child }",
+            "fn main() -> I64 { var x = 0\nlet p = mut x\nlet child = ref deref p\nderef p = 2\nderef child }",
             "B002",
         ),
         (
-            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &mut deref p\nlet n = deref p\nderef child + n }",
+            "fn main() -> I64 { var x = 0\nlet p = mut x\nlet child = mut deref p\nlet n = deref p\nderef child + n }",
             "B002",
         ),
         (
-            "fn edit(p: &mut I64) -> void { deref p = 2 }\nfn main() -> I64 { var x = 0\nlet p = &mut x\nlet child = &deref p\nedit(move p)\nderef child }",
+            "fn edit(p: mut I64) -> void { deref p = 2 }\nfn main() -> I64 { var x = 0\nlet p = mut x\nlet child = ref deref p\nedit(move p)\nderef child }",
             "B002",
         ),
         (
-            "fn main() -> I64 { var x = 0\nlet p = &mut x\nlet n = x\nderef p + n }",
+            "fn main() -> I64 { var x = 0\nlet p = mut x\nlet n = x\nderef p + n }",
             "B002",
         ),
         (
-            "fn bad['a](value: I64) -> &'a I64 { &value }\nfn main() -> I64 { 0 }",
+            "fn bad['a](value: I64) -> ref[a] I64 { ref value }\nfn main() -> I64 { 0 }",
             "B003",
         ),
         (
-            "fn choose(a: &I64, b: &I64) -> &I64 { a }\nfn main() -> I64 { 0 }",
+            "fn choose(a: ref I64, b: ref I64) -> ref I64 { a }\nfn main() -> I64 { 0 }",
             "B003",
         ),
         (
-            "fn bad['a, 'b](a: &'a I64) -> &'b I64 { a }\nfn main() -> I64 { 0 }",
+            "fn bad['a, 'b](a: ref[a] I64) -> ref[b] I64 { a }\nfn main() -> I64 { 0 }",
             "B003",
         ),
-        ("fn main() -> I64 { let p = &1\nderef p }", "B003"),
+        ("fn main() -> I64 { let p = ref 1\nderef p }", "B003"),
         (
-            "fn main() -> I64 { let initial = 0\nvar p = &initial\n{ let x = 2\np = &x }\nderef p }",
+            "fn main() -> I64 { let initial = 0\nvar p = ref initial\n{ let x = 2\np = ref x }\nderef p }",
             "B003",
         ),
         (
-            "fn choose['a](a: &'a I64, b: &'a I64) -> &'a I64 { a }\nfn main() -> I64 { var a = 1\nvar b = 2\nlet result = choose(&a, &b)\nb = 3\nderef result }",
+            "fn choose['a](a: ref[a] I64, b: ref[a] I64) -> ref[a] I64 { a }\nfn main() -> I64 { var a = 1\nvar b = 2\nlet result = choose(ref a, ref b)\nb = 3\nderef result }",
             "B002",
         ),
         (
-            "fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> void { deref target = source }\nfn main() -> I64 { var saved = b\"\"\n{ let owner = bytes()\nsave(&mut saved, owner.view()) }\nI64.from(saved.len()) }",
+            "fn save['a](target: mut ByteView['a], source: ByteView['a]) -> void { deref target = source }\nfn main() -> I64 { var saved = b\"\"\n{ let owner = bytes()\nsave(mut saved, owner.view()) }\nI64.from(saved.len()) }",
             "B003",
         ),
     ] {
@@ -1110,22 +1110,22 @@ fn references_preserve_authority_origins_and_retained_candidates() {
 #[test]
 fn exclusive_control_flow_preserves_correlated_capabilities() {
     let prefix =
-        "fn probe(first:Bool)->I64 {var a=1\nvar b=2\nvar parent=&mut a\nlet replacement=&mut b\n";
+        "fn probe(first:Bool)->I64 {var a=1\nvar b=2\nvar parent=mut a\nlet replacement=mut b\n";
     let suffix = "\nderef parent=10\nderef child=20\nderef parent}\nfn main()->I64{probe(true)+probe(false)}";
     for selection in [
-        "let child=if first {let old=&mut deref parent\nparent=move replacement\nmove old}else{&mut deref replacement}",
-        "let child=if first {if first {let old=&mut deref parent\nparent=move replacement\nmove old}else{&mut deref replacement}}else{&mut deref replacement}",
+        "let child=if first {let old=mut deref parent\nparent=move replacement\nmove old}else{mut deref replacement}",
+        "let child=if first {if first {let old=mut deref parent\nparent=move replacement\nmove old}else{mut deref replacement}}else{mut deref replacement}",
     ] {
         let source = format!("{prefix}{selection}{suffix}");
         check_source(&source)
             .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
     }
     let reborrow = format!(
-        "{prefix}let child=if first{{let old=&mut deref parent\nparent=move replacement\nmove old}}else{{&mut deref replacement}}\nlet descendant=&mut deref child\nderef parent=10\nderef descendant=20\nderef parent}}\nfn main()->I64{{probe(true)+probe(false)}}"
+        "{prefix}let child=if first{{let old=mut deref parent\nparent=move replacement\nmove old}}else{{mut deref replacement}}\nlet descendant=mut deref child\nderef parent=10\nderef descendant=20\nderef parent}}\nfn main()->I64{{probe(true)+probe(false)}}"
     );
     check_source(&reborrow).unwrap();
     let relayed = format!(
-        "fn relay(value:&mut I64)->&mut I64{{move value}}\n{prefix}let selected=if first{{let old=&mut deref parent\nparent=move replacement\nmove old}}else{{&mut deref replacement}}\nlet child=relay(move selected){suffix}"
+        "fn relay(value:mut I64)->mut I64{{move value}}\n{prefix}let selected=if first{{let old=mut deref parent\nparent=move replacement\nmove old}}else{{mut deref replacement}}\nlet child=relay(move selected){suffix}"
     );
     check_source(&relayed).unwrap();
     check_source(
@@ -1133,13 +1133,13 @@ fn exclusive_control_flow_preserves_correlated_capabilities() {
 fn probe(side:Side)->I64{
 var a=1
 var b=2
-var parent=&mut a
-let replacement=&mut b
+var parent=mut a
+let replacement=mut b
 let child=match side{
-Side.Left=>{let old=&mut deref parent
+Side.Left=>{let old=mut deref parent
 parent=move replacement
 move old},
-Side.Right=>{&mut deref replacement}}
+Side.Right=>{mut deref replacement}}
 deref parent=10
 deref child=20
 deref parent}
@@ -1148,7 +1148,7 @@ fn main()->I64{probe(Side.Left)+probe(Side.Right)}"#,
     .unwrap();
     rejects(
         &format!(
-            "{prefix}let child=if first{{&mut deref parent}}else{{&mut deref replacement}}{suffix}"
+            "{prefix}let child=if first{{mut deref parent}}else{{mut deref replacement}}{suffix}"
         ),
         "B002",
     );
@@ -1158,12 +1158,12 @@ fn main()->I64{probe(Side.Left)+probe(Side.Right)}"#,
         r#"fn repeated(first:Bool)->I64{
 var a=1
 var b=2
-var parent=&mut a
-var replacement=&mut b
+var parent=mut a
+var replacement=mut b
 var i=0
 while i<2 {
-let child=if first {swap(&mut parent,&mut replacement)
-&mut deref replacement}else{&mut deref replacement}
+let child=if first {swap(mut parent,mut replacement)
+mut deref replacement}else{mut deref replacement}
 deref parent=10
 deref child=20
 i=i+1}
@@ -1174,16 +1174,16 @@ fn main()->I64{0}"#,
     // Exporting grounded input transport remains usable across invocations;
     // each call must acquire complete unsuspended incoming authority anew.
     check_source(
-        r#"fn choose['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
+        r#"fn choose['a](a:mut[a] I64,b:mut[a] I64,first:Bool)->mut[a] I64{
 if first{move a}else{move b}}
 fn main()->I64{
 var a=1
 var b=2
-let parent_a=&mut a
-let parent_b=&mut b
+let parent_a=mut a
+let parent_b=mut b
 var i=0
 while i<2{
-let selected=choose(&mut deref parent_a,&mut deref parent_b,i==0)
+let selected=choose(mut deref parent_a,mut deref parent_b,i==0)
 deref selected=10
 i=i+1}
 deref parent_a+deref parent_b}"#,
@@ -1194,28 +1194,28 @@ deref parent_a+deref parent_b}"#,
 #[test]
 fn matching_reads_takes_or_borrows_payloads_without_erasing_owners() {
     let declarations = r#"enum Packet { Data(Bytes) }
-fn read(packet:&Packet)->&Bytes{match packet{Packet.Data(data)=>{data}}}
-fn edit(packet:&mut Packet)->&mut Bytes{match &mut deref packet{Packet.Data(data)=>{data}}}
+fn read(packet:ref Packet)->ref Bytes{match packet{Packet.Data(data)=>{data}}}
+fn edit(packet:mut Packet)->mut Bytes{match mut deref packet{Packet.Data(data)=>{data}}}
 fn consume(data:Bytes)->I64{I64.from(data.len())}
-fn inspect(data:&Bytes)->I64{I64.from(data.len())}
+fn inspect(data:ref Bytes)->I64{I64.from(data.len())}
 fn factory()->Packet{Packet.Data(bytes())}
 enum Number{Value(I64)}
 fn copied(view:ByteView)->Result[ByteView,void]{Ok(view)}
 fn read_view(view:ByteView)->I64{I64.from(view.len())}
 enum Choice['a]{Left(ByteView['a]),Right(ByteView['a])}
-fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut deref slot{Choice.Left(value)=>{deref value=b"fixed";deref value},Choice.Right(value)=>{deref value=b"fixed";deref value}}}"#;
+fn reset['a](slot:mut Choice['a])->ByteView['static]{match mut deref slot{Choice.Left(value)=>{deref value=b"fixed";deref value},Choice.Right(value)=>{deref value=b"fixed";deref value}}}"#;
     for body in [
-        "let packet=factory();let first=match &packet{Packet.Data(data)=>{I64.from(data.len())}};first+match &packet{Packet.Data(data)=>{I64.from(data.len())}}",
-        "var packet=factory();let data=edit(&mut packet);data.push(65);I64.from(read(&packet).len())",
+        "let packet=factory();let first=match ref packet{Packet.Data(data)=>{I64.from(data.len())}};first+match ref packet{Packet.Data(data)=>{I64.from(data.len())}}",
+        "var packet=factory();let data=edit(mut packet);data.push(65);I64.from(read(ref packet).len())",
         "let packet=factory();match packet{Packet.Data(data)=>{consume(move data)}}",
         "match factory(){Packet.Data(data)=>{consume(move data)}}",
-        "let packet=factory();inspect(match &packet{Packet.Data(data)=>{data}})",
-        "let packet=factory();read_view(match &packet{Packet.Data(data)=>{data.view()}})",
-        "var n:Result[I64,void]=Ok(7);match &mut n{Ok(value)=>{deref value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
+        "let packet=factory();inspect(match ref packet{Packet.Data(data)=>{data}})",
+        "let packet=factory();read_view(match ref packet{Packet.Data(data)=>{data.view()}})",
+        "var n:Result[I64,void]=Ok(7);match mut n{Ok(value)=>{deref value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
         "let a=bytes();let view=match copied(a.view()){Ok(view)=>{view},Err(unit)=>{b\"\"}};I64.from(view.len())",
-        "var a=bytes();var value=Choice.Left(a.view());match &mut value{Choice.Left(view)=>{deref view=b\"fixed\"},Choice.Right(view)=>{deref view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
+        "var a=bytes();var value=Choice.Left(a.view());match mut value{Choice.Left(view)=>{deref view=b\"fixed\"},Choice.Right(view)=>{deref view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
         "var a=bytes();var b=bytes();let value=if true{Choice.Left(a.view())}else{Choice.Right(b.view())};match value{Choice.Left(view)=>{b.push(65);I64.from(view.len())},Choice.Right(view)=>{a.push(65);I64.from(view.len())}}",
-        "var a=bytes();var value=Choice.Left(a.view());let fixed=reset(&mut value);I64.from(fixed.len())",
+        "var a=bytes();var value=Choice.Left(a.view());let fixed=reset(mut value);I64.from(fixed.len())",
         "let value:Choice['static]=Choice.Left(b\"left\");match value{Choice.Left(view)=>{read_view(view)},Choice.Right(view)=>{read_view(view)}}",
         "let escaped=match factory(){Packet.Data(data)=>{data}};I64.from(escaped.len())",
     ] {
@@ -1225,35 +1225,35 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut deref slot{Choi
     }
     for (body, code) in [
         (
-            "inspect(match &factory(){Packet.Data(data)=>{data}})",
+            "inspect(match ref factory(){Packet.Data(data)=>{data}})",
             "B003",
         ),
         (
-            "read_view(match &factory(){Packet.Data(data)=>{data.view()}})",
+            "read_view(match ref factory(){Packet.Data(data)=>{data.view()}})",
             "B003",
         ),
         (
-            "let packet=factory();match &packet{Packet.Data(data)=>{consume(move deref data)}}",
+            "let packet=factory();match ref packet{Packet.Data(data)=>{consume(move deref data)}}",
             "B001",
         ),
         (
-            "let packet=factory();match packet{Packet.Data(data)=>{data.len()}};I64.from(read(&packet).len())",
+            "let packet=factory();match packet{Packet.Data(data)=>{data.len()}};I64.from(read(ref packet).len())",
             "B001",
         ),
         (
-            "let packet=factory();match deref (&packet){Packet.Data(data)=>{I64.from(data.len())}}",
+            "let packet=factory();match deref (ref packet){Packet.Data(data)=>{I64.from(data.len())}}",
             "B001",
         ),
         (
-            "match &mut factory(){Packet.Data(data)=>{I64.from(data.len())}}",
+            "match mut factory(){Packet.Data(data)=>{I64.from(data.len())}}",
             "B004",
         ),
         (
-            "let packet=factory();match &mut packet{Packet.Data(data)=>{I64.from(data.len())}}",
+            "let packet=factory();match mut packet{Packet.Data(data)=>{I64.from(data.len())}}",
             "B004",
         ),
         (
-            "var packet=factory();let data=edit(&mut packet);packet=factory();I64.from(data.len())",
+            "var packet=factory();let data=edit(mut packet);packet=factory();I64.from(data.len())",
             "B002",
         ),
         (
@@ -1261,11 +1261,11 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut deref slot{Choi
             "B003",
         ),
         (
-            "let escaped=match Number.Value(7){Number.Value(value)=>{&value}};deref escaped",
+            "let escaped=match Number.Value(7){Number.Value(value)=>{ref value}};deref escaped",
             "B003",
         ),
         (
-            "let escaped=match factory(){Packet.Data(data)=>{&data}};I64.from(escaped.len())",
+            "let escaped=match factory(){Packet.Data(data)=>{ref data}};I64.from(escaped.len())",
             "B003",
         ),
     ] {
@@ -1276,7 +1276,7 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut deref slot{Choi
         "B003",
     );
     rejects(
-        "enum Packet { Data(Bytes) }\nfn bad(packet:& &mut Packet)->void{match &mut deref deref packet{Packet.Data(data)=>{data.push(65)}}}\nfn main()->I64{0}",
+        "enum Packet { Data(Bytes) }\nfn bad(packet:ref mut Packet)->void{match mut deref deref packet{Packet.Data(data)=>{data.push(65)}}}\nfn main()->I64{0}",
         "B004",
     );
 }
@@ -1284,30 +1284,30 @@ fn reset['a](slot:&mut Choice['a])->ByteView['static]{match &mut deref slot{Choi
 #[test]
 fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
     for source in [
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref value}}}",
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{var e:E['static]=E.Empty;match &mut e{E.Empty=>{0},E.Ref(value)=>{deref deref value}}}",
-        "struct P['a]{owner:Bytes,r:&'a I64}\nenum E['a]{Empty,Data(P['a])}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Data(value)=>{deref value.r}}}",
-        "enum E['a,'b] where 'b:'a{Empty,Ref(&'a &'b I64)}\nfn main()->I64{let e:E['static,'static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref deref value}}}",
-        "enum E['a,'b] where 'b:'a{Empty,Ref(&'a &'b I64)}\nfn inner['a,'b](r:&'a &'b I64)->&'b I64{deref r}\nfn good['a,'b](x:&'a &'b I64)->I64{let e:E['a,'b]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref inner(value)}}}\nfn main()->I64{0}",
+        "enum E['a]{Empty,Ref(ref[a] I64)}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref value}}}",
+        "enum E['a]{Empty,Ref(ref[a] I64)}\nfn main()->I64{var e:E['static]=E.Empty;match mut e{E.Empty=>{0},E.Ref(value)=>{deref deref value}}}",
+        "struct P['a]{owner:Bytes,r:ref[a] I64}\nenum E['a]{Empty,Data(P['a])}\nfn main()->I64{let e:E['static]=E.Empty;match e{E.Empty=>{0},E.Data(value)=>{deref value.r}}}",
+        "enum E['a,'b] where 'b:'a{Empty,Ref(ref[a] ref[b] I64)}\nfn main()->I64{let e:E['static,'static]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref deref value}}}",
+        "enum E['a,'b] where 'b:'a{Empty,Ref(ref[a] ref[b] I64)}\nfn inner['a,'b](r:ref[a] ref[b] I64)->ref[b] I64{deref r}\nfn good['a,'b](x:ref[a] ref[b] I64)->I64{let e:E['a,'b]=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref inner(value)}}}\nfn main()->I64{0}",
     ] {
         check_source(source)
             .unwrap_or_else(|error| panic!("{}: {}\n{source}", error.code, error.message));
     }
-    let declarations = "enum E['a]{Empty,Ref(&'a I64)}\nfn identity['a](value:&'a I64)->&'a I64{value}\nfn empty['a]()->E['a]{E.Empty}";
+    let declarations = "enum E['a]{Empty,Ref(ref[a] I64)}\nfn identity['a](value:ref[a] I64)->ref[a] I64{value}\nfn empty['a]()->E['a]{E.Empty}";
     for body in [
-        "let e:E['a]=E.Empty;match e{E.Empty=>{input},E.Ref(value)=>{let copy=value;let widened:&'static I64=copy;widened}}",
-        "let e:E['a]=E.Empty;match e{E.Empty=>{input},E.Ref(value)=>{let copy=identity(value);let widened:&'static I64=copy;widened}}",
-        "let e:E['a]=empty();match e{E.Empty=>{input},E.Ref(value)=>{let widened:&'static I64=value;widened}}",
+        "let e:E['a]=E.Empty;match e{E.Empty=>{input},E.Ref(value)=>{let copy=value;let widened:ref[static] I64=copy;widened}}",
+        "let e:E['a]=E.Empty;match e{E.Empty=>{input},E.Ref(value)=>{let copy=identity(value);let widened:ref[static] I64=copy;widened}}",
+        "let e:E['a]=empty();match e{E.Empty=>{input},E.Ref(value)=>{let widened:ref[static] I64=value;widened}}",
     ] {
         rejects(
             &format!(
-                "{declarations}\nfn bad['a](input:&'a I64)->&'a I64{{{body}}}\nfn main()->I64{{0}}"
+                "{declarations}\nfn bad['a](input:ref[a] I64)->ref[a] I64{{{body}}}\nfn main()->I64{{0}}"
             ),
             "B003",
         );
     }
     for (selected, arm) in [
-        ("if flag{&left}else{&right}", "{deref value}"),
+        ("if flag{ref left}else{ref right}", "{deref value}"),
         ("if flag{left}else{right}", "{value}"),
     ] {
         // Only the live alternative supplies a pointer. A real nonstatic
@@ -1324,10 +1324,10 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
         }
     }
     check_source(
-        "enum E['a]{Empty,Data(ByteView['a])}\nfn select['a](input:E['a],flag:Bool)->ByteView['static]{match &input{E.Empty=>{let selected=if flag{E['a].Data(b\"known\")}else{input};match selected{E.Empty=>{b\"\"},E.Data(value)=>{value}}},E.Data(_)=>{b\"\"}}}\nfn main()->I64{0}",
+        "enum E['a]{Empty,Data(ByteView['a])}\nfn select['a](input:E['a],flag:Bool)->ByteView['static]{match ref input{E.Empty=>{let selected=if flag{E['a].Data(b\"known\")}else{input};match selected{E.Empty=>{b\"\"},E.Data(value)=>{value}}},E.Data(_)=>{b\"\"}}}\nfn main()->I64{0}",
     ).unwrap();
     rejects(
-        "enum E['a]{Empty,Ref(&'a I64)}\nfn main()->I64{let e=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref value}}}",
+        "enum E['a]{Empty,Ref(ref[a] I64)}\nfn main()->I64{let e=E.Empty;match e{E.Empty=>{0},E.Ref(value)=>{deref value}}}",
         "T001",
     );
 }
@@ -1335,27 +1335,27 @@ fn inactive_borrowed_payloads_keep_declared_lifetimes_without_data_supply() {
 #[test]
 fn exclusive_slot_replacement_preserves_shared_referent_contents() {
     let declarations = r#"struct Row['data]{piece:ByteView['data],payload:Bytes}
-struct Rows['slot,'data]{parent:&'slot mut Row['data],previous:&'slot ByteView['data]}
-fn old['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
-let previous=replace(&mut parent,move next)
-Rows{parent:parent,previous:&previous.piece}
+struct Rows['slot,'data]{parent:mut[slot] Row['data],previous:ref[slot] ByteView['data]}
+fn old['slot,'data](var parent:mut[slot] Row['data],next:mut[slot] Row['data])->Rows['slot,'data]{
+let previous=replace(mut parent,move next)
+Rows{parent:parent,previous:ref previous.piece}
 }
-fn new['outer,'slot,'data](parent:&'outer mut &'slot mut Row['data],next:&'slot mut Row['data])->&'outer mut Row['data]{
+fn new['outer,'slot,'data](parent:mut[outer] mut[slot] Row['data],next:mut[slot] Row['data])->mut[outer] Row['data]{
 deref parent=move next
-&mut deref deref parent
+mut deref deref parent
 }"#;
     // The displaced descriptor is owned; only `new` lends through a continuing slot.
     check_source(&format!("{declarations}\nfn main()->I64{{0}}")).unwrap();
-    let owners = "var a=bytes();var b=bytes();var left=Row{piece:a.view(),payload:bytes()};var right=Row{piece:b.view(),payload:bytes()};var parent=&mut left;";
+    let owners = "var a=bytes();var b=bytes();var left=Row{piece:a.view(),payload:bytes()};var right=Row{piece:b.view(),payload:bytes()};var parent=mut left;";
     for body in [
-        "let Rows{parent:parent,previous:previous}=old(parent,&mut right);deref parent=Row{piece:b.view(),payload:bytes()};I64.from((deref previous).len())",
-        "let child=new(&mut parent,&mut right);let before=I64.from(child.piece.len());deref parent=Row{piece:b.view(),payload:bytes()};before",
+        "let Rows{parent:parent,previous:previous}=old(parent,mut right);deref parent=Row{piece:b.view(),payload:bytes()};I64.from((deref previous).len())",
+        "let child=new(mut parent,mut right);let before=I64.from(child.piece.len());deref parent=Row{piece:b.view(),payload:bytes()};before",
     ] {
         check_source(&format!("{declarations}\nfn main()->I64{{{owners}{body}}}")).unwrap();
     }
     for body in [
-        "let child=new(&mut parent,&mut right);deref parent=Row{piece:b.view(),payload:bytes()};I64.from(child.piece.len())",
-        "let Rows{parent:parent,previous:previous}=old(parent,&mut right);a.push(65);I64.from((deref previous).len())",
+        "let child=new(mut parent,mut right);deref parent=Row{piece:b.view(),payload:bytes()};I64.from(child.piece.len())",
+        "let Rows{parent:parent,previous:previous}=old(parent,mut right);a.push(65);I64.from((deref previous).len())",
     ] {
         rejects(
             &format!("{declarations}\nfn main()->I64{{{owners}{body}}}"),
@@ -1364,13 +1364,13 @@ deref parent=move next
     }
     check_source(&format!(r#"{declarations}
 fn main()->I64{{let a=bytes();let b=bytes()
-let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let Rows{{parent:parent,previous:previous}}=old(parent,&mut right);deref previous}}
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=mut left;let Rows{{parent:parent,previous:previous}}=old(parent,mut right);deref previous}}
 I64.from(escaped.len())}}"#)).unwrap();
     rejects(
         &format!(
             r#"{declarations}
 fn main()->I64{{let a=bytes();let b=bytes()
-let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=&mut left;let Rows{{parent:parent,previous:previous}}=old(parent,&mut right);previous}}
+let escaped={{var left=Row{{piece:a.view(),payload:bytes()}};var right=Row{{piece:b.view(),payload:bytes()}};var parent=mut left;let Rows{{parent:parent,previous:previous}}=old(parent,mut right);previous}}
 I64.from((deref escaped).len())}}"#
         ),
         "B003",
@@ -1385,16 +1385,16 @@ fn loop_convergence_includes_current_capability_footprints() {
     var b=20
     var c=30
     var d=40
-    var p=&mut a
-    var q=&mut b
-    var r=&mut c
-    var s=&mut d
+    var p=mut a
+    var q=mut b
+    var r=mut c
+    var s=mut d
     var i=0
     while i<count {
-        p=&mut deref q
-        q=&mut deref r
-        r=&mut deref s
-        s=&mut deref p
+        p=mut deref q
+        q=mut deref r
+        r=mut deref s
+        s=mut deref p
         i=i+1
     }
     d=99
@@ -1408,15 +1408,15 @@ fn main()->I64 { probe(3) }
 
 #[test]
 fn exclusive_slot_replacement_preserves_outgoing_lineage() {
-    let replace = "fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{deref parent=move replacement;&mut deref deref parent}\n";
-    check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let child=rebind(&mut parent,&mut b);deref child=3;deref parent=4;deref parent}}")).unwrap();
+    let replace = "fn rebind['slot,'a](parent:mut[slot] mut[a] I64,replacement:mut[a] I64)->mut[slot] I64{deref parent=move replacement;mut deref deref parent}\n";
+    check_source(&format!("{replace}fn main()->I64{{var a=1;var b=2;var parent=mut a;let child=rebind(mut parent,mut b);deref child=3;deref parent=4;deref parent}}")).unwrap();
     check_source(&format!("{replace}fn main()->I64{{0}}")).unwrap();
     for (access, place) in [
         ("deref parent=4;deref child", "deref parent"),
-        ("parent=&mut c;deref child", "parent"),
+        ("parent=mut c;deref child", "parent"),
     ] {
         let source = format!(
-            "{replace}fn main()->I64{{var a=1;var b=2;var c=3;var parent=&mut a;let child=rebind(&mut parent,&mut b);{access}}}"
+            "{replace}fn main()->I64{{var a=1;var b=2;var c=3;var parent=mut a;let child=rebind(mut parent,mut b);{access}}}"
         );
         let error = check_source(&source)
             .err()
@@ -1426,31 +1426,31 @@ fn exclusive_slot_replacement_preserves_outgoing_lineage() {
         assert!(error.span.start >= source.find("fn main").unwrap());
     }
     // Embedded validity alone cannot export a child of continuing descriptor storage.
-    let source = "fn bad['a](parent:&mut &'a mut I64,replacement:&'a mut I64)->&'a mut I64{deref parent=move replacement;&mut deref deref parent}\nfn main()->I64{0}";
+    let source = "fn bad['a](parent:mut mut[a] I64,replacement:mut[a] I64)->mut[a] I64{deref parent=move replacement;mut deref deref parent}\nfn main()->I64{0}";
     let error = check_source(source)
         .err()
         .expect("inner-origin child must not escape");
     assert_eq!(error.code, "B003", "{}", error.message);
     assert_eq!(
         &source[error.span.start..error.span.end],
-        "&mut deref deref parent"
+        "mut deref deref parent"
     );
-    let old = "struct Peers['a]{parent:&'a mut I64,previous:&'a mut I64}\nfn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{let previous=replace(&mut parent,move replacement);Peers{parent:parent,previous:&mut deref previous}}\n";
-    check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=&mut a;let Peers{{parent:parent,previous:child}}=old(parent,&mut b);deref parent=10;deref child=20;deref parent+deref child}}")).unwrap();
-    check_source(&format!("{old}fn write_pair(left:&mut I64,right:&mut I64)->void{{deref left=31;deref right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=&mut a;let Peers{{parent:parent,previous:child}}=old(parent,&mut b);write_pair(&mut deref parent,&mut deref child);deref parent+deref child}}")).unwrap();
-    let ancestor = "fn ancestor['a](slot:&mut &'a mut I64,parent:&'a mut I64)->&'a mut I64{deref slot=&mut deref parent;move parent}\n";
+    let old = "struct Peers['a]{parent:mut[a] I64,previous:mut[a] I64}\nfn old['a](var parent:mut[a] I64,replacement:mut[a] I64)->Peers['a]{let previous=replace(mut parent,move replacement);Peers{parent:parent,previous:mut deref previous}}\n";
+    check_source(&format!("{old}fn main()->I64{{var a=1;var b=2;var parent=mut a;let Peers{{parent:parent,previous:child}}=old(parent,mut b);deref parent=10;deref child=20;deref parent+deref child}}")).unwrap();
+    check_source(&format!("{old}fn write_pair(left:mut I64,right:mut I64)->void{{deref left=31;deref right=32}}\nfn main()->I64{{var a=1;var b=2;var parent=mut a;let Peers{{parent:parent,previous:child}}=old(parent,mut b);write_pair(mut deref parent,mut deref child);deref parent+deref child}}")).unwrap();
+    let ancestor = "fn ancestor['a](slot:mut mut[a] I64,parent:mut[a] I64)->mut[a] I64{deref slot=mut deref parent;move parent}\n";
     // An ordinary result must be ready even when the function has saved a child
     // in caller storage. This is a definition obligation, not a caller privilege.
     rejects(&format!("{ancestor}fn main()->I64{{0}}"), "B002");
-    let varying = "fn varying['a](slot:&mut &'a mut I64,parent:&'a mut I64,first:Bool)->&'a mut I64{if first{deref slot=&mut deref parent;move parent}else{let child=&mut deref parent;deref slot=move parent;move child}}\n";
+    let varying = "fn varying['a](slot:mut mut[a] I64,parent:mut[a] I64,first:Bool)->mut[a] I64{if first{deref slot=mut deref parent;move parent}else{let child=mut deref parent;deref slot=move parent;move child}}\n";
     // One valid lending branch cannot discharge the suspended-parent exit.
     rejects(&format!("{varying}fn main()->I64{{0}}"), "B002");
     rejects(
-        "fn bad['a](slot:&mut &'a mut I64)->void{var local=1;deref slot=&mut local}\nfn main()->I64{0}",
+        "fn bad['a](slot:mut mut[a] I64)->void{var local=1;deref slot=mut local}\nfn main()->I64{0}",
         "B003",
     );
     rejects(
-        "fn readonly['a](source:& &'a mut I64,slot:&mut &'a mut I64)->void{deref slot=&mut deref deref source}\nfn main()->I64{0}",
+        "fn readonly['a](source:ref mut[a] I64,slot:mut mut[a] I64)->void{deref slot=mut deref deref source}\nfn main()->I64{0}",
         "B004",
     );
 }
@@ -1458,12 +1458,12 @@ fn exclusive_slot_replacement_preserves_outgoing_lineage() {
 #[test]
 fn exclusive_output_transport_requires_grounded_all_path_authority() {
     let declarations = [
-        r#"fn relay(value:&mut I64)->&mut I64{move value}"#,
-        r#"fn forward(value:&mut I64)->&mut I64{relay(move value)}"#,
-        r#"fn choose['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
+        r#"fn relay(value:mut I64)->mut I64{move value}"#,
+        r#"fn forward(value:mut I64)->mut I64{relay(move value)}"#,
+        r#"fn choose['a](a:mut[a] I64,b:mut[a] I64,first:Bool)->mut[a] I64{
 if first {return forward(move a)}
 move b}"#,
-        r#"fn roundtrip(var value:&mut I64)->&mut I64{
+        r#"fn roundtrip(var value:mut I64)->mut I64{
 var i=0
 while i<2 {value=relay(move value);i=i+1}
 move value}"#,
@@ -1471,13 +1471,13 @@ move value}"#,
     let main = r#"fn main()->I64{
 var first=1
 var second=2
-let parent_a=&mut first
-let parent_b=&mut second
-let a=&mut deref parent_a
-let b=&mut deref parent_b
+let parent_a=mut first
+let parent_b=mut second
+let a=mut deref parent_a
+let b=mut deref parent_b
 let selected=choose(move a,move b,true)
 deref selected=5
-let next=roundtrip(&mut deref parent_b)
+let next=roundtrip(mut deref parent_b)
 deref next=7
 deref parent_a+deref parent_b}"#;
     for declarations in [
@@ -1495,16 +1495,16 @@ deref parent_a+deref parent_b}"#;
     // Checked interface minima preserve the ready incoming source across
     // recursive edges; these nonreturning cases are checked, not executed.
     for declarations in [
-        "fn circular(value:&mut I64)->&mut I64{circular(move value)}",
+        "fn circular(value:mut I64)->mut I64{circular(move value)}",
         // Every returning edge is rooted in the supplied value.
-        "fn circular(value:&mut I64)->&mut I64{if true{return move value}\ncircular(move value)}",
-        "fn circular(value:&mut I64)->&mut I64{other(move value)}\nfn other(value:&mut I64)->&mut I64{circular(move value)}",
+        "fn circular(value:mut I64)->mut I64{if true{return move value}\ncircular(move value)}",
+        "fn circular(value:mut I64)->mut I64{other(move value)}\nfn other(value:mut I64)->mut I64{circular(move value)}",
     ] {
         check_source(&format!(
             r#"{declarations}
 fn main()->I64{{var value=1
-let parent=&mut value
-let child=&mut deref parent
+let parent=mut value
+let child=mut deref parent
 let result=circular(move child)
 deref result=7
 deref parent}}"#
@@ -1525,11 +1525,11 @@ fn shared_nominal_graphs_are_classified_once_without_hiding_cycles() {
             "struct T{level} {{ left: T{child}, right: T{child} }}\n"
         ));
     }
-    source.push_str("fn first(value:&T24)->&I64{&value");
+    source.push_str("fn first(value:ref T24)->ref I64{ref value");
     for _ in 0..24 {
         source.push_str(".left");
     }
-    source.push_str(".value}\nfn forward(value:&T24)->&I64{first(value)}\nfn main()->I64{0}");
+    source.push_str(".value}\nfn forward(value:ref T24)->ref I64{first(value)}\nfn main()->I64{0}");
     check_source(&source).unwrap_or_else(|error| panic!("{}", error.message));
     for source in [
         "struct R { data: Bytes, cycle: List[R] }\nfn main() -> I64 { 0 }",
@@ -1553,7 +1553,7 @@ fn last_use_and_disjoint_record_fields_are_useful() {
         "fn main() -> I64 { var x = bytes()\nlet v = x.view()\nlet n = I64.from(v.len())\nx.push(1)\nn }",
         "struct Pair { left: Bytes, right: Bytes }\nfn main() -> I64 { var pair = Pair { left: bytes(), right: bytes() }\nlet view = pair.left.view()\npair.right.push(1)\nI64.from(view.len()) }",
         "fn size(input: ByteView) -> I64 { I64.from(input.len()) }\nfn main() -> I64 { size(bytes().view()) }",
-        "struct Pair { left: I64, right: I64 }\nfn bump(a: &mut I64, b: &mut I64) -> I64 { deref a = deref a + 1\nderef b = deref b + 1\nderef a + deref b }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nbump(&mut pair.left, &mut pair.right) }",
+        "struct Pair { left: I64, right: I64 }\nfn bump(a: mut I64, b: mut I64) -> I64 { deref a = deref a + 1\nderef b = deref b + 1\nderef a + deref b }\nfn main() -> I64 { var pair = Pair { left: 1, right: 2 }\nbump(mut pair.left, mut pair.right) }",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{}", error.message));
     }
@@ -1595,7 +1595,7 @@ fn shared_result_components_preserve_origins_holders_and_preparations() {
             "B003",
         ),
         (
-            "fn save['a](r:&mut Result[ByteView['a],void], v:ByteView['a])->void{deref r=Ok(v)}\nfn main()->I64{var r:Result[ByteView,void]=Err(())\n{let data=bytes()\nsave(&mut r,data.view())}\nmatch r{Ok(v)=>{I64.from(v.len())},Err(e)=>{0}}}",
+            "fn save['a](r:mut Result[ByteView['a],void], v:ByteView['a])->void{deref r=Ok(v)}\nfn main()->I64{var r:Result[ByteView,void]=Err(())\n{let data=bytes()\nsave(mut r,data.view())}\nmatch r{Ok(v)=>{I64.from(v.len())},Err(e)=>{0}}}",
             "B003",
         ),
         (
@@ -1625,8 +1625,8 @@ fn shared_result_components_preserve_origins_holders_and_preparations() {
 
 #[test]
 fn loop_stable_outputs_and_stores_retain_newly_present_result_components() {
-    for call in ["result=identity(saved)", "save(&mut result,saved)"] {
-        let declarations = "fn identity(r:Result[ByteView,void])->Result[ByteView,void]{r}\nfn save['a](target:&mut Result[ByteView['a],void], r:Result[ByteView['a],void])->void{deref target=r}\n";
+    for call in ["result=identity(saved)", "save(mut result,saved)"] {
+        let declarations = "fn identity(r:Result[ByteView,void])->Result[ByteView,void]{r}\nfn save['a](target:mut Result[ByteView['a],void], r:Result[ByteView['a],void])->void{deref target=r}\n";
         let loop_body = format!(
             "var saved:Result[ByteView,void]=Err(())\nvar i=0\nwhile i<2 {{{call}\nsaved=Ok(data.view())\ni=i+1}}"
         );
@@ -1654,7 +1654,7 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B003",
         ),
         (
-            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->void{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nappend(&mut saved,data.view())}\nI64.from(saved[0].len())}",
+            "fn append['a](saved:mut List[ByteView['a]],v:ByteView['a])->void{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\n{let data=bytes()\nappend(mut saved,data.view())}\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
@@ -1662,11 +1662,11 @@ fn shared_list_components_check_storage_and_invariant_applications() {
             "B003",
         ),
         (
-            "fn append['a](saved:&mut List[ByteView['a]],v:ByteView['a])->void{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\nappend(&mut saved,bytes().view())\nI64.from(saved[0].len())}",
+            "fn append['a](saved:mut List[ByteView['a]],v:ByteView['a])->void{saved.push(v)}\nfn main()->I64{var saved:List[ByteView]=list()\nappend(mut saved,bytes().view())\nI64.from(saved[0].len())}",
             "B003",
         ),
         (
-            "fn save['a](target:&mut ByteView['a],v:ByteView['a])->void{deref target=v}\nfn fresh()->Bytes{var data=bytes()\ndata.push(65)\nmove data}\nfn main()->I64{var target=b\"\"\nsave(&mut target,fresh().view())\nI64.from(target.at(0))}",
+            "fn save['a](target:mut ByteView['a],v:ByteView['a])->void{deref target=v}\nfn fresh()->Bytes{var data=bytes()\ndata.push(65)\nmove data}\nfn main()->I64{var target=b\"\"\nsave(mut target,fresh().view())\nI64.from(target.at(0))}",
             "B003",
         ),
         (
@@ -1688,7 +1688,7 @@ fn shared_list_components_check_storage_and_invariant_applications() {
     ] {
         rejects(source, code);
     }
-    check_source("fn save['a](target:&mut ByteView['a],v:ByteView['a],n:I64)->void{deref target=v}\nfn main()->I64{var target=b\"\"\nsave(&mut target,bytes().view(),{return 0})}").unwrap();
+    check_source("fn save['a](target:mut ByteView['a],v:ByteView['a],n:I64)->void{deref target=v}\nfn main()->I64{var target=b\"\"\nsave(mut target,bytes().view(),{return 0})}").unwrap();
 }
 
 #[test]
@@ -1703,22 +1703,22 @@ fn probe['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[ByteVi
     anchor(x, witness)
 }
 fn main() -> I64 { 0 }"#,
-        r#"fn same['a](x:&List[ByteView['a]],y:&List[ByteView['a]])->void{}
-fn anchor['a](x:&List[ByteView['a]],witness:&List[ByteView['a]])->void{}
-fn probe['a,'b](left:ByteView['a],right:ByteView['b],witness:&List[ByteView['a]])->void{
+        r#"fn same['a](x:ref List[ByteView['a]],y:ref List[ByteView['a]])->void{}
+fn anchor['a](x:ref List[ByteView['a]],witness:ref List[ByteView['a]])->void{}
+fn probe['a,'b](left:ByteView['a],right:ByteView['b],witness:ref List[ByteView['a]])->void{
 var x:List[ByteView]=list()
 var y:List[ByteView]=list()
 x.push(left)
 y.push(right)
-same(&x,&y)
-anchor(&x,witness)
+same(ref x,ref y)
+anchor(ref x,witness)
 }
 fn main()->I64{0}"#,
-        r#"fn anchor['a](x:&List[ByteView['a]],witness:&List[ByteView['a]])->void{}
-fn probe['a](left:ByteView['a],witness:&List[ByteView['a]])->void{
+        r#"fn anchor['a](x:ref List[ByteView['a]],witness:ref List[ByteView['a]])->void{}
+fn probe['a](left:ByteView['a],witness:ref List[ByteView['a]])->void{
 var x:List[ByteView]=list()
 x.push(left)
-anchor(&x,witness)
+anchor(ref x,witness)
 let short=bytes()
 x.push(short.view())
 }
@@ -1754,10 +1754,10 @@ fn main()->I64{0}"#,
 fn loop_stable_list_outputs_and_stores_retain_appended_components() {
     for call in [
         "result=identity(move saved)\nsaved=list()",
-        "save(&mut result,&saved)",
+        "save(mut result,ref saved)",
     ] {
         let source = format!(
-            "fn identity['a](saved:List[ByteView['a]])->List[ByteView['a]]{{move saved}}\nfn save['a](target:&mut List[ByteView['a]],source:&List[ByteView['a]])->void{{if source.len()>0 {{target.push(source[0])}}}}\nfn main()->I64{{var result:List[ByteView]=list()\n{{var data=bytes()\ndata.push(65)\nvar saved:List[ByteView]=list()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\nI64.from(result[0].len())}}"
+            "fn identity['a](saved:List[ByteView['a]])->List[ByteView['a]]{{move saved}}\nfn save['a](target:mut List[ByteView['a]],source:ref List[ByteView['a]])->void{{if source.len()>0 {{target.push(source[0])}}}}\nfn main()->I64{{var result:List[ByteView]=list()\n{{var data=bytes()\ndata.push(65)\nvar saved:List[ByteView]=list()\nvar i=0\nwhile i<2 {{{call}\nsaved.push(data.view())\ni=i+1}}}}\nI64.from(result[0].len())}}"
         );
         rejects(&source, "B003");
     }
@@ -1790,58 +1790,58 @@ fn main()->I64{0}
 fn referenced_shared_contents_preserve_origins_aliases_and_storage_effects() {
     for source in [
         r#"struct Row['a]{piece:ByteView['a],payload:Bytes}
-fn save['a](row:&'a mut Row['a],piece:ByteView['a])->void{row.piece=piece}
-fn main()->Result[I64,IoError]{var row=Row{piece:b"A",payload:bytes()};save(&mut row,b"B");print_view(row.piece)?;Ok(0)}
+fn save['a](row:mut[a] Row['a],piece:ByteView['a])->void{row.piece=piece}
+fn main()->Result[I64,IoError]{var row=Row{piece:b"A",payload:bytes()};save(mut row,b"B");print_view(row.piece)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn copy['rho,'a](row:&'rho Row['a])->ByteView['a]{row.piece}
-fn main()->Result[I64,IoError]{var data=bytes(); data.push(65); let row=Row{piece:data.view()}; let result=copy(&row); print_view(result)?; Ok(0)}
+fn copy['rho,'a](row:ref[rho] Row['a])->ByteView['a]{row.piece}
+fn main()->Result[I64,IoError]{var data=bytes(); data.push(65); let row=Row{piece:data.view()}; let result=copy(ref row); print_view(result)?; Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn slot['rho,'a](row:&'rho Row['a])->&'rho ByteView['a]{&row.piece}
-fn main()->Result[I64,IoError]{let row:Row['static]=Row{piece:b"A"}; let result=slot(&row); print_view(deref result)?;Ok(0)}
+fn slot['rho,'a](row:ref[rho] Row['a])->ref[rho] ByteView['a]{ref row.piece}
+fn main()->Result[I64,IoError]{let row:Row['static]=Row{piece:b"A"}; let result=slot(ref row); print_view(deref result)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a],other:ByteView['a]}
-fn main()->Result[I64,IoError]{var first=bytes();first.push(65);var second=bytes();second.push(66);var row=Row{piece:first.view(),other:second.view()};let alias=&mut row;alias.piece=b"C";first.push(68);print_view(alias.piece)?;print_view(alias.other)?;Ok(0)}
+fn main()->Result[I64,IoError]{var first=bytes();first.push(65);var second=bytes();second.push(66);var row=Row{piece:first.view(),other:second.view()};let alias=mut row;alias.piece=b"C";first.push(68);print_view(alias.piece)?;print_view(alias.other)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn save['rho,'a](target:&'rho mut Row['a], value:ByteView['a])->void{target.piece=value}
-fn main()->Result[I64,IoError]{var row:Row['static]=Row{piece:b"A"};save(&mut row,b"B"); print_view(row.piece)?;Ok(0)}
+fn save['rho,'a](target:mut[rho] Row['a], value:ByteView['a])->void{target.piece=value}
+fn main()->Result[I64,IoError]{var row:Row['static]=Row{piece:b"A"};save(mut row,b"B"); print_view(row.piece)?;Ok(0)}
 "#,
-        r#"fn add['rho,'a](values:&'rho mut List[ByteView['a]],value:ByteView['a])->void{values.push(value)}
-fn main()->Result[I64,IoError]{var values:List[ByteView['static]]=list();add(&mut values,b"A");print_view(values[0])?;Ok(0)}
+        r#"fn add['rho,'a](values:mut[rho] List[ByteView['a]],value:ByteView['a])->void{values.push(value)}
+fn main()->Result[I64,IoError]{var values:List[ByteView['static]]=list();add(mut values,b"A");print_view(values[0])?;Ok(0)}
 "#,
-        r#"fn copy['rho,'a](value:&'rho ByteView['a])->ByteView['a]{deref value}
-fn main()->Result[I64,IoError]{let value=b"A";let slot=&value;let outer=&slot;print_view(copy(deref outer))?;Ok(0)}
+        r#"fn copy['rho,'a](value:ref[rho] ByteView['a])->ByteView['a]{deref value}
+fn main()->Result[I64,IoError]{let value=b"A";let slot=ref value;let outer=ref slot;print_view(copy(deref outer))?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn main()->Result[I64,IoError]{let result=(&Row{piece:b"A"}).piece;print_view(result)?;Ok(0)}
+fn main()->Result[I64,IoError]{let result=(ref Row{piece:b"A"}).piece;print_view(result)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
 struct Outer['a]{row:Row['a],count:I64}
-fn get['rho,'a](outer:&'rho Outer['a])->&'rho Row['a]{&outer.row}
-fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var outer=Outer{row:Row{piece:data.view()},count:0};let row=get(&outer);outer.count=9;print_view(row.piece)?;Ok(0)}
+fn get['rho,'a](outer:ref[rho] Outer['a])->ref[rho] Row['a]{ref outer.row}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var outer=Outer{row:Row{piece:data.view()},count:0};let row=get(ref outer);outer.count=9;print_view(row.piece)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn copy['rho,'a](row:&'rho Row['a])->ByteView['a]{row.piece}
-fn forward['a](input:ByteView['a])->ByteView['a]{let row=Row{piece:input};copy(&row)}
+fn copy['rho,'a](row:ref[rho] Row['a])->ByteView['a]{row.piece}
+fn forward['a](input:ByteView['a])->ByteView['a]{let row=Row{piece:input};copy(ref row)}
 fn main()->I64{0}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn copy['r,'s,'a](row:&'r &'s Row['a])->ByteView['a]{row.piece}
-fn main()->Result[I64,IoError]{let row=Row{piece:b"A"};let slot=&row;print_view(copy(&slot))?;Ok(0)}
+fn copy['r,'s,'a](row:ref[r] ref[s] Row['a])->ByteView['a]{row.piece}
+fn main()->Result[I64,IoError]{let row=Row{piece:b"A"};let slot=ref row;print_view(copy(ref slot))?;Ok(0)}
 "#,
         r#"struct Row['a]{payload:Bytes,piece:ByteView['a]}
-fn owned['rho,'a](row:&'rho Row['a])->ByteView['rho]{row.payload.view()}
-fn main()->Result[I64,IoError]{var data=bytes();data.push(65);let row=Row{payload:move data,piece:b"B"};let result=owned(&row);print_view(result)?;Ok(0)}
+fn owned['rho,'a](row:ref[rho] Row['a])->ByteView['rho]{row.payload.view()}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);let row=Row{payload:move data,piece:b"B"};let result=owned(ref row);print_view(result)?;Ok(0)}
 "#,
         r#"struct Row['a]{piece:ByteView['a]}
 fn main()->Result[I64,IoError]{
 var first=Row{piece:b"A"}
 var second=Row{piece:b"B"}
-var parent=&mut first
-let child=&deref parent
-parent=&mut second
+var parent=mut first
+let child=ref deref parent
+parent=mut second
 print_view(child.piece)?
 parent.piece=b"C"
 print_view(parent.piece)?
@@ -1853,42 +1853,42 @@ Ok(0)
     for (source, code) in [
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn slot['rho,'a](row:&'rho Row['a])->&'a ByteView['a]{&row.piece}
+fn slot['rho,'a](row:ref[rho] Row['a])->ref[a] ByteView['a]{ref row.piece}
 fn main()->I64{0}
 "#,
             "B003",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn slot['rho,'a](row:&'rho Row['a])->&'rho ByteView['a]{&row.piece}
-fn bad['a](input:ByteView['a])->&'a ByteView['a]{let row=Row{piece:input};slot(&row)}
+fn slot['rho,'a](row:ref[rho] Row['a])->ref[rho] ByteView['a]{ref row.piece}
+fn bad['a](input:ByteView['a])->ref[a] ByteView['a]{let row=Row{piece:input};slot(ref row)}
 fn main()->I64{0}
 "#,
             "B003",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var left=Row{piece:data.view()};var right=Row{piece:b"B"};let chosen=if true{&mut left}else{&mut right};chosen.piece=b"C";data.push(66);print_view(left.piece)?;print_view(right.piece)?;Ok(0)}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var left=Row{piece:data.view()};var right=Row{piece:b"B"};let chosen=if true{mut left}else{mut right};chosen.piece=b"C";data.push(66);print_view(left.piece)?;print_view(right.piece)?;Ok(0)}
 "#,
             "B002",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn save['rho,'a](target:&'rho mut Row['a],value:ByteView['a])->void{target.piece=value}
-fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var row=Row{piece:b""};save(&mut row,data.view());data.push(66);print_view(row.piece)?;Ok(0)}
+fn save['rho,'a](target:mut[rho] Row['a],value:ByteView['a])->void{target.piece=value}
+fn main()->Result[I64,IoError]{var data=bytes();data.push(65);var row=Row{piece:b""};save(mut row,data.view());data.push(66);print_view(row.piece)?;Ok(0)}
 "#,
             "B002",
         ),
         (
             r#"struct Row['a]{payload:Bytes,piece:ByteView['a]}
-fn self_store['a](row:&'a mut Row['a])->void{row.piece=row.payload.view()}
+fn self_store['a](row:mut[a] Row['a])->void{row.piece=row.payload.view()}
 fn main()->I64{0}
 "#,
             "B003",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn main()->Result[I64,IoError]{var row=Row{piece:b""};let alias=&mut row;{var data=bytes();data.push(65);alias.piece=data.view();}; print_view(alias.piece)?;Ok(0)}
+fn main()->Result[I64,IoError]{var row=Row{piece:b""};let alias=mut row;{var data=bytes();data.push(65);alias.piece=data.view();}; print_view(alias.piece)?;Ok(0)}
 "#,
             "B003",
         ),
@@ -1897,7 +1897,7 @@ fn main()->Result[I64,IoError]{var row=Row{piece:b""};let alias=&mut row;{var da
 var data=bytes()
 data.push(65)
 var saved:List[ByteView]=list()
-let alias=&mut saved
+let alias=mut saved
 var done=false
 while not done {alias.push(data.view());done=true}
 data.push(66)
@@ -1907,17 +1907,17 @@ Ok(0)
             "B002",
         ),
         (
-            "enum Chain['a]{Empty, Next(&'a Chain['a])}\nfn main()->I64{0}",
+            "enum Chain['a]{Empty, Next(ref[a] Chain['a])}\nfn main()->I64{0}",
             "T010",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a],payload:Bytes}
-fn save['a](piece:&mut ByteView['a],payload:&'a Bytes)->void{deref piece=payload.view()}
+fn save['a](piece:mut ByteView['a],payload:ref[a] Bytes)->void{deref piece=payload.view()}
 fn main()->Result[I64,IoError]{
 var data=bytes()
 data.push(65)
 var row=Row{piece:b"old",payload:move data}
-save(&mut row.piece,&row.payload)
+save(mut row.piece,ref row.payload)
 row.payload=bytes()
 print_view(row.piece)?
 Ok(0)
@@ -1926,12 +1926,12 @@ Ok(0)
             "B003",
         ),
         (
-            r#"struct Row['a]{pointer:&'a I64,data:I64}
-fn save['a](pointer:&mut &'a I64,value:&'a I64)->void{deref pointer=value}
+            r#"struct Row['a]{pointer:ref[a] I64,data:I64}
+fn save['a](pointer:mut ref[a] I64,value:ref[a] I64)->void{deref pointer=value}
 fn main()->Result[I64,IoError]{
 let external=0
-var row=Row{pointer:&external,data:65}
-save(&mut row.pointer,&row.data)
+var row=Row{pointer:ref external,data:65}
+save(mut row.pointer,ref row.data)
 row.data=66
 print_i64(deref row.pointer)?
 Ok(0)
@@ -1941,23 +1941,23 @@ Ok(0)
         ),
         (
             r#"struct Token['a] {}
-fn get['r,'a,'b](value:&'r Token['a])->&'r Token['b] where 'a:'b,'b:'a {value}
-fn bad()->&'static Token['static]{let token:Token['static]=Token{};get(&token)}
+fn get['r,'a,'b](value:ref[r] Token['a])->ref[r] Token['b] where 'a:'b,'b:'a {value}
+fn bad()->ref[static] Token['static]{let token:Token['static]=Token{};get(ref token)}
 fn main()->I64{0}
 "#,
             "B003",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a]}
-fn get['r,'a,'b](value:&'r Row['a])->&'r Row['b] where 'a:'b,'b:'a {value}
-fn bad()->&'static Row['static]{let row:Row['static]=Row{piece:b"A"};get(&row)}
+fn get['r,'a,'b](value:ref[r] Row['a])->ref[r] Row['b] where 'a:'b,'b:'a {value}
+fn bad()->ref[static] Row['static]{let row:Row['static]=Row{piece:b"A"};get(ref row)}
 fn main()->I64{0}
 "#,
             "B003",
         ),
         (
             r#"struct Row['a]{piece:ByteView['a],data:Bytes}
-fn f(row:&Row['static])->void{let owned=move deref row}
+fn f(row:ref Row['static])->void{let owned=move deref row}
 fn main()->I64{0}
 "#,
             "B001",
@@ -1971,30 +1971,30 @@ fn main()->I64{0}
 fn outgoing_storage_keeps_borrows_live_after_the_callees_last_pointer_use() {
     for source in [
         r#"struct Row['a]{piece:ByteView['a]}
-fn bad['a](target:&mut Row['a],data:&'a mut Bytes)->void{
+fn bad['a](target:mut Row['a],data:mut[a] Bytes)->void{
 target.piece=data.view()
 data.set(0,66)}
 fn main()->I64{0}"#,
-        r#"fn bad['a](target:&mut ByteView['a],data:&'a mut Bytes)->void{
+        r#"fn bad['a](target:mut ByteView['a],data:mut[a] Bytes)->void{
 deref target=data.view()
 data.set(0,66)}
 fn main()->I64{0}"#,
         // The original pointer is moved and the projected pointer is dead.
         r#"struct Row['a]{piece:ByteView['a]}
-fn slot['r,'a](row:&'r mut Row['a])->&'r mut ByteView['a]{&mut row.piece}
-fn bad['a](target:&mut Row['a],data:&'a mut Bytes)->void{
+fn slot['r,'a](row:mut[r] Row['a])->mut[r] ByteView['a]{mut row.piece}
+fn bad['a](target:mut Row['a],data:mut[a] Bytes)->void{
 let projected=slot(move target)
 deref projected=data.view()
 data.set(0,66)}
 fn main()->I64{0}"#,
         r#"struct Row['a]{piece:ByteView['a]}
-fn bad['a](target:&mut Row['a],data:&'a mut Bytes,save:Bool)->void{
+fn bad['a](target:mut Row['a],data:mut[a] Bytes,save:Bool)->void{
 if save {target.piece=data.view()}
 data.set(0,66)}
 fn main()->I64{0}"#,
         // Later replacement cannot discharge an earlier deferred conflict.
-        r#"fn identity(value:&mut Bytes)->&mut Bytes{move value}
-fn bad['a](target:&mut ByteView['a],var data:&'a mut Bytes)->void{
+        r#"fn identity(value:mut Bytes)->mut Bytes{move value}
+fn bad['a](target:mut ByteView['a],var data:mut[a] Bytes)->void{
 data=identity(move data)
 deref target=data.view()
 data.set(0,66)
@@ -2006,12 +2006,12 @@ fn main()->I64{0}"#,
     for source in [
         // Precise replacement releases the outgoing borrow before mutation.
         r#"struct Row['a]{piece:ByteView['a]}
-fn release['a](target:&mut Row['a],data:&'a mut Bytes)->void{
+fn release['a](target:mut Row['a],data:mut[a] Bytes)->void{
 target.piece=data.view()
 target.piece=b"fixed"
 data.set(0,66)}
 fn main()->I64{0}"#,
-        r#"fn release['a](target:&mut ByteView['a],data:&'a mut Bytes)->void{
+        r#"fn release['a](target:mut ByteView['a],data:mut[a] Bytes)->void{
 deref target=data.view()
 deref target=b"fixed"
 data.set(0,66)}
@@ -2025,12 +2025,12 @@ fn main()->I64{0}"#,
 #[test]
 fn exact_incoming_replacement_releases_only_overwritten_contents() {
     for source in [
-        r#"fn reset['a](slot:&mut ByteView['a])->ByteView['static]{deref slot=b"fixed";deref slot}
+        r#"fn reset['a](slot:mut ByteView['a])->ByteView['static]{deref slot=b"fixed";deref slot}
 fn main()->I64{0}"#,
         r#"struct Row['a]{piece:ByteView['a],other:ByteView['a]}
-fn reset['a](row:&mut Row['a])->ByteView['static]{row.piece=b"fixed";row.piece}
+fn reset['a](row:mut Row['a])->ByteView['static]{row.piece=b"fixed";row.piece}
 fn main()->I64{0}"#,
-        r#"fn reset['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
+        r#"fn reset['a](slot:mut ByteView['a],first:Bool)->ByteView['static]{
 if first {deref slot=b"left"}else{deref slot=b"right"}
 deref slot}
 fn main()->I64{0}"#,
@@ -2041,21 +2041,21 @@ fn main()->I64{0}"#,
     for source in [
         // The untouched sibling still carries its incoming origin.
         r#"struct Row['a]{piece:ByteView['a],other:ByteView['a]}
-fn bad['a](row:&mut Row['a])->ByteView['static]{row.piece=b"fixed";row.other}
+fn bad['a](row:mut Row['a])->ByteView['static]{row.piece=b"fixed";row.other}
 fn main()->I64{0}"#,
         // A write on only one continuing path does not replace every value.
-        r#"fn bad['a](slot:&mut ByteView['a],first:Bool)->ByteView['static]{
+        r#"fn bad['a](slot:mut ByteView['a],first:Bool)->ByteView['static]{
 if first {deref slot=b"fixed"}
 deref slot}
 fn main()->I64{0}"#,
         // The loop can run zero times.
-        r#"fn bad['a](slot:&mut ByteView['a],again:Bool)->ByteView['static]{
+        r#"fn bad['a](slot:mut ByteView['a],again:Bool)->ByteView['static]{
 while again {deref slot=b"fixed"}
 deref slot}
 fn main()->I64{0}"#,
         // Caller retention follows the signature, not the callee's write.
-        r#"fn reset['a](slot:&mut ByteView['a])->void{deref slot=b"fixed"}
-fn bad['a](slot:&mut ByteView['a])->ByteView['static]{reset(&mut deref slot);deref slot}
+        r#"fn reset['a](slot:mut ByteView['a])->void{deref slot=b"fixed"}
+fn bad['a](slot:mut ByteView['a])->ByteView['static]{reset(mut deref slot);deref slot}
 fn main()->I64{0}"#,
     ] {
         rejects(source, "B003");
@@ -2188,8 +2188,8 @@ read(Holder{piece:owner.view()}, {owner.push(1)
         ),
         (
             r#"struct Token['a,'b] where 'a:'b {}
-fn same['x](value:&Token['x,'x])->void{}
-fn bad['a,'b](value:&Token['a,'b])->void{var copied=value
+fn same['x](value:ref Token['x,'x])->void{}
+fn bad['a,'b](value:ref Token['a,'b])->void{var copied=value
 same(copied)}
 fn main()->I64{0}"#,
             "B003",
@@ -2197,17 +2197,17 @@ fn main()->I64{0}"#,
         (
             r#"struct Packet['a]{piece:ByteView['a]
 payload:Bytes}
-fn bad['a](packet:Packet['a])->&'a Bytes{&packet.payload}
+fn bad['a](packet:Packet['a])->ref[a] Bytes{ref packet.payload}
 fn main()->I64{0}"#,
             "B003",
         ),
         (
             r#"struct Token['a] {}
-struct Holder['a] { piece: &'a I64, token: Token['a] }
+struct Holder['a] { piece: ref[a] I64, token: Token['a] }
 fn bad() -> Holder['static] {
     let data = 65
     let token: Token['static] = Token{}
-    let holder = Holder { piece: &data, token: token }
+    let holder = Holder { piece: ref data, token: token }
     return holder
 }
 fn main() -> I64 { let h = bad()
@@ -2232,10 +2232,10 @@ I64.from(h.piece.at(0)) }
         ),
         (
             r#"struct Token['a] {}
-enum Holder['a] { Value(&'a Token['a]) }
+enum Holder['a] { Value(ref[a] Token['a]) }
 fn main()->I64 {
     let token:Token['static]=Token{}
-    let holder=Holder.Value(&token)
+    let holder=Holder.Value(ref token)
     0
 }
 "#,
@@ -2275,8 +2275,8 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
     for source in [
         "#[copy] struct Pair{a:I64,b:I64}\nfn main()->I64{let p=Pair{a:1,b:2};var Pair{b:right,a:left}=p;left=3;right+p.a+left}",
         "struct Owned{a:Bytes,b:Bytes}\nfn main()->I64{var p=Owned{a:bytes(),b:bytes()};let Owned{b:_,a}=move p;p=Owned{a:bytes(),b:bytes()};I64.from(a.len()+p.b.len())}",
-        "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;deref child=3;deref parent}",
-        "struct Handle['a]{p:&'a mut I64}\nfn f['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;deref p}\nfn main()->I64{0}",
+        "struct Both['a]{p:mut[a] I64,c:mut[a] I64}\nfn main()->I64{var n=1;var m=2;let p=mut n;let c=mut m;let pair=Both{p:move p,c:move c};let Both{c:child,p:parent}=move pair;deref child=3;deref parent}",
+        "struct Handle['a]{p:mut[a] I64}\nfn f['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=mut n;deref p}\nfn main()->I64{0}",
         "#[copy] struct Shared['a]{v:ByteView['a]}\nfn f['a](h:Shared['a])->ByteView['a]{let Shared{v}=h;v}\nfn main()->I64{0}",
         "struct Dead{n:Never}\nfn stop()->Never{stop()}\nfn f()->I64{let Dead{n}=stop()}\nfn main()->I64{0}",
         "struct Inner{a:Bytes}\nstruct Outer{p:Inner}\nfn main()->I64{let o=Outer{p:Inner{a:bytes()}};let Inner{a}=move o.p;I64.from(a.len())}",
@@ -2313,7 +2313,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
             "B001",
         ),
         (
-            "struct Owned{a:Bytes}\nfn f(p:&Owned)->I64{let Owned{a}=move deref p;I64.from(a.len())}\nfn main()->I64{0}",
+            "struct Owned{a:Bytes}\nfn f(p:ref Owned)->I64{let Owned{a}=move deref p;I64.from(a.len())}\nfn main()->I64{0}",
             "B001",
         ),
         (
@@ -2325,7 +2325,7 @@ fn whole_record_destructuring_acquires_all_fields_and_preserves_loans() {
             "B003",
         ),
         (
-            "struct Both['a]{p:&'a mut I64,c:&'a mut I64}\nfn main()->I64{var n=1;let p=&mut n;let c=&mut deref p;let pair=Both{p:move p,c:move c};let Both{p:parent,c:child}=move pair;let read=deref parent;deref child+read}",
+            "struct Both['a]{p:mut[a] I64,c:mut[a] I64}\nfn main()->I64{var n=1;let p=mut n;let c=mut deref p;let pair=Both{p:move p,c:move c};let Both{p:parent,c:child}=move pair;let read=deref parent;deref child+read}",
             "B002",
         ),
     ] {
@@ -2338,7 +2338,7 @@ fn uninhabited_operands_and_matches_preserve_structural_continuation() {
     for source in [
         "fn spin()->Never{spin()}\nfn f()->I64{spin()}\nfn main()->I64{0}",
         "fn spin()->Never{spin()}\nfn f()->I64{if spin(){true}else{()}}\nfn main()->I64{0}",
-        "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(x:Dead)->Never{match x{}}\nfn g(x:&Empty)->Never{match x{}}\nfn main()->I64{0}",
+        "enum Empty{}\nstruct Dead{data:Bytes,n:Never}\nfn f(x:Dead)->Never{match x{}}\nfn g(x:ref Empty)->Never{match x{}}\nfn main()->I64{0}",
         "fn f(r:Result[Never,I64])->I64{match r{Err(n)=>{n},Ok(x)=>{true}}}\nfn main()->I64{f(Err(3))}",
         "fn f(r:Result[Never,IoError])->Result[I64,IoError]{r?}\nfn main()->I64{0}",
         "fn f(r:Result[I64,Never])->Result[I64,IoError]{Ok(r?)}\nfn main()->I64{0}",
@@ -2392,9 +2392,9 @@ fn public_contracts_preserve_opaque_nominals_without_leaking_private_types() {
     for contract in [
         "pub fn leak(value:Hidden)->I64{value.n}",
         "pub fn leak()->Hidden{Hidden{n:1}}",
-        "pub fn leak(value:&List[Hidden])->void{}",
+        "pub fn leak(value:ref List[Hidden])->void{}",
         "pub enum Leak{Data(Result[I64,Hidden]),Empty}",
-        "pub struct Leak{pub inner:&'static Hidden}",
+        "pub struct Leak{pub inner:ref[static] Hidden}",
     ] {
         rejects(
             &format!("struct Hidden{{n:I64}}\n{contract}\nfn main()->I64{{0}}"),
@@ -2410,15 +2410,14 @@ fn public_contracts_preserve_opaque_nominals_without_leaking_private_types() {
 #[test]
 fn aggregate_calls_distinguish_shared_children_from_exclusive_suspension() {
     for fields in [
-        "parent:&'a mut I64,child:&'a I64",
-        "child:&'a I64,parent:&'a mut I64",
+        "parent:mut[a] I64,child:ref[a] I64",
+        "child:ref[a] I64,parent:mut[a] I64",
     ] {
         let types = format!("struct Pair['a]{{{fields}}}\n");
-        let body =
-            "var n=7;let m=2;var pair=Pair{parent:&mut n,child:&m};let child=&deref pair.parent;";
-        check_source(&format!("{types}fn read['a](pair:&Pair['a])->I64{{deref pair.parent+deref pair.child}}\nfn main()->I64{{{body}read(&pair)+deref child}}")).unwrap();
+        let body = "var n=7;let m=2;var pair=Pair{parent:mut n,child:ref m};let child=ref deref pair.parent;";
+        check_source(&format!("{types}fn read['a](pair:ref Pair['a])->I64{{deref pair.parent+deref pair.child}}\nfn main()->I64{{{body}read(ref pair)+deref child}}")).unwrap();
         for (operation, argument) in [
-            ("fn call['a](pair:&mut Pair['a])->void{}\n", "&mut pair"),
+            ("fn call['a](pair:mut Pair['a])->void{}\n", "mut pair"),
             ("fn call['a](pair:Pair['a])->void{}\n", "pair"),
         ] {
             rejects(
@@ -2430,52 +2429,52 @@ fn aggregate_calls_distinguish_shared_children_from_exclusive_suspension() {
     // An exclusive child continues to suspend parent reads, even when the
     // aggregate call itself requests only shared access to its descriptors.
     rejects(
-        "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\nfn read['a](pair:&Pair['a])->I64{deref pair.parent+deref pair.child}\nfn main()->I64{var n=7;var m=2;let pair=Pair{parent:&mut n,child:&mut m};let child=&mut deref pair.parent;read(&pair)+deref child}",
+        "struct Pair['a]{parent:mut[a] I64,child:mut[a] I64}\nfn read['a](pair:ref Pair['a])->I64{deref pair.parent+deref pair.child}\nfn main()->I64{var n=7;var m=2;let pair=Pair{parent:mut n,child:mut m};let child=mut deref pair.parent;read(ref pair)+deref child}",
         "B002",
     );
 }
 
 #[test]
 fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
-    let handle = "struct Handle['a]{p:&'a mut I64}\nfn read['a](h:&Handle['a])->I64{deref h.p}\n";
+    let handle = "struct Handle['a]{p:mut[a] I64}\nfn read['a](h:ref Handle['a])->I64{deref h.p}\n";
     for body in [
-        "fn main()->I64{var x=1;var h=Handle{p:&mut x};let child=&deref h.p;let n=read(&h);n+deref child}",
-        "fn main()->I64{var x=1;var y=2;var h=Handle{p:&mut x};let child=&mut deref h.p;h.p=&mut y;deref h.p=3;deref child=4;deref child+deref h.p}",
-        "fn nested['a,'r](target:&mut &'r mut &'a mut I64,source:&'r mut &'a mut I64)->void{deref target=move source}\nfn main()->I64{0}",
-        "fn readonly['a](slot:& &'a mut I64)->I64{deref deref slot}\nfn main()->I64{0}",
-        "fn extract['a](h:Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
-        "enum Container['a]{Item(&'a Result[Handle['a],void]),Empty}\nfn main()->I64{0}",
-        "fn allowed['a](v:& Result[Handle['a],void])->void{}\nfn main()->I64{0}",
+        "fn main()->I64{var x=1;var h=Handle{p:mut x};let child=ref deref h.p;let n=read(ref h);n+deref child}",
+        "fn main()->I64{var x=1;var y=2;var h=Handle{p:mut x};let child=mut deref h.p;h.p=mut y;deref h.p=3;deref child=4;deref child+deref h.p}",
+        "fn nested['a,'r](target:mut mut[r] mut[a] I64,source:mut[r] mut[a] I64)->void{deref target=move source}\nfn main()->I64{0}",
+        "fn readonly['a](slot:ref mut[a] I64)->I64{deref deref slot}\nfn main()->I64{0}",
+        "fn extract['a](h:Handle['a])->mut[a] I64{move h.p}\nfn main()->I64{0}",
+        "enum Container['a]{Item(ref[a] Result[Handle['a],void]),Empty}\nfn main()->I64{0}",
+        "fn allowed['a](v:ref Result[Handle['a],void])->void{}\nfn main()->I64{0}",
     ] {
         check_source(&format!("{handle}{body}")).unwrap();
     }
     for (body, code) in [
         (
-            "fn bad['a](h:&Handle['a])->void{deref h.p=1}\nfn main()->I64{0}",
+            "fn bad['a](h:ref Handle['a])->void{deref h.p=1}\nfn main()->I64{0}",
             "B004",
         ),
         (
-            "fn bad['a](h:&mut Handle['a])->&'a mut I64{move h.p}\nfn main()->I64{0}",
+            "fn bad['a](h:mut Handle['a])->mut[a] I64{move h.p}\nfn main()->I64{0}",
             "B001",
         ),
         (
-            "fn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&mut deref h.p;let n=read(&h);deref child=n;0}",
+            "fn main()->I64{var x=1;let h=Handle{p:mut x};let child=mut deref h.p;let n=read(ref h);deref child=n;0}",
             "B002",
         ),
         (
-            "fn take['a](h:Handle['a])->I64{deref h.p}\nfn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&deref h.p;let n=take(move h);n+deref child}",
+            "fn take['a](h:Handle['a])->I64{deref h.p}\nfn main()->I64{var x=1;let h=Handle{p:mut x};let child=ref deref h.p;let n=take(move h);n+deref child}",
             "B002",
         ),
         (
-            "fn take['a](h:&mut Handle['a])->void{}\nfn main()->I64{var x=1;var h=Handle{p:&mut x};let child=&deref h.p;take(&mut h);deref child}",
+            "fn take['a](h:mut Handle['a])->void{}\nfn main()->I64{var x=1;var h=Handle{p:mut x};let child=ref deref h.p;take(mut h);deref child}",
             "B002",
         ),
         (
-            "fn main()->I64{var x=1;let h=Handle{p:&mut x};let child=&mut deref h.p;deref h.p=2;deref child}",
+            "fn main()->I64{var x=1;let h=Handle{p:mut x};let child=mut deref h.p;deref h.p=2;deref child}",
             "B002",
         ),
         (
-            "struct Container['a]{items:List[&'a Handle['a]]}\nfn main()->I64{0}",
+            "struct Container['a]{items:List[ref[a] Handle['a]]}\nfn main()->I64{0}",
             "T010",
         ),
     ] {
@@ -2488,9 +2487,9 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     for body in [
         "fn main()->I64{let h=ghost();deref h.p}",
         "fn main()->I64{let h=ghost();deref h.p=1;0}",
-        "fn main()->I64{let h=ghost();read(&h)}",
+        "fn main()->I64{let h=ghost();read(ref h)}",
         "fn take['a](h:Handle['a])->I64{deref h.p}\nfn main()->I64{take(ghost())}",
-        "fn inspect['a](h:&Handle['a])->I64{deref h.p}\nfn main()->I64{let h=ghost();inspect(&h)}",
+        "fn inspect['a](h:ref Handle['a])->I64{deref h.p}\nfn main()->I64{let h=ghost();inspect(ref h)}",
     ] {
         check_source(&format!("{handle}{ghost}{body}")).unwrap();
     }
@@ -2498,22 +2497,22 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     // roles inside its referent when no incoming owner supplies them.
     rejects(
         &format!(
-            "{handle}fn ghost()->&'static Handle['static]{{ghost()}}\nfn main()->I64{{deref ghost().p}}"
+            "{handle}fn ghost()->ref[static] Handle['static]{{ghost()}}\nfn main()->I64{{deref ghost().p}}"
         ),
         "B002",
     );
     check_source(
-        "struct Row['a]{v:ByteView['a]}\nfn ghost()->&'static mut Row['static]{ghost()}\nfn main()->I64{I64.from(ghost().v.len())}",
+        "struct Row['a]{v:ByteView['a]}\nfn ghost()->mut[static] Row['static]{ghost()}\nfn main()->I64{I64.from(ghost().v.len())}",
     ).unwrap();
     // The finite alternative supplies an actual input. The other alternative
     // promises validity if it returns, without establishing extra DATA facts.
     check_source(&format!(
-        "{handle}{ghost}fn mix(p:&'static mut I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};deref h.p}}\nfn main()->I64{{0}}"
+        "{handle}{ghost}fn mix(p:mut[static] I64,flag:Bool)->I64{{let h=if flag{{ghost()}}else{{Handle{{p:move p}}}};deref h.p}}\nfn main()->I64{{0}}"
     )).unwrap();
-    let replace = "fn rebind['slot,'a](h:&'slot mut Handle['a],p:&'a mut I64)->&'slot mut I64{h.p=move p;&mut deref h.p}\n";
+    let replace = "fn rebind['slot,'a](h:mut[slot] Handle['a],p:mut[a] I64)->mut[slot] I64{h.p=move p;mut deref h.p}\n";
     check_source(&format!("{handle}{replace}fn main()->I64{{0}}")).unwrap();
     let source = format!(
-        "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:&mut x}};let child=rebind(&mut h,&mut y);deref h.p=3;deref child}}"
+        "{handle}{replace}fn main()->I64{{var x=1;var y=2;var h=Handle{{p:mut x}};let child=rebind(mut h,mut y);deref h.p=3;deref child}}"
     );
     let error = check_source(&source)
         .err()
@@ -2523,12 +2522,12 @@ fn stored_record_exclusives_preserve_readonly_suspension_and_replacement() {
     assert!(error.span.start >= source.find("fn main").unwrap());
     rejects(
         &format!(
-            "{handle}fn bad['a](h:&Handle['a])->&'a mut I64{{&mut deref h.p}}\nfn main()->I64{{0}}"
+            "{handle}fn bad['a](h:ref Handle['a])->mut[a] I64{{mut deref h.p}}\nfn main()->I64{{0}}"
         ),
         "B004",
     );
-    let pair = "struct Pair['a]{parent:&'a mut I64,child:&'a mut I64}\n";
-    let relocate = "var x=1;let parent=&mut x;let child=&mut deref parent;let pair=Pair{parent:move parent,child:move child};";
+    let pair = "struct Pair['a]{parent:mut[a] I64,child:mut[a] I64}\n";
+    let relocate = "var x=1;let parent=mut x;let child=mut deref parent;let pair=Pair{parent:move parent,child:move child};";
     rejects(&format!("{pair}fn main()->I64{{{relocate}0}}"), "B002");
     rejects(
         &format!(

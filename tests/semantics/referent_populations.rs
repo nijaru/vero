@@ -5,9 +5,9 @@ use support::{Directory, expect};
 // A packet owns its payload descriptor and borrows independently stored metadata.
 // The metadata may itself retain a payload after an ordinary helper call.
 const PACKETS: &str = r#"
-pub enum Slot['d]{Empty,Full(&'d mut Bytes)}
+pub enum Slot['d]{Empty,Full(mut[d] Bytes)}
 pub struct Cell['d]{pub slot:Slot['d]}
-pub struct Packet['p,'d]{pub cell:&'p mut Cell['d],pub data:&'d mut Bytes}
+pub struct Packet['p,'d]{pub cell:mut[p] Cell['d],pub data:mut[d] Bytes}
 pub fn forward['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{items}
 pub fn identity[T](value:T)->T{value}
 pub fn relay['p,'d](items:List[Packet['p,'d]])->List[Packet['p,'d]]{identity(forward(items))}
@@ -35,13 +35,13 @@ fn returned_pointee_readiness_preserves_readonly_paths_and_outside_loans() {
 var a=bytes();a.push(65);var b=bytes();b.push(66)
 var left=Cell{slot:Slot.Empty};var right=Cell{slot:Slot.Empty}
 var items:List[Packet]=list()
-items.push(Packet{cell:&mut left,data:&mut a})
-items.push(Packet{cell:&mut right,data:&mut b})
+items.push(Packet{cell:mut left,data:mut a})
+items.push(Packet{cell:mut right,data:mut b})
 var out=identity(relay(items))
 "#;
     for (tail, code, conflicting_use) in [
         (
-            "let shared=&out;shared[0].data.push(9);Ok(0)",
+            "let shared=ref out;shared[0].data.push(9);Ok(0)",
             "B004",
             "shared[0].data.push(9)",
         ),

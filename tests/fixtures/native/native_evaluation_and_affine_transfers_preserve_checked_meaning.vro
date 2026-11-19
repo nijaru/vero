@@ -1,9 +1,9 @@
 
 struct Pair { left: I64, right: I64 }
-fn bump(n: &mut I64) -> I64 { deref n = deref n + 1
+fn bump(n: mut I64) -> I64 { deref n = deref n + 1
 deref n }
 fn combine(a: I64, b: I64) -> I64 { a * 10 + b }
-fn both(a: &mut I64, b: &mut I64) -> I64 { deref a = deref a + 1
+fn both(a: mut I64, b: mut I64) -> I64 { deref a = deref a + 1
 deref b = deref b + 1
 deref a + deref b }
 fn owned(input: Bytes) -> Bytes { input }
@@ -15,15 +15,15 @@ fn forward(input: Bytes) -> Result[Bytes, IoError] {
 }
 fn main() -> Result[I64, IoError] {
     var count = 0
-    print_i64(combine(bump(&mut count), bump(&mut count)))?
-    if false and bump(&mut count) > 0 { return Ok(99) }
-    if true or bump(&mut count) > 0 {} else { return Ok(99) }
+    print_i64(combine(bump(mut count), bump(mut count)))?
+    if false and bump(mut count) > 0 { return Ok(99) }
+    if true or bump(mut count) > 0 {} else { return Ok(99) }
     print_i64(count)?
-    let arranged = Pair { right: bump(&mut count), left: bump(&mut count) }
+    let arranged = Pair { right: bump(mut count), left: bump(mut count) }
     print_i64(combine(arranged.left, arranged.right))?
     print_i64(I64.from(b"é".len()))?
     var pair = Pair { left: 1, right: 2 }
-    print_i64(both(&mut pair.left, &mut pair.right))?
+    print_i64(both(mut pair.left, mut pair.right))?
     var input = bytes()
     input.push(0)
     input.set(0, 65)

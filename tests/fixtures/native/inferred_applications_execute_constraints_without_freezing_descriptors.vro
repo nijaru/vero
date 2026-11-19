@@ -20,15 +20,15 @@ fn ordered['a, 'b](left: ByteView['a], right: ByteView['b], witness: Result[Byte
     anchor_result(y, witness)
     match x { Ok(v) => { I64.from(v.at(0)) }, Err(n) => { n } }
 }
-fn same_list['a](x: &List[ByteView['a]], y: &List[ByteView['a]]) -> void {}
-fn anchor_list['a](x: &List[ByteView['a]], witness: &List[ByteView['a]]) -> void {}
-fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: &List[ByteView['b]]) -> I64 where 'a: 'b {
+fn same_list['a](x: ref List[ByteView['a]], y: ref List[ByteView['a]]) -> void {}
+fn anchor_list['a](x: ref List[ByteView['a]], witness: ref List[ByteView['a]]) -> void {}
+fn lists['a, 'b](left: ByteView['a], right: ByteView['b], witness: ref List[ByteView['b]]) -> I64 where 'a: 'b {
     var x: List[ByteView] = list()
     var y: List[ByteView] = list()
     x.push(left)
     y.push(right)
-    same_list(&x, &y)
-    anchor_list(&x, witness)
+    same_list(ref x, ref y)
+    anchor_list(ref x, witness)
     I64.from(y[0].at(0))
 }
 fn shorten_success['a, 'b](r: Result[ByteView['a], ByteView['b]]) -> Result[ByteView['b], ByteView['b]] where 'a: 'b { Ok(r?) }
@@ -47,7 +47,7 @@ fn main() -> Result[I64, IoError] {
     var list_witness: List[ByteView['static]] = list()
     list_witness.push(b"B")
     print_i64(results(b"A", b"B", witness))?
-    print_i64(lists(b"A", b"B", &list_witness))?
+    print_i64(lists(b"A", b"B", ref list_witness))?
     print_i64(descriptor(b"B", witness))?
     print_i64(ordered(b"A", b"B", witness))?
     let success: Result[ByteView['static], ByteView['static]] = Ok(b"C")

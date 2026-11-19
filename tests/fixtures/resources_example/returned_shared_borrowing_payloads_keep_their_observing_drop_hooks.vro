@@ -2,7 +2,7 @@
 import "pool.vro"
 struct Watch['a]{view:ByteView['a]}
 impl['a] Drop for Watch['a]{
-    fn drop(self:&mut Watch['a])->void{
+    fn drop(self:mut Watch['a])->void{
         let _=print_view(self.view);let _=print_view(b"\n")
     }
 }

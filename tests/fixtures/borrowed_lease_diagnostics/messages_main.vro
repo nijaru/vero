@@ -4,7 +4,7 @@ fn exercise(good:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     var message=bytes();message.push(109)
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=a.checkout() catch _=>{return Ok(1)}
             let right=b.checkout() catch _=>{return Ok(2)}

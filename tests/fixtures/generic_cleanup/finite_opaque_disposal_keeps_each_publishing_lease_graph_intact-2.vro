@@ -7,8 +7,8 @@ pub fn run(mode: I64) -> Result[I64, IoError] {
     var b = bytes()
     b.push(66)
     {
-        var first = pool.Pool.new(&mut a)
-        var second = pool.Pool.new(&mut b)
+        var first = pool.Pool.new(mut a)
+        var second = pool.Pool.new(mut b)
         {
             let left = match first.checkout() {
                 Ok(lease) => {

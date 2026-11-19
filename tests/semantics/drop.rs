@@ -23,7 +23,7 @@ fn scalar_results_keep_pending_receivers_until_their_actual_cleanup_region() {
 const LOG: &str = r#"
 struct Log { n:I64 }
 impl Drop for Log {
-    fn drop(self:&mut Log)->void{let _=print_i64(self.n);self.n=99}
+    fn drop(self:mut Log)->void{let _=print_i64(self.n);self.n=99}
 }
 "#;
 
@@ -65,7 +65,7 @@ fn normal_results_survive_lexical_and_pattern_cleanup() {
 {LOG}
 struct Token['a,'b] where 'a:'b {{n:I64}}
 impl['x,'y] Drop for Token['y,'x] {{
-    fn drop(self:&mut Token['y,'x])->void{{let _=print_i64(self.n)}}
+    fn drop(self:mut Token['y,'x])->void{{let _=print_i64(self.n)}}
 }}
 enum Envelope['a,'b] where 'a:'b {{Full(Token['a,'b]),Empty}}
 fn inspect['a,'b](envelope:Envelope['a,'b])->I64 where 'a:'b {{
@@ -74,34 +74,34 @@ fn inspect['a,'b](envelope:Envelope['a,'b])->I64 where 'a:'b {{
         Envelope.Empty=>{{0}}
     }}
 }}
-fn copied['a](slot:&mut &'a I64)->&'a I64 {{
+fn copied['a](slot:mut ref[a] I64)->ref[a] I64 {{
     let guard=Log{{n:3}}
     deref slot
 }}
-struct Pair['a] {{first:&'a mut I64,second:&'a mut I64}}
+struct Pair['a] {{first:mut[a] I64,second:mut[a] I64}}
 fn relocated['a](pair:Pair['a])->Pair['a] {{
     let guard=Log{{n:4}}
     move pair
 }}
-struct Pending['a] {{guard:Log,reference:&'a Bytes}}
+struct Pending['a] {{guard:Log,reference:ref[a] Bytes}}
 impl['a] Pending['a] {{
-    fn value(self:&Pending['a])->I64{{I64.from(self.reference.len())}}
+    fn value(self:ref Pending['a])->I64{{I64.from(self.reference.len())}}
 }}
 fn add(a:I64,b:I64)->I64{{a+b}}
 fn main()->Result[I64,IoError] {{
     print_i64(inspect(Envelope['static,'static].Full(Token['static,'static]{{n:1}})))?
     var a=10
     var b=20
-    var slot=&a
-    let result=copied(&mut slot)
+    var slot=ref a
+    let result=copied(mut slot)
     print_i64(deref result)?
-    let pair=relocated(Pair{{first:&mut a,second:&mut b}})
+    let pair=relocated(Pair{{first:mut a,second:mut b}})
     deref pair.first=11
     deref pair.second=22
     print_i64(a+b)?
     var owner=bytes()
     owner.push(65)
-    print_i64(add(Pending{{guard:Log{{n:5}},reference:&owner}}.value(),{{let taken=move owner;0}}))?
+    print_i64(add(Pending{{guard:Log{{n:5}},reference:ref owner}}.value(),{{let taken=move owner;0}}))?
     Ok(0)
 }}
 "#
@@ -121,25 +121,25 @@ fn abandoned_calls_release_only_the_crossed_address_reservations() {
     let source = format!(
         r#"
 {LOG}
-fn unfinished(r:&mut Log,n:I64)->void{{}}
+fn unfinished(r:mut Log,n:I64)->void{{}}
 fn fail()->Result[I64,IoError]{{Err(IoError.Read)}}
 fn returned()->Log{{
     var r=Log{{n:1}}
-    unfinished(&mut r,{{let inner=Log{{n:2}};return Log{{n:3}}}})
+    unfinished(mut r,{{let inner=Log{{n:2}};return Log{{n:3}}}})
 }}
 fn propagated()->Result[I64,IoError]{{
     var r=Log{{n:4}}
-    unfinished(&mut r,{{let inner=Log{{n:5}};fail()?}})
+    unfinished(mut r,{{let inner=Log{{n:5}};fail()?}})
     Ok(99)
 }}
 fn main()->Result[I64,IoError]{{
     {{let result=returned();print_i64(result.n)?}}
     match propagated(){{Ok(_)=>{{}},Err(_)=>{{print_i64(0)?}}}}
     var outer=Log{{n:6}}
-    unfinished(&mut outer,{{
+    unfinished(mut outer,{{
         let result=loop{{
             var inner=Log{{n:7}}
-            unfinished(&mut inner,{{break Log{{n:8}}}})
+            unfinished(mut inner,{{break Log{{n:8}}}})
         }}
         print_i64(result.n)?
         0
@@ -148,7 +148,7 @@ fn main()->Result[I64,IoError]{{
     loop{{
         var inner=Log{{n:9}}
         count=count+1
-        unfinished(&mut inner,{{if count<2{{continue}};break}})
+        unfinished(mut inner,{{if count<2{{continue}};break}})
     }}
     Ok(0)
 }}
@@ -169,10 +169,10 @@ fn abandoned_mixed_operands_keep_only_actual_cleanup_owners() {
     let source = format!(
         r#"
 {LOG}
-fn unfinished(borrowed:&Log,owned:Log,n:I64)->void{{let _=print_i64(999)}}
+fn unfinished(borrowed:ref Log,owned:Log,n:I64)->void{{let _=print_i64(999)}}
 fn interrupted()->void{{
     let caller=Log{{n:1}}
-    unfinished(&caller,Log{{n:2}},{{let inner=Log{{n:3}};return}})
+    unfinished(ref caller,Log{{n:2}},{{let inner=Log{{n:3}};return}})
 }}
 fn main()->I64{{interrupted();0}}
 "#
@@ -235,17 +235,18 @@ fn main()->I64{{
 fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
     // Releasing an unmarked affine descriptor ends its actual loan; it never
     // destroys the referent or leaves an invisible owner until lexical exit.
-    vero::check_source("fn main()->I64{var n=0;let parent=&mut n;parent;n=2;n}").unwrap();
+    vero::check_source("fn main()->I64{var n=0;let parent=mut n;parent;n=2;n}").unwrap();
     for (body, code) in [
         ("let local=Log{n:1};local;local.n", "B001"),
-        ("let local=Log{n:1};let view=&local;local;view.n", "B002"),
+        ("let local=Log{n:1};let view=ref local;local;view.n", "B002"),
     ] {
         let error = vero::check_source(&format!("{LOG}\nfn main()->I64{{{body}}}"))
             .err()
             .unwrap();
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
-    let read = format!("{LOG}\nfn ignore(local:&Log)->void{{deref local;}}\nfn main()->I64{{0}}");
+    let read =
+        format!("{LOG}\nfn ignore(local:ref Log)->void{{deref local;}}\nfn main()->I64{{0}}");
     assert_eq!(vero::check_source(&read).err().unwrap().code, "B001");
     let generic = "fn ignore[T](value:T)->void{value;}\nfn main()->I64{0}";
     let program = vero::check_source(generic).unwrap();
@@ -256,7 +257,7 @@ fn unused_expressions_keep_acquisition_and_cleanup_permission_checks() {
 const VIEW_GUARD: &str = r#"
 struct ViewGuard['a]{view:ByteView['a]}
 impl['a] Drop for ViewGuard['a]{
-    fn drop(self:&mut ViewGuard['a])->void{let _=print_u64(U64.from(self.view.at(0)))}
+    fn drop(self:mut ViewGuard['a])->void{let _=print_u64(U64.from(self.view.at(0)))}
 }
 "#;
 
@@ -338,7 +339,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
     for body in [
         "let l=Log{n:1};0",
         "Log{n:1};0",
-        "var l=Log{n:1};let old=replace(&mut l,Log{n:2});0",
+        "var l=Log{n:1};let old=replace(mut l,Log{n:2});0",
         "let l=Log{n:1};let other=move l;0",
         "let Log{n}=Log{n:1};n",
     ] {
@@ -349,7 +350,7 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         ("let l=Log{n:1};l.drop(unknown);0", "T001"),
         ("Log.drop(unknown);0", "T001"),
         (
-            "let l=Log{n:1};let p=&l;let old=replace(&mut l,Log{n:2});p.n",
+            "let l=Log{n:1};let p=ref l;let old=replace(mut l,Log{n:2});p.n",
             "B004",
         ),
     ] {
@@ -359,10 +360,10 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
         assert_eq!(error.code, code, "{body}: {}", error.message);
     }
     for (declarations, code) in [
-        ("impl Drop for Log {fn drop(self:&mut Log)->void{}}", "N001"),
+        ("impl Drop for Log {fn drop(self:mut Log)->void{}}", "N001"),
         ("impl Log {fn drop(self:Log)->void{}}", "N001"),
-        ("struct C{item:Log}\nfn bad(c:&C)->C{deref c}", "B001"),
-        ("enum E{One(Log)}\nfn bad(e:&E)->E{deref e}", "B001"),
+        ("struct C{item:Log}\nfn bad(c:ref C)->C{deref c}", "B001"),
+        ("enum E{One(Log)}\nfn bad(e:ref E)->E{deref e}", "B001"),
     ] {
         assert_eq!(
             vero::check_source(&format!("{LOG}\n{declarations}\nfn main()->I64{{0}}"))
@@ -379,11 +380,11 @@ fn drop_headers_freeze_affinity_and_reject_unsupported_cleanup_obligations() {
 fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
     // The hook owns its descriptor; only extracting the dying referent is
     // forbidden. Local descriptor writability is not a different contract.
-    vero::check_source("struct R{n:I64}\nimpl Drop for R{fn drop(var self:&mut R)->void{let descriptor=self;descriptor.n=1}}\nfn main()->I64{0}").unwrap();
+    vero::check_source("struct R{n:I64}\nimpl Drop for R{fn drop(var self:mut R)->void{let descriptor=self;descriptor.n=1}}\nfn main()->I64{0}").unwrap();
     for (declarations, code) in [
         ("struct R{n:I64}\nimpl Drop for R{}", "T001"),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn other(self:&mut R)->void{}}",
+            "struct R{n:I64}\nimpl Drop for R{fn other(self:mut R)->void{}}",
             "T001",
         ),
         (
@@ -391,39 +392,39 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             "T001",
         ),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn drop(self:&R)->void{}}",
+            "struct R{n:I64}\nimpl Drop for R{fn drop(self:ref R)->void{}}",
             "T001",
         ),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn drop(self:&mut R)->I64{0}}",
+            "struct R{n:I64}\nimpl Drop for R{fn drop(self:mut R)->I64{0}}",
             "T001",
         ),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn drop['extra](self:&mut R)->void{}}",
+            "struct R{n:I64}\nimpl Drop for R{fn drop['extra](self:mut R)->void{}}",
             "T001",
         ),
         (
-            "struct R{n:I64}\nimpl Drop for R{fn drop(self:&mut R)->void{let moved=move deref self}}",
+            "struct R{n:I64}\nimpl Drop for R{fn drop(self:mut R)->void{let moved=move deref self}}",
             "B001",
         ),
         (
-            "struct R{b:Bytes}\nimpl Drop for R{fn drop(self:&mut R)->void{let moved=move self.b}}",
+            "struct R{b:Bytes}\nimpl Drop for R{fn drop(self:mut R)->void{let moved=move self.b}}",
             "B001",
         ),
         (
-            "enum R{A(Bytes),B}\nimpl Drop for R{fn drop(self:&mut R)->void{}}\nfn consume(r:R)->I64{match r{R.A(n)=>{I64.from(n.len())},R.B=>{0}}}",
+            "enum R{A(Bytes),B}\nimpl Drop for R{fn drop(self:mut R)->void{}}\nfn consume(r:R)->I64{match r{R.A(n)=>{I64.from(n.len())},R.B=>{0}}}",
             "B001",
         ),
         (
-            "struct R['a]{n:I64}\nimpl Drop for R['static]{fn drop(self:&mut R['static])->void{}}",
+            "struct R['a]{n:I64}\nimpl Drop for R['static]{fn drop(self:mut R['static])->void{}}",
             "T001",
         ),
         (
-            "struct R['a,'b]{n:I64}\nimpl['a,'b] Drop for R['a,'a]{fn drop(self:&mut R['a,'a])->void{}}",
+            "struct R['a,'b]{n:I64}\nimpl['a,'b] Drop for R['a,'a]{fn drop(self:mut R['a,'a])->void{}}",
             "T001",
         ),
         (
-            "struct R['a]{n:I64}\nimpl['a] Drop for R['a] where 'a:'static {fn drop(self:&mut R['a])->void{}}",
+            "struct R['a]{n:I64}\nimpl['a] Drop for R['a] where 'a:'static {fn drop(self:mut R['a])->void{}}",
             "T001",
         ),
     ] {
@@ -432,14 +433,14 @@ fn drop_hooks_require_exclusive_descriptors_and_complete_nominal_coverage() {
             .unwrap_or_else(|| panic!("accepted {declarations}"));
         assert_eq!(error.code, code, "{declarations}: {}", error.message);
     }
-    vero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(self:&mut R['x])->void{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
+    vero::check_source("struct R['a] where 'a:'static {n:I64}\nimpl['x] Drop for R['x]{fn drop(self:mut R['x])->void{}}\nfn main()->I64{let r=R['static]{n:3};0}").unwrap();
     // Distinct rigid phantom origins must instantiate the Drop function's
     // permuted binder order, rather than using the nominal argument order.
     vero::check_source(
         r#"
 struct R['a,'b] where 'a:'b {n:I64}
-impl['x,'y] Drop for R['y,'x]{fn drop(self:&mut R['y,'x])->void{}}
-fn check['a,'b](a:&'a I64,b:&'b I64)->I64 where 'a:'b {
+impl['x,'y] Drop for R['y,'x]{fn drop(self:mut R['y,'x])->void{}}
+fn check['a,'b](a:ref[a] I64,b:ref[b] I64)->I64 where 'a:'b {
     let r:R['a,'b]=R{n:3}
     0
 }
@@ -451,7 +452,7 @@ fn main()->I64{0}
 
 #[test]
 fn retired_drop_parameter_modes_reject_at_the_source_boundary() {
-    for header in ["move self:R", "mut self:&mut R"] {
+    for header in ["move self:R", "mut self:mut R"] {
         let source = format!(
             "struct R{{n:I64}}\nimpl Drop for R{{fn drop({header})->void{{}}}}\nfn main()->I64{{0}}"
         );
@@ -467,15 +468,15 @@ fn native_drop_uses_existing_regions_transfers_and_field_order() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"{LOG}
 struct Parent{{a:Log,b:Log}}
-impl Drop for Parent{{fn drop(self:&mut Parent)->void{{let _=print_i64(0);let old=replace(&mut self.a,Log{{n:13}})}}}}
+impl Drop for Parent{{fn drop(self:mut Parent)->void{{let _=print_i64(0);let old=replace(mut self.a,Log{{n:13}})}}}}
 fn take(a:Log,b:Log)->void{{let local=Log{{n:3}}}}
 enum Choice{{Item(Log),None}}
-impl Drop for Choice{{fn drop(self:&mut Choice)->void{{let _=print_i64(14)}}}}
+impl Drop for Choice{{fn drop(self:mut Choice)->void{{let _=print_i64(14)}}}}
 struct Zero{{}}
-impl Drop for Zero{{fn drop(self:&mut Zero)->void{{let _=print_i64(16)}}}}
+impl Drop for Zero{{fn drop(self:mut Zero)->void{{let _=print_i64(16)}}}}
 fn main()->I64{{
     {{let outer=Log{{n:4}};take(Log{{n:1}},{{let inner=Log{{n:5}};Log{{n:2}}}})}}
-    {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(&mut second,Log{{n:10}});swap(&mut first,&mut second)}}
+    {{let _=Log{{n:6}};var first=Log{{n:7}};var second=Log{{n:8}};second=Log{{n:9}};let old=replace(mut second,Log{{n:10}});swap(mut first,mut second)}}
     {{let parent=Parent{{b:Log{{n:12}},a:Log{{n:11}}}}}}
     {{let one=Choice.Item(Log{{n:15}});let empty=Choice.None}}
     {{var zeros:List[Zero]=list();zeros.push(Zero{{}});zeros.push(Zero{{}})}}
@@ -511,10 +512,10 @@ fn native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context() {
     directory.write("resource.vro",r#"
 pub struct Resource{n:I64}
 impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
-impl Drop for Resource{fn drop(self:&mut Resource)->void{let _=print_i64(self.n)}}
+impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n)}}
 pub struct Context{n:I64}
 impl Context{pub fn new()->Context{Context{n:0}}}
-impl Drop for Context{fn drop(self:&mut Context)->void{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view(b"missing")}}}}
+impl Drop for Context{fn drop(self:mut Context)->void{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view(b"missing")}}}}
 "#);
     let binary = directory.build(
         include_str!("../fixtures/drop/native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context.vro"),
@@ -526,7 +527,7 @@ impl Drop for Context{fn drop(self:&mut Context)->void{match argument(1){Ok(b)=>
         b"1\n2\nE3\n4\n4\n6\n5\n7\n8\nXX",
         b"",
     );
-    let foreign=directory.write("foreign.vro","import \"resource.vro\" as r\nimpl Drop for r.Resource{fn drop(self:&mut r.Resource)->void{}}\nfn main()->I64{0}");
+    let foreign=directory.write("foreign.vro","import \"resource.vro\" as r\nimpl Drop for r.Resource{fn drop(self:mut r.Resource)->void{}}\nfn main()->I64{0}");
     assert!(vero::compile(&foreign).err().unwrap().contains("N003"));
     let explicit = directory.write(
         "explicit.vro",
@@ -546,7 +547,7 @@ fn traps_in_drop_do_not_unwind_or_destroy_later_owners() {
     let binary = directory.build(
         r#"
 struct R{n:I64}
-impl Drop for R{fn drop(self:&mut R)->void{let _=print_i64(self.n);var zero=0;let _=1/zero}}
+impl Drop for R{fn drop(self:mut R)->void{let _=print_i64(self.n);var zero=0;let _=1/zero}}
 fn main()->I64{let earlier=R{n:1};let later=R{n:2};0}
 "#,
         "trap",

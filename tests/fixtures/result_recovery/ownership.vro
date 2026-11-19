@@ -1,13 +1,13 @@
 struct Trace { n: I64 }
 impl Drop for Trace {
-    fn drop(self: &mut Trace) -> void { let _ = print_i64(self.n) }
+    fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
 impl Trace {
-    fn result(self: &Trace, good: Bool) -> Result[I64, I64] {
+    fn result(self: ref Trace, good: Bool) -> Result[I64, I64] {
         if good { Ok(self.n) } else { Err(self.n) }
     }
-    fn rejected(self: &Trace) -> Result[I64, Trace] { Err(Trace { n: 30 }) }
-    fn owned(self: &Trace) -> Result[Trace, Never] { Ok(Trace { n: 41 }) }
+    fn rejected(self: ref Trace) -> Result[I64, Trace] { Err(Trace { n: 30 }) }
+    fn owned(self: ref Trace) -> Result[Trace, Never] { Ok(Trace { n: 41 }) }
 }
 struct Rejected { input: Bytes, state: Trace }
 fn recover[T](value: Result[T, T]) -> T { value catch error => { error } }
@@ -34,13 +34,13 @@ fn combine(owner: Trace, value: I64) -> I64 {
     let _ = owner
     value
 }
-fn set_to(slot: &mut I64, value: I64) -> void { deref slot = value }
-struct Guard['a] { slot: &'a mut I64 }
+fn set_to(slot: mut I64, value: I64) -> void { deref slot = value }
+struct Guard['a] { slot: mut[a] I64 }
 impl['a] Drop for Guard['a] {
-    fn drop(self: &mut Guard['a]) -> void { deref self.slot = 7 }
+    fn drop(self: mut Guard['a]) -> void { deref self.slot = 7 }
 }
 impl['a] Guard['a] {
-    fn rejected(self: &Guard['a]) -> Result[I64, I64] { Err(1) }
+    fn rejected(self: ref Guard['a]) -> Result[I64, I64] { Err(1) }
 }
 fn main() -> I64 {
     let _ = print_i64((Trace { n: 10 }).result(true) catch error => { error + 1 })
@@ -69,9 +69,9 @@ fn main() -> I64 {
         error + 1
     }))
     var n = 5
-    set_to(&mut n, (Trace { n: 110 }).result(false) catch _ => { n + 1 })
+    set_to(mut n, (Trace { n: 110 }).result(false) catch _ => { n + 1 })
     let _ = print_i64(n)
     var released = 0
-    let _ = print_i64((Guard { slot: &mut released }).rejected() catch error => { released + error })
+    let _ = print_i64((Guard { slot: mut released }).rejected() catch error => { released + error })
     0
 }

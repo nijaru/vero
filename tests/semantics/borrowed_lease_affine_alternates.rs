@@ -35,14 +35,14 @@ fn maybe_empty_pool_frontiers_survive_concrete_collection_forwarding() {
 fn make_pool[T](keep:Bool,item:T)->Pool[T]{
     if keep{Pool{free:Ok(item)}}else{let _=item;Pool{free:Err(Unavailable.Empty)}}
 }
-fn forward['p,'d](items:List[Lease['p,&'d mut I64]])->List[Lease['p,&'d mut I64]]{items}
+fn forward['p,'d](items:List[Lease['p,mut[d] I64]])->List[Lease['p,mut[d] I64]]{items}
 fn exercise(first_present:Bool,second_present:Bool)->Result[I64,IoError]{
     var a=7;var b=9
     {
-        var first=make_pool(first_present,&mut a)
-        var second=make_pool(second_present,&mut b)
+        var first=make_pool(first_present,mut a)
+        var second=make_pool(second_present,mut b)
         {
-            var items:List[Lease[&mut I64]]=list()
+            var items:List[Lease[mut I64]]=list()
             match first.checkout(){Ok(lease)=>{items.push(lease)},Err(_)=>{}}
             match second.checkout(){Ok(lease)=>{items.push(lease)},Err(_)=>{}}
             let forwarded=forward(items)

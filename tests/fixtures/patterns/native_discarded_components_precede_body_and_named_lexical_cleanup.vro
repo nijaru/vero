@@ -1,6 +1,6 @@
 
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:mut Log)->void{let _=print_i64(self.n)}}
 struct Inner{first:Log,middle:Log,last:Log}
 struct Outer{before:Log,inner:Inner,after:Log}
 enum Event{Full(Outer)}

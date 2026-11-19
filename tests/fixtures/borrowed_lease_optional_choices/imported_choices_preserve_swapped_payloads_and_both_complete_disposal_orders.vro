@@ -2,11 +2,11 @@
 import "pool.vro"
 import "chooser.vro"
 struct Wrap[T]{marker:I64,item:T}
-impl[T] Drop for Wrap[T]{fn drop(self:&mut Wrap[T])->void{let _=print_i64(self.marker)}}
+impl[T] Drop for Wrap[T]{fn drop(self:mut Wrap[T])->void{let _=print_i64(self.marker)}}
 fn exercise(swap_payloads:Bool,keep:Bool,first:Bool,left_first:Bool,keep_again:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y);var c=pool.Pool.new(&mut z)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y);var c=pool.Pool.new(mut z)
         {
             var left=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             var right=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
@@ -17,7 +17,7 @@ fn exercise(swap_payloads:Bool,keep:Bool,first:Bool,left_first:Bool,keep_again:B
                     print_i64(deref deref value.item.get())?
                     let spare=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
                     let again=chooser.reverse(keep_again,false,value,Wrap{marker:303,item:spare})
-                    match &again{Err(selected)=>{print_i64(deref deref selected.item.get())?},Ok(_)=>{print_i64(0)?}}
+                    match ref again{Err(selected)=>{print_i64(deref deref selected.item.get())?},Ok(_)=>{print_i64(0)?}}
                 },
                 Err(_)=>{print_i64(0)?}
             }

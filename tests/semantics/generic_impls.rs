@@ -9,22 +9,22 @@ fn generic_inherent_implementations_bind_type_and_origin_parameters() {
     let source = r#"
 struct Box[T] { value: T }
 impl[T] Box[T] {
-    fn get(self: &Box[T]) -> &T { &self.value }
+    fn get(self: ref Box[T]) -> ref T { ref self.value }
 }
-struct Holder['a, T] { value: &'a T }
+struct Holder['a, T] { value: ref[a] T }
 impl['a, T] Holder['a, T] {
-    fn get(self: &Holder['a, T]) -> &'a T { self.value }
+    fn get(self: ref Holder['a, T]) -> ref[a] T { self.value }
 }
 fn main() -> I64 {
     let number = Box { value: 7 }
     let seven = 7
-    let reference = Holder { value: &seven }
+    let reference = Holder { value: ref seven }
     deref number.get() + deref reference.get()
 }
 "#;
     check_source(source).unwrap();
     check_source(
-        "struct Box[T]{value:T}\nimpl[T] Box[T]{fn choose[U](self:&Box[T],value:U)->U{value}}\nfn main()->I64{let b=Box{value:7};b.choose(9)}",
+        "struct Box[T]{value:T}\nimpl[T] Box[T]{fn choose[U](self:ref Box[T],value:U)->U{value}}\nfn main()->I64{let b=Box{value:7};b.choose(9)}",
     )
     .unwrap();
 
@@ -41,8 +41,8 @@ impl[T] Box[T] {
     fn into(self: Box[T]) -> T { self.value }
 }
 impl[T: Copy] Box[T] {
-    fn duplicate(self: &Box[T]) -> (T, T) { (self.value, self.value) }
-    fn pair[U: Copy](self: &Box[T], other: U) -> (T, U, U) {
+    fn duplicate(self: ref Box[T]) -> (T, T) { (self.value, self.value) }
+    fn pair[U: Copy](self: ref Box[T], other: U) -> (T, U, U) {
         (self.value, other, other)
     }
     fn echo(value: T) -> (T, T) { (value, value) }
@@ -58,14 +58,14 @@ impl[T] Marker[T] where T: Sized {
 }
 struct Token { value: I64 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> void { let _ = print_i64(self.value) }
+    fn drop(self: mut Token) -> void { let _ = print_i64(self.value) }
 }
 fn main() -> I64 {
     let b = Box { value: 21 }
     let a = b.duplicate()
-    let q = Box[I64].duplicate(&b)
-    let f: fnptr(&Box[I64]) -> (I64, I64) = Box[I64].duplicate
-    let p = f(&b)
+    let q = Box[I64].duplicate(ref b)
+    let f: fnptr(ref Box[I64]) -> (I64, I64) = Box[I64].duplicate
+    let p = f(ref b)
     let m = b.pair[Bool](true)
     let echo = Box[I64].echo
     let e = echo(13)
@@ -93,13 +93,13 @@ fn main() -> I64 {
 fn every_member_use_proves_bounds_even_for_phantom_signature_parameters() {
     for use_site in [
         "let b=Marker[Bytes]{};b.fixed()",
-        "Marker[Bytes].fixed(&Marker[Bytes]{})",
+        "Marker[Bytes].fixed(ref Marker[Bytes]{})",
         "Marker[Bytes].answer()",
         "let f:fnptr()->I64=Marker[Bytes].answer;f()",
-        "let f:fnptr(&Marker[Bytes])->I64=Marker[Bytes].fixed;0",
+        "let f:fnptr(ref Marker[Bytes])->I64=Marker[Bytes].fixed;0",
     ] {
         let source = format!(
-            "struct Marker[T]{{}}\nimpl[T:Copy] Marker[T]{{fn fixed(self:&Marker[T])->I64{{7}};fn answer()->I64{{7}}}}\nfn main()->I64{{{use_site}}}"
+            "struct Marker[T]{{}}\nimpl[T:Copy] Marker[T]{{fn fixed(self:ref Marker[T])->I64{{7}};fn answer()->I64{{7}}}}\nfn main()->I64{{{use_site}}}"
         );
         rejects(&source, "T001", "Copy requirement");
     }
@@ -118,7 +118,7 @@ fn every_member_use_proves_bounds_even_for_phantom_signature_parameters() {
 #[test]
 fn implementation_facts_do_not_leak_to_other_members_or_nominal_copy() {
     rejects(
-        "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn ok(self:&Box[T])->T{self.value}}\nimpl[T] Box[T]{fn bad(self:&Box[T])->T{self.value}}\nfn main()->I64{0}",
+        "struct Box[T]{value:T}\nimpl[T:Copy] Box[T]{fn ok(self:ref Box[T])->T{self.value}}\nimpl[T] Box[T]{fn bad(self:ref Box[T])->T{self.value}}\nfn main()->I64{0}",
         "B001",
         "borrowed storage",
     );
@@ -147,11 +147,11 @@ fn implementation_facts_do_not_leak_to_other_members_or_nominal_copy() {
 #[test]
 fn implementation_outlives_bounds_reparent_independent_member_binders() {
     check_source(
-        "struct Marker[T,'a]{}\nimpl['a,T:'a] Marker[T,'a]{fn carry['b,U:'b](value:T,other:U,tag:&'b I64)->(T,U){(value,other)};fn answer()->I64{7}}\nfn caller['a,T:'a,'b,U:'b](value:T,other:U,tag:&'b I64)->(T,U){Marker[T,'a].carry['b,U](value,other,tag)}\nfn main()->I64{let p=caller['static,I64,'_,Bool](1,true,&2);p.0}",
+        "struct Marker[T,'a]{}\nimpl['a,T:'a] Marker[T,'a]{fn carry['b,U:'b](value:T,other:U,tag:ref[b] I64)->(T,U){(value,other)};fn answer()->I64{7}}\nfn caller['a,T:'a,'b,U:'b](value:T,other:U,tag:ref[b] I64)->(T,U){Marker[T,'a].carry['b,U](value,other,tag)}\nfn main()->I64{let p=caller['static,I64,'_,Bool](1,true,ref 2);p.0}",
     )
     .unwrap();
     rejects(
-        "struct Marker[T,'a]{}\nimpl['a,T] Marker[T,'a] where T:'a {fn answer()->I64{7}}\nfn caller['a,T](tag:&'a I64)->I64{Marker[T,'a].answer()}\nfn main()->I64{0}",
+        "struct Marker[T,'a]{}\nimpl['a,T] Marker[T,'a] where T:'a {fn answer()->I64{7}}\nfn caller['a,T](tag:ref[a] I64)->I64{Marker[T,'a].answer()}\nfn main()->I64{0}",
         "T001",
         "requirement",
     );
@@ -165,15 +165,15 @@ fn implementation_domains_revisit_erased_targets_and_expand_pointer_wf_facts() {
         "Sized requirement",
     );
     check_source(
-        "struct Holder[T]{value:T}\nstruct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where Holder[T]:'a,fnptr()->&'a T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+        "struct Holder[T]{value:T}\nstruct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where Holder[T]:'a,fnptr()->ref[a] T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
     )
     .unwrap();
     check_source(
-        "struct Holder[T]{value:T}\nstruct Marker[T,'a,'b]{}\nimpl[T,'a,'b] Marker[T,'a,'b] where Holder[&'b T]:'a,fnptr()->&'a &'b T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+        "struct Holder[T]{value:T}\nstruct Marker[T,'a,'b]{}\nimpl[T,'a,'b] Marker[T,'a,'b] where Holder[ref[b] T]:'a,fnptr()->ref[a] ref[b] T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
     )
     .unwrap();
     rejects(
-        "struct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where fnptr()->&'a T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
+        "struct Marker[T,'a]{}\nimpl[T,'a] Marker[T,'a] where fnptr()->ref[a] T:Copy {fn answer()->I64{7}}\nfn main()->I64{0}",
         "T001",
         "T does not satisfy",
     );
@@ -182,11 +182,11 @@ fn implementation_domains_revisit_erased_targets_and_expand_pointer_wf_facts() {
 #[test]
 fn drop_bounds_may_repeat_but_not_narrow_the_nominal_domain() {
     check_source(
-        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nstruct Bounded[T:Copy]{value:T}\nimpl[T:Copy] Drop for Bounded[T]{fn drop(self:&mut Bounded[T])->void{let x=self.value;let y=self.value}}\nfn main()->I64{let guard=Bounded{value:7};0}",
+        "struct Guard[T]{value:I64,marker:T}\nimpl[T] Drop for Guard[T]{fn drop(self:mut Guard[T])->void{}}\nstruct Bounded[T:Copy]{value:T}\nimpl[T:Copy] Drop for Bounded[T]{fn drop(self:mut Bounded[T])->void{let x=self.value;let y=self.value}}\nfn main()->I64{let guard=Bounded{value:7};0}",
     )
     .unwrap();
     rejects(
-        "struct Guard[T]{value:T}\nimpl[T:Copy] Drop for Guard[T]{fn drop(self:&mut Guard[T])->void{}}\nfn main()->I64{0}",
+        "struct Guard[T]{value:T}\nimpl[T:Copy] Drop for Guard[T]{fn drop(self:mut Guard[T])->void{}}\nfn main()->I64{0}",
         "T001",
         "Copy requirement",
     );

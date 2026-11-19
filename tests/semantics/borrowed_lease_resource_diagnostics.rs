@@ -11,7 +11,7 @@ fn sources(text: bool, reset: bool) -> (String, String) {
     if reset {
         helper = helper.replace(
             "    diagnostic.code=diagnostic.code+1\n",
-            "    let previous=replace(&mut deref diagnostic,Diagnostic{code:0,message:replacement})\n    let _=previous\n    diagnostic.code=diagnostic.code+1\n",
+            "    let previous=replace(mut deref diagnostic,Diagnostic{code:0,message:replacement})\n    let _=previous\n    diagnostic.code=diagnostic.code+1\n",
         );
     }
     if text {
@@ -26,8 +26,8 @@ fn sources(text: bool, reset: bool) -> (String, String) {
                 "message:(TextView.validate(before.view()) catch _=>{return Ok(5)})",
             )
             .replace(
-                "&mut diagnostic,after.view(),",
-                "&mut diagnostic,(TextView.validate(after.view()) catch _=>{return Ok(5)}),",
+                "mut diagnostic,after.view(),",
+                "mut diagnostic,(TextView.validate(after.view()) catch _=>{return Ok(5)}),",
             )
             .replace("before.push(67)", "before.push(255)")
             .replace("after.push(68)", "after.push(255)");

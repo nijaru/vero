@@ -1,20 +1,20 @@
 
 enum Child{A(I64),B(I64)}
 impl Drop for Child{
-    fn drop(self:&mut Child)->void{
+    fn drop(self:mut Child)->void{
         match self{
             Child.A(n)=>{let _=print_i64(deref n)},
             Child.B(n)=>{let _=print_i64(deref n)}
         }
     }
 }
-struct Parent['a]{p:&'a mut I64,child:Child}
+struct Parent['a]{p:mut[a] I64,child:Child}
 impl['a] Drop for Parent['a]{
-    fn drop(self:&mut Parent['a])->void{deref self.p=7;self.child=Child.B(9)}
+    fn drop(self:mut Parent['a])->void{deref self.p=7;self.child=Child.B(9)}
 }
-struct Terminal['a,'b]{p:&'a mut I64,source:&'b Bytes,view:ByteView['b]}
+struct Terminal['a,'b]{p:mut[a] I64,source:ref[b] Bytes,view:ByteView['b]}
 impl['a,'b] Drop for Terminal['a,'b]{
-    fn drop(self:&mut Terminal['a,'b])->void{
+    fn drop(self:mut Terminal['a,'b])->void{
         self.view=self.source.view()
         deref self.p=deref self.p+I64.from(self.view.len())
     }
@@ -23,18 +23,18 @@ fn one['a,'b](x:Terminal['a,'b])->List[Terminal['a,'b]]{
     var xs:List[Terminal]=list();xs.push(x);xs
 }
 fn source()->Bytes{var b=bytes();b.push(65);b}
-struct Typed['a,T]{p:&'a mut I64,item:T}
+struct Typed['a,T]{p:mut[a] I64,item:T}
 impl['a,T] Drop for Typed['a,T]{
-    fn drop(self:&mut Typed['a,T])->void{deref self.p=deref self.p+1}
+    fn drop(self:mut Typed['a,T])->void{deref self.p=deref self.p+1}
 }
 fn main()->Result[I64,IoError]{
     var n=0
-    {var xs:List[Parent]=list();xs.push(Parent{p:&mut n,child:Child.A(1)})}
+    {var xs:List[Parent]=list();xs.push(Parent{p:mut n,child:Child.A(1)})}
     print_i64(n)?
     var total=0
     var passes=0
     while passes<2{
-        let _=one(Terminal{p:&mut total,source:&source(),view:b""})
+        let _=one(Terminal{p:mut total,source:ref source(),view:b""})
         passes=passes+1
     }
     print_i64(total)?
@@ -42,8 +42,8 @@ fn main()->Result[I64,IoError]{
     var spare=4
     var i=0
     while i<2{
-        var xs:List[Typed[&mut I64]]=list()
-        xs.push(Typed{p:&mut hits,item:&mut spare})
+        var xs:List[Typed[mut I64]]=list()
+        xs.push(Typed{p:mut hits,item:mut spare})
         i=i+1
     }
     print_i64(hits)?;print_i64(spare)?

@@ -72,10 +72,10 @@ fn conditional_collection_cleanup_preserves_unmoved_scalar_loans() {
     let declarations = include_str!("../../examples/resources/pool.vro");
     let setup = r#"
 var x=7;var y=9
-var first=Pool.new(&mut x);var second=Pool.new(&mut y)
+var first=Pool.new(mut x);var second=Pool.new(mut y)
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-var items:List[Lease[&mut I64]]=list()
+var items:List[Lease[mut I64]]=list()
 if keep{items.push(right);items.push(left)}
 let _=items
 "#;
@@ -110,8 +110,8 @@ fn generic_disposal_retains_published_backing_and_requires_ready_owners() {
     );
     let setup = r#"
 var a=bytes();a.push(65);var b=bytes();b.push(66)
-var first=Pool.new(&mut a);var second=Pool.new(&mut b)
-var items:List[Lease[&mut Bytes]]=list()
+var first=Pool.new(mut a);var second=Pool.new(mut b)
+var items:List[Lease[mut Bytes]]=list()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 items.push(left);items.push(right)
@@ -166,16 +166,16 @@ fn imported_helpers_can_swap_payloads_forward_repeatedly_or_return_no_members() 
 #[test]
 fn detached_long_child_is_independent_of_the_replaced_current_slot() {
     let source = r#"
-fn detach['s,'d](slot:&'s mut &'d mut I64,spare:&'d mut I64)->&'d mut I64{
+fn detach['s,'d](slot:mut[s] mut[d] I64,spare:mut[d] I64)->mut[d] I64{
     let old=replace(slot,spare)
-    &mut deref old
+    mut deref old
 }
 fn main()->Result[I64,IoError]{
     var x=7;var y=9
     {
-        var slot=&mut x
+        var slot=mut x
         {
-            let child=detach(&mut slot,&mut y)
+            let child=detach(mut slot,mut y)
             print_i64(deref slot)?
             deref child=8;print_i64(deref child)?
         }
@@ -193,8 +193,8 @@ fn main()->Result[I64,IoError]{
         b"",
     );
     let invalid = source.replace(
-        "    &mut deref old",
-        "    let child=&mut deref old\n    deref slot=old\n    child",
+        "    mut deref old",
+        "    let child=mut deref old\n    deref slot=old\n    child",
     );
     let error = vero::check_source(&invalid)
         .err()
@@ -212,10 +212,10 @@ fn collection_publication_and_long_results_preserve_real_retention() {
     let declarations = format!(
         "{}\n{}",
         include_str!("../../examples/resources/pool.vro"),
-        "fn forward['p,'d](items:List[Lease['p,&'d mut Bytes]])->List[Lease['p,&'d mut Bytes]]{items}"
+        "fn forward['p,'d](items:List[Lease['p,mut[d] Bytes]])->List[Lease['p,mut[d] Bytes]]{items}"
     );
     let checkout = r#"
-var items:List[Lease[&mut Bytes]]=list()
+var items:List[Lease[mut Bytes]]=list()
 let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
 let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
 items.push(left);items.push(right)
@@ -225,7 +225,7 @@ let forwarded=forward(items)
         r#"{declarations}
 fn main()->Result[I64,IoError]{{
     var a=bytes();a.push(65);var b=bytes();b.push(66)
-    var first=Pool.new(&mut a);var second=Pool.new(&mut b)
+    var first=Pool.new(mut a);var second=Pool.new(mut b)
     {{{checkout}}}
     a.push(67)
     let lease=first.checkout()
@@ -237,7 +237,7 @@ fn main()->Result[I64,IoError]{{
         r#"{declarations}
 fn main()->Result[I64,IoError]{{
     var a=bytes();a.push(65);var b=bytes();b.push(66)
-    var first=Pool.new(&mut a);var second=Pool.new(&mut b)
+    var first=Pool.new(mut a);var second=Pool.new(mut b)
     {checkout}
     let held=forwarded[0].get().view()
     let _=forwarded
@@ -247,14 +247,14 @@ fn main()->Result[I64,IoError]{{
 "#
     );
     let outside = r#"
-struct Arguments['slot,'data]{slot:&'slot mut &'data mut I64,child:&'data mut I64}
-fn relay['slot,'data](slot:&'slot mut &'data mut I64,child:&'data mut I64)->&'data mut I64{child}
+struct Arguments['slot,'data]{slot:mut[slot] mut[data] I64,child:mut[data] I64}
+fn relay['slot,'data](slot:mut[slot] mut[data] I64,child:mut[data] I64)->mut[data] I64{child}
 fn exercise(first:Bool)->I64{
-    var x=1;var y=2;var a=&mut x;var b=&mut y
+    var x=1;var y=2;var a=mut x;var b=mut y
     let args=if first{
-        Arguments{slot:&mut b,child:&mut deref a}
+        Arguments{slot:mut b,child:mut deref a}
     }else{
-        Arguments{slot:&mut a,child:&mut deref b}
+        Arguments{slot:mut a,child:mut deref b}
     }
     let Arguments{slot:slot,child:child}=args
     let result=relay(slot,child)

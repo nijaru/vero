@@ -97,7 +97,7 @@ fn shared_member_referents_preserve_cleanup_and_transitive_loans() {
 import "pool.vro"
 struct Watch['a]{view:ByteView['a]}
 impl['a] Drop for Watch['a]{
- fn drop(self:&mut Watch['a])->void{let _=print_view(self.view)}
+ fn drop(self:mut Watch['a])->void{let _=print_view(self.view)}
 }
 fn relay[T](items:List[T])->List[T]{items}
 fn main()->I64{
@@ -118,35 +118,35 @@ fn main()->I64{
         (
             "metadata-alias",
             r#"
-struct Cell['a]{value:I64,link:&'a I64}
-struct Touch['slot,'data]{cell:&'slot mut Cell['data]}
+struct Cell['a]{value:I64,link:ref[a] I64}
+struct Touch['slot,'data]{cell:mut[slot] Cell['data]}
 impl['slot,'data] Drop for Touch['slot,'data]{
- fn drop(self:&mut Touch['slot,'data])->void{
+ fn drop(self:mut Touch['slot,'data])->void{
   self.cell.value=self.cell.value+1
   let _=print_i64(deref self.cell.link)
  }
 }
 fn main()->I64{
  let outside=0
- var first=Cell{value:1,link:&outside}
- var second=Cell{value:2,link:&first.value}
+ var first=Cell{value:1,link:ref outside}
+ var second=Cell{value:2,link:ref first.value}
  var items:List[Touch]=list()
- items.push(Touch{cell:&mut second})
- items.push(Touch{cell:&mut first})
+ items.push(Touch{cell:mut second})
+ items.push(Touch{cell:mut first})
  0
 }
 "#,
-            "&mut first",
+            "mut first",
         ),
         (
             "publication-retention",
             r#"
-struct Publish['slot,'data]{source:Result[&'data mut I64,void],destination:&'slot mut &'data I64}
+struct Publish['slot,'data]{source:Result[mut[data] I64,void],destination:mut[slot] ref[data] I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
- fn drop(self:&mut Publish['slot,'data])->void{
-  let source=replace(&mut self.source,Err(()))
+ fn drop(self:mut Publish['slot,'data])->void{
+  let source=replace(mut self.source,Err(()))
   match source{
-   Ok(source)=>{deref self.destination=&deref source},
+   Ok(source)=>{deref self.destination=ref deref source},
    Err(_)=>{}
   }
  }
@@ -155,10 +155,10 @@ fn relay[T](items:List[T])->List[T]{items}
 fn main()->I64{
  var a=1
  let b=2
- var output=&b
+ var output=ref b
  {
   var items:List[Publish]=list()
-  items.push(Publish{source:Ok(&mut a),destination:&mut output})
+  items.push(Publish{source:Ok(mut a),destination:mut output})
   let forwarded=relay(items)
  }
  a=9
@@ -222,12 +222,12 @@ fn public_resource_api_retains_affinity_readonly_access_and_refusal_loans() {
         ),
         (
             "refused",
-            "var backing=bytes();var available=pool.Pool.new(&mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();I64.from(refused.item.get().len())",
+            "var backing=bytes();var available=pool.Pool.new(mut backing);let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}};let refused=match buffer.try_append(lease,b\"AB\",0){Ok(_)=>{return 2},Err(refused)=>{refused}};let again=available.checkout();I64.from(refused.item.get().len())",
             "B002",
         ),
         (
             "backing",
-            "var backing=bytes();var available=pool.Pool.new(&mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{I64.from(lease.get().len())},Err(_)=>{1}}",
+            "var backing=bytes();var available=pool.Pool.new(mut backing);{let lease=match available.checkout(){Ok(lease)=>{lease},Err(_)=>{return 1}}};backing.push(65);match available.checkout(){Ok(lease)=>{I64.from(lease.get().len())},Err(_)=>{1}}",
             "B002",
         ),
     ] {

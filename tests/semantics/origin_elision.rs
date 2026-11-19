@@ -26,16 +26,16 @@ fn native_elision_preserves_slot_borrows_aliases_and_independent_data() {
 #[test]
 fn ambiguous_result_relations_are_not_guessed_from_types_or_bodies() {
     for source in [
-        "struct Limits{end:int}\nfn prefix(data:ByteView,limits:&Limits)->ByteView{data.slice(0,limits.end)}",
-        "struct Index{data:Bytes}\nfn find(index:&Index,key:ByteView)->ByteView{index.data.view()}",
+        "struct Limits{end:int}\nfn prefix(data:ByteView,limits:ref Limits)->ByteView{data.slice(0,limits.end)}",
+        "struct Index{data:Bytes}\nfn find(index:ref Index,key:ByteView)->ByteView{index.data.view()}",
         "fn choose(left:ByteView,right:ByteView)->ByteView{left}",
-        "fn choose(left:&I64,right:&Bool)->&I64{left}",
+        "fn choose(left:ref I64,right:ref Bool)->ref I64{left}",
         "fn choose(left:ByteView,right:ByteView,label:ByteView['static])->ByteView{left}",
         "fn choose['a,'b](left:ByteView['a],right:ByteView['b])->ByteView where 'a:'b{left}",
         "type Erased['a]=I64 where 'a:'static\nfn absent['a](ignored:Erased['a])->ByteView{b\"x\"}",
         "fn absent[T](value:T)->ByteView where T:'static{b\"x\"}",
         "fn absent['a]()->ByteView where 'a:'static{b\"x\"}",
-        "type Coupled['a]=&'a ByteView['a]\nfn get['data](slot:&ByteView['data],other:ByteView)->Coupled{slot}",
+        "type Coupled['a]=ref[a] ByteView['a]\nfn get['data](slot:ref ByteView['data],other:ByteView)->Coupled{slot}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .err()
@@ -67,12 +67,12 @@ fn output_elision_does_not_assume_output_bounds_or_erase_alias_obligations() {
 #[test]
 fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
     for source in [
-        "fn bad['data](slot:&mut &'data mut I64)->&mut &mut I64{slot}",
-        "fn bad(data:ByteView)->&I64{let local=7;&local}",
-        "fn bad[T](value:T,label:ByteView['static])->&T where T:'static{&value}",
-        "fn slot['data](value:&ByteView['data],label:ByteView['static])->&ByteView['data]{value}\nfn escape()->int{let result={let local=b\"A\";slot(&local,b\"field\")};result.len()}",
+        "fn bad['data](slot:mut mut[data] I64)->mut mut I64{slot}",
+        "fn bad(data:ByteView)->ref I64{let local=7;ref local}",
+        "fn bad[T](value:T,label:ByteView['static])->ref T where T:'static{ref value}",
+        "fn slot['data](value:ref ByteView['data],label:ByteView['static])->ref ByteView['data]{value}\nfn escape()->int{let result={let local=b\"A\";slot(ref local,b\"field\")};result.len()}",
         "fn literal(data:ByteView,label:ByteView['static])->ByteView{label}\nfn escape()->int{let result={var local=bytes();local.push(65);literal(local.view(),b\"x\")};result.len()}",
-        "fn view(data:&Bytes)->ByteView{data.view()}\nfn escape()->int{let result={let local=bytes();view(&local)};result.len()}",
+        "fn view(data:ref Bytes)->ByteView{data.view()}\nfn escape()->int{let result={let local=bytes();view(ref local)};result.len()}",
     ] {
         let error = check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .err()
@@ -84,7 +84,7 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
         );
     }
     check_source(
-        "fn good['data](slot:&mut &'data mut I64)->&mut &'data mut I64{slot}\nfn main()->I64{0}",
+        "fn good['data](slot:mut mut[data] I64)->mut mut[data] I64{slot}\nfn main()->I64{0}",
     )
     .unwrap();
 }
@@ -92,12 +92,12 @@ fn elision_does_not_change_invariance_or_allow_local_borrow_escape() {
 #[test]
 fn origin_omission_does_not_infer_types_or_bind_declaration_origins() {
     for source in [
-        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder[_])->void{}",
-        "struct Holder['a,T]{value:&'a T}\nfn bad(value:Holder)->void{}",
-        "type Ref['a]=&'a I64\nstruct Bad{value:Ref}",
-        "type Bad=&'_ I64",
+        "struct Holder['a,T]{value:ref[a] T}\nfn bad(value:Holder[_])->void{}",
+        "struct Holder['a,T]{value:ref[a] T}\nfn bad(value:Holder)->void{}",
+        "type Ref['a]=ref[a] I64\nstruct Bad{value:Ref}",
+        "type Bad=ref[_] I64",
         "struct Bad{value:ByteView['_]}",
-        "fn elided(value:&I64)->&I64{value}\nfn main()->I64{let n=7;deref elided['_](&n)}",
+        "fn elided(value:ref I64)->ref I64{value}\nfn main()->I64{let n=7;deref elided['_](ref n)}",
     ] {
         let error = check_source(source)
             .err()

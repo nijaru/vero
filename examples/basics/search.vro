@@ -1,6 +1,6 @@
 import "search_algorithm.vro" as search
 
-fn less(left: &int, right: &int) -> Bool {
+fn less(left: ref int, right: ref int) -> Bool {
     deref left < deref right
 }
 
@@ -12,11 +12,11 @@ fn main() -> Result[void, IoError] {
     values.push(3)
     var key = 0
     while key <= 4 {
-        print_int(search.lower_bound(values.view(), &key, less))?
+        print_int(search.lower_bound(values.view(), ref key, less))?
         key = key + 1
     }
     let empty: List[int] = list()
-    print_int(search.lower_bound(empty.view(), &1, less))?
+    print_int(search.lower_bound(empty.view(), ref 1, less))?
     print_int(empty.len() - 1)?
     Ok(())
 }

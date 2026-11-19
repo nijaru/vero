@@ -12,13 +12,13 @@ fn native_assert_is_eager_shadowable_and_an_ordinary_function_value() {
         "main.vro",
         r#"
 import std.core as core
-fn condition(count:&mut int)->Bool {deref count=deref count+1;true}
+fn condition(count:mut int)->Bool {deref count=deref count+1;true}
 fn cancelled(flag:Bool)->int {assert({if flag{return 7};false});99}
 fn main()->I64 {
     var count=0
-    assert(condition(&mut count))
+    assert(condition(mut count))
     let check:fnptr(Bool)->void=assert
-    check(condition(&mut count))
+    check(condition(mut count))
     core.assert(count==2)
     let _=print_int(count)
     let _=print_int(cancelled(true))
@@ -45,7 +45,7 @@ fn native_failed_assert_has_a_defined_trap_without_unwinding() {
     let binary = directory.build(
         r#"
 struct Token {}
-impl Drop for Token {fn drop(self:&mut Token)->void {let _=print_int(91)}}
+impl Drop for Token {fn drop(self:mut Token)->void {let _=print_int(91)}}
 fn main()->I64 {
     let token=Token{}
     assert({let _=print_int(1);false})

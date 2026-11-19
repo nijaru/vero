@@ -22,7 +22,7 @@ fn outcome(value: Result[U8, U8]) -> I64 {
     }
 }
 
-fn classify(value: &U8) -> U8 {
+fn classify(value: ref U8) -> U8 {
     match value {
         b'0'..=b'9' => { 1 },
         b'A'..=b'Z' => { 2 },
@@ -32,7 +32,7 @@ fn classify(value: &U8) -> U8 {
 
 struct Owned { bytes: Bytes }
 impl Drop for Owned {
-    fn drop(self: &mut Owned) -> void {
+    fn drop(self: mut Owned) -> void {
         let _ = print_i64(I64.from(self.bytes.at(0)))
     }
 }
@@ -61,7 +61,7 @@ fn main() -> Result[I64, IoError] {
         let expected = if index >= 48 and index <= 57 { 1 } else {
             if index >= 65 and index <= 90 { 2 } else { 0 }
         }
-        if classify(&byte) != expected { failures = failures + 1 }
+        if classify(ref byte) != expected { failures = failures + 1 }
         index = index + 1
     }
     print_i64(failures)?

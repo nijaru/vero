@@ -4,12 +4,12 @@ fn dispose[T](items:List[T])->void{}
 fn exercise(keep:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11
     {
-        var first=pool.Pool.new(&mut x);var second=pool.Pool.new(&mut y)
-        var third=pool.Pool.new(&mut z)
+        var first=pool.Pool.new(mut x);var second=pool.Pool.new(mut y)
+        var third=pool.Pool.new(mut z)
         {
             var left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
-            var items:List[pool.Lease[&mut I64]]=list()
+            var items:List[pool.Lease[mut I64]]=list()
             if keep{items.push(right);items.push(left)}
             dispose(items)
             left=match third.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}

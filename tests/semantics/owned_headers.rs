@@ -9,20 +9,20 @@ fn parameter_ownership_is_independent_of_binding_writability() {
 struct Token{n:I64}
 fn consume(value:Token)->I64{value.n}
 fn identity[T](value:T)->T{value}
-fn inspect[T](value:&T)->void{}
-fn relay(value:&mut I64)->&mut I64{value}
+fn inspect[T](value:ref T)->void{}
+fn relay(value:mut I64)->mut I64{value}
 fn local(var value:I64)->I64{value=value+1;value}
-fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
+fn redirect['a](var value:mut[a] I64,next:mut[a] I64)->mut[a] I64{
     deref value=10;value=next;deref value=20;value
 }
 "#;
     for body in [
         "let token=Token{n:7};consume(token)",
         "let n=7;identity(n)+n+local(n)",
-        "let token=Token{n:7};inspect(&token);consume(token)",
-        "var n=7;let parent=&mut n;let child=relay(&mut deref parent);deref child=8;deref parent",
-        "var n=7;let parent=&mut n;let moved=relay(parent);deref moved",
-        "var n=1;var m=2;let result=redirect(&mut n,&mut m);deref result=30;n+m",
+        "let token=Token{n:7};inspect(ref token);consume(token)",
+        "var n=7;let parent=mut n;let child=relay(mut deref parent);deref child=8;deref parent",
+        "var n=7;let parent=mut n;let moved=relay(parent);deref moved",
+        "var n=1;var m=2;let result=redirect(mut n,mut m);deref result=30;n+m",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -33,7 +33,7 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
             "B001",
         ),
         (
-            "fn main()->I64{var n=7;let p=&mut n;let q=relay(p);deref p}",
+            "fn main()->I64{var n=7;let p=mut n;let q=relay(p);deref p}",
             "B001",
         ),
         (
@@ -41,7 +41,7 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
             "B004",
         ),
         (
-            "fn bad['a](value:&'a mut I64,next:&'a mut I64)->void{value=next}\nfn main()->I64{0}",
+            "fn bad['a](value:mut[a] I64,next:mut[a] I64)->void{value=next}\nfn main()->I64{0}",
             "B004",
         ),
     ] {
@@ -55,9 +55,9 @@ fn redirect['a](var value:&'a mut I64,next:&'a mut I64)->&'a mut I64{
 #[test]
 fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
     for receiver in [
-        "&'static mut Token['a]",
-        "&'a mut Token['a]",
-        "&Token['a]",
+        "mut[static] Token['a]",
+        "mut[a] Token['a]",
+        "ref Token['a]",
         "Token['a]",
     ] {
         let source = format!(
@@ -69,7 +69,7 @@ fn drop_receiver_origin_is_universal_and_distinct_from_nominal_origins() {
         assert_eq!(error.code, "T001", "{receiver}: {error:?}");
         assert!(error.message.contains("Drop requires"), "{error:?}");
     }
-    vero::check_source("struct Token['a,'b]{n:I64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:&mut Token['y,'x])->void{}}\nfn main()->I64{let token=Token['static,'static]{n:7};0}").unwrap();
+    vero::check_source("struct Token['a,'b]{n:I64}\nimpl['x,'y] Drop for Token['y,'x]{fn drop(self:mut Token['y,'x])->void{}}\nfn main()->I64{let token=Token['static,'static]{n:7};0}").unwrap();
 }
 
 #[test]

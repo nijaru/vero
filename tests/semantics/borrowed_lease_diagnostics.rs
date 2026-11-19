@@ -15,14 +15,14 @@ fn imported_borrowed_diagnostics_compose_with_recovery_and_complete_disposal() {
         ("nested", "stage", "finish"),
         ("discard", "package", "abandon"),
     ] {
-        let call = format!("recovery.{attempt}(good, &diagnostic, left, right)");
+        let call = format!("recovery.{attempt}(good,ref diagnostic, left, right)");
         let finish = if name == "discard" {
             "recovery.abandon(outcome)".to_owned()
         } else {
             format!("let actual = recovery.{recover}(outcome)")
         };
         let mut main = MAIN
-            .replace("recovery.attempt(good, &diagnostic, left, right)", &call)
+            .replace("recovery.attempt(good, ref diagnostic, left, right)", &call)
             .replace("let actual = recovery.recover(outcome)", &finish);
         if name == "discard" {
             main = main.replace("            print_i64(deref deref actual.get())?\n", "");
@@ -93,7 +93,7 @@ const SHARED: &str = r#"
 fn exercise(good:Bool)->Result[I64,IoError]{
     var diagnostic=Diagnostic{code:41}
     var first=Diagnostic{code:7};var second=Diagnostic{code:9}
-    let outcome=attempt(good,&diagnostic,&first,&second)
+    let outcome=attempt(good,ref diagnostic,ref first,ref second)
     let actual=recover(outcome)
     diagnostic.code=42
     print_i64(actual.code)?;print_i64(diagnostic.code)?
@@ -114,7 +114,7 @@ fn concrete_type_equality_does_not_make_diagnostics_opaque_owner_suppliers() {
         b"7\n42\n7\n42\n",
         b"",
     );
-    let aliases = source.replace("&first,&second", "&diagnostic,&diagnostic");
+    let aliases = source.replace("ref first,ref second", "ref diagnostic,ref diagnostic");
     reject_at(&aliases, "diagnostic.code=42", "diagnostic.code");
 }
 
@@ -153,7 +153,7 @@ fn optional_metadata_relay_does_not_invent_hidden_sources_or_erase_real_ones() {
 fn retained_diagnostic_copies_outlive_recovery_without_retaining_the_carrier_slot() {
     let source = program().replace(
         "            let actual = recover(outcome)",
-        "            let note = match &outcome { Ok(_) => { &diagnostic }, Err(rejected) => { rejected.diagnostic } }\n            let actual = recover(outcome)\n            print_i64(note.code)?",
+        "            let note = match ref outcome { Ok(_) => { ref diagnostic }, Err(rejected) => { rejected.diagnostic } }\n            let actual = recover(outcome)\n            print_i64(note.code)?",
     );
     vero::check_source(&source).unwrap();
     let conflict = source.replace(
@@ -269,7 +269,7 @@ fn copied_message_views_outlive_carriers_and_retain_their_backing() {
             "message.view()"
         };
         let observed = if text { "saved.as_bytes()" } else { "saved" };
-        let main = main.replace("            let actual=messages.recover(outcome)", &format!("            let saved=match &outcome{{Ok(_)=>{{{fallback}}},Err(rejected)=>{{rejected.diagnostic.message}}}}\n            let actual=messages.recover(outcome)\n            print_view({observed})?;print_view(b\"\\n\")?"));
+        let main = main.replace("            let actual=messages.recover(outcome)", &format!("            let saved=match ref outcome{{Ok(_)=>{{{fallback}}},Err(rejected)=>{{rejected.diagnostic.message}}}}\n            let actual=messages.recover(outcome)\n            print_view({observed})?;print_view(b\"\\n\")?"));
         let directory = Directory::new();
         directory.write("pool.vro", POOL);
         directory.write("messages.vro", &helper);
@@ -385,7 +385,7 @@ fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
         reject_at(&conflict, mutation, mutation);
 
         let retained = original
-            .replace("let actual=recover(outcome)", "let note=match &outcome{Ok(_)=>{&diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
+            .replace("let actual=recover(outcome)", "let note=match ref outcome{Ok(_)=>{ref diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
             .replace("diagnostic.code=42", "diagnostic.code=42;print_i64(note.code)?");
         reject_at(&retained, "diagnostic.code=42", "diagnostic.code");
 
@@ -429,7 +429,7 @@ fn exercise(good:Bool)->Result[I64,IoError]{{
     var diagnostic=Diagnostic{{code:41,message:message.view()}}
     let first=Diagnostic{{code:7,message:first_data.view()}}
     let second=Diagnostic{{code:9,message:second_data.view()}}
-    let outcome=attempt(good,&diagnostic,&first,&second)
+    let outcome=attempt(good,ref diagnostic,ref first,ref second)
     let actual=recover(outcome)
     diagnostic.code=42
     message.push(33)
@@ -448,7 +448,7 @@ fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}
         b"am!\nam!\n",
         b"",
     );
-    let aliases = source.replace("&first,&second", "&diagnostic,&diagnostic");
+    let aliases = source.replace("ref first,ref second", "ref diagnostic,ref diagnostic");
     reject_at(&aliases, "diagnostic.code=42", "diagnostic.code");
 
     let acquisition = format!(
@@ -456,7 +456,7 @@ fn main()->Result[I64,IoError]{{let _=exercise(true)?;exercise(false)}}
 fn main()->Result[I64,IoError]{{
     var first=bytes();first.push(109);let second=bytes()
     let diagnostic=Diagnostic{{code:41,message:first.view()}}
-    let _=attempt(false,&diagnostic,first,second)
+    let _=attempt(false,ref diagnostic,first,second)
     Ok(0)
 }}"#
     );
@@ -468,7 +468,7 @@ fn main()->Result[I64,IoError]{{
     var message=bytes();message.push(109)
     let view=message.view()
     var diagnostic=Diagnostic{{code:41,message:view}}
-    let actual=recover(attempt(false,&diagnostic,view,view))
+    let actual=recover(attempt(false,ref diagnostic,view,view))
     diagnostic.code=42
     print_view(actual)?;message.push(33)
     Ok(0)
@@ -580,14 +580,7 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
             ("Err(0)".to_owned(), format!("Ok({view})")),
         ] {
             let backing = format!(
-                "{helper}\nfn main()->Result[I64,IoError]{{
-    var x=1;var y=2
-    var seed=bytes();seed.push(65)
-    let outcome=forward(false,Batch{{first:{first},second:{second}}},&mut x,&mut y)
-    seed.push(67)
-    let _=outcome
-    Ok(0)
-}}"
+                "{helper}\nfn main()->Result[I64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    seed.push(67)\n    let _=outcome\n    Ok(0)\n}}"
             );
             vero::check_source(&backing.replace("    seed.push(67)\n", "")).unwrap();
             reject_at(&backing, "seed.push(67)", "seed.push(67)");
@@ -659,14 +652,7 @@ fn shared_message_batches_with_opaque_owners_do_not_expand_metadata_case_product
         .collect::<Vec<_>>()
         .join(",");
     let source = format!(
-        "struct Batch['a]{{{fields}}}
-struct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}
-fn attempt['a,T](ok:Bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{
- if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}
-}}
-fn forward['a](meta:Batch['a],left:&'a mut I64,right:&'a mut I64)->Result[&'a mut I64,Rejected['a,&'a mut I64]]{{
- attempt(false,meta,left,right)
-}}"
+        "struct Batch['a]{{{fields}}}\nstruct Rejected['a,T]{{item:T,state:T,meta:Batch['a]}}\nfn attempt['a,T](ok:Bool,meta:Batch['a],item:T,state:T)->Result[T,Rejected['a,T]]{{\n if ok{{let _=state;let _=meta;Ok(item)}}else{{Err(Rejected{{item,state,meta}})}}\n}}\nfn forward['a](meta:Batch['a],left:mut[a] I64,right:mut[a] I64)->Result[mut[a] I64,Rejected['a,mut[a] I64]]{{\n attempt(false,meta,left,right)\n}}"
     );
     vero::check_source(&source).unwrap();
 }

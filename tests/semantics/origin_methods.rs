@@ -8,16 +8,16 @@ struct Row['a] { data:ByteView['a], n:I64 }
 type Alias['a]=Row['a]
 impl['data] Alias['data] {
     fn new(data:ByteView['data])->Row['data]{Row{data:data,n:1}}
-    fn read(self:&Row['data])->ByteView['data]{self.data}
-    fn independent['other](self:&Row['data],data:ByteView['other])->ByteView['other]{data}
-    fn size(self:&Row['data])->I64{self.n}
-    fn bump['r](self:&'r mut Row['data])->void{self.n=self.n+1}
-    fn borrow['r](self:&'r Row['data])->&'r I64{&self.n}
+    fn read(self:ref Row['data])->ByteView['data]{self.data}
+    fn independent['other](self:ref Row['data],data:ByteView['other])->ByteView['other]{data}
+    fn size(self:ref Row['data])->I64{self.n}
+    fn bump['r](self:mut[r] Row['data])->void{self.n=self.n+1}
+    fn borrow['r](self:ref[r] Row['data])->ref[r] I64{ref self.n}
 }
 struct Token['a] { n:I64 }
 impl['bound] Token['bound] where 'bound:'static {
     fn count()->I64{7}
-    fn value(self:&Token['bound])->I64{self.n}
+    fn value(self:ref Token['bound])->I64{self.n}
 }
 "#;
 
@@ -103,48 +103,48 @@ fn applications_belong_to_type_and_member_declarations() {
 struct Pair['left,'right] { left:ByteView['left], right:ByteView['right] }
 type Alias['a,'b]=Pair['b,'a]
 impl['x,'y] Pair['y,'x] {
-    fn new['extra](left:ByteView['y],right:ByteView['x],extra:ByteView['extra],n:&I64)->Pair['y,'x] {
+    fn new['extra](left:ByteView['y],right:ByteView['x],extra:ByteView['extra],n:ref I64)->Pair['y,'x] {
         Pair{left:left,right:right}
     }
-    fn select['extra](self:&Pair['y,'x],extra:ByteView['extra],n:&I64)->ByteView['extra]{extra}
-    fn borrow['slot](self:&'slot Pair['y,'x])->&'slot ByteView['y]{&self.left}
+    fn select['extra](self:ref Pair['y,'x],extra:ByteView['extra],n:ref I64)->ByteView['extra]{extra}
+    fn borrow['slot](self:ref[slot] Pair['y,'x])->ref[slot] ByteView['y]{ref self.left}
 }
-fn elided(value:&I64)->&I64{value}
+fn elided(value:ref I64)->ref I64{value}
 "#;
     for body in [
-        "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",&n);I64.from(p.select['static](b\"S\",&n).len())",
-        "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",&n);I64.from(Pair['static,'static].select['static](&p,b\"S\",&n).len())",
-        "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",&n);I64.from(p.borrow['_]().len())",
-        "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);I64.from(Pair.borrow['_](&p).len())",
-        "let n=1;deref elided(&n)",
+        "let n=1;let p=Pair['static,'static].new['static](b\"A\",b\"B\",b\"C\",ref n);I64.from(p.select['static](b\"S\",ref n).len())",
+        "let n=1;let p=Alias['static,'static].new['_](b\"A\",b\"B\",b\"C\",ref n);I64.from(Pair['static,'static].select['static](ref p,b\"S\",ref n).len())",
+        "let n=1;var b=bytes();b.push(65);let p=Alias['static,'_].new['static](b.view(),b\"B\",b\"C\",ref n);I64.from(p.borrow['_]().len())",
+        "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",ref n);I64.from(Pair.borrow['_](ref p).len())",
+        "let n=1;deref elided(ref n)",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
     for (body, code) in [
         (
-            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);p.select['_,'_,'_,'_](b\"S\",&n).len();0",
+            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",ref n);p.select['_,'_,'_,'_](b\"S\",ref n).len();0",
             "T001",
         ),
-        ("let n=1;deref elided['_](&n)", "T001"),
+        ("let n=1;deref elided['_](ref n)", "T001"),
         (
-            "let n=1;Pair['static,'static].new['static,'_](b\"A\",b\"B\",b\"C\",&n);0",
-            "T001",
-        ),
-        (
-            "let n=1;Pair['static,'static].new[I64](b\"A\",b\"B\",b\"C\",&n);0",
+            "let n=1;Pair['static,'static].new['static,'_](b\"A\",b\"B\",b\"C\",ref n);0",
             "T001",
         ),
         (
-            "let n=1;Pair['static,'static].new['missing](b\"A\",b\"B\",b\"C\",&n);0",
+            "let n=1;Pair['static,'static].new[I64](b\"A\",b\"B\",b\"C\",ref n);0",
+            "T001",
+        ),
+        (
+            "let n=1;Pair['static,'static].new['missing](b\"A\",b\"B\",b\"C\",ref n);0",
             "N002",
         ),
         (
-            "let n=1;var b=bytes();Pair['static,'static].new['static](b.view(),b\"B\",b\"C\",&n);0",
+            "let n=1;var b=bytes();Pair['static,'static].new['static](b.view(),b\"B\",b\"C\",ref n);0",
             "B003",
         ),
         (
-            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",&n);let r=Pair['static,'static].borrow['static](&p);r.len();0",
+            "let n=1;let p=Pair.new(b\"A\",b\"B\",b\"C\",ref n);let r=Pair['static,'static].borrow['static](ref p);r.len();0",
             "B003",
         ),
     ] {
@@ -156,7 +156,7 @@ fn elided(value:&I64)->&I64{value}
     // Nominal and implementation vectors have different orders. The prefix,
     // not the member application, fixes these embedded origins.
     let source = format!(
-        "{declarations}\nfn forward['a,'b](a:ByteView['a],b:ByteView['b])->Pair['a,'b]{{let n=1;Alias['b,'a].new['static](a,b,b\"S\",&n)}}\nfn main()->I64{{0}}"
+        "{declarations}\nfn forward['a,'b](a:ByteView['a],b:ByteView['b])->Pair['a,'b]{{let n=1;Alias['b,'a].new['static](a,b,b\"S\",ref n)}}\nfn main()->I64{{0}}"
     );
     vero::check_source(&source).unwrap();
 }
@@ -170,14 +170,14 @@ import "row.vro" as r
 fn fail['a](row:r.Row['a])->Result[I64,IoError]{row.print()?;Err(IoError.Read)}
 fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
-    var a=r.Alias['_].new_with['static](data.view(),b"S",&1)
+    var a=r.Alias['_].new_with['static](data.view(),b"S",ref 1)
     a.print()?
     print_view(a.independent['static](b"S"))?
     a.bump()
-    print_i64(deref r.Row['_].peek['_](&a))?
+    print_i64(deref r.Row['_].peek['_](ref a))?
     var b=r.Row.new(b"B")
-    var p=&mut a
-    r.Row.redirect(&mut p,&mut b)
+    var p=mut a
+    r.Row.redirect(mut p,mut b)
     p.bump()
     print_i64(deref a.peek())?
     print_i64(deref b.peek())?

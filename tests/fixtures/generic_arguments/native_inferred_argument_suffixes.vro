@@ -2,7 +2,7 @@ import "holders.vro" as h
 
 fn identity[T](value:T)->T{value}
 fn keep_left[L,R](left:L,right:R)->L{left}
-struct Tail['left,T,'right]{left:&'left T,right:&'right T}
+struct Tail['left,T,'right]{left:ref[left] T,right:ref[right] T}
 fn read_right['left](value:Tail['left,I64])->I64{deref value.right}
 
 fn main()->Result[I64,IoError]{
@@ -11,24 +11,24 @@ fn main()->Result[I64,IoError]{
     print_u64(U64.from(identity[](byte)))?
     let empty:fnptr(U8)->U8=identity[]
     print_u64(U64.from(empty(byte)))?
-    let read={let right:I64=19;read_right(Tail{left:&value,right:&right})}
+    let read={let right:I64=19;read_right(Tail{left:ref value,right:ref right})}
     print_i64(read)?
     let partial:fnptr(I64,U8)->I64=keep_left[I64]
     print_i64(partial(value,byte))?
-    let borrowed:h.Alias[]=h.Holder[].new(&value)
+    let borrowed:h.Alias[]=h.Holder[].new(ref value)
     print_i64(deref borrowed.value)?
-    let pair:h.Pair[I64]=h.Pair[I64]{left:&value,right:&byte}
+    let pair:h.Pair[I64]=h.Pair[I64]{left:ref value,right:ref byte}
     print_u64(U64.from(deref pair.right))?
-    print_u64(U64.from(deref h.second[I64](&value,&byte)))?
-    print_u64(U64.from(deref h.second[I64,'_](&value,&byte)))?
-    print_i64(deref h.forward['_](&value))?
-    print_u64(U64.from(h.Holder[I64].echo[](&borrowed,byte)))?
+    print_u64(U64.from(deref h.second[I64](ref value,ref byte)))?
+    print_u64(U64.from(deref h.second[I64,'_](ref value,ref byte)))?
+    print_i64(deref h.forward['_](ref value))?
+    print_u64(U64.from(h.Holder[I64].echo[](ref borrowed,byte)))?
     var values:List[]=list()
     values.push(byte)
     print_u64(U64.from(values[0]))?
-    let view:&Slice[]=values.view()
+    let view:ref Slice[]=values.view()
     print_int(view.len())?
-    let explicit:&Slice[_]=view
+    let explicit:ref Slice[_]=view
     print_int(explicit.len())?
     var outcome:Result[U8]=Ok(byte)
     outcome=Err(())

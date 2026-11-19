@@ -10,11 +10,11 @@ pub fn run() -> Result[I64, IoError] {
     var second = bytes()
     second.push(66)
     {
-        var first_line = line.Line.new(&mut first)
+        var first_line = line.Line.new(mut first)
         first_line.finish()
         var lines: List[line.Line] = list()
         lines.push(first_line)
-        lines.push(line.Line.new(&mut second))
+        lines.push(line.Line.new(mut second))
         let lines = forward(forward(lines))
         print_view(lines[0].get().view())?
     }

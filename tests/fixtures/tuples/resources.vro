@@ -4,8 +4,8 @@ fn main()->Result[I64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
     {
-        var first=pool.Pool.new(&mut a)
-        var second=pool.Pool.new(&mut b)
+        var first=pool.Pool.new(mut a)
+        var second=pool.Pool.new(mut b)
         let selected={
             let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}

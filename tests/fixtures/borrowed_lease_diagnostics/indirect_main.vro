@@ -6,15 +6,15 @@ fn exercise(good:Bool)->Result[I64,IoError]{
     var x=7;var y=9
     var message=bytes();message.push(109)
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=a.checkout() catch _=>{return Ok(1)}
             let right=b.checkout() catch _=>{return Ok(2)}
             let Held{actual,message:saved}={
                 let message_view=message.view()
                 var diagnostic=messages.Diagnostic{code:41,message:message_view}
-                let outcome=messages.attempt(good,&diagnostic,left,right)
-                let saved=match &outcome{Ok(_)=>{message_view},Err(rejected)=>{rejected.diagnostic.message}}
+                let outcome=messages.attempt(good,ref diagnostic,left,right)
+                let saved=match ref outcome{Ok(_)=>{message_view},Err(rejected)=>{rejected.diagnostic.message}}
                 let actual=messages.recover(outcome)
                 diagnostic.code=42
                 Held{actual,message:saved}

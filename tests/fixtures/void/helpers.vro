@@ -3,7 +3,7 @@ pub struct Counter {
 }
 
 impl Counter {
-    pub fn increment(self: &mut Counter) {
+    pub fn increment(self: mut Counter) {
         self.value = self.value + 1
     }
 }

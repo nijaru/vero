@@ -7,20 +7,20 @@ use support::{Directory, expect};
 fn finite_hidden_mutation_paths_and_shared_clamps_run_natively() {
     let source = r#"
 enum E { Empty, Full(I64) }
-struct Handle['a] { slot: &'a mut E }
-struct Outer['a] { inner: &'a mut Handle['a] }
+struct Handle['a] { slot: mut[a] E }
+struct Outer['a] { inner: mut[a] Handle['a] }
 
 fn identity[T](value: T) -> T { value }
-fn inspect[T](value: &mut T) -> void {}
-fn readonly[T](value: &T) -> void {}
+fn inspect[T](value: mut T) -> void {}
+fn readonly[T](value: ref T) -> void {}
 
 fn run(empty: Bool) -> I64 {
     var e = if empty { E.Empty } else { E.Full(7) }
-    var handle = Handle { slot: &mut e }
-    let outer = Outer { inner: &mut handle }
+    var handle = Handle { slot: mut e }
+    let outer = Outer { inner: mut handle }
     let _ = identity(outer)
-    inspect(&mut handle)
-    readonly(&handle)
+    inspect(mut handle)
+    readonly(ref handle)
 
     match e {
         E.Empty => { 0 },

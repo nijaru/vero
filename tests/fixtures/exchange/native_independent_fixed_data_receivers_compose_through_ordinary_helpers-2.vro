@@ -1,25 +1,25 @@
 
 import "slots.vro"
-fn apply['s,'a](left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64])->void{
+fn apply['s,'a](left:mut[s] List[mut[a] I64],right:mut[s] List[mut[a] I64])->void{
  slots.exchange_populations(left,right)
 }
 fn main()->Result[I64,IoError]{
  var x=1;var y=2
  {
-  var a=&mut x;var b=&mut y
-  slots.exchange(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
-  slots.keep(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
-  slots.equivalent(&mut a,&mut b);print_i64(deref a)?;print_i64(deref b)?
+  var a=mut x;var b=mut y
+  slots.exchange(mut a,mut b);print_i64(deref a)?;print_i64(deref b)?
+  slots.keep(mut a,mut b);print_i64(deref a)?;print_i64(deref b)?
+  slots.equivalent(mut a,mut b);print_i64(deref a)?;print_i64(deref b)?
  }
  print_i64(x+y)?
  var z=3;var w=4
  {
-  var left:List[&mut I64]=list();left.push(&mut x);left.push(&mut y)
-  var right:List[&mut I64]=list();right.push(&mut z);right.push(&mut w)
-  apply(&mut left,&mut right)
+  var left:List[mut I64]=list();left.push(mut x);left.push(mut y)
+  var right:List[mut I64]=list();right.push(mut z);right.push(mut w)
+  apply(mut left,mut right)
   print_i64(deref left[0])?;print_i64(deref left[1])?
   print_i64(deref right[0])?;print_i64(deref right[1])?
-  apply(&mut left,&mut right)
+  apply(mut left,mut right)
   print_i64(deref left[0])?;print_i64(deref left[1])?
   print_i64(deref right[0])?;print_i64(deref right[1])?
  }

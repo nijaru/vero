@@ -14,8 +14,8 @@ fn joint_coverage_uses_complete_products_and_final_ordinary_types() {
         "struct R{a:Bool,b:Bool};fn f(v:R)->void{let R{a:(true|false),b:(true|false)}=v;()}",
         "enum E{A(Result[Bool,U8]),B,Dead(Never)};fn f(v:E)->void{let E.A((Ok(true)|Ok(false)|Err(0..=255)))|E.B=v;()}",
         "enum Inner{Dead(Never)};enum E{A(Inner),B(Bool)};fn f(v:E)->void{let E.B((true|false))=v;()}",
-        "fn f['a,'b,'r](v:Result[&'a I64,&'b I64])->&'r I64 where 'a:'r,'b:'r{let Ok(x)|Err(x)=v;x}",
-        "fn f['a](v:&'a mut Result[I64,I64])->&'a mut I64{let Ok(x)|Err(x)=v;x}",
+        "fn f['a,'b,'r](v:Result[ref[a] I64,ref[b] I64])->ref[r] I64 where 'a:'r,'b:'r{let Ok(x)|Err(x)=v;x}",
+        "fn f['a](v:mut[a] Result[I64,I64])->mut[a] I64{let Ok(x)|Err(x)=v;x}",
         "fn f(v:Result[I64,I64])->I64{var Ok(x)|Err(x)=v;x=x+1;x}",
         "fn f[T:Copy](v:Result[T,T])->T{let Ok(x)|Err(x)=v;let y=x;x}",
         "fn f[T](v:Result[T,T])->void{let Ok(_)|Err(_)=v;()}",
@@ -50,12 +50,12 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
         ),
         ("fn f(v:U8)->void{let 0..=255|256=v;()}", "T001", ""),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->void{()}};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};fn f()->I64{let D{n:x}|D{n:x}:D=loop{}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->void{()}};struct R{d:D,tag:Bool};fn f()->I64{let R{d:D{n:x},tag:true}|R{d:D{n:x},tag:false}:R=loop{}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};struct R{d:D,tag:Bool};fn f()->I64{let R{d:D{n:x},tag:true}|R{d:D{n:x},tag:false}:R=loop{}}",
             "B001",
             "custom Drop",
         ),
@@ -85,32 +85,32 @@ fn declarations_reject_holes_changed_contracts_and_actual_escapes() {
             "",
         ),
         (
-            "fn f()->&'static I64{let Ok(x)|Err(x):Result[I64,I64]=Ok(1);&x}",
+            "fn f()->ref[static] I64{let Ok(x)|Err(x):Result[I64,I64]=Ok(1);ref x}",
             "B003",
             "",
         ),
         (
-            "fn f(v:&Result[I64,I64])->void{let Ok(var x)|Err(var x)=v;deref x=2}",
+            "fn f(v:ref Result[I64,I64])->void{let Ok(var x)|Err(var x)=v;deref x=2}",
             "B004",
             "",
         ),
         (
-            "struct R['a]{r:&'a I64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{let Ok(x)|Err(x)=v;x}",
+            "struct R['a]{r:ref[a] I64};fn bad['a,'b](v:Result[R['a],R['b]])->R['a]{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "fn bad['a,'b](v:Result[&'a &'a I64,&'b &'b I64])->&'a &'a I64{let Ok(x)|Err(x)=v;x}",
+            "fn bad['a,'b](v:Result[ref[a] ref[a] I64,ref[b] ref[b] I64])->ref[a] ref[a] I64{let Ok(x)|Err(x)=v;x}",
             "B003",
             "",
         ),
         (
-            "struct R['a]{r:&'a I64};fn bad['a,'b,'h](v:&'h Result[R['a],R['b]])->void{let Ok(x)|Err(x)=v;()}",
+            "struct R['a]{r:ref[a] I64};fn bad['a,'b,'h](v:ref[h] Result[R['a],R['b]])->void{let Ok(x)|Err(x)=v;()}",
             "B003",
             "",
         ),
         (
-            "enum E{A(I64),B(I64)};struct H['d]{r:&'d mut E};fn f['h,'d](v:&'h mut H['d])->&'d mut I64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
+            "enum E{A(I64),B(I64)};struct H['d]{r:mut[d] E};fn f['h,'d](v:mut[h] H['d])->mut[d] I64{let H{r:E.A(n)}|H{r:E.B(n)}=v;n}",
             "B003",
             "",
         ),
@@ -141,7 +141,7 @@ fn sequential_continuation_expansion_is_bounded_and_warnings_are_lexical() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 struct P{a:Trace,b:Trace,tag:Bool}
 fn order(v:P)->void{
     let prior=Trace{n:1}
@@ -151,8 +151,8 @@ fn order(v:P)->void{
     let _=print_i64(100)
 }
 struct Aux{n:I64}
-impl Drop for Aux{fn drop(self:&mut Aux)->void{let _=print_i64(self.n)}}
-impl Aux{fn out(self:&Aux)->P{P{a:Trace{n:901},b:Trace{n:902},tag:false}}}
+impl Drop for Aux{fn drop(self:mut Aux)->void{let _=print_i64(self.n)}}
+impl Aux{fn out(self:ref Aux)->P{P{a:Trace{n:901},b:Trace{n:902},tag:false}}}
 fn auxiliary()->void{let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=(Aux{n:900}).out();let _=print_i64(300)}
 fn take[T](v:Result[T,T])->T{let Ok(x)|Err(x)=v;x}
 fn discarded[T](v:Result[T,T])->void{let Ok(_)|Err(_)=v;()}
@@ -160,7 +160,7 @@ fn called[T](x:T)->T{x}
 fn wrapped(v:Result[I64,I64])->I64{10+{let Ok(n)|Err(n)=v;called(n)}}
 fn conditional(flag:Bool,v:Result[I64,I64])->I64{if flag{let Ok(n)|Err(n)=v;n}else{0}}
 fn through_match(v:Result[I64,I64])->I64{match true{true=>{let Ok(n)|Err(n)=v;n},false=>{0}}}
-fn view['a](v:&'a mut Result[I64,I64])->&'a mut I64{let Ok(n)|Err(n)=v;n}
+fn view['a](v:mut[a] Result[I64,I64])->mut[a] I64{let Ok(n)|Err(n)=v;n}
 fn returned(v:P)->Trace{
     let prior=Trace{n:6}
     let P{tag:true,a:x,b:y}|P{tag:false,b:y,a:x}=v
@@ -187,7 +187,7 @@ fn repeated()->void{
     }
 }
 fn inside(v:Result[I64,I64])->I64{let Ok(n)|Err(n)=v;var i=0;while i<n{i=i+1};i}
-fn once(counter:&mut I64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
+fn once(counter:mut I64)->P{deref counter=deref counter+1;P{a:Trace{n:11},b:Trace{n:12},tag:true}}
 struct Cell{p:Trace,q:Trace,tag:Bool}
 struct Pair{left:Cell,right:Cell}
 fn nested(v:Pair)->I64{
@@ -199,27 +199,27 @@ fn nested(v:Pair)->I64{
     x.n*100+y.n
 }
 enum Watched{A(I64),B(I64)}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{let Watched.A(n)|Watched.B(n)=&deref self;let _=print_i64(deref n)}}
-struct Holder['d]{r:&'d mut Watched}
-fn detached['d](v:Holder['d])->&'d mut I64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
+impl Drop for Watched{fn drop(self:mut Watched)->void{let Watched.A(n)|Watched.B(n)=ref deref self;let _=print_i64(deref n)}}
+struct Holder['d]{r:mut[d] Watched}
+fn detached['d](v:Holder['d])->mut[d] I64{let Holder{r:Watched.A(n)}|Holder{r:Watched.B(n)}=v;n}
 fn main()->Result[I64,IoError]{
     auxiliary()
     print_i64(head_exit())?
     var counter=0
-    order(once(&mut counter));print_i64(counter)?
+    order(once(mut counter));print_i64(counter)?
     order(P{a:Trace{n:21},b:Trace{n:22},tag:false})
     let item=take(Err(Trace{n:50}));print_i64(item.n)?;let _=item
     discarded(Ok(Trace{n:55}))
     print_i64(wrapped(Err(3)))?;print_i64(conditional(true,Ok(4)))?;print_i64(through_match(Err(5)))?
     var v:Result[I64,I64]=Err(60)
-    {let n=view(&mut v);deref n=61}
-    print_i64(match &v{Ok(n)|Err(n)=>{deref n}})?
+    {let n=view(mut v);deref n=61}
+    print_i64(match ref v{Ok(n)|Err(n)=>{deref n}})?
     let item=returned(P{a:Trace{n:71},b:Trace{n:72},tag:false});print_i64(item.n)?;let _=item
     let _=failed(P{a:Trace{n:81},b:Trace{n:82},tag:false})
     print_i64(jumped(P{a:Trace{n:85},b:Trace{n:86},tag:false}))?
     repeated();print_i64(inside(Err(3)))?
     print_i64(nested(Pair{left:Cell{p:Trace{n:91},q:Trace{n:92},tag:true},right:Cell{p:Trace{n:101},q:Trace{n:102},tag:false}}))?
-    {var watched=Watched.B(110);let n=detached(Holder{r:&mut watched});deref n=111}
+    {var watched=Watched.B(110);let n=detached(Holder{r:mut watched});deref n=111}
     Ok(0)
 }
 "#;

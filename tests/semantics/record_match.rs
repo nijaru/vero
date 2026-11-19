@@ -12,7 +12,7 @@ fn record_match_checks_products_inference_and_uninhabited_heads() {
         "struct R{};fn f(v:R)->I64{match v{R{}=>{4}}}",
         "struct R{b:Bool,never:Never};fn f(v:R)->I64{match v{R{b:true,..}=>{false}}};fn empty(v:R)->Never{match v{}}",
         "struct Pair[A,B]{a:A,b:B};fn f()->I64{let v=Pair{a:7,b:8};match v{Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807}=>{1},_=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn witness(v:&Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(&v);out}",
+        "#[copy] struct Pair[A,B]{a:A,b:B};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let out=match v{Pair{a:0..=255,b:0..=65535}=>{1},_=>{false}};witness(ref v);out}",
         "struct Box[T]{n:T};fn empty[T]()->Box[List[T]]{Box{n:list()}};fn identity[T](v:T)->T{v};fn f()->I64{match identity(empty()){Box[List[U8]]{n}=>{I64.from(n.len())}}}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
@@ -84,17 +84,17 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
             "missing",
         ),
         (
-            "struct R{a:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(v:R)->Bytes{match v{R{a}=>{a}}}",
+            "struct R{a:Bytes};impl Drop for R{fn drop(self:mut R)->void{}};fn f(v:R)->Bytes{match v{R{a}=>{a}}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct R{n:I64};struct Holder['d]{r:&'d mut R};fn f['h,'d](v:&'h mut Holder['d])->&'d mut I64{match v{Holder{r:R{n}}=>{n}}}",
+            "struct R{n:I64};struct Holder['d]{r:mut[d] R};fn f['h,'d](v:mut[h] Holder['d])->mut[d] I64{match v{Holder{r:R{n}}=>{n}}}",
             "B003",
             "",
         ),
         (
-            "struct R{n:I64};fn f(v:&R)->void{match v{R{n:var value}=>{deref value=1}}}",
+            "struct R{n:I64};fn f(v:ref R)->void{match v{R{n:var value}=>{deref value=1}}}",
             "B004",
             "",
         ),
@@ -114,9 +114,9 @@ fn record_match_rejects_gaps_invalid_decomposition_and_loan_escape() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 struct Bag{first:Trace,flag:Bool,code:U8,last:Trace}
-fn head(count:&mut I64)->Bag{deref count=deref count+1;Bag{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}}}
+fn head(count:mut I64)->Bag{deref count=deref count+1;Bag{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}}}
 fn select(v:Bag)->I64{
     match v{
         Bag{first:kept,flag:true,code:0..=9,..}=>{1000+kept.n},
@@ -130,14 +130,14 @@ fn whole(v:Bag)->I64{
 struct Wrap[T]{flag:Bool,item:T}
 fn extract[T](v:Wrap[T])->T{match v{Wrap{flag:true,item}=>{item},Wrap{flag:false,item}=>{item}}}
 struct R{flag:Bool,n:I64}
-impl Drop for R{fn drop(self:&mut R)->void{let _=print_i64(self.n)}}
-struct Holder['d]{inner:&'d mut R}
-fn detached['d](v:Holder['d])->&'d mut I64{
+impl Drop for R{fn drop(self:mut R)->void{let _=print_i64(self.n)}}
+struct Holder['d]{inner:mut[d] R}
+fn detached['d](v:Holder['d])->mut[d] I64{
     match v{Holder{inner:R{flag:true,n}}=>{n},Holder{inner:R{flag:false,n}}=>{n}}
 }
-fn borrowed['h,'d](v:&'h mut Holder['d])->&'h mut I64{match v{Holder{inner:R{n,..}}=>{n}}}
-fn inspect(v:&Holder)->I64{match v{Holder{inner:R{flag:true,n}}=>{deref n},_=>{0}}}
-fn layers['s,'d](v:&'s &'d R)->&'s &'d R{match v{R{flag:false,..}=>{v},rest=>{rest}}}
+fn borrowed['h,'d](v:mut[h] Holder['d])->mut[h] I64{match v{Holder{inner:R{n,..}}=>{n}}}
+fn inspect(v:ref Holder)->I64{match v{Holder{inner:R{flag:true,n}}=>{deref n},_=>{0}}}
+fn layers['s,'d](v:ref[s] ref[d] R)->ref[s] ref[d] R{match v{R{flag:false,..}=>{v},rest=>{rest}}}
 struct Mixed[T]{n:T,b:Bool}
 fn refined()->I8{
     let n=7
@@ -154,28 +154,28 @@ struct Empty{}
 fn empty(v:Empty)->I64{match v{Empty{}=>{4}}}
 fn main()->Result[I64,IoError]{
     var count=0
-    print_i64(select(head(&mut count)))?;print_i64(count)?
+    print_i64(select(head(mut count)))?;print_i64(count)?
     print_i64(select(Bag{first:Trace{n:21},flag:false,code:40,last:Trace{n:22}}))?
     print_i64(whole(Bag{first:Trace{n:41},flag:true,code:40,last:Trace{n:42}}))?
     let item=extract(Wrap{flag:true,item:Trace{n:31}})
     print_i64(item.n)?;let _=item
     {
         var r=R{flag:true,n:50}
-        let holder=Holder{inner:&mut r}
-        print_i64(inspect(&holder))?
+        let holder=Holder{inner:mut r}
+        print_i64(inspect(ref holder))?
         let n=detached(holder)
         deref n=60
     }
     {
         var r=R{flag:true,n:70}
-        var holder=Holder{inner:&mut r}
-        {let n=borrowed(&mut holder);deref n=80}
-        print_i64(inspect(&holder))?
+        var holder=Holder{inner:mut r}
+        {let n=borrowed(mut holder);deref n=80}
+        print_i64(inspect(ref holder))?
     }
     {
         let r=R{flag:true,n:100}
-        let inner=&r
-        print_i64(layers(&inner).n)?
+        let inner=ref r
+        print_i64(layers(ref inner).n)?
     }
     print_i64(I64.from(refined()))?;print_i64(I64.from(remaining()))?;print_i64(I64.from(split()))?
     print_i64(empty(Empty{}))?

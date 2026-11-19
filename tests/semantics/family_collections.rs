@@ -13,8 +13,8 @@ fn empty_relay[T]()->List[T]{pass(empty[T]())}
 "#;
 
 const HELD: &str = r#"
-struct Held['a]{value:&'a I64}
-impl['a] Drop for Held['a]{fn drop(self:&mut Held['a])->void{let _=print_i64(deref self.value)}}
+struct Held['a]{value:ref[a] I64}
+impl['a] Drop for Held['a]{fn drop(self:mut Held['a])->void{let _=print_i64(deref self.value)}}
 "#;
 
 #[test]
@@ -28,15 +28,15 @@ fn native_collection_transport_preserves_affine_values_borrows_and_cleanup() {
 fn relay[T](values:List[T])->Result[List[T],I64]{{Ok(pass(values))}}
 fn through[T](values:List[T])->Result[List[T],I64]{{let items=relay(values)?;Ok(pass(items))}}
 fn different[T,U](left:List[T],right:List[U])->List[T]{{left}}
-struct Edit['a]{{counter:&'a mut I64}}
-impl['a] Drop for Edit['a]{{fn drop(self:&mut Edit['a])->void{{deref self.counter=deref self.counter+1}}}}
+struct Edit['a]{{counter:mut[a] I64}}
+impl['a] Drop for Edit['a]{{fn drop(self:mut Edit['a])->void{{deref self.counter=deref self.counter+1}}}}
 fn main()->I64{{
     let left=7
     let right=9
     {{
         var values:List[Held]=list()
-        values.push(Held{{value:&left}})
-        values.push(Held{{value:&right}})
+        values.push(Held{{value:ref left}})
+        values.push(Held{{value:ref right}})
         match through(values){{
             Ok(returned)=>{{let _=print_i64(I64.from(returned.len()))}},
             Err(error)=>{{}}
@@ -50,18 +50,18 @@ fn main()->I64{{
     }}
     {{
         var values:List[Held]=empty_relay[Held]()
-        values.push(Held{{value:&left}})
+        values.push(Held{{value:ref left}})
         let returned=pass(values)
     }}
     var count=0
-    discard_packed(Edit{{counter:&mut count}})
+    discard_packed(Edit{{counter:mut count}})
     let _=print_i64(count)
     {{
         var other=9
         var first:List[Held]=list()
-        first.push(Held{{value:&left}})
+        first.push(Held{{value:ref left}})
         var second:List[Held]=list()
-        second.push(Held{{value:&other}})
+        second.push(Held{{value:ref other}})
         let kept=different(first,second)
         other=13
         let _=print_i64(other)
@@ -81,19 +81,19 @@ fn main()->I64{{
 }
 
 const MUTABLE: &str = r#"
-fn inspect[T](values:&mut List[T])->void{}
-fn inspect_again[T](values:&mut List[T])->void{inspect(values)}
-fn inspect_repeatedly[T](values:&mut List[T])->void{
+fn inspect[T](values:mut List[T])->void{}
+fn inspect_again[T](values:mut List[T])->void{inspect(values)}
+fn inspect_repeatedly[T](values:mut List[T])->void{
     var round=0
-    while round<3{inspect_again(&mut deref values);round=round+1}
+    while round<3{inspect_again(mut deref values);round=round+1}
 }
-fn inspect_other[T,U](values:&mut List[T],other:List[U])->void{inspect(values)}
-fn append[T](values:&mut List[T],item:T)->void{values.push(item)}
-fn exchange[T](values:&mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
-fn append_both[T](left:&mut List[T],right:&mut List[T],x:T,y:T)->void{
+fn inspect_other[T,U](values:mut List[T],other:List[U])->void{inspect(values)}
+fn append[T](values:mut List[T],item:T)->void{values.push(item)}
+fn exchange[T](values:mut List[T],replacement:List[T])->List[T]{replace(values,replacement)}
+fn append_both[T](left:mut List[T],right:mut List[T],x:T,y:T)->void{
     left.push(x);right.push(y)
 }
-fn select['a,T](left:&'a mut List[T],right:&'a mut List[T],first:Bool)->&'a mut List[T]{
+fn select['a,T](left:mut[a] List[T],right:mut[a] List[T],first:Bool)->mut[a] List[T]{
     if first{left}else{right}
 }
 "#;
@@ -112,42 +112,42 @@ fn main()->I64{{
     let right=9
     {{
         var values:List[Held]=list()
-        inspect_again(&mut values)
-        append(&mut values,Held{{value:&left}})
-        append(&mut values,Held{{value:&right}})
-        inspect_repeatedly(&mut values)
+        inspect_again(mut values)
+        append(mut values,Held{{value:ref left}})
+        append(mut values,Held{{value:ref right}})
+        inspect_repeatedly(mut values)
         let _=print_i64(I64.from(values.len()))
     }}
     {{
-        var values=pack(Held{{value:&left}})
-        let replacement=pack(Held{{value:&right}})
-        let previous=exchange(&mut values,replacement)
+        var values=pack(Held{{value:ref left}})
+        let replacement=pack(Held{{value:ref right}})
+        let previous=exchange(mut values,replacement)
         let _=print_i64(I64.from(values.len()))
         let _=print_i64(I64.from(previous.len()))
     }}
     {{
         var first:List[I64]=list()
         var second:List[I64]=list()
-        append(select(&mut first,&mut second,true),3)
-        append(select(&mut first,&mut second,false),4)
+        append(select(mut first,mut second,true),3)
+        append(select(mut first,mut second,false),4)
         let _=print_i64(first[0]+second[0])
     }}
     {{
         let a=7;let b=9;let c=11;let d=13
         let x=17;let y=19;let z=21;let w=23
-        var first=pack(&a);var second=pack(&b)
-        var third=pack(&c);var fourth=pack(&d)
-        append_both(select(&mut first,&mut second,true),
-            select(&mut third,&mut fourth,false),&x,&y)
-        append_both(select(&mut first,&mut second,false),
-            select(&mut third,&mut fourth,true),&z,&w)
+        var first=pack(ref a);var second=pack(ref b)
+        var third=pack(ref c);var fourth=pack(ref d)
+        append_both(select(mut first,mut second,true),
+            select(mut third,mut fourth,false),ref x,ref y)
+        append_both(select(mut first,mut second,false),
+            select(mut third,mut fourth,true),ref z,ref w)
         let _=print_i64(deref first[1]);let _=print_i64(deref second[1])
         let _=print_i64(deref third[1]);let _=print_i64(deref fourth[1])
     }}
     {{
         var independent=13
-        var values=pack(Held{{value:&left}})
-        inspect_other(&mut values,pack(Held{{value:&independent}}))
+        var values=pack(Held{{value:ref left}})
+        inspect_other(mut values,pack(Held{{value:ref independent}}))
         independent=14
         let _=print_i64(independent)
     }}
@@ -168,16 +168,16 @@ fn main()->I64{{
 #[test]
 fn mutable_collection_helpers_retain_old_and_every_compatible_new_supplier() {
     for operation in [
-        "inspect_repeatedly(&mut values)",
-        "append(&mut values,Held{value:&right})",
-        "let previous=exchange(&mut values,pack(Held{value:&right}))",
+        "inspect_repeatedly(mut values)",
+        "append(mut values,Held{value:ref right})",
+        "let previous=exchange(mut values,pack(Held{value:ref right}))",
     ] {
         for changed in ["left", "right"] {
             if changed == "right" && operation.starts_with("inspect") {
                 continue;
             }
             let source = format!(
-                "{HELPERS}\n{MUTABLE}\n{HELD}\nfn main()->I64{{var left=7;var right=9;var values=pack(Held{{value:&left}});{operation};{changed}=13;0}}"
+                "{HELPERS}\n{MUTABLE}\n{HELD}\nfn main()->I64{{var left=7;var right=9;var values=pack(Held{{value:ref left}});{operation};{changed}=13;0}}"
             );
             let error = check_source(&source)
                 .err()
@@ -195,10 +195,10 @@ fn mutable_collection_helpers_retain_old_and_every_compatible_new_supplier() {
 {MUTABLE}
 fn main()->I64{{
     let a=1;let b=2;let c=3;let d=4;var x=5;var y=6
-    var first=pack(&a);var second=pack(&b)
-    var third=pack(&c);var fourth=pack(&d)
-    append_both(select(&mut first,&mut second,true),
-        select(&mut third,&mut fourth,true),&x,&y)
+    var first=pack(ref a);var second=pack(ref b)
+    var third=pack(ref c);var fourth=pack(ref d)
+    append_both(select(mut first,mut second,true),
+        select(mut third,mut fourth,true),ref x,ref y)
     let _=second;let _=fourth
     {changed}=13
     deref {demanded}[1]
@@ -211,10 +211,10 @@ fn main()->I64{{
         assert_eq!(error.code, "B002", "{source}\n{error:?}");
     }
     for body in [
-        "append(&mut values,&9);deref values[0]",
-        "{let item=9;append(&mut values,&item)};deref values[0]",
+        "append(mut values,ref 9);deref values[0]",
+        "{let item=9;append(mut values,ref item)};deref values[0]",
     ] {
-        let source = format!("{MUTABLE}\nfn main()->I64{{var values:List[&I64]=list();{body}}}");
+        let source = format!("{MUTABLE}\nfn main()->I64{{var values:List[ref I64]=list();{body}}}");
         let error = check_source(&source)
             .err()
             .expect("collection publication cannot retain a dying owner");
@@ -223,9 +223,9 @@ fn main()->I64{{
 }
 
 const PUBLISH: &str = r#"
-struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
+struct Publish['slot,'data]{slot:mut[slot] ref[data] I64,item:ref[data] I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->void{deref self.slot=self.item}
+    fn drop(self:mut Publish['slot,'data])->void{deref self.slot=self.item}
 }
 "#;
 
@@ -240,9 +240,9 @@ fn publication_survives_opaque_collection_wrapping_and_destruction() {
 fn main()->I64{{
     let initial=7
     var item=9
-    var slot=&initial
+    var slot=ref initial
     let before=slot
-    discard_packed(Publish{{slot:&mut slot,item:&item}})
+    discard_packed(Publish{{slot:mut slot,item:ref item}})
     let _=print_i64(deref before)
     let _=print_i64(deref slot)
     item=10
@@ -262,15 +262,15 @@ fn main()->I64{{
     for (code, body) in [
         (
             "B002",
-            "let initial=7;var item=9;var slot=&initial;discard_packed(Publish{slot:&mut slot,item:&item});item=10;deref slot",
+            "let initial=7;var item=9;var slot=ref initial;discard_packed(Publish{slot:mut slot,item:ref item});item=10;deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;{let item=9;discard_packed(Publish{slot:&mut slot,item:&item})};deref slot",
+            "let initial=7;var slot=ref initial;{let item=9;discard_packed(Publish{slot:mut slot,item:ref item})};deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;discard_packed(Publish{slot:&mut slot,item:&9});deref slot",
+            "let initial=7;var slot=ref initial;discard_packed(Publish{slot:mut slot,item:ref 9});deref slot",
         ),
     ] {
         let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->I64{{{body}}}");
@@ -293,9 +293,9 @@ fn main()->I64{{
     var left=7
     var right=9
     var first:List[Held]=list()
-    first.push(Held{{value:&left}})
+    first.push(Held{{value:ref left}})
     var second:List[Held]=list()
-    second.push(Held{{value:&right}})
+    second.push(Held{{value:ref right}})
     let kept=choose(first,second)
     {changed}=13
     0
@@ -322,42 +322,42 @@ fn native_exclusive_populations_preserve_whole_values_and_readonly_members() {
 {MUTABLE}
 struct Item[T]{{target:T}}
 fn collect[T](left:T,right:T)->List[T]{{var values=pack(left);values.push(right);values}}
-fn concrete['a](left:&'a mut I64,right:&'a mut I64)->List[Item[&'a mut I64]]{{
+fn concrete['a](left:mut[a] I64,right:mut[a] I64)->List[Item[mut[a] I64]]{{
     collect(Item{{target:left}},Item{{target:right}})
 }}
-fn sum['a](values:&List[Item[&'a mut I64]])->I64{{deref values[0].target+deref values[1].target}}
-fn concrete_touch['a](values:&mut List[Item[&'a mut I64]])->void{{}}
-fn concrete_relay['a](values:&mut List[Item[&'a mut I64]])->void{{concrete_touch(values)}}
-fn concrete_append['a](values:&mut List[Item[&'a mut I64]],item:Item[&'a mut I64])->void{{values.push(item)}}
+fn sum['a](values:ref List[Item[mut[a] I64]])->I64{{deref values[0].target+deref values[1].target}}
+fn concrete_touch['a](values:mut List[Item[mut[a] I64]])->void{{}}
+fn concrete_relay['a](values:mut List[Item[mut[a] I64]])->void{{concrete_touch(values)}}
+fn concrete_append['a](values:mut List[Item[mut[a] I64]],item:Item[mut[a] I64])->void{{values.push(item)}}
 fn main()->I64{{
     var left=3
     var right=4
     var third=5
     var fourth=6
     {{
-        var values=pass(concrete(&mut left,&mut right))
-        inspect_repeatedly(&mut values)
+        var values=pass(concrete(mut left,mut right))
+        inspect_repeatedly(mut values)
         var iteration=0
-        while iteration<3{{concrete_relay(&mut values);iteration=iteration+1}}
-        concrete_append(&mut values,Item{{target:&mut third}})
-        let _=print_i64(sum(&values))
+        while iteration<3{{concrete_relay(mut values);iteration=iteration+1}}
+        concrete_append(mut values,Item{{target:mut third}})
+        let _=print_i64(sum(ref values))
         let _=print_i64(deref values[2].target)
-        let displaced=exchange(&mut values,pack(Item{{target:&mut fourth}}))
+        let displaced=exchange(mut values,pack(Item{{target:mut fourth}}))
         let _=print_i64(deref values[0].target)
         let _=print_i64(I64.from(displaced.len()))
     }}
     {{
-        let nested=pass(collect(pack(Item{{target:&mut left}}),pack(Item{{target:&mut right}})))
+        let nested=pass(collect(pack(Item{{target:mut left}}),pack(Item{{target:mut right}})))
         let _=print_i64(deref nested[0][0].target+deref nested[1][0].target)
     }}
     left=8
     right=9
     let _=print_i64(left+right+third+fourth)
     {{
-        let raw=pass(pack(&mut left))
+        let raw=pass(pack(mut left))
         let _=print_i64(deref raw[0])
     }}
-    let empty=empty_relay[&mut I64]()
+    let empty=empty_relay[mut I64]()
     let _=print_i64(I64.from(empty.len()))
     0
 }}
@@ -376,20 +376,20 @@ fn main()->I64{{
 #[test]
 fn concrete_member_fields_remain_jointly_usable_without_releasing_outside_loans() {
     let declarations = r#"
-struct Pair['a]{left:&'a mut I64,right:&'a mut I64}
+struct Pair['a]{left:mut[a] I64,right:mut[a] I64}
 impl['a] Drop for Pair['a]{
-    fn drop(self:&mut Pair['a])->void{deref self.left=deref self.left+10;deref self.right=deref self.right+100}
+    fn drop(self:mut Pair['a])->void{deref self.left=deref self.left+10;deref self.right=deref self.right+100}
 }
 fn forward['a](xs:List[Pair['a]])->List[Pair['a]]{xs}
-fn roundtrip['a](xs:&mut List[Pair['a]])->void{
-    let old=replace(&mut deref xs,list())
-    let _=replace(&mut deref xs,old)
+fn roundtrip['a](xs:mut List[Pair['a]])->void{
+    let old=replace(mut deref xs,list())
+    let _=replace(mut deref xs,old)
 }
-fn relay['a](xs:&mut List[Pair['a]])->void{roundtrip(xs)}
-fn make['a](left:&'a mut I64,right:&'a mut I64)->List[Pair['a]]{
+fn relay['a](xs:mut List[Pair['a]])->void{roundtrip(xs)}
+fn make['a](left:mut[a] I64,right:mut[a] I64)->List[Pair['a]]{
     var xs:List[Pair]=list();xs.push(Pair{left,right});xs
 }
-fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut I64)->void{
+fn replace_from_spare['a](xs:mut List[Pair['a]],left:mut[a] I64,right:mut[a] I64)->void{
     let displaced=replace(xs,make(left,right))
 }
 "#;
@@ -401,12 +401,12 @@ fn replace_from_spare['a](xs:&mut List[Pair['a]],left:&'a mut I64,right:&'a mut 
 fn main()->Result[I64,IoError]{{
     var a=1;var b=2;var c=3;var d=4;var e=5;var f=6
     {{
-        var xs=make(&mut a,&mut b)
-        xs.push(Pair{{left:&mut c,right:&mut d}})
+        var xs=make(mut a,mut b)
+        xs.push(Pair{{left:mut c,right:mut d}})
         var i=0
-        while i<2{{relay(&mut xs);i=i+1}}
+        while i<2{{relay(mut xs);i=i+1}}
         var xs=forward(xs)
-        replace_from_spare(&mut xs,&mut e,&mut f)
+        replace_from_spare(mut xs,mut e,mut f)
         let moved=forward(xs)
         print_i64(deref moved[0].left)?;print_i64(deref moved[0].right)?
     }}
@@ -427,12 +427,12 @@ fn main()->Result[I64,IoError]{{
     let source = format!(
         r#"
 {declarations}
-fn publish['s,'a](xs:&'s mut List[Pair['a]],out:&mut List[&'s I64])->void{{
-    out.push(&deref xs[0].left)
+fn publish['s,'a](xs:mut[s] List[Pair['a]],out:mut List[ref[s] I64])->void{{
+    out.push(ref deref xs[0].left)
 }}
 fn main()->I64{{
-    var a=1;var b=2;var xs=make(&mut a,&mut b);var out:List[&I64]=list()
-    publish(&mut xs,&mut out)
+    var a=1;var b=2;var xs=make(mut a,mut b);var out:List[ref I64]=list()
+    publish(mut xs,mut out)
     let moved=forward(xs)
     deref out[0]
 }}
@@ -465,31 +465,31 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
     for (code, body) in [
         (
             "B002",
-            "var n=1;let parent=&mut n;let child=&mut deref parent;let values=collect(parent,child);0",
+            "var n=1;let parent=mut n;let child=mut deref parent;let values=collect(parent,child);0",
         ),
         (
             "B002",
-            "var n=1;let values=collect(pack(&mut n),pack(&mut n));0",
+            "var n=1;let values=collect(pack(mut n),pack(mut n));0",
         ),
         (
             "B004",
-            "var n=1;let values=pack(&mut n);let shared=&values;deref shared[0]=9;0",
+            "var n=1;let values=pack(mut n);let shared=ref values;deref shared[0]=9;0",
         ),
         (
             "B002",
-            "var n=1;let values=pack(&mut n);let child=&deref values[0];let moved=pass(values);let _=print_i64(deref child);0",
+            "var n=1;let values=pack(mut n);let child=ref deref values[0];let moved=pass(values);let _=print_i64(deref child);0",
         ),
         (
             "B002",
-            "var left=1;var right=2;let a=pack(&mut left);let b=pack(&mut right);let kept=choose(a,b);right=9;let _=print_i64(I64.from(kept.len()));0",
+            "var left=1;var right=2;let a=pack(mut left);let b=pack(mut right);let kept=choose(a,b);right=9;let _=print_i64(I64.from(kept.len()));0",
         ),
         (
             "B002",
-            "var n=1;var xs=pack(&mut n);var out:List[&I64]=list();publish(&mut xs,&mut out);let moved=pass(xs);deref out[0]",
+            "var n=1;var xs=pack(mut n);var out:List[ref I64]=list();publish(mut xs,mut out);let moved=pass(xs);deref out[0]",
         ),
     ] {
         let source = format!(
-            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:&'s mut List[&'a mut I64],out:&mut List[&'s I64])->void{{out.push(&deref xs[0])}}\nfn main()->I64{{{body}}}"
+            "{HELPERS}\nfn collect[T](a:T,b:T)->List[T]{{var xs=pack(a);xs.push(b);xs}}\nfn choose[T](a:List[T],b:List[T])->List[T]{{a}}\nfn publish['s,'a](xs:mut[s] List[mut[a] I64],out:mut List[ref[s] I64])->void{{out.push(ref deref xs[0])}}\nfn main()->I64{{{body}}}"
         );
         let error = check_source(&source)
             .err()
@@ -497,7 +497,7 @@ fn repeated_transport_preserves_lineage_guards_and_readonly_access() {
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
     let source = format!(
-        "{HELPERS}\nstruct Graph['a]{{parent:&'a mut I64,child:&'a I64}}\nfn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:&mut n,child:&other}};let child=&deref graph.parent;discard_packed(graph);deref child}}"
+        "{HELPERS}\nstruct Graph['a]{{parent:mut[a] I64,child:ref[a] I64}}\nfn main()->I64{{var n=7;let other=2;let graph=Graph{{parent:mut n,child:ref other}};let child=ref deref graph.parent;discard_packed(graph);deref child}}"
     );
     let error = check_source(&source)
         .err()

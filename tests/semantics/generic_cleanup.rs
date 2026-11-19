@@ -7,7 +7,7 @@ use vero::check_source;
 const HELPERS: &str = r#"
 fn discard[T](value:T)->void{}
 fn choose[T](first:Bool,left:T,right:T)->T{if first{left}else{right}}
-fn overwrite[T](target:&mut T,value:T)->void{deref target=value}
+fn overwrite[T](target:mut T,value:T)->void{deref target=value}
 "#;
 
 #[test]
@@ -18,7 +18,7 @@ fn native_unknown_cleanup_preserves_owners_order_and_abandoned_inputs() {
             r#"
 {HELPERS}
 struct Token{{id:I64}}
-impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_i64(self.id)}}}}
+impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.id)}}}}
 struct Pair[T]{{first:T,second:T}}
 fn discard_pair[T](pair:Pair[T])->void{{}}
 fn discard_result[T](value:Result[T,I64])->void{{}}
@@ -31,7 +31,7 @@ fn main()->I64{{
     discard(Token{{id:1}})
     {{let selected=choose(true,Token{{id:2}},Token{{id:3}})}}
     {{let selected=choose(false,Token{{id:4}},Token{{id:5}})}}
-    {{var token=Token{{id:6}};overwrite(&mut token,Token{{id:7}})}}
+    {{var token=Token{{id:6}};overwrite(mut token,Token{{id:7}})}}
     discard_pair(Pair{{first:Token{{id:8}},second:Token{{id:9}}}})
     discard_result(Ok(Token{{id:10}}))
     discard_result[Token](Err(0))
@@ -64,21 +64,21 @@ fn native_cleanup_of_borrowed_owners_releases_only_ended_occurrences() {
         &format!(
             r#"
 {HELPERS}
-struct Edit['a]{{counter:&'a mut I64}}
+struct Edit['a]{{counter:mut[a] I64}}
 impl['a] Drop for Edit['a]{{
-    fn drop(self:&mut Edit['a])->void{{deref self.counter=deref self.counter+1}}
+    fn drop(self:mut Edit['a])->void{{deref self.counter=deref self.counter+1}}
 }}
 fn discard_result[T](value:Result[T,I64])->void{{}}
 fn main()->I64{{
     var first=0
     var second=0
-    {{let selected=choose(true,Edit{{counter:&mut first}},Edit{{counter:&mut second}})}}
+    {{let selected=choose(true,Edit{{counter:mut first}},Edit{{counter:mut second}})}}
     if first!=1 or second!=1{{return 1}}
-    {{var current=Edit{{counter:&mut first}};overwrite(&mut current,Edit{{counter:&mut second}})}}
+    {{var current=Edit{{counter:mut first}};overwrite(mut current,Edit{{counter:mut second}})}}
     if first!=2 or second!=2{{return 2}}
-    discard(Edit{{counter:&mut first}})
+    discard(Edit{{counter:mut first}})
     if first!=3{{return 3}}
-    discard_result(Ok(Edit{{counter:&mut first}}))
+    discard_result(Ok(Edit{{counter:mut first}}))
     discard_result[Edit['static]](Err(0))
     if first==4{{0}}else{{4}}
 }}
@@ -120,13 +120,13 @@ fn opaque_hook_publication_releases_only_the_ended_destination_backing() {
         r#"
 struct Pair[T] {left:T,right:T}
 fn pair[T](left:T,right:T)->Pair[T]{Pair{left:left,right:right}}
-fn consume_pair[T](var values:Pair[T])->void{swap(&mut values.left,&mut values.right)}
+fn consume_pair[T](var values:Pair[T])->void{swap(mut values.left,mut values.right)}
 fn main()->Result[I64,IoError]{
     var a=bytes();a.push(65)
     var b=bytes();b.push(66)
-    var second=Pool.new(&mut b)
+    var second=Pool.new(mut b)
     {
-        var first=Pool.new(&mut a)
+        var first=Pool.new(mut a)
         let left=match first.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
         let right=match second.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
         consume_pair(pair(left,right))
@@ -188,25 +188,25 @@ fn borrowed_whole_slot_conservation_defers_owned_hooks_until_cleanup() {
 fn whole_family_pointee_transport_retains_children_and_current_storage() {
     let setup = r#"
 struct Slot[T]{item:T}
-struct Handle['a,T]{slot:&'a mut Slot[T]}
-fn exchange[T](slot:&mut T,incoming:T)->T{replace(slot,incoming)}
+struct Handle['a,T]{slot:mut[a] Slot[T]}
+fn exchange[T](slot:mut T,incoming:T)->T{replace(slot,incoming)}
 fn discard[T](value:T)->void{}
 fn main()->I64{
  var a=bytes()
  var b=bytes()
  var fresh=bytes()
- var first=Slot{item:&mut a}
- var second=Slot{item:&mut b}
- var left=Handle{slot:&mut first}
- let old=exchange(&mut left,Handle{slot:&mut second})
+ var first=Slot{item:mut a}
+ var second=Slot{item:mut b}
+ var left=Handle{slot:mut first}
+ let old=exchange(mut left,Handle{slot:mut second})
 "#;
     for (operation, rejected) in [
         (
-            "let child=&deref old.slot.item;discard(old);let _=child.len();0",
+            "let child=ref deref old.slot.item;discard(old);let _=child.len();0",
             "old",
         ),
         (
-            "deref old.slot=Slot{item:&mut fresh};fresh.push(70);let _=old.slot.item.len();0",
+            "deref old.slot=Slot{item:mut fresh};fresh.push(70);let _=old.slot.item.len();0",
             "fresh.push(70)",
         ),
     ] {
@@ -229,7 +229,7 @@ fn finite_opaque_disposal_does_not_release_publication_or_acquire_suspended_inpu
 fn consume[T](left:T,right:T)->void{}
 fn main()->I64 {
  var a=bytes();var b=bytes()
- var first=Pool.new(&mut a);var second=Pool.new(&mut b)
+ var first=Pool.new(mut a);var second=Pool.new(mut b)
  let left=match first.checkout(){Ok(value)=>{value},Err(_)=>{return 1}}
  let right=match second.checkout(){Ok(value)=>{value},Err(_)=>{return 2}}
 "#;
@@ -260,9 +260,9 @@ fn main()->I64 {
 }
 
 const PUBLISH: &str = r#"
-struct Publish['slot,'data]{slot:&'slot mut &'data I64,item:&'data I64}
+struct Publish['slot,'data]{slot:mut[slot] ref[data] I64,item:ref[data] I64}
 impl['slot,'data] Drop for Publish['slot,'data]{
-    fn drop(self:&mut Publish['slot,'data])->void{deref self.slot=self.item}
+    fn drop(self:mut Publish['slot,'data])->void{deref self.slot=self.item}
 }
 "#;
 
@@ -272,11 +272,11 @@ fn generic_destruction_keeps_publication_and_historical_copies() {
     for (name, invocation) in [
         (
             "generic-drop-publication",
-            "discard(Publish{slot:&mut slot,item:&item})",
+            "discard(Publish{slot:mut slot,item:ref item})",
         ),
         (
             "generic-drop-wrapped-publication",
-            "consume(&mut untouched,Wrap{value:Publish{slot:&mut slot,item:&item}})",
+            "consume(mut untouched,Wrap{value:Publish{slot:mut slot,item:ref item}})",
         ),
     ] {
         let binary = directory.build(
@@ -289,8 +289,8 @@ fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->I64{{
     let initial=7
     var item=9
-    var slot=&initial
-    var untouched=&initial
+    var slot=ref initial
+    var untouched=ref initial
     let before=slot
     {invocation}
     let _=print_i64(deref before)
@@ -314,15 +314,15 @@ fn main()->I64{{
     for (code, body) in [
         (
             "B002",
-            "let initial=7;var item=9;var slot=&initial;discard(Publish{slot:&mut slot,item:&item});item=10;deref slot",
+            "let initial=7;var item=9;var slot=ref initial;discard(Publish{slot:mut slot,item:ref item});item=10;deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;{let item=9;discard(Publish{slot:&mut slot,item:&item})};deref slot",
+            "let initial=7;var slot=ref initial;{let item=9;discard(Publish{slot:mut slot,item:ref item})};deref slot",
         ),
         (
             "B003",
-            "let initial=7;var slot=&initial;discard(Publish{slot:&mut slot,item:&9});deref slot",
+            "let initial=7;var slot=ref initial;discard(Publish{slot:mut slot,item:ref 9});deref slot",
         ),
     ] {
         let source = format!("{HELPERS}\n{PUBLISH}\nfn main()->I64{{{body}}}");
@@ -343,9 +343,9 @@ fn consume[T,U](plain:T,wrapped:U)->void{{}}
 fn main()->I64{{
     let initial=7
     var item=9
-    var slot=&initial
-    var untouched=&initial
-    consume(&mut untouched,Wrap{{value:Publish{{slot:&mut slot,item:&item}}}})
+    var slot=ref initial
+    var untouched=ref initial
+    consume(mut untouched,Wrap{{value:Publish{{slot:mut slot,item:ref item}}}})
     item=10
     deref slot
 }}
@@ -365,13 +365,13 @@ fn main()->I64{{
 #[test]
 fn opaque_cleanup_does_not_skip_known_siblings_or_held_results() {
     let declarations = r#"
-struct Mixed[T,'a]{value:T,view:&'a I64}
-struct Edit['a]{p:&'a mut I64}
-impl['a] Drop for Edit['a]{fn drop(self:&mut Edit['a])->void{deref self.p=7}}
+struct Mixed[T,'a]{value:T,view:ref[a] I64}
+struct Edit['a]{p:mut[a] I64}
+impl['a] Drop for Edit['a]{fn drop(self:mut Edit['a])->void{deref self.p=7}}
 struct Both[U,'a]{unknown:U,guard:Edit['a]}
-fn bad['a,T,U](out:T,discarded:U,p:&'a mut I64)->Mixed[T,'a]{
+fn bad['a,T,U](out:T,discarded:U,p:mut[a] I64)->Mixed[T,'a]{
     let both=Both{unknown:discarded,guard:Edit{p:p}}
-    Mixed{value:out,view:&deref both.guard.p}
+    Mixed{value:out,view:ref deref both.guard.p}
 }
 fn main()->I64{0}
 "#;
@@ -380,7 +380,7 @@ fn main()->I64{0}
         .expect("held view conflicts with Edit cleanup");
     assert_eq!(error.code, "B002", "{error:?}");
     let shared = declarations
-        .replace("p:&'a mut I64", "p:&'a I64")
+        .replace("p:mut[a] I64", "p:ref[a] I64")
         .replace("deref self.p=7", "let _=print_i64(deref self.p)");
     check_source(&shared).unwrap();
 }
@@ -390,11 +390,11 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     for (code, source) in [
         (
             "B002",
-            "fn bad[T](var value:T,new:T)->T{let held=&value;value=new;let _=&deref held;value}\nfn main()->I64{0}",
+            "fn bad[T](var value:T,new:T)->T{let held=ref value;value=new;let _=ref deref held;value}\nfn main()->I64{0}",
         ),
         (
             "B003",
-            "fn bad[T](value:T)->&'static T where T:'static{&value}\nfn main()->I64{0}",
+            "fn bad[T](value:T)->ref[static] T where T:'static{ref value}\nfn main()->I64{0}",
         ),
     ] {
         let error = check_source(source)
@@ -405,12 +405,12 @@ fn unknown_cleanup_still_requires_storage_and_ready_call_inputs() {
     let source = format!(
         r#"
 {HELPERS}
-struct Graph['a]{{parent:&'a mut I64,child:&'a I64}}
+struct Graph['a]{{parent:mut[a] I64,child:ref[a] I64}}
 fn main()->I64{{
     var n=7
     let other=2
-    let graph=Graph{{parent:&mut n,child:&other}}
-    let child=&deref graph.parent
+    let graph=Graph{{parent:mut n,child:ref other}}
+    let child=ref deref graph.parent
     discard(graph)
     deref child
 }}

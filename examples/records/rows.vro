@@ -49,11 +49,11 @@ fn same_bytes(left: ByteView, right: ByteView) -> Bool {
 }
 
 impl Index {
-    pub fn count(self: &Index) -> int {
+    pub fn count(self: ref Index) -> int {
         self.rows.len()
     }
 
-    pub fn entry(self: &Index, row: int) -> Entry[ByteView] {
+    pub fn entry(self: ref Index, row: int) -> Entry[ByteView] {
         let info = self.rows[row]
         paired(
             self.bytes.slice(info.key_start, info.key_end),
@@ -61,7 +61,7 @@ impl Index {
         )
     }
 
-    pub fn find['a](self: &'a Index, key: ByteView) -> Lookup[Entry[ByteView['a]]] {
+    pub fn find['a](self: ref[a] Index, key: ByteView) -> Lookup[Entry[ByteView['a]]] {
         var row = 0
         while row < self.count() {
             let entry = self.entry(row)

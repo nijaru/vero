@@ -1,5 +1,5 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 struct Pair{left:Token,right:Token}
 struct Outer{pair:Pair,last:Token}
 struct Row{values:List[int]}

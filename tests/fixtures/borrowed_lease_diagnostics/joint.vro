@@ -8,15 +8,15 @@ pub struct Rejected['data, T] {
     pub metadata: Batch['data]
 }
 pub fn empty['data, 'loan](
-    good: Bool, left: &'loan mut I64, right: &'loan mut I64
-) -> Result[&'loan mut I64, Rejected['data, &'loan mut I64]] {
+    good: Bool, left: mut[loan] I64, right: mut[loan] I64
+) -> Result[mut[loan] I64, Rejected['data, mut[loan] I64]] {
     let metadata: Batch['data] = Batch { first: Err(0), second: Err(0) }
     attempt(good, metadata, left, right)
 }
 
 pub fn forward['data, 'loan](
-    good: Bool, metadata: Batch['data], left: &'loan mut I64, right: &'loan mut I64
-) -> Result[&'loan mut I64, Rejected['data, &'loan mut I64]] {
+    good: Bool, metadata: Batch['data], left: mut[loan] I64, right: mut[loan] I64
+) -> Result[mut[loan] I64, Rejected['data, mut[loan] I64]] {
     attempt(good, metadata, left, right)
 }
 

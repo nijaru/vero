@@ -4,21 +4,21 @@ pub struct Frame['call,T]{pub lease:pool.Lease['call,T],pub selected:Bool}
 pub struct Source[T]{pub pool:pool.Pool[T],pub cursor:I64}
 impl[T] Source[T]{
     pub fn new(value:T)->Source[T]{Source{pool:pool.Pool.new(value),cursor:0}}
-    pub fn next['call](self:&'call mut Source[T])->Result[Frame['call,T],I64]{
+    pub fn next['call](self:mut[call] Source[T])->Result[Frame['call,T],I64]{
         if self.cursor>=3{return Err(0)}
         self.cursor=self.cursor+1
         let lease=match self.pool.checkout(){Ok(lease)=>{lease},Err(_)=>{return Err(1)}}
         Ok(Frame{lease,selected:self.cursor==2})
     }
 }
-pub fn nonempty['s,T](source:&'s mut Source[T])->Result[Frame['s,T],I64]{
+pub fn nonempty['s,T](source:mut[s] Source[T])->Result[Frame['s,T],I64]{
     loop{
         let frame=source.next()?
         let keep=frame.selected
         match accept(keep,frame){Ok(frame)=>{return Ok(frame)},Err(_)=>{}}
     }
 }
-pub fn nonempty_inline['s,T](source:&'s mut Source[T])->Result[Frame['s,T],I64]{
+pub fn nonempty_inline['s,T](source:mut[s] Source[T])->Result[Frame['s,T],I64]{
     loop{
         let frame=source.next()?
         if frame.selected{return Ok(frame)}

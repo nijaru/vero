@@ -5,10 +5,7 @@ use crate::{
 use std::process::Command;
 
 const HELPERS: &str = include_str!("../fixtures/lookup/nested.vro");
-const SETUP: &str = "struct Cell['key]{key:&'key int,value:int};\
-    fn main()->I64{let ka=100;let kb=200;let kc=300;\
-    var a=Cell{key:&ka,value:1};var b=Cell{key:&kb,value:2};var c=Cell{key:&kc,value:3};\
-    var sa=&mut a;var sb=&mut b;";
+const SETUP: &str = "struct Cell['key]{key:ref[key] int,value:int};fn main()->I64{let ka=100;let kb=200;let kc=300;var a=Cell{key:ref ka,value:1};var b=Cell{key:ref kb,value:2};var c=Cell{key:ref kc,value:3};var sa=mut a;var sb=mut b;";
 
 #[test]
 fn native_imported_nested_exchange_retains_two_results_with_borrowing_referents() {
@@ -27,24 +24,24 @@ fn native_imported_nested_exchange_retains_two_results_with_borrowing_referents(
 #[test]
 fn displaced_children_retain_actual_inner_slots_after_both_carriers_end() {
     let source = format!(
-        "{HELPERS}{SETUP}let held={{var link=Link{{slot:&mut sa}};let first=advance(&mut link,&mut sb);&mut first.value}};sa=&mut c;let _=print_int(deref held);0}}"
+        "{HELPERS}{SETUP}let held={{var link=Link{{slot:mut sa}};let first=advance(mut link,mut sb);mut first.value}};sa=mut c;let _=print_int(deref held);0}}"
     );
-    rejected_at(&source, "B002", "storage", "sa=&mut c");
+    rejected_at(&source, "B002", "storage", "sa=mut c");
 }
 
 #[test]
 fn long_children_cannot_borrow_continuing_storage_or_reinstall_suspended_parents() {
     rejected_at(
         &format!(
-            "{HELPERS}fn invalid['outer,'last,'data,T](link:&'outer mut Link['last,'data,T])->&'last mut T{{&mut deref deref link.slot}}"
+            "{HELPERS}fn invalid['outer,'last,'data,T](link:mut[outer] Link['last,'data,T])->mut[last] T{{mut deref deref link.slot}}"
         ),
         "B003",
         "origin",
-        "&mut deref deref link.slot",
+        "mut deref deref link.slot",
     );
     rejected_at(
         &format!(
-            "{HELPERS}fn invalid['outer,'last,'data,T](link:&'outer mut Link['last,'data,T],spare:&'last mut &'data mut T)->&'last mut T{{let old=replace(&mut link.slot,spare);let child=&mut deref deref old;link.slot=old;child}}"
+            "{HELPERS}fn invalid['outer,'last,'data,T](link:mut[outer] Link['last,'data,T],spare:mut[last] mut[data] T)->mut[last] T{{let old=replace(mut link.slot,spare);let child=mut deref deref old;link.slot=old;child}}"
         ),
         "B002",
         "live",
@@ -55,7 +52,7 @@ fn long_children_cannot_borrow_continuing_storage_or_reinstall_suspended_parents
 #[test]
 fn ordinary_borrowed_children_still_suspend_current_nested_receivers() {
     let source = format!(
-        "{HELPERS}fn lend['outer,'last,'data,T](link:&'outer mut Link['last,'data,T])->&'outer mut T{{&mut deref deref link.slot}};{SETUP}var link=Link{{slot:&mut sa}};let first=lend(&mut link);let second=advance(&mut link,&mut sb);let _=print_int(first.value+second.value);0}}"
+        "{HELPERS}fn lend['outer,'last,'data,T](link:mut[outer] Link['last,'data,T])->mut[outer] T{{mut deref deref link.slot}};{SETUP}var link=Link{{slot:mut sa}};let first=lend(mut link);let second=advance(mut link,mut sb);let _=print_int(first.value+second.value);0}}"
     );
-    rejected_at(&source, "B002", "storage", "advance(&mut link,&mut sb)");
+    rejected_at(&source, "B002", "storage", "advance(mut link,mut sb)");
 }

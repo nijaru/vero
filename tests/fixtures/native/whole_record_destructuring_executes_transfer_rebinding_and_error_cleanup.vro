@@ -1,19 +1,19 @@
 
 struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
-struct Both['a]{p:&'a mut I64,c:&'a mut I64}
-struct Handle['a]{p:&'a mut I64}
+struct Both['a]{p:mut[a] I64,c:mut[a] I64}
+struct Handle['a]{p:mut[a] I64}
 fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
 fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
 fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+I64.from(arg.len()))}
-fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=&mut n;deref p}
+fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=mut n;deref p}
 fn main()->Result[I64,IoError]{
     let bytes=split(packet())
     print_view(bytes.view())?
     match early(packet()){Ok(n)=>{print_i64(n)?},Err(e)=>{print_i64(5)?}}
     var n=3
     var m=2
-    let p=&mut n
-    let c=&mut m
+    let p=mut n
+    let c=mut m
     let both=Both{p:move p,c:move c}
     let Both{c:child,p:parent}=move both
     deref child=3

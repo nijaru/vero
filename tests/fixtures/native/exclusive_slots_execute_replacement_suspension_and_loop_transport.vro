@@ -1,45 +1,45 @@
 
 struct Row['data]{piece:ByteView['data],payload:Bytes}
-struct Rows['slot,'data]{current:&'slot mut Row['data],previous:&'slot ByteView['data]}
-fn old_row['slot,'data](var parent:&'slot mut Row['data],next:&'slot mut Row['data])->Rows['slot,'data]{
-let previous=replace(&mut parent,move next)
-Rows{current:parent,previous:&previous.piece}
+struct Rows['slot,'data]{current:mut[slot] Row['data],previous:ref[slot] ByteView['data]}
+fn old_row['slot,'data](var parent:mut[slot] Row['data],next:mut[slot] Row['data])->Rows['slot,'data]{
+let previous=replace(mut parent,move next)
+Rows{current:parent,previous:ref previous.piece}
 }
-struct Pointers['slot,'data]{current:&'slot mut &'data I64,previous:&'slot &'data I64}
-fn old_pointer['slot,'data](var parent:&'slot mut &'data I64,next:&'slot mut &'data I64)->Pointers['slot,'data]{
-let previous=replace(&mut parent,move next)
-Pointers{current:parent,previous:&deref previous}
+struct Pointers['slot,'data]{current:mut[slot] ref[data] I64,previous:ref[slot] ref[data] I64}
+fn old_pointer['slot,'data](var parent:mut[slot] ref[data] I64,next:mut[slot] ref[data] I64)->Pointers['slot,'data]{
+let previous=replace(mut parent,move next)
+Pointers{current:parent,previous:ref deref previous}
 }
-fn rebind['slot,'a](parent:&'slot mut &'a mut I64,replacement:&'a mut I64)->&'slot mut I64{
+fn rebind['slot,'a](parent:mut[slot] mut[a] I64,replacement:mut[a] I64)->mut[slot] I64{
 deref parent=move replacement
-&mut deref deref parent
+mut deref deref parent
 }
-struct Peers['a]{current:&'a mut I64,previous:&'a mut I64}
-fn old['a](var parent:&'a mut I64,replacement:&'a mut I64)->Peers['a]{
-let previous=replace(&mut parent,move replacement)
-Peers{current:parent,previous:&mut deref previous}
+struct Peers['a]{current:mut[a] I64,previous:mut[a] I64}
+fn old['a](var parent:mut[a] I64,replacement:mut[a] I64)->Peers['a]{
+let previous=replace(mut parent,move replacement)
+Peers{current:parent,previous:mut deref previous}
 }
-fn ancestor['a](parent:&'a mut I64)->&'a mut I64{
-&mut deref parent
+fn ancestor['a](parent:mut[a] I64)->mut[a] I64{
+mut deref parent
 }
-fn reset['a](slot:&mut &'a mut I64,parent:&'a mut I64)->void{
+fn reset['a](slot:mut mut[a] I64,parent:mut[a] I64)->void{
 deref slot=move parent
 }
-fn write_pair(left:&mut I64,right:&mut I64)->void{
+fn write_pair(left:mut I64,right:mut I64)->void{
 deref left=31
 deref right=32
 }
 fn repeated(first:Bool)->I64{
 var a=1
 var b=2
-var parent=&mut a
-var replacement=&mut b
+var parent=mut a
+var replacement=mut b
 var i=0
 while i<2{
 let child=if first{
-swap(&mut parent,&mut replacement)
-&mut deref replacement
-}else{&mut deref replacement}
+swap(mut parent,mut replacement)
+mut deref replacement
+}else{mut deref replacement}
 deref parent=10
 deref child=20
 i=i+1
@@ -49,35 +49,35 @@ deref parent
 fn main()->Result[I64,IoError]{
 var a=1
 var b=2
-var parent=&mut a
-let child=rebind(&mut parent,&mut b)
+var parent=mut a
+let child=rebind(mut parent,mut b)
 deref child=12
 print_i64(deref child)?
 deref parent=13
 print_i64(deref parent)?
 var c=3
 var d=4
-var peer=&mut c
-let Peers{current:peer,previous:previous}=old(peer,&mut d)
+var peer=mut c
+let Peers{current:peer,previous:previous}=old(peer,mut d)
 deref previous=20
 deref peer=30
 print_i64(deref previous+deref peer)?
-write_pair(&mut deref peer,&mut deref previous)
+write_pair(mut deref peer,mut deref previous)
 print_i64(deref previous+deref peer)?
 var e=5
 var f=6
-var slot=&mut e
-let whole=&mut f
-slot=ancestor(&mut deref whole)
+var slot=mut e
+let whole=mut f
+slot=ancestor(mut deref whole)
 deref slot=40
 print_i64(deref slot)?
 deref whole=41
 print_i64(deref whole)?
 var g=7
 var h=8
-var continuing=&mut g
-let original=&mut h
-reset(&mut continuing,&mut deref original)
+var continuing=mut g
+let original=mut h
+reset(mut continuing,mut deref original)
 deref continuing=60
 print_i64(deref continuing)?
 deref original=61
@@ -92,8 +92,8 @@ let escaped={
 var left=Row{piece:data_a.view(),payload:bytes()}
 var right=Row{piece:data_b.view(),payload:bytes()}
 right.payload.push(88)
-var current=&mut left
-let Rows{current:current,previous:previous}=old_row(current,&mut right)
+var current=mut left
+let Rows{current:current,previous:previous}=old_row(current,mut right)
 deref current=Row{piece:data_b.view(),payload:bytes()}
 print_view(deref previous)?
 print_view(current.piece)?
@@ -104,11 +104,11 @@ print_view(b"\n")?
 let n=7
 let m=8
 let replacement=9
-var first=&n
-var second=&m
-var outer=&mut first
-let Pointers{current:outer,previous:old_inner}=old_pointer(outer,&mut second)
-deref outer=&replacement
+var first=ref n
+var second=ref m
+var outer=mut first
+let Pointers{current:outer,previous:old_inner}=old_pointer(outer,mut second)
+deref outer=ref replacement
 print_i64(deref deref old_inner)?
 print_i64(deref deref outer)?
 Ok(0)

@@ -173,7 +173,7 @@ fn private_input_domain_never_becomes_an_outer_or_sibling_assumption() {
 fn nominal_input_well_formedness_stays_inside_the_pointer_domain() {
     let (inputs, outer, assumptions) = interface(
         "struct Row['data]{key:ByteView['data]}",
-        "fn f(compare:fnptr(&Row,&Row)->Bool)->I64{0}",
+        "fn f(compare:fnptr(ref Row,ref Row)->Bool)->I64{0}",
     )
     .unwrap();
     assert_eq!(outer.iter().count(), 0);
@@ -238,8 +238,11 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
             &Ty::Record(0, vec![Argument::Origin(Origin::Bound { depth: 0, index })])
         );
     }
-    let (inputs, _, _) =
-        interface("", "fn f(p:fnptr(fnptr(&I64)->&I64,&I64)->&I64)->I64{0}").unwrap();
+    let (inputs, _, _) = interface(
+        "",
+        "fn f(p:fnptr(fnptr(ref I64)->ref I64,ref I64)->ref I64)->I64{0}",
+    )
+    .unwrap();
     let outer = pointer(&inputs[0]);
     let inner = pointer(&outer.params[0]);
     assert_eq!(outer.origin_count, 1);
@@ -256,7 +259,7 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
     );
     let (inputs, _, _) = interface(
         "",
-        "fn f(p:for[origin a] fnptr(fnptr(&'a I64)->&'a I64)->I64)->I64{0}",
+        "fn f(p:for[origin a] fnptr(fnptr(ref[a] I64)->ref[a] I64)->I64)->I64{0}",
     )
     .unwrap();
     let inner = pointer(&pointer(&inputs[0]).params[0]);
@@ -271,7 +274,7 @@ fn omitted_nominal_inputs_are_fresh_and_nested_frames_bind_once() {
 fn output_bounds_are_goals_and_erased_output_arguments_still_validate() {
     let error = interface(
         "",
-        "fn f(p:for[origin a,origin b] fnptr(ByteView['a])->&'a ByteView['b])->I64{0}",
+        "fn f(p:for[origin a,origin b] fnptr(ByteView['a])->ref[a] ByteView['b])->I64{0}",
     )
     .unwrap_err();
     assert_eq!(error.code, "B003");
@@ -297,7 +300,7 @@ fn aliases_instantiate_pending_free_terms_and_preserve_erased_outer_requirements
 fn alias_arguments_insert_complete_independent_invocation_frames() {
     let (inputs, _, _) = interface(
         "",
-        "type P[T]=fnptr(T)->I64\nfn f(p:P[fnptr(&I64)->&I64])->I64{0}",
+        "type P[T]=fnptr(T)->I64\nfn f(p:P[fnptr(ref I64)->ref I64])->I64{0}",
     )
     .unwrap();
     let inner = pointer(&pointer(&inputs[0]).params[0]);
@@ -360,19 +363,19 @@ fn nominal_copy_proof_is_structural_but_requires_the_positive_marker() {
 #[test]
 fn output_elision_uses_unary_correlated_static_and_fixed_sources_not_new_binders() {
     for source in [
-        "fn f(p:fnptr(&I64)->&I64)->I64{0}",
-        "fn f(p:for[origin a] fnptr(&'a I64,&'a I64)->&I64)->I64{0}",
-        "fn f(p:fnptr(&'static I64)->&I64)->I64{0}",
-        "fn f['a](p:fnptr(&'a I64)->&I64)->I64{0}",
+        "fn f(p:fnptr(ref I64)->ref I64)->I64{0}",
+        "fn f(p:for[origin a] fnptr(ref[a] I64,ref[a] I64)->ref I64)->I64{0}",
+        "fn f(p:fnptr(ref[static] I64)->ref I64)->I64{0}",
+        "fn f['a](p:fnptr(ref[a] I64)->ref I64)->I64{0}",
     ] {
         let (inputs, _, _) = interface("", source).unwrap();
         let contract = pointer(&inputs[0]);
         assert_eq!(contract.params[0], contract.result, "{source}");
     }
     for source in [
-        "fn f(p:fnptr()->&I64)->I64{0}",
-        "fn f(p:fnptr(&I64,&I64)->&I64)->I64{0}",
-        "fn f(p:fnptr(&ByteView,ByteView)->ByteView)->I64{0}",
+        "fn f(p:fnptr()->ref I64)->I64{0}",
+        "fn f(p:fnptr(ref I64,ref I64)->ref I64)->I64{0}",
+        "fn f(p:fnptr(ref ByteView,ByteView)->ByteView)->I64{0}",
     ] {
         assert_eq!(interface("", source).unwrap_err().code, "B003", "{source}");
     }

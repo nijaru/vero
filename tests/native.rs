@@ -237,7 +237,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
         pub type Selected['a]=Choice['a]
         pub type Answer['a]=Result[Packet['a,'static],IoError]
         pub type Count['a]=I64 where 'a:'static
-        pub struct Handle['a]{pub p:&'a mut I64}
+        pub struct Handle['a]{pub p:mut[a] I64}
         pub struct Secret['a]{hidden:ByteView['a]}
         pub fn make['a](tag:ByteView['a])->Answer['a]{
             var data:Bytes=bytes()
@@ -270,7 +270,7 @@ fn explicit_constructor_origins_preserve_native_patterns_and_owned_cleanup() {
             print_view(b"\n")?
             print_i64(lib.Count['static].from(7))?
             var value=5
-            let handle=lib.Handle['_]{p:&mut value}
+            let handle=lib.Handle['_]{p:mut value}
             let lib.Handle['_]{p}=move handle
             deref p=9
             print_i64(deref p)?
@@ -320,8 +320,8 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
         pub fn echo['a](v:ByteView['a])->ByteView['a]{v}
         pub fn forward['a](v:ByteView['a])->ByteView['a]{echo['a](v)}
         pub fn cleanup['a](owner:Bytes,v:ByteView['a])->Result[ByteView['a],IoError]{Ok(echo['a](v))}
-        pub fn bump['a](p:&'a mut I64)->&'a mut I64{deref p=deref p+1;p}
-        pub fn rebind['a](slot:&mut &'a I64,next:&'a I64)->&'a I64{deref slot=next;deref slot}
+        pub fn bump['a](p:mut[a] I64)->mut[a] I64{deref p=deref p+1;p}
+        pub fn rebind['a](slot:mut ref[a] I64,next:ref[a] I64)->ref[a] I64{deref slot=next;deref slot}
         fn hidden['a](v:ByteView['a])->ByteView['a]{v}
     "#,
     );
@@ -336,14 +336,14 @@ fn explicit_function_origins_use_native_calls_without_erasing_aliases_or_slots()
             print_view(lib.forward['_](buffer.view()))?
             print_view(lib.cleanup['_](bytes(),b"C")?)?
             var number=6
-            let p=lib.bump['_](&mut number)
+            let p=lib.bump['_](mut number)
             print_i64(deref p)?
             number=8
             print_i64(number)?
             let left=12
             let right=13
-            var slot:&I64=&left
-            let result=lib.rebind['_](&mut slot,&right)
+            var slot:ref I64=ref left
+            let result=lib.rebind['_](mut slot,ref right)
             print_i64(deref result)?
             print_i64(deref slot)?
             Ok(0)
@@ -456,8 +456,8 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
         pub type Outcome['a]=Result[Family['a],IoError]
         pub type Gate['a]=I64 where 'a:'static
         pub type Relay['b]=Gate['b]
-        pub type Ref['a]=&'a I64
-        pub type Exclusive['a]=&'a mut I64
+        pub type Ref['a]=ref[a] I64
+        pub type Exclusive['a]=mut[a] I64
         pub fn make['a](tag:ByteView['a])->Outcome['a]{
             var owned=bytes()
             owned.push(88)
@@ -486,9 +486,9 @@ fn origin_aliases_elaborate_across_modules_and_preserve_native_cleanup() {
             let choice:lib.Choice['_]=lib.Choice.Full(data.view())
             match choice{lib.Choice.Full(piece)=>{print_view(piece)?;()},lib.Choice.None=>{()}}
             var number=1
-            let exclusive=&mut number
+            let exclusive=mut number
             lib.mutate(move exclusive)
-            let shared:lib.Ref['_]=lib.identity(&number)
+            let shared:lib.Ref['_]=lib.identity(ref number)
             print_i64(deref shared)?
             print_i64(lib.strict(b"Q",4))?
             Ok(0)
@@ -621,7 +621,7 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
         "loops.vro",
         r#"
         fn unfinished(b:Bytes,n:I64)->I64 { 999 }
-        fn keep(b:&Bytes,n:I64)->I64 { I64.from(b.len())+n }
+        fn keep(b:ref Bytes,n:I64)->I64 { I64.from(b.len())+n }
         fn early()->Bytes {
             'done:loop {
                 var discarded=bytes();discarded.push(90)
@@ -637,12 +637,12 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 break parts
             }
         }
-        fn forward['a](p:&'a mut I64)->&'a mut I64 { loop{break p} }
+        fn forward['a](p:mut[a] I64)->mut[a] I64 { loop{break p} }
         fn run()->Result[void,IoError] {
             let returned=early();print_view(returned.view())?
             let pieces=parts();print_i64(I64.from(pieces.len()))?
             var prefix=bytes();prefix.push(67)
-            print_i64(keep(&prefix,loop{break 4}))?
+            print_i64(keep(ref prefix,loop{break 4}))?
             var n=0
             let found='outer:loop {
                 n=n+1
@@ -668,11 +668,11 @@ fn targeted_loops_transfer_values_and_unwind_only_crossed_regions() {
                 break work.len()
             }
             print_i64(I64.from(last))?
-            var x=1;var y=2;var p=&mut x
-            let old=loop{let saved=move p;p=&mut y;break saved}
+            var x=1;var y=2;var p=mut x
+            let old=loop{let saved=move p;p=mut y;break saved}
             deref old=7;deref p=8
             print_i64(x)?;print_i64(y)?
-            let final_pointer=forward(&mut x)
+            let final_pointer=forward(mut x)
             deref final_pointer=9
             print_i64(x)?
             Ok(())
@@ -774,7 +774,7 @@ struct Pending {{ data: Bytes, marker: I64, n: I64 }}
 enum Choice {{ Value(I64) }}
 fn consume(b: Bytes) -> I64 {{ I64.from(b.len()) }}
 fn number(n: I64) -> I64 {{ n }}
-fn mutate(n: &mut I64) -> I64 {{ deref n = deref n + 1
+fn mutate(n: mut I64) -> I64 {{ deref n = deref n + 1
 deref n }}
 fn effect(n: I64) -> I64 {{ let _ = print_i64(n)
 n }}
@@ -886,18 +886,18 @@ fn stored_record_exclusives_execute_peers_replacement_and_cleanup() {
         (
             "constructor",
             r#"
-struct Handle['a] { p: &'a mut I64 }
-fn make['a](p: &'a mut I64)->Handle['a] { Handle {p:move p} }
-fn read['a](h:&Handle['a])->I64 {deref h.p}
-fn increment['a](h:&mut Handle['a])->void {deref h.p = deref h.p + 1}
+struct Handle['a] { p: mut[a] I64 }
+fn make['a](p: mut[a] I64)->Handle['a] { Handle {p:move p} }
+fn read['a](h:ref Handle['a])->I64 {deref h.p}
+fn increment['a](h:mut Handle['a])->void {deref h.p = deref h.p + 1}
 fn main()->Result[I64,IoError] {
  var x = 10
- var h = make(&mut x)
- print_i64(read(&h))?
- increment(&mut h)
- print_i64(read(&h))?
+ var h = make(mut x)
+ print_i64(read(ref h))?
+ increment(mut h)
+ print_i64(read(ref h))?
  let moved = move h
- print_i64(read(&moved))?
+ print_i64(read(ref moved))?
  Ok(0)
 }
 "#,
@@ -907,15 +907,15 @@ fn main()->Result[I64,IoError] {
             "peers",
             r#"
 struct Point { x:I64,y:I64 }
-struct Pair['a] { left:&'a mut I64,right:&'a mut I64 }
-fn split['a](p:&'a mut Point)->Pair['a] {Pair{left:&mut p.x,right:&mut p.y}}
-fn edit['a](p:&Pair['a])->I64 {deref p.left+deref p.right}
+struct Pair['a] { left:mut[a] I64,right:mut[a] I64 }
+fn split['a](p:mut[a] Point)->Pair['a] {Pair{left:mut p.x,right:mut p.y}}
+fn edit['a](p:ref Pair['a])->I64 {deref p.left+deref p.right}
 fn main()->Result[I64,IoError]{
  var point=Point{x:1,y:2}
- let pair=split(&mut point)
+ let pair=split(mut point)
  deref pair.left=3
  deref pair.right=4
- print_i64(edit(&pair))?
+ print_i64(edit(ref pair))?
  print_i64(point.x+point.y)?
  Ok(0)
 }
@@ -927,14 +927,14 @@ fn main()->Result[I64,IoError]{
             // Both handles must be owned results: references to their caller slots
             // would not establish independence of the slots' mutable contents.
             r#"
-struct Handle['a] { p: &'a mut I64 }
-fn rebind_field['outer,'a](h:&'outer mut Handle['a], n:&'a mut I64)->&'outer mut I64 {
+struct Handle['a] { p: mut[a] I64 }
+fn rebind_field['outer,'a](h:mut[outer] Handle['a], n:mut[a] I64)->mut[outer] I64 {
  h.p = move n
- &mut deref h.p
+ mut deref h.p
 }
 struct Rebound['a] { original:Handle['a], current:Handle['a] }
 fn rebind['a](var h:Handle['a], n:Handle['a])->Rebound['a] {
- let original=replace(&mut h,n)
+ let original=replace(mut h,n)
  Rebound{original:original,current:h}
 }
 fn main()->Result[I64,IoError] {
@@ -942,19 +942,19 @@ fn main()->Result[I64,IoError] {
  var b=20
  var c=30
  var d=40
- var h=Handle {p:&mut a}
- let old=&deref h.p
- h.p=&mut b
+ var h=Handle {p:mut a}
+ let old=ref deref h.p
+ h.p=mut b
  deref h.p=21
  print_i64(deref old)?
- let child=rebind_field(&mut h,&mut c)
+ let child=rebind_field(mut h,mut c)
  deref child=31
  print_i64(deref child)?
  deref h.p=32
  print_i64(deref h.p)?
- var other=Handle {p:&mut d}
+ var other=Handle {p:mut d}
  let Rebound{original:original,current:other}=rebind(h,other)
- let rebound=&mut deref other.p
+ let rebound=mut deref other.p
  deref rebound=41
  print_i64(deref rebound)?
  deref other.p=42
@@ -968,14 +968,14 @@ fn main()->Result[I64,IoError] {
         (
             "cleanup",
             r#"
-struct Bundle['a] { p:&'a mut I64, data:Bytes }
-fn bundle['a](p:&'a mut I64, mark:I64)->Bundle['a] {
+struct Bundle['a] { p:mut[a] I64, data:Bytes }
+fn bundle['a](p:mut[a] I64, mark:I64)->Bundle['a] {
  var data=bytes()
  data.push(U8.from(mark))
  Bundle{p:move p,data:move data}
 }
 fn fail()->Result[Bytes,IoError]{Err(IoError.Open)}
-fn attempt['a](b:&mut Bundle['a],replacement:&'a mut I64)->Result[I64,IoError]{
+fn attempt['a](b:mut Bundle['a],replacement:mut[a] I64)->Result[I64,IoError]{
  deref b=Bundle{p:move replacement,data:fail()?}
  Ok(deref b.p)
 }
@@ -987,10 +987,10 @@ fn consume['a](b:Bundle['a])->Result[void,IoError]{
 fn main()->Result[I64,IoError]{
  var x=5
  var y=6
- var b=bundle(&mut x,65)
+ var b=bundle(mut x,65)
  let moved=move b
  b=move moved
- match attempt(&mut b,&mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(deref b.p)?}}
+ match attempt(mut b,mut y){Ok(n)=>{print_i64(n)?},Err(error)=>{print_i64(deref b.p)?}}
  consume(move b)?
  print_i64(x)?
  print_i64(y)?
@@ -1025,7 +1025,7 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
             }
         }
     }
-    source.push_str("var value=1\nprint_i64(value.rotate_left({value=2;1}))?\nprint_i64(value)?\nlet reference=&value\nprint_i64(reference.wrapping_shr(65))?\nOk(0)\n}");
+    source.push_str("var value=1\nprint_i64(value.rotate_left({value=2;1}))?\nprint_i64(value)?\nlet reference=ref value\nprint_i64(reference.wrapping_shr(65))?\nOk(0)\n}");
     expected.push_str("2\n2\n1\n");
     let source = directory.write("modular-bits.vro", source);
     let binary = directory.build_file(&source, "modular-bits");
@@ -1295,7 +1295,7 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
         }
     }
     // The receiver is copied before later arguments change its source slot.
-    source.push_str("var x=7\nprint_i64(x.wrapping_add({x=9;1}))?\nprint_i64(x)?\nlet pointer=&x\nprint_i64(pointer.saturating_mul(2))?\nOk(0)\n}");
+    source.push_str("var x=7\nprint_i64(x.wrapping_add({x=9;1}))?\nprint_i64(x)?\nlet pointer=ref x\nprint_i64(pointer.saturating_mul(2))?\nOk(0)\n}");
     expected.push_str("8\n9\n18\n");
     let source = directory.write("arithmetic.vro", &source);
     let binary = directory.build_file(&source, "arithmetic");
@@ -1744,8 +1744,8 @@ fn module_privacy_preserves_opaque_records_and_checks_external_access() {
     for body in [
         "let token=vault.make(1);token.secret.value",
         "var token=vault.make(1);token.secret.value=2;0",
-        "let token=vault.make(1);let p=&token;p.secret.value",
-        "var token=vault.make(1);let p=&mut token;p.secret.value=2;0",
+        "let token=vault.make(1);let p=ref token;p.secret.value",
+        "var token=vault.make(1);let p=mut token;p.secret.value=2;0",
         "vault.Token{count:3};0",
         "let vault.Token{count,secret:_}=vault.make(1);count",
         "let vault.Token{count}=vault.make(1);count",

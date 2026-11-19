@@ -15,7 +15,7 @@ pub fn reverse[T](keep:Bool,first:Bool,left:T,right:T)->Result[I64,T]{
     match choose(keep,left,first,right,false){Ok(value)=>{Err(value)},Err(code)=>{Ok(code)}}
 }
 pub enum Maybe[T]{Kept(T),Empty}
-impl[T] Drop for Maybe[T]{fn drop(self:&mut Maybe[T])->void{let _=print_i64(707)}}
+impl[T] Drop for Maybe[T]{fn drop(self:mut Maybe[T])->void{let _=print_i64(707)}}
 pub fn nominal[T](keep:Bool,left:T,first:Bool,right:T,left_first:Bool)->Maybe[T]{
     match choose(keep,left,first,right,left_first){Ok(value)=>{Maybe.Kept(value)},Err(_)=>{Maybe.Empty}}
 }
@@ -40,7 +40,7 @@ fn optional_two_input_choices_retain_receiver_loans_and_published_backings() {
 fn exercise(first:Bool)->Result[I64,IoError]{{
     var x=7;var y=9
     {{
-        var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+        var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=match a.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match b.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}
@@ -83,11 +83,11 @@ fn both_originals_require_readiness_and_external_shared_copies_survive() {
         format!(
             r#"
 {CHOOSER}
-struct Observe['a]{{p:&'a mut I64}}
-impl['a] Drop for Observe['a]{{fn drop(self:&mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
+struct Observe['a]{{p:mut[a] I64}}
+impl['a] Drop for Observe['a]{{fn drop(self:mut Observe['a])->void{{let _=print_i64(deref self.p)}}}}
 fn main()->I64{{
     var x=7;var y=9
-    let left=Observe{{p:&mut x}};let right=Observe{{p:&mut y}}
+    let left=Observe{{p:mut x}};let right=Observe{{p:mut y}}
     {before}
     let _=choose(false,left,true,right,true)
     {after}
@@ -99,7 +99,7 @@ fn main()->I64{{
     vero::check_source(&observed("", "")).expect("both unsuspended originals can be disposed");
     for original in ["left", "right"] {
         let source = observed(
-            &format!("let child=&deref {original}.p"),
+            &format!("let child=ref deref {original}.p"),
             "let _=print_i64(deref child)",
         );
         let error = vero::check_source(&source)
@@ -113,7 +113,7 @@ fn main()->I64{{
     }
     let copied = |mutation| {
         format!(
-            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left=&x;let right=&y;let _=choose(false,left,true,right,true);{mutation};deref left+deref right}}"
+            "{CHOOSER}\nfn main()->I64{{var x=7;var y=9;let left=ref x;let right=ref y;let _=choose(false,left,true,right,true);{mutation};deref left+deref right}}"
         )
     };
     vero::check_source(&copied("")).expect("disposing acquired copies preserves their originals");

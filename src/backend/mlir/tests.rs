@@ -36,7 +36,7 @@ fn cleanup_free_type_dags_have_constant_native_ownership_metadata() {
 #[test]
 fn split_bounds_dominate_offset_and_child_pointer_without_element_effects() {
     let graph = crate::load::memory(
-        "fn split(data:&mut Slice[(U8,I64)],mid:int)->(&mut Slice[(U8,I64)],&mut Slice[(U8,I64)]){data.split_at_mut(mid)}\nfn main()->I64{let f=split;0}",
+        "fn split(data:mut Slice[(U8,I64)],mid:int)->(mut Slice[(U8,I64)],mut Slice[(U8,I64)]){data.split_at_mut(mid)}\nfn main()->I64{let f=split;0}",
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "arm64-apple-macosx", "").unwrap();
@@ -81,7 +81,7 @@ fn function_values_emit_addresses_and_real_indirect_calls() {
 #[test]
 fn never_pointer_adaptation_has_no_result_dependent_hidden_argument() {
     let graph = crate::load::memory(
-        "fn stop(value:&I64)->Never{loop{}}\nfn main()->I64{let callback:fnptr(&I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop;let _=callback(&73);0}",
+        "fn stop(value:ref I64)->Never{loop{}}\nfn main()->I64{let callback:fnptr(ref I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop;let _=callback(ref 73);0}",
     ).unwrap();
     let program = crate::check::check(&graph.inputs).unwrap();
     let text = emit(&program, &graph.sources, "x86_64-unknown-linux-gnu", "").unwrap();

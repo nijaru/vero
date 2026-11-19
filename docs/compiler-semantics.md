@@ -1352,7 +1352,7 @@ readiness predicate for incoming values and the current typed target contents.
 
 `body/functions.rs` applies signatures; `body/inputs.rs` enumerates explicit
 incoming descriptors and current referenced contents. Each component keeps its
-own origin. `&'slot Row['data]` does not make a stored `ByteView['data]` depend on the
+own origin. `ref[slot] Row['data]` does not make a stored `ByteView['data]` depend on the
 slot's lifetime, nor permit a reference to that slot to escape for `'data`.
 
 Concrete descriptor returns and stores retain all signature-compatible candidates,
@@ -2283,7 +2283,7 @@ classification incorporates every hook before checking owning acquisition.
 This also changes affinity in enclosing records, enums, and Results, without
 changing their layout or must-use markers.
 
-The hook must have exactly `drop(self: &mut Type) -> void`, without additional
+The hook must have exactly `drop(self: mut Type) -> void`, without additional
 written method binders or bounds. Its elided receiver origin is independent of the
 nominal origins; input well-formedness supplies the corresponding outlives facts.
 Cleanup constructs a real exclusive descriptor after proving entitlement to the exact
@@ -2377,7 +2377,7 @@ bidirectional Exclusive Q can exclude overlapping pairs from finite, complete
 candidate-address sets; marginal set overlap alone is not an actual alias. Without
 that joint entitlement, overlap still rejects. Loaded payload snapshots have separate
 coordinates from their reference-valued carriers, so exchanging T does not overwrite
-the captured &mut T argument's authority or lifecycle.
+the captured mut T argument's authority or lifecycle.
 
 Pending reference addresses freeze during preparation, before later operands can
 rebind their source descriptors. Address positions are separate from recursively

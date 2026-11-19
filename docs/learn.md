@@ -8,14 +8,14 @@ checking alone does not require the native toolchain.
 ## Own a value or borrow access
 
 A parameter `data: Bytes` owns a value. Passing an existing Bytes transfers it;
-the caller cannot keep using that owner. A parameter `data: &Bytes` receives a
+the caller cannot keep using that owner. A parameter `data: ref Bytes` receives a
 shared reference: the caller lends access and retains ownership. Ordinary calls
 spell that choice explicitly.
 
 Save this as `ownership.vro`:
 
 ```vero
-fn measure(data: &Bytes) -> int {
+fn measure(data: ref Bytes) -> int {
     data.len()
 }
 
@@ -27,7 +27,7 @@ fn finish(var data: Bytes) -> Bytes {
 fn main() -> Result[I64, IoError] {
     var data = bytes()
     data.push(65)
-    let length = measure(&data)
+    let length = measure(ref data)
     let result = finish(data)
     print_int(length)?
     print_int(result.len())?
@@ -60,7 +60,7 @@ Names prefixed with `'`, such as `'data`, describe reference-validity relationsh
 not runtime arguments. Routine helpers often need no names:
 
 ```vero
-fn view(input: &Bytes) -> ByteView { input.view() }
+fn view(input: ref Bytes) -> ByteView { input.view() }
 ```
 
 The result depends on the input borrow. Function inputs/results can also omit
@@ -83,8 +83,8 @@ cloning hook. See [values and acquisition](language.md#types-and-access).
 
 ## Binding writability and reference access are different
 
-`let` prevents replacing its binding; `var` permits it. `&T` grants shared access;
-`&mut T` grants exclusive access to a referent. An immutable binding can hold an
+`let` prevents replacing its binding; `var` permits it. `ref T` grants shared access;
+`mut T` grants exclusive access to a referent. An immutable binding can hold an
 exclusive descriptor and use its referent without rebinding the descriptor.
 
 Only dot receivers adjust automatically: `data.len()` can borrow its receiver.
@@ -94,13 +94,13 @@ See [methods](language.md#inherent-methods).
 Pass an existing shared reference directly when that is what the function needs:
 
 ```vero
-let borrowed = &data
+let borrowed = ref data
 let length = measure(borrowed)
 ```
 
-`measure(&borrowed)` would borrow the reference's binding and produce `& &Bytes`,
-not the `&Bytes` that measure expects. Nested references are useful when an API
-really needs descriptor storage: `&mut &T` can replace which T a caller's reference
+`measure(ref borrowed)` would borrow the reference's binding and produce `ref ref Bytes`,
+not the `ref Bytes` that measure expects. Nested references are useful when an API
+really needs descriptor storage: `mut ref T` can replace which T a caller's reference
 identifies; it does not permit modifying T. A Copy view such as ByteView can also
 travel by value without copying its bytes.
 

@@ -9,7 +9,7 @@ fn native_integer_identity_composes_without_implicit_fixed_width_conversion() {
         "fn f(n:uint)->uint{n}\nfn main()->I64{let n=7;I64.from(f(n))}",
         "type Count=int\nstruct Item{offset:Count,bits:uint}\nfn main()->I64{let x=Item{offset:-1,bits:uint.MAX};I64.from(x.offset)}",
         "fn id[T](value:T)->T{value}\nfn main()->I64{let f:fnptr(int)->int=id;I64.from(f(7))}",
-        "fn change(n:&mut int)->void{deref n=deref n+1}\nfn main()->I64{var n:int=0;change(&mut n);I64.from(n)}",
+        "fn change(n:mut int)->void{deref n=deref n+1}\nfn main()->I64{var n:int=0;change(mut n);I64.from(n)}",
         "fn main()->I64{let n:int=int.MIN;match n{-9223372036854775808..=-1=>{0},0..=9223372036854775807=>{1},_=>{2}}}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -38,7 +38,7 @@ fn native_integer_identity_composes_without_implicit_fixed_width_conversion() {
 fn native_size_patterns_require_portable_catchalls() {
     for source in [
         "fn bad(n:int)->I64{match n{-9223372036854775808..=9223372036854775807=>{0}}}",
-        "fn bad(n:&uint)->I64{match n{0..=18446744073709551615=>{0}}}",
+        "fn bad(n:ref uint)->I64{match n{0..=18446744073709551615=>{0}}}",
         "fn bad()->I64{match 1{-9223372036854775808..=9223372036854775807=>{0}}}",
         "fn bad(n:int)->I64{let -9223372036854775808..=9223372036854775807=n;0}",
         "struct R{n:int}\nfn bad(r:R)->I64{let R{n:-9223372036854775808..=9223372036854775807}=r;0}",

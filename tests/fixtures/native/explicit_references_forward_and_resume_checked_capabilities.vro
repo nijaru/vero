@@ -1,38 +1,38 @@
 
 struct Row { left: I64, right: I64, data: Bytes }
-fn read(value: &I64) -> I64 { deref value }
-fn edit(value: &mut I64) -> void { deref value = deref value + 1 }
-fn field(row: &Row) -> &Bytes { &row.data }
-fn left(row: &mut Row) -> &mut I64 { &mut row.left }
-fn choose['a, 'b, 'out](a: &'a I64, b: &'b I64, first: Bool) -> &'out I64
+fn read(value: ref I64) -> I64 { deref value }
+fn edit(value: mut I64) -> void { deref value = deref value + 1 }
+fn field(row: ref Row) -> ref Bytes { ref row.data }
+fn left(row: mut Row) -> mut I64 { mut row.left }
+fn choose['a, 'b, 'out](a: ref[a] I64, b: ref[b] I64, first: Bool) -> ref[out] I64
 where 'a: 'out, 'b: 'out { if first { a } else { b } }
 fn prefix(view: ByteView, end: int) -> ByteView { view.slice(0, end) }
-fn shared_child['slot,'data](parent: &'slot &'data mut I64) -> &'slot I64 { &deref deref parent }
-fn exclusive_child['slot,'data](parent: &'slot mut &'data mut I64) -> &'slot mut I64 { &mut deref deref parent }
-fn snapshot(value: &I64, ignored: I64) -> I64 { deref value }
-fn save['a](target: &mut ByteView['a], source: ByteView['a]) -> void { deref target = source }
-fn save_child['a](target: &mut &'a I64, source: &'a I64) -> void { deref target = source }
-fn choose_taken['a](a:&'a mut I64,b:&'a mut I64,first:Bool)->&'a mut I64{
+fn shared_child['slot,'data](parent: ref[slot] mut[data] I64) -> ref[slot] I64 { ref deref deref parent }
+fn exclusive_child['slot,'data](parent: mut[slot] mut[data] I64) -> mut[slot] I64 { mut deref deref parent }
+fn snapshot(value: ref I64, ignored: I64) -> I64 { deref value }
+fn save['a](target: mut ByteView['a], source: ByteView['a]) -> void { deref target = source }
+fn save_child['a](target: mut ref[a] I64, source: ref[a] I64) -> void { deref target = source }
+fn choose_taken['a](a:mut[a] I64,b:mut[a] I64,first:Bool)->mut[a] I64{
     if first {return forward_taken(move a)}
     move b
 }
-fn roundtrip(var value:&mut I64)->&mut I64{
+fn roundtrip(var value:mut I64)->mut I64{
     var i=0
     while i<2 {value=relay_taken(move value);i=i+1}
     move value
 }
-fn forward_taken(value:&mut I64)->&mut I64{relay_taken(move value)}
-fn relay_taken(value:&mut I64)->&mut I64{move value}
+fn forward_taken(value:mut I64)->mut I64{relay_taken(move value)}
+fn relay_taken(value:mut I64)->mut I64{move value}
 fn correlated(first:Bool)->I64{
     var a=1
     var b=2
-    var parent=&mut a
-    let replacement=&mut b
+    var parent=mut a
+    let replacement=mut b
     let selected=if first{
-        let old=&mut deref parent
+        let old=mut deref parent
         parent=move replacement
         move old
-    }else{&mut deref replacement}
+    }else{mut deref replacement}
     let child=relay_taken(move selected)
     deref parent=10
     deref child=20
@@ -42,94 +42,94 @@ enum Side{Left,Right}
 fn correlated_match(side:Side)->I64{
     var a=1
     var b=2
-    var parent=&mut a
-    let replacement=&mut b
+    var parent=mut a
+    let replacement=mut b
     let child=match side{
-        Side.Left=>{let old=&mut deref parent
+        Side.Left=>{let old=mut deref parent
             parent=move replacement
             move old},
-        Side.Right=>{&mut deref replacement}}
+        Side.Right=>{mut deref replacement}}
     deref parent=30
     deref child=40
     deref parent
 }
 fn main() -> Result[I64, IoError] {
     var count = 1
-    print_i64(read(&count))?
-    edit(&mut count)
-    let whole = &mut count
-    let shared = &deref whole
+    print_i64(read(ref count))?
+    edit(mut count)
+    let whole = mut count
+    let shared = ref deref whole
     print_i64(deref shared)?
     let moved = move whole
     deref moved = deref moved + 3
-    let child = &mut deref moved
+    let child = mut deref moved
     deref child = deref child + 2
     deref moved = deref moved + 4
     print_i64(count)?
     var row = Row { left: 10, right: 20, data: bytes() }
     row.data.push(65)
-    print_view(field(&row).view())?
+    print_view(field(ref row).view())?
     print_view(b"\n")?
-    let parent = &mut row
-    let a = &mut parent.left
-    let b = &mut parent.right
+    let parent = mut row
+    let a = mut parent.left
+    let b = mut parent.right
     deref a = deref a + deref b
     deref b = deref b + 1
     print_i64(parent.left + parent.right)?
-    let selected = left(&mut deref parent)
+    let selected = left(mut deref parent)
     deref selected = deref selected + 1
     print_i64(row.left)?
-    print_i64(deref choose(&row.left, &row.right, false))?
+    print_i64(deref choose(ref row.left, ref row.right, false))?
     print_view(prefix(b"hello", 2))?
     print_view(b"\n")?
     let one = 1
     let two = 2
-    var selected_ref = &one
-    print_i64(snapshot(selected_ref, { selected_ref = &two
+    var selected_ref = ref one
+    print_i64(snapshot(selected_ref, { selected_ref = ref two
 0 }))?
     print_i64(deref selected_ref)?
     var saved = b""
-    save(&mut saved, row.data.view())
+    save(mut saved, row.data.view())
     print_view(saved)?
     print_view(b"\n")?
     var datum = 7
-    let exclusive = &mut datum
-    var saved_child = &one
-    save_child(&mut saved_child, &deref exclusive)
+    let exclusive = mut datum
+    var saved_child = ref one
+    save_child(mut saved_child, ref deref exclusive)
     print_i64(deref saved_child)?
     print_i64(deref exclusive)?
     deref exclusive = 8
     print_i64(datum)?
     var data = bytes()
     data.push(65)
-    let data_ref = &mut data
+    let data_ref = mut data
     deref data_ref = bytes()
     data_ref.push(66)
     print_view(data_ref.view())?
     print_view(b"\n")?
-    print_i64(read(&9))?
+    print_i64(read(ref 9))?
     var local = 1
-    var local_parent = &mut local
-    let local_shared = shared_child(&local_parent)
+    var local_parent = mut local
+    let local_shared = shared_child(ref local_parent)
     print_i64(deref local_shared)?
-    let local_exclusive = exclusive_child(&mut local_parent)
+    let local_exclusive = exclusive_child(mut local_parent)
     deref local_exclusive = 3
     print_i64(deref local_exclusive)?
     deref local_parent = 4
     print_i64(local)?
     var first=10
     var second=20
-    let parent_a=&mut first
-    let parent_b=&mut second
-    let first_child=&mut deref parent_a
-    let second_child=&mut deref parent_b
+    let parent_a=mut first
+    let parent_b=mut second
+    let first_child=mut deref parent_a
+    let second_child=mut deref parent_b
     let owned_selected=choose_taken(move first_child,move second_child,true)
     deref owned_selected=30
     print_i64(deref parent_a+deref parent_b)?
-    let chosen_again=choose_taken(&mut deref parent_a,&mut deref parent_b,false)
+    let chosen_again=choose_taken(mut deref parent_a,mut deref parent_b,false)
     deref chosen_again=40
     print_i64(deref parent_a+deref parent_b)?
-    let next=roundtrip(&mut deref parent_b)
+    let next=roundtrip(mut deref parent_b)
     deref next=50
     print_i64(deref parent_a+deref parent_b)?
     print_i64(correlated(true))?

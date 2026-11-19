@@ -1,21 +1,21 @@
-struct Slot['a] {item: &'a mut I64}
-struct Handle['a,'b] {slot: &'a mut Slot['b]}
+struct Slot['a] {item: mut[a] I64}
+struct Handle['a,'b] {slot: mut[a] Slot['b]}
 impl['a,'b] Drop for Handle['a,'b] {
-    fn drop(self: &mut Handle['a,'b]) -> void {
+    fn drop(self: mut Handle['a,'b]) -> void {
         deref self.slot.item = deref self.slot.item + 1
     }
 }
-fn exchange[T](slot: &mut T, incoming: T) -> T {replace(slot,incoming)}
+fn exchange[T](slot: mut T, incoming: T) -> T {replace(slot,incoming)}
 fn main() -> Result[I64,IoError] {
     var first_data=1
     var second_data=2
     {
-        var first=Slot{item:&mut first_data}
-        var second=Slot{item:&mut second_data}
+        var first=Slot{item:mut first_data}
+        var second=Slot{item:mut second_data}
         {
-            var left=Handle{slot:&mut first}
-            let right=Handle{slot:&mut second}
-            let old=exchange(&mut left,right)
+            var left=Handle{slot:mut first}
+            let right=Handle{slot:mut second}
+            let old=exchange(mut left,right)
             print_i64(deref old.slot.item)?
             print_i64(deref left.slot.item)?
         }

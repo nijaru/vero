@@ -327,22 +327,22 @@ mod tests {
         use crate::ir::borrowing::Component::{Element, Variant};
         let program = crate::check_source(r#"
 #[copy]
-enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
-fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
-fn forward['a](input:List[&'a I64])->List[&'a I64]{move input}
-fn empty_forward['a](anchor:&'a I64)->List[&'a I64]{forward(empty(anchor))}
-fn append['a](target:&mut List[&'a I64],value:&'a I64)->void{target.push(value)}
-fn install['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append(&mut target,value);target}
-fn append_ref['a,'slot](target:&'slot mut List[&'a I64],value:&'a I64)->void
+enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
+fn empty['a](anchor:ref[a] I64)->List[ref[a] I64]{list()}
+fn forward['a](input:List[ref[a] I64])->List[ref[a] I64]{move input}
+fn empty_forward['a](anchor:ref[a] I64)->List[ref[a] I64]{forward(empty(anchor))}
+fn append['a](target:mut List[ref[a] I64],value:ref[a] I64)->void{target.push(value)}
+fn install['a](value:ref[a] I64)->List[ref[a] I64]{var target:List[ref[a] I64]=list();append(mut target,value);target}
+fn append_ref['a,'slot](target:mut[slot] List[ref[a] I64],value:ref[a] I64)->void
 where 'a:'slot{target.push(value)}
-fn install_ref['a](value:&'a I64)->List[&'a I64]{var target:List[&'a I64]=list();append_ref(&mut target,value);target}
-fn make['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{
+fn install_ref['a](value:ref[a] I64)->List[ref[a] I64]{var target:List[ref[a] I64]=list();append_ref(mut target,value);target}
+fn make['a](a:ref[a] I64,b:ref[a] I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
     values.push(Choice.A(a));values.push(Choice.Empty);values.push(Choice.B(b))
     values
 }
 fn pass['a](values:List[Choice['a]])->List[Choice['a]]{move values}
-fn round['a](a:&'a I64,b:&'a I64)->List[Choice['a]]{pass(make(a,b))}
+fn round['a](a:ref[a] I64,b:ref[a] I64)->List[Choice['a]]{pass(make(a,b))}
 fn main()->I64{0}
 "#).unwrap();
         for (name, paths) in [
@@ -416,32 +416,32 @@ fn main()->I64{0}
         let program = crate::check_source(
             r#"
 #[copy]
-enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
+enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
 struct Rows['a]{values:List[Choice['a]]}
-fn none['a](anchor:&'a I64)->List[Choice['a]]{
+fn none['a](anchor:ref[a] I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list();values.push(Choice.Empty);values
 }
-fn only_b['a](anchor:&'a I64)->List[Choice['a]]{
+fn only_b['a](anchor:ref[a] I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor));values
 }
-fn unknown['a](anchor:&'a I64)->List[Choice['a]]{unknown(anchor)}
-fn poison['a](anchor:&'a I64)->List[Choice['a]]{
+fn unknown['a](anchor:ref[a] I64)->List[Choice['a]]{unknown(anchor)}
+fn poison['a](anchor:ref[a] I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list();values.push(Choice.Empty);values.push(unknown(anchor)[0]);values
 }
-fn relay_rows['a,'slot](rows:&'slot Rows['a])->&'slot Rows['a]
+fn relay_rows['a,'slot](rows:ref[slot] Rows['a])->ref[slot] Rows['a]
 where 'a:'slot{relay_rows(rows)}
-fn read_relay['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
+fn read_relay['a,'slot](anchor:ref[a] I64,slot:ref[slot] I64)->Choice['a]
 where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
-    let selected=relay_rows(&rows)
+    let selected=relay_rows(ref rows)
     selected.values[0]
 }
-fn independent['a,'slot](anchor:&'a I64,slot:&'slot I64)->Choice['a]
+fn independent['a,'slot](anchor:ref[a] I64,slot:ref[slot] I64)->Choice['a]
 where 'a:'slot{
     var values:List[Choice['a]]=list();values.push(Choice.B(anchor))
     let rows=Rows{values:move values}
-    let selected=relay_rows(&rows)
+    let selected=relay_rows(ref rows)
     let ignored=selected.values[0]
     rows.values[0]
 }
@@ -496,16 +496,16 @@ fn main()->I64{0}
         // These hypothetical recursive producers are checker-only.
         let program = crate::check_source(r#"
 #[copy]
-enum Choice['a]{Empty,A(&'a I64),B(&'a I64)}
-fn unknown_choice['a](anchor:&'a I64)->List[Choice['a]]{unknown_choice(anchor)}
-fn unknown['a](anchor:&'a I64)->List[&'a I64]{unknown(anchor)}
-fn never['a](anchor:&'a I64)->List[&'a I64]{loop{}}
-fn empty['a](anchor:&'a I64)->List[&'a I64]{list()}
-fn select['a](left:List[&'a I64],right:List[&'a I64],flag:Bool)->List[&'a I64]{if flag{left}else{right}}
-fn mixed['a](anchor:&'a I64)->List[&'a I64]{select(empty(anchor),unknown(anchor),true)}
-fn clear['a](target:&mut List[&'a I64])->void{deref target=list()}
-fn cleared_unknown['a](anchor:&'a I64)->List[&'a I64]{var target=unknown(anchor);clear(&mut target);target}
-fn poisoned['a](anchor:&'a I64)->List[Choice['a]]{
+enum Choice['a]{Empty,A(ref[a] I64),B(ref[a] I64)}
+fn unknown_choice['a](anchor:ref[a] I64)->List[Choice['a]]{unknown_choice(anchor)}
+fn unknown['a](anchor:ref[a] I64)->List[ref[a] I64]{unknown(anchor)}
+fn never['a](anchor:ref[a] I64)->List[ref[a] I64]{loop{}}
+fn empty['a](anchor:ref[a] I64)->List[ref[a] I64]{list()}
+fn select['a](left:List[ref[a] I64],right:List[ref[a] I64],flag:Bool)->List[ref[a] I64]{if flag{left}else{right}}
+fn mixed['a](anchor:ref[a] I64)->List[ref[a] I64]{select(empty(anchor),unknown(anchor),true)}
+fn clear['a](target:mut List[ref[a] I64])->void{deref target=list()}
+fn cleared_unknown['a](anchor:ref[a] I64)->List[ref[a] I64]{var target=unknown(anchor);clear(mut target);target}
+fn poisoned['a](anchor:ref[a] I64)->List[Choice['a]]{
     var values:List[Choice['a]]=list()
     values.push(Choice.A(anchor));values.push(unknown_choice(anchor)[0])
     values
@@ -547,25 +547,25 @@ fn main()->I64{0}
         // Rooted recursive relays preserve the input contract on returning
         // executions; source-less weak ancestors remain a separate obligation.
         let program = crate::check_source(r#"
-struct Row['a]{values:List[&'a I64]}
+struct Row['a]{values:List[ref[a] I64]}
 #[copy]
-enum Opt['a]{None,Some(&'a I64)}
-fn ghost['a](v:&'a List[&'a I64])->&'a List[&'a I64]{ghost(v)}
-fn ghost_row['a](v:&'a Row['a])->&'a Row['a]{ghost_row(v)}
-fn ghost_opt['a,'slot](v:&'slot Opt['a])->&'slot Opt['a] where 'a:'slot{ghost_opt(v)}
-fn ghost_value['a](a:&'a I64)->Opt['a]{ghost_value(a)}
-fn copy_after_match['a](a:&'a I64)->Opt['a]{
+enum Opt['a]{None,Some(ref[a] I64)}
+fn ghost['a](v:ref[a] List[ref[a] I64])->ref[a] List[ref[a] I64]{ghost(v)}
+fn ghost_row['a](v:ref[a] Row['a])->ref[a] Row['a]{ghost_row(v)}
+fn ghost_opt['a,'slot](v:ref[slot] Opt['a])->ref[slot] Opt['a] where 'a:'slot{ghost_opt(v)}
+fn ghost_value['a](a:ref[a] I64)->Opt['a]{ghost_value(a)}
+fn copy_after_match['a](a:ref[a] I64)->Opt['a]{
     let value=ghost_value(a)
-    match ghost_opt(&value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
+    match ghost_opt(ref value){Opt.None=>{value},Opt.Some(_)=>{Opt.None}}
 }
-fn collect['a](v:&'a List[&'a I64])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost(v)[0]);out}
-fn field['a](v:&'a Row['a])->List[&'a I64]{var out:List[&'a I64]=list();out.push(ghost_row(v).values[0]);out}
-fn independent['a](v:&'a List[&'a I64])->List[&'a I64]{let ignored=ghost(v)[0];var out:List[&'a I64]=list();out.push(v[0]);out}
-fn copied_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;deref ghost_opt(&value)}
-fn direct_empty['a](anchor:&'a I64)->Opt['a]{let value:Opt['a]=Opt.None;deref (&value)}
-struct Edit['a]{value:&'a mut I64}
-fn id['a,'slot](p:&'slot mut Edit['a])->&'slot mut Edit['a] where 'a:'slot{move p}
-fn current['a,'slot](p:&'slot mut Edit['a])->I64 where 'a:'slot{
+fn collect['a](v:ref[a] List[ref[a] I64])->List[ref[a] I64]{var out:List[ref[a] I64]=list();out.push(ghost(v)[0]);out}
+fn field['a](v:ref[a] Row['a])->List[ref[a] I64]{var out:List[ref[a] I64]=list();out.push(ghost_row(v).values[0]);out}
+fn independent['a](v:ref[a] List[ref[a] I64])->List[ref[a] I64]{let ignored=ghost(v)[0];var out:List[ref[a] I64]=list();out.push(v[0]);out}
+fn copied_empty['a](anchor:ref[a] I64)->Opt['a]{let value:Opt['a]=Opt.None;deref ghost_opt(ref value)}
+fn direct_empty['a](anchor:ref[a] I64)->Opt['a]{let value:Opt['a]=Opt.None;deref (ref value)}
+struct Edit['a]{value:mut[a] I64}
+fn id['a,'slot](p:mut[slot] Edit['a])->mut[slot] Edit['a] where 'a:'slot{move p}
+fn current['a,'slot](p:mut[slot] Edit['a])->I64 where 'a:'slot{
     let chosen=id(move p)
     deref chosen.value=deref chosen.value+1
     deref chosen.value
@@ -608,9 +608,9 @@ fn main()->I64{0}
         }
         let error = crate::check_source(
             r#"
-struct Edit['a]{value:&'a mut I64}
-fn ghost()->&'static Edit['static]{ghost()}
-fn read['a,'slot](p:&'slot Edit['a])->I64 where 'a:'slot{deref ghost().value}
+struct Edit['a]{value:mut[a] I64}
+fn ghost()->ref[static] Edit['static]{ghost()}
+fn read['a,'slot](p:ref[slot] Edit['a])->I64 where 'a:'slot{deref ghost().value}
 fn main()->I64{0}
 "#,
         )
@@ -622,16 +622,16 @@ fn main()->I64{0}
     #[test]
     fn unconditional_data_requires_every_exit_and_current_payload_presence() {
         let program=crate::check_source(r#"
-fn same['a](p:&'a mut I64)->&'a mut I64{move p}
-fn forwarded['a](p:&'a mut I64)->&'a mut I64{same(move p)}
-fn choose['a](p:&'a mut I64,q:&'a mut I64,flag:Bool)->&'a mut I64{if flag{move p}else{move q}}
-fn optional['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{if flag{Ok(p)}else{Err(IoError.Read)}}
-fn certain['a](p:&'a I64)->Result[&'a I64,IoError]{Ok(p)}
-fn opaque['a](p:&'a I64)->Result[&'a I64,IoError]{certain(p)}
-fn frozen['a](old:&mut &'a I64,replacement:&'a I64)->&'a I64{let result=deref old;deref old=move replacement;result}
-fn early['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{if flag{return Err(IoError.Read)};Ok(p)}
-fn propagated['a](p:&'a I64,flag:Bool)->Result[&'a I64,IoError]{optional(p,flag)?;Ok(p)}
-fn cycle['a](p:&'a mut I64)->&'a mut I64{cycle(move p)}
+fn same['a](p:mut[a] I64)->mut[a] I64{move p}
+fn forwarded['a](p:mut[a] I64)->mut[a] I64{same(move p)}
+fn choose['a](p:mut[a] I64,q:mut[a] I64,flag:Bool)->mut[a] I64{if flag{move p}else{move q}}
+fn optional['a](p:ref[a] I64,flag:Bool)->Result[ref[a] I64,IoError]{if flag{Ok(p)}else{Err(IoError.Read)}}
+fn certain['a](p:ref[a] I64)->Result[ref[a] I64,IoError]{Ok(p)}
+fn opaque['a](p:ref[a] I64)->Result[ref[a] I64,IoError]{certain(p)}
+fn frozen['a](old:mut ref[a] I64,replacement:ref[a] I64)->ref[a] I64{let result=deref old;deref old=move replacement;result}
+fn early['a](p:ref[a] I64,flag:Bool)->Result[ref[a] I64,IoError]{if flag{return Err(IoError.Read)};Ok(p)}
+fn propagated['a](p:ref[a] I64,flag:Bool)->Result[ref[a] I64,IoError]{optional(p,flag)?;Ok(p)}
+fn cycle['a](p:mut[a] I64)->mut[a] I64{cycle(move p)}
 fn main()->I64{0}
 "#).unwrap();
         let data = |name: &str| {
@@ -660,16 +660,16 @@ fn main()->I64{0}
         let program = crate::check_source(
             r#"
 #[copy]
-enum Opt['a]{None,Some(&'a I64)}
-fn unwrap['a](v:Opt['a])->&'a I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
-fn choose['a](unused:&'a I64,v:Opt['a])->&'a I64{unwrap(v)}
-fn absent['a](unused:&'a I64)->&'a I64{let empty:Opt['a]=Opt.None;choose(unused,empty)}
-fn nested['a](unused:&'a I64,v:Opt['a])->&'a I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
-enum Wrapper['a]{None,Some(&'a Opt['a])}
-fn select['a](unused:&'a I64,wrapped:Wrapper['a])->&'a I64{unused}
-fn deep['a](unused:&'a I64)->&'a I64{let empty:Wrapper['a]=Wrapper.None;select(unused,empty)}
-fn static_select(v:Opt['static])->&'static I64{unwrap(v)}
-fn static_absent()->&'static I64{let empty:Opt['static]=Opt.None;static_select(empty)}
+enum Opt['a]{None,Some(ref[a] I64)}
+fn unwrap['a](v:Opt['a])->ref[a] I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
+fn choose['a](unused:ref[a] I64,v:Opt['a])->ref[a] I64{unwrap(v)}
+fn absent['a](unused:ref[a] I64)->ref[a] I64{let empty:Opt['a]=Opt.None;choose(unused,empty)}
+fn nested['a](unused:ref[a] I64,v:Opt['a])->ref[a] I64{match v{Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
+enum Wrapper['a]{None,Some(ref[a] Opt['a])}
+fn select['a](unused:ref[a] I64,wrapped:Wrapper['a])->ref[a] I64{unused}
+fn deep['a](unused:ref[a] I64)->ref[a] I64{let empty:Wrapper['a]=Wrapper.None;select(unused,empty)}
+fn static_select(v:Opt['static])->ref[static] I64{unwrap(v)}
+fn static_absent()->ref[static] I64{let empty:Opt['static]=Opt.None;static_select(empty)}
 fn main()->I64{0}
 "#,
         )
@@ -709,9 +709,9 @@ fn main()->I64{0}
     fn exclusive_conditional_certificates_do_not_manufacture_physical_data() {
         let program = crate::check_source(
             r#"
-enum Hold['a]{Empty,Full(&'a mut I64)}
-fn unwrap['a](v:Hold['a])->&'a mut I64{match v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
-fn phantom()->&'static mut I64{let empty:Hold['static]=Hold.Empty;unwrap(move empty)}
+enum Hold['a]{Empty,Full(mut[a] I64)}
+fn unwrap['a](v:Hold['a])->mut[a] I64{match v{Hold.Empty=>{loop{}},Hold.Full(p)=>{move p}}}
+fn phantom()->mut[static] I64{let empty:Hold['static]=Hold.Empty;unwrap(move empty)}
 fn main()->I64{0}
 "#,
         )
@@ -741,19 +741,19 @@ fn main()->I64{0}
     fn finite_conditional_data_preserves_absence_without_publishing_authority() {
         let program=crate::check_source(r#"
 #[copy]
-enum Opt['a]{None,Some(&'a I64)}
+enum Opt['a]{None,Some(ref[a] I64)}
 fn identity['a](v:Opt['a])->Opt['a]{v}
 fn forward['a](v:Opt['a])->Opt['a]{identity(v)}
-fn branch['a](p:&'a I64,flag:Bool)->Opt['a]{if flag{Opt.Some(p)}else{Opt.None}}
-fn stored['a](p:&'a I64,flag:Bool)->Opt['a]{var v:Opt['a]=Opt.None;if flag{v=Opt.Some(p)};v}
+fn branch['a](p:ref[a] I64,flag:Bool)->Opt['a]{if flag{Opt.Some(p)}else{Opt.None}}
+fn stored['a](p:ref[a] I64,flag:Bool)->Opt['a]{var v:Opt['a]=Opt.None;if flag{v=Opt.Some(p)};v}
 fn empty['a]()->Opt['a]{Opt.None}
 fn empty_forward['a]()->Opt['a]{let v:Opt['a]=Opt.None;identity(v)}
-fn selected['a](v:Opt['a])->&'a I64{match forward(v){Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
+fn selected['a](v:Opt['a])->ref[a] I64{match forward(v){Opt.None=>{loop{}},Opt.Some(p)=>{p}}}
 fn early['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{if flag{return Err(IoError.Read)};Ok(forward(v))}
 fn propagate['a](v:Opt['a],flag:Bool)->Result[Opt['a],IoError]{early(v,flag)?;Ok(forward(v))}
-fn clear['a](v:&mut Opt['a])->void{deref v=Opt.None}
-fn rebind['r,'a](var p:&'r mut Opt['a],next:&'r mut Opt['a],result:&'a I64)->&'a I64 where 'a:'r{deref p=Opt.None;p=move next;result}
-fn ghost()->&'static I64{ghost()}
+fn clear['a](v:mut Opt['a])->void{deref v=Opt.None}
+fn rebind['r,'a](var p:mut[r] Opt['a],next:mut[r] Opt['a],result:ref[a] I64)->ref[a] I64 where 'a:'r{deref p=Opt.None;p=move next;result}
+fn ghost()->ref[static] I64{ghost()}
 fn loop_value()->Opt['static]{loop_value()}
 fn loop_forward()->Opt['static]{loop_value()}
 fn main()->I64{0}
@@ -805,7 +805,7 @@ fn main()->I64{0}
     #[test]
     fn conditional_slot_readiness_does_not_publish_unestablished_evidence() {
         let program = crate::check_source(
-            "#[copy] enum Opt['a]{None,Some(&'a I64)}\nfn ghost()->&'static I64{ghost()}\nfn install(v:&mut Opt['static])->void{deref v=Opt.Some(ghost())}\nfn main()->I64{0}",
+            "#[copy] enum Opt['a]{None,Some(ref[a] I64)}\nfn ghost()->ref[static] I64{ghost()}\nfn install(v:mut Opt['static])->void{deref v=Opt.Some(ghost())}\nfn main()->I64{0}",
         )
         .unwrap();
         let id = program
@@ -827,9 +827,9 @@ fn main()->I64{0}
     #[test]
     fn recursive_call_contracts_do_not_bootstrap_established_result_facts() {
         for result in [
-            "&'static I64",
-            "&'static mut I64",
-            "(&'static mut I64,&'static mut I64)",
+            "ref[static] I64",
+            "mut[static] I64",
+            "(mut[static] I64,mut[static] I64)",
         ] {
             let program = crate::check_source(&format!(
                 "fn ghost()->{result}{{ghost()}}\n\
@@ -860,17 +860,10 @@ fn main()->I64{0}
 
     #[test]
     fn split_partitions_joint_access_without_grounding_source_less_producers() {
-        let view = "&'static mut Slice[int]";
+        let view = "mut[static] Slice[int]";
         let pair = format!("({view},{view})");
         let program = crate::check_source(&format!(
-            "fn ghost()->{view}{{ghost()}}\n\
-             fn make()->fnptr()->{view}{{factory}}\n\
-             fn factory()->{view}{{make()()}}\n\
-             fn direct()->{pair}{{ghost().split_at_mut(0)}}\n\
-             fn indirect()->{pair}{{factory().split_at_mut(0)}}\n\
-             fn wrap(f:fnptr()->{view})->{pair}{{f().split_at_mut(0)}}\n\
-             fn supplied['s,T](data:&'s mut Slice[T],mid:int)->(&'s mut Slice[T],&'s mut Slice[T]){{data.split_at_mut(mid)}}\n\
-             fn main()->I64{{0}}"
+            "fn ghost()->{view}{{ghost()}}\nfn make()->fnptr()->{view}{{factory}}\nfn factory()->{view}{{make()()}}\nfn direct()->{pair}{{ghost().split_at_mut(0)}}\nfn indirect()->{pair}{{factory().split_at_mut(0)}}\nfn wrap(f:fnptr()->{view})->{pair}{{f().split_at_mut(0)}}\nfn supplied['s,T](data:mut[s] Slice[T],mid:int)->(mut[s] Slice[T],mut[s] Slice[T]){{data.split_at_mut(mid)}}\nfn main()->I64{{0}}"
         )).unwrap();
         // Checker only: normal-return V/E can be vacuous, but partitioning
         // cannot manufacture an inductive data or lineage supplier.
@@ -906,25 +899,25 @@ fn main()->I64{0}
 fn step(first:Bool)->Result[I64,IoError]{
     if first {Err(IoError.Open)}else{Ok(0)}
 }
-fn propagated['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+fn propagated['a](saved:mut ByteView['a],parent:mut[a] mut Bytes,first:Bool)->Result[I64,IoError]{
     deref saved=parent.view()
     step(first)?
     deref saved=b"fixed"
     Ok(0)
 }
-fn returned['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+fn returned['a](saved:mut ByteView['a],parent:mut[a] mut Bytes,first:Bool)->Result[I64,IoError]{
     deref saved=parent.view()
     if first {return Err(IoError.Open)}
     deref saved=b"fixed"
     Ok(0)
 }
-fn cleared['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes,first:Bool)->Result[I64,IoError]{
+fn cleared['a](saved:mut ByteView['a],parent:mut[a] mut Bytes,first:Bool)->Result[I64,IoError]{
     deref saved=parent.view()
     deref saved=b"fixed"
     step(first)?
     Ok(0)
 }
-fn fallthrough['a](saved:&mut ByteView['a],parent:&'a mut &mut Bytes)->void{
+fn fallthrough['a](saved:mut ByteView['a],parent:mut[a] mut Bytes)->void{
     deref saved=parent.view()
 }
 fn main()->I64{0}

@@ -3,15 +3,15 @@
 pub struct Refusal { pub key: int }
 
 pub fn try_insertion_sort[T](
-    data: &mut Slice[T],
-    before: fnptr(&T, &T) -> Result[Bool, Refusal],
+    data: mut Slice[T],
+    before: fnptr(ref T, ref T) -> Result[Bool, Refusal],
 ) -> Result[void, Refusal] {
     var index: int = 1
     while index < data.len() {
         var slot = index
         while slot > 0 {
             let left = slot - 1
-            let smaller = before(&data[slot], &data[left])?
+            let smaller = before(ref data[slot], ref data[left])?
             if not smaller { break }
             data.swap(left, slot)
             slot = left

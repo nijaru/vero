@@ -10,7 +10,7 @@ fn record_predicates_cover_products_and_wait_for_ordinary_width_inference() {
         "struct R{a:Bool,b:Bool};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,b:true})=>{1},Ok(R{b:false,a:true})=>{2},Ok(R{a:false,b:true})=>{3},Ok(R{a:false,b:false})=>{4}}}",
         "struct R{n:U8};fn f(v:Result[R,I64])->I64{match v{Ok(R{n:0..=9})=>{1},_=>{2}}}",
         "struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn f()->I64{let v=make(Pair{a:7,b:8});match v{Ok(Pair{a:-9223372036854775808..=9223372036854775807,b:-9223372036854775808..=9223372036854775807})=>{1},Ok(_)=>{false}}}",
-        "#[copy] struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:&Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(&v);result}",
+        "#[copy] struct Pair[A,B]{a:A,b:B};fn make[T](v:T)->Result[T,Never]{Ok(v)};fn witness(v:ref Pair[U8,U16])->void{};fn f()->I64{let v=Pair{a:7,b:300};let result=match make(v){Ok(Pair{a:0..=255,b:0..=65535})=>{1},Ok(_)=>{false}};witness(ref v);result}",
     ] {
         check_source(&format!("{source}\nfn main()->I64{{0}}"))
             .unwrap_or_else(|error| panic!("{source}\n{error:?}"));
@@ -56,17 +56,17 @@ fn record_predicates_reject_holes_wrong_types_and_ownership_shortcuts() {
             "refutable",
         ),
         (
-            "struct R{a:Bool,n:Bytes};impl Drop for R{fn drop(self:&mut R)->void{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,n})=>{I64.from(n.len())},_=>{2}}}",
+            "struct R{a:Bool,n:Bytes};impl Drop for R{fn drop(self:mut R)->void{}};fn f(v:Result[R,Never])->I64{match v{Ok(R{a:true,n})=>{I64.from(n.len())},_=>{2}}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f['h,'d](v:&'h mut E['d])->&'d mut I64{match v{E.Full(R{flag:true,n})=>{n},E.Full(R{flag:false,n})=>{n},E.Empty=>{loop{}}}}",
+            "struct R{flag:Bool,n:I64};enum E['d]{Full(mut[d] R),Empty};fn f['h,'d](v:mut[h] E['d])->mut[d] I64{match v{E.Full(R{flag:true,n})=>{n},E.Full(R{flag:false,n})=>{n},E.Empty=>{loop{}}}}",
             "B003",
             "",
         ),
         (
-            "struct R{flag:Bool,n:I64};enum E['d]{Full(&'d mut R),Empty};fn f(v:&E)->void{let _=match v{E.Full(R{flag:true,n})=>{deref n=1},_=>{()}}}",
+            "struct R{flag:Bool,n:I64};enum E['d]{Full(mut[d] R),Empty};fn f(v:ref E)->void{let _=match v{E.Full(R{flag:true,n})=>{deref n=1},_=>{()}}}",
             "B004",
             "",
         ),
@@ -144,10 +144,10 @@ fn root_remaining(flag:Bool)->U8{
     match v{Choice.Value(Pair{a:0..=255,b:0..=255})=>{1},Choice.Value(_)=>{2},_=>{n}}
 }
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 struct Package{first:Trace,flag:Bool,code:U8,last:Trace}
 enum Event{Data(Package),Other(Trace)}
-fn head(count:&mut I64)->Event{
+fn head(count:mut I64)->Event{
     deref count=deref count+1
     Event.Data(Package{first:Trace{n:11},flag:true,code:40,last:Trace{n:12}})
 }
@@ -164,10 +164,10 @@ fn extract[T](v:Result[Wrap[T],Never])->T{
     match v{Ok(Wrap{code:0..=9,payload})=>{payload},Ok(Wrap{code:10..=255,payload})=>{payload}}
 }
 struct Watched{flag:Bool,code:U8,value:I64}
-impl Drop for Watched{fn drop(self:&mut Watched)->void{let _=print_i64(self.value)}}
-struct Layer['d]{inner:&'d mut Watched}
+impl Drop for Watched{fn drop(self:mut Watched)->void{let _=print_i64(self.value)}}
+struct Layer['d]{inner:mut[d] Watched}
 enum Borrow['d]{Full(Layer['d]),Empty}
-fn project['d](v:Borrow['d])->&'d mut I64{
+fn project['d](v:Borrow['d])->mut[d] I64{
     match v{
         Borrow.Full(Layer{inner:Watched{flag:true,code:0..=9,value}})=>{value},
         Borrow.Full(Layer{inner:Watched{flag:true,code:10..=255,value}})=>{value},
@@ -175,7 +175,7 @@ fn project['d](v:Borrow['d])->&'d mut I64{
         Borrow.Empty=>{loop{}}
     }
 }
-fn inspect(v:&Borrow)->I64{
+fn inspect(v:ref Borrow)->I64{
     match v{
         Borrow.Full(Layer{inner:Watched{flag:true,code:10..=255,value}})=>{deref value},
         Borrow.Full(_)=>{0},Borrow.Empty=>{0}
@@ -201,15 +201,15 @@ fn main()->Result[I64,IoError]{
     print_i64(I64.from(split_root_remaining()))?;print_i64(I64.from(split_payload_remaining()))?
     print_i64(I64.from(refined_candidate()))?
     var count=0
-    print_i64(select(head(&mut count)))?;print_i64(count)?
+    print_i64(select(head(mut count)))?;print_i64(count)?
     print_i64(select(Event.Data(Package{first:Trace{n:21},flag:false,code:40,last:Trace{n:22}})))?
     print_i64(select(Event.Other(Trace{n:29})))?
     let item=extract(Ok(Wrap{code:40,payload:Trace{n:31}}))
     print_i64(item.n)?;let _=item
     {
         var watched=Watched{flag:true,code:40,value:50}
-        let v=Borrow.Full(Layer{inner:&mut watched})
-        print_i64(inspect(&v))?
+        let v=Borrow.Full(Layer{inner:mut watched})
+        print_i64(inspect(ref v))?
         let value=project(v)
         deref value=60
     }

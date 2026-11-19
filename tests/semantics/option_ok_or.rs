@@ -22,9 +22,7 @@ fn native_ok_or_is_eager_affine_and_preserves_cleanup_publication() {
         b"",
     );
     let binary = directory.build(
-        "struct Marker{n:int};impl Drop for Marker{fn drop(self:&mut Marker)->void{let _=print_int(self.n)}};\
-         fn receiver()->Option[Marker]{let _=print_int(1);Some(Marker{n:41})};\
-         fn main()->I64{let _=receiver().ok_or({let _=print_int(2);assert(false);Marker{n:42}});0}",
+        "struct Marker{n:int};impl Drop for Marker{fn drop(self:mut Marker)->void{let _=print_int(self.n)}};fn receiver()->Option[Marker]{let _=print_int(1);Some(Marker{n:41})};fn main()->I64{let _=receiver().ok_or({let _=print_int(2);assert(false);Marker{n:42}});0}",
         "ok-or-argument-trap",
     );
     let stderr = trap::source_message(
@@ -66,7 +64,7 @@ fn ok_or_error_and_unused_error_publication_keep_actual_backings_borrowed() {
         "data.push(1)",
     );
     let source = format!(
-        "{POOL}fn main()->I64{{var backing=7;var pool=Pool.new(&mut backing);let selected=Some(1).ok_or(pool.checkout().unwrap());match selected{{Ok(_)=>{{}},Err(lease)=>{{let _=lease}}}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
+        "{POOL}fn main()->I64{{var backing=7;var pool=Pool.new(mut backing);let selected=Some(1).ok_or(pool.checkout().unwrap());match selected{{Ok(_)=>{{}},Err(lease)=>{{let _=lease}}}};backing=9;let lease=pool.checkout().unwrap();let _=deref deref lease.get();0}}"
     );
     rejected_at(&source, "B002", "live loan", "backing=9");
 }

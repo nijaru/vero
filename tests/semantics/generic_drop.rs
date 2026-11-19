@@ -10,24 +10,24 @@ fn generic_drop_instantiates_for_type_and_origin_parameters() {
     let source = r#"
 struct Marker[T] { value: I64, marker: T }
 impl[T] Drop for Marker[T] {
-    fn drop(self: &mut Marker[T]) -> void { let _=print_i64(self.value) }
+    fn drop(self: mut Marker[T]) -> void { let _=print_i64(self.value) }
 }
-struct ViewGuard['a, T] { view: &'a T, n: I64 }
+struct ViewGuard['a, T] { view: ref[a] T, n: I64 }
 impl['a, T] Drop for ViewGuard['a, T] {
-    fn drop(self: &mut ViewGuard['a, T]) -> void { let _=print_i64(self.n) }
+    fn drop(self: mut ViewGuard['a, T]) -> void { let _=print_i64(self.n) }
 }
 struct Inner[T] { value: T }
 impl[T] Drop for Inner[T] {
-    fn drop(self: &mut Inner[T]) -> void { let _=print_i64(1) }
+    fn drop(self: mut Inner[T]) -> void { let _=print_i64(1) }
 }
 struct Outer[T] { inner: Inner[T] }
 impl[T] Drop for Outer[T] {
-    fn drop(self: &mut Outer[T]) -> void { let _=print_i64(2) }
+    fn drop(self: mut Outer[T]) -> void { let _=print_i64(2) }
 }
 fn main() -> I64 {
     { let marker = Marker { value: 9, marker: 0 } }
     let n = 7
-    { let guard = ViewGuard { view: &n, n: 5 } }
+    { let guard = ViewGuard { view: ref n, n: 5 } }
     { let outer = Outer { inner: Inner { value: 7 } } }
     0
 }
@@ -63,14 +63,7 @@ fn unused_layouts_and_hooks_do_not_select_generic_cleanup() {
         ),
     ] {
         let source = format!(
-            "struct G[{parameter}] {{ n: I64 }}\n\
-             impl[T] Drop for G[T] {{ fn drop(self: &mut G[T]) -> void {{ {body} }} }}\n\
-             fn unused() -> void {{ let g: G[I64] = G {{ n: 0 }} }}\n\
-             struct Unused {{ g: G[I64] }}\n\
-             struct UnusedHook {{}}\n\
-             impl Drop for UnusedHook {{ fn drop(self: &mut UnusedHook) -> void {{ let g: G[I64] = G {{ n: 0 }} }} }}\n\
-             fn phantom[T]() -> I64 {{ 0 }}\n\
-             fn main() -> I64 {{ phantom[G[I64]]() }}"
+            "struct G[{parameter}] {{ n: I64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\nfn unused() -> void {{ let g: G[I64] = G {{ n: 0 }} }}\nstruct Unused {{ g: G[I64] }}\nstruct UnusedHook {{}}\nimpl Drop for UnusedHook {{ fn drop(self: mut UnusedHook) -> void {{ let g: G[I64] = G {{ n: 0 }} }} }}\nfn phantom[T]() -> I64 {{ 0 }}\nfn main() -> I64 {{ phantom[G[I64]]() }}"
         );
         let binary = directory.build(&source, name);
         expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
@@ -84,7 +77,7 @@ fn selected_cleanup_growth_diagnoses_without_rejecting_symbolic_source() {
         ("direct", "", "let x: G[List[T]] = G { n: 0 }"),
         (
             "mutual",
-            "struct H[T:Sized] { n: I64 }\nimpl[T] Drop for H[T] { fn drop(self: &mut H[T]) -> void { let g: G[T] = G { n: 0 } } }",
+            "struct H[T:Sized] { n: I64 }\nimpl[T] Drop for H[T] { fn drop(self: mut H[T]) -> void { let g: G[T] = G { n: 0 } } }",
             "let h: H[List[T]] = H { n: 0 }",
         ),
         (
@@ -94,9 +87,7 @@ fn selected_cleanup_growth_diagnoses_without_rejecting_symbolic_source() {
         ),
     ] {
         let source = format!(
-            "struct G[T:Sized] {{ n: I64 }}\n\
-             impl[T] Drop for G[T] {{ fn drop(self: &mut G[T]) -> void {{ {body} }} }}\n\
-             {extra}\nfn main() -> I64 {{ let g: G[I64] = G {{ n: 0 }}; 0 }}"
+            "struct G[T:Sized] {{ n: I64 }}\nimpl[T] Drop for G[T] {{ fn drop(self: mut G[T]) -> void {{ {body} }} }}\n{extra}\nfn main() -> I64 {{ let g: G[I64] = G {{ n: 0 }}; 0 }}"
         );
         check_source(&source).unwrap_or_else(|error| panic!("{name}: {error:?}"));
         let path = directory.write(&format!("{name}.vro"), source);

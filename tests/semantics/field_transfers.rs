@@ -148,7 +148,7 @@ const PRODUCTS: &str = "struct Empty{};struct Pair{left:Empty,right:Empty};struc
 fn partial_storage_is_not_a_ready_whole_and_missing_ancestors_cannot_be_rebuilt() {
     for (body, code, selected) in [
         ("let p=pair();let left=p.left;let _=p", "B001", "p"),
-        ("let p=pair();let left=p.left;let _=&p", "B001", "&p"),
+        ("let p=pair();let left=p.left;let _=ref p", "B001", "ref p"),
         (
             "let p=pair();let left=p.left;let again=p.left",
             "B001",
@@ -200,7 +200,7 @@ fn partial_storage_is_not_a_ready_whole_and_missing_ancestors_cannot_be_rebuilt(
 fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
     for body in [
         "let p=pair();let left=p.left;let right=p.right",
-        "let p=pair();let left=p.left;let right=&p.right;let _=right",
+        "let p=pair();let left=p.left;let right=ref p.right;let _=right",
         "var p=pair();let left=p.left;p.left=Empty{};let whole=p",
         "var p=Outer{inner:pair(),last:Empty{}};let inner=p.inner;p.inner=pair();let whole=p",
         "var p=pair();if flag{let left=p.left};p.left=Empty{};let whole=p",
@@ -231,21 +231,21 @@ fn sibling_access_copy_proofs_and_subtree_repairs_follow_source_acquisition() {
 fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
     for (source, code) in [
         (
-            "struct Owner{data:Bytes};impl Drop for Owner{fn drop(self:&mut Owner)->void{let extracted=self.data}}",
+            "struct Owner{data:Bytes};impl Drop for Owner{fn drop(self:mut Owner)->void{let extracted=self.data}}",
             "B001",
         ),
         (
-            "struct E{};struct Read['a]{owner:&'a Bytes};impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->void{let owner=bytes();let p=P{read:Read{owner:&owner},empty:E{}};let moved=p.empty;let taken=owner}",
+            "struct E{};struct Read['a]{owner:ref[a] Bytes};impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{let _=self.owner.len()}};struct P['a]{read:Read['a],empty:E};fn f()->void{let owner=bytes();let p=P{read:Read{owner:ref owner},empty:E{}};let moved=p.empty;let taken=owner}",
             "B002",
         ),
-        ("struct E{};struct P{e:E};fn f(p:&mut P)->E{p.e}", "B001"),
+        ("struct E{};struct P{e:E};fn f(p:mut P)->E{p.e}", "B001"),
         ("struct E{};fn f(var items:List[E])->E{items[0]}", "B001"),
         (
-            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->void{}};fn f(p:P)->E{p.e}",
+            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:mut P)->void{}};fn f(p:P)->E{p.e}",
             "B001",
         ),
         (
-            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:&mut P)->void{}};struct O{p:P};fn f(o:O)->E{o.p.e}",
+            "struct E{};struct P{e:E};impl Drop for P{fn drop(self:mut P)->void{}};struct O{p:P};fn f(o:O)->E{o.p.e}",
             "B001",
         ),
         (
@@ -253,11 +253,11 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
             "B003",
         ),
         (
-            "struct H['a]{p:&'a mut int};fn f()->int{var n:int=0;let h=H{p:&mut n};let child=&mut deref h.p;let moved=h.p;deref child}",
+            "struct H['a]{p:mut[a] int};fn f()->int{var n:int=0;let h=H{p:mut n};let child=mut deref h.p;let moved=h.p;deref child}",
             "B002",
         ),
         (
-            "struct P['a]{first:&'a mut int,second:&'a mut int};fn f()->int{var n:int=0;let p=&mut n;let _=(P{first:&mut deref p,second:&mut deref p}).first;0}",
+            "struct P['a]{first:mut[a] int,second:mut[a] int};fn f()->int{var n:int=0;let p=mut n;let _=(P{first:mut deref p,second:mut deref p}).first;0}",
             "B002",
         ),
     ] {
@@ -273,13 +273,13 @@ fn only_owned_field_edges_may_have_holes_and_hooks_keep_intact_ancestors() {
     assert_eq!(error.code, "B002");
     assert_eq!(error.span.start, captured.rfind("r.rows").unwrap());
     assert_eq!(&captured[error.span.start..error.span.end], "r.rows");
-    check_source("struct Hook{n:int};impl Drop for Hook{fn drop(self:&mut Hook)->void{}};struct P{hook:Hook};fn f(p:P)->Hook{p.hook};fn copy(p:&Hook)->int{p.n}").unwrap();
+    check_source("struct Hook{n:int};impl Drop for Hook{fn drop(self:mut Hook)->void{}};struct P{hook:Hook};fn f(p:P)->Hook{p.hook};fn copy(p:ref Hook)->int{p.n}").unwrap();
 }
 
 #[test]
 fn zero_sized_drop_fields_have_distinct_logical_flags() {
     let directory = Directory::new();
-    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:&mut A)->void{let _=print_int(1)}};impl Drop for B{fn drop(self:&mut B)->void{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[I64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
+    let source = "struct A{};struct B{};impl Drop for A{fn drop(self:mut A)->void{let _=print_int(1)}};impl Drop for B{fn drop(self:mut B)->void{let _=print_int(2)}};struct P{a:A,b:B};fn main()->Result[I64,IoError]{{let p=P{a:A{},b:B{}};let extracted=p.a;print_int(0)?};Ok(0)}";
     let binary = directory.build(source, "zero-fields");
     expect(
         &Command::new(binary).output().unwrap(),

@@ -3,15 +3,15 @@ import "pool.vro" as resources
 type Maybe[T] = Option[T]
 
 struct Ticket['a] {
-    drops: &'a mut int
+    drops: mut[a] int
 }
 impl ['a] Drop for Ticket['a] {
-    fn drop(self: &mut Ticket['a]) -> void {
+    fn drop(self: mut Ticket['a]) -> void {
         deref self.drops = deref self.drops + 1
     }
 }
 
-fn make_error['a](drops: &'a mut int, built: &mut int) -> Ticket['a] {
+fn make_error['a](drops: mut[a] int, built: mut int) -> Ticket['a] {
     deref built = deref built + 1
     Ticket {drops}
 }
@@ -21,11 +21,11 @@ fn accounting(present: Bool) -> void {
     var error_drops = 0
     var built = 0
     let candidate = if present {
-        Some(Ticket {drops: &mut item_drops})
+        Some(Ticket {drops: mut item_drops})
     } else {
         None
     }
-    let selected = candidate.ok_or(make_error(&mut error_drops, &mut built))
+    let selected = candidate.ok_or(make_error(mut error_drops, mut built))
     assert(built == 1)
     match selected {
         Ok(item) => {
@@ -50,7 +50,7 @@ struct Marker {
     n: int
 }
 impl Drop for Marker {
-    fn drop(self: &mut Marker) -> void {
+    fn drop(self: mut Marker) -> void {
         let _ = print_int(self.n)
     }
 }
@@ -83,9 +83,9 @@ fn publication() -> void {
     var backing = 10
     var outgoing = 1
     {
-        var pool = resources.Pool.new(&mut backing)
+        var pool = resources.Pool.new(mut backing)
         let lease = pool.checkout().unwrap()
-        let selected = Some(&mut outgoing).ok_or(lease)
+        let selected = Some(mut outgoing).ok_or(lease)
         match selected {
             Ok(n) => {
                 deref n = 7
@@ -117,7 +117,7 @@ fn publication() -> void {
     let _ = print_int(backing)
 }
 
-fn lookup['s](data: &'s Slice[int], index: int) -> Result[&'s int, int] {
+fn lookup['s](data: ref[s] Slice[int], index: int) -> Result[ref[s] int, int] {
     Ok(data.get(index).ok_or(99)?)
 }
 

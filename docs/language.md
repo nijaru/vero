@@ -174,19 +174,19 @@ or imports.
 
 ```vero
 fn identity[T](value: T) -> T { value }
-fn reference[T](value: &T) -> &T { value }
-fn copied[T: Copy](value: &T) -> T { deref value }
+fn reference[T](value: ref T) -> ref T { value }
+fn copied[T: Copy](value: ref T) -> T { deref value }
 fn discard[T](value: T) -> void {}
 fn choose[T](first: Bool, left: T, right: T) -> T {
     if first { left } else { right }
 }
-fn overwrite[T](target: &mut T, value: T) -> void { deref target = value }
+fn overwrite[T](target: mut T, value: T) -> void { deref target = value }
 fn main() -> I64 {
     var data = choose(true, bytes(), bytes())
-    overwrite(&mut data, bytes())
+    overwrite(mut data, bytes())
     discard(data)
     let n: U8 = identity(7)
-    I64.from(copied(reference(&n)))
+    I64.from(copied(reference(ref n)))
 }
 ```
 
@@ -195,7 +195,7 @@ There is no universal implicit bound: reference-only and unused type parameters 
 unrestricted. Owned parameters/results, inline fields and List/Result formation
 publish their Sized requirements from the whole written interface before body
 checking. Transparent aliases preserve these requirements. A body-only need, such
-as `swap` through two `&mut T` parameters, requires an explicit bound. Copy implies
+as `swap` through two `mut T` parameters, requires an explicit bound. Copy implies
 Sized, not the reverse. Callback value positions place their requirements in the
 callback's invocation domain, not the enclosing function's assumptions.
 `Slice[T]` is an unsized referent with Sized elements. Reference-only generics can
@@ -216,7 +216,7 @@ the interface does not promise their original positions. Records add their store
 occurrences, and variants require only what every possible result case contains.
 Each type parameter is checked separately. An initialized mutable whole-value slot
 counts once before the call and once on return. Thus
-`fn exchange[T](slot:&mut T,value:T)->T` preserves both T occurrences across its
+`fn exchange[T](slot:mut T,value:T)->T` preserves both T occurrences across its
 result and continuing slot, without promising which goes where. The reference is
 not an additional T owner. Shared references and nested reference inventories do
 not qualify. A Copy bound needs no such conservation because it excludes custom
@@ -333,8 +333,8 @@ boundary. For example:
 
 ```vero
 struct Diagnostic{code:I64}
-struct Rejected['diag,T]{item:T,state:T,diagnostic:&'diag Diagnostic}
-fn attempt['diag,T](good:Bool,diagnostic:&'diag Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
+struct Rejected['diag,T]{item:T,state:T,diagnostic:ref[diag] Diagnostic}
+fn attempt['diag,T](good:Bool,diagnostic:ref[diag] Diagnostic,item:T,state:T)->Result[T,Rejected['diag,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
 fn recover['diag,T](input:Result[T,Rejected['diag,T]])->T{
@@ -356,14 +356,14 @@ not the opaque T suppliers. An unrefined outcome above retains the diagnostic lo
 after recovery the diagnostic may be mutated while the returned T lives, unless T
 or another holder independently retains it. A copied diagnostic view can outlive
 the carrier without borrowing the carrier's descriptor storage. A relay of
-`Result[T,&'diag Diagnostic]` preserves the same distinction even when its incoming
+`Result[T,ref[diag] Diagnostic]` preserves the same distinction even when its incoming
 alternative contains no diagnostic.
 
 Builtin `ByteView` and `TextView` values also contribute no opaque owner, while
 retaining their actual backing loans. Metadata records/sums can contain these views
 and further Shared references to the same closed metadata. An affine diagnostic
 record with a borrowed message can accompany the rejected Ts by value or through
-`&'slot Diagnostic['data]`; no nominal Copy promise is needed. Copying its stored
+`ref[slot] Diagnostic['data]`; no nominal Copy promise is needed. Copying its stored
 message preserves the message's data origin, not a loan of the diagnostic's slot.
 The copy can outlive the diagnostic and any intermediate Shared descriptor slots,
 including when read through an optional metadata field.
@@ -380,7 +380,7 @@ for every optional message field. Joint results remain usable across named helpe
 boundaries, including metadata supplied from static literals when all incoming
 message fields are absent; this does not release old suppliers or parent loans.
 
-The same rule covers top-level controls such as `good:&Bool` and `good:&Decision`
+The same rule covers top-level controls such as `good:ref Bool` and `good:ref Decision`
 for `struct Decision{allow:Bool}`. The referent need not be Copy. These descriptors
 still undergo ordinary acquisition and remain held through discarded-owner cleanup.
 Only invocation-local descriptors end with the call: passing a shared copy does
@@ -394,10 +394,10 @@ values or owning primitive resources. An affine diagnostic needs no Copy promise
 Ordinary scalar/tag writes and Shared-descriptor slot replacement still occur; they invalidate
 prior presence observations and retain every eligible old/new supplier. A helper's
 private replacement does not prove that the old message backing is released, nor
-that an initially absent field stays absent. An `&mut Diagnostic` can update its
+that an initially absent field stays absent. An `mut Diagnostic` can update its
 counter and borrowed message while transferring resource owners, then end
 independently of the returned T. Passing a named exclusive descriptor transfers
-it; use `&mut deref parent` to create a child when the parent must remain usable after
+it; use `mut deref parent` to create a child when the parent must remain usable after
 recovery.
 
 Borrowed nominal metadata may have Drop while remaining within that Shared-only
@@ -451,7 +451,7 @@ outside this finite bound.
 One continuing optional slot also supports this bound:
 
 ```vero
-fn retain[T](keep:Bool,slot:&mut Result[T,I64])->void{
+fn retain[T](keep:Bool,slot:mut Result[T,I64])->void{
     if not keep{deref slot=Err(0)}
 }
 ```
@@ -564,7 +564,7 @@ borrow-free payloads also forward through helpers and return those owners to the
 original pools on cleanup. Leases of Shared-only borrowing payloads, including
 ByteView and records with observing Drop hooks, also compose in collections.
 Copied shared views retain their backing loans independently of the leases and pools.
-Concrete collections of `Lease[&mut Bytes]` also forward and return borrowed buffers
+Concrete collections of `Lease[mut Bytes]` also forward and return borrowed buffers
 to reusable pools; the pools continue retaining the original backing loans.
 The [current-spelling Option-based Pool/Lease](../tests/fixtures/option_resources/pool.vro)
 also runs through an imported caller: ordinary as_ref/as_mut/unwrap getters, ready
@@ -614,8 +614,8 @@ recursive borrowed schemas remain restricted.
 Current types include void, Bool, int/uint, I8/I16/I32/I64, U8/U16/U32/U64, F32/F64, Never,
 Bytes, List[T], Slice[T], Result[T,E], structural tuples, nominal records/enums,
 ByteView, TextView, shared and exclusive references, and the builtin error types below. Text is a shipped
-ordinary record, not a primitive. Slice[T] has no owned value layout: use `&Slice[T]`
-or `&mut Slice[T]`, whose inline descriptors carry a data address and int length.
+ordinary record, not a primitive. Slice[T] has no owned value layout: use `ref Slice[T]`
+or `mut Slice[T]`, whose inline descriptors carry a data address and int length.
 Even an empty slice is unsized; an empty Slice[Never] is valid despite Never having
 no values. Box, arrays, and full-domain callable contracts are not
 implemented. Finite borrowing `fnptr` value types are supported.
@@ -629,7 +629,7 @@ a bare None or Some pattern binds a variable, just like any other bare name.
 
 Option is conditionally Copy when T is Copy. A known None does not make an affine
 Option copyable, and every application requires Sized T even when no payload exists.
-`as_ref(self: &Option[T]) -> Option[&T]` and its exclusive `as_mut` counterpart
+`as_ref(self: ref Option[T]) -> Option[ref T]` and its exclusive `as_mut` counterpart
 borrow the existing payload for the receiver origin; they neither acquire T nor
 manufacture a payload for None. Some references and their descendants retain the
 carrier's real loans. Ordinary consuming `unwrap(self: Option[T]) -> T` returns the
@@ -681,8 +681,8 @@ reference access:
 |---|---|
 | `x: T` | Own T in immutable local storage |
 | `var x: T` | Own T in writable local storage |
-| `x: &T` | Own a shared descriptor; access T through that descriptor |
-| `x: &mut T` | Own an exclusive descriptor; mutate T without replacing x |
+| `x: ref T` | Own a shared descriptor; access T through that descriptor |
+| `x: mut T` | Own an exclusive descriptor; mutate T without replacing x |
 
 Owning inputs copy when Copy is proved, otherwise transfer the whole affine owner.
 Replacing a parameter's local descriptor slot requires `var`; this never replaces
@@ -690,14 +690,14 @@ the caller's descriptor slot. A descriptor does not own or destroy its referent.
 The retired `mut`, `move`, and `move mut` parameter prefixes reject.
 
 ```vero
-fn size(input: &Bytes) -> int { input.len() }
-fn append(input: &mut Bytes, byte: U8) -> void { input.push(byte) }
+fn size(input: ref Bytes) -> int { input.len() }
+fn append(input: mut Bytes, byte: U8) -> void { input.push(byte) }
 fn consume(input: Bytes) -> int { input.len() }
 fn extend(var input: Bytes) -> Bytes { input.push(65); input }
 ```
 
-Write `append(&mut buffer,65)` to lend and `consume(buffer)` to transfer.
-An independently exposed `&T` input also accepts bounded shared borrowing:
+Write `append(mut buffer,65)` to lend and `consume(buffer)` to transfer.
+An independently exposed `ref T` input also accepts bounded shared borrowing:
 `size(buffer)` borrows the existing Bytes without transferring it. A matching shared
 descriptor is acquired ordinarily; otherwise the compiler selects the nearest
 matching target through safe shared/exclusive reference shells, then matching owned
@@ -711,21 +711,21 @@ active before destination evaluation, and rebinding an independent descriptor th
 does not retarget that view. Explicit type arguments, annotations and independently
 supplied result contexts can expose a shared input;
 operand-driven inference cannot turn an ordinary `T` slot into a borrow request.
-For `observe[T](a:&T,b:&T)` with unknown T, both operands contribute their immediate
-referent or storage type jointly. An `&I64` and an `& &I64` therefore conflict in either
+For `observe[T](a:ref T,b:ref T)` with unknown T, both operands contribute their immediate
+referent or storage type jointly. A `ref I64` and a `ref ref I64` therefore conflict in either
 order; `observe[I64]` permits both views. Fresh owners use ordinary temporaries without
 lifetime extension. Explicit `move` acquires the original operand before viewing it.
 
 Owning scalar inputs do not copy reference targets implicitly. Write `f(deref reference)`
-for that acquisition. An `&mut T` input transfers an existing descriptor unless the
-caller explicitly creates a child with `&mut deref parent`; it never requests an automatic
+for that acquisition. An `mut T` input transfers an existing descriptor unless the
+caller explicitly creates a child with `mut deref parent`; it never requests an automatic
 exclusive reborrow. Borrowed target-binding leaves from the accepted
 [reference-inspection contract](core-design.md#reference-inspection) remain unimplemented.
-Function and intrinsic calls defer exclusive activation for a direct outer `&mut place`
+Function and intrinsic calls defer exclusive activation for a direct outer `mut place`
 argument (including parentheses) feeding an exclusive input, and for an exclusive
-dot-receiver adjustment. A shared view of an explicit `&mut` expression instead checks
+dot-receiver adjustment. A shared view of an explicit `mut` expression instead checks
 that actual exclusive request before weakening it.
-`set_to(&mut n,n+1)` can read n while its address is reserved. Writes, moves,
+`set_to(mut n,n+1)` can read n while its address is reserved. Writes, moves,
 conflicting active exclusives, and overlapping reservations reject; shared loans
 must end before activation. All arguments complete before the call creates its
 exclusive descriptors. Stored descriptors, nested returned references, and
@@ -737,7 +737,7 @@ local descriptor supplying it is later rebound.
 Builtin mutable receivers use this same protocol: `items.push(items.len())` works
 when the element type matches, and a Copy entry can be read from a List before
 insertion into that same List. Builtin inspectors own shared descriptors or Copy
-values; private byte-mutating intrinsics take explicit `&mut Bytes` inputs.
+values; private byte-mutating intrinsics take explicit `mut Bytes` inputs.
 Initialized exchange uses the same address preparation and activation protocol.
 The old proposal to unify nonowning reads is superseded, not pending work to implement.
 
@@ -795,19 +795,19 @@ the new value on every continuing path.
 The [accepted compound assignments](core-design.md#compound-assignment) are not
 implemented: their place-first in-place call contract is distinct from plain =.
 
-`replace[T](target: &mut T,value: T) -> T` returns the initialized target's old
-owner while installing the new owner without destruction. `swap[T](left: &mut T,
-right: &mut T) -> void` exchanges nonoverlapping initialized storage. Supply explicit
-references: `replace(&mut value,next)` or a final owned `target` descriptor; use
-`&mut deref target` when retaining that descriptor. Exchanging reference descriptor slots
-uses `swap(&mut first,&mut second)`, not a pointee exchange.
+`replace[T](target: mut T,value: T) -> T` returns the initialized target's old
+owner while installing the new owner without destruction. `swap[T](left: mut T,
+right: mut T) -> void` exchanges nonoverlapping initialized storage. Supply explicit
+references: `replace(mut value,next)` or a final owned `target` descriptor; use
+`mut deref target` when retaining that descriptor. Exchanging reference descriptor slots
+uses `swap(mut first,mut second)`, not a pointee exchange.
 
 Exchange preserves invariant embedded origins; its outer reference origins are
 independent. Incoming and displaced values must be ready, including their embedded
 referents; there is no storage-only entitlement for suspended descriptors. A live
 child still protects borrowed descriptor storage independently of referent access.
 Exchange allocates/clones nothing and cannot repair missing storage. Pending inputs allow
-reads such as `replace(&mut n,n+1)`; writes to reserved storage reject. No exchange
+reads such as `replace(mut n,n+1)`; writes to reserved storage reject. No exchange
 occurs if preparation exits, and canceled reservations end before crossed cleanup.
 
 ### Function values
@@ -828,8 +828,8 @@ pointer's own inputs and never introduces an output binder. For example:
 
 ```vero
 struct Row['data] { key: ByteView['data], rank: I64 }
-type Compare = fnptr(&Row, &Row) -> Bool
-type First = for[origin a, origin b] fnptr(&'a I64, &'b I64) -> &'a I64
+type Compare = fnptr(ref Row, ref Row) -> Bool
+type First = for[origin a, origin b] fnptr(ref[a] I64, ref[b] I64) -> ref[a] I64
 ```
 
 `Compare` can compare rows with different backing-data lifetimes and can be reused
@@ -848,7 +848,7 @@ accept two independently borrowed inputs by shortening them together; a
 common-origin result cannot thereby become a result tied only to the first input.
 
 A publicly uninhabited result can adapt to another result type: for example,
-`stop[T](&T) -> Never` can form `fnptr(&I64) -> I64`, with T inferred as I64.
+`stop[T](ref T) -> Never` can form `fnptr(ref I64) -> I64`, with T inferred as I64.
 This does not equate Never with I64 or use a private body's divergence as proof.
 Ordinary context still infers unresolved source arguments, including components
 of an uninhabited result. Nested callback inputs adapt in the opposite direction
@@ -858,7 +858,7 @@ enclosing origins, when forming a named function value or passing a callback to 
 generic helper. Those origins do not become fresh per invocation.
 
 The implemented boundary includes finite borrowed reference/view/record contracts,
-generic read-only shells such as `fnptr(&T) -> &T`, finite exclusive references,
+generic read-only shells such as `fnptr(ref T) -> ref T`, finite exclusive references,
 owning Bytes/List and nominal values with Drop, structural tuple inputs/results,
 and independent nested pointers.
 Thus `fnptr() -> Bytes` is still an owning factory. Returned loans retain their
@@ -899,7 +899,7 @@ dispose of residual owners. Tuple patterns require exact arity, including `(item
 and `()`. They compose with records, variant payloads, alternatives, guards, and
 early-exit declarations under the same reference adjustment and cleanup rules.
 For example, `let (var first, second) = pair` makes only first writable;
-`let (slot,) = &mut descriptors` lends the stored component's actual slot,
+`let (slot,) = mut descriptors` lends the stored component's actual slot,
 without flattening a component that is itself a reference. Constructor patterns recurse through single payloads and record
 fields, as in `Ok(Err(code))` or
 `Holder { r: Watched.Item(n) }`. Declaration alternatives such as
@@ -916,8 +916,8 @@ writable. An explicit `var name` leaf makes only that local writable, as in
 `let Pair { left: var left, right } = pair` or `Ok(var item) => { ... }`.
 A whole `var name` match arm is a writable catchall. The modifier requires a name,
 not `_` or a record subtree. Writability controls the new slot only: it changes
-neither acquisition nor reference access. A writable `&T` slot may be rebound but
-cannot mutate T; an immutable `&mut T` slot may mutate T but cannot be rebound.
+neither acquisition nor reference access. A writable `ref T` slot may be rebound but
+cannot mutate T; an immutable `mut T` slot may mutate T but cannot be rebound.
 Root match arms and scalar leaves in record or variant payload patterns support
 integer literals/ranges and Bool literals, including nested decompositions such as
 `Header { kind: 0..=9, ready: true, .. }` and `Ok(Header { kind: 0..=9, .. })`. Integer tests in declarations,
@@ -1019,7 +1019,7 @@ add stronger requirements.
 ```vero
 struct Cell[T] { value: T }
 impl[T: Copy] Cell[T] {
-    fn duplicate(self: &Cell[T]) -> (T, T) { (self.value, self.value) }
+    fn duplicate(self: ref Cell[T]) -> (T, T) { (self.value, self.value) }
 }
 ```
 
@@ -1030,12 +1030,12 @@ target type.
 
 Dot receiver adjustment is separate from shared-input borrowing. Qualified calls
 such as `Counter.peek(counter)` use the ordinary shared-input rule; exclusive
-receivers still require an explicit argument such as `Counter.edit(&mut counter)`.
+receivers still require an explicit argument such as `Counter.edit(mut counter)`.
 
 | Receiver shape | Current dot adjustment |
 |---|---|
-| `self: &T` | Copy descriptor or shared-borrow a T place |
-| `self: &mut T` | Reborrow writable T/an existing descriptor, or transfer a fresh/explicitly moved descriptor |
+| `self: ref T` | Copy descriptor or shared-borrow a T place |
+| `self: mut T` | Reborrow writable T/an existing descriptor, or transfer a fresh/explicitly moved descriptor |
 | `self: T` | Acquire T; Copy copies, otherwise a whole owner transfers |
 
 Excess receiver shells may dereference to the declared type under access checks.
@@ -1046,10 +1046,12 @@ explicit syntax. A bound method value needs a closure, which is not implemented.
 
 ### References and function origins
 
-`&place` borrows shared; `&mut place` requires writable authority and creates exclusive
-access; `deref reference` names the target place of one reference layer. Prefix `*`
-is not a dereference operator; infix `*` remains multiplication. Field/method lookup
-follows references. Shared children
+`ref T` and `mut T` are shared and exclusive reference types. Write `ref[a] T`
+or `mut[a] T` to name an origin, or use `[_]` to request inference explicitly.
+An origin bracket belongs to the type, not to the borrowing expression.
+`ref place` borrows shared; `mut place` requires writable authority and creates exclusive
+access; `deref reference` names the target place of one reference layer. Field/method
+lookup follows references. Shared children
 suspend parent writes; exclusive children suspend conflicting reads/writes. Last use
 can end a loan without destroying storage. Relocation preserves children; replacing
 a descriptor does not retarget prior children. A shared path cannot exercise an
@@ -1083,7 +1085,7 @@ result relation. Aliases expand before choosing, and repeated
 occurrences of one omitted alias argument must agree, including retained validation
 terms. Output bounds remain obligations, not extra input assumptions. Body checking
 never retries a different default. This does not infer inner invariant relationships;
-for example, `&mut &'data mut T` generally needs the named inner data origin.
+for example, `mut mut[data] T` generally needs the named inner data origin.
 Static labels therefore do not make a borrowed result ambiguous. Filtering also
 changes the formerly selected default when a static reference competes with a
 nonstatic view: the result now follows the view. Name an explicit `'static` result
@@ -1095,7 +1097,7 @@ Implicit parameter-storage loans are call-local and cannot escape. Actual static
 borrowed value. Shared borrowing of a non-place value, such as `inspect(&1)`,
 materializes an owner for the current full expression. A view binding cannot retain
 that temporary, and numeric literals are not promoted to static storage. Exclusive
-borrowing still requires writable storage; `&mut 1` rejects.
+borrowing still requires writable storage; `mut 1` rejects.
 
 Nominal origin applications are currently invariant even where safe covariance is
 accepted for the redesign. Simple shared descriptor copies may shorten. Mutably
@@ -1201,8 +1203,8 @@ whole collection receivers. For example, an ordinary helper can repeatedly excha
 two borrowed descriptor slots without making their referents appear to alias:
 
 ```vero
-fn exchange['s, 'data](left: &'s mut &'data mut I64, right: &'s mut &'data mut I64) -> void {
-    swap(&mut deref left, &mut deref right)
+fn exchange['s, 'data](left: mut[s] mut[data] I64, right: mut[s] mut[data] I64) -> void {
+    swap(mut deref left, mut deref right)
 }
 ```
 
@@ -1214,7 +1216,7 @@ Receiver identities and addresses remain separate. This also covers concrete nes
 descriptor lists through repeated and imported helpers:
 
 ```vero
-fn forward['p, 'data](xs: List[&'p mut &'data mut I64]) -> List[&'p mut &'data mut I64] {
+fn forward['p, 'data](xs: List[mut[p] mut[data] I64]) -> List[mut[p] mut[data] I64] {
     xs
 }
 ```
@@ -1260,9 +1262,9 @@ entry/backedges; reused sites do not equate old/new descriptor identities. Finit
 chosen exclusive roots can direct assignment/calls to one of several destinations
 without retargeting earlier results; more general correlations remain conservative.
 Each reference layer has its own origin and access contract. For example,
-`& &mut T` is a shared reference to an exclusive descriptor. Retain a nested
-reference by borrowing a named descriptor (`let p = &value; let nested: & &I64 = &p`),
-not by storing `& &value`, whose inner descriptor is temporary.
+`ref mut T` is a shared reference to an exclusive descriptor. Retain a nested
+reference by borrowing a named descriptor (`let p = ref value; let nested: ref ref I64 = ref p`),
+not by storing `ref ref value`, whose inner descriptor is temporary.
 
 ## Expressions, control flow, and errors
 
@@ -1298,16 +1300,16 @@ Matching follows ordinary acquisition:
 | Form | Behavior |
 |---|---|
 | `match value` | Acquire the scrutinee: Copy or ownership transfer; owning leaves bind by value |
-| `match &value` | Shared inspection; structural patterns peel reference shells and bind leaves by shared reference |
-| `match &mut value` | Exclusive inspection; leaves bind by exclusive reference |
+| `match ref value` | Shared inspection; structural patterns peel reference shells and bind leaves by shared reference |
+| `match mut value` | Exclusive inspection; leaves bind by exclusive reference |
 
 Structural patterns peel reference shells only to reach the tested shape; a
 whole/wildcard pattern does not implicitly dereference. Through a shared parent a
-field binds `&T` even when T is Copy, and a stored `&'data mut T` binds
-`&'slot &'data mut T`; an exclusive parent yields `&'slot mut &'data mut T`. Shared
+field binds `ref T` even when T is Copy, and a stored `mut[data] T` binds
+`ref[slot] mut[data] T`; an exclusive parent yields `mut[slot] mut[data] T`. Shared
 shells clamp nested access read-only. `match reference` acquires the descriptor
 itself before structural matching, so an exclusive descriptor is transferred;
-write `match &mut deref reference` to reborrow when the original must remain usable.
+write `match mut deref reference` to reborrow when the original must remain usable.
 Pattern bindings freeze at declaration checking: specialization does not turn a
 transfer into a copy or add a shared-to-exclusive upgrade. Newly borrowed patterns
 retain type-validity evidence; transferred reference patterns use the ordinary
@@ -1619,11 +1621,11 @@ original input may duplicate it. Structured native causes/writers are not delive
 | as_bytes() | TextView -> same-origin ByteView |
 | count_scalars() | TextView -> scanned int count |
 | at(index) | Bytes/ByteView, int index -> U8 |
-| view() | Bytes -> borrowed ByteView; shared List -> &Slice[T] |
-| view_mut() | Exclusive List -> &mut Slice[T] |
+| view() | Bytes -> borrowed ByteView; shared List -> ref Slice[T] |
+| view_mut() | Exclusive List -> mut Slice[T] |
 | slice/try_slice(start,end) | Bytes/ByteView/TextView -> same-kind view or typed slice error |
-| get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[&T] / Option[&mut T] |
-| split_at_mut(mid) | Exclusive Slice[T] referent -> (&mut Slice[T], &mut Slice[T]) |
+| get(index) / get_mut(index) | Shared/exclusive List[T] or Slice[T] -> Option[ref T] / Option[mut T] |
+| split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
 | try_reserve(additional) | Mutable Bytes only, int additional count -> Result[void,alloc.AllocationError] |
@@ -1632,9 +1634,9 @@ original input may duplicate it. Structured native causes/writers are not delive
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
-`&mut Slice[T]` can therefore call it and be explicitly reborrowed with `&deref view`.
+`mut Slice[T]` can therefore call it and be explicitly reborrowed with `ref deref view`.
 Copies, helper results, and stored slice references retain the actual owner loans.
-Reference-storage leases still constrain children reached through `&mut &mut Slice[T]`.
+Reference-storage leases still constrain children reached through `mut mut Slice[T]`.
 Ending a view does not destroy elements, and an int length result retains no view loan.
 
 List and Slice `get(index)` and `get_mut(index)` are ordinary `std.slice` source
@@ -1689,17 +1691,17 @@ For example, this generic helper can return both children after its local descri
 slot ends:
 
 ```vero
-fn halves['s, T](data: &'s mut Slice[T], mid: int)
-    -> (&'s mut Slice[T], &'s mut Slice[T]) {
+fn halves['s, T](data: mut[s] Slice[T], mid: int)
+    -> (mut[s] Slice[T], mut[s] Slice[T]) {
     data.split_at_mut(mid)
 }
 ```
 
 Ordinary free-function inputs still transfer exclusive descriptors; write
-`halves(&mut deref parent, mid)` to reborrow one. The backing owner and conflicting parent
+`halves(mut deref parent, mid)` to reborrow one. The backing owner and conflicting parent
 access remain blocked until the actual children and descendants end. Implicit
 plain-reference cleanup need not dereference a suspended parent.
-An actual lease through `&'slot mut &'data mut Slice[T]` remains slot-limited;
+An actual lease through `mut[slot] mut[data] Slice[T]` remains slot-limited;
 it cannot export children freely for data or permit retargeting that borrowed slot.
 A direct owned descriptor slot gains no artificial lease, so replacing its metadata
 does not retarget old children. Shared shells never grant exclusive splitting.
@@ -1713,12 +1715,12 @@ half survives may reject. This is a current storage-summary limit, not an elemen
 bound or a consuming-split requirement.
 
 Bytes still has a dedicated representation, not List[U8] alias semantics; ByteView
-is not an alias for &Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
+is not an alias for ref Slice[U8]. `at` remains a Bytes/ByteView operation and `set`
 remains Bytes-only; List.at is removed. Array and generic slice slicing are
 not delivered.
 
 `sequence[index]` is a checked List/Slice element place. Reading an element by value
-requires Copy; `&sequence[index]` and `&mut sequence[index]` do not. Exclusive borrowing
+requires Copy; `ref sequence[index]` and `mut sequence[index]` do not. Exclusive borrowing
 and initialized indexed assignment require writable access, and assignment destroys
 the displaced element. Affine elements cannot move out, even through an exclusive
 reference. Dynamic indices do not prove disjointness for two exclusive references.
@@ -1836,7 +1838,7 @@ These delivered boundaries do not qualify the complete
 Its remaining, not-yet-implemented pattern-control forms are still migration work.
 
 A defining module may implement the compiler-known Drop trait with
-`fn drop(self: &mut Type) -> void`. It makes the type affine and runs before automatic
+`fn drop(self: mut Type) -> void`. It makes the type affine and runs before automatic
 field/payload cleanup. The hook owns an exclusive descriptor to the exact dying
 storage, not ownership of Type. It cannot be directly called, extract the referent,
 leave holes, or return an error; initialized replacement is allowed. Cleanup has
@@ -1888,7 +1890,7 @@ The [shared-view lease collection](../examples/README.md#leases-of-shared-buffer
 instead uses `Pool[ByteView]`: its Shared data may alias, and retained views or
 observing cleanup still prevent conflicting backing mutation. The
 [exclusive borrowed-buffer lease collection](../examples/README.md#leases-of-exclusive-borrowed-buffers)
-uses `Pool[&mut Bytes]`. Cleanup follows each actual member's current metadata
+uses `Pool[mut Bytes]`. Cleanup follows each actual member's current metadata
 pointer, keeping selected target effects and current pointee populations correlated.
 Concrete and generic forwarding, payload permutation, and helpers that destroy the
 list before returning an empty one preserve pool reuse. This neither assumes fixed

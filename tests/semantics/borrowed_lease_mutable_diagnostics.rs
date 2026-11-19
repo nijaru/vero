@@ -16,8 +16,8 @@ fn program(main: &str) -> String {
 
 fn staged(main: &str) -> String {
     main.replace(
-        "recovery.attempt(good, &mut diagnostic, left, right)",
-        "recovery.stage(good, recovery.Control { diagnostic: &mut diagnostic }, left, right)",
+        "recovery.attempt(good, mut diagnostic, left, right)",
+        "recovery.stage(good, recovery.Control { diagnostic: mut diagnostic }, left, right)",
     )
 }
 
@@ -91,7 +91,7 @@ fn mutable_metadata_cannot_preserve_pre_call_tag_assumptions() {
         let source = original.replace(
             needle,
             &format!(
-                "            let selected = match &diagnostic.phase {{\n                Phase.Fresh(_) => {{ &tag_right }}, Phase.Advanced(_) => {{ &tag_left }}\n            }}\n            tag_left = 21\n            print_i64(deref selected)?\n{needle}"
+                "            let selected = match ref diagnostic.phase {{\n                Phase.Fresh(_) => {{ref tag_right }}, Phase.Advanced(_) => {{ref tag_left }}\n            }}\n            tag_left = 21\n            print_i64(deref selected)?\n{needle}"
             ),
         );
         reject_at(&source, "B002", "tag_left = 21", "tag_left");
@@ -103,17 +103,17 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
     let parent = MAIN
         .replace(
             "    {\n        var a",
-            "    let parent = &mut diagnostic\n    {\n        var a",
+            "    let parent = mut diagnostic\n    {\n        var a",
         )
         .replace(
-            "&mut diagnostic, left, right",
-            "&mut deref parent, left, right",
+            "mut diagnostic, left, right",
+            "mut deref parent, left, right",
         )
         .replace(
             "diagnostic.code = diagnostic.code + 100",
             "parent.code = parent.code + 100",
         )
-        .replace("match &diagnostic.phase", "match &parent.phase");
+        .replace("match ref diagnostic.phase", "match ref parent.phase");
     let directory = Directory::new();
     directory.write("pool.vro", POOL);
     directory.write("recovery.vro", RECOVERY);
@@ -126,14 +126,14 @@ fn explicit_children_end_without_resurrecting_transferred_descriptors() {
         b"",
     );
     let transferred =
-        program(&parent.replace("&mut deref parent, left, right", "parent, left, right"));
+        program(&parent.replace("mut deref parent, left, right", "parent, left, right"));
     reject_at(&transferred, "B001", "parent.code + 100", "parent.code");
     let moved_local = parent
         .replace(
-            "    let parent = &mut diagnostic",
-            "    let parent = &mut diagnostic\n    let argument = parent",
+            "    let parent = mut diagnostic",
+            "    let parent = mut diagnostic\n    let argument = parent",
         )
-        .replace("&mut deref parent, left, right", "argument, left, right");
+        .replace("mut deref parent, left, right", "argument, left, right");
     reject_at(
         &program(&moved_local),
         "B001",
@@ -175,7 +175,7 @@ fn a_view_into_an_owned_argument_still_blocks_its_acquisition() {
 struct Holder {{ diagnostic: Diagnostic }}
 fn main()->I64 {{
     var owner = Holder {{ diagnostic: Diagnostic {{ code:0, phase:Phase.Fresh(0) }} }}
-    let control = &mut owner.diagnostic
+    let control = mut owner.diagnostic
     let other = Holder {{ diagnostic: Diagnostic {{ code:1, phase:Phase.Fresh(0) }} }}
     let actual = attempt(true,control,owner,other)
     let _ = actual

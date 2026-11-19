@@ -1,26 +1,26 @@
 import "cursor.vro" as lending
 
 struct Row['key] {
-    key: &'key int,
+    key: ref[key] int,
     value: int
 }
 
 struct ExclusiveRow['key] {
-    key: &'key mut int
+    key: mut[key] int
 }
 
 struct Token {
     value: I64
 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> void {
+    fn drop(self: mut Token) -> void {
         let _ = print_i64(self.value)
     }
 }
 
 struct Empty {}
 impl Drop for Empty {
-    fn drop(self: &mut Empty) -> void {
+    fn drop(self: mut Empty) -> void {
         let _ = print_int(50)
     }
 }
@@ -30,8 +30,8 @@ fn main() -> I64 {
         let a = 100
         let b = 200
         var rows: List[Row] = list()
-        rows.push(Row { key: &a, value: 1 })
-        rows.push(Row { key: &b, value: 2 })
+        rows.push(Row { key: ref a, value: 1 })
+        rows.push(Row { key: ref b, value: 2 })
         var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },
@@ -49,8 +49,8 @@ fn main() -> I64 {
         var a = 5
         var b = 6
         var rows: List[ExclusiveRow] = list()
-        rows.push(ExclusiveRow { key: &mut a })
-        rows.push(ExclusiveRow { key: &mut b })
+        rows.push(ExclusiveRow { key: mut a })
+        rows.push(ExclusiveRow { key: mut b })
         var cursor = lending.Cursor { remaining: Some(rows.view_mut()) }
         let first = match cursor.next() {
             Some(value) => { value },

@@ -5,22 +5,22 @@ struct Flags { enabled: Bool }
 struct Packet { data: Bytes, count: I64 }
 #[copy]
 enum Choice { Value(Row), Empty }
-fn and_flag(flag: &mut Bool) -> Bool { true and deref flag }
-fn or_field(flags: &Flags) -> Bool { false or flags.enabled }
+fn and_flag(flag: mut Bool) -> Bool { true and deref flag }
+fn or_field(flags: ref Flags) -> Bool { false or flags.enabled }
 fn packet() -> Packet { Packet { data: bytes(), count: 4 } }
-fn copy_row(source: &mut Row) -> Row {
+fn copy_row(source: mut Row) -> Row {
     let copy = deref source
     source.count = 9
     copy
 }
-fn copy_choice(source: &mut Choice) -> Choice {
+fn copy_choice(source: mut Choice) -> Choice {
     let copy = deref source
     deref source = Choice.Empty
     copy
 }
 fn main() -> Result[I64, IoError] {
     var row = Row { count: 3 }
-    let before = copy_row(&mut row)
+    let before = copy_row(mut row)
     print_i64(before.count)?
     print_i64(row.count)?
     var rows: List[Row] = list()
@@ -30,7 +30,7 @@ fn main() -> Result[I64, IoError] {
     print_i64(element.count)?
     print_i64(packet().count)?
     var choice = Choice.Value(Row { count: 5 })
-    let copied = copy_choice(&mut choice)
+    let copied = copy_choice(mut choice)
     match copied {
         Choice.Value(value) => { print_i64(value.count)? },
         Choice.Empty => { return Ok(99) }
@@ -40,7 +40,7 @@ fn main() -> Result[I64, IoError] {
         Choice.Empty => { print_i64(0)? }
     }
     var enabled = true
-    if and_flag(&mut enabled) and or_field(&Flags { enabled: true }) { print_i64(1)? }
+    if and_flag(mut enabled) and or_field(ref Flags { enabled: true }) { print_i64(1)? }
     else { return Ok(99) }
     Ok(0)
 }

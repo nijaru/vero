@@ -2,23 +2,23 @@
 import "holders.vro" as h
 fn main()->Result[I64,IoError]{
     let value=42
-    let holder:h.Alias[I64]=h.Holder[I64].new(&value)
+    let holder:h.Alias[I64]=h.Holder[I64].new(ref value)
     print_i64(deref holder.get())?
-    print_i64(holder.echo[I64](deref h.forward[I64](h.hold(&value).value)))?
-    print_i64(h.Holder[I64].echo[_](&holder,19))?
-    let direct:h.Holder=h.Alias[I64]{value:&value}
+    print_i64(holder.echo[I64](deref h.forward[I64](h.hold(ref value).value)))?
+    print_i64(h.Holder[I64].echo[_](ref holder,19))?
+    let direct:h.Holder=h.Alias[I64]{value:ref value}
     print_i64(deref direct.value)?
-    let pair=h.both(&value)
+    let pair=h.both(ref value)
     print_i64(deref pair.left+deref pair.right)?
-    match h.select(&value){
+    match h.select(ref value){
         h.Choice.Found(reference)=>{print_i64(deref reference)?}
         h.Choice.Empty=>{return Ok(1)}
     }
     let byte:U8=66
-    print_u64(U64.from(deref h.second[I64,U8](&value,&byte)))?
-    print_u64(U64.from(deref h.second[I64,'_,U8,'_](&value,&byte)))?
-    print_i64(deref h.nested(&value))?
-    print_i64(deref h.borrow[](&value))?
+    print_u64(U64.from(deref h.second[I64,U8](ref value,ref byte)))?
+    print_u64(U64.from(deref h.second[I64,'_,U8,'_](ref value,ref byte)))?
+    print_i64(deref h.nested(ref value))?
+    print_i64(deref h.borrow[](ref value))?
     let view:h.ViewAlias[]=h.ViewAlias[]{data:b"AB"}
     print_int(view.data.len())?
     {

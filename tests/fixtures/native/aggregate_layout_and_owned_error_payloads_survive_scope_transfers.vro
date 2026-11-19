@@ -9,20 +9,20 @@ fn make() -> Bundle {
     Bundle { mark: true, data: move data, spare: move spare }
 }
 fn choose(flag: Bool) -> Bundle { if flag { make() } else { make() } }
-fn read(data: &Bytes) -> I64 { I64.from(data.len()) }
-fn fail(effects: &mut I64) -> Result[List[Bytes], Failure] {
+fn read(data: ref Bytes) -> I64 { I64.from(data.len()) }
+fn fail(effects: mut I64) -> Result[List[Bytes], Failure] {
     deref effects = deref effects + 1
     Err(Failure.Input(bytes()))
 }
-fn partial(effects: &mut I64) -> Result[Bundle, Failure] {
-    Ok(Bundle { mark: true, data: bytes(), spare: fail(&mut deref effects)? })
+fn partial(effects: mut I64) -> Result[Bundle, Failure] {
+    Ok(Bundle { mark: true, data: bytes(), spare: fail(mut deref effects)? })
 }
-fn early(keep: Bundle, effects: &mut I64) -> Result[Bundle, Failure] {
-    let _ = fail(&mut deref effects)?
+fn early(keep: Bundle, effects: mut I64) -> Result[Bundle, Failure] {
+    let _ = fail(mut deref effects)?
     Ok(move keep)
 }
 fn main() -> I64 {
-    var sum = read(&make().data)
+    var sum = read(ref make().data)
     var bundles: List[Bundle] = list()
     var index = 0
     while index < 4 {
@@ -38,7 +38,7 @@ fn main() -> I64 {
     units.push(())
     sum = sum + I64.from(units.len())
     var effects = 0
-    let result = partial(&mut effects)
+    let result = partial(mut effects)
     sum = sum + match result {
         Ok(value) => { I64.from(value.data.len()) },
         Err(error) => { match error {
@@ -46,6 +46,6 @@ fn main() -> I64 {
             Failure.Other => { 99 }
         } }
     }
-    let _ = early(make(), &mut effects)
+    let _ = early(make(), mut effects)
     sum + effects
 }

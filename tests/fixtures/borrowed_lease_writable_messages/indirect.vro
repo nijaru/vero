@@ -1,8 +1,8 @@
-struct Message['slot,'data] { view:&'slot ByteView['data] }
+struct Message['slot,'data] { view:ref[slot] ByteView['data] }
 struct Diagnostic['message,'slot,'data] {
-    code:I64, note:&'message Message['slot,'data], other:&'message Message['slot,'data]
+    code:I64, note:ref[message] Message['slot,'data], other:ref[message] Message['slot,'data]
 }
-fn rotate['message,'slot,'data,T](diagnostic:&mut Diagnostic['message,'slot,'data],item:T,state:T)->T {
+fn rotate['message,'slot,'data,T](diagnostic:mut Diagnostic['message,'slot,'data],item:T,state:T)->T {
     let prior=diagnostic.note
     diagnostic.note=diagnostic.other
     diagnostic.other=prior
@@ -18,12 +18,12 @@ fn exercise(which:Bool)->Result[I64,IoError] {
     let saved={
         let before_view=before.view();let after_view=after.view()
         let first_view=first.view();let second_view=second.view()
-        let old=Message{view:&before_view};let replacement=Message{view:&after_view}
-        let left=Message{view:&first_view};let right=Message{view:&second_view}
-        var a=Diagnostic{code:0,note:&old,other:&replacement}
-        var b=Diagnostic{code:0,note:&replacement,other:&old}
-        let selected=if which{&mut a}else{&mut b}
-        let actual=rotate(selected,&left,&right)
+        let old=Message{view:ref before_view};let replacement=Message{view:ref after_view}
+        let left=Message{view:ref first_view};let right=Message{view:ref second_view}
+        var a=Diagnostic{code:0,note:ref old,other:ref replacement}
+        var b=Diagnostic{code:0,note:ref replacement,other:ref old}
+        let selected=if which{mut a}else{mut b}
+        let actual=rotate(selected,ref left,ref right)
         a.code=a.code+100;b.code=b.code+100
         print_view(deref actual.view)?;print_view(b"\n")?
         first.push(33);second.push(33)

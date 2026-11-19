@@ -130,13 +130,13 @@ fn name(program: &CheckedProgram, inputs: &[Input], ty: &Ty) -> String {
             access,
             referent,
         } => format!(
-            "&{} {}{}",
-            program.origin_name(*origin),
+            "{}[{}] {}",
             if *access == crate::ir::loans::Access::Exclusive {
-                "mut "
+                "mut"
             } else {
-                ""
+                "ref"
             },
+            program.origin_name(*origin).trim_start_matches('\''),
             name(program, inputs, referent)
         ),
         other => program.type_name(other),

@@ -685,7 +685,7 @@ impl<'a> FunctionChecker<'a> {
             return Err(Diagnostic::new(
                 span,
                 "B004",
-                "modification requires var storage or exclusive &mut reference access",
+                "modification requires var storage or exclusive mut reference access",
             ));
         }
         Ok(())

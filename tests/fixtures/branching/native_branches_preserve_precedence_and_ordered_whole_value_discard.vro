@@ -1,9 +1,9 @@
 
 struct Guard{n:I64}
-impl Drop for Guard{fn drop(self:&mut Guard)->void{let _=print_i64(self.n)}}
+impl Drop for Guard{fn drop(self:mut Guard)->void{let _=print_i64(self.n)}}
 enum Event{Data(Guard),Empty}
 enum Hook{Data(Guard),Empty}
-impl Drop for Hook{fn drop(self:&mut Hook)->void{let _=print_i64(10)}}
+impl Drop for Hook{fn drop(self:mut Hook)->void{let _=print_i64(10)}}
 fn fail()->Result[I64,I64]{Err(99)}
 fn early(e:Event)->Result[I64,I64]{match e{_=>{let later=Guard{n:6};let _=fail()?;Ok(0)}}}
 fn choose(n:I64)->I64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}

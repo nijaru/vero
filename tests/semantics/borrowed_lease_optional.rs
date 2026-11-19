@@ -31,7 +31,7 @@ struct Pair[T]{{left:T,right:T}}
 fn exercise(keep:Bool)->Result[I64,IoError]{{
     var x=7;var y=9
     {{
-        var first=Pool.new(&mut x);var second=Pool.new(&mut y)
+        var first=Pool.new(mut x);var second=Pool.new(mut y)
         {{
             let left=match first.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(1)}}}}
             let right=match second.checkout(){{Ok(lease)=>{{lease}},Err(_)=>{{return Ok(2)}}}}

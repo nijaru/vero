@@ -2,7 +2,7 @@ pub struct Pool[T] {
     free: Option[T]
 }
 pub struct Lease['p, T] {
-    pool: &'p mut Pool[T],
+    pool: mut[p] Pool[T],
     item: Option[T]
 }
 
@@ -11,8 +11,8 @@ impl [T] Pool[T] {
         Pool[T] {free: Some(item)}
     }
 
-    pub fn checkout['p](self: &'p mut Pool[T]) -> Option[Lease['p, T]] {
-        match replace(&mut self.free, None) {
+    pub fn checkout['p](self: mut[p] Pool[T]) -> Option[Lease['p, T]] {
+        match replace(mut self.free, None) {
             Some(item) => {
                 Some(Lease {pool: self, item: Some(item)})
             },
@@ -24,21 +24,21 @@ impl [T] Pool[T] {
 }
 
 impl ['p, T] Lease['p, T] {
-    pub fn get['s](self: &'s Lease['p, T]) -> &'s T {
+    pub fn get['s](self: ref[s] Lease['p, T]) -> ref[s] T {
         self.item.as_ref().unwrap()
     }
 
-    pub fn get_mut['s](self: &'s mut Lease['p, T]) -> &'s mut T {
+    pub fn get_mut['s](self: mut[s] Lease['p, T]) -> mut[s] T {
         self.item.as_mut().unwrap()
     }
 
     pub fn detach(var self: Lease['p, T]) -> T {
-        replace(&mut self.item, None).unwrap()
+        replace(mut self.item, None).unwrap()
     }
 }
 
 impl ['p, T] Drop for Lease['p, T] {
-    fn drop(self: &mut Lease['p, T]) -> void {
-        self.pool.free = replace(&mut self.item, None)
+    fn drop(self: mut Lease['p, T]) -> void {
+        self.pool.free = replace(mut self.item, None)
     }
 }

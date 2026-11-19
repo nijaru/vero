@@ -1,6 +1,6 @@
 
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) -> void { let _=print_i64(self.id) } }
+impl Drop for Token { fn drop(self: mut Token) -> void { let _=print_i64(self.id) } }
 enum Maybe[T] { Empty, Full(T) }
 fn choose[T](value: T, keep: Bool) -> Result[T, I64] {
     if keep { Ok(value) } else { Err(0) }
@@ -22,7 +22,7 @@ fn main() -> I64 {
     { let _=unpack[Token](Maybe.Empty) }
     { let _=propagate[I64](Ok(7)) }
     var n = 4
-    match propagate(Err(&mut n)) {
+    match propagate(Err(mut n)) {
         Ok(value) => {}, Err(value) => { deref value = 40 }
     }
     let _=print_i64(n)

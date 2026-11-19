@@ -1,6 +1,6 @@
-struct Token['a]{counter:&'a mut int}
+struct Token['a]{counter:mut[a] int}
 impl['a] Drop for Token['a]{
-    fn drop(self:&mut Token['a])->void{deref self.counter=deref self.counter+1}
+    fn drop(self:mut Token['a])->void{deref self.counter=deref self.counter+1}
 }
 fn identity[T](value:T)->T{value}
 fn discard[T](value:T)->void{()}
@@ -11,26 +11,26 @@ fn envelope[T](value:T)->(T,void){(value,())}
 fn coerce['a,'b](value:(Token['a],))->(Token['b],) where 'a:'b,'b:'a{move value}
 fn exercise(flag:Bool)->Result[void,IoError]{
     var counter:int=0
-    (Token{counter:&mut counter},);
+    (Token{counter:mut counter},);
     print_int(counter)?
-    move (Token{counter:&mut counter},);
+    move (Token{counter:mut counter},);
     print_int(counter)?
-    move move (Token{counter:&mut counter},);
+    move move (Token{counter:mut counter},);
     print_int(counter)?
-    move {move (Token{counter:&mut counter},)};
+    move {move (Token{counter:mut counter},)};
     print_int(counter)?
-    move if flag{move (Token{counter:&mut counter},)}else{move (Token{counter:&mut counter},)};
+    move if flag{move (Token{counter:mut counter},)}else{move (Token{counter:mut counter},)};
     print_int(counter)?
-    move match flag{true=>{move (Token{counter:&mut counter},)},false=>{move (Token{counter:&mut counter},)}};
+    move match flag{true=>{move (Token{counter:mut counter},)},false=>{move (Token{counter:mut counter},)}};
     print_int(counter)?
-    move loop{break move (Token{counter:&mut counter},)};
+    move loop{break move (Token{counter:mut counter},)};
     print_int(counter)?
-    {let selected=(move (Token{counter:&mut counter},)).0}
+    {let selected=(move (Token{counter:mut counter},)).0}
     print_int(counter)?
     {
         var other:int=0
         {
-            let selected=(move (Token{counter:&mut counter},),Token{counter:&mut other}).0
+            let selected=(move (Token{counter:mut counter},),Token{counter:mut other}).0
             if other!=1{return Err(IoError.Read)}
         }
     }
@@ -38,33 +38,33 @@ fn exercise(flag:Bool)->Result[void,IoError]{
     {
         var old:int=0
         {
-            var target=(Token{counter:&mut old},)
-            target=move (Token{counter:&mut counter},)
+            var target=(Token{counter:mut old},)
+            target=move (Token{counter:mut counter},)
             if old!=1{return Err(IoError.Read)}
         }
     }
     print_int(counter)?
-    discard(move (Token{counter:&mut counter},))
+    discard(move (Token{counter:mut counter},))
     print_int(counter)?
-    let _=identity(move (Token{counter:&mut counter},))
+    let _=identity(move (Token{counter:mut counter},))
     print_int(counter)?
-    let _=optional(flag,move (Token{counter:&mut counter},))
+    let _=optional(flag,move (Token{counter:mut counter},))
     print_int(counter)?
     {
         var other:int=0
-        let _=choose(flag,move (Token{counter:&mut counter},),move (Token{counter:&mut other},))
+        let _=choose(flag,move (Token{counter:mut counter},),move (Token{counter:mut other},))
         if other!=1{return Err(IoError.Read)}
     }
     print_int(counter)?
     {
         var other:int=0
-        discard_both(move (Token{counter:&mut counter},),move (Token{counter:&mut other},))
+        discard_both(move (Token{counter:mut counter},),move (Token{counter:mut other},))
         if other!=1{return Err(IoError.Read)}
     }
     print_int(counter)?
-    let _=envelope(move (Token{counter:&mut counter},))
+    let _=envelope(move (Token{counter:mut counter},))
     print_int(counter)?
-    let _=coerce(move (Token{counter:&mut counter},))
+    let _=coerce(move (Token{counter:mut counter},))
     print_int(counter)?
     Ok(())
 }

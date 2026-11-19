@@ -1,6 +1,6 @@
-pub struct Diagnostic['view,'data] { pub code:I64, pub message:Result[&'view ByteView['data],I64] }
-pub struct Rejected['slot,'view,'data,T] { pub item:T, pub state:T, pub diagnostic:&'slot Diagnostic['view,'data] }
-pub fn attempt['slot,'view,'data,T](good:Bool,diagnostic:&'slot Diagnostic['view,'data],item:T,state:T)->Result[T,Rejected['slot,'view,'data,T]]{
+pub struct Diagnostic['view,'data] { pub code:I64, pub message:Result[ref[view] ByteView['data],I64] }
+pub struct Rejected['slot,'view,'data,T] { pub item:T, pub state:T, pub diagnostic:ref[slot] Diagnostic['view,'data] }
+pub fn attempt['slot,'view,'data,T](good:Bool,diagnostic:ref[slot] Diagnostic['view,'data],item:T,state:T)->Result[T,Rejected['slot,'view,'data,T]]{
     if good{let _=state;Ok(item)}else{Err(Rejected{item,state,diagnostic})}
 }
 pub fn recover['slot,'view,'data,T](input:Result[T,Rejected['slot,'view,'data,T]])->T{

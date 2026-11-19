@@ -22,49 +22,49 @@ fn interrupted_preparation_cleans_acquired_fields_and_call_arguments() {
         b"",
     );
 
-    const RECORD: &str = "struct Pair['r]{view:&'r I64,value:I64}";
+    const RECORD: &str = "struct Pair['r]{view:ref[r] I64,value:I64}";
     let legal = format!(
-        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:&n,value:n+1}};deref pair.view+pair.value}}"
+        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:ref n,value:n+1}};deref pair.view+pair.value}}"
     );
     vero::check_source(&legal).unwrap();
     let conflict = format!(
-        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:&n,value:{{n=3;2}}}};deref pair.view}}"
+        "{RECORD}\nfn main()->I64{{var n=1;let pair=Pair{{view:ref n,value:{{n=3;2}}}};deref pair.view}}"
     );
     let error = vero::check_source(&conflict).err().expect("prepared loan");
     assert_eq!(error.code, "B002", "{error:?}");
 }
 
-const HEADER: &str = "fn set_to(slot:&mut I64,value:I64)->void{deref slot=value}\nfn pair(a:&mut I64,b:&mut I64)->void{deref a=1;deref b=2}";
+const HEADER: &str = "fn set_to(slot:mut I64,value:I64)->void{deref slot=value}\nfn pair(a:mut I64,b:mut I64)->void{deref a=1;deref b=2}";
 
 #[test]
 fn only_immediate_addresses_defer_exclusive_activation() {
     for body in [
-        "set_to(&mut n,n+1);n",
-        "set_to((&mut n),n+1);n",
-        "let view=&n;set_to(&mut n,deref view+1);n",
-        "let p=&mut n;set_to(&mut deref p,deref p+1);deref p",
-        "var p=&mut n;set_to(&mut deref p,{p=&mut m;deref p});n+m",
-        "var p=&mut n;let outer=&mut p;set_to(&mut deref deref outer,deref deref outer+1);n",
-        "var p=&mut n;let outer=&mut p;pair(&mut deref deref outer,&mut m);n+m",
-        "set_to(&mut n,loop{break n+1});n",
-        "set_to(&mut n,loop{var other=1;set_to(&mut other,{break n+2})});n",
-        "var p=&mut n;set_to(&mut deref p,{if true{p=&mut m};3});let v=deref p;n+v",
+        "set_to(mut n,n+1);n",
+        "set_to((mut n),n+1);n",
+        "let view=ref n;set_to(mut n,deref view+1);n",
+        "let p=mut n;set_to(mut deref p,deref p+1);deref p",
+        "var p=mut n;set_to(mut deref p,{p=mut m;deref p});n+m",
+        "var p=mut n;let outer=mut p;set_to(mut deref deref outer,deref deref outer+1);n",
+        "var p=mut n;let outer=mut p;pair(mut deref deref outer,mut m);n+m",
+        "set_to(mut n,loop{break n+1});n",
+        "set_to(mut n,loop{var other=1;set_to(mut other,{break n+2})});n",
+        "var p=mut n;set_to(mut deref p,{if true{p=mut m};3});let v=deref p;n+v",
     ] {
         let source = format!("{HEADER}\nfn main()->I64{{var n=7;var m=9;{body}}}");
         vero::check_source(&source).unwrap_or_else(|error| panic!("{body}: {error:?}"));
     }
     for body in [
-        "let p=&mut n;set_to(p,n+1);n",
-        "let p=&mut n;set_to(&mut n,deref p+1);n",
-        "set_to(&mut n,{n=3;4});n",
-        "set_to(&mut n,{set_to(&mut n,3);4});n",
-        "set_to(&mut n,loop{n=3;break 4});n",
-        "set_to({&mut n},n+1);n",
-        "set_to(if true{&mut n}else{&mut n},n+1);n",
-        "pair(&mut n,&mut n);n",
-        "let view=&n;set_to(&mut n,0);deref view",
-        "let child=&mut n;set_to(&mut n,0);deref child",
-        "var p=&mut n;let outer=&mut p;set_to(&mut deref deref outer,{deref outer=&mut m;1});n",
+        "let p=mut n;set_to(p,n+1);n",
+        "let p=mut n;set_to(mut n,deref p+1);n",
+        "set_to(mut n,{n=3;4});n",
+        "set_to(mut n,{set_to(mut n,3);4});n",
+        "set_to(mut n,loop{n=3;break 4});n",
+        "set_to({mut n},n+1);n",
+        "set_to(if true{mut n}else{mut n},n+1);n",
+        "pair(mut n,mut n);n",
+        "let view=ref n;set_to(mut n,0);deref view",
+        "let child=mut n;set_to(mut n,0);deref child",
+        "var p=mut n;let outer=mut p;set_to(mut deref deref outer,{deref outer=mut m;1});n",
     ] {
         let source = format!("{HEADER}\nfn main()->I64{{var n=7;var m=9;{body}}}");
         let error = vero::check_source(&source)
@@ -73,7 +73,7 @@ fn only_immediate_addresses_defer_exclusive_activation() {
         assert_eq!(error.code, "B002", "{body}: {error:?}");
     }
     let source = format!(
-        "{HEADER}\nfn identity(p:&mut I64)->&mut I64{{p}}\nfn main()->I64{{var n=7;set_to(identity(&mut n),n+1);n}}"
+        "{HEADER}\nfn identity(p:mut I64)->mut I64{{p}}\nfn main()->I64{{var n=7;set_to(identity(mut n),n+1);n}}"
     );
     assert_eq!(
         vero::check_source(&source)
@@ -90,8 +90,8 @@ fn builtin_receivers_share_the_reservation_lifecycle() {
         "var values:List[int]=list();values.push(values.len());I64.from(values[0])",
         "var bytes=bytes();bytes.push(7);bytes.set(0,bytes.at(0)+1);I64.from(bytes.at(0))",
         "var bytes=bytes();let view=bytes.view();bytes.push(U8.from(view.len()));I64.from(bytes.len())",
-        "var bytes=bytes();let p=&mut bytes;p.push(U8.from(p.len()));I64.from(p.len())",
-        "var bytes=bytes();let p=&mut bytes;p.push({return 8})",
+        "var bytes=bytes();let p=mut bytes;p.push(U8.from(p.len()));I64.from(p.len())",
+        "var bytes=bytes();let p=mut bytes;p.push({return 8})",
     ] {
         vero::check_source(&format!("fn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {error:?}"));
@@ -103,10 +103,10 @@ fn builtin_receivers_share_the_reservation_lifecycle() {
         ),
         ("var bytes=bytes();bytes.push({bytes.push(1);2});0", "B002"),
         (
-            "var bytes=bytes();(&mut bytes).push(U8.from(bytes.len()));0",
+            "var bytes=bytes();(mut bytes).push(U8.from(bytes.len()));0",
             "B002",
         ),
-        ("var bytes=bytes();let p=&bytes;p.push(1);0", "B004"),
+        ("var bytes=bytes();let p=ref bytes;p.push(1);0", "B004"),
     ] {
         let error = vero::check_source(&format!("fn main()->I64{{{body}}}"))
             .err()
@@ -133,24 +133,24 @@ fn native_activation_captures_addresses_and_cancels_before_crossed_cleanup() {
     let directory = Directory::new();
     let binary=directory.build(&format!(r#"{HEADER}
 struct Cell{{value:I64}}
-impl Cell{{fn set(self:&mut Cell,value:I64)->void{{self.value=value}}}}
-struct Guard['data]{{slot:&'data mut I64,tag:I64}}
-impl['data] Drop for Guard['data]{{fn drop(self:&mut Guard['data])->void{{deref self.slot=self.tag;let _=print_i64(self.tag)}}}}
+impl Cell{{fn set(self:mut Cell,value:I64)->void{{self.value=value}}}}
+struct Guard['data]{{slot:mut[data] I64,tag:I64}}
+impl['data] Drop for Guard['data]{{fn drop(self:mut Guard['data])->void{{deref self.slot=self.tag;let _=print_i64(self.tag)}}}}
 struct Token{{tag:I64}}
-impl Drop for Token{{fn drop(self:&mut Token)->void{{let _=print_i64(self.tag)}}}}
-fn consume['data](prefix:Token,guard:&mut Guard['data],value:I64)->void{{deref guard.slot=value}}
-fn abandoned()->I64{{var n=1;var guard=Guard{{slot:&mut n,tag:20}};consume(Token{{tag:21}},&mut guard,{{return 5}})}}
-fn branch(change:Bool)->I64{{var n=7;var m=9;var p=&mut n;set_to(&mut deref p,{{if change{{p=&mut m}};3}});let v=deref p;n+v}}
+impl Drop for Token{{fn drop(self:mut Token)->void{{let _=print_i64(self.tag)}}}}
+fn consume['data](prefix:Token,guard:mut Guard['data],value:I64)->void{{deref guard.slot=value}}
+fn abandoned()->I64{{var n=1;var guard=Guard{{slot:mut n,tag:20}};consume(Token{{tag:21}},mut guard,{{return 5}})}}
+fn branch(change:Bool)->I64{{var n=7;var m=9;var p=mut n;set_to(mut deref p,{{if change{{p=mut m}};3}});let v=deref p;n+v}}
 fn main()->I64{{
-    var n=7;set_to(&mut n,n+1);let _=print_i64(n);
-    let p=&mut n;set_to(&mut deref p,deref p+1);let _=print_i64(deref p);
-    var m=4;var selected=&mut n;
-    set_to(&mut deref selected,{{selected=&mut m;deref selected+1}});
+    var n=7;set_to(mut n,n+1);let _=print_i64(n);
+    let p=mut n;set_to(mut deref p,deref p+1);let _=print_i64(deref p);
+    var m=4;var selected=mut n;
+    set_to(mut deref selected,{{selected=mut m;deref selected+1}});
     let _=print_i64(n);let _=print_i64(deref selected);
     var cell=Cell{{value:10}};cell.set(cell.value+1);let _=print_i64(cell.value);
     let _=print_i64(abandoned());
-    set_to(&mut n,loop{{break n+1}});let _=print_i64(n);
-    set_to(&mut n,loop{{var other=1;set_to(&mut other,{{break n+2}})}});let _=print_i64(n);
+    set_to(mut n,loop{{break n+1}});let _=print_i64(n);
+    set_to(mut n,loop{{var other=1;set_to(mut other,{{break n+2}})}});let _=print_i64(n);
     let _=print_i64(branch(true));let _=print_i64(branch(false));
     0
 }}

@@ -12,38 +12,38 @@ impl Counter {
     fn new(value:I64)->Counter { Counter{value:value} }
     fn get(self:Counter)->I64 { self.value }
     fn len(self:Counter)->I64 { self.value }
-    fn read_ref(c:&Counter)->I64 { c.value }
-    fn from['a](n:&'a I64)->Counter { Counter{value:deref n} }
+    fn read_ref(c:ref Counter)->I64 { c.value }
+    fn from['a](n:ref[a] I64)->Counter { Counter{value:deref n} }
     fn take(self:Counter)->I64 { self.value }
-    fn add(self:&mut Counter,n:I64)->void { self.value=self.value+n }
-    fn peek['a](self:&'a Counter)->&'a I64 { &self.value }
-    fn bump['a](self:&'a mut Counter,n:I64)->void { self.value=self.value+n }
-    fn inspect['a](self:&'a Counter)->I64 { self.value }
-    fn independent['a,'b](self:&'b Counter,n:&'a I64)->&'a I64 { n }
-    fn slot['a](slot:&'a mut &mut Counter)->void { slot.value=slot.value+1 }
+    fn add(self:mut Counter,n:I64)->void { self.value=self.value+n }
+    fn peek['a](self:ref[a] Counter)->ref[a] I64 { ref self.value }
+    fn bump['a](self:mut[a] Counter,n:I64)->void { self.value=self.value+n }
+    fn inspect['a](self:ref[a] Counter)->I64 { self.value }
+    fn independent['a,'b](self:ref[b] Counter,n:ref[a] I64)->ref[a] I64 { n }
+    fn slot['a](slot:mut[a] mut Counter)->void { slot.value=slot.value+1 }
 }
 "#;
     for body in [
         "var c=Counter.new(1);c.add(2);let n=c.get();let p=c.peek();deref p+n",
-        "var c=Counter.new(1);c.bump(2);var r=&mut c;r.bump(3);Counter.slot(&mut r);r.inspect()",
-        "var c=Counter.new(1);let r=&c;r.get()",
-        "var c=Counter.new(1);let r=&mut c;r.inspect();r.bump(2);0",
+        "var c=Counter.new(1);c.bump(2);var r=mut c;r.bump(3);Counter.slot(mut r);r.inspect()",
+        "var c=Counter.new(1);let r=ref c;r.get()",
+        "var c=Counter.new(1);let r=mut c;r.inspect();r.bump(2);0",
         "let c=Counter.new(1);let p=c.peek['_]();deref p",
         "let c=Counter.new(1);let n=c.take();c.get()+n",
         "let c=Counter.new(1);c.take()",
-        "let c=Counter.new(1);Counter.read_ref(&c)",
-        "var c=Counter.new(1);Counter.add(&mut c,2);Counter.get(c)",
-        "var c=Counter.new(1);(&mut c).bump(2);c.get()",
+        "let c=Counter.new(1);Counter.read_ref(ref c)",
+        "var c=Counter.new(1);Counter.add(mut c,2);Counter.get(c)",
+        "var c=Counter.new(1);(mut c).bump(2);c.get()",
         "var c=Counter.new(1);c.inspect()",
-        "let c=Counter.new(1);let s=&c;let r=&s;let p=r.peek();deref p+r.len()",
-        "var c=Counter.new(1);let r=&mut c;let p=&r;p.inspect()",
-        "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(&mut deref p);p.inspect()",
+        "let c=Counter.new(1);let s=ref c;let r=ref s;let p=r.peek();deref p+r.len()",
+        "var c=Counter.new(1);let r=mut c;let p=ref r;p.inspect()",
+        "var c=Counter.new(1);var r=mut c;let p=mut r;Counter.slot(mut deref p);p.inspect()",
     ] {
         vero::check_source(&format!("{declarations}\nfn main()->I64{{{body}}}"))
             .unwrap_or_else(|error| panic!("{body}: {}", error.message));
     }
-    vero::check_source(&format!("{declarations}\nfn forward(s:&'static I64)->&'static I64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->I64{{0}}" )).unwrap();
-    vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->I64{{let n=2;let a=Gate.from(&n);let b=Gate['static].from(&n);let c=Gate.from['_](&n);a.get()+b.get()+c.get()}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\nfn forward(s:ref[static] I64)->ref[static] I64{{let c=Counter.new(1);c.independent['static,'_](s)}}\nfn main()->I64{{0}}" )).unwrap();
+    vero::check_source(&format!("{declarations}\ntype Gate['a]=Counter where 'a:'static\nfn main()->I64{{let n=2;let a=Gate.from(ref n);let b=Gate['static].from(ref n);let c=Gate.from['_](ref n);a.get()+b.get()+c.get()}}" )).unwrap();
     crate::rejected_at(
         &format!(
             "{declarations}\nfn main()->I64{{let c=Counter.new(1);let n=(move c).take();c.get()+n}}"
@@ -56,23 +56,23 @@ impl Counter {
         ("let c=Counter.new(1);c.add(2);0", "B004"),
         ("let c=Counter.new(1);c.bump(2);0", "B004"),
         ("var c=Counter.new(1);c.slot();0", "T001"),
-        ("var c=Counter.new(1);Counter.slot(&mut (&mut c));0", "B004"),
+        ("var c=Counter.new(1);Counter.slot(mut (mut c));0", "B004"),
         ("let p=Counter.new(1).peek();deref p", "B003"),
         (
             "let c=Counter.new(1);let p=c.peek['static]();deref p",
             "B003",
         ),
         (
-            "var c=Counter.new(1);let r=&mut c;let p=&r;p.bump(1);0",
+            "var c=Counter.new(1);let r=mut c;let p=ref r;p.bump(1);0",
             "B004",
         ),
         (
-            "var c=Counter.new(1);let r=&mut c;Counter.slot(&mut r);0",
+            "var c=Counter.new(1);let r=mut c;Counter.slot(mut r);0",
             "B004",
         ),
-        ("var c=Counter.new(1);let r=&c;r.bump(1);0", "B004"),
+        ("var c=Counter.new(1);let r=ref c;r.bump(1);0", "B004"),
         (
-            "var c=Counter.new(1);var r=&mut c;let p=&mut r;Counter.slot(p);p.inspect()",
+            "var c=Counter.new(1);var r=mut c;let p=mut r;Counter.slot(p);p.inspect()",
             "B001",
         ),
         (
@@ -104,13 +104,13 @@ impl Counter {
     }
     for parameter in ["self:Counter", "var self:Counter"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->&'a I64{{&self.value}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn bad['a]({parameter})->ref[a] I64{{ref self.value}}}}\nfn main()->I64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B003");
     }
     for body in ["self.value=1", "self.bump(1)"] {
         let source = format!(
-            "{declarations}\nimpl Counter{{fn wrong['a](self:&'a Counter)->void{{{body}}}}}\nfn main()->I64{{0}}"
+            "{declarations}\nimpl Counter{{fn wrong['a](self:ref[a] Counter)->void{{{body}}}}}\nfn main()->I64{{0}}"
         );
         assert_eq!(vero::check_source(&source).err().unwrap().code, "B004");
     }

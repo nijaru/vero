@@ -8,15 +8,15 @@ fn exercise(good:Bool,present:Bool)->Result[I64,IoError]{
     var fallback=bytes();fallback.push(110)
     let fallback_view=fallback.view()
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
         {
             let left=a.checkout() catch _=>{return Ok(1)}
             let right=b.checkout() catch _=>{return Ok(2)}
             let Held{actual,message:saved}={
                 let message_view=message.view()
-                var diagnostic=messages.Diagnostic{code:41,message:if present{Ok(&message_view)}else{Err(0)}}
-                let outcome=messages.attempt(good,&diagnostic,left,right)
-                let saved=match &outcome{
+                var diagnostic=messages.Diagnostic{code:41,message:if present{Ok(ref message_view)}else{Err(0)}}
+                let outcome=messages.attempt(good,ref diagnostic,left,right)
+                let saved=match ref outcome{
                     Ok(_)=>{message_view},
                     Err(rejected)=>{match rejected.diagnostic.message{Ok(view)=>{deref view},Err(_)=>{fallback_view}}}
                 }

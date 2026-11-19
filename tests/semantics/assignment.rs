@@ -6,22 +6,22 @@ use vero::check_source;
 #[test]
 fn assignment_context_does_not_read_the_destination_before_the_rhs() {
     for source in [
-        "struct Row{n:I64}\nfn main()->I64{var a=Row{n:1};var b=Row{n:2};var p=&mut a;let q=move p;(deref p).n={p=&mut b;7};q.n+b.n}",
+        "struct Row{n:I64}\nfn main()->I64{var a=Row{n:1};var b=Row{n:2};var p=mut a;let q=move p;(deref p).n={p=mut b;7};q.n+b.n}",
         "struct Row{n:I64,b:Bytes}\nfn main()->I64{var a=Row{n:1,b:bytes()};let old=move a;a=Row{n:7,b:bytes()};a.n+old.n}",
         "struct Row{n:I64,b:Bytes}\nfn main()->I64{var a=Row{n:1,b:bytes()};let old=move a;a.n={a=Row{n:2,b:bytes()};7};a.n+old.n}",
-        "struct Row{n:I64}\nfn main()->I64{var a=Row{n:1};var p=&mut a;let q=move p;(deref p).n={return 7}}",
-        "fn pick(flag:Bool)->I64{if flag{var n=0;deref {let unused=&mut n;move unused}={return 1}}else{let live=2;live}}\nfn main()->I64{pick(false)}",
-        "fn stop()->Never{stop()}\nfn f()->Never{var b=bytes();let v=b.view();var n=0;deref {let _=v.len();&mut n}={b.push(66);stop()}}\nfn main()->I64{0}",
-        "fn slot['a](p:&'a mut Result[I8,void])->&'a mut Result[I8,void]{move p}\nfn main()->I64{var r:Result[I8,void]=Ok(1);deref slot(&mut r)=Err(());match (r){Ok(v)=>{I64.from(v)},Err(_)=>{9}}}",
-        "struct Flag['a]{n:I8}\nimpl['a] Flag['a]{fn slot['b](p:&'b mut Flag['a])->&'b mut Flag['a]{move p}}\nfn main()->I64{var f:Flag['static]=Flag{n:1};deref Flag['static].slot(&mut f)=Flag{n:7};I64.from(f.n)}",
-        "fn main()->I64{var n=0;var b=bytes();b.push(0);var p=&mut n;deref p={b.push(deref p);1};n=255;I64.from(n)}",
-        "struct Ticket['a,'b]{n:I64}\nimpl['x,'y] Drop for Ticket['y,'x]{fn drop(self:&mut Ticket['y,'x])->void{let _=print_i64(self.n)}}\nfn reset['a,'b](slot:&mut Ticket['a,'b])->void{deref slot=Ticket{n:41}}\nfn main()->I64{var ticket:Ticket['static,'static]=Ticket{n:40};reset(&mut ticket);0}",
+        "struct Row{n:I64}\nfn main()->I64{var a=Row{n:1};var p=mut a;let q=move p;(deref p).n={return 7}}",
+        "fn pick(flag:Bool)->I64{if flag{var n=0;deref {let unused=mut n;move unused}={return 1}}else{let live=2;live}}\nfn main()->I64{pick(false)}",
+        "fn stop()->Never{stop()}\nfn f()->Never{var b=bytes();let v=b.view();var n=0;deref {let _=v.len();mut n}={b.push(66);stop()}}\nfn main()->I64{0}",
+        "fn slot['a](p:mut[a] Result[I8,void])->mut[a] Result[I8,void]{move p}\nfn main()->I64{var r:Result[I8,void]=Ok(1);deref slot(mut r)=Err(());match (r){Ok(v)=>{I64.from(v)},Err(_)=>{9}}}",
+        "struct Flag['a]{n:I8}\nimpl['a] Flag['a]{fn slot['b](p:mut[b] Flag['a])->mut[b] Flag['a]{move p}}\nfn main()->I64{var f:Flag['static]=Flag{n:1};deref Flag['static].slot(mut f)=Flag{n:7};I64.from(f.n)}",
+        "fn main()->I64{var n=0;var b=bytes();b.push(0);var p=mut n;deref p={b.push(deref p);1};n=255;I64.from(n)}",
+        "struct Ticket['a,'b]{n:I64}\nimpl['x,'y] Drop for Ticket['y,'x]{fn drop(self:mut Ticket['y,'x])->void{let _=print_i64(self.n)}}\nfn reset['a,'b](slot:mut Ticket['a,'b])->void{deref slot=Ticket{n:41}}\nfn main()->I64{var ticket:Ticket['static,'static]=Ticket{n:40};reset(mut ticket);0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}: {}", error.message));
     }
     for (body, code) in [
         (
-            "var a=Row{n:1,b:bytes()};var p=&mut a;let q=move p;(deref p).n=7; q.n",
+            "var a=Row{n:1,b:bytes()};var p=mut a;let q=move p;(deref p).n=7; q.n",
             "B001",
         ),
         (
@@ -29,11 +29,11 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
             "B001",
         ),
         (
-            "var n=0;var p=&mut n;deref p={let byte:I8=1;byte};n=256;0",
+            "var n=0;var p=mut n;deref p={let byte:I8=1;byte};n=256;0",
             "T001",
         ),
         (
-            "var a=bytes();a.push(65);let v=a.view();var slot:ByteView=b\"A\";deref {a.push(66);&mut slot}=v;0",
+            "var a=bytes();a.push(65);let v=a.view();var slot:ByteView=b\"A\";deref {a.push(66);mut slot}=v;0",
             "B002",
         ),
     ] {
@@ -49,16 +49,16 @@ fn assignment_context_does_not_read_the_destination_before_the_rhs() {
 #[test]
 fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
     for body in [
-        "let seed=bytes();let data=bytes();var saved:&Bytes=&seed;saved=data;I64.from(saved.len()+data.len())",
-        "let zero:I64=0;let n:I64=7;var saved:&I64=&zero;saved=n;deref saved+n",
-        "let zero:I64=0;var n:I64=7;let parent=&mut n;var saved:&I64=&zero;saved=parent;let snapshot=deref saved;deref parent=8;snapshot+deref parent",
-        "let zero:I64=0;let n:I64=7;let p=&n;let q=&p;var saved:&I64=&zero;saved=q;deref saved",
+        "let seed=bytes();let data=bytes();var saved:ref Bytes=ref seed;saved=data;I64.from(saved.len()+data.len())",
+        "let zero:I64=0;let n:I64=7;var saved:ref I64=ref zero;saved=n;deref saved+n",
+        "let zero:I64=0;var n:I64=7;let parent=mut n;var saved:ref I64=ref zero;saved=parent;let snapshot=deref saved;deref parent=8;snapshot+deref parent",
+        "let zero:I64=0;let n:I64=7;let p=ref n;let q=ref p;var saved:ref I64=ref zero;saved=q;deref saved",
     ] {
         let source = format!("fn main()->I64{{{body}}}");
         check_source(&source).unwrap_or_else(|error| panic!("{source}: {error:?}"));
     }
 
-    let source = "fn main()->I64{let seed=bytes();var data=bytes();var saved:&Bytes=&seed;deref {data.push(66);&mut saved}=data;I64.from(saved.len())}";
+    let source = "fn main()->I64{let seed=bytes();var data=bytes();var saved:ref Bytes=ref seed;deref {data.push(66);mut saved}=data;I64.from(saved.len())}";
     let error = check_source(source)
         .err()
         .expect("RHS loan is already active");
@@ -67,11 +67,11 @@ fn shared_assignment_inputs_borrow_without_transferring_source_authority() {
 
     for (body, code) in [
         (
-            "let seed=bytes();var saved:&Bytes=&seed;saved=bytes();I64.from(saved.len())",
+            "let seed=bytes();var saved:ref Bytes=ref seed;saved=bytes();I64.from(saved.len())",
             "B003",
         ),
         (
-            "let seed=bytes();let data=bytes();var saved:&Bytes=&seed;deref {let _=data.len();&mut saved}=move data;0",
+            "let seed=bytes();let data=bytes();var saved:ref Bytes=ref seed;deref {let _=data.len();mut saved}=move data;0",
             "B001",
         ),
     ] {
@@ -119,7 +119,7 @@ fn native_assignment_preserves_prepared_rhs_cleanup_when_the_target_exits() {
     let binary = directory.build(
         r#"
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:mut Log)->void{let _=print_i64(self.n)}}
 fn main()->I64{
     let guard=Log{n:1}
     ({return 0}).unused=Log{n:2}

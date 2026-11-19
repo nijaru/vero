@@ -1,6 +1,6 @@
 pub struct Row { pub id: I64, pub payload: List[U8] }
 impl Drop for Row {
-    fn drop(self: &mut Row) -> void { let _ = print_i64(self.id) }
+    fn drop(self: mut Row) -> void { let _ = print_i64(self.id) }
 }
 
 pub struct Pending[T] { pub first: T, pub next: T, pub tail: T }

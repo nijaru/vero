@@ -22,6 +22,7 @@ pub(crate) enum Kind<'a> {
     Let,
     Var,
     Mut,
+    Ref,
     Deref,
     Move,
     While,
@@ -151,6 +152,7 @@ fn scan<'a>(
                 "let" => Kind::Let,
                 "var" => Kind::Var,
                 "mut" => Kind::Mut,
+                "ref" => Kind::Ref,
                 "not" => Kind::Not,
                 "and" => Kind::And,
                 "or" => Kind::Or,
@@ -685,7 +687,7 @@ mod tests {
 
     #[test]
     fn integer_and_logical_operators_use_maximal_munch() {
-        let tokens = lex("& & &mut | and or ^ ~ < <= << > >= >>", 0).unwrap();
+        let tokens = lex("& ref mut | and or ^ ~ < <= << > >= >>", 0).unwrap();
         assert_eq!(
             tokens
                 .into_iter()
@@ -693,8 +695,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 Kind::Amp,
-                Kind::Amp,
-                Kind::Amp,
+                Kind::Ref,
                 Kind::Mut,
                 Kind::Pipe,
                 Kind::And,

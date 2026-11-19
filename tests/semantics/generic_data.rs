@@ -32,8 +32,8 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         "#[copy] struct Hold[T:Copy]{value:T}\nfn main()->I64{let a=Hold[I64]{value:7};let b=a;a.value+b.value}",
         "#[copy] struct Empty[T]{}\nfn main()->I64{let a=Empty[Bytes]{};let b=a;let _=a;let _=b;0}",
         "struct Hold[T]{value:T}\nfn main()->I64{Hold[Result[I64,I64]]{value:Ok(7)};0}",
-        "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static I64]]{};0}",
-        "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static mut &'static mut I64]]{};0}",
+        "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[mut[static] ref[static] I64]]{};0}",
+        "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[mut[static] mut[static] I64]]{};0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -51,7 +51,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "B001",
-            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:&mut Guard)->void{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
+            "struct Hold[T]{value:T}\nstruct Guard{}\nimpl Drop for Guard{fn drop(self:mut Guard)->void{}}\nfn main()->I64{let a=Hold[Guard]{value:Guard{}};let b=a;let _=a;let _=b;0}",
         ),
         (
             "T003",
@@ -67,7 +67,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         ),
         (
             "T010",
-            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[&'static &'static mut I64]]{};0}",
+            "struct Phantom[T]{}\nfn main()->I64{let _=Phantom[List[ref[static] mut[static] I64]]{};0}",
         ),
         (
             "T001",
@@ -88,7 +88,7 @@ fn nominal_arguments_determine_copy_drop_inhabitation_and_must_use() {
         assert_eq!(error.code, code, "{source}\n{error:?}");
     }
     check_source(
-        "struct Hold[T]{value:T}\nimpl Hold[I64]{fn get(self:&Hold[I64])->&I64{&self.value}}\nfn main()->I64{0}",
+        "struct Hold[T]{value:T}\nimpl Hold[I64]{fn get(self:ref Hold[I64])->ref I64{ref self.value}}\nfn main()->I64{0}",
     )
     .unwrap();
 }
@@ -119,7 +119,7 @@ fn closed_and_inferred_nominal_arguments_share_the_size_preflight() {
 
 #[test]
 fn parameterized_declaration_classification_preserves_shared_dags() {
-    for reference in ["", "&'static "] {
+    for reference in ["", "ref[static] "] {
         let mut source = String::from("struct R0[T]{a:I64,b:I64}\n");
         for index in 1..24 {
             source.push_str(&format!(
@@ -135,23 +135,23 @@ fn parameterized_declaration_classification_preserves_shared_dags() {
 
 #[test]
 fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
-    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[&'a mut I64])->Hold[&'a mut I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[&mut I64]{value:&mut n});deref h.value=7;n}").unwrap();
+    check_source("struct Hold[T]{value:T}\nfn forward['a](x:Hold[mut[a] I64])->Hold[mut[a] I64]{x}\nfn main()->I64{var n=1;let h=forward(Hold[mut I64]{value:mut n});deref h.value=7;n}").unwrap();
     for (code, source) in [
         (
             "B002",
-            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let h=Hold[&mut I64]{value:&mut n};n=2;deref h.value}",
+            "struct Hold[T]{value:T}\nfn main()->I64{var n=1;let h=Hold[mut I64]{value:mut n};n=2;deref h.value}",
         ),
         (
             "B003",
-            "struct Hold[T]{value:T}\nfn bad()->Hold[&'static I64]{let n=1;Hold[&'static I64]{value:&n}}\nfn main()->I64{0}",
+            "struct Hold[T]{value:T}\nfn bad()->Hold[ref[static] I64]{let n=1;Hold[ref[static] I64]{value:ref n}}\nfn main()->I64{0}",
         ),
         (
             "B004",
-            "struct Hold[T]{value:T}\nfn bad['a](h:&Hold[&'a mut I64])->void{deref h.value=2}\nfn main()->I64{0}",
+            "struct Hold[T]{value:T}\nfn bad['a](h:ref Hold[mut[a] I64])->void{deref h.value=2}\nfn main()->I64{0}",
         ),
         (
             "B002",
-            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:&mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
+            "struct Hold[T]{value:T}\nstruct Guard['a]{v:ByteView['a]}\nimpl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{let _=print_int(self.v.len())}}\nfn main()->I64{var b=bytes();let h=Hold[Guard]{value:Guard{v:b.view()}};b.push(65);0}",
         ),
     ] {
         let error = check_source(source)
@@ -165,27 +165,27 @@ fn nominal_fields_preserve_borrowing_and_exclusive_authority() {
 fn collection_declarations_preserve_remaining_member_envelope_boundaries() {
     // Closed pointees admit Shared or Exclusive contents; shared shells and
     // unknown owned referents still lack a supported member interpretation.
-    for referent in ["&'a I64", "&'a mut I64"] {
+    for referent in ["ref[a] I64", "mut[a] I64"] {
         check_source(&format!(
-            "struct R['a]{{items:List[&'a mut {referent}]}}\nfn main()->I64{{0}}"
+            "struct R['a]{{items:List[mut[a] {referent}]}}\nfn main()->I64{{0}}"
         ))
         .unwrap();
     }
     for (declarations, message) in [
         (
-            "struct R['a]{items:List[&'a &'a mut I64]}",
+            "struct R['a]{items:List[ref[a] mut[a] I64]}",
             "through collection elements",
         ),
         (
-            "struct R['a,T]{items:List[&'a mut T]}",
+            "struct R['a,T]{items:List[mut[a] T]}",
             "through collection elements",
         ),
         (
-            "struct Hidden['a]{p:&'a mut I64}\nstruct R['a,'b]{items:List[&'a Hidden['b]]}",
+            "struct Hidden['a]{p:mut[a] I64}\nstruct R['a,'b]{items:List[ref[a] Hidden['b]]}",
             "through collection elements",
         ),
         (
-            "struct Mixed['a,T]{value:&'a mut I64,item:T}\nstruct R['a,T]{items:List[Mixed['a,T]]}",
+            "struct Mixed['a,T]{value:mut[a] I64,item:T}\nstruct R['a,T]{items:List[Mixed['a,T]]}",
             "unknown owned payloads needs general recovery",
         ),
     ] {

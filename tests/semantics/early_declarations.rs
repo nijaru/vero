@@ -14,9 +14,9 @@ fn refutable_declarations_use_ordinary_types_and_original_scope_bindings() {
         "fn f(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}",
         "fn f(v:Bool)->void{let true|false=v else{return};()}",
         "fn f(v:Result[I64,I64])->I64{let x=9;let Ok(x)=v else{return x};x}",
-        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=v else{return 0};deref x=deref x+1;deref x}",
-        "fn f(v:&mut Result[I64,I64])->I64{let Ok(x)=&mut deref v else{deref v=Ok(1);return 0};deref x}",
-        "fn f['a](v:&'a Result[I64,I64])->&'a I64{let Ok(x)=v else{loop{}};x}",
+        "fn f(v:mut Result[I64,I64])->I64{let Ok(x)=v else{return 0};deref x=deref x+1;deref x}",
+        "fn f(v:mut Result[I64,I64])->I64{let Ok(x)=mut deref v else{deref v=Ok(1);return 0};deref x}",
+        "fn f['a](v:ref[a] Result[I64,I64])->ref[a] I64{let Ok(x)=v else{loop{}};x}",
         "fn f(v:Result[I64,I64])->I64{let Ok(x)=v\nelse\n{return 0};x}",
         "fn f(v:I64)->Bool{loop{let x=v else{break 1};let _=x;break true}}",
         "fn f()->Bool{loop{let 0..=255:U8=1 else{break 1};break true}}",
@@ -93,32 +93,32 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
             "",
         ),
         (
-            "fn f(v:&mut Result[I64,I64])->void{let Ok(x)=&mut deref v else{return};let _=replace(v,Err(2));deref x=3;()}",
+            "fn f(v:mut Result[I64,I64])->void{let Ok(x)=mut deref v else{return};let _=replace(v,Err(2));deref x=3;()}",
             "B002",
             "",
         ),
         (
-            "fn f(v:&Result[&mut I64,I64])->void{let Ok(x)=v else{return};deref deref x=1;()}",
+            "fn f(v:ref Result[mut I64,I64])->void{let Ok(x)=v else{return};deref deref x=1;()}",
             "B004",
             "",
         ),
         (
-            "fn f['a]()->&'a I64{let Ok(x):Result[I64,I64]=Ok(1) else{loop{}};&x}",
+            "fn f['a]()->ref[a] I64{let Ok(x):Result[I64,I64]=Ok(1) else{loop{}};ref x}",
             "B003",
             "",
         ),
         (
-            "struct R{n:I64};impl R{fn get(self:&R)->Result[&I64,void]{Ok(&self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};deref x}",
+            "struct R{n:I64};impl R{fn get(self:ref R)->Result[ref I64,void]{Ok(ref self.n)}};fn f()->I64{let Ok(x)=(R{n:1}).get() else{return 0};deref x}",
             "B003",
             "temporary owner",
         ),
         (
-            "struct D{n:Bytes};impl Drop for D{fn drop(self:&mut D)->void{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
+            "struct D{n:Bytes};impl Drop for D{fn drop(self:mut D)->void{()}};fn f()->I64{let D{n:x}:D=loop{} else{return 1}}",
             "B001",
             "custom Drop",
         ),
         (
-            "struct Clear['a]{p:&'a mut Bytes};impl['a] Drop for Clear['a]{fn drop(self:&mut Clear['a])->void{deref self.p=bytes()}};fn f['a](p:&'a mut Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
+            "struct Clear['a]{p:mut[a] Bytes};impl['a] Drop for Clear['a]{fn drop(self:mut Clear['a])->void{deref self.p=bytes()}};fn f['a](p:mut[a] Bytes)->ByteView['a]{let Ok(c):Result[Clear['a],void]=Ok(Clear{p}) else{loop{}};c.p.view()}",
             "B002",
             "live loan",
         ),
@@ -148,8 +148,8 @@ fn failure_and_selected_cleanup_preserve_real_ownership_and_borrowing() {
 
 const NATIVE: &str = r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
-impl Trace{fn get(self:&Trace)->Result[I64,void]{Ok(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
+impl Trace{fn get(self:ref Trace)->Result[I64,void]{Ok(self.n)}}
 struct Pair{a:Trace,b:Trace,tag:Bool}
 fn take(v:Result[Trace,Trace])->I64{
     let before=Trace{n:1}
@@ -167,10 +167,10 @@ fn ordered(v:Pair)->I64{
 fn range(v:U8)->I64{let 1..=3=v else{return 8};0}
 fn empty_range(v:I64)->I64{let 2..=1=v else{return 1}}
 fn empty_payload(v:Result[Never,I64])->I64{let Ok(x)=v else{return 2}}
-fn increment(v:&mut Result[I64,I64])->I64{let Ok(n)=v else{return -1};deref n=deref n+1;deref n}
-fn reference(v:&Result[I64,I64])->I64{let Ok(n)=v else{return -2};deref n}
-fn repair(v:&mut Result[I64,I64])->I64{let Ok(n)=&mut deref v else{deref v=Ok(20);return 0};deref n}
-fn borrowed(v:&Result[Trace,Trace])->void{let Ok(n)=v else{let _=print_i64(810);return};let _=n}
+fn increment(v:mut Result[I64,I64])->I64{let Ok(n)=v else{return -1};deref n=deref n+1;deref n}
+fn reference(v:ref Result[I64,I64])->I64{let Ok(n)=v else{return -2};deref n}
+fn repair(v:mut Result[I64,I64])->I64{let Ok(n)=mut deref v else{deref v=Ok(20);return 0};deref n}
+fn borrowed(v:ref Result[Trace,Trace])->void{let Ok(n)=v else{let _=print_i64(810);return};let _=n}
 fn looped()->I64{
     var i=0
     loop{
@@ -197,11 +197,11 @@ fn auxiliary()->I64{
     let _=print_i64(901)
     n
 }
-struct Publish['s,'d]{sink:&'s mut Result[&'d I64,void],value:&'d I64}
-impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}}
-fn published['a](n:&'a I64)->I64{
-    var out:Result[&'a I64,void]=Err(())
-    let Ok(_):Result[void,Publish]=Err(Publish{sink:&mut out,value:n}) else{
+struct Publish['s,'d]{sink:mut[s] Result[ref[d] I64,void],value:ref[d] I64}
+impl['s,'d] Drop for Publish['s,'d]{fn drop(self:mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}}
+fn published['a](n:ref[a] I64)->I64{
+    var out:Result[ref[a] I64,void]=Err(())
+    let Ok(_):Result[void,Publish]=Err(Publish{sink:mut out,value:n}) else{
         return match out{Ok(value)=>{deref value},Err(_)=>{-3}}
     }
     0
@@ -213,15 +213,15 @@ fn main()->Result[I64,IoError]{
     print_i64(range(2))?;print_i64(range(7))?
     print_i64(empty_range(0))?;print_i64(empty_payload(Err(3)))?
     var value:Result[I64,I64]=Ok(10)
-    print_i64(increment(&mut value))?
+    print_i64(increment(mut value))?
     value=Err(12)
-    print_i64(reference(&value))?
+    print_i64(reference(ref value))?
     print_i64(match value{Ok(n)|Err(n)=>{n}})?
     value=Err(13)
-    print_i64(repair(&mut value))?
+    print_i64(repair(mut value))?
     print_i64(match value{Ok(n)|Err(n)=>{n}})?
     let owner:Result[Trace,Trace]=Err(Trace{n:811})
-    borrowed(&owner)
+    borrowed(ref owner)
     print_i64(812)?
     let _=owner
     print_i64(looped())?;print_i64(labeled())?
@@ -230,7 +230,7 @@ fn main()->Result[I64,IoError]{
     print_i64(only_else(Err(Trace{n:800})))?
     print_i64(auxiliary())?
     let n=999
-    print_i64(published(&n))?
+    print_i64(published(ref n))?
     let outer=77
     let Ok(outer):Result[I64,I64]=Err(0) else{return Ok(if outer==77{0}else{1})}
     Ok(outer)

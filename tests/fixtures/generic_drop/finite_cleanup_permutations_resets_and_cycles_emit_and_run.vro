@@ -1,14 +1,14 @@
 
 struct Permute[T, U] { n: I64 }
 impl[T, U] Drop for Permute[T, U] {
-    fn drop(self: &mut Permute[T, U]) -> void {
+    fn drop(self: mut Permute[T, U]) -> void {
         let _=print_i64(self.n)
         if self.n > 0 { let next: Permute[U, T] = Permute { n: self.n - 1 } }
     }
 }
 struct Reset[T] { n: I64 }
 impl[T] Drop for Reset[T] {
-    fn drop(self: &mut Reset[T]) -> void {
+    fn drop(self: mut Reset[T]) -> void {
         let _=print_i64(self.n)
         if self.n > 0 { let next: Reset[I64] = Reset { n: self.n - 1 } }
     }
@@ -16,13 +16,13 @@ impl[T] Drop for Reset[T] {
 struct A[T:Sized] { n: I64 }
 struct B[T] { n: I64 }
 impl[T] Drop for A[T] {
-    fn drop(self: &mut A[T]) -> void {
+    fn drop(self: mut A[T]) -> void {
         let _=print_i64(self.n)
         if self.n > 0 { let next: B[List[T]] = B { n: self.n - 1 } }
     }
 }
 impl[T] Drop for B[T] {
-    fn drop(self: &mut B[T]) -> void {
+    fn drop(self: mut B[T]) -> void {
         let _=print_i64(self.n)
         if self.n > 0 { let next: A[I64] = A { n: self.n - 1 } }
     }

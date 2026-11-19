@@ -2,9 +2,9 @@ import "parts.vro"
 
 struct Zero {}
 impl Drop for Zero {
-    fn drop(self: &mut Zero) -> void { let _ = print_i64(70) }
+    fn drop(self: mut Zero) -> void { let _ = print_i64(70) }
 }
-fn touch(value: &mut Zero) -> void { let _ = print_i64(50) }
+fn touch(value: mut Zero) -> void { let _ = print_i64(50) }
 
 fn main() -> I64 {
     var empty: List[Never] = list()
@@ -25,10 +25,10 @@ fn main() -> I64 {
     zeros.push(Zero {})
     zeros.push(Zero {})
     let (left, right) = parts.split(zeros.view_mut(), 1)
-    let a = &mut left[0]
-    let b = &mut right[0]
-    touch(&mut deref b)
-    touch(&mut deref a)
+    let a = mut left[0]
+    let b = mut right[0]
+    touch(mut deref b)
+    touch(mut deref a)
     let _ = print_int(left.len())
     let _ = print_int(right.len())
     let _ = print_i64(60)

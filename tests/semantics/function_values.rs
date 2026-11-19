@@ -19,7 +19,7 @@ fn generic_forwarding_preserves_fixed_pointer_contract_origins() {
 
 #[test]
 fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
-    let declarations = "struct Row['a]{field:&'a mut I64}\nfn id[T](x:T)->T{x}\n";
+    let declarations = "struct Row['a]{field:mut[a] I64}\nfn id[T](x:T)->T{x}\n";
     check_source(&format!(
         "{declarations}fn ok['a](row:Row['a])->Row['a]{{let f:fnptr(Row['a])->Row['a]=id;f(row)}}"
     ))
@@ -38,9 +38,9 @@ fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
 #[test]
 fn generic_dispatch_infers_a_borrowing_owned_input_from_the_callback() {
     let source = r#"
-struct Row['a] { target: &'a mut I64 }
+struct Row['a] { target: mut[a] I64 }
 impl['a] Drop for Row['a] {
-    fn drop(self: &mut Row['a]) { deref self.target = deref self.target + 1 }
+    fn drop(self: mut Row['a]) { deref self.target = deref self.target + 1 }
 }
 fn consume[T](item: T) {}
 fn dispatch[T](callback: fnptr(T) -> void, item: T) { callback(item) }
@@ -50,7 +50,7 @@ fn exercise['a](row: Row['a]) {
 }
 fn main() -> I64 {
     var count = 0
-    exercise(Row { target: &mut count })
+    exercise(Row { target: mut count })
     assert(count == 1)
     0
 }
@@ -74,7 +74,7 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
         "struct Maker[T]{}\nimpl[T] Maker[T]{fn id(value:T)->T{value}}\nfn main()->I64{let f=Maker[I64].id;f(8)}",
         "type Factory=fnptr()->Bytes\nfn make()->Bytes{bytes()}\nstruct Job{run:Factory}\nfn select()->Factory{make}\nfn main()->I64{let job=Job{run:select()};I64.from(job.run().len())}",
         "fn id[T](x:T)->T{x}\nfn main()->I64{let f:fnptr(Bytes)->Bytes=id;let b=f(bytes());I64.from(b.len())}",
-        "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[&'static I64];0}",
+        "fn id[T](x:T)->T{x}\nfn main()->I64{let f=id[ref[static] I64];0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
         let formatted = vero::format_source(source).unwrap();
@@ -117,15 +117,15 @@ fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_o
 #[test]
 fn uninhabited_function_results_adapt_without_equating_return_types() {
     for source in [
-        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop;0}",
-        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop[I64];0}",
-        "fn stop[T](value:&T)->Never{loop{}}\nfn main()->I64{let original=stop[I64];let adapted:fnptr(&I64)->I64=original;0}",
-        "enum Empty{Dead(Never)}\nfn stop[T](value:&T)->Empty{loop{}}\nfn main()->I64{let f:fnptr(&I64)->I64=stop;0}",
-        "fn stop[T](value:&T)->Never{loop{}}\nfn direct(value:&I64)->I64{stop(value)}",
+        "fn stop[T](value:ref T)->Never{loop{}}\nfn main()->I64{let f:fnptr(ref I64)->I64=stop;0}",
+        "fn stop[T](value:ref T)->Never{loop{}}\nfn main()->I64{let f:fnptr(ref I64)->I64=stop[I64];0}",
+        "fn stop[T](value:ref T)->Never{loop{}}\nfn main()->I64{let original=stop[I64];let adapted:fnptr(ref I64)->I64=original;0}",
+        "enum Empty{Dead(Never)}\nfn stop[T](value:ref T)->Empty{loop{}}\nfn main()->I64{let f:fnptr(ref I64)->I64=stop;0}",
+        "fn stop[T](value:ref T)->Never{loop{}}\nfn direct(value:ref I64)->I64{stop(value)}",
         "fn empty[T]()->(T,Never){loop{}}\nfn main()->I64{let f:fnptr()->(I64,Never)=empty;0}",
         "fn empty[T]()->(T,Never){loop{}}\nfn relay[F](value:F)->F{value}\nfn main()->I64{let original=empty;let f:fnptr()->(I64,Never)=relay(original);0}",
-        "fn accept[T](callback:fnptr(&T)->I64)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(&U8)->Never)->I64=accept;0}",
-        "fn stop()->Never{loop{}}\nfn factory[T](value:&T)->fnptr()->Never{stop}\nfn main()->I64{let f:fnptr(&I64)->fnptr()->I64=factory;0}",
+        "fn accept[T](callback:fnptr(ref T)->I64)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(ref U8)->Never)->I64=accept;0}",
+        "fn stop()->Never{loop{}}\nfn factory[T](value:ref T)->fnptr()->Never{stop}\nfn main()->I64{let f:fnptr(ref I64)->fnptr()->I64=factory;0}",
     ] {
         check_source(source).unwrap_or_else(|error| panic!("{source}\n{error:?}"));
     }
@@ -135,20 +135,20 @@ fn uninhabited_function_results_adapt_without_equating_return_types() {
 fn uninhabited_pointer_adaptation_preserves_direction_and_storage_invariance() {
     for (source, operation) in [
         (
-            "fn integer(value:&I64)->I64{0}\nfn main()->I64{let f:fnptr(&I64)->Never=integer;0}",
+            "fn integer(value:ref I64)->I64{0}\nfn main()->I64{let f:fnptr(ref I64)->Never=integer;0}",
             "=integer",
         ),
         (
-            "fn hidden(value:&I64)->I64{loop{}}\nfn main()->I64{let f:fnptr(&I64)->Never=hidden;0}",
+            "fn hidden(value:ref I64)->I64{loop{}}\nfn main()->I64{let f:fnptr(ref I64)->Never=hidden;0}",
             "=hidden",
         ),
         (
-            "fn require[T](callback:fnptr(&T)->Never)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(&U8)->I64)->I64=require;0}",
+            "fn require[T](callback:fnptr(ref T)->Never)->I64{0}\nfn main()->I64{let f:fnptr(fnptr(ref U8)->I64)->I64=require;0}",
             "=require",
         ),
         (
-            "fn stop()->Never{loop{}}\nfn integer()->I64{0}\nfn set_pointer(slot:&mut fnptr()->I64)->void{deref slot=integer}\nfn main()->I64{var f:fnptr()->Never=stop;set_pointer(&mut f);0}",
-            "set_pointer(&mut f)",
+            "fn stop()->Never{loop{}}\nfn integer()->I64{0}\nfn set_pointer(slot:mut fnptr()->I64)->void{deref slot=integer}\nfn main()->I64{var f:fnptr()->Never=stop;set_pointer(mut f);0}",
+            "set_pointer(mut f)",
         ),
     ] {
         crate::rejected_at(source, "T001", "expected", operation);
@@ -161,17 +161,17 @@ fn native_adapted_never_function_pointers_keep_the_target_and_trap() {
     for (name, text, stdout) in [
         (
             "never-function-pointer",
-            r#"fn stop[T](value:&T)->Never{assert(false);loop{}}
+            r#"fn stop[T](value:ref T)->Never{assert(false);loop{}}
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
-fn invoke(callback:fnptr(&I64)->I64)->I64{callback(&7)}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
+fn invoke(callback:fnptr(ref I64)->I64)->I64{callback(ref 7)}
 fn main()->I64{
     {
         let original=(stop[I64],Token{id:11})
-        let adapted:(fnptr(&I64)->I64,Token)=original
+        let adapted:(fnptr(ref I64)->I64,Token)=original
         let callback=adapted.0
     }
-    let callback:fnptr(&I64)->I64=stop
+    let callback:fnptr(ref I64)->I64=stop
     let _=print_i64(17)
     invoke(callback)
 }
@@ -180,12 +180,12 @@ fn main()->I64{
         ),
         (
             "uninhabited-generic-pointer-result",
-            r#"fn stop[T:Sized](value:&T)->(T,Never){assert(false);loop{}}
-fn invoke[T:Sized](value:&T, callback:fnptr(&T)->(T,Never))->I64{callback(value)}
+            r#"fn stop[T:Sized](value:ref T)->(T,Never){assert(false);loop{}}
+fn invoke[T:Sized](value:ref T, callback:fnptr(ref T)->(T,Never))->I64{callback(value)}
 fn main()->I64{
     let value=bytes()
     let _=print_i64(37)
-    invoke(&value,stop[Bytes])
+    invoke(ref value,stop[Bytes])
 }
 "#,
             "37\n",
@@ -193,10 +193,10 @@ fn main()->I64{
         (
             "nested-never-function-pointer",
             r#"fn stop()->Never{assert(false);loop{}}
-fn factory[T](value:&T)->fnptr()->Never{stop}
+fn factory[T](value:ref T)->fnptr()->Never{stop}
 fn main()->I64{
-    let make:fnptr(&I64)->fnptr()->I64=factory
-    let callback=make(&7)
+    let make:fnptr(ref I64)->fnptr()->I64=factory
+    let callback=make(ref 7)
     callback()
 }
 "#,
@@ -204,10 +204,10 @@ fn main()->I64{
         ),
         (
             "wide-never-function-pointer",
-            r#"fn stop(value:&I64)->Never{let _=print_i64(deref value);assert(false);loop{}}
+            r#"fn stop(value:ref I64)->Never{let _=print_i64(deref value);assert(false);loop{}}
 fn main()->I64{
-    let callback:fnptr(&I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop
-    let _=callback(&73)
+    let callback:fnptr(ref I64)->(I64,I64,I64,I64,I64,I64,I64,I64)=stop
+    let _=callback(ref 73)
     0
 }
 "#,
@@ -217,7 +217,7 @@ fn main()->I64{
             "affine-returning-function-pointer",
             r#"fn stop()->Never{assert(false);loop{}}
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn factory()->(fnptr()->Never,Token){(stop,Token{id:29})}
 fn main()->I64{
     var callback:fnptr()->I64=stop
@@ -236,7 +236,7 @@ fn main()->I64{
             "contravariant-tuple-function-pointer",
             r#"fn stop()->Never{assert(false);loop{}}
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn consume(pair:(fnptr()->I64,Token))->I64{
     let _=print_i64(pair.1.id)
     pair.0()
@@ -324,7 +324,7 @@ fn indirect_calls_preserve_acquisition_and_interrupted_preparation_cleanup() {
     let binary = directory.build(
         r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
 fn consume(value:Token,n:I64)->void{let _=print_i64(n)}
 fn attempt()->Result[I64,I64]{
     let f:fnptr(Token,I64)->void=consume
@@ -354,7 +354,7 @@ fn main()->I64{
 fn indirect_results_skip_impossible_payloads_and_keep_live_owners() {
     let source = r#"
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
 enum Outcome[T] { Ready(Token), Impossible((T, Never)) }
 fn make[T: Sized](id: I64) -> Outcome[T] { Outcome.Ready(Token { id }) }
 fn run[T: Sized](make: fnptr(I64) -> Outcome[T]) -> I64 {
@@ -393,15 +393,15 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "returning an owned value of a type parameter",
         ),
         (
-            "fn first[T,U](value:T,_other:&U)->T{value}\nfn main()->I64{let f=first[&'static I64,I64];0}",
+            "fn first[T,U](value:T,_other:ref U)->T{value}\nfn main()->I64{let f=first[ref[static] I64,I64];0}",
             "checked descriptor ports",
         ),
         (
-            "fn pair[T](value:T)->(T,T) where T:Copy{(value,value)}\nfn main()->I64{let f=pair[&'static I64];0}",
+            "fn pair[T](value:T)->(T,T) where T:Copy{(value,value)}\nfn main()->I64{let f=pair[ref[static] I64];0}",
             "checked descriptor ports",
         ),
         (
-            "struct Wrapped[T]{item:T}\nimpl[T] Drop for Wrapped[T]{fn drop(self:&mut Wrapped[T]){}}\nfn wrap[T](item:T)->Wrapped[T]{Wrapped{item}}\nfn main()->I64{let f=wrap[&'static I64];0}",
+            "struct Wrapped[T]{item:T}\nimpl[T] Drop for Wrapped[T]{fn drop(self:mut Wrapped[T]){}}\nfn wrap[T](item:T)->Wrapped[T]{Wrapped{item}}\nfn main()->I64{let f=wrap[ref[static] I64];0}",
             "checked descriptor ports",
         ),
         (
@@ -413,11 +413,11 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
             "repeated descriptor",
         ),
         (
-            "fn bad[T](f:fnptr(&mut T)->void)->void{}",
+            "fn bad[T](f:fnptr(mut T)->void)->void{}",
             "writable opaque-family",
         ),
         (
-            "type Dependent=for[origin a] fnptr(fnptr(&'a I64)->I64)->void",
+            "type Dependent=for[origin a] fnptr(fnptr(ref[a] I64)->I64)->void",
             "outer invocation origin",
         ),
     ] {
@@ -431,10 +431,10 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
 
 #[test]
 fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
-    let contract = "for[origin s] fnptr(&'s mut Slice[Row['d]],int)->(&'s mut Slice[Row['d]],&'s mut Slice[Row['d]])";
+    let contract = "for[origin s] fnptr(mut[s] Slice[Row['d]],int)->(mut[s] Slice[Row['d]],mut[s] Slice[Row['d]])";
     // This is a type-admission boundary, before any function-value adaptation.
     let source =
-        format!("struct Row['d]{{key:&'d int}};fn bad['d]()->void{{let f:{contract}=loop{{}}}}");
+        format!("struct Row['d]{{key:ref[d] int}};fn bad['d]()->void{{let f:{contract}=loop{{}}}}");
     crate::rejected_at(
         &source,
         "T010",
@@ -446,7 +446,7 @@ fn borrowed_slice_pointer_annotations_report_repeated_writable_ports() {
 #[test]
 fn finite_borrowed_pointer_interfaces_are_valid_inside_aliases_and_carriers() {
     for source in [
-        "fn accept(f:fnptr(&I64)->I64)->void{}",
+        "fn accept(f:fnptr(ref I64)->I64)->void{}",
         "type Factory=fnptr()->ByteView['static]",
         "struct Hidden{view:ByteView['static]}\nfn accept(f:fnptr()->Hidden)->void{}",
         "struct Factory{make:fnptr()->ByteView['static]}\nfn accept(f:fnptr()->Factory)->void{}",

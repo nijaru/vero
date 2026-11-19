@@ -5,13 +5,13 @@ const POOL: &str = include_str!("../../examples/resources/pool.vro");
 const RECOVERY: &str = include_str!("../fixtures/borrowed_lease_recovery/recovery.vro");
 const CONTROLS: &str = r#"
 pub struct Decision { pub allow: Bool }
-pub fn scalar_control[T](good: &Bool, item: T, state: T) -> Result[T, Rejected[T]] {
+pub fn scalar_control[T](good: ref Bool, item: T, state: T) -> Result[T, Rejected[T]] {
     attempt(deref good, item, state)
 }
-pub fn record_control[T](good: &Decision, item: T, state: T) -> Result[T, Rejected[T]] {
+pub fn record_control[T](good: ref Decision, item: T, state: T) -> Result[T, Rejected[T]] {
     attempt(good.allow, item, state)
 }
-pub fn discard_control[T](good: &Decision, item: T, state: T) -> void {
+pub fn discard_control[T](good: ref Decision, item: T, state: T) -> void {
     if good.allow { let _=item; let _=state } else { let _=state; let _=item }
 }
 "#;
@@ -27,21 +27,21 @@ fn imported_shared_controls_preserve_recovery_and_release_argument_loans() {
             "scalar",
             "scalar_control",
             "var control=good",
-            "&control",
+            "ref control",
             "control=false",
         ),
         (
             "record",
             "record_control",
             "var control=recovery.Decision{allow:good}",
-            "&control",
+            "ref control",
             "control.allow=false",
         ),
         (
             "temporary",
             "record_control",
             "",
-            "&recovery.Decision{allow:good}",
+            "ref recovery.Decision{allow:good}",
             "",
         ),
     ] {
@@ -69,9 +69,9 @@ fn imported_shared_controls_preserve_recovery_and_release_argument_loans() {
         .replace("var x = 7; var y = 9", "var x = 7; var y = 9; var control=recovery.Decision{allow:good}")
         .replace(
             "let outcome = recovery.attempt(good, left, right)\n            let actual = recovery.recover(outcome)\n            print_i64(deref deref actual.get())?\n            let _ = actual",
-            "recovery.discard_control(&control, left, right); control.allow=false",
+            "recovery.discard_control(ref control, left, right); control.allow=false",
         );
-    assert!(main.contains("recovery.discard_control(&control, left, right)"));
+    assert!(main.contains("recovery.discard_control(ref control, left, right)"));
     assert!(!main.contains("recovery.recover(outcome)"));
     let file = directory.write("main.vro", main);
     let binary = directory.build_file(&file, "discard-control");
@@ -93,7 +93,7 @@ fn main()->Result[I64,IoError]{{
     var x=7;var y=9;var control=true
     {before}
     {{
-        var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+        var a=Pool.new(mut x);var b=Pool.new(mut y)
         {{
             let left=a.checkout() catch _=>{{return Ok(1)}}
             let right=b.checkout() catch _=>{{return Ok(2)}}
@@ -129,7 +129,7 @@ fn reject_at(source: &str, operation: &str, access: &str) {
 
 #[test]
 fn shared_controls_do_not_select_private_owner_fates_or_end_backing_loans() {
-    vero::check_source(&program("", "&control", "", "", "")).unwrap();
+    vero::check_source(&program("", "ref control", "", "", "")).unwrap();
     for (between, retained, after, operation, access) in [
         (
             "let _=a.checkout()",
@@ -163,7 +163,7 @@ fn shared_controls_do_not_select_private_owner_fates_or_end_backing_loans() {
         ("", "", "y=23", "y=23", "y"),
     ] {
         reject_at(
-            &program("", "&control", between, retained, after),
+            &program("", "ref control", between, retained, after),
             operation,
             access,
         );
@@ -173,7 +173,7 @@ fn shared_controls_do_not_select_private_owner_fates_or_end_backing_loans() {
 #[test]
 fn acquiring_a_shared_control_does_not_end_an_outside_holder() {
     let source = program(
-        "let outside=&control",
+        "let outside=ref control",
         "outside",
         "",
         "",
@@ -191,10 +191,10 @@ fn a_control_view_into_an_owned_argument_still_prevents_acquisition() {
 {CONTROLS}
 fn main()->Result[I64,IoError]{{
     var x=Decision{{allow:true}};var y=Decision{{allow:false}}
-    var a=Pool.new(&mut x);var b=Pool.new(&mut y)
+    var a=Pool.new(mut x);var b=Pool.new(mut y)
     let left=a.checkout() catch _=>{{return Ok(1)}}
     let right=b.checkout() catch _=>{{return Ok(2)}}
-    let observer=&deref deref left.get()
+    let observer=ref deref deref left.get()
     let outcome=record_control(observer,left,right)
     let _=recover(outcome)
     Ok(0)

@@ -420,33 +420,30 @@ mod tests {
     #[test]
     fn joint_minimum_uses_rigid_last_receiver_bounds() {
         for (source, expected) in [
+            ("fn touch['s,'a](xs:mut[s] List[mut[a] I64])->void{}", true),
             (
-                "fn touch['s,'a](xs:&'s mut List[&'a mut I64])->void{}",
-                true,
-            ),
-            (
-                "fn touch['s,'a](xs:&'s mut List[&'a mut I64])->void where 's:'a{}",
+                "fn touch['s,'a](xs:mut[s] List[mut[a] I64])->void where 's:'a{}",
                 false,
             ),
-            ("fn touch['a](xs:&'a mut List[&'a mut I64])->void{}", false),
+            ("fn touch['a](xs:mut[a] List[mut[a] I64])->void{}", false),
             (
-                "fn touch['s,'b,'a](xs:&'s mut List[&'a mut I64])->void where 's:'b,'b:'a{}",
+                "fn touch['s,'b,'a](xs:mut[s] List[mut[a] I64])->void where 's:'b,'b:'a{}",
                 false,
             ),
             (
-                "fn touch['s](xs:&'s mut List[&'static mut I64])->void{}",
+                "fn touch['s](xs:mut[s] List[mut[static] I64])->void{}",
                 true,
             ),
             (
-                "fn touch['a](xs:&'static mut List[&'a mut I64])->void{}",
+                "fn touch['a](xs:mut[static] List[mut[a] I64])->void{}",
                 false,
             ),
             (
-                "struct Link['t,'a]{items:&'t mut List[&'a mut I64]}\nfn touch['s,'t,'a](xs:&'s mut Link['t,'a])->void{}",
+                "struct Link['t,'a]{items:mut[t] List[mut[a] I64]}\nfn touch['s,'t,'a](xs:mut[s] Link['t,'a])->void{}",
                 true,
             ),
             (
-                "struct Link['t,'a]{items:&'t mut List[&'a mut I64]}\nfn touch['s,'t,'a](xs:&'s mut Link['t,'a])->void where 't:'a{}",
+                "struct Link['t,'a]{items:mut[t] List[mut[a] I64]}\nfn touch['s,'t,'a](xs:mut[s] Link['t,'a])->void where 't:'a{}",
                 false,
             ),
         ] {
@@ -478,15 +475,15 @@ mod tests {
     fn repeated_lending_limits_do_not_qualify_finite_metadata() {
         for (source, joint) in [
             (
-                "fn touch['p,'data](xs:List[&'p mut &'data mut I64])->void{}",
+                "fn touch['p,'data](xs:List[mut[p] mut[data] I64])->void{}",
                 true,
             ),
             (
-                "fn touch['p,'data](xs:List[&'p mut &'data mut I64])->void where 'p:'data{}",
+                "fn touch['p,'data](xs:List[mut[p] mut[data] I64])->void where 'p:'data{}",
                 false,
             ),
             (
-                "fn touch['p,'data](xs:List[&'p mut &'data I64])->void{}",
+                "fn touch['p,'data](xs:List[mut[p] ref[data] I64])->void{}",
                 false,
             ),
         ] {
@@ -525,27 +522,27 @@ mod tests {
     fn fixed_data_receivers_keep_addresses_separate_from_origin_groups() {
         for (source, same_receiver, same_group) in [
             (
-                "struct Pair['a,'b]{left:&'a mut I64,right:List[&'b mut I64]}\nfn touch['a,'b](x:&mut Pair['a,'b])->void where 'a:'b{}",
+                "struct Pair['a,'b]{left:mut[a] I64,right:List[mut[b] I64]}\nfn touch['a,'b](x:mut Pair['a,'b])->void where 'a:'b{}",
                 true,
                 true,
             ),
             (
-                "struct Link['s,'a]{left:&'s mut List[&'a mut I64],right:&'s mut List[&'a mut I64]}\nfn touch['s,'a](x:&mut Link['s,'a])->void{}",
+                "struct Link['s,'a]{left:mut[s] List[mut[a] I64],right:mut[s] List[mut[a] I64]}\nfn touch['s,'a](x:mut Link['s,'a])->void{}",
                 false,
                 true,
             ),
             (
-                "fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->void{}",
+                "fn touch['s,'t,'a](left:mut[s] mut[a] I64,right:mut[t] mut[a] I64)->void{}",
                 false,
                 false,
             ),
             (
-                "fn touch['s,'a,'b](left:&'s mut &'a mut I64,right:&'s mut &'b mut U8)->void{}",
+                "fn touch['s,'a,'b](left:mut[s] mut[a] I64,right:mut[s] mut[b] U8)->void{}",
                 false,
                 true,
             ),
             (
-                "fn touch['s,'t,'a](left:&'s mut &'a mut I64,right:&'t mut &'a mut I64)->void where 's:'t,'t:'s{}",
+                "fn touch['s,'t,'a](left:mut[s] mut[a] I64,right:mut[t] mut[a] I64)->void where 's:'t,'t:'s{}",
                 false,
                 true,
             ),
@@ -585,43 +582,43 @@ mod tests {
     fn long_result_peers_follow_rigid_last_receiver_bounds() {
         for (source, qualified) in [
             (
-                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'d mut I64{loop{}}",
+                "fn probe['s,'d](slot:mut[s] mut[d] I64)->mut[d] I64{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'s mut I64{loop{}}",
+                "fn probe['s,'d](slot:mut[s] mut[d] I64)->mut[s] I64{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'d,'r,'b](slot:&'s mut &'d mut I64)->&'r mut I64 where 's:'b,'b:'r{loop{}}",
+                "fn probe['s,'d,'r,'b](slot:mut[s] mut[d] I64)->mut[r] I64 where 's:'b,'b:'r{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'d](slot:&'s mut &'d mut I64)->&'static mut I64{loop{}}",
+                "fn probe['s,'d](slot:mut[s] mut[d] I64)->mut[static] I64{loop{}}",
                 true,
             ),
             (
-                "fn probe['d](slot:&'static mut &'d mut I64)->&'d mut I64{loop{}}",
+                "fn probe['d](slot:mut[static] mut[d] I64)->mut[d] I64{loop{}}",
                 false,
             ),
             (
-                "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64{loop{}}",
+                "fn probe['s,'t,'d](a:mut[s] mut[d] I64,b:mut[t] mut[d] I64)->mut[d] I64{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'t,'d](a:&'s mut &'d mut I64,b:&'t mut &'d mut I64)->&'d mut I64 where 's:'t,'t:'s{loop{}}",
+                "fn probe['s,'t,'d](a:mut[s] mut[d] I64,b:mut[t] mut[d] I64)->mut[d] I64 where 's:'t,'t:'s{loop{}}",
                 true,
             ),
             (
-                "struct Link['last,'d]{slot:&'last mut &'d mut I64}\nfn probe['outer,'last,'d,'r](link:&'outer mut Link['last,'d])->&'r mut I64 where 'last:'r{loop{}}",
+                "struct Link['last,'d]{slot:mut[last] mut[d] I64}\nfn probe['outer,'last,'d,'r](link:mut[outer] Link['last,'d])->mut[r] I64 where 'last:'r{loop{}}",
                 true,
             ),
             (
-                "struct Slot['d]{item:&'d mut I64}\nfn probe['s,'d,'r](slot:&'s mut Slot['d])->&'r mut Slot['d] where 'd:'r{loop{}}",
+                "struct Slot['d]{item:mut[d] I64}\nfn probe['s,'d,'r](slot:mut[s] Slot['d])->mut[r] Slot['d] where 'd:'r{loop{}}",
                 true,
             ),
             (
-                "fn probe['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->&'d mut T{loop{}}",
+                "fn probe['s,'d,T](slot:mut[s] Option[mut[d] Slice[T]])->mut[d] T{loop{}}",
                 true,
             ),
         ] {
@@ -646,7 +643,7 @@ mod tests {
     fn generic_joint_frontiers_do_not_establish_metadata_separation_or_ghost_data() {
         for body in ["loop{}", "None[Never].unwrap()"] {
             let source = format!(
-                "fn ghost['s,'d,T](slot:&'s mut Option[&'d mut Slice[T]])->Option[&'d mut T]{{{body}}};fn main()->I64{{0}}"
+                "fn ghost['s,'d,T](slot:mut[s] Option[mut[d] Slice[T]])->Option[mut[d] T]{{{body}}};fn main()->I64{{0}}"
             );
             let program = crate::check_source(&source).unwrap();
             let function = program

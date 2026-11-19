@@ -120,7 +120,7 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
         "fn main()->Result[void,Bool]{Err(true)}",
         "fn main()->Result[void,F32]{Err(F32.NAN)}",
         "fn main()->Result[void,Bytes]{Err(bytes())}",
-        "fn main()->Result[void,List[&'static I64]]{Err(list())}",
+        "fn main()->Result[void,List[ref[static] I64]]{Err(list())}",
         "struct Fault['a]{v:ByteView['a]}\ntype Exit=Result[void,Fault['static]]\nfn main()->Exit{Err(Fault{v:b\"static\"})}",
         "struct Phantom['a]{}\nfn main()->Result[I64,Phantom['static]]{Err(Phantom{})}",
         "enum Empty{}\nfn main()->Result[void,Empty]{Ok(())}",
@@ -143,7 +143,7 @@ fn hosted_signatures_accept_closed_errors_without_erasing_borrow_obligations() {
             "fn main()->Result[void,ByteView['static]]{Err(b\"x\")}",
             "T001",
         ),
-        ("fn main()->Result[void,&'static I64]{loop{}}", "T001"),
+        ("fn main()->Result[void,ref[static] I64]{loop{}}", "T001"),
         (
             "struct Fault['a]{v:ByteView['a]}\nfn main()->Result[void,Fault['static]]{let b=bytes();Err(Fault{v:b.view()})}",
             "B003",
@@ -256,7 +256,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
         pub struct Resource{n:I64}
         impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
         impl Drop for Resource{
-            fn drop(self:&mut Resource)->void{
+            fn drop(self:mut Resource)->void{
                 let _=print_i64(self.n);
                 if self.n==1{
                     match argument(1){
@@ -266,7 +266,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
             }
         }
         pub enum Failure{Bare,Full(Resource)}
-        impl Drop for Failure{fn drop(self:&mut Failure)->void{let _=print_view(b"D")}}
+        impl Drop for Failure{fn drop(self:mut Failure)->void{let _=print_view(b"D")}}
         pub type Fault=Failure
         pub fn fail(flag:Bool)->Fault{
             if flag{Failure.Full(Resource.new(1))}else{Failure.Bare}
@@ -314,7 +314,7 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     let trapping = directory.build(
         r#"
         struct Fault{}
-        impl Drop for Fault{fn drop(self:&mut Fault)->void{var zero=0;let _=1/zero}}
+        impl Drop for Fault{fn drop(self:mut Fault)->void{var zero=0;let _=1/zero}}
         fn main()->Result[void,Fault]{Err(Fault{})}
     "#,
         "trapping",

@@ -1,8 +1,8 @@
 struct Token { n: I64 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> void { let _ = print_i64(self.n) }
+    fn drop(self: mut Token) -> void { let _ = print_i64(self.n) }
 }
-fn consume(value: Token, halves: (&mut Slice[int], &mut Slice[int])) -> void {
+fn consume(value: Token, halves: (mut Slice[int], mut Slice[int])) -> void {
     let _ = print_i64(999)
 }
 fn main() -> I64 {

@@ -60,7 +60,8 @@ fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
         "Sized",
         "fn invalid(value:Option[Slice[int]])->void",
     );
-    check_source("fn valid['a](value:Option[&'a Slice[int]])->void{};fn main()->I64{0}").unwrap();
+    check_source("fn valid['a](value:Option[ref[a] Slice[int]])->void{};fn main()->I64{0}")
+        .unwrap();
     rejected_at(
         "fn main()->I64{let value:Option[Bytes]=None;let first=value;let second=value;0}",
         "B001",
@@ -79,11 +80,7 @@ fn option_payload_formation_is_sized_and_none_is_not_independently_copyable() {
 fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}};\
-         fn main()->I64{var value=Some(Token{n:41});\
-         let _=match value.as_mut(){Some(token)=>{token.n=42},.None=>{return 91}};\
-         let _=match value.as_ref(){Some(token)=>{print_i64(token.n)},.None=>{return 92}};\
-         var absent:Option[Token]=None;let _=match absent.as_mut(){.None=>{print_i64(0)},Some(_)=>{return 93}};0}",
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}};fn main()->I64{var value=Some(Token{n:41});let _=match value.as_mut(){Some(token)=>{token.n=42},.None=>{return 91}};let _=match value.as_ref(){Some(token)=>{print_i64(token.n)},.None=>{return 92}};var absent:Option[Token]=None;let _=match absent.as_mut(){.None=>{print_i64(0)},Some(_)=>{return 93}};0}",
         "option-borrow-adapters",
     );
     expect(
@@ -104,7 +101,7 @@ fn native_option_borrow_adapters_keep_payloads_and_do_not_create_absent_ones() {
 fn native_unwrap_transfers_affine_payloads_and_reference_origins() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:int};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}};fn extract[T](value:Option[T])->T{value.unwrap()};fn main()->I64{let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;{let token=extract_token(Some(Token{n:41}));let _=print_int(token.n);let _=extract(Some(token));};var backing=7;let reference=extract(Some(&mut backing));deref reference=8;let _=print_int(backing);0}",
+        "struct Token{n:int};impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}};fn extract[T](value:Option[T])->T{value.unwrap()};fn main()->I64{let extract_token:fnptr(Option[Token])->Token=Option[Token].unwrap;{let token=extract_token(Some(Token{n:41}));let _=print_int(token.n);let _=extract(Some(token));};var backing=7;let reference=extract(Some(mut backing));deref reference=8;let _=print_int(backing);0}",
         "option-unwrap",
     );
     expect(
@@ -144,7 +141,7 @@ fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
     for (name, source) in [
         (
             "none-affine",
-            "struct Token{};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(91)}};fn main()->I64{let token=Token{};let absent:Option[Token]=None;let _=absent.unwrap();0}",
+            "struct Token{};impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(91)}};fn main()->I64{let token=Token{};let absent:Option[Token]=None;let _=absent.unwrap();0}",
         ),
         (
             "none-never",
@@ -165,13 +162,7 @@ fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
 fn native_option_uses_ordinary_enum_payload_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(
-        "struct Token{n:I64};impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.n)}};\
-         fn pass[T](value:Option[T])->Option[T]{value};\
-         fn main()->I64{\
-         let first=pass(Some(Token{n:41}));\
-         let _=match first{Some(token)=>{let _=print_i64(1);let _=token;2},.None=>{3}};\
-         let absent:Option[Token]=None;let _=absent;\
-         let _=Some(Token{n:42});0}",
+        "struct Token{n:I64};impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.n)}};fn pass[T](value:Option[T])->Option[T]{value};fn main()->I64{let first=pass(Some(Token{n:41}));let _=match first{Some(token)=>{let _=print_i64(1);let _=token;2},.None=>{3}};let absent:Option[Token]=None;let _=absent;let _=Some(Token{n:42});0}",
         "ordinary-option",
     );
     expect(

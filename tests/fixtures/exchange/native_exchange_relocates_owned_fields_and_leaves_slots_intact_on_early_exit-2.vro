@@ -2,41 +2,41 @@
 import "cells.vro" as c
 fn main()->Result[I64,IoError]{
     var cell=c.new()
-    let a=c.extract(&mut cell)
+    let a=c.extract(mut cell)
     print_view(a.view())?
-    var old=replace[c.Buffer](&mut (deref c.destination(&mut cell)).other,c.fresh())
+    var old=replace[c.Buffer](mut (deref c.destination(mut cell)).other,c.fresh())
     print_view(old.view())?
-    swap[Bytes](&mut cell.other,&mut old)
+    swap[Bytes](mut cell.other,mut old)
     print_view(cell.other.view())?
     print_view(old.view())?
-    var left=1;var right=2;var r=&mut left;var s=&mut right
+    var left=1;var right=2;var r=mut left;var s=mut right
     let c.Refs{a:r,b:s}=c.references(r,s)
     deref r=7;deref s=8
     print_i64(deref r+deref s)?
     var third=3
-    let c.Refs{a:r,b:previous}=c.take_old(r,&mut third)
+    let c.Refs{a:r,b:previous}=c.take_old(r,mut third)
     deref previous=9;deref r=10
     print_i64(right)?
     print_i64(third)?
     var x:I8=1;var y:I8=2
-    swap[I8](&mut x,&mut y)
-    let prior=replace(&mut x,7)
+    swap[I8](mut x,mut y)
+    let prior=replace(mut x,7)
     print_i64(I64.from(prior+x))?
-    var first=11;var second=12;var pointer=&mut first
-    swap(&mut deref pointer,&mut deref {pointer=&mut second;move pointer})
+    var first=11;var second=12;var pointer=mut first
+    swap(mut deref pointer,mut deref {pointer=mut second;move pointer})
     print_i64(first)?;print_i64(second)?
     var f:F32=-0.0;var g:F32=1.0
-    swap(&mut f,&mut g)
-    let zero=replace(&mut g,2.0)
+    swap(mut f,mut g)
+    let zero=replace(mut g,2.0)
     print_i64(if 1.0/zero== -F32.INFINITY and f==1.0{1}else{0})?
-    match c.attempt(&mut cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
+    match c.attempt(mut cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
     var d=bytes();d.push(68)
     var spare=c.Optional.Some(move d)
-    swap(&mut cell.value,&mut spare)
+    swap(mut cell.value,mut spare)
     match spare{c.Optional.None=>{print_view(b"N")?},c.Optional.Some(b)=>{print_view(b.view())?}}
     var data_a=bytes();data_a.push(81);var data_b=bytes();data_b.push(82)
     var row=c.Row{piece:data_a.view()};var other=c.Row{piece:data_b.view()}
-    let destination=c.choose(&mut row,&mut other)
+    let destination=c.choose(mut row,mut other)
     let displaced=replace(destination,c.Row{piece:b"S"})
     print_view(displaced.piece)?
     Ok(0)

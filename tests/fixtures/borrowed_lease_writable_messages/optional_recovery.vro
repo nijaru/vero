@@ -1,6 +1,6 @@
 pub struct Diagnostic['data] { pub code:I64, pub message:Result[ByteView['data],I64] }
 pub fn finish['diag,'data,T](
-    diagnostic:&'diag mut Diagnostic['data], item:T, state:T
+    diagnostic:mut[diag] Diagnostic['data], item:T, state:T
 )->T {
     diagnostic.message=Ok(b"N")
     let _=state

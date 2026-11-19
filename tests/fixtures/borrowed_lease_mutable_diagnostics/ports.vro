@@ -1,12 +1,12 @@
 import "recovery.vro"
 struct Ports['a,T] {
     item: T,
-    left: &'a mut recovery.Diagnostic,
-    right: &'a mut recovery.Diagnostic
+    left: mut[a] recovery.Diagnostic,
+    right: mut[a] recovery.Diagnostic
 }
 fn package['a,T](
     swapped: Bool, item: T,
-    left: &'a mut recovery.Diagnostic, right: &'a mut recovery.Diagnostic
+    left: mut[a] recovery.Diagnostic, right: mut[a] recovery.Diagnostic
 ) -> Result[Ports['a,T],Ports['a,T]] {
     if swapped { Err(Ports { item, left: right, right: left }) }
     else { Ok(Ports { item, left, right }) }
@@ -16,7 +16,7 @@ fn exercise(swapped: Bool) -> Result[I64,IoError] {
     var second = recovery.Diagnostic { code: 2, phase: recovery.Phase.Fresh(0) }
     var third = recovery.Diagnostic { code: 7, phase: recovery.Phase.Fresh(0) }
     let item = {
-        let outcome = package(swapped, &mut third, &mut first, &mut second)
+        let outcome = package(swapped, mut third, mut first, mut second)
         let ports = outcome catch ports => { ports }
         let Ports { item, left, right } = ports
         left.code = left.code + 10

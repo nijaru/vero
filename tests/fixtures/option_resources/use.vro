@@ -1,11 +1,11 @@
 import "pool.vro" as resources
 
 struct Token['a] {
-    key: &'a int,
+    key: ref[a] int,
     n: int
 }
 impl ['a] Drop for Token['a] {
-    fn drop(self: &mut Token['a]) -> void {
+    fn drop(self: mut Token['a]) -> void {
         let _ = print_int(deref self.key + self.n)
     }
 }
@@ -13,7 +13,7 @@ impl ['a] Drop for Token['a] {
 fn borrowed() -> void {
     var backing = 10
     {
-        var pool = resources.Pool.new(&mut backing)
+        var pool = resources.Pool.new(mut backing)
         {
             var lease = pool.checkout().unwrap()
             deref deref lease.get_mut() = 11
@@ -39,7 +39,7 @@ fn borrowed() -> void {
 
 fn affine() -> void {
     let key = 1000
-    var pool = resources.Pool.new(Token {key: &key, n: 41})
+    var pool = resources.Pool.new(Token {key: ref key, n: 41})
     {
         var lease = pool.checkout().unwrap()
         lease.get_mut().n = 42

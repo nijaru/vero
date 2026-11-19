@@ -4,14 +4,14 @@ fn exercise(good: Bool) -> Result[I64, IoError] {
     var x = 7; var y = 9
     var diagnostic = recovery.Diagnostic { code: 0, phase: recovery.Phase.Fresh(0) }
     {
-        var a = pool.Pool.new(&mut x); var b = pool.Pool.new(&mut y)
+        var a = pool.Pool.new(mut x); var b = pool.Pool.new(mut y)
         {
             let left = a.checkout() catch _ => { return Ok(1) }
             let right = b.checkout() catch _ => { return Ok(2) }
-            let outcome = recovery.attempt(good, &mut diagnostic, left, right)
+            let outcome = recovery.attempt(good, mut diagnostic, left, right)
             let actual = recovery.recover(outcome)
             diagnostic.code = diagnostic.code + 100
-            let phase = match &diagnostic.phase {
+            let phase = match ref diagnostic.phase {
                 recovery.Phase.Fresh(value) => { deref value },
                 recovery.Phase.Advanced(value) => { deref value }
             }

@@ -1,9 +1,9 @@
 struct Token{n:int}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_int(self.n)}}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_int(self.n)}}
 struct Z{}
-impl Drop for Z{fn drop(self:&mut Z)->void{let _=print_int(13)}}
+impl Drop for Z{fn drop(self:mut Z)->void{let _=print_int(13)}}
 fn first[A,B](value:(A,B))->A{value.0}
-fn project['data,T](values:&Slice[(&'data T,Token)])->&'data T{values[0].0}
+fn project['data,T](values:ref Slice[(ref[data] T,Token)])->ref[data] T{values[0].0}
 fn old(n:int)->int{n+1}
 fn new(n:int)->int{n+10}
 fn main()->Result[I64,IoError]{
@@ -32,7 +32,7 @@ fn main()->Result[I64,IoError]{
     print_int(callee.0(5))?
     var data:List[int]=list();data.push(7)
     let answer={
-        var holders:List[(&Slice[int],Token)]=list()
+        var holders:List[(ref Slice[int],Token)]=list()
         holders.push((data.view(),Token{n:31}))
         project(holders.view())
     }

@@ -1,23 +1,23 @@
-struct Shared['a]{value:&'a Slice[int]}
-struct GenericHolder['a,T]{data:&'a T}
-fn wrap['a,T](value:&'a T)->GenericHolder['a,T]{GenericHolder{data:value}}
+struct Shared['a]{value:ref[a] Slice[int]}
+struct GenericHolder['a,T]{data:ref[a] T}
+fn wrap['a,T](value:ref[a] T)->GenericHolder['a,T]{GenericHolder{data:value}}
 struct Nested['a]{inner:Shared['a]}
-struct Exclusive['a]{value:&'a mut Slice[int]}
+struct Exclusive['a]{value:mut[a] Slice[int]}
 enum View['a]{Present(Nested['a]),Empty}
-fn identity[T](value:&T)->&T{value}
-fn reborrow[T](value:&mut T)->&T{&deref value}
-fn pass['a](value:&'a mut Slice[int])->&'a mut Slice[int]{value}
-fn inspect['slot,'data](slot:&'slot mut &'data mut Slice[int])->int{slot.len()}
-fn inspect_record['slot,'data](slot:&'slot mut Exclusive['data])->int{slot.value.len()}
-fn exchange[T](slot:&mut T,next:T)->T{replace(slot,next)}
+fn identity[T](value:ref T)->ref T{value}
+fn reborrow[T](value:mut T)->ref T{ref deref value}
+fn pass['a](value:mut[a] Slice[int])->mut[a] Slice[int]{value}
+fn inspect['slot,'data](slot:mut[slot] mut[data] Slice[int])->int{slot.len()}
+fn inspect_record['slot,'data](slot:mut[slot] Exclusive['data])->int{slot.value.len()}
+fn exchange[T](slot:mut T,next:T)->T{replace(slot,next)}
 fn join[T](which:Bool,left:T,right:T)->T{if which{left}else{right}}
-fn first['a](left:&'a Slice[int],right:&'a Slice[int])->&'a Slice[int]{left}
-fn second['a](left:&'a Slice[int],right:&'a Slice[int])->&'a Slice[int]{right}
+fn first['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{left}
+fn second['a](left:ref[a] Slice[int],right:ref[a] Slice[int])->ref[a] Slice[int]{right}
 fn unused[T]()->void{}
 fn main()->I64{
     unused[Slice[int]]()
     let scalar:I64=91
-    let number=wrap[I64](&scalar)
+    let number=wrap[I64](ref scalar)
     let _=print_i64(deref number.data)
     var longs:List[I64]=list()
     longs.push(101)
@@ -30,7 +30,7 @@ fn main()->I64{
     two.push(22)
     two.push(33)
     {
-        let f:fnptr(&Slice[int])->&Slice[int]=identity[Slice[int]]
+        let f:fnptr(ref Slice[int])->ref Slice[int]=identity[Slice[int]]
         let stored=View.Present(Nested{inner:Shared{value:f(one.view())}})
         let View.Present(value)=stored else{return 9}
         let _=print_int(value.inner.value.len())
@@ -40,17 +40,17 @@ fn main()->I64{
         let _=print_int(callback(one.view(),two.view()).len())
     }
     {
-        let f:fnptr(&mut Slice[int])->&mut Slice[int]=pass
+        let f:fnptr(mut Slice[int])->mut Slice[int]=pass
         var left=f(one.view_mut())
         var right=two.view_mut()
-        let _=print_int(inspect(&mut left))
-        let _=print_int(reborrow[Slice[int]](&mut deref left).len())
-        let _=print_int((&deref left).len())
-        let old=exchange(&mut left,right)
+        let _=print_int(inspect(mut left))
+        let _=print_int(reborrow[Slice[int]](mut deref left).len())
+        let _=print_int((ref deref left).len())
+        let old=exchange(mut left,right)
         let _=print_int(old.len())
         let _=print_int(left.len())
         right=old
-        swap(&mut left,&mut right)
+        swap(mut left,mut right)
         let _=print_int(left.len())
         let _=print_int(right.len())
         let chosen=join(true,left,right)
@@ -60,9 +60,9 @@ fn main()->I64{
     }
     {
         var record=Exclusive{value:two.view_mut()}
-        let _=print_int(inspect_record(&mut record))
-        let slot=&mut record.value
-        let child=&deref deref slot
+        let _=print_int(inspect_record(mut record))
+        let slot=mut record.value
+        let child=ref deref deref slot
         let _=print_int(child.len())
         let _=print_int(slot.len())
         let _=print_int(record.value.len())

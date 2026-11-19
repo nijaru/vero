@@ -1,10 +1,10 @@
 pub struct Cursor['data, T] {
-    pub remaining: Option[&'data mut Slice[T]]
+    pub remaining: Option[mut[data] Slice[T]]
 }
 
 impl['data, T] Cursor['data, T] {
-    pub fn next(self: &mut Cursor['data, T]) -> Option[&'data mut T] {
-        match replace(&mut self.remaining, None) {
+    pub fn next(self: mut Cursor['data, T]) -> Option[mut[data] T] {
+        match replace(mut self.remaining, None) {
             .None => { None },
             Some(rest) => {
                 if rest.len() == 0 {

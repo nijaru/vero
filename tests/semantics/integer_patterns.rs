@@ -21,7 +21,7 @@ fn native_integer_patterns_cover_all_widths_and_first_match_intervals() {
     let mut source = String::from(
         r#"
 struct Trace{n:I64}
-impl Drop for Trace{fn drop(self:&mut Trace)->void{let _=print_i64(self.n)}}
+impl Drop for Trace{fn drop(self:mut Trace)->void{let _=print_i64(self.n)}}
 fn choose[T](n:U8,left:T,right:T)->T{match n{0..=9=>{left},_=>{right}}}
 fn nibble(n:U8)->I64{match n{5..=3=>{true},0..=9=>{1},10..=15=>{2},0..=255=>{3},_=>{false}}}
 fn middle(n:U8)->I64{match n{64..=191=>{1},128..=255=>{2},0..=127=>{3}}}
@@ -75,7 +75,7 @@ fn cycle_context()->int{
     let z:U8=match a{0..=255=>{0},_=>{c}}
     x+y+int.from(z)
 }
-fn head(counter:&mut I64)->U8{deref counter=deref counter+1;11}
+fn head(counter:mut I64)->U8{deref counter=deref counter+1;11}
 fn main()->Result[I64,IoError]{
     var failures=0
     var index=0
@@ -101,15 +101,15 @@ fn main()->Result[I64,IoError]{
     print_i64(I64.from(dependent()))?
     print_int(cycle_context())?
     var counter=0
-    print_i64(match head(&mut counter){0=>{0},10..=12=>{7},_=>{9}})?
+    print_i64(match head(mut counter){0=>{0},10..=12=>{7},_=>{9}})?
     print_i64(counter)?
     var byte:U8=17
     {
-        var inner=&mut byte
-        let outer=&mut inner
+        var inner=mut byte
+        let outer=mut inner
         match outer{0..=9=>{()},remaining=>{deref deref remaining=23;()}}
     }
-    print_i64(match &byte{0x00..=0b1111=>{0},remaining=>{I64.from(deref remaining)}})?
+    print_i64(match ref byte{0x00..=0b1111=>{0},remaining=>{I64.from(deref remaining)}})?
     let n=7
     let late=match n{0..=255=>{29},_=>{true}}
     let fixed:U8=n
@@ -184,11 +184,11 @@ fn integer_patterns_validate_domain_coverage_bounds_and_reference_acquisition() 
         ("fn f(n:U8)->I64{match n{5..=3=>{missing},_=>{2}}}", "N002"),
         ("fn f(n:U8)->I64{match n{_=>{1},0=>{2}}}", "T004"),
         (
-            "fn f()->I64{var n:U8=5;let r=&mut n;match r{0..=9=>{()},_=>{()}};let again=r;0}",
+            "fn f()->I64{var n:U8=5;let r=mut n;match r{0..=9=>{()},_=>{()}};let again=r;0}",
             "B001",
         ),
         (
-            "fn f()->I64{let n:U8=5;match &n{0..=9=>{()},var r=>{deref r=3;()}};0}",
+            "fn f()->I64{let n:U8=5;match ref n{0..=9=>{()},var r=>{deref r=3;()}};0}",
             "B004",
         ),
         ("fn f(n:U8)->I64{match n{0..=>{1},_=>{2}}}", "parse"),

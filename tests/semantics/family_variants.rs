@@ -6,30 +6,30 @@ use vero::check_source;
 
 const POOL: &str = r#"
 pub struct Pool[T] { free: Result[T, I64] }
-pub struct Lease['p, T] { pool: &'p mut Pool[T], item: Result[T, I64] }
+pub struct Lease['p, T] { pool: mut[p] Pool[T], item: Result[T, I64] }
 impl[T] Pool[T] {
     pub fn new(item: T) -> Pool[T] { Pool[T] { free: Ok(item) } }
-    pub fn checkout['p](self: &'p mut Pool[T]) -> Result[Lease['p, T], I64] {
-        match replace(&mut self.free, Err(0)) {
+    pub fn checkout['p](self: mut[p] Pool[T]) -> Result[Lease['p, T], I64] {
+        match replace(mut self.free, Err(0)) {
             Ok(item) => { Ok(Lease { pool: self, item: Ok(item) }) },
             Err(n) => { Err(n) }
         }
     }
 }
 impl['p, T] Lease['p, T] {
-    pub fn get['s](self: &'s Lease['p, T]) -> &'s T {
-        match &self.item { Ok(item) => { item }, Err(error) => { loop {} } }
+    pub fn get['s](self: ref[s] Lease['p, T]) -> ref[s] T {
+        match ref self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
-    pub fn get_mut['s](self: &'s mut Lease['p, T]) -> &'s mut T {
-        match &mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
+    pub fn get_mut['s](self: mut[s] Lease['p, T]) -> mut[s] T {
+        match mut self.item { Ok(item) => { item }, Err(error) => { loop {} } }
     }
     pub fn detach(var self: Lease['p, T]) -> Result[T, I64] {
-        replace(&mut self.item, Err(0))
+        replace(mut self.item, Err(0))
     }
 }
 impl['p, T] Drop for Lease['p, T] {
-    fn drop(self: &mut Lease['p, T]) -> void {
-        self.pool.free = replace(&mut self.item, Err(0))
+    fn drop(self: mut Lease['p, T]) -> void {
+        self.pool.free = replace(mut self.item, Err(0))
     }
 }
 "#;
@@ -54,7 +54,7 @@ fn loop_collection_keeps_canonical_absence_behind_a_retained_pointer() {
     let source = r#"
 enum E['a] { Empty, Data(ByteView['a]) }
 fn bad['a](input:E['a])->ByteView['static] {
-    match &input {
+    match ref input {
         E.Empty => { match input { E.Empty => { loop {} }, E.Data(v) => { v } } },
         E.Data(_) => { b"" }
     }
@@ -70,14 +70,14 @@ fn main()->I64 { 0 }
 #[test]
 fn reachable_empty_slots_can_be_populated_but_absent_addresses_are_not_written() {
     let source = r#"
-fn inspect[T](input: Result[&mut T, I64]) -> void {}
-fn populate[T](slot: &mut Result[T, I64], value: T) -> void { deref slot = Ok(value) }
+fn inspect[T](input: Result[mut T, I64]) -> void {}
+fn populate[T](slot: mut Result[T, I64], value: T) -> void { deref slot = Ok(value) }
 fn main() -> I64 {
-    let absent: Result[&mut I64, I64] = Err(0)
+    let absent: Result[mut I64, I64] = Err(0)
     inspect(absent)
     var n = 1
-    var slot: Result[&mut I64, I64] = Err(0)
-    populate(&mut slot, &mut n)
+    var slot: Result[mut I64, I64] = Err(0)
+    populate(mut slot, mut n)
     match slot { Ok(value) => { deref value = 7 }, Err(error) => {} }
     let _=print_i64(n)
     0
@@ -98,20 +98,20 @@ fn main() -> I64 {
 fn whole_family_slot_peers_survive_inspection_and_permutation() {
     let source = r#"
 struct Pair[T] { left: T, right: T }
-fn inspect[T](pair: &mut Pair[T]) -> void {}
-fn shuffle[T](pair: &mut Pair[T], spare: T) -> T {
-    let old = replace(&mut pair.left, spare)
-    replace(&mut pair.right, old)
+fn inspect[T](pair: mut Pair[T]) -> void {}
+fn shuffle[T](pair: mut Pair[T], spare: T) -> T {
+    let old = replace(mut pair.left, spare)
+    replace(mut pair.right, old)
 }
 fn main() -> I64 {
     var n = 1
     var m = 2
     var spare = 3
-    var pair = Pair { left: &mut n, right: &mut m }
-    inspect(&mut pair)
-    let old = shuffle(&mut pair, &mut spare)
+    var pair = Pair { left: mut n, right: mut m }
+    inspect(mut pair)
+    let old = shuffle(mut pair, mut spare)
     deref old = 20
-    let child = &mut deref pair.left
+    let child = mut deref pair.left
     deref pair.right = 10
     deref child = 30
     let _=print_i64(n)
@@ -140,10 +140,10 @@ fn first[T,U](left: Result[T,I64], right: Result[U,I64]) -> Result[T,I64] { left
 fn main() -> I64 {
     var n = 1
     var m = 2
-    let held = first(Ok(&mut n), Ok(&mut m))
+    let held = first(Ok(mut n), Ok(mut m))
     m = 3
     match held { Ok(value) => { deref value = 4 }, Err(error) => {} }
-    let held = choose(Ok(&mut n), Ok(&mut m), true)
+    let held = choose(Ok(mut n), Ok(mut m), true)
     match held { Ok(value) => { deref value = 5 }, Err(error) => {} }
     0
 }
@@ -166,28 +166,28 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
     for (name, signature, declaration, initial, replacement, selector, backing) in [
         (
             "families",
-            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->void",
+            "fn publish[T,U](var target:Result[mut T,mut U],left:T,right:U)->void",
             "",
-            "&mut original",
-            "&mut left",
+            "mut original",
+            "mut left",
             "",
             "right",
         ),
         (
             "subtrees",
-            "fn publish[T,U](var target:Result[&mut T,&mut U],left:T,right:U)->void",
-            "struct Cell['a]{value:&'a mut I64}",
-            "Cell{value:&mut original}",
-            "Cell{value:&mut left}",
+            "fn publish[T,U](var target:Result[mut T,mut U],left:T,right:U)->void",
+            "struct Cell['a]{value:mut[a] I64}",
+            "Cell{value:mut original}",
+            "Cell{value:mut left}",
             ".value",
             "right",
         ),
         (
             "descriptor",
-            "fn publish['a,T](var target:Result[&mut T,&mut &'a mut I64],left:T,right:&'a mut I64)->void",
+            "fn publish['a,T](var target:Result[mut T,mut mut[a] I64],left:T,right:mut[a] I64)->void",
             "",
-            "&mut original",
-            "&mut left",
+            "mut original",
+            "mut left",
             "",
             "left",
         ),
@@ -196,7 +196,7 @@ fn aliased_variant_writes_keep_all_family_and_descriptor_dependencies() {
             r#"
 {declaration}
 {signature} {{
-    match &mut target {{
+    match mut target {{
         Ok(slot) => {{ deref deref slot = left }}, Err(slot) => {{ deref deref slot = right }}
     }}
 }}
@@ -205,8 +205,8 @@ fn run(first:Bool)->I64 {{
     var left=1
     var right=2
     var slot={initial}
-    let target=if first {{ Ok(&mut slot) }} else {{ Err(&mut slot{selector}) }}
-    publish(target,{replacement},&mut right)
+    let target=if first {{ Ok(mut slot) }} else {{ Err(mut slot{selector}) }}
+    publish(target,{replacement},mut right)
     deref slot{selector} = 7
     let _=print_i64(original)
     let _=print_i64(left)
@@ -246,7 +246,7 @@ fn transferred_generic_reference_patterns_keep_checked_validity_without_widening
     );
     expect(&Command::new(binary).output().unwrap(), 0, b"3\n", b"");
     let bad = r#"
-fn leak['a,T](value:Result[&'a mut T,I64])->&'static mut T where T:'static {
+fn leak['a,T](value:Result[mut[a] T,I64])->mut[static] T where T:'static {
     match value { Ok(item) => { item }, Err(error) => { loop {} } }
 }
 fn main()->I64{0}
@@ -273,7 +273,7 @@ fn pool_getter_borrows_cannot_outlive_or_mutate_through_shared_carrier_storage()
             &["B002", "B003"][..],
         ),
         (
-            "var backing=0; var borrowed=Pool.new(&mut backing); let child={match borrowed.checkout(){Ok(item)=>{var lease=item; &mut deref deref lease.get_mut()},Err(error)=>{loop{}}}}; deref child=2",
+            "var backing=0; var borrowed=Pool.new(mut backing); let child={match borrowed.checkout(){Ok(item)=>{var lease=item; mut deref deref lease.get_mut()},Err(error)=>{loop{}}}}; deref child=2",
             &["B002", "B003"][..],
         ),
     ] {
@@ -297,8 +297,8 @@ fn main()->Result[I64,IoError] {{
     a.push(65)
     var b=bytes()
     b.push(66)
-    var first=Pool.new(&mut a)
-    var second=Pool.new(&mut b)
+    var first=Pool.new(mut a)
+    var second=Pool.new(mut b)
     {{
         let left=match first.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(1)}} }}
         let right=match second.checkout() {{ Ok(v)=>{{v}}, Err(_)=>{{return Ok(2)}} }}
@@ -344,9 +344,9 @@ fn pool_lease_drop_returns_borrowed_resources_and_detach_destroys_once() {
         "{POOL}{}",
         r#"
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) -> void { let _=print_i64(self.id) } }
-struct Edit['a] { count: &'a mut I64 }
-impl['a] Drop for Edit['a] { fn drop(self: &mut Edit['a]) -> void { deref self.count = deref self.count + 1 } }
+impl Drop for Token { fn drop(self: mut Token) -> void { let _=print_i64(self.id) } }
+struct Edit['a] { count: mut[a] I64 }
+impl['a] Drop for Edit['a] { fn drop(self: mut Edit['a]) -> void { deref self.count = deref self.count + 1 } }
 fn main() -> I64 {
     var values = Pool.new(3)
     match values.checkout() {
@@ -359,7 +359,7 @@ fn main() -> I64 {
     let Pool { free: scalar } = move values
     match scalar { Ok(value) => { let _=print_i64(value) }, Err(error) => {} }
     var n = 7
-    var pool = Pool.new(&mut n)
+    var pool = Pool.new(mut n)
     match pool.checkout() {
         Ok(item) => {
             var lease = item
@@ -383,13 +383,13 @@ fn main() -> I64 {
     }
     var drops = 0
     {
-        var edits = Pool.new(Edit { count: &mut drops })
+        var edits = Pool.new(Edit { count: mut drops })
         { let lease = edits.checkout() }
         { let lease = edits.checkout() }
     }
     let _=print_i64(drops)
     let detached = {
-        var holder = Pool.new(&mut n)
+        var holder = Pool.new(mut n)
         match holder.checkout() {
             Ok(lease) => { lease.detach() }, Err(error) => { Err(error) }
         }

@@ -10,6 +10,7 @@ use crate::{
 enum Class {
     Word,
     Keyword,
+    Access,
     Open(char),
     Close(char),
     Comma,
@@ -212,6 +213,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Tilde
         | Kind::Shl
         | Kind::Shr => Class::Operator,
+        Kind::Ref | Kind::Mut => Class::Access,
         Kind::Fn
         | Kind::Impl
         | Kind::Pub
@@ -221,7 +223,6 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Import
         | Kind::Let
         | Kind::Var
-        | Kind::Mut
         | Kind::Deref
         | Kind::Not
         | Kind::And
@@ -244,6 +245,7 @@ fn class(kind: &Kind<'_>) -> Class {
 struct Writer {
     output: String,
     depth: usize,
+    access_origin_depth: Option<usize>,
     previous: Option<(Class, bool)>,
 }
 
@@ -291,13 +293,23 @@ impl Writer {
         if matches!(class, Class::Close(_)) {
             self.depth = self.depth.checked_sub(1).expect("parsed delimiter balance");
         }
+        let closes_access_origin =
+            class == Class::Close(']') && self.access_origin_depth == Some(self.depth + 1);
+        if closes_access_origin {
+            self.access_origin_depth = None;
+        }
         self.indent();
         if let Some((previous, previous_prefix)) = self.previous {
+            if class == Class::Open('[') && previous == Class::Access {
+                self.access_origin_depth = Some(self.depth + 1);
+            }
             let space = match class {
                 Class::Close(_) | Class::Comma | Class::Colon | Class::Question | Class::Semi => {
                     false
                 }
                 Class::Dot if !prefix => false,
+                Class::Open('[') if previous == Class::Access => false,
+                Class::Open('(') if previous == Class::Access => true,
                 Class::Open('(' | '[') => {
                     matches!(previous, Class::Keyword | Class::Comma | Class::Colon)
                         || (previous == Class::Operator && !previous_prefix)
@@ -313,7 +325,14 @@ impl Writer {
             }
         }
         self.output.push_str(text);
-        self.previous = Some((class, prefix));
+        self.previous = Some((
+            if closes_access_origin {
+                Class::Access
+            } else {
+                class
+            },
+            prefix,
+        ));
         if let Class::Open(_) = class {
             self.depth += 1;
         }

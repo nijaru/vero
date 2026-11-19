@@ -4,17 +4,17 @@ import "chooser.vro"
 fn exercise(keep:Bool,first:Bool)->Result[I64,IoError]{
     var x=7;var y=9;var z=11;var w=13
     {
-        var a=pool.Pool.new(&mut x);var b=pool.Pool.new(&mut y)
-        var c=pool.Pool.new(&mut z);var d=pool.Pool.new(&mut w)
+        var a=pool.Pool.new(mut x);var b=pool.Pool.new(mut y)
+        var c=pool.Pool.new(mut z);var d=pool.Pool.new(mut w)
         {
             let one=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(1)}}
             let two=match b.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(2)}}
             let three=match c.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(3)}}
             let four=match d.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(4)}}
-            var left:List[pool.Lease[&mut I64]]=list();left.push(one);left.push(two)
-            var right:List[pool.Lease[&mut I64]]=list();right.push(three);right.push(four)
+            var left:List[pool.Lease[mut I64]]=list();left.push(one);left.push(two)
+            var right:List[pool.Lease[mut I64]]=list();right.push(three);right.push(four)
             let result=chooser.nominal(keep,left,first,right,first)
-            match &result{
+            match ref result{
                 chooser.Maybe.Kept(values)=>{print_i64(deref deref values[0].get())?;print_i64(deref deref values[1].get())?},
                 chooser.Maybe.Empty=>{
                     {let lease=match a.checkout(){Ok(lease)=>{lease},Err(_)=>{return Ok(5)}};print_i64(deref deref lease.get())?}

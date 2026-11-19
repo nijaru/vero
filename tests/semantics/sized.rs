@@ -5,10 +5,10 @@ use vero::check_source;
 #[test]
 fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
     for source in [
-        "fn reorder[T](a:&mut T,b:&mut T)->void{swap(a,b)}\nfn main()->I64{0}",
-        "fn need[T:Sized](value:&T)->void{}\nfn caller[T](value:&T)->void{need(value)}\nfn main()->I64{0}",
-        "fn caller[T](value:&T)->void{var values:List[T]=list()}\nfn main()->I64{0}",
-        "fn caller[T](value:&T)->void{let never:T=loop{}}\nfn main()->I64{0}",
+        "fn reorder[T](a:mut T,b:mut T)->void{swap(a,b)}\nfn main()->I64{0}",
+        "fn need[T:Sized](value:ref T)->void{}\nfn caller[T](value:ref T)->void{need(value)}\nfn main()->I64{0}",
+        "fn caller[T](value:ref T)->void{var values:List[T]=list()}\nfn main()->I64{0}",
+        "fn caller[T](value:ref T)->void{let never:T=loop{}}\nfn main()->I64{0}",
         "fn empty[T]()->List[T]{list()}\nfn caller[T]()->void{let _=empty[T]()}\nfn main()->I64{0}",
         "fn need[T:Sized]()->Bool{true}\nfn caller[T]()->void{let f:for[where T:Sized] fnptr()->Bool=need[T]}\nfn main()->I64{0}",
     ] {
@@ -20,7 +20,7 @@ fn sized_body_requirements_need_declared_kinds_not_specialized_callers() {
     }
     for bound in ["Sized", "Copy"] {
         check_source(&format!(
-            "fn reorder[T:{bound}](a:&mut T,b:&mut T)->void{{swap(a,b)}}\nfn main()->I64{{0}}"
+            "fn reorder[T:{bound}](a:mut T,b:mut T)->void{{swap(a,b)}}\nfn main()->I64{{0}}"
         ))
         .unwrap();
     }
@@ -38,9 +38,9 @@ fn native_sized_generic_exchange_preserves_affine_cleanup() {
     let binary = directory.build(
         r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
-fn reorder[T:Sized](a:&mut T,b:&mut T)->void{swap(a,b)}
-fn put[T](slot:&mut T,next:T)->T{replace(slot,next)}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
+fn reorder[T:Sized](a:mut T,b:mut T)->void{swap(a,b)}
+fn put[T](slot:mut T,next:T)->T{replace(slot,next)}
 fn empty[T]()->List[T]{list()}
 type Done[T:Sized]=void
 fn erased[T]()->Done[T]{}
@@ -52,8 +52,8 @@ fn main()->I64{
     let _=erased[Token]()
     var a=Token{id:1}
     var b=Token{id:2}
-    reorder(&mut a,&mut b)
-    let old=put(&mut a,Token{id:3})
+    reorder(mut a,mut b)
+    let old=put(mut a,Token{id:3})
     let _=print_i64(old.id)
     let _=print_i64(a.id)
     let _=print_i64(b.id)

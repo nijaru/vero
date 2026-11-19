@@ -1,28 +1,28 @@
 
 struct Log{n:I64}
-impl Drop for Log{fn drop(self:&mut Log)->void{let _=print_i64(self.n)}}
+impl Drop for Log{fn drop(self:mut Log)->void{let _=print_i64(self.n)}}
 struct Node{n:I64,guard:Log,children:List[Node]}
-impl Drop for Node{fn drop(self:&mut Node)->void{let _=print_i64(self.n)}}
+impl Drop for Node{fn drop(self:mut Node)->void{let _=print_i64(self.n)}}
 fn make(n:I64)->Node{
     var children:List[Node]=list()
     if n>0{children.push(make(n-1));children.push(make(n-1))}
     Node{n:n,guard:Log{n:n+10},children:move children}
 }
-fn total(root:&Node)->I64{
+fn total(root:ref Node)->I64{
     var sum=root.n
     var i=0
-    while i<root.children.len(){sum=sum+total(&root.children[i]);i=i+1}
+    while i<root.children.len(){sum=sum+total(ref root.children[i]);i=i+1}
     sum
 }
-fn first['a](root:&'a Node)->&'a Node{&root.children[0]}
+fn first['a](root:ref[a] Node)->ref[a] Node{ref root.children[0]}
 fn fail(node:Node)->Result[I64,IoError]{Err(IoError.Read)}
 struct Fork{branches:List[Choice],tag:U8,guard:Log}
 enum Choice{End,More(Fork)}
 fn main()->Result[I64,IoError]{
     {
         let tree=make(2)
-        print_i64(total(&tree))?
-        print_i64(first(&tree).n)?
+        print_i64(total(ref tree))?
+        print_i64(first(ref tree).n)?
     }
     let _=fail(make(1))
     let tree=make(0)
@@ -31,7 +31,7 @@ fn main()->Result[I64,IoError]{
     var choices:List[Choice]=list()
     choices.push(Choice.More(Fork{branches:list(),tag:7,guard:Log{n:17}}))
     let fork=Fork{branches:move choices,tag:8,guard:Log{n:18}}
-    match &fork.branches[0]{
+    match ref fork.branches[0]{
         Choice.End=>{},
         Choice.More(f)=>{print_i64(I64.from(f.tag))?}
     }

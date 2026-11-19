@@ -27,12 +27,12 @@ fn shared_search_results_retain_sequence_and_backing_loans_until_their_last_use(
     let prelude = r#"
 import "search.vro" as search
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
-struct Row['data]{key:&'data int,token:Token}
-fn before(row:&Row,key:&int)->Bool{deref row.key<deref key}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
+struct Row['data]{key:ref[data] int,token:Token}
+fn before(row:ref Row,key:ref int)->Bool{deref row.key<deref key}
 "#;
     let use_result = "match found{Ok(row)=>{let _=print_int(deref row.key)},Err(_)=>{}}";
-    for mutation in ["rows.push(Row{key:&key,token:Token{id:72}})", "key=9"] {
+    for mutation in ["rows.push(Row{key:ref key,token:Token{id:72}})", "key=9"] {
         for live_after_mutation in [false, true] {
             let directory = Directory::new();
             directory.write("examples/basics/search_algorithm.vro", ALGORITHM);
@@ -43,7 +43,7 @@ fn before(row:&Row,key:&int)->Bool{deref row.key<deref key}
                 format!("    {use_result}\n    {mutation}")
             };
             let source = format!(
-                "{prelude}\nfn main()->I64{{\n    var key:int=2\n    var rows:List[Row]=list()\n    rows.push(Row{{key:&key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows.view(),&2,before)\n{steps}\n    0\n}}\n"
+                "{prelude}\nfn main()->I64{{\n    var key:int=2\n    var rows:List[Row]=list()\n    rows.push(Row{{key:ref key,token:Token{{id:71}}}})\n    let found=search.first_not_before(rows.view(),ref 2,before)\n{steps}\n    0\n}}\n"
             );
             let main = directory.write("tests/fixtures/shared_search/main.vro", &source);
             let result = vero::compile(&main);

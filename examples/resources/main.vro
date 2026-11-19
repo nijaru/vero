@@ -5,7 +5,7 @@ pub fn run() -> Result[I64, IoError] {
     var backing = bytes()
     {
         let detached = {
-            var available = pool.Pool.new(&mut backing)
+            var available = pool.Pool.new(mut backing)
             {
                 let lease = match available.checkout() {
                     Ok(lease) => {

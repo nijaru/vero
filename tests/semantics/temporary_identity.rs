@@ -2,12 +2,12 @@ use crate::support::{Directory, expect};
 use std::process::Command;
 use vero::check_source;
 
-const TOKEN: &str = "struct Token['a]{counter:&'a mut int};impl['a] Drop for Token['a]{fn drop(self:&mut Token['a])->void{deref self.counter=deref self.counter+1}};";
+const TOKEN: &str = "struct Token['a]{counter:mut[a] int};impl['a] Drop for Token['a]{fn drop(self:mut Token['a])->void{deref self.counter=deref self.counter+1}};";
 
 #[test]
 fn redundant_move_preserves_an_exclusively_borrowing_temporary_owner() {
     for acquisition in ["", "move ", "move move "] {
-        let expression = format!("{acquisition}(Token{{counter:&mut counter}},)");
+        let expression = format!("{acquisition}(Token{{counter:mut counter}},)");
         let source = format!(
             "{TOKEN}fn main()->Result[I64,IoError]{{var counter:int=0;{expression};print_int(counter)?;Ok(0)}}"
         );

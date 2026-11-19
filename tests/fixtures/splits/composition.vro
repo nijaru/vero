@@ -2,11 +2,11 @@ import "parts.vro"
 
 struct Token { pub n: I64 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> void { let _ = print_i64(self.n) }
+    fn drop(self: mut Token) -> void { let _ = print_i64(self.n) }
 }
-struct Row['a] { pub key: &'a int, pub value: int }
+struct Row['a] { pub key: ref[a] int, pub value: int }
 
-fn tokens(data: &mut Slice[Token], mid: int) -> (&mut Slice[Token], &mut Slice[Token]) {
+fn tokens(data: mut Slice[Token], mid: int) -> (mut Slice[Token], mut Slice[Token]) {
     parts.split(data, mid)
 }
 
@@ -17,22 +17,22 @@ fn main() -> I64 {
     items.push(3)
     items.push(4)
     let parent = items.view_mut()
-    let call: for[origin a] fnptr(&'a mut Slice[int], int) -> (&'a mut Slice[int], &'a mut Slice[int]) = parts.split[int]
-    let pair = parts.relay(call(&mut deref parent, 2))
+    let call: for[origin a] fnptr(mut[a] Slice[int], int) -> (mut[a] Slice[int], mut[a] Slice[int]) = parts.split[int]
+    let pair = parts.relay(call(mut deref parent, 2))
     let right = pair.1
     let left = pair.0
-    let head = &mut left[0]
+    let head = mut left[0]
     right[0] = 30
     let _ = print_int(deref head)
-    let (first, second) = parts.split(&mut deref left, 1)
-    let held = &mut right[0]
+    let (first, second) = parts.split(mut deref left, 1)
+    let held = mut right[0]
     first[0] = 10
     second[0] = 20
     let _ = print_int(deref held)
     let _ = print_int(first[0])
     let _ = print_int(second[0])
     let _ = print_int(parent.len())
-    let ((a, b), c) = parts.nested(&mut deref parent)
+    let ((a, b), c) = parts.nested(mut deref parent)
     a[0] = 11
     b[0] = 22
     c[0] = 33
@@ -42,9 +42,9 @@ fn main() -> I64 {
     var owned: List[Token] = list()
     owned.push(Token { n: 71 })
     owned.push(Token { n: 72 })
-    let f: for[origin a] fnptr(&'a mut Slice[Token], int) -> (&'a mut Slice[Token], &'a mut Slice[Token]) = tokens
+    let f: for[origin a] fnptr(mut[a] Slice[Token], int) -> (mut[a] Slice[Token], mut[a] Slice[Token]) = tokens
     let (left, right) = f(owned.view_mut(), 1)
-    let token = &mut left[0]
+    let token = mut left[0]
     right[0].n = 82
     token.n = 81
     let _ = print_i64(token.n)
@@ -54,10 +54,10 @@ fn main() -> I64 {
 
     var key = 7
     var rows: List[Row] = list()
-    rows.push(Row { key: &key, value: 1 })
-    rows.push(Row { key: &key, value: 2 })
-    rows.push(Row { key: &key, value: 3 })
-    rows.push(Row { key: &key, value: 4 })
+    rows.push(Row { key: ref key, value: 1 })
+    rows.push(Row { key: ref key, value: 2 })
+    rows.push(Row { key: ref key, value: 3 })
+    rows.push(Row { key: ref key, value: 4 })
     let ((a, b), c) = parts.nested(rows.view_mut())
     a[0].value = 10
     b[0].value = 20

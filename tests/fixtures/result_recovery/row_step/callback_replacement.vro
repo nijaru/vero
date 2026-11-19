@@ -1,7 +1,7 @@
 import "fold.vro" as fold
 
 struct Token { id: I64 }
-impl Drop for Token { fn drop(self: &mut Token) { let _ = print_i64(self.id) } }
+impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
 struct Row['data] { label: ByteView['data], token: Token }
 type Step = for[origin data] fnptr(Row['data], ByteView['data]) -> Result[Row['data], Row['data]]
 

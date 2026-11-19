@@ -1,44 +1,44 @@
 impl[T] List[T] {
-    pub fn get['s](self: &'s List[T], index: int) -> Option[&'s T] {
+    pub fn get['s](self: ref[s] List[T], index: int) -> Option[ref[s] T] {
         self.view().get(index)
     }
 
-    pub fn get_mut['s](self: &'s mut List[T], index: int) -> Option[&'s mut T] {
+    pub fn get_mut['s](self: mut[s] List[T], index: int) -> Option[mut[s] T] {
         self.view_mut().get_mut(index)
     }
 }
 
 # A named call keeps each acquired element slot distinct for opaque T.
-fn exchange_slots[T: Sized](left: &mut T, right: &mut T) { swap(left, right) }
+fn exchange_slots[T: Sized](left: mut T, right: mut T) { swap(left, right) }
 
 impl[T] Slice[T] {
-    pub fn swap(self: &mut Slice[T], left: int, right: int) {
+    pub fn swap(self: mut Slice[T], left: int, right: int) {
         let length = self.len()
         assert(0 <= left and left < length)
         assert(0 <= right and right < length)
         if left == right { return }
         if left < right {
             let (low, high) = self.split_at_mut(right)
-            exchange_slots(&mut low[left], &mut high[0])
+            exchange_slots(mut low[left], mut high[0])
         } else {
             let (low, high) = self.split_at_mut(left)
-            exchange_slots(&mut high[0], &mut low[right])
+            exchange_slots(mut high[0], mut low[right])
         }
     }
 
-    pub fn get['s](self: &'s Slice[T], index: int) -> Option[&'s T] {
+    pub fn get['s](self: ref[s] Slice[T], index: int) -> Option[ref[s] T] {
         if index < 0 or index >= self.len() {
             None
         } else {
-            Some(&self[index])
+            Some(ref self[index])
         }
     }
 
-    pub fn get_mut['s](self: &'s mut Slice[T], index: int) -> Option[&'s mut T] {
+    pub fn get_mut['s](self: mut[s] Slice[T], index: int) -> Option[mut[s] T] {
         if index < 0 or index >= self.len() {
             None
         } else {
-            Some(&mut self[index])
+            Some(mut self[index])
         }
     }
 }

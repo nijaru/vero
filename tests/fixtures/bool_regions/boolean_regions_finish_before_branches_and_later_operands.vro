@@ -1,15 +1,15 @@
 
 struct Trace { n: I64 }
 impl Drop for Trace {
-    fn drop(self: &mut Trace) -> void { let _ = print_i64(self.n) }
+    fn drop(self: mut Trace) -> void { let _ = print_i64(self.n) }
 }
-impl Trace { fn choose(self: &Trace, value: Bool) -> Bool { value } }
+impl Trace { fn choose(self: ref Trace, value: Bool) -> Bool { value } }
 fn combine(owner: Trace, value: I64) -> I64 {
     let _ = print_i64(1000)
     let _ = owner
     value
 }
-fn set(slot: &mut I64, value: I64) -> void { deref slot = value }
+fn set(slot: mut I64, value: I64) -> void { deref slot = value }
 fn prepare(owner: Trace, value: Bool) -> Bool { let _ = owner; value }
 fn head_return(exit: Bool) -> I64 {
     if prepare(Trace { n: 130 }, if exit { return 13 } else { false }) { 0 } else { 1 }
@@ -50,7 +50,7 @@ fn main() -> I64 {
     while (Trace { n: 110 }).choose(false) { let _ = print_i64(111) }
     let _ = print_i64(112)
     var n = 5
-    set(&mut n, if (Trace { n: 120 }).choose(true) { n + 1 } else { 0 })
+    set(mut n, if (Trace { n: 120 }).choose(true) { n + 1 } else { 0 })
     let _ = print_i64(n)
     let _ = print_i64(head_return(true))
     let _ = print_i64(operand_return())

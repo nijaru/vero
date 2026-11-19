@@ -1,26 +1,26 @@
 struct Borrowed['data, T] {
-    value: &'data T,
+    value: ref[data] T,
 }
 
-fn wrap[T](value: &T) -> Borrowed[T] {
+fn wrap[T](value: ref T) -> Borrowed[T] {
     Borrowed {value}
 }
 
-fn as_ref['data, T](borrowed: &Borrowed['data, T]) -> &'data T {
+fn as_ref['data, T](borrowed: ref Borrowed['data, T]) -> ref[data] T {
     borrowed.value
 }
 
 fn main() -> Result[I64, IoError] {
     let integer = 42
     let reference = {
-        let borrowed = wrap(&integer)
+        let borrowed = wrap(ref integer)
         # Select the type explicitly; the data origin is still inferred.
-        as_ref[I64](&borrowed)
+        as_ref[I64](ref borrowed)
     }
     print_i64(deref reference)?
 
     let byte: U8 = 65
-    let borrowed = wrap(&byte)
-    print_u64(U64.from(deref as_ref(&borrowed)))?
+    let borrowed = wrap(ref byte)
+    print_u64(U64.from(deref as_ref(ref borrowed)))?
     Ok(0)
 }

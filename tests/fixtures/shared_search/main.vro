@@ -5,22 +5,22 @@ struct Token {
     id: I64
 }
 impl Drop for Token {
-    fn drop(self: &mut Token) -> void {
+    fn drop(self: mut Token) -> void {
         let _ = print_i64(self.id)
     }
 }
 struct Row['data] {
-    key: &'data int,
+    key: ref[data] int,
     token: Token
 }
 
-fn less(left: &int, right: &int) -> Bool {
+fn less(left: ref int, right: ref int) -> Bool {
     deref left < deref right
 }
-fn before_row(row: &Row, key: &int) -> Bool {
+fn before_row(row: ref Row, key: ref int) -> Bool {
     deref row.key < deref key
 }
-fn before_width(row: &Row, width: &Slice[int]) -> Bool {
+fn before_width(row: ref Row, width: ref Slice[int]) -> Bool {
     deref row.key < width.len()
 }
 
@@ -32,28 +32,28 @@ fn main() -> Result[void, IoError] {
     numbers.push(3)
     var query: int = 0
     while query <= 4 {
-        print_int(algorithm.lower_bound(numbers.view(), &query, less))?
+        print_int(algorithm.lower_bound(numbers.view(), ref query, less))?
         query = query + 1
     }
     let empty: List[int] = list()
-    print_int(algorithm.lower_bound(empty.view(), &1, less))?
+    print_int(algorithm.lower_bound(empty.view(), ref 1, less))?
     print_int(empty.len() - 1)?
     let one: int = 1
     let another_one: int = 1
     let two: int = 2
     let three: int = 3
     var rows: List[Row] = list()
-    rows.push(Row {key: &one, token: Token {id: 71}})
-    rows.push(Row {key: &another_one, token: Token {id: 72}})
-    rows.push(Row {key: &two, token: Token {id: 73}})
-    rows.push(Row {key: &three, token: Token {id: 74}})
+    rows.push(Row {key: ref one, token: Token {id: 71}})
+    rows.push(Row {key: ref another_one, token: Token {id: 72}})
+    rows.push(Row {key: ref two, token: Token {id: 73}})
+    rows.push(Row {key: ref three, token: Token {id: 74}})
     query = 0
     while query <= 4 {
-        print_int(algorithm.lower_bound(rows.view(), &query, before_row))?
+        print_int(algorithm.lower_bound(rows.view(), ref query, before_row))?
         query = query + 1
     }
     query = 2
-    let found = search.first_not_before(rows.view(), &query, before_row)
+    let found = search.first_not_before(rows.view(), ref query, before_row)
     query = 99
     match found {
         Ok(row) => {
@@ -63,7 +63,7 @@ fn main() -> Result[void, IoError] {
             print_int(-1)?
         },
     }
-    let short_key = search.first_not_before(rows.view(), &{
+    let short_key = search.first_not_before(rows.view(), ref {
             let key: int = 1;
             key
         }, before_row)
@@ -75,7 +75,7 @@ fn main() -> Result[void, IoError] {
             print_int(-1)?
         },
     }
-    match search.first_not_before(rows.view(), &9, before_row) {
+    match search.first_not_before(rows.view(), ref 9, before_row) {
         Ok(row) => {
             print_int(deref row.key)?
         },

@@ -1,11 +1,11 @@
 struct Guard { id: I64 }
 impl Drop for Guard {
-    fn drop(self: &mut Guard) { let _ = print_i64(self.id) }
+    fn drop(self: mut Guard) { let _ = print_i64(self.id) }
 }
 
 struct Group { a: Guard, b: Guard, c: Guard }
 impl Drop for Group {
-    fn drop(self: &mut Group) { let _ = print_i64(90) }
+    fn drop(self: mut Group) { let _ = print_i64(90) }
 }
 
 struct Refusal { code: I64 }

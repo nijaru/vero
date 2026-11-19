@@ -33,32 +33,32 @@ impl Text {
         data
     }
 
-    pub fn len(self: &Text) -> int {
+    pub fn len(self: ref Text) -> int {
         self.data.len()
     }
 
-    pub fn count_scalars(self: &Text) -> int {
+    pub fn count_scalars(self: ref Text) -> int {
         self.view().count_scalars()
     }
 
-    pub fn view['a](self: &'a Text) -> TextView['a] {
-        _text_view(&self.data)
+    pub fn view['a](self: ref[a] Text) -> TextView['a] {
+        _text_view(ref self.data)
     }
 
-    pub fn as_bytes['a](self: &'a Text) -> ByteView['a] {
+    pub fn as_bytes['a](self: ref[a] Text) -> ByteView['a] {
         self.data.view()
     }
 
-    pub fn slice['a](self: &'a Text, start: int, end: int) -> TextView['a] {
+    pub fn slice['a](self: ref[a] Text, start: int, end: int) -> TextView['a] {
         self.view().slice(start, end)
     }
 
-    pub fn try_slice['a](self: &'a Text, start: int, end: int)
+    pub fn try_slice['a](self: ref[a] Text, start: int, end: int)
     -> Result[TextView['a], SliceError] {
         self.view().try_slice(start, end)
     }
 
-    pub fn append(self: &mut Text, part: TextView) -> void {
-        _text_append(&mut self.data, part)
+    pub fn append(self: mut Text, part: TextView) -> void {
+        _text_append(mut self.data, part)
     }
 }

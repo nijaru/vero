@@ -3,9 +3,9 @@ use std::process::Command;
 use vero::check_source;
 
 const FOUNDATION: &str = r#"
-fn identity[T](value:&T)->&T{value}
-fn length(value:&Slice[int])->int{value.len()}
-struct Holder['a]{value:&'a Slice[int]}
+fn identity[T](value:ref T)->ref T{value}
+fn length(value:ref Slice[int])->int{value.len()}
+struct Holder['a]{value:ref[a] Slice[int]}
 fn main()->I64{
     var items:List[int]=list()
     items.push(17)
@@ -13,7 +13,7 @@ fn main()->I64{
     let view=items.view()
     let copy=identity[Slice[int]](view)
     let holder=Holder{value:copy}
-    let f:fnptr(&Slice[int])->int=length
+    let f:fnptr(ref Slice[int])->int=length
     let _=print_int(f(holder.value))
     var empty:List[Never]=list()
     let _=print_int(empty.view().len())
@@ -64,11 +64,11 @@ fn native_slice_reference_storage_reborrows_and_fat_value_exchange() {
 
 #[test]
 fn slice_loans_follow_copies_helpers_and_actual_owner_storage() {
-    for view in ["items.view()", "relay(items.view())", "(&items).view()"] {
+    for view in ["items.view()", "relay(items.view())", "(ref items).view()"] {
         for conflict in ["items.push(2)", "let _=items"] {
             let source = format!(
                 r#"
-fn relay(value:&Slice[int])->&Slice[int]{{value}}
+fn relay(value:ref Slice[int])->ref Slice[int]{{value}}
 fn main()->I64{{
     var items:List[int]=list()
     items.push(1)
@@ -102,7 +102,7 @@ fn main()->I64{{
             "temporary owner",
         ),
         (
-            "fn main()->I64{var n:I64=7;var values:List[&I64]=list();values.push(&n);let view=values.view();n=9;let _=view.len();0}",
+            "fn main()->I64{var n:I64=7;var values:List[ref I64]=list();values.push(ref n);let view=values.view();n=9;let _=view.len();0}",
             "B002",
             "live loan",
         ),
@@ -114,8 +114,8 @@ fn main()->I64{{
         assert!(error.message.contains(message), "{source}: {error:?}");
     }
     for declaration in [
-        "fn invalid['slot,'data](slot:&'slot mut &'data mut Slice[int])->&'data Slice[int]{&deref deref slot}",
-        "struct Holder['data]{value:&'data mut Slice[int]}\nfn invalid['slot,'data](slot:&'slot mut Holder['data])->&'data Slice[int]{&deref slot.value}",
+        "fn invalid['slot,'data](slot:mut[slot] mut[data] Slice[int])->ref[data] Slice[int]{ref deref deref slot}",
+        "struct Holder['data]{value:mut[data] Slice[int]}\nfn invalid['slot,'data](slot:mut[slot] Holder['data])->ref[data] Slice[int]{ref deref slot.value}",
     ] {
         let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
             .err()
@@ -128,7 +128,7 @@ fn main()->I64{{
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
-        "fn invalid(value:& &mut Slice[int])->void{let child=&mut deref deref value}\nfn main()->I64{0}",
+        "fn invalid(value:ref mut Slice[int])->void{let child=mut deref deref value}\nfn main()->I64{0}",
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
     ] {
         let error = check_source(source)
@@ -142,9 +142,9 @@ fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority(
 fn native_slice_cleanup_and_last_use_do_not_own_elements_or_capture_len_loans() {
     let source = r#"
 struct Token{id:I64}
-impl Drop for Token{fn drop(self:&mut Token)->void{let _=print_i64(self.id)}}
-fn relay[T](value:&T)->&T{value}
-fn length[T:Sized](value:&Slice[T])->int{value.len()}
+impl Drop for Token{fn drop(self:mut Token)->void{let _=print_i64(self.id)}}
+fn relay[T](value:ref T)->ref T{value}
+fn length[T:Sized](value:ref Slice[T])->int{value.len()}
 fn temporary()->List[Token]{var values:List[Token]=list();values.push(Token{id:81});values}
 fn main()->I64{
     var items:List[Token]=list()
@@ -162,7 +162,7 @@ fn main()->I64{
     let _=print_int(count)
     let mutable=items.view_mut()
     let _=print_int(mutable.len())
-    let shared=&deref mutable
+    let shared=ref deref mutable
     let _=print_int(shared.len())
     let _=print_int(mutable.len())
     items.push(Token{id:74})
@@ -189,20 +189,20 @@ fn main()->I64{
 fn slices_reject_owned_layouts_for_sized_reason() {
     for declaration in [
         "fn invalid(value:Slice[int])->void{}",
-        "fn invalid(value:&Slice[int])->void{let local=deref value}",
-        "fn invalid(value:&Slice[int])->void{let _=deref value}",
+        "fn invalid(value:ref Slice[int])->void{let local=deref value}",
+        "fn invalid(value:ref Slice[int])->void{let _=deref value}",
         "fn invalid(value:fnptr(Slice[int])->void)->void{}",
         "fn invalid(value:fnptr()->Slice[int])->void{}",
-        "fn invalid[T](value:&T)->void{let items:&Slice[T]=loop{}}",
+        "fn invalid[T](value:ref T)->void{let items:ref Slice[T]=loop{}}",
         "type Erased[T:Sized]=void\nfn invalid(value:Erased[Slice[int]])->void{}",
-        "struct Container[T]{value:T}\nfn invalid(value:&Container[Slice[int]])->void{}",
+        "struct Container[T]{value:T}\nfn invalid(value:ref Container[Slice[int]])->void{}",
         "fn invalid()->Slice[int]{loop{}}",
         "struct Invalid{value:Slice[int]}",
         "enum Invalid{Value(Slice[int])}",
         "fn invalid()->void{let value:Slice[int]=loop{}}",
-        "fn invalid(value:&List[Slice[int]])->void{}",
-        "fn invalid(value:&Slice[Slice[int]])->void{}",
-        "fn owned[T](value:T)->T{value}\nfn invalid(value:&Slice[int])->void{let _=owned[Slice[int]](loop{})}",
+        "fn invalid(value:ref List[Slice[int]])->void{}",
+        "fn invalid(value:ref Slice[Slice[int]])->void{}",
+        "fn owned[T](value:T)->T{value}\nfn invalid(value:ref Slice[int])->void{let _=owned[Slice[int]](loop{})}",
     ] {
         let error = check_source(&format!("{declaration}\nfn main()->I64{{0}}"))
             .err()

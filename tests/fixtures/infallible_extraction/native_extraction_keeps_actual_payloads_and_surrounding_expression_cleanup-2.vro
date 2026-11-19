@@ -1,18 +1,18 @@
 
 import "producer.vro" as p
 struct Owner{data:Bytes}
-impl Drop for Owner{fn drop(self:&mut Owner)->void{let _=print_i64(30)}}
+impl Drop for Owner{fn drop(self:mut Owner)->void{let _=print_i64(30)}}
 fn make()->Owner{var data=bytes();data.push(65);data.push(66);Owner{data}}
-fn view(owner:&Owner)->Result[ByteView,p.EmptyError]{Ok(owner.data.view())}
+fn view(owner:ref Owner)->Result[ByteView,p.EmptyError]{Ok(owner.data.view())}
 fn consume_view(value:ByteView)->I64{let _=print_i64(20);I64.from(value.len())}
-fn plain()->I64{consume_view(view(&make())?)}
+fn plain()->I64{consume_view(view(ref make())?)}
 fn extract[T](input:Result[T,p.EmptyError])->T{input?}
 fn unit(input:Result[void,p.EmptyError])->void{input?}
 fn contextual()->U8{p.pure(9)?}
 fn through_result()->Result[List[U8],Bool]{Ok(p.empty()?)}
 fn main()->Result[I64,IoError]{
     var drops=0
-    let ticket=extract(p.ticket(&mut drops))
+    let ticket=extract(p.ticket(mut drops))
     print_i64(ticket.id)?
     let _=ticket
     print_i64(drops)?

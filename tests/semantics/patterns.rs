@@ -27,9 +27,9 @@ fn sequential_shadowing_resolves_initializers_before_fresh_local_identities() {
     // Shadowing the holder cannot end its destructor's dependency on owner.
     rejects(
         r#"
-struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}
-fn main()->I64{var owner=bytes();let h=Hold{owner:&owner};let h=1;let taken=move owner;h}
+struct Hold['a]{owner:ref[a] Bytes}
+impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
+fn main()->I64{var owner=bytes();let h=Hold{owner:ref owner};let h=1;let taken=move owner;h}
 "#,
         "B002",
     );
@@ -42,7 +42,7 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
     for body in [
         "let Outer{inner:Inner{a,b},..}=Outer{inner:Inner{a:bytes(),b:2},n:3};I64.from(a.len())+b",
         "let e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
-        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match &mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
+        "var e=Event.Full(Outer{inner:Inner{a:bytes(),b:2},n:3});match mut e{Event.Full(Outer{inner:Inner{a,b},..})=>{a.push(65);deref b=7;()}};match e{Event.Full(Outer{inner:Inner{a,b},..})=>{I64.from(a.len())+b}}",
         "let Outer{..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
         "let Outer{inner:Inner{a:_,b:_},n:_,..}=Outer{inner:Inner{a:bytes(),b:2},n:3};0",
     ] {
@@ -65,13 +65,13 @@ fn recursive_patterns_check_completeness_duplicate_groups_and_consuming_drop() {
         );
         rejects(
             &format!(
-                "{types}fn inspect(e:&Event)->I64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->I64{{0}}"
+                "{types}fn inspect(e:ref Event)->I64{{match e{{Event.Full({pattern})=>{{0}}}}}}\nfn main()->I64{{0}}"
             ),
             code,
         );
     }
-    let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:&mut Inner)->void{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
-    check_source(&format!("{drop_types}fn f(e:&Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}\nfn main()->I64{{0}}")).unwrap();
+    let drop_types = "struct Inner{n:Bytes}\nimpl Drop for Inner{fn drop(self:mut Inner)->void{}}\nstruct Outer{inner:Inner}\nenum Event{Full(Outer)}\n";
+    check_source(&format!("{drop_types}fn f(e:ref Event)->I64{{match e{{Event.Full(Outer{{inner:Inner{{n}}}})=>{{I64.from(n.len())}}}}}}\nfn main()->I64{{0}}")).unwrap();
     rejects(
         &format!(
             "{drop_types}fn main()->I64{{let Outer{{inner:Inner{{n}}}}=Outer{{inner:Inner{{n:bytes()}}}};I64.from(n.len())}}"
@@ -93,21 +93,21 @@ fn nested_leaves_preserve_origins_and_release_discarded_guard_dependencies() {
 struct Inner{bytes:Bytes,n:I64}
 struct Outer{inner:Inner}
 enum Event{Full(Outer)}
-fn lend['a](e:&'a Event)->&'a Bytes{match e{Event.Full(Outer{inner:Inner{bytes,..}})=>{bytes}}}
+fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Inner{bytes,..}})=>{bytes}}}
 fn main()->I64{0}
 "#,
     )
     .unwrap();
     let guards = r#"
-struct Hold['a]{owner:&'a Bytes}
-impl['a] Drop for Hold['a]{fn drop(self:&mut Hold['a])->void{let _=self.owner.len()}}
+struct Hold['a]{owner:ref[a] Bytes}
+impl['a] Drop for Hold['a]{fn drop(self:mut Hold['a])->void{let _=self.owner.len()}}
 struct Inner['a]{hold:Hold['a],n:I64}
 struct Outer['a]{inner:Inner['a]}
 "#;
-    check_source(&format!("{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:&owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
+    check_source(&format!("{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,..}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}")).unwrap();
     rejects(
         &format!(
-            "{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,hold:_guard}}}}=Outer{{inner:Inner{{hold:Hold{{owner:&owner}},n:1}}}};let taken=move owner;n}}"
+            "{guards}\nfn main()->I64{{let owner=bytes();let Outer{{inner:Inner{{n,hold:_guard}}}}=Outer{{inner:Inner{{hold:Hold{{owner:ref owner}},n:1}}}};let taken=move owner;n}}"
         ),
         "B002",
     );
@@ -115,19 +115,19 @@ struct Outer['a]{inner:Inner['a]}
         r#"
 struct Inner{n:I64,data:Bytes}
 enum Event{Full(Inner)}
-fn bad['a](e:&'a Event)->&'a &'a I64{match e{Event.Full(Inner{n,..})=>{&n}}}
+fn bad['a](e:ref[a] Event)->ref[a] ref[a] I64{match e{Event.Full(Inner{n,..})=>{ref n}}}
 fn main()->I64{0}
 "#,
         "B003",
     );
     let relocated = r#"
-struct Inner['a]{parent:&'a mut I64,child:&'a mut I64}
+struct Inner['a]{parent:mut[a] I64,child:mut[a] I64}
 struct Outer['a]{inner:Inner['a]}
-fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
+fn main()->I64{var n=1;var m=2;let p=mut n;let c=mut m;let o=Outer{inner:Inner{parent:move p,child:move c}};let Outer{inner:Inner{child,parent}}=move o;
 "#;
     check_source(&format!("{relocated}deref child=3;deref parent}}")).unwrap();
     rejects(
-        &format!("{relocated}let child=&mut deref parent;let read=deref parent;deref child+read}}"),
+        &format!("{relocated}let child=mut deref parent;let read=deref parent;deref child+read}}"),
         "B002",
     );
     // Named extraction leaves the enclosing subtree incomplete for whole use.
@@ -140,8 +140,8 @@ fn main()->I64{var n=1;var m=2;let p=&mut n;let c=&mut m;let o=Outer{inner:Inner
 #[test]
 fn immediate_discard_checks_named_results_and_remaining_destructor_uses() {
     let types = r#"
-struct Read['a]{owner:&'a Bytes}
-impl['a] Drop for Read['a]{fn drop(self:&mut Read['a])->void{let _=self.owner.len()}}
+struct Read['a]{owner:ref[a] Bytes}
+impl['a] Drop for Read['a]{fn drop(self:mut Read['a])->void{let _=self.owner.len()}}
 struct Parts['a]{read:Read['a],view:ByteView['a]}
 "#;
     for (body, valid) in [
@@ -160,7 +160,7 @@ struct Parts['a]{read:Read['a],view:ByteView['a]}
         ),
     ] {
         let source = format!(
-            "{types}\nfn example()->int{{let owner=bytes();let parts=Parts{{read:Read{{owner:&owner}},view:owner.view()}};{body}}}"
+            "{types}\nfn example()->int{{let owner=bytes();let parts=Parts{{read:Read{{owner:ref owner}},view:owner.view()}};{body}}}"
         );
         if valid {
             check_source(&source).unwrap();
@@ -238,13 +238,13 @@ struct Inner{data:Bytes,n:I64}
 type Parts=Inner
 struct Outer{inner:Inner,unused:I64,spare:I64}
 enum Event{Full(Outer)}
-fn lend['a](e:&'a Event)->&'a Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
+fn lend['a](e:ref[a] Event)->ref[a] Bytes{match e{Event.Full(Outer{inner:Parts{data,..},..})=>{data}}}
 fn main()->Result[I64,IoError]{
     var data=bytes();data.push(65)
     var e=Event.Full(Outer{inner:Inner{data:move data,n:3},unused:9,spare:10})
-    print_i64(I64.from(lend(&e).len()))?
-    let n=match &e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+I64.from(data.len())}}
-    match &mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);deref n=7;()}}
+    print_i64(I64.from(lend(ref e).len()))?
+    let n=match ref e{Event.Full(Outer{inner:Inner{n,data},..})=>{deref n+I64.from(data.len())}}
+    match mut e{Event.Full(Outer{inner:Inner{data,n},..})=>{data.push(66);deref n=7;()}}
     print_i64(n)?
     match e{Event.Full(Outer{inner:Inner{data,n},..})=>{print_view(data.view())?;print_i64(n)?;()}}
     Ok(0)
