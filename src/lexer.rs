@@ -58,7 +58,6 @@ pub(crate) enum Kind<'a> {
     Star,
     Slash,
     Percent,
-    Bang,
     Not,
     Eq,
     Ne,
@@ -74,8 +73,6 @@ pub(crate) enum Kind<'a> {
     Shr,
     And,
     Or,
-    DoubleAmp,
-    DoublePipe,
     Eof,
 }
 
@@ -245,16 +242,19 @@ fn scan<'a>(
                 b'=' if lexer.take(b'=') => Kind::Eq,
                 b'=' => Kind::Assign,
                 b'!' if lexer.take(b'=') => Kind::Ne,
-                b'!' => Kind::Bang,
                 b'<' if lexer.take(b'<') => Kind::Shl,
                 b'<' if lexer.take(b'=') => Kind::Le,
                 b'<' => Kind::Lt,
                 b'>' if lexer.take(b'>') => Kind::Shr,
                 b'>' if lexer.take(b'=') => Kind::Ge,
                 b'>' => Kind::Gt,
-                b'&' if lexer.take(b'&') => Kind::DoubleAmp,
+                b'&' if lexer.take(b'&') => {
+                    return Err(lexer.error(start, lexer.offset, "unsupported token '&&'"));
+                }
                 b'&' => Kind::Amp,
-                b'|' if lexer.take(b'|') => Kind::DoublePipe,
+                b'|' if lexer.take(b'|') => {
+                    return Err(lexer.error(start, lexer.offset, "unsupported token '||'"));
+                }
                 b'|' => Kind::Pipe,
                 b'^' => Kind::Caret,
                 b'~' => Kind::Tilde,
@@ -685,22 +685,18 @@ mod tests {
 
     #[test]
     fn integer_and_logical_operators_use_maximal_munch() {
-        let tokens = lex("&& & & &&& &mut | || and or ^ ~ < <= << > >= >>", 0).unwrap();
+        let tokens = lex("& & &mut | and or ^ ~ < <= << > >= >>", 0).unwrap();
         assert_eq!(
             tokens
                 .into_iter()
                 .map(|token| token.kind)
                 .collect::<Vec<_>>(),
             [
-                Kind::DoubleAmp,
                 Kind::Amp,
-                Kind::Amp,
-                Kind::DoubleAmp,
                 Kind::Amp,
                 Kind::Amp,
                 Kind::Mut,
                 Kind::Pipe,
-                Kind::DoublePipe,
                 Kind::And,
                 Kind::Or,
                 Kind::Caret,

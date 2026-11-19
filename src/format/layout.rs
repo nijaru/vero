@@ -200,7 +200,6 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Star
         | Kind::Slash
         | Kind::Percent
-        | Kind::Bang
         | Kind::Eq
         | Kind::Ne
         | Kind::Lt
@@ -212,9 +211,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Caret
         | Kind::Tilde
         | Kind::Shl
-        | Kind::Shr
-        | Kind::DoubleAmp
-        | Kind::DoublePipe => Class::Operator,
+        | Kind::Shr => Class::Operator,
         Kind::Fn
         | Kind::Impl
         | Kind::Pub

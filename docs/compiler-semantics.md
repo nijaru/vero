@@ -38,11 +38,8 @@ but later traversal and error-path destruction do. Checking and formatting use
 the same guards. This bounds source-shaped recursion, not every compiler graph
 or arbitrary embedding stack.
 
-The lexer keeps maximal-munch `&&` tokens. In type and prefix-expression positions,
-the parser consumes each byte as a separate `&`, preserving both nested AST spans;
-infix `&&` is rejected in favor of `and`. Constructor patterns retain the same
-neutral bracket syntax. The resulting ordinary reference/borrow nodes use unchanged
-checking and lowering rules, including temporary lifetime and shared-access limits.
+Nested reference types and borrow expressions have a separate AST node and span
+for each layer. Constructor patterns retain the same neutral bracket syntax.
 Expression brackets retain a base and neutral origin/term arguments. Reference-origin
 and function-pointer signature syntax have non-executable type-form nodes; ordinary
 borrow expressions remain terms. Bracket contents are parsed once. Declaration head

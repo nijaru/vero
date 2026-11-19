@@ -77,7 +77,7 @@ fn main()->Result[I64,IoError]{
     }
     source.push_str("Ok(0)}\n");
     for (name, min, max) in kinds {
-        source.push_str(&format!("fn check_{name}(var value:{name})->void{{let {min}..={max}=value;var {min}..={max}=&value;let {min}..={max}=&mut value;let {min}..={max}=&&value}}\n"));
+        source.push_str(&format!("fn check_{name}(var value:{name})->void{{let {min}..={max}=value;var {min}..={max}=&value;let {min}..={max}=&mut value;let {min}..={max}=& &value}}\n"));
     }
     let formatted = vero::format_source(&source).unwrap();
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);

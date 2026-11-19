@@ -79,8 +79,6 @@ mod byte_literals;
 mod checking;
 #[path = "semantics/collections.rs"]
 mod collections;
-#[path = "semantics/compact_references.rs"]
-mod compact_references;
 #[path = "semantics/concrete_factories.rs"]
 mod concrete_factories;
 #[path = "semantics/constructor_patterns.rs"]
@@ -169,6 +167,8 @@ mod methods;
 mod modular_calls;
 #[path = "semantics/native_integers.rs"]
 mod native_integers;
+#[path = "semantics/nested_references.rs"]
+mod nested_references;
 #[path = "semantics/origin_elision.rs"]
 mod origin_elision;
 #[path = "semantics/origin_methods.rs"]

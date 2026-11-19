@@ -140,9 +140,9 @@ fn split_keeps_actual_storage_leases_and_readonly_shells() {
     }
     for receiver in ["slot", "deref slot", "deref deref shell"] {
         let declaration = if receiver == "deref deref shell" {
-            "fn invalid(shell:&&&mut Slice[int])->void"
+            "fn invalid(shell:& & &mut Slice[int])->void"
         } else {
-            "fn invalid(slot:&&mut Slice[int])->void"
+            "fn invalid(slot:& &mut Slice[int])->void"
         };
         rejected_at(
             &format!("{declaration}{{let _=({receiver}).split_at_mut(0)}}"),

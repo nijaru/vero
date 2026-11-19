@@ -94,21 +94,21 @@ fn formatting_preserves_blank_line_groups_without_leading_or_trailing_padding() 
 }
 
 #[test]
-fn compact_references_format_idempotently_without_changing_logical_and() {
+fn nested_references_format_idempotently_without_changing_logical_and() {
     let source = concat!(
-        "type Nested['a]=&&'a mut Item\n",
-        "fn f(x:&&Item)->void{let Wrap[&&Item]{value: binding}=x;",
-        "&&value;&&mut deref slot;&&&value;",
-        "a and &&value or b;match x{Wrap[&&Item].Some(value)=>{value}}}\n",
+        "type Nested['a]=& &'a mut Item\n",
+        "fn f(x:& &Item)->void{let Wrap[& &Item]{value: binding}=x;",
+        "& &value;& &mut deref slot;& & &value;",
+        "a and & &value or b;match x{Wrap[& &Item].Some(value)=>{value}}}\n",
     );
     let formatted = vero::format_source(source).unwrap();
-    assert!(formatted.contains("type Nested['a] = &&'a mut Item"));
-    assert!(formatted.contains("x: &&Item"));
-    assert!(formatted.contains("&&value;"));
-    assert!(formatted.contains("&&mut deref slot;"));
-    assert!(formatted.contains("&& &value;"));
-    assert!(formatted.contains("a and &&value or b"));
-    assert!(formatted.contains("Wrap[&&Item]"));
+    assert!(formatted.contains("type Nested['a] = & &'a mut Item"));
+    assert!(formatted.contains("x: & &Item"));
+    assert!(formatted.contains("& &value;"));
+    assert!(formatted.contains("& &mut deref slot;"));
+    assert!(formatted.contains("& & &value;"));
+    assert!(formatted.contains("a and & &value or b"));
+    assert!(formatted.contains("Wrap[& &Item]"));
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
 }
 

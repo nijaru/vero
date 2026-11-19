@@ -121,7 +121,7 @@ fn main()->I64{{0}}
     }
     let source = r#"
 fn f(v:&Result[I64,I64])->I64{
-    var out:Result[&&I64,void]=Err(())
+    var out:Result[& &I64,void]=Err(())
     match v{
         Ok(item) if {out=Ok(&item);false}=>{0}
         _=>{match out{Ok(value)=>{deref deref value},Err(_)=>{0}}}

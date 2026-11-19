@@ -98,7 +98,7 @@ let borrowed = &data
 let length = measure(borrowed)
 ```
 
-`measure(&borrowed)` would borrow the reference's binding and produce `&&Bytes`,
+`measure(&borrowed)` would borrow the reference's binding and produce `& &Bytes`,
 not the `&Bytes` that measure expects. Nested references are useful when an API
 really needs descriptor storage: `&mut &T` can replace which T a caller's reference
 identifies; it does not permit modifying T. A Copy view such as ByteView can also

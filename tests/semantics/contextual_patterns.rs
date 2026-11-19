@@ -127,7 +127,7 @@ fn contextual_elaboration_keeps_actual_ownership_origins_and_access() {
             "B001",
         ),
         (
-            "fn f(v:&&mut Result[I64,Never])->void{let .Ok(x)=v;deref x=1;()}",
+            "fn f(v:& &mut Result[I64,Never])->void{let .Ok(x)=v;deref x=1;()}",
             "B004",
         ),
         (

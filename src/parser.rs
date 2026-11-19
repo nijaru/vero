@@ -81,28 +81,6 @@ impl<'a> Parser<'a> {
         self.at(kind).then(|| self.bump().span)
     }
 
-    fn reference_prefix(&mut self) -> Option<Span> {
-        if self.at(&Kind::DoubleAmp) {
-            // In a type or prefix-expression position, consume only the first
-            // byte of &&. Leave the second & for ordinary recursive parsing;
-            // infix parsing keeps the maximal-munch logical-and token intact.
-            let token = self
-                .tokens
-                .as_mut_slice()
-                .first_mut()
-                .expect("peeked token");
-            let first = Span {
-                end: token.span.start + 1,
-                ..token.span
-            };
-            token.kind = Kind::Amp;
-            token.span.start += 1;
-            Some(first)
-        } else {
-            self.eat(&Kind::Amp)
-        }
-    }
-
     fn error(&self, message: impl Into<String>) -> Diagnostic {
         let message = if matches!(self.peek().kind, Kind::MustUse | Kind::CopyAttribute) {
             format!(
@@ -677,7 +655,7 @@ impl<'a> Parser<'a> {
         if multiline {
             self.newlines();
         }
-        if let Some(start) = self.reference_prefix() {
+        if let Some(start) = self.eat(&Kind::Amp) {
             if multiline {
                 self.newlines();
             }
@@ -1394,15 +1372,6 @@ impl<'a> Parser<'a> {
                     continue;
                 }
             }
-            match self.peek().kind {
-                Kind::DoubleAmp if min_bp <= 3 => {
-                    return Err(self.error("use 'and' for Boolean conjunction"));
-                }
-                Kind::DoublePipe if min_bp <= 1 => {
-                    return Err(self.error("use 'or' for Boolean disjunction"));
-                }
-                _ => {}
-            }
             let Some((op, bp)) = binary(&self.peek().kind) else {
                 break;
             };
@@ -1566,8 +1535,8 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
-            Kind::Amp | Kind::DoubleAmp => {
-                let start = self.reference_prefix().expect("reference prefix");
+            Kind::Amp => {
+                let start = self.bump().span;
                 if multiline {
                     self.newlines();
                 }
@@ -1603,8 +1572,6 @@ impl<'a> Parser<'a> {
                     },
                 });
             }
-            Kind::Star => return Err(self.error("use 'deref' to access a reference target")),
-            Kind::Bang => return Err(self.error("use 'not' for Boolean negation")),
             Kind::Minus | Kind::Not | Kind::Tilde | Kind::Move | Kind::Deref => {
                 let token = self.bump();
                 if multiline {
@@ -3051,19 +3018,21 @@ pub fn handle(var
     }
 
     #[test]
-    fn symbolic_boolean_infixes_point_to_their_word_replacements() {
-        for (op, keyword) in [("&&", "and"), ("||", "or")] {
-            let source = format!("fn f(a: Bool, b: Bool) -> Bool {{ a {op} b }}");
-            let error = parse(&source, 0).unwrap_err();
-            assert!(error.message.contains(&format!("use '{keyword}'")));
-            assert_eq!(&source[error.span.start..error.span.end], op);
+    fn retired_syntax_is_rejected() {
+        for source in [
+            "fn f() { a && b }",
+            "fn f() { a || b }",
+            "fn f() { &&value }",
+            "type Nested = &&I64",
+            "fn f() { !flag }",
+            "fn f() { *pointer }",
+        ] {
+            assert!(parse(source, 0).is_err(), "{source}");
         }
     }
 
     #[test]
-    fn symbolic_negation_reports_not_and_inequality_still_parses() {
-        let error = parse("fn f(x: Bool) -> Bool { !x }", 0).unwrap_err();
-        assert!(error.message.contains("use 'not'"));
+    fn negation_and_inequality_precedence() {
         let expr = body("not a != b and not c or d").tail.unwrap();
         let (conjunction, _) = bin(&expr, Binary::Or);
         let (expr, right) = bin(conjunction, Binary::And);
@@ -3080,9 +3049,7 @@ pub fn handle(var
     }
 
     #[test]
-    fn prefix_star_reports_deref_and_infix_star_still_multiplies() {
-        let error = parse("fn read(p: &I64) -> I64 { *p }", 0).unwrap_err();
-        assert!(error.message.contains("use 'deref'"));
+    fn deref_binds_more_tightly_than_multiplication() {
         let block = body("deref p * 2");
         let ExprKind::Binary(Binary::Mul, left, _) = block.tail.unwrap().kind else {
             panic!("multiplication");
@@ -3148,13 +3115,13 @@ pub fn handle(var
     }
 
     #[test]
-    fn compact_reference_types_preserve_each_ampersand_span() {
+    fn nested_reference_types_preserve_each_ampersand_span() {
         for ty in [
-            "&&Item",
-            "&&&Item",
-            "&&&&Item",
-            "&&'a mut Item",
-            "&'a mut &&Item",
+            "& &Item",
+            "& & &Item",
+            "& & & &Item",
+            "& &'a mut Item",
+            "&'a mut & &Item",
         ] {
             let source = format!("type Nested['a] = {ty}");
             let module = parse(&source, 7).unwrap();
@@ -3196,18 +3163,18 @@ pub fn handle(var
         }
         // Constructor patterns use the same application/type grammar, not a
         // separate reference-pattern syntax.
-        assert!(parse("fn f(x: &&Item)->&&Item{let Wrap[&&Item]{value: binding}=x;match x{Wrap[&&Item].Some(value)=>{value}}}", 0).is_ok());
+        assert!(parse("fn f(x: & &Item)->& &Item{let Wrap[& &Item]{value: binding}=x;match x{Wrap[& &Item].Some(value)=>{value}}}", 0).is_ok());
     }
 
     #[test]
-    fn compact_borrow_prefixes_preserve_spans_postfix_and_logical_precedence() {
+    fn nested_borrow_prefixes_preserve_spans_postfix_and_logical_precedence() {
         for expression in [
-            "&&value",
-            "&&&value",
-            "&&&&value",
-            "&&mut deref slot",
-            "&&get().field",
-            "&mut &&value",
+            "& &value",
+            "& & &value",
+            "& & & &value",
+            "& &mut deref slot",
+            "& &get().field",
+            "&mut & &value",
         ] {
             let source = format!("fn f()->void{{{expression}}}");
             let module = parse(&source, 7).unwrap();
@@ -3234,7 +3201,7 @@ pub fn handle(var
                 assert!(matches!(value.kind, ExprKind::Field(_, _)));
             }
         }
-        let block = body("a and &&value or b");
+        let block = body("a and & &value or b");
         let (left, _) = bin(block.tail.as_ref().unwrap(), Binary::Or);
         let (_, right) = bin(left, Binary::And);
         let ExprKind::Borrow { place, .. } = &right.kind else {
@@ -3253,7 +3220,7 @@ pub fn handle(var
                 .kind,
             ExprKind::Borrow { .. }
         ));
-        for expression in ["&&", "&&mut", "a and ", "a and || b", "&&\nvalue"] {
+        for expression in ["& &", "& &mut", "a and ", "a and || b", "& &\nvalue"] {
             assert!(
                 parse(&format!("fn f()->void{{{expression}}}"), 0).is_err(),
                 "{expression}"
@@ -3290,7 +3257,7 @@ pub fn handle(var
             bin(block.tail.as_ref().unwrap(), Binary::And).1.kind,
             ExprKind::Borrow { .. }
         ));
-        let block = body("a\n&& b"); // Prefix && still borrows twice.
+        let block = body("a\n& &b");
         assert_eq!(block.statements.len(), 1);
         assert!(matches!(
             block.statements[0].kind,
@@ -3300,9 +3267,9 @@ pub fn handle(var
             })
         ));
         assert!(matches!(block.tail.unwrap().kind, ExprKind::Borrow { .. }));
-        assert!(body("&&value;\n").tail.is_none());
+        assert!(body("& &value;\n").tail.is_none());
         assert!(matches!(
-            body("(&&\nvalue)").tail.unwrap().kind,
+            body("(& &\nvalue)").tail.unwrap().kind,
             ExprKind::Borrow { .. }
         ));
         for expression in ["&\nvalue", "&mut\nvalue", "*\nreference"] {

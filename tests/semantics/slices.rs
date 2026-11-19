@@ -128,7 +128,7 @@ fn main()->I64{{
 fn exclusive_slice_descriptors_are_affine_and_storage_is_not_referent_authority() {
     for source in [
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();let moved=view;let _=view.len();0}",
-        "fn invalid(value:&&mut Slice[int])->void{let child=&mut deref deref value}\nfn main()->I64{0}",
+        "fn invalid(value:& &mut Slice[int])->void{let child=&mut deref deref value}\nfn main()->I64{0}",
         "fn main()->I64{var items:List[int]=list();let view=items.view_mut();view=items.view_mut();0}",
     ] {
         let error = check_source(source)
