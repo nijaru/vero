@@ -19,7 +19,7 @@ pub trait Message {
 pub trait Source {
     type Item[origin a]: Message where Self: origin a
 
-    fn next[origin a](self: mut[a] Self) -> Result[Option[Self.Item[origin a]], ReadError]
+    fn next[origin a](mut[a] self: Self) -> Result[Option[Self.Item[origin a]], ReadError]
 }
 
 pub struct Frame[origin call, origin data] where origin data: call {

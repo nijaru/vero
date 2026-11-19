@@ -776,6 +776,13 @@ explicit child requests lend, while explicit move also forces transfer for Copy
 values. This keeps reference acquisition and retained loans distinct from copying a target. An int annotation or generic fallback
 is not a snapshot request and cannot silently read through a reference.
 
+A shorthand trait override inherits the declared binding form, not a form guessed
+from the substituted type. The [numeric operators](../docs/specimens/numeric-report/operators/lib.vro)
+can compare the scalar target directly in `Equal`, yet their owning `Add` on
+reference types still receives actual descriptors. This simplifies the body without
+adding an implicit exclusive reborrow or changing call sites. The inherited form
+is an interface fact for implementors, even when callers see the same types.
+
 For exclusive call borrowing, an explicit mut request has a narrower benefit than
 memory safety: it exposes authority at the call site and makes an input-access
 change visible during review. A signature-directed borrow can be equally statically

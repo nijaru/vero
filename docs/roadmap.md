@@ -647,8 +647,9 @@ belong to the [current reference](language.md), with source-specific routes in
 [conformance](conformance.md#coverage-and-evidence-navigation). Preserve actual
 slot leases, suspended parents, backing owners and eager argument cleanup while
 adding adapters and consuming callbacks. Complete general trait implementation
-signature inheritance separately: an omitted implementation result inherits the
-selected requirement, not the ordinary declaration-fixed void default.
+signature inheritance separately: an omitted result inherits the requirement,
+not declaration-fixed void, and bare untyped parameters inherit its binding forms
+without changing the normalized caller contract.
 Add named variant payloads, Array[T,N], bounded const expressions,
 fixed operator traits, the remaining indexing APIs, and library-based for loops in
 their dependency order.

@@ -62,7 +62,7 @@ impl[origin counter] ops.Add[u64] for Number[origin counter] {
 }
 
 impl[origin counter] ops.AddAssign[u64] for Number[origin counter] {
-    fn add_assign(mut self, right) { self.value += right }
+    fn add_assign(self, right) { self.value += right }
 }
 
 impl[origin left, origin right] ops.AddAssign[Number[origin right]] for Number[origin left] {
@@ -86,13 +86,13 @@ impl[origin left, origin right] ops.Equal[Number[origin right]] for Number[origi
 }
 
 impl[origin counter] ops.Equal[u64] for Number[origin counter] {
-    fn equal(self: ref Self, right) { self.value == deref right }
+    fn equal(self, right) { self.value == right }
 }
 
 impl[origin counter] ops.PartialOrder[u64] for Number[origin counter] {
     fn partial_compare(self, right) {
-        if self.value < deref right { return Some(ops.Ordering.Less) }
-        if self.value > deref right { return Some(ops.Ordering.Greater) }
+        if self.value < right { return Some(ops.Ordering.Less) }
+        if self.value > right { return Some(ops.Ordering.Greater) }
         Some(ops.Ordering.Equal)
     }
 }

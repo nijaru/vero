@@ -2668,7 +2668,7 @@ as an associated equation without introducing associated-type opacity.
 ```vero
 trait Iterator {
     type Item
-    fn next(self: mut Self) -> Option[Self.Item]
+    fn next(mut self: Self) -> Option[Self.Item]
 }
 trait IntoIterator {
     type Item
@@ -2677,7 +2677,7 @@ trait IntoIterator {
 }
 trait Lender {
     type Item[origin a] where Self: origin a
-    fn next[origin a](self: mut[a] Self)
+    fn next[origin a](mut[a] self: Self)
         -> Option[Self.Item[origin a]]
 }
 impl[origin d] Lender for Lines[origin d] {
@@ -2973,15 +2973,18 @@ kind order, with conforming bounds, defaults and domains modulo renaming; it nee
 not name implicit invocation origins. This neither changes generic argument mapping
 nor lets a method body choose convenient type/const arguments or originate new bounds.
 
-Bindings use the ordinary parameter rules. A plain/var name binds the inherited
-value or descriptor; var permits slot replacement, not referent mutation. A ref/mut
-place-binding instead requires the inherited input to have that known reference
-shape and binds its target. It cannot turn a rigid unknown T into a reference.
-For a written annotation, account for that binding form, then check the resulting
-input against the requirement. Complete omitted origins from the expected interface,
-not fresh free-function/receiver defaults; preserve independent inputs and their
-correlations with results. Explicit origins must agree. The method's local names
-never change named-call labels, positional delivery or reverse-position cleanup.
+A bare untyped name inherits the requirement's binding form by position: plain
+value or descriptor, shared target, or exclusive target. It does not inherit the
+requirement's local slot writability. A written `var name` selects a writable value
+or descriptor slot, not a mutable referent. A written `ref name` or `mut name`
+selects a target and requires the completed input to have that reference shape.
+A bare name with a written type binds a value or descriptor as usual. In particular,
+an owning requirement written with `Self` still binds a descriptor if the selected
+`Self` happens to be a reference: substitution alone never changes a binding form.
+Complete omitted origins from the expected interface, not fresh declaration defaults;
+explicit origins must agree. Preserve the public input/result relationships, call
+labels, positional delivery and cleanup. Changing a requirement's binding form can
+change shorthand overrides, even if the normalized callable type is unchanged.
 
 A written result contract may publish only the existing allowed refinements: stronger
 opaque bounds or reduced dependency permissions without stronger inputs, narrower
@@ -3043,10 +3046,10 @@ pub trait BitNot {
 pub enum Ordering { Less, Equal, Greater }
 
 pub trait Equal[Rhs = Self] {
-    fn equal[origin left, origin right](self: ref[left] Self, right: ref[right] Rhs) -> bool
+    fn equal[origin left, origin right](ref[left] self: Self, ref[right] right: Rhs) -> bool
 }
 pub trait PartialOrder[Rhs = Self]: Equal[Rhs] {
-    fn partial_compare[origin left, origin right](self: ref[left] Self, right: ref[right] Rhs)
+    fn partial_compare[origin left, origin right](ref[left] self: Self, ref[right] right: Rhs)
         -> Option[Ordering]
 }
 ```
@@ -3081,7 +3084,7 @@ substituting the corresponding binary trait/method stem plus Assign / _assign:
 
 ```vero
 pub trait AddAssign[Rhs = Self] {
-    fn add_assign(self: mut Self, right: Rhs) -> void
+    fn add_assign(mut self: Self, right: Rhs) -> void
 }
 ```
 
@@ -3983,7 +3986,7 @@ requirement on future embedding/freestanding hosts.
 
 Drop is a reserved checked trait, with one defining implementation covering every
 nominal instantiation under exactly its bounds. Its sole hook is
-`fn drop(self: mut Self) -> void`, checked with whole typed access. There are no
+`fn drop(mut self: Self) -> void`, checked with whole typed access. There are no
 narrowed receivers, unchecked harmlessness annotations, specialization, or stronger
 Copy requirements.
 
@@ -4745,15 +4748,15 @@ pub fn print_or_exit[...T: fmt.Display](
 
 pub trait TextSink {
     type Error
-    fn write_text(self: mut Self, input: TextView) -> Result[void,Self.Error]
+    fn write_text(mut self: Self, input: TextView) -> Result[void,Self.Error]
 }
 pub trait Display {
-    fn display[S: TextSink](self: ref Self, sink: mut S) -> Result[void,S.Error]
+    fn display[S: TextSink](ref self: Self, sink: mut S) -> Result[void,S.Error]
 }
 ```
 
 Display/TextSink belong to std.fmt. io.Output extends minimal Write with
-flush(self:mut Self)->Result[void,Self.Error]. Flushing remains separate from printing.
+flush(mut self: Self) -> Result[void,Self.Error]. Flushing remains separate from printing.
 Text/TextView print UTF-8 unquoted; integers use decimal, bool true/false, void (),
 and floats use the
 scalar diagnostic spelling below. References/Box forward readable targets, not
@@ -4922,10 +4925,10 @@ separate from flushing, release and durability:
 ```vero
 pub trait Write {
     type Error
-    fn write_all(self: mut Self, input: ByteView) -> Result[void,Self.Error]
+    fn write_all(mut self: Self, input: ByteView) -> Result[void,Self.Error]
 }
 pub trait Debug {
-    fn debug[W: io.Write](self: ref Self, writer: mut W) -> Result[void,W.Error]
+    fn debug[W: io.Write](ref self: Self, mut writer: W) -> Result[void,W.Error]
 }
 pub fn bytes[origin data](view: ByteView[origin data]) -> opaque[origin data] Debug + Display
 ```
@@ -5429,8 +5432,11 @@ when field names and types would otherwise sort identically: swapping two fields
 `Pair(int, int)` can change `Pair(1, 2).left` and must appear in the diff. Preserve
 every retained requirement, including
 phantom/erased arguments.
-Normalized input contracts, not target-binder versus descriptor local spelling,
-determine interface identity. Publish only actually promised layout/target facts;
+Normalized input contracts determine callable type identity. For public trait
+requirements also publish the binding forms inherited by shorthand overrides;
+report changes to these forms even when callable types are unchanged. Other
+body-local binding spellings do not enter the artifact. Publish only actually
+promised layout/target facts;
 include the target data model, language-semantic model and interface-schema identity
 so incompatible contexts cannot be compared as if equal. A global change in acquisition
 or numeric meaning cannot appear as identical contracts merely because type spelling

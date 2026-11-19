@@ -3841,8 +3841,13 @@ These are source obligations, not executed tests.
 The [numeric operator/formatter library](specimens/numeric-report/operators/lib.vro)
 inherits fixed trait contracts rather than discovering interfaces from its bodies.
 Keep its borrowed sum, actual-owner overflow recovery and exact drop counts. Drop's
-target-bound mut self and Add's owned var self have distinct ordinary bindings;
-partial Equal annotations retain independent input origins. Number.debug explicitly
+target-bound mut self and Add's owned var self have distinct ordinary bindings.
+A bare AddAssign receiver inherits the exclusive target; Equal's bare right names
+the scalar target, and a written `right: ref u64` instead names its descriptor
+and requires `deref right` for that comparison. Either form preserves independent
+input origins. The borrowed-number Add implementation still receives two owned
+shared descriptors: substituting reference types into owning inputs does not
+turn them into target binders. Number.debug explicitly
 names Out for a local universal-origin fnptr but inherits the method's remaining
 types. One selected type instantiation must still accept distinct invocation borrows.
 
@@ -3855,7 +3860,11 @@ The [factory consumer](specimens/closures/factory_calls/lib.vro) still distingui
 Threshold's explicitly stronger Copy output from Interval's inherited opaque output,
 and uses the same default both/borrowed method contracts.
 
-Alpha-rename trait binders without changing body lookup or checked acceptance.
+Change a public requirement from a target binder to a typed descriptor without
+changing its normalized input type: explicit overrides and callers keep their
+contracts, but a bare untyped override now names the descriptor. The API diff
+must show the change. Alpha-rename trait binders without changing body lookup or
+checked acceptance.
 With an omitted binder list, an outer same-spelled binder remains outer; without
 such a binder the name is unbound. An explicit list names method binders by position
 and kind. Repeating annotations must preserve expected origins; written type/const
