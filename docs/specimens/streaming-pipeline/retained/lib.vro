@@ -28,6 +28,7 @@ where F: for[origin w] consume fn(writer: mut[w] io.Buffered[W]) -> Result[U, E]
     finish(value, output).map_err(RunError.Incomplete)
 }
 
+# Caller policy: retry only if the concrete writer's failure permits it.
 pub fn retry[U, W: io.Writer](pending: Pending[U, W])
     -> Result[io.Completed[U, W], Pending[U, W]] {
     let Pending { value, failure } = pending

@@ -303,7 +303,7 @@ fn resumable_report() -> bool {
         Ok(_) => { return false }
     }
     let io.FinishError { output: var buffered, error } = failure
-    let downstream = match error { io.FlushError.Downstream => { true }, _ => { false } }
+    let downstream = match error { io.BufferedFlushError.Downstream(io.MemoryFlushError.Refused) => { true }, _ => { false } }
     let ready = (downstream and first.accepted == 12 and buffered.pending() == 0
         and buffered.sink().written() == 14 and buffered.sink().flush_calls() == 1)
     match report.send(mut buffered) { Ok(_) => {}, Err(_) => { return false } }

@@ -13,6 +13,7 @@ impl[W: io.Writer] PrefixError[W] {
 }
 
 impl[W: io.Writer] io.Writer for PrefixError[W] {
+    type FlushFailure = W.FlushFailure
     fn write(self: mut Self, input: ByteView) -> Result[int, io.WriteError] {
         if self.armed and input.len() != 0 {
             self.armed = false
@@ -27,5 +28,5 @@ impl[W: io.Writer] io.Writer for PrefixError[W] {
         }
     }
 
-    fn flush(self: mut Self) -> Result[void, io.FlushError] { self.sink.flush() }
+    fn flush(self: mut Self) -> Result[void, W.FlushFailure] { self.sink.flush() }
 }

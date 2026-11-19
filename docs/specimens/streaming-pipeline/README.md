@@ -150,13 +150,20 @@ counts in 0..input.len(); nonempty zero progress is rejected. Write_all validate
 the count on either result before arithmetic. Invalid progress is a programming
 contract violation, not recoverable I/O or a silently clamped count. `drain` counts against the old pending bytes;
 `Buffered.write` converts a drain failure to zero acceptance of its new input.
-A FlushError.Drain carries progress for that drain, not a new caller input.
+`BufferedFlushError.Drain` carries progress for that layer's drain, not a new
+caller input. `Downstream(cause)` preserves the sink's typed error. To distinguish
+layers, wrap the existing partial-write fixture in a second buffer. The outer
+drain accepts both bytes into the inner buffer; Memory accepts 10, then refuses.
+The failure is `Downstream(Drain(...))` with accepted 1 in the **inner** buffer's
+coordinates. The outer has no pending bytes; the inner retains 20. A second
+completion attempt on this sink emits 20 once without resubmitting input.
 
 `into_flushed` drains and flushes, then returns the still-owned sink. On failure it
-returns the live Buffered owner, including only the unaccepted pending suffix.
+returns the actual Buffered owner and its unaccepted pending suffix. The concrete
+sink's contract, not the presence of that owner, determines retryability.
 `with_buffer` returns both the successful value and sink after successful completion.
 On body failure it discards pending output without flush. On completion failure it
-destroys the held success and returns the live failed buffer. Its two propagation
+destroys the held success and returns the failed buffer. Its two propagation
 steps use ordinary map_err and postfix `?`: a body error leaves the parameter for cleanup,
 while a completion error owns the failed buffer and leaves the held success for
 local cleanup. The outgoing error must survive that cleanup. Neither step needs
@@ -167,9 +174,12 @@ application requiring both completion retry and that actual value must choose an
 explicit retained-result policy. [retained/lib.vro](retained/lib.vro) implements the
 [witness](../../design-witnesses.md#completion-only-retry-with-a-retained-result)
 with an ordinary Pending owning both U and FinishError. Its lexical handler moves
-value into Pending only on failure; success moves it into Completed. Retry discards
-the old diagnostic and attempts only completion of the actual retained suffix. Old
-counts remain historical, not a mutable cumulative receipt.
+value into Pending only on failure; success moves it into Completed. `retry`
+attempts only completion and replaces the old diagnostic with the new outcome.
+Old counts remain historical. These fixtures retry a Memory sink with temporary
+refusals. A sink whose failed flush permanently closes the session can still return
+its actual owner; a caller should not retry that error. `Pending` means incomplete,
+not certified resumable.
 
 The caller distinguishes two policies rather than silently changing with_buffer.
 `retained_pipeline` uses process_into under retained.run and keeps its actual Report

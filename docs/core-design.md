@@ -4846,7 +4846,7 @@ Completion remains separate:
 
 | Operation | Contract |
 |---|---|
-| flush() | Drain pending data downstream and successfully flush it; retain unaccepted/pending state on failure |
+| flush() | Drain pending data downstream and successfully flush it; report the failing stage, keeping owned pending state distinct from sink liveness |
 | finish() | Consume and perform specified fallible completion/release |
 | sync/durability operation | Separate explicit durability guarantee |
 
@@ -4925,17 +4925,20 @@ Borrowed results must survive both owned-storage cleanup and external completion
 effects; pointing outside the resource is not sufficient.
 
 Progress always names an input coordinate: a completion Drain count is relative to
-that attempt's pending-byte input, not all bytes produced by the body. A nested
-FlushError retains its own layer's progress domain. A failed old-buffer drain accepts
-zero bytes of a new caller input. Counts describe the observed attempt; completion
+that attempt's pending-byte input, not all bytes produced by the body. A buffer
+reports its own drain failure separately from a downstream flush failure. If the
+API exposes a downstream count, preserve the layer that owns it (for example,
+wrap the sink's typed flush error rather than forwarding it as a local drain).
+An outer count must not silently stand for progress in another buffer. A failed
+old-buffer drain accepts zero bytes of a new caller input. Counts describe the observed attempt; completion
 retry does not mutate them into a cumulative receipt. Neither acceptance nor an
 empty pending buffer certifies flush or durability.
 
-A buffer-only helper may instead return a live failed buffer for explicit retry.
-Its policy must say whether it destroys or returns the held body value. If it
-preserves that value, an ordinary pending record can own both it and the failed
-buffer; retry invokes only completion, never the already-effectful body. If it
-destroys the value, retrying the buffer cannot recover or reconstruct it. These are
+A buffer-only helper may instead return the actual failed buffer. Its policy must
+say whether it destroys or returns the held body value. An incomplete record can
+own both that value and the buffer without certifying retryability. If the sink's
+contract allows retry, invoke only completion, never the already-effectful body.
+If the helper destroys the value, retrying the buffer cannot recover it. These are
 distinct library policies, not rollback or a new error effect. Keep them separate
 from with_output, which returns no writer and does not authorize another release.
 

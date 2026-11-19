@@ -4,12 +4,14 @@ pub enum WriteKind { Refused, NoSpace, NoProgress }
 
 pub struct WriteError { pub accepted: int, pub kind: WriteKind }
 
-pub enum FlushError { Drain(WriteError), Downstream }
+pub enum BufferedFlushError[E] { Drain(WriteError), Downstream(E) }
+pub enum MemoryFlushError { Refused }
 
 pub trait Writer {
+    type FlushFailure
     fn write(self: mut Self, input: ByteView) -> Result[int, WriteError]
 
-    fn flush(self: mut Self) -> Result[void, FlushError]
+    fn flush(self: mut Self) -> Result[void, Self.FlushFailure]
 }
 
 pub fn write_all[W: Writer](writer: mut W, input: ByteView)
@@ -60,6 +62,7 @@ impl[origin a] Memory[origin a] {
 }
 
 impl[origin a] Writer for Memory[origin a] {
+    type FlushFailure = MemoryFlushError
     fn write(self, input) {
         if input.len() == 0 { return Ok(0) }
 
@@ -98,7 +101,7 @@ impl[origin a] Writer for Memory[origin a] {
         self.flush_calls = self.flush_calls + 1
         if self.flush_failures != 0 {
             self.flush_failures = self.flush_failures - 1
-            Err(FlushError.Downstream)
+            Err(MemoryFlushError.Refused)
         } else {
             Ok(())
         }
@@ -153,6 +156,7 @@ impl[W: Writer] Buffered[W] {
 }
 
 impl[W: Writer] Writer for Buffered[W] {
+    type FlushFailure = BufferedFlushError[W.FlushFailure]
     fn write(self, input) {
         if input.len() == 0 { return Ok(0) }
 
@@ -177,14 +181,14 @@ impl[W: Writer] Writer for Buffered[W] {
     }
 
     fn flush(self) {
-        self.drain().map_err(FlushError.Drain)?
-        self.sink.flush()
+        self.drain().map_err(.Drain)?
+        self.sink.flush().map_err(.Downstream)
     }
 }
 
 pub struct FinishError[W: Writer] {
     pub output: Buffered[W],
-    pub error: FlushError,
+    pub error: BufferedFlushError[W.FlushFailure],
 }
 
 pub struct Completed[U, W] { pub value: U, pub sink: W }

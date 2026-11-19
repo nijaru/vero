@@ -6,11 +6,11 @@ import "../../streaming-pipeline/io" as memory
 import "../../text-records/document" as records
 import "policy"
 
-enum MemoryFailure { Write(memory.WriteError), Flush(memory.FlushError) }
+enum MemoryFailure[E] { Write(memory.WriteError), Flush(E) }
 
 struct TestOutput[W: memory.Writer] { writer: W }
 impl[W: memory.Writer] stdio.Write for TestOutput[W] {
-    type Error = MemoryFailure
+    type Error = MemoryFailure[W.FlushFailure]
     fn write_all(self, input) {
         memory.write_all(mut self.writer, input).map_err(.Write)
     }
@@ -92,7 +92,7 @@ fn configured_output() -> Result[bool, WorkflowError] {
     if not same_summary(summary, 0, 0) or not has_second_value(ref document) {
         return Ok(false)
     }
-    let Err(MemoryFailure.Flush(memory.FlushError.Downstream)) = output.flush() else {
+    let Err(MemoryFailure.Flush(memory.MemoryFlushError.Refused)) = output.flush() else {
         return Ok(false)
     }
     let written = output.writer.written()
