@@ -63,6 +63,9 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         }
     }
     let (index, contract) = policy?;
+    if policy_carry(program, sig, index).is_some() {
+        return Some(index);
+    }
     ((contract.result == sig.result
         || policy_result_wrapping(program, &contract.result, &sig.result).is_some())
         && sig
@@ -73,6 +76,56 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
             .map(|(_, param)| &param.ty)
             .eq(contract.params.iter()))
     .then_some(index)
+}
+
+// One policy operand and two separately held owners of the same family.
+// The interface does not choose which input plays which role, or where each
+// whole owner lands in the returned product.
+pub(super) fn policy_carry(
+    program: &CheckedProgram,
+    sig: &Signature,
+    policy: usize,
+) -> Option<[[usize; 3]; 2]> {
+    use crate::ir::Tag;
+    let Ty::FunctionPointer(contract) = &sig.params[policy].ty else {
+        return None;
+    };
+    let [family @ Ty::Parameter(_)] = contract.params.as_slice() else {
+        return None;
+    };
+    if sig.params.len() != 4
+        || contract.origin_count != 0
+        || program.copyable(family)
+        || sig
+            .params
+            .iter()
+            .enumerate()
+            .any(|(i, p)| i != policy && p.ty != *family)
+        || contract.result != Ty::Result(Box::new(family.clone()), Box::new(family.clone()))
+        || !matches!(sig.result, Ty::Result(..))
+    {
+        return None;
+    }
+    let fields = |tag| {
+        let ty = program.payload_type(&sig.result, tag)?;
+        let Ty::Record(id, _) = ty else {
+            return None;
+        };
+        if program.destructor(&ty).is_some() {
+            return None;
+        }
+        let mut owners = Vec::new();
+        for field in 0..program.records[id].fields.len() {
+            let child = program.field_type(&ty, field);
+            if child == *family {
+                owners.push(field);
+            } else if program.contains_borrow(&child) || program.needs_drop(&child) {
+                return None;
+            }
+        }
+        owners.try_into().ok()
+    };
+    Some([fields(Tag::Ok)?, fields(Tag::Err)?])
 }
 
 // Paths within each Result payload. A wrapper may only add hook-free records

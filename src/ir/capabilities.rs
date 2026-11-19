@@ -105,6 +105,10 @@ impl super::PlaceRoot {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CallSite {
     Source(Span),
+    Policy {
+        call: Span,
+        operand: usize,
+    },
     Cleanup {
         exit: Span,
         owner: super::cleanup::Owner,
@@ -128,7 +132,7 @@ pub enum CallSite {
 impl CallSite {
     fn is_repeated(&self) -> bool {
         match self {
-            Self::Source(_) => false,
+            Self::Source(_) | Self::Policy { .. } => false,
             Self::Disposal { site, source, path } => {
                 site.is_repeated() || source.is_repeated() || path.contains(&Component::Element)
             }
@@ -159,6 +163,7 @@ impl CallSite {
             Self::Member { scope, .. } => scope.site.span(),
             Self::Disposal { site, .. } => site.span(),
             Self::Source(span)
+            | Self::Policy { call: span, .. }
             | Self::Cleanup { exit: span, .. }
             | Self::Replacement {
                 assignment: span, ..

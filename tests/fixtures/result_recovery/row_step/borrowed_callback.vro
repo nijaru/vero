@@ -1,5 +1,4 @@
 import "fold.vro" as fold
-import "generic_retry.vro" as retry
 
 struct Token { id: I64 }
 impl Drop for Token { fn drop(self: mut Token) { let _ = print_i64(self.id) } }
@@ -7,18 +6,15 @@ struct Row['a] { target: mut[a] I64, token: Token }
 type Insert['a] = fnptr(Row['a]) -> Result[Row['a], Row['a]]
 fn accept[T](row: T) -> Result[T, T] { Ok(row) }
 fn refuse[T](row: T) -> Result[T, T] { Err(row) }
-fn advance['a](choice: Bool, row: Row['a]) -> Result[Row['a], Row['a]] {
-    let insert: Insert['a] = if choice { accept } else { refuse }
-    retry.advance(insert, row)
-}
 fn exercise(choice: Bool) {
     var prefix = 1
     var item = 2
     var tail = 3
     let accepted = Row { target: mut prefix, token: Token { id: 10 } }
     let deferred = Row { target: mut tail, token: Token { id: 30 } }
-    let outcome = advance(choice, Row { target: mut item, token: Token { id: 20 } })
-    let packed = fold.resolve(accepted, outcome, deferred)
+    let next = Row { target: mut item, token: Token { id: 20 } }
+    let insert: Insert = if choice { accept } else { refuse }
+    let packed = fold.run_step(accepted, next, deferred, insert)
     match packed {
         Ok(rows) => {
             assert(choice)

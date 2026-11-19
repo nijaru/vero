@@ -136,6 +136,18 @@ impl FunctionChecker<'_> {
                 function_pointers::validate(self.program, &policy_type, span, true)?;
                 let projected = crate::ir::Signature::pointer(contract);
                 let projected = CallHeader::pointer(&projected, vec![]);
+                if let Some(fields) =
+                    function_pointers::policy_carry(self.program, signature, policy)
+                {
+                    return self.carried_policy_effects(
+                        &projected,
+                        values,
+                        policy,
+                        fields,
+                        &header.ty(&signature.result),
+                        span,
+                    );
+                }
                 let operands = values
                     .iter()
                     .enumerate()
@@ -277,6 +289,129 @@ impl FunctionChecker<'_> {
             .map(|id| self.capture_transports(id, &mut inputs, site))
             .unwrap_or_default();
         self.function_effects_inputs(header, &inputs, site, None, transports)
+    }
+
+    fn carried_policy_effects(
+        &mut self,
+        callback: &CallHeader<'_>,
+        values: &[super::inputs::Operand<'_>],
+        policy: usize,
+        fields: [[usize; 3]; 2],
+        result_ty: &Ty,
+        span: crate::source::Span,
+    ) -> Result<Borrowing> {
+        use crate::ir::{Passing, borrowing::Component, capabilities::CallSite};
+        let inputs = (0..values.len())
+            .filter(|i| *i != policy)
+            .collect::<Vec<_>>();
+        let before = self.snapshot();
+        let held = self.active_values.len();
+        let mut states = vec![];
+        let mut images = vec![];
+        for &selected in &inputs {
+            self.restore(before.clone());
+            let carried = inputs
+                .iter()
+                .copied()
+                .filter(|i| *i != selected)
+                .collect::<Vec<_>>();
+            self.active_values.extend(
+                carried
+                    .iter()
+                    .flat_map(|index| values[*index].borrowing.positions().cloned()),
+            );
+            let output = self.function_effects(
+                callback,
+                &[values[selected]],
+                &CallSite::Policy {
+                    call: span,
+                    operand: selected,
+                },
+            );
+            self.active_values.truncate(held);
+            let output = output?;
+            let tags = [crate::ir::Tag::Ok, crate::ir::Tag::Err]
+                .into_iter()
+                .filter(|tag| {
+                    self.program
+                        .payload_type(&callback.signature.result, *tag)
+                        .is_some_and(|ty| self.program.inhabited(&ty))
+                        && output.may_contain(&[tag.component()])
+                })
+                .map(crate::ir::Tag::number)
+                .collect::<Vec<_>>();
+            self.capabilities.seed_sum_at(&output, &[], &tags);
+            let after = self.snapshot();
+            for (tag, fields) in fields.into_iter().enumerate() {
+                let branch = Component::Variant(tag);
+                if !tags.contains(&tag) {
+                    continue;
+                }
+                let payload = output.project(branch.clone());
+                let sources = [
+                    &payload,
+                    values[carried[0]].borrowing,
+                    values[carried[1]].borrowing,
+                ];
+                for perm in [
+                    [0, 1, 2],
+                    [0, 2, 1],
+                    [1, 0, 2],
+                    [1, 2, 0],
+                    [2, 0, 1],
+                    [2, 1, 0],
+                ] {
+                    self.alternative_work.charge(1, span)?;
+                    self.restore(after.clone());
+                    let mut reachable = true;
+                    for (path, _) in output.components() {
+                        if matches!(path.first(), Some(Component::Variant(other)) if *other != tag)
+                        {
+                            for position in output.positions_at(path) {
+                                reachable &= self.capabilities.restrict_absent(position);
+                            }
+                        }
+                    }
+                    if !reachable {
+                        continue;
+                    }
+                    let mut product = Borrowing::default();
+                    for (field, source) in fields.into_iter().zip(perm) {
+                        product.embed(Component::Field(field), sources[source]);
+                    }
+                    let mut result = Borrowing::default();
+                    result.presence.select(&[], tag);
+                    result.embed(branch.clone(), &product);
+                    self.require_ready(
+                        super::inputs::Operand {
+                            ty: result_ty,
+                            borrowing: &result,
+                            temporary: None,
+                            place: None,
+                            span,
+                        },
+                        Passing::Take,
+                    )?;
+                    states.push(self.snapshot());
+                    images.push(result);
+                }
+            }
+        }
+        if states.is_empty() {
+            self.restore(before);
+            return Err(Diagnostic::new(
+                span,
+                "T010",
+                "policy call has no verified returning owner image",
+            ));
+        }
+        Ok(self.join(
+            &before,
+            &states,
+            span,
+            &images.iter().map(Some).collect::<Vec<_>>(),
+            Some(result_ty),
+        ))
     }
 
     fn function_effects_inputs(
@@ -904,7 +1039,15 @@ impl FunctionChecker<'_> {
                 candidates.roots,
                 (header.interface(), port.clone()),
             );
-            let position = Position::Expression(span, path.clone());
+            let position = if matches!(site, crate::ir::capabilities::CallSite::Policy { .. }) {
+                Position::Effect(
+                    site.clone(),
+                    crate::ir::capabilities::EffectPort::Declared(port.clone(), vec![]),
+                    crate::ir::capabilities::EffectPart::Outgoing,
+                )
+            } else {
+                Position::Expression(span, path.clone())
+            };
             let derived = transport.and(&candidate_derivation);
             outgoing.push(Outgoing {
                 position: position.clone(),

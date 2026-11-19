@@ -875,7 +875,11 @@ callback happens to construct, and do not remove argument checks.
 An imported generic helper can pass its whole owned parameters to a callback and
 return the callback's result unchanged or match it by value and wrap each arm’s
 whole generic owner in a record without custom Drop. Such a wrapper preserves
-the tag and can add scalar literal metadata, as in `Refused[T]`.
+the tag and can add scalar literal metadata, as in `Refused[T]`. A fixed
+[generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) can also
+pass one of three owned `T` inputs to a unary policy and return the selected
+payload alongside the other two owners in either arm. The checker does not
+infer which input or result field has which role from the helper body.
 The result can carry a loan from a differently typed input, or be a fresh owner
 with no input loans. The checker uses the instantiated callback contract, not the
 selected target's body. See the [generic retry example](../tests/fixtures/result_recovery/row_step/generic_retry_main.vro).

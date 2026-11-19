@@ -425,7 +425,12 @@ adds only literal metadata in records without custom Drop. At a concrete call,
 the ordinary indirect invocation analysis computes writes, cleanup effects and
 result dependencies; the wrapper relocates each payload graph to its public
 field path without recomputing its loans or presence. No selected target body
-or specialized relay body is checked at the call site.
+or specialized relay body is checked at the call site. For the bounded
+three-owner step, check all choices of one policy operand and all placements
+of the two carried owners and the policy result in the selected arm. Hold the
+carried owners during policy effects. Seed the outer tag alternatives before
+selecting an arm; join only jointly usable results, preserving their correlated
+capabilities. Internal policy positions are distinct from the final output roles.
 
 Such a call skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes

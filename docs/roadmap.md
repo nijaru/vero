@@ -106,11 +106,10 @@ route also needs target adaptation. The two-input control now specializes
 pointer using their checked publication obligations. Both actual argument loans
 remain possible at the indirect call, regardless of which formal type the named
 function returns. A generic helper can match the policy result and add a record
-wrapper and scalar metadata while preserving the tag and owner. The fixed step
-now composes the generic relay and generic packaging at a concrete row type,
-with the prefix and tail live across invocation. A single generic boundary still
-needs to track those separately carried owners and the callback's result before
-introducing the loop.
+wrapper and scalar metadata while preserving the tag and owner. The fixed
+[generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) now carries
+its prefix and tail through the same boundary as the callback result. The full
+fold still needs the iterator, store and loop contract.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.

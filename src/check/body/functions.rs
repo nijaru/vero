@@ -5,6 +5,56 @@ use crate::check::call_header::CallHeader;
 use crate::ir::{Call, Expr, ExprKind, Passing, Ty, origins::Origin};
 use crate::source::{Diagnostic, Result, Span};
 
+fn policy_source(mut value: &Expr) -> Option<usize> {
+    while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &value.kind {
+        value = inner;
+    }
+    if let ExprKind::Local(local) = value.kind {
+        Some(local)
+    } else {
+        None
+    }
+}
+
+fn literal_metadata(value: &Expr) -> bool {
+    matches!(
+        value.kind,
+        ExprKind::Int(_)
+            | ExprKind::NumericLiteral
+            | ExprKind::Float(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Unit
+    )
+}
+
+fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr)> {
+    use crate::ir::{MatchTest, PatternProjection};
+    let [binding] = arm.bindings.as_slice() else {
+        return None;
+    };
+    if arm.guard.is_some()
+        || !arm.body.statements.is_empty()
+        || binding.discard
+        || binding.passing != Passing::Take
+        || binding.projection != [PatternProjection::Variant(tag)]
+        || arm.tests.iter().any(|test| {
+            !test.projection.is_empty()
+                || test.borrow.is_some()
+                || test.kind != MatchTest::Variant(tag)
+        })
+    {
+        return None;
+    }
+    let ExprKind::Construct {
+        tag: output,
+        payload: Some(payload),
+    } = &arm.body.tail.as_deref()?.kind
+    else {
+        return None;
+    };
+    (*output == tag).then_some((binding.local, payload.as_ref()))
+}
+
 impl FunctionChecker<'_> {
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
         let sig = &self.program.signatures[self.function];
@@ -12,16 +62,13 @@ impl FunctionChecker<'_> {
             return Ok(());
         };
         fn forwarded(value: &Expr, index: usize) -> bool {
-            let mut value = value;
-            while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &value.kind {
-                value = inner;
-            }
-            matches!(value.kind, ExprKind::Local(local) if local == index)
+            policy_source(value) == Some(index)
         }
         use crate::ir::Stmt;
         let Ty::FunctionPointer(contract) = &sig.params[policy].ty else {
             unreachable!("checked policy parameter");
         };
+        let carried = crate::check::function_pointers::policy_carry(self.program, sig, policy);
         let call = if contract.result == sig.result {
             match (body.statements.as_slice(), body.tail.as_deref()) {
                 ([], tail) => tail,
@@ -36,8 +83,7 @@ impl FunctionChecker<'_> {
                 self.program,
                 &contract.result,
                 &sig.result,
-            )
-            .expect("checked wrapping relay");
+            );
             (|| {
                 let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
                     ([], Some(tail)) => (None, tail),
@@ -57,11 +103,24 @@ impl FunctionChecker<'_> {
                 if arms.len() != 2
                     || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
                         .into_iter()
-                        .zip(paths)
-                        .all(|(tag, path)| {
+                        .all(|tag| {
                             arms.iter().any(|arm| {
                                 arm.test == crate::ir::MatchTest::Variant(tag)
-                                    && self.verify_policy_arm(arm, tag, &path)
+                                    && if let Some(fields) = carried {
+                                        self.verify_carried_policy_arm(
+                                            arm,
+                                            tag,
+                                            fields[tag.number()],
+                                            policy,
+                                        )
+                                    } else {
+                                        self.verify_policy_arm(
+                                            arm,
+                                            tag,
+                                            &paths.as_ref().expect("checked wrapping relay")
+                                                [tag.number()],
+                                        )
+                                    }
                             })
                         })
                 {
@@ -84,6 +143,17 @@ impl FunctionChecker<'_> {
                 return false;
             };
             let inputs = (0..sig.params.len()).filter(|&i| i != policy);
+            if carried.is_some() {
+                let [arg] = args.as_slice() else {
+                    return false;
+                };
+                if !forwarded(callee, policy) || arg.storage != crate::ir::OperandStorage::Owned {
+                    return false;
+                }
+                return inputs.into_iter().any(|i| {
+                    forwarded(&arg.value, i) && self.check_carried_policy_inputs(body, i, policy)
+                });
+            }
             forwarded(callee, policy)
                 && args.len() + 1 == sig.params.len()
                 && args.iter().zip(inputs).all(|(arg, i)| {
@@ -100,40 +170,92 @@ impl FunctionChecker<'_> {
         Ok(())
     }
 
+    fn check_carried_policy_inputs(
+        &self,
+        body: &crate::ir::Block,
+        consumed: usize,
+        policy: usize,
+    ) -> bool {
+        use crate::ir::Stmt;
+        let Some(tail) = body.tail.as_deref().or(match body.statements.as_slice() {
+            [Stmt::Return(value)] => Some(value),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let ExprKind::Match { arms, .. } = &tail.kind else {
+            return false;
+        };
+        for arm in arms {
+            let Some(ExprKind::Construct {
+                payload: Some(payload),
+                ..
+            }) = arm.body.tail.as_deref().map(|tail| &tail.kind)
+            else {
+                return false;
+            };
+            let ExprKind::Record { fields } = &payload.kind else {
+                return false;
+            };
+            let sources = fields
+                .iter()
+                .filter_map(|(_, value)| policy_source(value))
+                .filter(|local| *local != arm.bindings[0].local)
+                .collect::<std::collections::BTreeSet<_>>();
+            if sources
+                != (0..self.program.signatures[self.function].params.len())
+                    .filter(|i| *i != policy && *i != consumed)
+                    .collect()
+            {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn verify_carried_policy_arm(
+        &self,
+        arm: &crate::ir::Arm,
+        tag: crate::ir::Tag,
+        owners: [usize; 3],
+        policy: usize,
+    ) -> bool {
+        let Some((local, payload)) = policy_arm(arm, tag) else {
+            return false;
+        };
+        let ExprKind::Record { fields } = &payload.kind else {
+            return false;
+        };
+        let mut unique = std::collections::BTreeSet::new();
+        for (field, value) in fields {
+            if owners.contains(field) {
+                let Some(source) = policy_source(value) else {
+                    return false;
+                };
+                if !(source == local
+                    || (source < self.program.signatures[self.function].params.len()
+                        && source != policy))
+                    || !unique.insert(source)
+                {
+                    return false;
+                }
+            } else if !literal_metadata(value) {
+                return false;
+            }
+        }
+        unique.len() == 3 && unique.contains(&local)
+    }
+
     fn verify_policy_arm(
         &self,
         arm: &crate::ir::Arm,
         tag: crate::ir::Tag,
         path: &[crate::ir::borrowing::Component],
     ) -> bool {
-        use crate::ir::{MatchTest, PatternProjection, borrowing::Component};
-        let [binding] = arm.bindings.as_slice() else {
+        use crate::ir::borrowing::Component;
+        let Some((local, mut owner)) = policy_arm(arm, tag) else {
             return false;
         };
-        if arm.guard.is_some()
-            || !arm.body.statements.is_empty()
-            || binding.discard
-            || binding.passing != Passing::Take
-            || binding.projection != [PatternProjection::Variant(tag)]
-            || arm.tests.iter().any(|test| {
-                !test.projection.is_empty()
-                    || test.borrow.is_some()
-                    || test.kind != MatchTest::Variant(tag)
-            })
-        {
-            return false;
-        }
-        let Some(ExprKind::Construct {
-            tag: output,
-            payload: Some(payload),
-        }) = arm.body.tail.as_deref().map(|tail| &tail.kind)
-        else {
-            return false;
-        };
-        if *output != tag {
-            return false;
-        }
-        let mut owner = payload.as_ref();
         for field in path {
             let (Component::Field(index), ExprKind::Record { fields }) = (field, &owner.kind)
             else {
@@ -143,14 +265,7 @@ impl FunctionChecker<'_> {
             for (field, value) in fields {
                 if field == index {
                     next = Some(value);
-                } else if !matches!(
-                    value.kind,
-                    ExprKind::Int(_)
-                        | ExprKind::NumericLiteral
-                        | ExprKind::Float(_)
-                        | ExprKind::Bool(_)
-                        | ExprKind::Unit
-                ) {
+                } else if !literal_metadata(value) {
                     return false;
                 }
             }
@@ -159,10 +274,7 @@ impl FunctionChecker<'_> {
             };
             owner = next;
         }
-        while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &owner.kind {
-            owner = inner;
-        }
-        matches!(owner.kind, ExprKind::Local(local) if local == binding.local)
+        policy_source(owner) == Some(local)
     }
 
     pub(super) fn function_value(&mut self, span: Span) -> Result<Expr> {

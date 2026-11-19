@@ -122,7 +122,9 @@ impl FunctionChecker<'_> {
                 self.available(place, span)?;
                 self.conflict(place, true, span)
             }
-            CallSite::Source(_) => unreachable!("implicit destruction site"),
+            CallSite::Source(_) | CallSite::Policy { .. } => {
+                unreachable!("implicit destruction site")
+            }
         }
     }
 

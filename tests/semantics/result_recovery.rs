@@ -3,10 +3,7 @@ use std::process::Command;
 use vero::check_source;
 
 const ROW_FOLD: &str = include_str!("../fixtures/result_recovery/row_step/fold.vro");
-const RETRY_RELAY: &str = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
-
 fn install_row_fold(directory: &Directory) {
-    directory.write("generic_retry.vro", RETRY_RELAY);
     directory.write("fold.vro", ROW_FOLD);
 }
 
@@ -82,8 +79,8 @@ fn imported_row_step_preserves_owned_refusal_for_retry_or_disposal() {
 
     // The callback cannot return an owner and leave its caller's original live.
     let invalid = ROW_FOLD.replace(
-        "let outcome = retry.advance(insert, next)",
-        "let outcome = retry.advance(insert, next)\n    let _ = next",
+        "let outcome = insert(next)",
+        "let outcome = insert(next)\n    let _ = next",
     );
     assert_ne!(invalid, ROW_FOLD);
     directory.write("fold.vro", invalid);

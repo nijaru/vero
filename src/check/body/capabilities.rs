@@ -630,18 +630,31 @@ impl Frame {
                         )
                 })
                 .collect::<Vec<_>>();
-            let branches = tags.iter().map(|_| &self.values).collect::<Vec<_>>();
-            if branches.is_empty() {
-                continue;
-            }
-            self.values = current::Current::join(&branches, |branch, position| {
-                graph.components().any(|(component, _)| {
-                    component.starts_with(&path)
-                        && matches!(component.get(path.len()), Some(crate::ir::borrowing::Component::Variant(tag)) if *tag != tags[branch].number())
-                        && graph.positions_at(component).any(|source| source == position)
-                })
-            });
+            let tags = tags
+                .into_iter()
+                .map(crate::ir::Tag::number)
+                .collect::<Vec<_>>();
+            self.seed_sum_at(graph, &path, &tags);
         }
+    }
+
+    pub fn seed_sum_at(
+        &mut self,
+        graph: &crate::ir::borrowing::Borrowing,
+        path: &[crate::ir::borrowing::Component],
+        tags: &[usize],
+    ) {
+        if tags.is_empty() {
+            return;
+        }
+        let branches = tags.iter().map(|_| &self.values).collect::<Vec<_>>();
+        self.values = current::Current::join(&branches, |branch, position| {
+            graph.components().any(|(component, _)| {
+                component.starts_with(path)
+                    && matches!(component.get(path.len()), Some(crate::ir::borrowing::Component::Variant(tag)) if *tag != tags[branch])
+                    && graph.positions_at(component).any(|source| source == position)
+            })
+        });
     }
 
     pub fn seed_inactive(&mut self, position: Position, mut value: Value) {

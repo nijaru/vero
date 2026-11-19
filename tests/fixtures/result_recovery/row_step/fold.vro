@@ -1,5 +1,3 @@
-import "generic_retry.vro" as retry
-
 pub struct Row { pub id: I64, pub payload: List[U8] }
 impl Drop for Row {
     fn drop(self: mut Row) -> void { let _ = print_i64(self.id) }
@@ -17,9 +15,16 @@ pub fn resolve[T](first: T, outcome: Result[T, T], tail: T) -> Result[Pending[T]
     }
 }
 
+pub fn run_step[T](first: T, next: T, tail: T, insert: fnptr(T) -> Result[T, T]) -> Result[Pending[T], Refused[T]] {
+    let outcome = insert(next)
+    match move outcome {
+        Ok(item) => { Ok(Pending { first, next: item, tail }) },
+        Err(item) => { Err(Refused { prefix: first, item, tail }) },
+    }
+}
+
 # A fixed three-row cut through the fold. The caller has already accepted first.
 pub fn advance(pending: Pending[Row], insert: Insert) -> Result[Pending[Row], Refused[Row]] {
     let Pending { first, next, tail } = pending
-    let outcome = retry.advance(insert, next)
-    resolve(first, outcome, tail)
+    run_step(first, next, tail, insert)
 }
