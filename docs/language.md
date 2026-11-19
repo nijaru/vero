@@ -823,7 +823,9 @@ Taking a bound method still requires an explicit closure, which is not implement
 
 Omitted input origins are independently fresh at each invocation, including
 omitted data origins in nominal arguments. They do not capture a loan when the
-pointer is formed. Explicit outer origins stay fixed; output elision uses the
+pointer is formed. Explicit outer origins stay fixed. A fixed callback argument
+can constrain an inferred call origin in a nominal type in its signature; this
+cannot equate distinct named origins or create an invocation binder. Output elision uses the
 pointer's own inputs and never introduces an output binder. For example:
 
 ```vero

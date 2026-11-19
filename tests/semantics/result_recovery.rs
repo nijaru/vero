@@ -149,6 +149,32 @@ fn concrete_pointer_type_does_not_promise_to_return_the_input_owner() {
 }
 
 #[test]
+fn fixed_policy_origin_preserves_exclusive_refusal_from_either_input() {
+    let source =
+        include_str!("../fixtures/result_recovery/row_step/callback_exclusive_replacement.vro");
+    let directory = Directory::new();
+    let binary = directory.build(source, "exclusive-replacement");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n1\n3\n",
+        b"",
+    );
+
+    for write in ["a = 7", "b = 7"] {
+        let invalid = source.replace(
+            "deref refused.item.target = 99",
+            &format!("{write}; deref refused.item.target = 99"),
+        );
+        crate::rejected_at(&invalid, "B002", "live loan", write);
+    }
+    let unrelated = format!(
+        "{source}\nfn unrelated['a, 'b](row: Row['a], spare: Spare['a], callback: Step['b]) {{ let _ = attempt(row, spare, (callback)) }}"
+    );
+    crate::rejected_at(&unrelated, "T001", "expected fnptr", "(callback)");
+}
+
+#[test]
 fn one_pointer_contract_can_return_either_owned_loan() {
     let source = include_str!("../fixtures/result_recovery/row_step/callback_supplier.vro");
     let directory = Directory::new();

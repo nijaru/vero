@@ -5,6 +5,55 @@ use crate::ir::parameters::Argument;
 use std::collections::BTreeMap;
 
 impl Inference {
+    /// A fixed callback can constrain origins in a call's nominal arguments.
+    /// Do not let a pointer's invocation binder escape, or treat a failed
+    /// adaptation as evidence for origin links.
+    pub fn bind_fixed_pointer_origins(
+        &mut self,
+        program: &crate::ir::CheckedProgram,
+        actual: &Ty,
+        expected: &Ty,
+        bounds: &Bounds,
+    ) {
+        let (Ty::FunctionPointer(actual), Ty::FunctionPointer(expected)) =
+            (self.ty(actual), self.ty(expected))
+        else {
+            return;
+        };
+        if actual.origin_count != 0
+            || expected.origin_count != 0
+            || actual.params.len() != expected.params.len()
+            || !program.inhabited(&actual.result)
+            || self.pointer_adapts(program, &actual, &expected)
+        {
+            return;
+        }
+        let before = self.origin_checkpoint();
+        let enclosing = self.function.map(|id| &program.signatures[id]);
+        let matched = actual
+            .params
+            .iter()
+            .zip(&expected.params)
+            .chain([(&actual.result, &expected.result)])
+            .all(|(actual, expected)| {
+                compare(program, actual, expected, false, enclosing, &mut |a, b| {
+                    if matches!(a, Origin::Bound { .. }) || matches!(b, Origin::Bound { .. }) {
+                        return a == b;
+                    }
+                    self.equate(a, b, bounds)
+                })
+            });
+        let Ty::FunctionPointer(actual) = self.ty(&Ty::FunctionPointer(actual)) else {
+            unreachable!("origin substitution preserves pointer shape");
+        };
+        let Ty::FunctionPointer(expected) = self.ty(&Ty::FunctionPointer(expected)) else {
+            unreachable!("origin substitution preserves pointer shape");
+        };
+        if !matched || !self.pointer_adapts(program, &actual, &expected) {
+            self.restore_origins(before);
+        }
+    }
+
     pub fn applications(
         &mut self,
         program: &crate::ir::CheckedProgram,

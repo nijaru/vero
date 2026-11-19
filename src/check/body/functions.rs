@@ -294,6 +294,12 @@ impl FunctionChecker<'_> {
                 return Err(self.mismatch(value_span, &self.inference.ty(&ty), &contextual));
             }
             if let CallOperand::Value(actual) = &value {
+                self.inference.bind_fixed_pointer_origins(
+                    self.program,
+                    &actual.ty,
+                    &contextual,
+                    &self.program.signatures[self.function].bounds,
+                );
                 self.expect(actual, &contextual)?;
                 self.retain_origin_evidence(&actual.ty, &actual.borrowing, false);
             } else if !self.compatible_contents(&ty, &Default::default(), &contextual, false) {
