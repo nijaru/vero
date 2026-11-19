@@ -165,8 +165,8 @@ fn reborrow_twice(parent: mut i64) {
 fn copy_out[T: Copy](ref value: T) -> T { value }
 ```
 
-A borrowed target may duplicate T under public Copy evidence, including a managed
-value, not just scalar bits. Copying a stored shared descriptor preserves independent
+A borrowed target may duplicate T under public Copy evidence. This does not apply
+to affine managed handles. Copying a stored shared descriptor preserves independent
 data validity and all real inherited ancestry; it does not create a lease to the
 dead parameter slot or erase other live loans and observing cleanup.
 
@@ -432,42 +432,13 @@ does not acquire an irrelevant Copy requirement. Adding custom Drop to a Copy
 nominal declaration rejects. Unknown attributes and unknown or repeated derive
 entries diagnose; the empty derive list also rejects.
 
-### Dropping named Copy owners
+### Dropping named Copy values
 
-This design-only control must warn at drop(alias) and return true:
-
-```vero
-fn releasing_claims() -> bool {
-    # Caller policy: terminate focused fixture setup on allocation refusal.
-    let root = Shared.new(7).unwrap()
-    let alias = root
-    drop(alias)  # Warn: a duplicate is dropped; alias remains an owner.
-    let retained = match (move root).try_unwrap() {
-        Ok(_) => { return false },
-        Err(owner) => { move owner },
-    }
-    drop(move alias)
-    match (move retained).try_unwrap() {
-        Ok(value) => value == 7,
-        Err(_) => false,
-    }
-}
-```
-
-The first refusal is required because the named alias still retains a claim;
-ordinary drop cannot pretend to release it. Replacing `drop(alias)` with
-`let _ = alias` must also warn and still refuse recovery. Replacing `drop(move alias)`
-with `let _ = move alias` releases the original claim without a warning, before
-unique recovery. A scalar `let _ = n` does not acquire the managed-owner warning.
-Do not describe managed Copy as effect-free or as
-arbitrary deep cloning. Fresh values and forced moves do not warn. A rigid unknown T
-that transfers does not acquire the warning at a later Copy specialization; a
-T:Copy body that actually duplicates can warn at its definition.
-
-Cover standard-drop aliases by resolved identity, not spelling; unrelated user
-functions named drop are ordinary calls. A borrowed target, custom-Drop field or
-loan-obstructed owner must not receive an invalid move suggestion. The diagnostic
-changes neither acquisition nor lexical owner cleanup.
+Given `let n = 7`, `drop(n)` warns and leaves `n` usable;
+`drop(move n)` transfers it. Check the resolved standard identity, not the
+written name. Neither `drop(handle)` nor `let _ = handle` implicitly shares
+an affine handle. The registry witness below distinguishes actual independent
+claims from ordinary ownership transfer.
 
 ## Structural equality marker
 
@@ -3417,8 +3388,7 @@ seven payload bytes, not a claim on the old 8192-byte document input. Failed rel
 returns its actual refused Bytes without changing either cache or current document.
 After successful replacement, recover, mutate and dispose the old actual buffer
 before reading both caches. An owning shared range would not establish that storage
-guarantee. Dispose each named Copy cache with explicit move; duplicating it into a
-discard pattern would leave the original claim alive.
+guarantee. Discarding either cache releases its own claim without making a duplicate.
 
 The same rendered Text then crosses the [byte-output boundary](specimens/text-records/README.md#resumable-text-delivery).
 Retain the owned text and byte cursor after acceptance stops inside a scalar, move
@@ -3826,12 +3796,12 @@ fn shared_cell_release() -> bool {
     var writer = match owner.try_write() { Ok(guard) => guard, Err(_) => { return false } }
     let mut payload = writer.get_mut()
     payload += 1
-    let other = root
-    let _ = move other
+    let other = root.share()
+    let _ = other
     let refused = match owner.try_read() { Err(.Busy) => true, _ => false }
     payload += 1
     let _ = writer
-    match (move root).try_unwrap() {
+    match root.try_unwrap() {
         Ok(actual) => actual.into_inner() == 2 and refused,
         Err(_) => false,
     }
@@ -3840,7 +3810,7 @@ fn shared_cell_release() -> bool {
 
 Both functions must return true. Busy-through-an-active-child must run and return
 Busy, not fail a static payload-readiness check or take a snapshot. Other strong
-claims copy/release without treating the writer's suspended payload as an acquired T.
+claims can be retained/released without treating the writer's suspended payload as an acquired T.
 No Drop/clone of Tracked occurs until the actual extracted owner is disposed.
 
 Rejection controls: disposing/moving a guard while a returned slot reference is
@@ -3856,8 +3826,8 @@ The [complete registry callers](specimens/stdlib/README.md#shared-registry-and-a
 exercise separately checked detachment and both displaced-owner destruction orders.
 Reentry while its writer remains held observes Busy; release then destroy permits
 reentry. Weak upgrade during final-root cleanup instead observes a closed root,
-not resurrection. The guide owns exact event counts and the named-Copy recovery
-helper's warning/refusal outcomes; an aliased try_unwrap call is runtime refusal,
+not resurrection. The guide owns exact event counts and the recovery helper's
+refusal/retry outcomes; an aliased try_unwrap call is runtime refusal,
 not a static rejection. No cleanup or refusal rolls back earlier effects. Reader
 count exhaustion refuses without changing state or allocating. Nested cell mutation
 under an outer read guard remains explicit and legal, not evidence of deep purity.

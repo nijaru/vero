@@ -397,10 +397,9 @@ own the adopted outcomes; these comparisons explain the choices.
   or a new disjointness rule. Invalid equal swap indexes still trap. The watched-row
   caller checks actual owner identity, borrowed keys and exactly-once cleanup.
 - **Visible release:** Rust's [dropping_copy_types lint](https://doc.rust-lang.org/rustc/lints/listing/warn-by-default.html#dropping-copy-types)
-  motivates warning when drop acquires a named Copy place by duplication. Vero's
-  warning must not say the call does nothing: managed Copy may retain/release and
-  count overflow can trap. Forced transfer remains explicit; a consuming function
-  name must not silently change ordinary acquisition.
+  motivates warning when drop acquires a named Copy place by duplication. A
+  consuming function name does not silently change ordinary acquisition. Managed
+  handles instead transfer by default; only explicit sharing creates a new claim.
 
 The review also simplifies output-origin elision to one rule for reference and
 carried occurrences; wrapping a result no longer changes its default relationship.
@@ -1799,33 +1798,19 @@ be conflated.
 [Lean's reusable values](probes/lean/README.md) also show why reusability is not a
 guarantee of immutable contents. Neither route gains new execution qualification here.
 
-Vero now selects compiler-defined retaining Copy for managed values alongside
-structural field copying; this is not an arbitrary user copy hook. The current
-compiler's structural Copy support does not implement that managed contract. The
-[semantic owner](../docs/core-design.md#managed-backing-and-recovery) specifies
-strong/weak claims, payload/storage leases, conditional final-payload cleanup,
-overflow, cycles and recoverable owner-preserving operations. Those are language
-and library decisions, not conclusions established by the foreign native controls.
-The registry distinguishes closing a root from synchronizing its counts: its
-reentrant destructor must see a closed root even in a single execution. Giving
-that execution atomic counts would preserve the trace but would neither make the
-cell concurrently shareable nor qualify concurrent weak upgrades. The baseline
-confines claims to one execution and leaves count representation unspecified.
+Vero selects affine Shared, Weak and owned Text with explicit sharing, while
+TextView remains Copy. The [managed backing contract](../docs/core-design.md#managed-backing-and-recovery)
+defines claims, leases, conditional cleanup and overflow. The registry writes
+`events.share()` at the genuine second-owner boundary; passing a named handle
+to a recovery helper transfers it. Refusal requires another actual strong claim,
+not an implicit retain introduced by extraction into a helper.
 
-Unique recovery must consume the actual named claim: `(move shared).try_unwrap()`.
-Ordinary acquisition of a named Copy handle would retain another claim, preserving
-the original and preventing an assumed uniqueness success. Source last use and
-consume-callability do not force transfer. Fresh results flow without an artificial
-second claim. Recovery still checks full compatible backing and outstanding loans;
-forced move is not permission to extract through a live borrow.
-
-An affine-handle rewrite makes all three registry installs spell `events.share()`:
-each install creates a genuine second owner for the retired entry. Conversely,
-the `Text` transfer from interpolation through `Ok` into a retained report needs
-no second owner; that rewrite removes the forced moves there. Borrowed formatting
-changes in neither model. Generic code that intentionally forks an owner could
-no longer rely on `Copy` for these types; it would need an explicit operation or
-capability. This is a source trade-off, separate from the counter representation.
+The retained text report likewise transfers its Text without a retain. Borrowed
+formatting changes in neither model. Compared with retaining Copy, generic code
+that actually forks an owner must request that operation explicitly; the
+current specimens do not need a new generic sharing trait. Count representation
+is a separate choice: reentrant cleanup must observe a closed root even with
+execution-confined, non-atomic counts.
 
 Immutable persistent data beside affine mutable storage preserves the latter's
 explicit reserve/recovery guarantees. No implicit COW allocation is inserted into
@@ -1857,14 +1842,8 @@ This does not show that branded permissions are inherently unsafe or always verb
 
 The selected affine/managed split therefore remains appropriate for these programs;
 it is not a performance ranking or a mandate for every graph to use BorrowCell.
-The new correction is [diagnostic](../docs/core-design.md#duplicated-owner-diagnostics):
-a named Copy receiver can preserve exactly the claim that prevents unique recovery,
-even when a fresh receiver would succeed. Explain that frozen plan rather than
-silently changing acquisition during helper extraction. Static/empty Text has its own
-representation caveat. Managed-root/claim/lease checks, weak-upgrade ordering,
-real allocation refusal, deep destruction and cycle retention remain unqualified
-Vero routes. This 2026-11-16 source review adds no native execution evidence.
-
+Managed-root/claim/lease checks, weak-upgrade ordering, allocation refusal, deep
+destruction and cycle retention remain unqualified Vero routes.
 
 ### Default allocation refusal
 

@@ -82,7 +82,7 @@ metadata but does not revalidate or need a second byte copy. Each replacement is
 parsed before publication; only a successful replacement consumes the old Document.
 The caches survive mutation and disposal of its recovered input. They are managed
 values with independent selected backing, not TextView descriptor copies or ranges
-retaining the old document. Explicit move disposal releases each named Copy cache.
+retaining the old document. Discard transfers and releases each named cache.
 The malformed input owner is separately recovered and mutated.
 
 Seven selected bytes versus an 8192-byte old input describe logical payloads, not
@@ -237,8 +237,8 @@ callback-owned storage that the renderer is about to destroy.
 The private TextReport in [main.vro](main.vro) consumes render's actual owned Text
 and stores only that owner and a byte cursor, never a self-derived view. Rendering
 reuses the document view through fallible validated TextBuilder appends and freezes
-once before publication. TextReport receives the resulting named Copy Text by an
-explicit move, rather than retaining an unnecessary second claim. Sending
+once before publication. Passing the resulting Text to TextReport transfers its
+existing claim. Sending
 starts after Document cleanup; no lookup, copy or formatting is repeated on retry.
 The [numeric report](../numeric-report/README.md#output-and-resident-sizes) uses the
 same delivery rule with inline ASCII storage rather than owned Text.

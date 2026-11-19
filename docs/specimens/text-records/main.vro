@@ -30,7 +30,7 @@ fn load(input: ByteView) -> Option[document.Document] {
 
 fn freeze(builder: text.TextBuilder) -> Result[text.Text, alloc.AllocationError] {
     match builder.freeze() {
-        Ok(text) => { Ok(move text) },
+        Ok(text) => { Ok(text) },
         Err(text.FreezeError { builder, error }) => {
             let _ = builder
             Err(error)
@@ -256,7 +256,7 @@ fn observer_ownership() -> bool {
 struct TextReport { text: text.Text, cursor: int }
 
 impl TextReport {
-    fn new(source: text.Text) -> Self { Self { text: move source, cursor: 0 } }
+    fn new(source: text.Text) -> Self { Self { text: source, cursor: 0 } }
 
     fn send[W: io.Writer](self: mut Self, writer: mut W) -> Result[void, io.WriteError] {
         match io.write_all(writer, self.text.as_bytes().slice(self.cursor, self.text.len())) {
@@ -282,7 +282,7 @@ fn resumable_report() -> bool {
         Err(_) => { return false }
     }
     let _ = doc
-    var report = TextReport.new(move text)
+    var report = TextReport.new(text)
     var storage: Array[u8, 14] = [0; 14]
     var buffered = io.Buffered.new(io.Memory.new(storage.view_mut(), Some(11), 1))
     let first = match report.send(mut buffered) {
@@ -384,13 +384,13 @@ fn reload_with_copied_cache() -> bool {
     var first = text.TextBuilder.new()
     if let Err(_) = first.append(current.find("a").unwrap()) { return false }
     let first = match freeze(first) {
-        Ok(first) => { move first },
+        Ok(first) => { first },
         Err(_) => { return false }
     }
     var second = text.TextBuilder.new()
     if let Err(_) = second.append(current.find("b").unwrap()) { return false }
     let second = match freeze(second) {
-        Ok(second) => { move second },
+        Ok(second) => { second },
         Err(_) => { return false }
     }
     if first.len() + second.len() != 7 { return false }
@@ -429,9 +429,9 @@ fn reload_with_copied_cache() -> bool {
         and document.equal(second.as_bytes(), b"keep")
         and document.equal(current.find("a").unwrap().as_bytes(), b"new")
         and document.equal(current.find("b").unwrap().as_bytes(), b"fresh"))
-    let _ = move first
+    let _ = first
     let remaining = document.equal(second.as_bytes(), b"keep")
-    let _ = move second
+    let _ = second
     (old_size and independent and remaining
         and document.equal(current.find("a").unwrap().as_bytes(), b"new")
         and document.equal(refused.view(), b"a=Broken"))

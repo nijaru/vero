@@ -170,7 +170,7 @@ upgrade and another protocol acquisition; it is not given private access privile
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
 | `registry.reentrant_cleanup` | Detaching while the writer is held returns Busy. Destroying one displaced resource under that writer records Busy once; destroying the next after detach returns records ready once. Final strong release destroys the installed resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
-| `registry.recovery_helpers` | Fresh recovery returns 3; a helper's named-Copy receiver first refuses with the actual handle, which then recovers 5 after parameter cleanup; explicit-move forwarding recovers 7 immediately; unique extraction returns 9 and a surviving weak handle cannot upgrade | One intentional duplicated-owner warning at recover_duplicate, no consuming-method magic or specialization-time acquisition change |
+| `registry.recovery_helpers` | Fresh recovery returns 3. An explicitly shared sibling makes recovery refuse with the actual claim; after discarding the sibling the helper recovers 5. Unique extraction returns 9; sharing and keeping the closed weak claim still cannot upgrade | Ordinary consuming calls, explicit fan-out, actual refused owner and weak metadata lifetime |
 
 Allocating Shared.new and collection setup explicitly unwrap their Result as
 fatal fixture caller policy, not an allocation invariant. BorrowCell.new remains

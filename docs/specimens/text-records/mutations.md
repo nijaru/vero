@@ -17,6 +17,10 @@ outcomes, not results from the current compiler.
   by value, with explicit data-origin outputs where returned. Do not add a reference
   to a descriptor slot or a hidden independent copy.
 - Copy a found TextView descriptor and keep the copy after discarding the original.
+- Give the resumable report and a deferred reader independent owners: take
+  `text.share()` before transferring `text` to the report. After disposing of the
+  report, the reader must still see the same bytes. Capturing only a TextView
+  instead must not extend the lifetime of the report's handle.
   It retains the same document loan; only its metadata was copied.
 - Replace offsets with stored views into the Document's own affine TextBuilder. This is an
   architectural change to an excluded self-referential representation, not a harmless

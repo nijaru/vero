@@ -41,8 +41,8 @@ predictable, not when they hide consequential ownership changes.
 
 The accepted direction is an affine value language. Ordinary place acquisition
 duplicates when Copy is proved and otherwise transfers ownership; fresh values
-flow without another acquisition. Copy includes scalar copying and managed retains,
-not arbitrary implicit cloning. Shared and exclusive access use explicit borrowed
+flow without another acquisition. Copy is structural; retaining a second managed
+owner is explicit. Shared and exclusive access use explicit borrowed
 types. Local binding writability is separate from referent access. Nominal Copy is
 a positive checked promise; affinity does not imply a destructor, compulsory
 completion, or a must-use obligation.

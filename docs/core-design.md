@@ -146,9 +146,9 @@ required complete-program observations.
 ### Why this surface and acquisition model
 
 Ordinary data should compose without making every owner duplicable. Positive Copy
-combines scalar copying and managed retains; affine builders, buffers and resources
+is structural; affine handles, builders, buffers and resources
 keep controlled ownership. Generic bodies acquire under declared evidence once.
-True move relinquishes a named Copy owner, including for unique recovery. Fresh
+True move relinquishes a named Copy value instead of duplicating it. Fresh
 values flow without an artificial second owner.
 
 Borrowed-place binders name targets directly; plain reference-valued bindings keep
@@ -592,7 +592,6 @@ storage. Its compiler-defined structural operations are:
 
 - Duplicate scalar bits.
 - Duplicate shared reference descriptors without erasing their loans.
-- Retain managed backing.
 - Compose those operations through fields.
 
 It does not invoke arbitrary user-defined copy constructors or recursively clone
@@ -620,7 +619,7 @@ can expose an existing structural fact; it cannot change an earlier transfer int
 an implicit duplication. Explicit deep copying remains an ordinary named operation.
 
 Scalars, shared descriptors/views, function items and pointers are Copy. Exclusive
-descriptors and affine List/Box/builders are not. Tuples/arrays compose element Copy.
+descriptors and affine List/Box/builders, Shared, Weak and owned Text are not. Tuples/arrays compose element Copy.
 Option/Result opt in conditionally; anonymous environments compose captures. Opaque
 returns expose Copy only through a checked published bound.
 
@@ -647,28 +646,14 @@ also specify default-on warnings for bindings shadowing constants or empty varia
 and for irrefutable conditional heads. They do not reinterpret names or turn
 otherwise valid source into an error.
 
-### Duplicated-owner diagnostics
+### Dropping a named Copy value
 
-Resolved standard drop, Shared.try_unwrap and Text.try_into_bytes calls emit a
-default-on warning when their frozen acquisition duplicates a named Copy source
-that remains live. A direct `let _ = place` also warns when it copies a named
-`Shared`, `Weak` or `Text` (including transparent aliases), rather than disposing
-of that handle. This discard check does not inspect private or aggregate structure
-or presume that a generic `Copy` bound entails reference counting.
+A resolved standard `drop` call warns when ordinary acquisition copies a named
+place instead of transferring it. It does not invalidate the source. Suggest
+`move` only when transfer is legal. This diagnostic uses the checked plan, not
+later specialization, and does not apply to unrelated functions named drop or
+to ordinary `let _ =` discards.
 
-- `drop` and `let _ =` clean the acquired duplicate, not the original. Managed Copy can retain/
-  release backing or trap on count overflow; do not call it effect-free.
-- Unique recovery leaves the original claim alive. It prevents unique Shared
-  extraction if invocation is reached, and can prevent managed Text backing recovery.
-  A static/empty Text representation does not necessarily own another strong claim.
-
-Suggest an explicit move only when ordinary ownership, field and loan checks allow
-it, never moving out of a borrowed target. Imports/aliases preserve declaration
-identity; an unrelated user function named drop does not trigger this diagnostic.
-Warn once per written site from the frozen definition-time plan, not specialization:
-an unknown rigid T that transfers does not warn merely because a later substitution
-is Copy. Fresh owned results and explicit transfers do not warn. These are diagnostics,
-not consuming-method magic, a Copy exception or a change to lexical cleanup.
 
 ### Owned record-field transfers
 
@@ -1704,16 +1689,17 @@ reentrant cleanup cannot resurrect the root. Physical reclamation uses its recor
 allocator and is subject to the control-block lifetime below.
 Nested destruction follows the ordinary specified field order. It is not deferred
 to an unspecified collector, worker, or later allocation. Count overflow traps
-rather than wrapping. Duplication allocates no backing and calls no user copy hook.
-It retains managed backing when present; it need not perform an atomic operation.
+rather than wrapping. Explicit sharing allocates no backing, does not copy the
+payload and calls no user hook.
 Stack exhaustion has the fatal,
 no-unwind policy rather than a recoverable destructor channel.
 
 
 The managed root owns one T; each Shared[T] handle owns a strong claim on that root,
-not a duplicate T. A handle is Copy without T:Copy. Shared.new first acquires a ready T.
-Acquiring a handle requires its shared capabilities, not an exclusive acquisition
-of the hidden payload. Borrowing the payload ties that borrow and its descendants
+not a duplicate T. The handle is affine regardless of T:Copy. Shared.new first
+acquires a ready T. Moving a handle transfers its existing claim without a retain.
+Shared.share borrows the handle and creates one independent strong claim on the
+same root; it requires handle usability, not acquisition of the hidden payload. Borrowing the payload ties that borrow and its descendants
 to a live strong handle, including real stored-descriptor leases. A weak handle is
 not such a liveness guarantee.
 
@@ -1737,21 +1723,24 @@ embedded exclusives. It does
 not itself provide arbitrary mutation of an aliased T or ownership of T through a
 borrowed handle. BorrowCell uses its own explicit shared protocol; this is not a
 general removal of the clamp on shared payload access.
-The trusted retain/release primitive is the explicitly contracted managed exception;
-user records compose it through ordinary fields and checked derives, not custom
-implicit-copy implementations. Generic handle cleanup follows this conditional-root
-contract, not unconditional destruction of an inaccessible T.
+The trusted retain/release operations implement the claim protocol. A record
+containing a handle is not Copy. Generic handle cleanup follows the conditional-root
+contract, not unconditional destruction of an inaccessible T. An explicit share
+keeps all applicable backing dependencies; it does not borrow the source handle's
+slot or permit a source-slot view to outlive its actual loan.
 
 ```vero
 impl[T] Shared[T] {
     pub fn new(value: T) -> Result[Self,(T, alloc.AllocationError)]
     pub fn as_ref[origin a](self: ref[a] Self) -> ref[a] T
     pub fn try_unwrap(self: Self) -> Result[T, Self]
+    pub fn share(self: ref Self) -> Self
     pub fn downgrade(self: ref Self) -> Weak[T]
     pub fn ptr_equal(self: ref Self, other: ref Self) -> bool
 }
 impl[T] Weak[T] {
     pub fn new() -> Self
+    pub fn share(self: ref Self) -> Self
     pub fn upgrade(self: ref Self) -> Option[Shared[T]]
 }
 ```
@@ -1760,8 +1749,10 @@ Here alloc denotes std.alloc. new preflights payload and managed metadata before
 publication, returning its actual uninserted T on allocation refusal without
 allocating the error or invoking T's Drop.
 
-Weak[T] is also Copy without T:Copy, retaining only its control block. Weak.new()
-creates an empty weak handle without allocation or a T. It does not keep T alive.
+Weak[T] is affine and keeps only its control block alive. Weak.share retains that
+block, even after the root closes; sharing an empty weak handle returns another
+empty handle without touching a count. Weak.new() creates an empty handle without
+allocation or a T. Neither a weak claim nor sharing it keeps T alive.
 Shared.downgrade borrows a strong handle to create a weak one. An upgrade either
 returns a new strong handle to the
 same live root or None. Closing upgrades starts teardown, not control-block
@@ -1781,22 +1772,19 @@ of these counts would not itself publish any such permission.
 
 Consuming `try_unwrap` returns the actual T when the caller owns the only strong
 handle; otherwise it returns the actual unchanged strong handle as refusal data.
-Because Shared[T] is Copy, write `(move shared).try_unwrap()` to relinquish a named
-handle. Calling `shared.try_unwrap()` instead acquires another handle and preserves
-the original, so uniqueness cannot be assumed. A freshly returned handle flows
-directly into the consuming operation without an extra duplicate.
+`shared.try_unwrap()` transfers the caller's actual named claim. An explicit
+`shared.share().try_unwrap()` instead keeps the original and refuses because
+there is another strong claim.
 An outstanding weak handle need not prevent extraction: it cannot upgrade after
 extraction wins the strong-count transition. A live borrow of the consumed handle
 still blocks consumption. No implicit copy is a fallback for failed uniqueness.
 An explicitly copying extraction is a different operation and requires T:Copy or
 another explicit copying capability.
 
-The [duplicated-owner diagnostic](#duplicated-owner-diagnostics) makes named Copy
-recovery refusal visible without changing this acquisition policy.
-
 Text is immutable validated UTF-8 backed by shared bytes. Its owning ranges may
 retain the whole backing allocation. Seq[T] requires T:Copy; persistent maps require duplicable keys/values. They share
-immutable nodes. Duplicating a root does not traverse its elements; updates may
+immutable nodes. A second owned root requires explicit sharing, which does not
+traverse its elements; updates may
 copy a path and duplicate affected values. Arbitrary-resource collections instead
 use affine List/table storage or explicit Shared elements. Updates and compaction are
 explicit library operations with allocation and traversal contracts; their internal
@@ -1808,7 +1796,7 @@ its contract states validation, allocation and failure. Thawing does not silentl
 copy: unique recovery either succeeds with the actual backing or refuses with the
 actual managed value. A range must cover the complete backing accepted by that
 conversion; uniqueness alone does not turn a seven-byte range into a whole-buffer
-owner. A named Copy value must be moved into recovery. Copying conversion has a
+owner. Owning recovery transfers the named handle. Copying conversion has a
 separate name. A reservation belongs
 to the affine owner and cannot acquire aliases merely because a later operation
 would find COW convenient.
@@ -1885,7 +1873,7 @@ writeback or destruction through its protocol token. None of these types is Copy
 immutability or purity. No concurrent payload-sharing permission follows from this
 single-execution protocol or from implementation details of Shared reference counting.
 
-Shared[BorrowCell[T]] permits explicit shared identity. Copying/releasing another
+Shared[BorrowCell[T]] permits explicit shared identity. Obtaining/releasing another
 strong handle or attempting acquisition requires protocol usability, not hidden
 payload readiness while a writer is active. A guard keeps its borrowed strong handle
 live; mutable handle storage is not exclusive access to the cell. Shared's existing
@@ -3273,8 +3261,8 @@ reference: an independently known shared descriptor copies and an exclusive
 descriptor moves. Rigid Self without Copy evidence still moves under specialization.
 Knowing reference-Self independently does not silently create a child. This matches the
 qualified call and never invents a reference-Self borrowing fallback for an owner.
-True move still requires owned storage. Named managed values must be moved
-into uniqueness-sensitive recovery.
+True move still requires owned storage. Consuming recovery acquires an affine
+handle by ordinary transfer.
 
 Qualified methods supply their receiver as an ordinary argument. A known shared
 input may borrow in `Type.method(value,...)`; a fresh exclusive borrow still writes
@@ -4019,9 +4007,6 @@ the pool now retains it. There is no universal release/restoration marker, impli
 `restores` promise, or requirement that all borrowing end with its first carrier.
 Owned allocations containing borrowed fields retain those fields' obligations too.
 
-The [duplicated-owner diagnostic](#duplicated-owner-diagnostics) warns when a named
-Copy argument preserves its original owner instead of deliberately releasing it.
-
 Check the hook and recursive fields as one ordered operation. Fields remain
 initialized and their post-hook values receive actual cleanup. A ready final Self,
 empty field, or ended hook does not prove an earlier referent ready: account for
@@ -4301,11 +4286,13 @@ special Debug presentation: an aliased Bytes still prints numeric elements.
 
 ### Text storage and views
 
-Text is an immutable Copy value backed by shared validated UTF-8. TextBuilder is an
+Text is an affine owner of immutable validated UTF-8 backing. TextBuilder is an
 affine mutable UTF-8 buffer. Bytes remains affine arbitrary-byte storage; TextView
 is a nonowning validated view. Literal text remains static TextView; explicit
 Text.from_static gives it an owning static-backed value without allocation.
-Text.new is empty and allocation-free. Copy retains backing, not a byte snapshot.
+Text.new is empty and allocation-free. Text.share preserves the selected range
+and retains existing backing without allocating or copying bytes. Empty and
+static-backed Text can share without touching a count. TextView remains Copy.
 Managed Text backing follows the same execution confinement as Shared; literal
 static backing needs no reference count.
 Lengths/offsets are int byte counts. count_scalars scans; grapheme segmentation and
@@ -4335,6 +4322,7 @@ impl Text {
     pub fn from_static(part: TextView[origin static]) -> Self
     pub fn from_bytes(bytes: Bytes) -> Result[Self,TextError]
     pub fn from_view(part: TextView) -> Result[Self,alloc.AllocationError]
+    pub fn share(self: ref Self) -> Self
     pub fn len(self: ref Self) -> int
     pub fn count_scalars(self: ref Self) -> int
     pub fn view[origin a](self: ref[a] Self) -> TextView[origin a]
@@ -4388,8 +4376,8 @@ rejects; copying a view does not retain that owner.
 
 try_into_bytes is deliberate refusal data: Result.Ok owns the actual unique buffer;
 Result.Err owns the unchanged Text. Recovery requires one strong owner and a range
-covering the full accepted backing. Named Copy values must be moved into recovery;
-an ordinary read preserves an alias. Static backing or incompatible representations
+covering the full accepted backing. Calling recovery on a named Text transfers
+that handle. Static backing or incompatible representations
 may refuse rather than allocate or copy. A copying conversion has a separate name.
 
 Builder `reserve` uses the List reservation contract with additional bytes: it
