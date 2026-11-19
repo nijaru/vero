@@ -24,7 +24,7 @@ fn exercise(choice: Bool) {
         Ok(rows) => { assert(choice); deref rows.next.target = 8 },
         Err(rows) => { assert(not choice); deref rows.item.target = 9 },
     }
-    assert(prefix == 1 && tail == 3)
+    assert(prefix == 1 and tail == 3)
     let _ = print_i64(item)
 }
 fn main() -> I64 { exercise(false); exercise(true); 0 }

@@ -213,8 +213,8 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Tilde
         | Kind::Shl
         | Kind::Shr
-        | Kind::And
-        | Kind::Or => Class::Operator,
+        | Kind::DoubleAmp
+        | Kind::DoublePipe => Class::Operator,
         Kind::Fn
         | Kind::Impl
         | Kind::Pub
@@ -227,6 +227,8 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Mut
         | Kind::Deref
         | Kind::Not
+        | Kind::And
+        | Kind::Or
         | Kind::Move
         | Kind::While
         | Kind::Loop

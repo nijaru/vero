@@ -82,7 +82,7 @@ impl<'a> Parser<'a> {
     }
 
     fn reference_prefix(&mut self) -> Option<Span> {
-        if self.at(&Kind::And) {
+        if self.at(&Kind::DoubleAmp) {
             // In a type or prefix-expression position, consume only the first
             // byte of &&. Leave the second & for ordinary recursive parsing;
             // infix parsing keeps the maximal-munch logical-and token intact.
@@ -1394,6 +1394,15 @@ impl<'a> Parser<'a> {
                     continue;
                 }
             }
+            match self.peek().kind {
+                Kind::DoubleAmp if min_bp <= 3 => {
+                    return Err(self.error("use 'and' for Boolean conjunction"));
+                }
+                Kind::DoublePipe if min_bp <= 1 => {
+                    return Err(self.error("use 'or' for Boolean disjunction"));
+                }
+                _ => {}
+            }
             let Some((op, bp)) = binary(&self.peek().kind) else {
                 break;
             };
@@ -1557,7 +1566,7 @@ impl<'a> Parser<'a> {
                 });
             }
             Kind::True | Kind::False => ExprKind::Bool(self.bump().kind == Kind::True),
-            Kind::Amp | Kind::And => {
+            Kind::Amp | Kind::DoubleAmp => {
                 let start = self.reference_prefix().expect("reference prefix");
                 if multiline {
                     self.newlines();
@@ -2464,8 +2473,8 @@ mod tests {
         for expression in [
             "(a < b) == c",
             "a == (b > c)",
-            "a < b && c >= d",
-            "a < b || c == d",
+            "a < b and c >= d",
+            "a < b or c == d",
         ] {
             body(expression);
         }
@@ -2473,7 +2482,7 @@ mod tests {
 
     #[test]
     fn precedence_associativity_and_suffixes() {
-        let block = body("not a || b && c == d + e * f");
+        let block = body("not a or b and c == d + e * f");
         let (not, and) = bin(block.tail.as_ref().unwrap(), Binary::Or);
         assert!(matches!(not.kind, ExprKind::Unary(Unary::Not, _)));
         let (_, eq) = bin(and, Binary::And);
@@ -2481,7 +2490,7 @@ mod tests {
         let (_, mul) = bin(add, Binary::Add);
         bin(mul, Binary::Mul);
 
-        let block = body("a || b && c < d | e ^ f & g << h + i * ~j");
+        let block = body("a or b and c < d | e ^ f & g << h + i * ~j");
         let (_, and) = bin(block.tail.as_ref().unwrap(), Binary::Or);
         let (_, comparison) = bin(and, Binary::And);
         let (_, or) = bin(comparison, Binary::Lt);
@@ -3042,10 +3051,20 @@ pub fn handle(var
     }
 
     #[test]
+    fn symbolic_boolean_infixes_point_to_their_word_replacements() {
+        for (op, keyword) in [("&&", "and"), ("||", "or")] {
+            let source = format!("fn f(a: Bool, b: Bool) -> Bool {{ a {op} b }}");
+            let error = parse(&source, 0).unwrap_err();
+            assert!(error.message.contains(&format!("use '{keyword}'")));
+            assert_eq!(&source[error.span.start..error.span.end], op);
+        }
+    }
+
+    #[test]
     fn symbolic_negation_reports_not_and_inequality_still_parses() {
         let error = parse("fn f(x: Bool) -> Bool { !x }", 0).unwrap_err();
         assert!(error.message.contains("use 'not'"));
-        let expr = body("not a != b && not c || d").tail.unwrap();
+        let expr = body("not a != b and not c or d").tail.unwrap();
         let (conjunction, _) = bin(&expr, Binary::Or);
         let (expr, right) = bin(conjunction, Binary::And);
         assert!(matches!(right.kind, ExprKind::Unary(Unary::Not, _)));
@@ -3215,7 +3234,7 @@ pub fn handle(var
                 assert!(matches!(value.kind, ExprKind::Field(_, _)));
             }
         }
-        let block = body("a && &&value || b");
+        let block = body("a and &&value or b");
         let (left, _) = bin(block.tail.as_ref().unwrap(), Binary::Or);
         let (_, right) = bin(left, Binary::And);
         let ExprKind::Borrow { place, .. } = &right.kind else {
@@ -3229,12 +3248,12 @@ pub fn handle(var
             }
         ));
         assert!(matches!(
-            bin(body("a&&&value").tail.as_ref().unwrap(), Binary::And)
+            bin(body("a and &value").tail.as_ref().unwrap(), Binary::And)
                 .1
                 .kind,
             ExprKind::Borrow { .. }
         ));
-        for expression in ["&&", "&&mut", "a &&", "a && || b", "&&\nvalue"] {
+        for expression in ["&&", "&&mut", "a and ", "a and || b", "&&\nvalue"] {
             assert!(
                 parse(&format!("fn f()->void{{{expression}}}"), 0).is_err(),
                 "{expression}"
@@ -3266,12 +3285,12 @@ pub fn handle(var
                 ..
             }
         ));
-        let block = body("a && &value");
+        let block = body("a and &value");
         assert!(matches!(
             bin(block.tail.as_ref().unwrap(), Binary::And).1.kind,
             ExprKind::Borrow { .. }
         ));
-        let block = body("a\n&& b");
+        let block = body("a\n&& b"); // Prefix && still borrows twice.
         assert_eq!(block.statements.len(), 1);
         assert!(matches!(
             block.statements[0].kind,
@@ -3440,8 +3459,9 @@ pub fn handle(var
         };
         assert!(matches!(condition.kind, ExprKind::Name(_)));
         assert!(else_block.is_some());
-        let block =
-            body("if check(rows.Flag{value: true}) && (Flag{value: false}).value { 1 } else { 0 }");
+        let block = body(
+            "if check(rows.Flag{value: true}) and (Flag{value: false}).value { 1 } else { 0 }",
+        );
         let ExprKind::If { condition, .. } = &block.tail.unwrap().kind else {
             panic!()
         };
@@ -3450,7 +3470,7 @@ pub fn handle(var
         assert!(matches!(field.kind, ExprKind::Field(_, _)));
         let block = body("match get(Flag{value: true}) { Flag.Yes() => { 1 } }");
         assert!(matches!(block.tail.unwrap().kind, ExprKind::Match { .. }));
-        let block = body("f(if\nready\n&& valid { 1 } else { 2 }, match\ng() { Ok(x) => { x } })");
+        let block = body("f(if\nready\nand valid { 1 } else { 2 }, match\ng() { Ok(x) => { x } })");
         let ExprKind::Call { args, .. } = &block.tail.unwrap().kind else {
             panic!()
         };

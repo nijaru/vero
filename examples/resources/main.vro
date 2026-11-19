@@ -24,7 +24,7 @@ pub fn run() -> Result[I64, IoError] {
                     }
                 }
                 let buffer.Refused {item: lease, requested, limit} = refused
-                if requested != 7 || limit != 4 {
+                if requested != 7 or limit != 4 {
                     return Ok(8)
                 }
                 print_view(b"refused\n")?

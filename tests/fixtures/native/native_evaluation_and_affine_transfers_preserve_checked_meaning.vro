@@ -16,8 +16,8 @@ fn forward(input: Bytes) -> Result[Bytes, IoError] {
 fn main() -> Result[I64, IoError] {
     var count = 0
     print_i64(combine(bump(&mut count), bump(&mut count)))?
-    if false && bump(&mut count) > 0 { return Ok(99) }
-    if true || bump(&mut count) > 0 {} else { return Ok(99) }
+    if false and bump(&mut count) > 0 { return Ok(99) }
+    if true or bump(&mut count) > 0 {} else { return Ok(99) }
     print_i64(count)?
     let arranged = Pair { right: bump(&mut count), left: bump(&mut count) }
     print_i64(combine(arranged.left, arranged.right))?

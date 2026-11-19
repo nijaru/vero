@@ -69,12 +69,12 @@ fn main() -> I64 {
     let m = b.pair[Bool](true)
     let echo = Box[I64].echo
     let e = echo(13)
-    assert(a.0 == 21 && a.1 == 21 && q.1 == 21 && p.0 == 21)
-    assert(m.0 == 21 && m.1 && m.2 && e.0 == 13 && e.1 == 13)
+    assert(a.0 == 21 and a.1 == 21 and q.1 == 21 and p.0 == 21)
+    assert(m.0 == 21 and m.1 and m.2 and e.0 == 13 and e.1 == 13)
     let answer = Box[I64].answer
     assert(answer() == 7)
     let inherited = Bounded[I64].echo(9)
-    assert(inherited.0 == 9 && inherited.1 == 9)
+    assert(inherited.0 == 9 and inherited.1 == 9)
     let owned = Box { value: Token { value: 42 } }
     let token = Marker[Token].transfer(owned.into())
     0

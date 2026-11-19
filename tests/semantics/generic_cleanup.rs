@@ -73,9 +73,9 @@ fn main()->I64{{
     var first=0
     var second=0
     {{let selected=choose(true,Edit{{counter:&mut first}},Edit{{counter:&mut second}})}}
-    if first!=1 || second!=1{{return 1}}
+    if first!=1 or second!=1{{return 1}}
     {{var current=Edit{{counter:&mut first}};overwrite(&mut current,Edit{{counter:&mut second}})}}
-    if first!=2 || second!=2{{return 2}}
+    if first!=2 or second!=2{{return 2}}
     discard(Edit{{counter:&mut first}})
     if first!=3{{return 3}}
     discard_result(Ok(Edit{{counter:&mut first}}))

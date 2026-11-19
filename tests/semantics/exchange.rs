@@ -22,10 +22,10 @@ fn main() -> I64 {
         view.swap(0, 0)
         assert(view[0].id == 10)
         view.swap(0, 1)
-        assert(view[0].id == 20 && view[0].label.at(0) == b'B')
+        assert(view[0].id == 20 and view[0].label.at(0) == b'B')
         view.swap(1, 0)
-        assert(view[0].id == 10 && view[0].label.at(0) == b'A')
-        assert(view[1].id == 20 && view[1].label.at(0) == b'B')
+        assert(view[0].id == 10 and view[0].label.at(0) == b'A')
+        assert(view[1].id == 20 and view[1].label.at(0) == b'B')
     }
     a.push(b'!')
     b.push(b'!')

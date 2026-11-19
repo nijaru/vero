@@ -188,7 +188,7 @@ fn main()->Result[I64,IoError]{
     while a<256{
         var b=0
         while b<256{
-            let expected=if a<10&&b<10{1}else{if a<20&&b>=5&&b<20{2}else{if a>=20{3}else{4}}}
+            let expected=if a<10 and b<10{1}else{if a<20 and b>=5 and b<20{2}else{if a>=20{3}else{4}}}
             if grid(Ok(Grid{a:U8.from(a),b:U8.from(b)}))!=expected{failures=failures+1}
             b=b+1
         }

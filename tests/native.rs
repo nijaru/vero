@@ -695,12 +695,12 @@ fn nonreturning_evaluation_has_no_phantom_continuation_or_invocation() {
     for (name, body, prefix) in [
         (
             "short-move",
-            "let b = bytes()\nlet n = flag && { let _ = consume(move b)\nreturn 7 }\nI64.from(b.len())",
+            "let b = bytes()\nlet n = flag and { let _ = consume(move b)\nreturn 7 }\nI64.from(b.len())",
             "",
         ),
         (
             "short-origin",
-            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag || { v = b.view()\nreturn 7 }\nb.push(1)\nI64.from(v.len())",
+            "let a = bytes()\nvar b = bytes()\nvar v = a.view()\nlet n = flag or { v = b.view()\nreturn 7 }\nb.push(1)\nI64.from(v.len())",
             "",
         ),
         (
@@ -1404,8 +1404,8 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
             print_i64(if (1<2)!=false {1} else {0})?
             print_i64(left()? & right()?)?
             print_i64(if flag(5,false)?==flag(6,false)? {7} else {8})?
-            if false && 1<<64==0 {return Ok(99)}
-            if true || 1>>-1==0 {print_i64(4)?}
+            if false and 1<<64==0 {return Ok(99)}
+            if true or 1>>-1==0 {print_i64(4)?}
             Ok(0)
         }
     "#,

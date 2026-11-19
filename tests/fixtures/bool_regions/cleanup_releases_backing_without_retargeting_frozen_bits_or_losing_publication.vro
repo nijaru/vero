@@ -14,15 +14,15 @@ fn yes[T](value: &T) -> Bool { true }
 fn main() -> I64 {
     var count = 0
     if (Counter { count: &mut count }).choose(true) { let _ = print_i64(count) } else {}
-    let _ = (Counter { count: &mut count }).choose(true) && { let _ = print_i64(count); true }
-    let _ = (Counter { count: &mut count }).choose(false) || { let _ = print_i64(count); true }
+    let _ = (Counter { count: &mut count }).choose(true) and { let _ = print_i64(count); true }
+    let _ = (Counter { count: &mut count }).choose(false) or { let _ = print_i64(count); true }
     while (Counter { count: &mut count }).choose(true) { let _ = print_i64(count); break }
     var flag = true
     if deref (Flip { flag: &mut flag }).flag {
         let _ = print_i64(if flag { 100 } else { 200 })
     } else { let _ = print_i64(300) }
     flag = true
-    let _ = deref (Flip { flag: &mut flag }).flag && { let _ = print_i64(if flag { 101 } else { 201 }); false }
+    let _ = deref (Flip { flag: &mut flag }).flag and { let _ = print_i64(if flag { 101 } else { 201 }); false }
     flag = true
     while deref (Flip { flag: &mut flag }).flag { let _ = print_i64(if flag { 102 } else { 202 }); break }
     let n = 7
@@ -31,7 +31,7 @@ fn main() -> I64 {
         let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
     } else {}
     out = Err(())
-    let _ = yes(&Publish { sink: &mut out, value: &n }) && {
+    let _ = yes(&Publish { sink: &mut out, value: &n }) and {
         let _ = print_i64(match out { Ok(p) => { deref p }, Err(_) => { -1 } })
         true
     }

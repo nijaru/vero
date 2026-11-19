@@ -220,7 +220,7 @@ fn integer_bits_and_primitive_comparisons_preserve_operand_contracts() {
         "fn bits(x:I64,y:I64)->I64{~x & y ^ (x|y) << 1 >> 2}\nfn main()->I64{bits(1,2)}",
         "fn main()->I64{let n=7;let p=&n;deref p & 3}",
         "type Flag=Bool\nfn same(a:Flag,b:Flag)->Bool{a==b}\nfn main()->I64{if same(true,false)!=true {1} else {0}}",
-        "fn main()->I64{if (1<2)==true && 3|4==7 {1} else {0}}",
+        "fn main()->I64{if (1<2)==true and 3|4==7 {1} else {0}}",
         "fn stop()->Never{stop()}\nfn f()->Never{~stop()}\nfn g()->Never{stop()==false}\nfn main()->I64{0}",
         "fn main()->I64{0 & {return 7}}",
         "fn main()->I64{1<<-1}", // Count validity is a runtime check, not a source-constant exception.

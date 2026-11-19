@@ -47,7 +47,7 @@ fn ordinary_arguments_retain_their_owners_and_published_loans_stay_live() {
     let declarations = "struct Publish['s,'d]{sink:&'s mut Result[&'d I64,void],value:&'d I64};impl['s,'d] Drop for Publish['s,'d]{fn drop(self:&mut Publish['s,'d])->void{deref self.sink=Ok(self.value)}};fn yes[T](value:&T)->Bool{true}";
     for body in [
         "if yes(&Publish{sink:&mut out,value:&n}){n=8}else{}",
-        "let _=yes(&Publish{sink:&mut out,value:&n}) && {n=8;true}",
+        "let _=yes(&Publish{sink:&mut out,value:&n}) and {n=8;true}",
     ] {
         let source = format!(
             r#"

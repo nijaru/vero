@@ -74,6 +74,8 @@ pub(crate) enum Kind<'a> {
     Shr,
     And,
     Or,
+    DoubleAmp,
+    DoublePipe,
     Eof,
 }
 
@@ -153,6 +155,8 @@ fn scan<'a>(
                 "var" => Kind::Var,
                 "mut" => Kind::Mut,
                 "not" => Kind::Not,
+                "and" => Kind::And,
+                "or" => Kind::Or,
                 "deref" => Kind::Deref,
                 "move" => Kind::Move,
                 "while" => Kind::While,
@@ -248,9 +252,9 @@ fn scan<'a>(
                 b'>' if lexer.take(b'>') => Kind::Shr,
                 b'>' if lexer.take(b'=') => Kind::Ge,
                 b'>' => Kind::Gt,
-                b'&' if lexer.take(b'&') => Kind::And,
+                b'&' if lexer.take(b'&') => Kind::DoubleAmp,
                 b'&' => Kind::Amp,
-                b'|' if lexer.take(b'|') => Kind::Or,
+                b'|' if lexer.take(b'|') => Kind::DoublePipe,
                 b'|' => Kind::Pipe,
                 b'^' => Kind::Caret,
                 b'~' => Kind::Tilde,
@@ -681,21 +685,23 @@ mod tests {
 
     #[test]
     fn integer_and_logical_operators_use_maximal_munch() {
-        let tokens = lex("&& & & &&& &mut | || ^ ~ < <= << > >= >>", 0).unwrap();
+        let tokens = lex("&& & & &&& &mut | || and or ^ ~ < <= << > >= >>", 0).unwrap();
         assert_eq!(
             tokens
                 .into_iter()
                 .map(|token| token.kind)
                 .collect::<Vec<_>>(),
             [
-                Kind::And,
+                Kind::DoubleAmp,
                 Kind::Amp,
                 Kind::Amp,
-                Kind::And,
+                Kind::DoubleAmp,
                 Kind::Amp,
                 Kind::Amp,
                 Kind::Mut,
                 Kind::Pipe,
+                Kind::DoublePipe,
+                Kind::And,
                 Kind::Or,
                 Kind::Caret,
                 Kind::Tilde,

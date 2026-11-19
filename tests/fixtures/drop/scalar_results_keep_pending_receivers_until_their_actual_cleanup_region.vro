@@ -8,7 +8,7 @@ fn main()->Result[I64,IoError]{
     print_i64(combine(R{n:1}.value(),{let r=R{n:2};3}))?
     print_i64(take(R{n:3}))?
     var count=0
-    while (R{n:5}.value()==5)&&count<1{count=count+1}
+    while (R{n:5}.value()==5) and count<1{count=count+1}
     print_i64(count)?
     Ok(0)
 }

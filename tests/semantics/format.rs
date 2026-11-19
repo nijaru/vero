@@ -99,7 +99,7 @@ fn compact_references_format_idempotently_without_changing_logical_and() {
         "type Nested['a]=&&'a mut Item\n",
         "fn f(x:&&Item)->void{let Wrap[&&Item]{value: binding}=x;",
         "&&value;&&mut deref slot;&&&value;",
-        "a&&&&value||b;match x{Wrap[&&Item].Some(value)=>{value}}}\n",
+        "a and &&value or b;match x{Wrap[&&Item].Some(value)=>{value}}}\n",
     );
     let formatted = vero::format_source(source).unwrap();
     assert!(formatted.contains("type Nested['a] = &&'a mut Item"));
@@ -107,7 +107,7 @@ fn compact_references_format_idempotently_without_changing_logical_and() {
     assert!(formatted.contains("&&value;"));
     assert!(formatted.contains("&&mut deref slot;"));
     assert!(formatted.contains("&& &value;"));
-    assert!(formatted.contains("a && &&value || b"));
+    assert!(formatted.contains("a and &&value or b"));
     assert!(formatted.contains("Wrap[&&Item]"));
     assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
 }

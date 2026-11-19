@@ -15,12 +15,12 @@ fn head_return(exit: Bool) -> I64 {
     if prepare(Trace { n: 130 }, if exit { return 13 } else { false }) { 0 } else { 1 }
 }
 fn operand_return() -> I64 {
-    let _ = (Trace { n: 140 }).choose(true) && prepare(Trace { n: 141 }, { return 14 })
+    let _ = (Trace { n: 140 }).choose(true) and prepare(Trace { n: 141 }, { return 14 })
     0
 }
 fn fail() -> Result[Bool, I64] { Err(15) }
 fn operand_error() -> Result[I64, I64] {
-    let _ = (Trace { n: 150 }).choose(true) && prepare(Trace { n: 151 }, fail()?)
+    let _ = (Trace { n: 150 }).choose(true) and prepare(Trace { n: 151 }, fail()?)
     Ok(0)
 }
 fn main() -> I64 {
@@ -33,17 +33,17 @@ fn main() -> I64 {
         let _ = print_i64(42)
         7
     } else { 0 })
-    let _ = (Trace { n: 50 }).choose(true) && (Trace { n: 51 }).choose(true)
+    let _ = (Trace { n: 50 }).choose(true) and (Trace { n: 51 }).choose(true)
     let _ = print_i64(52)
-    let _ = (Trace { n: 60 }).choose(false) && (Trace { n: 61 }).choose(true)
+    let _ = (Trace { n: 60 }).choose(false) and (Trace { n: 61 }).choose(true)
     let _ = print_i64(62)
-    let _ = (Trace { n: 70 }).choose(false) || (Trace { n: 71 }).choose(true)
+    let _ = (Trace { n: 70 }).choose(false) or (Trace { n: 71 }).choose(true)
     let _ = print_i64(72)
-    let _ = (Trace { n: 80 }).choose(true) || (Trace { n: 81 }).choose(false)
+    let _ = (Trace { n: 80 }).choose(true) or (Trace { n: 81 }).choose(false)
     let _ = print_i64(82)
-    let _ = ((Trace { n: 90 }).choose(true) && (Trace { n: 91 }).choose(false)) || (Trace { n: 92 }).choose(true)
+    let _ = ((Trace { n: 90 }).choose(true) and (Trace { n: 91 }).choose(false)) or (Trace { n: 92 }).choose(true)
     let _ = print_i64(93)
-    let _ = combine(Trace { n: 100 }, if (Trace { n: 101 }).choose(true) && (Trace { n: 102 }).choose(true) {
+    let _ = combine(Trace { n: 100 }, if (Trace { n: 101 }).choose(true) and (Trace { n: 102 }).choose(true) {
         let _ = print_i64(103)
         7
     } else { 0 })

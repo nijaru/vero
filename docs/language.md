@@ -1260,7 +1260,8 @@ entry/backedges; reused sites do not equate old/new descriptor identities. Finit
 chosen exclusive roots can direct assignment/calls to one of several destinations
 without retargeting earlier results; more general correlations remain conservative.
 Compact `&&T` and prefix `&&place` parse as nested shared references and borrows;
-infix `a && b` remains short-circuit logical-and. Each `&` has its own origin/access
+infix `a and b` is short-circuit conjunction. Infix `&&` and `||` are rejected.
+Each `&` has its own origin/access
 contract, so `&&mut T` is a shared reference to an exclusive descriptor. This syntax
 does not extend temporary lifetimes: retain a nested reference by borrowing an
 existing named descriptor (`let p = &value; let nested: &&I64 = &p`), not by storing
@@ -1268,12 +1269,12 @@ existing named descriptor (`let p = &value; let nested: &&I64 = &p`), not by sto
 
 ## Expressions, control flow, and errors
 
-Calls, operands, and record initializers evaluate left-to-right; logical &&/||
+Calls, operands, and record initializers evaluate left-to-right; Boolean `and`/`or`
 short-circuit. `if` and `match` are expressions with agreeing continuing result types.
 `else if` is nested branching. Group record constructors in control-flow conditions
 or scrutinees whose braces would otherwise open the required body.
 
-Each `if`/`while` condition and each evaluated &&/|| operand has its own temporary
+Each `if`/`while` condition and each evaluated `and`/`or` operand has its own temporary
 region. Acquire and freeze its Bool, then destroy remaining auxiliary owners before
 entering a branch/body, exiting the loop, or continuing the logical expression.
 Cleanup can mutate the Bool's source, but does not change that frozen decision.
@@ -1472,8 +1473,8 @@ Native and fixed-width integer operators require matching types except independe
 typed shift counts. Bool is not numeric. No implicit numeric/reference conversion,
 mixed arithmetic, user operators, or chaining of comparisons. Precedence is postfix
 calls/fields/?, then prefix, multiplicative, additive, shifts, bitwise &, ^, |,
-comparisons, Boolean `not`, `&&`, then `||`. For example, `not a < b && ready`
-means `(not (a < b)) && ready`. Group a negation used as an operand of a tighter
+comparisons, Boolean `not`, `and`, then `or`. For example, `not a < b and ready`
+means `(not (a < b)) and ready`. Group a negation used as an operand of a tighter
 operator: `a == (not b)`. `!=` remains inequality. Postfix binds before minus; use `(-1).method()` for a negative
 receiver. The formatter groups bitwise/comparison mixtures.
 

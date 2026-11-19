@@ -28,7 +28,7 @@ fn main()->Result[I64,IoError]{
     var f:F32=-0.0;var g:F32=1.0
     swap(&mut f,&mut g)
     let zero=replace(&mut g,2.0)
-    print_i64(if 1.0/zero== -F32.INFINITY && f==1.0{1}else{0})?
+    print_i64(if 1.0/zero== -F32.INFINITY and f==1.0{1}else{0})?
     match c.attempt(&mut cell.other){Ok(n)=>{print_i64(n)?},Err(_)=>{print_view(cell.other.view())?}}
     var d=bytes();d.push(68)
     var spare=c.Optional.Some(move d)

@@ -38,8 +38,8 @@ mod tests {
 
     #[test]
     fn negation_layout_preserves_comparison_scope() {
-        let formatted = format("fn f(a:I64,b:I64,c:Bool)->Bool{not a<b&&c}").unwrap();
-        assert!(formatted.contains("not a < b && c"));
+        let formatted = format("fn f(a:I64,b:I64,c:Bool)->Bool{not a<b and c}").unwrap();
+        assert!(formatted.contains("not a < b and c"));
         assert_eq!(format(&formatted).unwrap(), formatted);
     }
 

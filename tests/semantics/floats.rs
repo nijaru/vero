@@ -115,9 +115,9 @@ fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
             "if fused==-(1.0/{inverse_fused}){{print_i64(1)?;}}else{{print_i64(0)?;}}\n"
         ));
         source.push_str(&format!(
-            "if tiny=={subnormal}&&tiny>0.0{{print_i64(1)?;}}else{{print_i64(0)?;}}\n"
+            "if tiny=={subnormal} and tiny>0.0{{print_i64(1)?;}}else{{print_i64(0)?;}}\n"
         ));
-        source.push_str(&format!("if {kind}.INFINITY>0.0&&{kind}.NAN!={kind}.NAN{{print_i64(1)?;}}else{{print_i64(0)?;}}\n}}\n"));
+        source.push_str(&format!("if {kind}.INFINITY>0.0 and {kind}.NAN!={kind}.NAN{{print_i64(1)?;}}else{{print_i64(0)?;}}\n}}\n"));
     }
     for condition in &assertions {
         source.push_str(&format!(
@@ -139,7 +139,7 @@ fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
 fn floats_keep_native_layout_calls_alias_privacy_and_receiver_snapshots() {
     let directory = Directory::new();
     directory.write("library.vro", "pub type Small=F32\ntype Hidden=F64\n#[copy]\npub struct Row{pub a:F32,pub b:F64}\npub fn row(a:F32,b:F64)->Row{Row{a:a,b:b}}\npub fn echo(x:F32)->F32{x}\npub fn change(x:&mut F32)->F32{deref x=4.0;1.0}\npub fn success(x:F32)->Result[F32,IoError]{Ok(x)}\n");
-    let source = "import \"library.vro\" as lib\nfn main()->Result[I64,IoError]{\nvar n:lib.Small=2.0\nlet snapshot=n.mul_add(lib.change(&mut n),0.0)\nlet row=lib.row(lib.echo(snapshot),3.0)\nvar rows:List[lib.Row]=list()\nrows.push(row)\nlet copy=rows[0]\nlet lib.Row{a,b}=copy\nlet r:Result[F32,IoError]=lib.success(a)\nlet r_copy=r\nlet value=r_copy?\nif snapshot==2.0&&n==4.0&&value==2.0&&b==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=r\nif lib.Small.INFINITY>0.0&&lib.Small.NAN!=lib.Small.NAN{print_i64(1)?;}else{print_i64(0)?;}\nOk(0)\n}";
+    let source = "import \"library.vro\" as lib\nfn main()->Result[I64,IoError]{\nvar n:lib.Small=2.0\nlet snapshot=n.mul_add(lib.change(&mut n),0.0)\nlet row=lib.row(lib.echo(snapshot),3.0)\nvar rows:List[lib.Row]=list()\nrows.push(row)\nlet copy=rows[0]\nlet lib.Row{a,b}=copy\nlet r:Result[F32,IoError]=lib.success(a)\nlet r_copy=r\nlet value=r_copy?\nif snapshot==2.0 and n==4.0 and value==2.0 and b==3.0{print_i64(1)?;}else{print_i64(0)?;}\nlet _=r\nif lib.Small.INFINITY>0.0 and lib.Small.NAN!=lib.Small.NAN{print_i64(1)?;}else{print_i64(0)?;}\nOk(0)\n}";
     let binary = directory.build(source, "layouts");
     expect(&Command::new(binary).output().unwrap(), 0, b"1\n1\n", b"");
     let hidden = directory.write(

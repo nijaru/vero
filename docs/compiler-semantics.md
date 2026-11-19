@@ -40,7 +40,7 @@ or arbitrary embedding stack.
 
 The lexer keeps maximal-munch `&&` tokens. In type and prefix-expression positions,
 the parser consumes each byte as a separate `&`, preserving both nested AST spans;
-infix `&&` retains logical-and precedence. Constructor patterns retain the same
+infix `&&` is rejected in favor of `and`. Constructor patterns retain the same
 neutral bracket syntax. The resulting ordinary reference/borrow nodes use unchanged
 checking and lowering rules, including temporary lifetime and shared-access limits.
 Expression brackets retain a base and neutral origin/term arguments. Reference-origin
@@ -2130,7 +2130,7 @@ and executes each hook before its fields.
 
 Bool conditions and short-circuit operands use explicit cleanup regions. Checking
 acquires the Bool before completing its region; native lowering loads the SSA bits
-before emitting destruction. Each if/while condition and each evaluated &&/||
+before emitting destruction. Each if/while condition and each evaluated `and`/`or`
 operand completes before its branch, loop body/exit, or next logical operand/result.
 Skipped operands execute no cleanup. An operand's outgoing Bool and an if's eventual
 result storage belong outside that operand/head region; earlier outer preparations

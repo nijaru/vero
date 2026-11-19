@@ -3,7 +3,7 @@ struct Packet { data: Bytes, count: I64 }
 fn grow(var data: Bytes) -> Bytes {
     data.push(65)
     data.push(66)
-    if data.len() != 2 || data.at(1) != 66 { return bytes() }
+    if data.len() != 2 or data.at(1) != 66 { return bytes() }
     data.set(0, 67)
     data
 }

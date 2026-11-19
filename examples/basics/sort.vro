@@ -33,8 +33,8 @@ fn main() -> Result[void, IoError] {
         Err(error) => { print_int(error.key)? },
         Ok(_) => { assert(false) },
     }
-    assert(rows[0].token.id == 11 && rows[1].token.id == 30)
-    assert(rows[2].token.id == 40 && rows[3].token.id == 12)
+    assert(rows[0].token.id == 11 and rows[1].token.id == 30)
+    assert(rows[2].token.id == 40 and rows[3].token.id == 12)
     # A one-element range never calls the refusing comparator.
     let (prefix, singleton) = rows.view_mut().split_at_mut(3)
     let _ = prefix
@@ -46,8 +46,8 @@ fn main() -> Result[void, IoError] {
         Ok(_) => {},
         Err(_) => { assert(false) },
     }
-    assert(rows[0].token.id == 11 && rows[1].token.id == 12)
-    assert(rows[2].token.id == 30 && rows[3].token.id == 40)
+    assert(rows[0].token.id == 11 and rows[1].token.id == 12)
+    assert(rows[2].token.id == 30 and rows[3].token.id == 40)
     print_int(search.lower_bound(rows.view(), &1, before_key))?
     print_int(search.lower_bound(rows.view(), &2, before_key))?
     Ok(())
