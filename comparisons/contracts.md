@@ -1817,7 +1817,10 @@ formatting changes in neither model. Compared with retaining Copy, generic code
 that actually forks an owner must request that operation explicitly; the
 current specimens do not need a new generic sharing trait. Count representation
 is a separate choice: reentrant cleanup must observe a closed root even with
-execution-confined, non-atomic counts.
+execution-confined, non-atomic counts. Since a strong cycle may never destroy
+its payload, shared roots require static payload dependencies. Affine Box still
+admits the constructor witness's borrowed ticket; the restriction is not a
+requirement for all heap allocation.
 
 Immutable persistent data beside affine mutable storage preserves the latter's
 explicit reserve/recovery guarantees. No implicit COW allocation is inserted into

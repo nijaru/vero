@@ -71,7 +71,7 @@ pub fn reentrant_cleanup() -> bool {
     busy and observed.busy == 1 and observed.ready == 1 and observed.closed == 1
 }
 
-fn recover_actual[T](value: Shared[T]) -> Result[T, Shared[T]] {
+fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {
     value.try_unwrap()
 }
 

@@ -893,8 +893,8 @@ selects its receiving call; that call need not be the last call in the stage.
 A direct outer `mut place` input (including `mut deref descriptor`, ignoring
 parentheses) may reserve for its immediate call or
 construction boundary. This applies to direct/indirect calls, record/tuple/array/variant
-construction and explicit borrowed-target capture entries. An exclusive dot-receiver
-adjustment reserves for its immediate call; replace/swap and compound assignment
+construction and explicit borrowed-target capture entries. An implicit exclusive receiver adjustment reserves for its immediate call, in
+both dot and callable-value syntax; replace/swap and compound assignment
 retain the same call lifecycle. A computed reference is not eligible merely because
 a receiving input is exclusive. Inferred remainder captures acquire immediately in
 their normal post-initializer order; they introduce no reservation.
@@ -932,8 +932,8 @@ reservations are not. Existing shared loans may persist only if they end before
 activation. Disjoint field reservations can coexist.
 
 At a call boundary, after the callable/receiver and all written arguments complete,
-check the complete promised access and activate reservations together. Declaration-owned defaults
-then execute in the invocation prologue, never by inspecting a reservation value. Address formation does
+fill omitted slots with their checked constant values, check complete promised access
+and activate reservations together. Address formation does
 not acquire the value or grant its capabilities early. Every retained
 actual loan must be compatible; copying a descriptor does not erase its referent
 loan. Only then are exclusive descriptors delivered and invocation performed.
@@ -1657,8 +1657,10 @@ numeric try_add, uniqueness try_unwrap and callback-fallible Array.try_from_fn
 remain different contracts, not allocation aliases.
 
 Refusal payloads are inline and allocation-free. Constructors returning an
-uninserted T return that actual T without Copy, static or cloning requirements;
-freezing returns the actual builder. Preflight all required count/layout/payload/
+uninserted T return that actual T without extra Copy, static or cloning requirements
+on the refusal path. Formation rules still apply to the success type: Box admits
+borrowed payloads; cycle-capable Shared requires `T: origin static`.
+Freezing returns the actual builder. Preflight all required count/layout/payload/
 metadata storage before mutation or publication. Empty List/Text construction and
 inline BorrowCell construction remain plain allocation-free values. A successful
 reservation covers its promised insertions, not independent later allocations.
@@ -1695,6 +1697,14 @@ Stack exhaustion has the fatal,
 no-unwind policy rather than a recoverable destructor channel.
 
 
+`Shared[T]` and `Weak[T]` require `T: origin static` at formation. A cycle can
+keep a payload alive indefinitely, so it cannot own a finite-origin loan, even
+if the last externally held strong handle goes away. Apply the bound through
+fields, closures, opaque dependencies and interior mutation, not a runtime cycle
+check. This is a restriction on the payload's dependencies, not on where a handle
+is stored or how long it may be borrowed. For borrowed payloads, use an affine
+owner or an owned arena with nonowning edges; neither makes the payload immortal.
+
 The managed root owns one T; each Shared[T] handle owns a strong claim on that root,
 not a duplicate T. The handle is affine regardless of T:Copy. Shared.new first
 acquires a ready T. Moving a handle transfers its existing claim without a retain.
@@ -1712,11 +1722,10 @@ silently remove a child loan or restore a suspended payload. Unique extraction
 closes weak upgrades before handing out T, just as final release closes them before
 running T's cleanup.
 
-Track the root's embedded origins and possible T-cleanup uses through every handle.
-Last release may publish a borrowed resource into continuing storage exactly as T's
-Drop could. Ending a handle, or even the root, is not unconditional loan release.
-These are primitive checked root/claim/lease transitions, not private-body privilege
-or a user-defined Copy hook. They must be resolved before native emission.
+Track the root's possible T-cleanup uses through every handle. Last release runs
+ordinary payload cleanup and observes its effects. Ending one handle does not end
+loans through any other handle. These checked root/claim/lease transitions are not
+private-body privilege or a user-defined Copy hook.
 
 Shared[T] exposes only a shared borrow of T, including the ordinary clamp on
 embedded exclusives. It does
@@ -1730,7 +1739,7 @@ keeps all applicable backing dependencies; it does not borrow the source handle'
 slot or permit a source-slot view to outlive its actual loan.
 
 ```vero
-impl[T] Shared[T] {
+impl[T: origin static] Shared[T] {
     pub fn new(value: T) -> Result[Self,(T, alloc.AllocationError)]
     pub fn as_ref[origin a](self: ref[a] Self) -> ref[a] T
     pub fn try_unwrap(self: Self) -> Result[T, Self]
@@ -1738,7 +1747,7 @@ impl[T] Shared[T] {
     pub fn downgrade(self: ref Self) -> Weak[T]
     pub fn ptr_equal(self: ref Self, other: ref Self) -> bool
 }
-impl[T] Weak[T] {
+impl[T: origin static] Weak[T] {
     pub fn new() -> Self
     pub fn share(self: ref Self) -> Self
     pub fn upgrade(self: ref Self) -> Option[Shared[T]]
@@ -2780,7 +2789,14 @@ origin/type/const indices. Substitute those indices into its declaration-checked
 equation only after establishing the public domain and bounds. Equal outputs do
 not imply equal subjects or indices; desired output types cannot select an
 implementation or reverse-infer family arguments. Unknown projections remain
-invariant. A family projection is well formed only in its declared domain. Higher-ranked
+invariant. For call inference, a rigid symbolic actual input and formal input with
+an independently selected identical projection head may align their indices as
+written. In particular `L.Item[origin item]` supplies `item` to a fresh `call` in
+`L.Item[origin call]`; an outer `ref` has its own independent origin. This is
+structural matching of the available projection, not injectivity of its equation.
+If the actual input only exposes a normalized output, do not reconstruct the
+head or its indices from that output. Apply the ordinary checks for conflicting
+constraints, family domain and access after matching. A family projection is well formed only in its declared domain. Higher-ranked
 requirements quantify over every fresh origin satisfying that domain, not over
 an unconditional `origin static` invocation. For example, Item[origin a] with Self: origin a does not
 force a borrowed lender to be static. Implementations cannot narrow the admitted
@@ -3358,7 +3374,12 @@ through ref F or mut F. An exclusive target receiver can forward through mut F w
 the wrapper's invocation supplies exclusive access; shared wrapper access cannot
 upgrade it. An owning target receiver is not silently forwarded through a reference. Explicitly
 acquire a Copy target with deref if wanted; an affine pointee cannot be extracted. Borrowed forwarding uses the actual target; it does not invent writable storage
-or allocate an adapter environment. It preserves the target's existing result
+or allocate an adapter environment. A selected implicit exclusive receiver
+reserves the matched place before evaluating written arguments, including through
+`mut F`, and activates with the other eligible inputs. Temporary shared inspection
+may finish before activation; inspection retaining a conflicting loan may not.
+Computed descriptors still forward ordinarily rather than becoming reservations.
+The forwarding contract preserves the target's existing result
 family and its published bounds, not a fresh wrapper-associated output identity.
 
 In particular, a mut-callable F admits an mut F subject for the corresponding
@@ -4136,12 +4157,14 @@ are absent.
 | Conversion | Contract |
 |---|---|
 | f32/f64.round_from(integer or float) | Nearest-even rounding, including finite overflow to infinity |
-| f32/f64.try_from(integer or float) | Exactness; OutOfRange on finite float overflow, Inexact on lost precision/NaN |
+| f32/f64.try_from(integer or float) | Exactness; OutOfRange if the original finite operand lies outside the destination's finite range, Inexact on in-range precision loss or NaN |
 | Integer.from_trunc / try_from_trunc(float) | Truncate first, then check finite/range; trap/OutOfRange |
 | Integer.try_from(float) | Check original range, then exactness; Inexact only for an in-range fraction |
 
 Exact floating destinations preserve signed zero and same-signed infinity; NaN
-is not exact. Exact integer destinations accept either floating zero as zero;
+is not exact. Check the original finite range before rounding: `3.4028235e38f64`
+is outside the f32 finite range and refuses even though rounding to f32 yields
+its finite maximum. Exact integer destinations accept either floating zero as zero;
 nonfinite input is OutOfRange. For example u8.try_from(-0.5) is OutOfRange while
 try_from_trunc(-0.5) succeeds with zero. u8.try_from(255.5) is OutOfRange, not Inexact.
 Targets unable to preserve these contracts diagnose rather than relax them.
@@ -5427,7 +5450,8 @@ value-default availability and normalized values,
 formation obligations, bounds and origin relationships, associated equations,
 canonical root identities/export boundaries, opaque dependency/family identity,
 visibility/construction rights and checked
-Copy/variance/inhabitation promises. Preserve ordered public constructor slots even
+Copy/variance/inhabitation promises and effective must-use status, including
+through aliases of reachable nominal types. Preserve ordered public constructor slots even
 when field names and types would otherwise sort identically: swapping two fields of
 `Pair(int, int)` can change `Pair(1, 2).left` and must appear in the diff. Preserve
 every retained requirement, including
@@ -5447,7 +5471,8 @@ not newly accessible names, fields or constructors.
 as added/removed exports, members, variants and implementations; changed types,
 labels, generic defaults, value-default availability/values and exported
 constant values;
-strengthened or changed requirements; changed result/dependency families; and lost
+strengthened or changed requirements; changed result/dependency families or
+must-use status; and lost
 published guarantees. Exit 0 means identical published interface facts in compatible
 contexts, 1 means a detected interface-fact change, and 2
 means invalid/incompatible artifacts or usage. Additions are not automatically called

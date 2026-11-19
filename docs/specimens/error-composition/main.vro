@@ -259,9 +259,9 @@ fn allocate_box[T](item: T) -> Result[Box[T], ConstructorError[T]] {
         Err((item, cause)) => Err(ConstructorError { item, cause }),
     }
 }
-fn allocate_shared[T](item: T) -> Result[Shared[T], ConstructorError[T]] {
+fn allocate_shared[T: origin static](item: T) -> Result[Shared[T], ConstructorError[T]] {
     match Shared[T].new(item) {
-        Ok(owner) => Ok(move owner),
+        Ok(owner) => Ok(owner),
         Err((item, cause)) => Err(ConstructorError { item, cause }),
     }
 }
@@ -270,12 +270,16 @@ struct AllocationTicket[origin drops] { value: int, drops: mut[drops] int }
 impl[origin drops] Drop for AllocationTicket[origin drops] {
     fn drop(mut self: Self) { deref self.drops += 1 }
 }
-fn recover_constructor[origin drops](var item: AllocationTicket[origin drops],
-    cause: alloc.AllocationError) -> bool {
-    let valid_cause = match cause {
+fn valid_allocation_cause(cause: alloc.AllocationError) -> bool {
+    match cause {
         .OutOfMemory => true,
         .CapacityOverflow => true,
     }
+}
+
+fn recover_constructor[origin drops](var item: AllocationTicket[origin drops],
+    cause: alloc.AllocationError) -> bool {
+    let valid_cause = valid_allocation_cause(cause)
     let alive = deref item.drops == 0 and item.value == 7
     item.value = 9
     alive and valid_cause and item.value == 9
@@ -293,16 +297,22 @@ fn constructor_owner_recovery() -> bool {
         },
         Err(ConstructorError { item, cause }) => recover_constructor(item, cause),
     }
-    var shared_drops: int = 0
-    let shared = allocate_shared(AllocationTicket { value: 7, drops: mut shared_drops })
-    let shared_ok = match move shared {
+    # Bytes is a self-contained affine owner; the borrowed ticket above is not.
+    var bytes = Bytes.new()
+    bytes.push(b'x').unwrap()  # Fixture setup policy.
+    var actual: Bytes = match allocate_shared(bytes) {
         Ok(owner) => {
-            let Ok(actual) = (move owner).try_unwrap() else { return false }
-            actual.value == 7 and deref actual.drops == 0
+            let Ok(actual) = owner.try_unwrap() else { return false }
+            actual
         },
-        Err(ConstructorError { item, cause }) => recover_constructor(item, cause),
+        Err(ConstructorError { item, cause }) => {
+            if not valid_allocation_cause(cause) { return false }
+            item
+        },
     }
-    box_ok and shared_ok and box_drops == 1 and shared_drops == 1
+    let intact = actual.len() == 1 and actual[0] == b'x'
+    actual[0] = b'y'
+    box_ok and box_drops == 1 and intact and actual[0] == b'y'
 }
 
 fn main() -> i64 {

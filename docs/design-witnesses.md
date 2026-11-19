@@ -1925,7 +1925,11 @@ same cursor. Do not read a parent counter while any retainer could still borrow 
 The numeric report's [`visit_lending`](specimens/numeric-report/application/lending.vro)
 acquires `mut L` as its loop source. The forwarding implementation yields precisely
 `L.Item[origin call]` for each fresh borrow; an item retaining that borrow blocks the
-next call just as it does on `L` directly. Ending the loop on a callback error drops
+next call just as it does on `L` directly. Instantiate the callback's `call` from
+the actual symbolic Item index, not from the inferred lifetime of the callback
+receiver. For the selector's `ref Item` predicate, the inspection borrow is a
+separate origin. If a family ignores an index, its normalized output alone gives
+no evidence for that index. Ending the loop on a callback error drops
 the forwarding descriptor, not the caller's lender. The caller may resume the
 same lender once the exclusive access has ended.
 
@@ -2341,6 +2345,13 @@ no outer origin of that name exists. If an enclosing origin has the same spellin
 the initializer resolves that outer identity while parameters/body resolve the
 fresh invocation identity. Invocation-domain predicates likewise remain local;
 they cannot become unconditional assumptions of the constructor or enclosing helper.
+
+For the stateful callback program, compare `counter.call(inspect(ref counter))`
+with the body of an extracted helper taking `mut callback: F`, `F: mut fn(int) -> int`
+and `inspect: fnptr(ref F) -> int`: `callback(inspect(ref callback))`. Both reserve
+the actual receiver, let the scalar inspection finish, then invoke it once. If a
+second argument retains a shared view into that receiver through invocation, reject
+at activation. Nothing borrows a Copy snapshot or transfers the environment.
 
 The mixed capture_remainder driver duplicates the shared pointer descriptor after
 its explicit initializer retargets it to second. Rebinding and moving away the
@@ -2952,11 +2963,11 @@ not its owned F. Policy refusal is not allocator injection or evidence of execut
 
 Box.new and Shared.new likewise return Result with the actual uninserted T, not
 an AllocError after silently destroying T. The [constructor controls](specimens/error-composition/main.vro)
-forward an affine AllocationTicket with a borrowed drop counter through separately
-authored helpers. On refusal, recovery receives that actual item, verifies it is
-live, edits it and disposes it once; no Copy/static bound or reconstruction is
-allowed. On success, extraction returns the actual item and cleanup still occurs
-once. These branches specify outcomes but do not force native refusal. No production
+forward an affine AllocationTicket with a borrowed drop counter through Box and an
+affine byte buffer through Shared. On refusal, return the actual item for inspection
+and editing; on success, extract it without reconstruction. The ticket cleans up
+once in either case. Shared's payload validity bound applies at formation, not as
+an extra requirement to recover its refused item. These branches specify outcomes but do not force native refusal. No production
 failpoint API is introduced. Text.from_bytes must separately return its actual Bytes
 on UTF-8 or freeze-metadata refusal, and freeze must return its actual builder.
 The [text constructor control](specimens/text-records/main.vro) repairs the UTF-8
@@ -3625,7 +3636,10 @@ or remove a public field, variant, member, blanket/generated implementation and
 wildcard export; retain their client-relevant facts, not private field paths.
 Select an exported type alias and its public method, preserving alias route and
 canonical identity; reject module/wildcard selectors and dependency-private access.
-Changing a normalized value default changes the interface facts. Rewriting its
+Adding `@must_use` to exported `Summary` changes the interface facts even when
+its type spelling and output bytes stay fixed: ignoring `report(...)?` as a
+statement now rejects instead of warning. A public type alias must not hide that
+change. Changing a normalized value default changes the interface facts. Rewriting its
 expression without changing the value does not. API-diff exit 0 still is not
 behavior equivalence. Target/semantic/schema mismatches
 must diagnose rather than compare as equal. These are future artifact/selector
@@ -3831,6 +3845,11 @@ refusal/retry outcomes; an aliased try_unwrap call is runtime refusal,
 not a static rejection. No cleanup or refusal rolls back earlier effects. Reader
 count exhaustion refuses without changing state or allocating. Nested cell mutation
 under an outer read guard remains explicit and legal, not evidence of deep purity.
+Moving a pool lease into `Shared[BorrowCell[Option[Lease]]]` with a finite origin
+rejects at formation, even if the cell starts empty. The constructor refusal
+specimen still admits the same borrowed ticket through Box; the restriction is
+on cycle-capable shared roots, not on heap storage or generic allocation.
+
 These traces require no concurrent claim access or atomic count guarantee. The
 closed-root observation still holds on synchronous reentry, including when cleanup
 releases another weak claim. Cross-executor claim use needs its own contract.
