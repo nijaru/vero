@@ -418,11 +418,14 @@ produce an opaque family disqualifies these inventory fast paths: a concrete
 target can destroy an input and return a replacement without changing the count.
 For checked whole-value policy relays, a symbolic policy result is distinct
 from both an incoming occurrence and absence. The checker verifies the relay on
-checked IR: it transfers the owned parameters to the policy and returns its
-result, without additional effects. At a concrete call to the relay, the same
-structural invocation analysis as a direct pointer call computes reachable writes,
-cleanup effects and result dependencies from the instantiated callback contract.
-No selected target body or specialized relay body is checked at the call site.
+checked IR: it transfers the owned parameters to the policy and returns the
+result directly or consumes it and wraps the owner in each arm. Wrapping keeps
+the tag, forwards the whole original payload into the matching field path, and
+adds only literal metadata in records without custom Drop. At a concrete call,
+the ordinary indirect invocation analysis computes writes, cleanup effects and
+result dependencies; the wrapper relocates each payload graph to its public
+field path without recomputing its loans or presence. No selected target body
+or specialized relay body is checked at the call site.
 
 Such a call skips opaque hidden shape invalidation and opaque descriptor
 source/destination reconstruction. Known writable references still invalidate shapes

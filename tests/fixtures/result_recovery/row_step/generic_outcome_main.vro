@@ -52,9 +52,24 @@ fn abandon() {
     assert(value == 3)
 }
 
+fn explain_refusal() {
+    var backing = 7
+    let policy: Advance = refuse
+    let described = retry.explain(policy, Row { target: mut backing, id: 40 })
+    match described {
+        Err(refusal) => {
+            assert(refusal.reason == 9 and refusal.item.id == 40)
+            deref refusal.item.target = 43
+        },
+        Ok(_) => { assert(false) },
+    }
+    assert(backing == 43)
+}
+
 fn main() -> I64 {
     exercise(false)
     exercise(true)
     abandon()
+    explain_refusal()
     0
 }

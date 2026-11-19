@@ -141,7 +141,35 @@ impl FunctionChecker<'_> {
                     .enumerate()
                     .filter_map(|(i, value)| (i != policy).then_some(*value))
                     .collect::<Vec<_>>();
-                return self.function_effects(&projected, &operands, site);
+                let mut result = self.function_effects(&projected, &operands, site)?;
+                let Ty::FunctionPointer(formal) = &signature.params[policy].ty else {
+                    unreachable!("checked relay parameter");
+                };
+                if formal.result != signature.result {
+                    let paths = function_pointers::policy_result_wrapping(
+                        self.program,
+                        &formal.result,
+                        &signature.result,
+                    )
+                    .expect("checked wrapping relay");
+                    for (tag, fields) in paths.into_iter().enumerate() {
+                        if fields.is_empty() {
+                            continue;
+                        }
+                        let branch = crate::ir::borrowing::Component::Variant(tag);
+                        if !result.may_contain(std::slice::from_ref(&branch)) {
+                            continue;
+                        }
+                        let mut payload = result.project(branch.clone());
+                        for field in fields.into_iter().rev() {
+                            let mut wrapped = Borrowing::default();
+                            wrapped.embed(field, &payload);
+                            payload = wrapped;
+                        }
+                        result.replace(&[branch], &payload);
+                    }
+                }
+                return Ok(result);
             }
         } else if signature.result.has_parameters()
             && self

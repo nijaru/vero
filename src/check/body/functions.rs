@@ -19,11 +19,60 @@ impl FunctionChecker<'_> {
             matches!(value.kind, ExprKind::Local(local) if local == index)
         }
         use crate::ir::Stmt;
-        let call = match (body.statements.as_slice(), body.tail.as_deref()) {
-            ([], tail) => tail,
-            ([Stmt::Return(value)], None) => Some(value),
-            ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => Some(value),
-            _ => None,
+        let Ty::FunctionPointer(contract) = &sig.params[policy].ty else {
+            unreachable!("checked policy parameter");
+        };
+        let call = if contract.result == sig.result {
+            match (body.statements.as_slice(), body.tail.as_deref()) {
+                ([], tail) => tail,
+                ([Stmt::Return(value)], None) => Some(value),
+                ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => {
+                    Some(value)
+                }
+                _ => None,
+            }
+        } else {
+            let paths = crate::check::function_pointers::policy_result_wrapping(
+                self.program,
+                &contract.result,
+                &sig.result,
+            )
+            .expect("checked wrapping relay");
+            (|| {
+                let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
+                    ([], Some(tail)) => (None, tail),
+                    ([Stmt::Return(value)], None) => (None, value),
+                    ([Stmt::Let { local, value }], Some(tail)) => (Some((*local, value)), tail),
+                    _ => return None,
+                };
+                let ExprKind::Match {
+                    value,
+                    dereferences: 0,
+                    consuming: true,
+                    arms,
+                } = &matched.kind
+                else {
+                    return None;
+                };
+                if arms.len() != 2
+                    || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
+                        .into_iter()
+                        .zip(paths)
+                        .all(|(tag, path)| {
+                            arms.iter().any(|arm| {
+                                arm.test == crate::ir::MatchTest::Variant(tag)
+                                    && self.verify_policy_arm(arm, tag, &path)
+                            })
+                        })
+                {
+                    return None;
+                }
+                match seed {
+                    Some((local, call)) if forwarded(value, local) => Some(call),
+                    None => Some(value.as_ref()),
+                    _ => None,
+                }
+            })()
         };
         let valid = call.is_some_and(|call| {
             let ExprKind::Call {
@@ -45,10 +94,75 @@ impl FunctionChecker<'_> {
             return Err(Diagnostic::new(
                 span,
                 "T010",
-                "opaque policy output currently requires forwarding the owned parameters directly to the callback and returning its result",
+                "opaque policy output currently requires forwarding the owned parameters directly to the callback and returning or wrapping its result",
             ));
         }
         Ok(())
+    }
+
+    fn verify_policy_arm(
+        &self,
+        arm: &crate::ir::Arm,
+        tag: crate::ir::Tag,
+        path: &[crate::ir::borrowing::Component],
+    ) -> bool {
+        use crate::ir::{MatchTest, PatternProjection, borrowing::Component};
+        let [binding] = arm.bindings.as_slice() else {
+            return false;
+        };
+        if arm.guard.is_some()
+            || !arm.body.statements.is_empty()
+            || binding.discard
+            || binding.passing != Passing::Take
+            || binding.projection != [PatternProjection::Variant(tag)]
+            || arm.tests.iter().any(|test| {
+                !test.projection.is_empty()
+                    || test.borrow.is_some()
+                    || test.kind != MatchTest::Variant(tag)
+            })
+        {
+            return false;
+        }
+        let Some(ExprKind::Construct {
+            tag: output,
+            payload: Some(payload),
+        }) = arm.body.tail.as_deref().map(|tail| &tail.kind)
+        else {
+            return false;
+        };
+        if *output != tag {
+            return false;
+        }
+        let mut owner = payload.as_ref();
+        for field in path {
+            let (Component::Field(index), ExprKind::Record { fields }) = (field, &owner.kind)
+            else {
+                return false;
+            };
+            let mut next = None;
+            for (field, value) in fields {
+                if field == index {
+                    next = Some(value);
+                } else if !matches!(
+                    value.kind,
+                    ExprKind::Int(_)
+                        | ExprKind::NumericLiteral
+                        | ExprKind::Float(_)
+                        | ExprKind::Bool(_)
+                        | ExprKind::Unit
+                ) {
+                    return false;
+                }
+            }
+            let Some(next) = next else {
+                return false;
+            };
+            owner = next;
+        }
+        while let ExprKind::Move(inner) | ExprKind::Copy(inner) = &owner.kind {
+            owner = inner;
+        }
+        matches!(owner.kind, ExprKind::Local(local) if local == binding.local)
     }
 
     pub(super) fn function_value(&mut self, span: Span) -> Result<Expr> {

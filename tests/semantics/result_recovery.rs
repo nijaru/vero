@@ -204,8 +204,20 @@ fn imported_policy_returns_owned_success_and_refusal_in_separate_arms() {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"20\n10\n10\n20\n30\n",
+        b"20\n10\n10\n20\n30\n40\n",
         b"",
+    );
+
+    let wrapped = "deref refusal.item.target = 43";
+    let invalid = source.replace(wrapped, &format!("backing = 8; {wrapped}"));
+    assert_ne!(invalid, source);
+    let entry = directory.write("main.vro", &invalid);
+    let error = vero::compile(&entry)
+        .err()
+        .expect("wrapper must retain the loan");
+    assert!(
+        error.contains("B002: live loan") && error.contains("backing = 8"),
+        "{error}"
     );
 
     for target in ["deref row.target = 31", "deref row.target = 41"] {
@@ -221,6 +233,27 @@ fn imported_policy_returns_owned_success_and_refusal_in_separate_arms() {
                 "{error}"
             );
         }
+    }
+}
+
+#[test]
+fn policy_wrapper_must_keep_the_tag_and_not_run_extra_effects() {
+    let source = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
+    let reconstruct = "Err(item) => { Err(Refused { item, reason: 9 }) }";
+    for replacement in [
+        "Err(item) => { Ok(item) }",
+        "Err(item) => { Err(Refused { item, reason: reason() }) }",
+    ] {
+        let modified = source.replace(reconstruct, replacement);
+        assert_ne!(modified, source);
+        let modified = format!("{modified}\nfn reason() -> I64 {{ let _ = print_i64(9); 9 }}");
+        let error = check_source(&modified).err().expect("effect or tag change");
+        assert_eq!(error.code, "T010", "{}", error.message);
+        assert!(
+            error.message.contains("returning or wrapping its result"),
+            "{}",
+            error.message
+        );
     }
 }
 

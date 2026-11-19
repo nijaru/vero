@@ -105,8 +105,10 @@ route also needs target adaptation. The two-input control now specializes
 `first[T,U](T,U) -> T` and `second[T,U](T,U) -> U` to the same concrete
 pointer using their checked publication obligations. Both actual argument loans
 remain possible at the indirect call, regardless of which formal type the named
-function returns. Generic composition beyond returning the policy's result unchanged
-still needs qualification.
+function returns. A generic helper can match the policy result and add a record
+wrapper and scalar metadata while preserving the tag and owner. The fixed fold
+still needs to carry additional owners (the accepted prefix and deferred tail)
+through this boundary before introducing the loop.
 Keep retry of the original refused owner and abandonment with exact cleanup as
 acceptance controls. Add the full fold and then lending as their dependencies become
 available; do not bypass generic destruction through special collection permissions.

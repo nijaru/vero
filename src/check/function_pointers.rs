@@ -63,7 +63,8 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         }
     }
     let (index, contract) = policy?;
-    (contract.result == sig.result
+    ((contract.result == sig.result
+        || policy_result_wrapping(program, &contract.result, &sig.result).is_some())
         && sig
             .params
             .iter()
@@ -72,6 +73,26 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
             .map(|(_, param)| &param.ty)
             .eq(contract.params.iter()))
     .then_some(index)
+}
+
+// Paths within each Result payload. A wrapper may only add hook-free records
+// around the corresponding whole owner; it cannot move owners across tags.
+pub(super) fn policy_result_wrapping(
+    program: &CheckedProgram,
+    source: &Ty,
+    destination: &Ty,
+) -> Option<[Vec<crate::ir::borrowing::Component>; 2]> {
+    let (Ty::Result(ok, error), Ty::Result(out_ok, out_error)) = (source, destination) else {
+        return None;
+    };
+    let path = |input: &Ty, output: &Ty| {
+        if !matches!(input, Ty::Parameter(_)) {
+            return None;
+        }
+        let (owner, fields) = whole_result_path(program, output)?;
+        (owner == *input).then_some(fields)
+    };
+    Some([path(ok, out_ok)?, path(error, out_error)?])
 }
 
 fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContract) -> bool {
@@ -94,31 +115,34 @@ fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContrac
 }
 
 fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
+    whole_result_path(program, result).is_some()
+}
+
+fn whole_result_path(
+    program: &CheckedProgram,
+    result: &Ty,
+) -> Option<(Ty, Vec<crate::ir::borrowing::Component>)> {
+    use crate::ir::borrowing::Component;
     let mut ty = result.clone();
-    let mut depth = 0;
+    let mut path = vec![];
     while let Ty::Record(id, _) = ty {
-        depth += 1;
-        if depth > super::aliases::MAX_EXPANDED_NODES {
-            return false;
-        }
-        if program.destructor(&ty).is_some() {
-            return false;
+        if path.len() >= super::aliases::MAX_EXPANDED_NODES || program.destructor(&ty).is_some() {
+            return None;
         }
         let mut selected = None;
         for field in 0..program.records[id].fields.len() {
             let child = program.field_type(&ty, field);
             if (program.contains_borrow(&child) || program.needs_drop(&child))
-                && selected.replace(child).is_some()
+                && selected.replace((field, child)).is_some()
             {
-                return false;
+                return None;
             }
         }
-        let Some(child) = selected else {
-            return false;
-        };
+        let (field, child) = selected?;
+        path.push(Component::Field(field));
         ty = child;
     }
-    matches!(ty, Ty::Parameter(_))
+    matches!(ty, Ty::Parameter(_)).then_some((ty, path))
 }
 
 fn visit_contracts<'a>(

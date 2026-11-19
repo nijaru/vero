@@ -17,6 +17,14 @@ pub fn choose[T](policy: fnptr(T, T) -> Result[T, Refused[T]], first: T, second:
     policy(first, second)
 }
 
+pub fn explain[T](policy: fnptr(T) -> Result[T, T], row: T) -> Result[T, Refused[T]] {
+    let outcome = policy(row)
+    match move outcome {
+        Ok(item) => { Ok(item) },
+        Err(item) => { Err(Refused { item, reason: 9 }) },
+    }
+}
+
 pub fn fresh[T](policy: fnptr() -> T) -> T {
     return policy()
 }
