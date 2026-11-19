@@ -203,11 +203,20 @@ impl Elaborator<'_> {
             (Ty::FunctionPointer(a), Ty::FunctionPointer(c))
                 if a.params.len() == c.params.len() =>
             {
-                for (a, c) in a.params.iter().zip(&c.params) {
+                for (param, other) in a.params.iter().zip(&c.params) {
+                    // A whole type slot can take the complete type from a
+                    // fixed pointer input, not just its shape. A quantified
+                    // input cannot lend its binder to an outer type slot.
+                    if c.origin_count == 0 {
+                        self.bind_fixed_pointer_input(param, other)?;
+                    }
+                    if a.origin_count == 0 {
+                        self.bind_fixed_pointer_input(other, param)?;
+                    }
                     match relation {
-                        Relation::Shape => self.constrain_shape(a, c, span)?,
+                        Relation::Shape => self.constrain_shape(param, other, span)?,
                         Relation::Forward => {
-                            self.constrain_components(c, a, span, Relation::Forward)?;
+                            self.constrain_components(other, param, span, Relation::Forward)?;
                         }
                     }
                 }
@@ -259,6 +268,16 @@ impl Elaborator<'_> {
         } else {
             Err(self.mismatch(span, actual, expected))
         }
+    }
+
+    fn bind_fixed_pointer_input(&mut self, slot: &Ty, input: &Ty) -> Result<()> {
+        if let Ty::TypeVariable(variable) = self.resolved(slot) {
+            let input = self.resolved(input);
+            if !input.has_variables() && !crate::check::callable::free_invocation_origins(&input) {
+                self.components.bind_fixed(variable, &input)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn joined(&mut self, left: &Ty, right: &Ty, span: Span) -> Result<Ty> {

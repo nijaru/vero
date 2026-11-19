@@ -853,9 +853,9 @@ This does not equate Never with I64 or use a private body's divergence as proof.
 Ordinary context still infers unresolved source arguments, including components
 of an uninhabited result. Nested callback inputs adapt in the opposite direction
 to results; reference referents and stored nominal/container arguments remain invariant.
-A fixed expected pointer type can infer a named item's whole generic input
-type, including its enclosing origins. This does not make those origins fresh
-per invocation.
+A fixed pointer input can supply a whole generic type argument, including its
+enclosing origins, when forming a named function value or passing a callback to a
+generic helper. Those origins do not become fresh per invocation.
 
 The implemented boundary includes finite borrowed reference/view/record contracts,
 generic read-only shells such as `fnptr(&T) -> &T`, finite exclusive references,

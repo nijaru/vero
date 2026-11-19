@@ -36,6 +36,31 @@ fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
 }
 
 #[test]
+fn generic_dispatch_infers_a_borrowing_owned_input_from_the_callback() {
+    let source = r#"
+struct Row['a] { target: &'a mut I64 }
+impl['a] Drop for Row['a] {
+    fn drop(self: &mut Row['a]) { *self.target = *self.target + 1 }
+}
+fn consume[T](item: T) {}
+fn dispatch[T](callback: fnptr(T) -> void, item: T) { callback(item) }
+fn exercise['a](row: Row['a]) {
+    let callback = consume[Row['a]]
+    dispatch(callback, row)
+}
+fn main() -> I64 {
+    var count = 0
+    exercise(Row { target: &mut count })
+    assert(count == 1)
+    0
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "generic-dispatch-fixed-origin");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_once() {
     for source in [
         "fn plus(x:I64)->I64{x+1}\nfn minus(x:I64)->I64{x-1}\nfn main()->I64{var f:fnptr(I64)->I64=plus;let copy=f;f=minus;copy(f(7))}",
