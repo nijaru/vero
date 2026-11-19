@@ -71,7 +71,7 @@ enum WorkflowError {
 fn has_second_value(document: ref records.Document) -> bool {
     match document.find("b") {
         Some(value) => records.equal(value.as_bytes(), b"25"),
-        None => false,
+        .None => false,
     }
 }
 
@@ -126,7 +126,7 @@ fn failed_summary_retains_work() -> Result[bool, WorkflowError] {
     let overflow = match cause { SummaryCause.Sum(NumericError.Overflow) => true, _ => false }
     let retained = match document.find("b") {
         Some(value) => records.equal(value.as_bytes(), b"1"),
-        None => false,
+        .None => false,
     }
     let next = policy_document(b"c=30\n").map_err(.Input)?
     let selected = through_policy(ref next, mut keep).map_err(.Summary)?

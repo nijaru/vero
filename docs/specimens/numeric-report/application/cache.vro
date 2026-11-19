@@ -28,7 +28,7 @@ where C: fn(T) -> F, F: fn(ref T) -> bool, P: mut fn() -> void {
     fn accepts(ref self: Self, value: ref T) -> bool {
         match self.selected.as_ref() {
             Some(ref selected) => selected(value),
-            None => false,
+            .None => false,
         }
     }
 }

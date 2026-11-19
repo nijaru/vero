@@ -76,6 +76,12 @@ scalar target type. Acquiring an affine reference field through an owned Drop
 ancestor remains forbidden; borrowed decomposition can alias its actual descriptor
 slot without extracting it.
 
+With `var parent: mut int = mut count`, both `let mut child = parent` and
+`let mut child: int = parent` lend the referent. `let mut child: mut int = parent`
+rejects rather than borrowing the descriptor slot. `let mut slot: mut int = mut parent`
+lends that slot and permits initialized descriptor exchange; it needs `var parent`.
+Plain `let child: mut int = parent` still transfers the descriptor.
+
 A failed guard must not fabricate a provisional-slot escape error or erase a
 published target loan. This negative keeps a real payload view across another
 candidate's exclusive acquisition:
@@ -449,8 +455,11 @@ fn releasing_claims() -> bool {
 ```
 
 The first refusal is required because the named alias still retains a claim;
-ordinary drop cannot pretend to release it. Explicit move releases that claim before
-unique recovery. Do not describe managed Copy as effect-free or as
+ordinary drop cannot pretend to release it. Replacing `drop(alias)` with
+`let _ = alias` must also warn and still refuse recovery. Replacing `drop(move alias)`
+with `let _ = move alias` releases the original claim without a warning, before
+unique recovery. A scalar `let _ = n` does not acquire the managed-owner warning.
+Do not describe managed Copy as effect-free or as
 arbitrary deep cloning. Fresh values and forced moves do not warn. A rigid unknown T
 that transfers does not acquire the warning at a later Copy specialization; a
 T:Copy body that actually duplicates can warn at its definition.
@@ -1188,7 +1197,11 @@ Cover the same binding in a single-arm match, a nested record shorthand, a writa
 leaf, a for pattern and an ordinary declaration without else. Warn whenever the
 nearest visible declaration is a named constant or const parameter, regardless of
 case; an intervening ordinary local hides that constant. Ordinary variable
-shadowing does not trigger this warning. Without a constant collision, irrefutable
+shadowing does not trigger this warning. In a match on `Option`, a bare `None`
+after `Some(_)` is still a binding and warns about the visible empty variant;
+before `Some(_)` it also makes that arm unreachable. Neither `.None` nor
+`Option.None` introduces a binding or triggers this warning. An imported empty
+variant behaves like the prelude variant, not like a special keyword. Independently, irrefutable
 if-let/while-let/let-else heads still warn, including jointly exhaustive alternatives
 and fixed-integer full ranges. The irrefutable-head warning does not apply to
 declarations without else, for patterns, or a proved-uninhabited scrutinee.
@@ -1469,9 +1482,9 @@ retain ordinary reference adjustment, while expressions gain no reference coerci
 Mark[T=i64] distinguishes receiving an already-applied Mark[u8] context from creating
 a separate qualified Mark.Item application. The former keeps u8 even for its
 constructor function value; the latter infers typed payloads before using an eligible
-default for an unresolved root. A default can expose a contextual case's identity,
-not reopen an already inferred reference payload. A bare `.None` still cannot
-choose a missing element type. The whole examples remain uncompiled/unexecuted.
+default for an unresolved root. That fallback cannot discover a contextual case's
+nominal identity or reopen an already inferred reference payload. A contextual
+`.None` still cannot choose a missing element type. The whole examples remain uncompiled/unexecuted.
 
 ## Origin inference and explicit dependencies
 
@@ -1573,18 +1586,22 @@ fresh invocation scopes: their inputs/results do not join the enclosing function
 candidate set. Erased static alias arguments do not supply an all-static fallback;
 retained input requirements may prove a surviving candidate static. If every actual
 candidate is static and there is no implicit borrowed receiver, use static. A pointer
-with no candidate still has no source. Without contextual origin information, a
-noncapturing literal with an elided view result and a static-only input chooses its
-implicit receiver. An independently expected static-result pointer can instead
-complete the omitted origin inside a written view type; favorable body inspection
-cannot manufacture that expectation. Require this annotation-preserving case:
+with no candidate still has no source. For result-origin elision, a noncapturing
+literal supplies no implicit environment candidate, whether explicitly empty or
+inferred empty. An independently expected static-result pointer can also complete
+the omitted origin inside a written view type; favorable body inspection cannot
+manufacture that expectation. Require this annotation-preserving case:
 
 ```vero
 let get: fnptr(ByteView[origin static]) -> ByteView[origin static] =
     fn [](data: ByteView[origin static]) -> ByteView { data }
 ```
 
-The result retains static backing whether its type annotation is present or omitted. A local
+The result contract is static whether the binding annotation is present or omitted,
+and when the empty capture list is omitted too. Without any input candidate,
+`fn []() -> ByteView { b"ok" }` requires a named result origin even though the
+body returns literal backing. A shared callable bound still has an environment
+receiver candidate; do not treat an arbitrary `F: fn(...)` as a pointer. A local
 descriptor containing static data, or a local T satisfying T: origin static, does not make
 its outer storage reference static.
 
@@ -1934,6 +1951,13 @@ and unrequested tail owners each drop once; tail disposal must not invoke map.
 Direct Copy Count input leaves the original position unchanged; mut advances that
 same cursor. Do not read a parent counter while any retainer could still borrow it.
 
+The numeric report's [`visit_lending`](specimens/numeric-report/application/lending.vro)
+acquires `mut L` as its loop source. The forwarding implementation yields precisely
+`L.Item[origin call]` for each fresh borrow; an item retaining that borrow blocks the
+next call just as it does on `L` directly. Ending the loop on a callback error drops
+the forwarding descriptor, not the caller's lender. The caller may resume the
+same lender once the exclusive access has ended.
+
 The lending selector returns a non-Copy invariant family item after rejecting and
 completely cleaning earlier candidates. Its short-lived predicate/configuration can
 end before that result; the source cannot. Preserve the predicate's fresh-family
@@ -2102,9 +2126,10 @@ Likewise a rigid outer T or associated projection is not an inference hole, and 
 unconstrained Result error cannot become never merely to complete an application.
 
 The complete contextual_defaults driver also separates two staging paths.
-An outer keep default Mark[i64] unlocks `.Item(number)`: the ordinary scalar
-payload snapshots 7, and writing number to 8 afterward is legal. Changing that
-payload to ref number rejects; fallback cannot turn a reference into an int. In
+Direct `keep(.Item(number))` rejects: the outer keep default Mark[i64] cannot
+supply the nominal case identity. The explicit `let item: Mark[i64] = .Item(number)`
+fixes that identity and the scalar payload snapshots 7; writing number to 8 afterward
+is legal. Changing that typed payload to `ref number` rejects. In
 `keep(Mark.Item(ref number))`, the independently qualified constructor supplies
 its identity immediately and infers a reference payload before fallback; that
 descriptor observes 8 and must retain its real loan. Moving the write after this
@@ -2256,6 +2281,12 @@ already nonzero status. Traps acquire no flush/unwind promise. Display accepts v
 text fragments; allocation refusal must not leave invalid Text, while byte IO failure
 may accept a prefix inside a scalar. Stored interpolation owns a snapshot, releases
 source loans, renders fields left-to-right with per-field cleanup, and may allocate.
+If formatting the first field in `f"{first()}{second()}"` refuses, `second()` does not
+run. In `print(first(), second(), sep: "")`, both arguments are prepared before
+any formatting; refusal from the writer can also leave a visible prefix. The
+[`print_count` route](specimens/numeric-report/application/calls.vro) needs no owned
+snapshot, unlike the resumable text report. These are distinct contracts, not
+interchangeable lowerings.
 
 Range controls include inverted ascending bounds (empty), inclusive primitive maximum
 (no maximum+1), a full-domain traversal without an int-sized exact-length promise,
@@ -2508,8 +2539,13 @@ The skip case never invokes the consuming body but destroys its receipt once.
 repeat returns snapshots 1,2 from one mutable callback. twice_owned requires Copy
 and invokes two acquired copies of an empty consuming environment; its caller can
 then force-move the original for a final call. Reuse after that move rejects.
-An affine receipt callback cannot satisfy the Copy bound. Capture cleanup follows
-construction order whether invoked or skipped.
+An affine receipt callback cannot satisfy the Copy bound. For a cleanup-order
+mutation of `skipped`, let two independent owned guards append `A` and `B`,
+respectively, on destruction. Construct them in that order, then add a third
+initializer that can refuse. Both skip and interrupted construction log `BA`.
+If a consuming invocation returns the actual `A` guard, only `B` drops inside
+that invocation. A record captured as one guard still drops its fields in declaration
+order.
 
 A callback return or ? targets that callback's WorkError result; the outer helper
 then wraps OutputError. Neither lexical Result recovery nor visual nesting adds
@@ -2844,7 +2880,8 @@ Combine these cases with distinct failure and lifecycle risks:
   capture into an inner environment requires consuming the outer environment;
   borrowing an outer slot cannot let the child escape that slot's cleanup.
 - Explicit [owner] acquires the entire owner, including unused fields. Uncalled
-  environments still run those fields' real cleanup in construction order.
+  environments still run that owner's normal field cleanup. Its capture slot is
+  destroyed in reverse order relative to the other captures.
   Captured owning fields change their destruction point; do not describe transfer
   as a cleanup-neutral shared borrow. Ancestor Drop and held-result rules still apply.
 
@@ -3038,7 +3075,7 @@ choose operation context or preserve an input absent from their payload.
 
 The numeric report converts a missing field explicitly with
 `doc.find(name).ok_or(ReadError.Missing(name))?`. Keep the error's policy visible,
-without Option propagation or implicit conversion. The error-composition program's
+without Option-to-Result propagation or implicit conversion. The error-composition program's
 optional_adapter compares eager conversion with a local deferred-body helper over
 affine input/error tickets. Some retains the input and destroys the unused error or
 callback captures before returning; None returns the actual error for later disposal.

@@ -131,7 +131,9 @@ These additional controls cover:
 - [calls.vro](calls.vro): ordinary helper extraction, explicit policy forwarding,
   borrowed Text presentation, Option propagation, typed packs and canonical defaults.
   messages propagates actual allocation refusal from Text copies/interpolation as
-  MessageError.Allocation and output errors as MessageError.Output.
+  MessageError.Allocation and output errors as MessageError.Output. `print_count`
+  renders the same count line directly into stdout without building an owned Text;
+  its returned error is only the sink error, which can follow a partial write.
   [api.vro](api.vro) re-exports canonical identities.
 - [interfaces.vro](interfaces.vro): full-arity universal counter contracts at scalar
   and affine record inputs. An empty traversal still destroys its acquired threshold.

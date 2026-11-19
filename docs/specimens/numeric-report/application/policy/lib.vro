@@ -54,17 +54,17 @@ impl Plan {
         var index: int = 0
         while index < self.steps.len() {
             match mut self.steps[index] {
-                Step.Minimum(minimum) => {
-                    if value < deref minimum { return false }
+                Step.Minimum(mut minimum) => {
+                    if value < minimum { return false }
                 },
-                Step.Budget(remaining) => {
-                    if deref remaining == 0 { return false }
-                    deref remaining -= 1
+                Step.Budget(mut remaining) => {
+                    if remaining == 0 { return false }
+                    remaining -= 1
                 },
-                Step.EveryNth { stride, cursor } => {
-                    deref cursor += 1
-                    if deref cursor != deref stride { return false }
-                    deref cursor = 0
+                Step.EveryNth { stride: mut stride, cursor: mut cursor } => {
+                    cursor += 1
+                    if cursor != stride { return false }
+                    cursor = 0
                 },
             }
             index += 1

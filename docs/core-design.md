@@ -131,7 +131,7 @@ adding an alternative interpretation beside it.
 | Numerics and layout | Explicit widths/conversions, checked integer arithmetic in every build mode and strict FP; target-relative layout is not an automatic foreign ABI |
 | Static computation | Explicitly eligible scalar const functions reuse checked integer/Boolean calculations; no body-inferred eligibility, symbolic function evaluation or unrestricted staging |
 | Modules | Directory-owned identity/privacy and explicit dependency-root exports; build-declared roots, not path knowledge, define external visibility |
-| Extension architecture | Access, concurrent sharing, representation/address spaces and supported operations are independent proofs; closed operational ceilings are a direction, not yet source syntax |
+| Extension architecture | Access, concurrent sharing, representation/address spaces and supported operations are independent proofs |
 
 The [place-binding leaf](#place-binding-leaves) is one such design choice: a body
 can name the target without changing the reference input or adding a calling
@@ -520,12 +520,14 @@ A single borrowed leaf in a local declaration fixes its initializer's reference
 input. `let ref alias = owner` uses ordinary shared-input borrowing. The explicit
 mut leaf also requests exclusive borrowing: `let mut alias: T = item` may borrow
 writable item:T without repeating mut on the initializer. A matching shared
-reference is acquired ordinarily; the explicit mut leaf requests a child from a
-matching exclusive descriptor place. Computed/moved references forward. Otherwise
-the mut leaf may borrow its written initializer only at the requested target type;
-it does not peel arbitrary reference layers. mut descriptor still selects metadata
-storage, while mut deref descriptor explicitly selects its target. These local
-borrows activate immediately, never as call reservations.
+reference is acquired ordinarily. For a known exclusive descriptor place used as the
+initializer, a mut leaf selects the immediate referent before checking its target
+annotation. An annotation cannot redirect that borrow to the descriptor slot. Write
+`let mut slot = mut descriptor` to borrow the slot itself, or `mut deref descriptor`
+to borrow the referent explicitly. Computed and explicitly moved references forward.
+For other places the mut leaf may borrow the written place at its requested target
+type, including ordinary slice projection; it does not peel arbitrary reference layers.
+These local borrows activate immediately, never as call reservations.
 
 In a pattern, establish leaf inputs after reference-matching adjustment. A ref leaf
 requires a shared reference, a mut leaf an exclusive one; acquire it ordinarily and
@@ -641,17 +643,20 @@ warns unless must-use already rejects it; `let _ =` or a binding acknowledges it
 A direct unused marked nominal or alias remains an error. This warning is not
 must-use propagation: it does not inspect aggregate contents and does not replace
 cleanup or completion. [Pattern diagnostics](#5-matching-destructuring-and-control-flow)
-also specify default-on warnings for constant-shadowing bindings and irrefutable
-conditional heads; those do not reinterpret names or turn otherwise valid source
-into an error.
+also specify default-on warnings for bindings shadowing constants or empty variants,
+and for irrefutable conditional heads. They do not reinterpret names or turn
+otherwise valid source into an error.
 
 ### Duplicated-owner diagnostics
 
 Resolved standard drop, Shared.try_unwrap and Text.try_into_bytes calls emit a
 default-on warning when their frozen acquisition duplicates a named Copy source
-that remains live:
+that remains live. A direct `let _ = place` also warns when it copies a named
+`Shared`, `Weak` or `Text` (including transparent aliases), rather than disposing
+of that handle. This discard check does not inspect private or aggregate structure
+or presume that a generic `Copy` bound entails reference counting.
 
-- drop cleans the acquired duplicate, not the original. Managed Copy can retain/
+- `drop` and `let _ =` clean the acquired duplicate, not the original. Managed Copy can retain/
   release backing or trap on count overflow; do not call it effect-free.
 - Unique recovery leaves the original claim alive. It prevents unique Shared
   extraction if invocation is reached, and can prevent managed Text backing recovery.
@@ -660,7 +665,7 @@ that remains live:
 Suggest an explicit move only when ordinary ownership, field and loan checks allow
 it, never moving out of a borrowed target. Imports/aliases preserve declaration
 identity; an unrelated user function named drop does not trigger this diagnostic.
-Warn once per written call from the frozen definition-time plan, not specialization:
+Warn once per written site from the frozen definition-time plan, not specialization:
 an unknown rigid T that transfers does not warn merely because a later substitution
 is Copy. Fresh owned results and explicit transfers do not warn. These are diagnostics,
 not consuming-method magic, a Copy exception or a change to lexical cleanup.
@@ -684,7 +689,8 @@ cannot rebuild it. Moving a zero-field affine record does not restore it vacuous
 
 Repair requires writable retained storage. Evaluate the RHS first, then resolve
 the destination once, check its access and displaced cleanup, destroy the old
-initialized contents, and install. No replacement occurs on a noncontinuing
+initialized contents, and install. A refusing RHS propagated with `?` wins before
+destination effects or bounds checks. No replacement occurs on a noncontinuing
 preparation path; completed RHS effects and moves are not rolled back. Conditional
 presence is not absence: overwrite destroys an old value exactly on paths where
 it exists. Joins and loop backedges preserve initialization and loan alternatives;
@@ -1127,12 +1133,16 @@ elision, and an incompatible body never triggers selection of a different defaul
 
 An outer origin is not a reference discovered inside a field, Box, or opaque family.
 Receivers and equivalent free parameters follow the same rules. Hidden captures are
-not candidates. A callable bound, opaque callable bound, or literal with an implicit
+not candidates. A callable bound, opaque callable bound, or literal with an available
 shared/exclusive environment receiver uses that receiver's existing fresh invocation
 origin when explicit inputs contribute no nonstatic candidates and context has not
-already completed the literal's relationship. Static-only labels
-therefore do not displace environment lending. If any nonstatic explicit-input
-candidates exist, use the ordinary rules above, even when they diagnose or select a
+already completed the literal's relationship. A literal with no captured paths or
+initializers supplies no implicit receiver candidate (including `fn[]` and inferred-empty
+captures); determine emptiness from the capture list and free-place selection, not
+from the returned value. A written environment receiver remains available. Static-only
+inputs therefore do not displace environment lending when a receiver is available.
+If any nonstatic explicit-input candidates exist, use the ordinary rules above,
+even when they diagnose or select a
 relation the body cannot satisfy. Do not retry with the environment. An owned
 receiver or environment-free function pointer supplies no such origin.
 
@@ -1938,11 +1948,13 @@ bitwise operator. Declarations without an else, for loops and catch handlers req
 irrefutable patterns; declarations with else, match, if-let and while-let admit
 refutable patterns.
 
-A binding leaf that shadows a named value constant or const parameter emits a
-default-on warning: it binds a new local, never tests that constant's value. Resolve
-the nearest visible declaration before introducing the pattern's bindings; do not
-use capitalization or search hidden outer declarations. Apply this to explicit,
-shorthand and writable binding leaves in every pattern context. Named-constant
+A binding leaf that shadows a named value constant, const parameter or visible
+empty enum variant (including a prelude or imported constructor) emits a default-on
+warning: it binds a new local, never tests that value or case. For a case test, use
+`.Case` or the qualified variant path. Resolve the nearest visible declaration before
+introducing the pattern's bindings; do not use capitalization or search hidden outer
+declarations. Apply this to explicit, shorthand and writable binding leaves in every
+pattern context. Named-constant
 patterns are not included; use an ordinary equality condition or a match guard with
 a differently named binding when a constant comparison is intended.
 
@@ -2776,6 +2788,12 @@ impl[origin d, I: Iterator] Iterator for mut[d] I {
     type Item = I.Item
     fn next(mut self: Self) -> Option[Self.Item] { self.next() }
 }
+impl[origin d, L: Lender] Lender for mut[d] L {
+    type Item[origin a] = L.Item[origin a] where Self: origin a
+    fn next[origin a](self: mut[a] Self) -> Option[Self.Item[origin a]] {
+        Lender.next[origin a](mut deref self)
+    }
+}
 impl[I: Iterator] IntoIterator for I {
     type Item = type[I as Iterator].Item
     type Iter = I
@@ -2787,7 +2805,11 @@ An ordinary Iterator's Item is independent of the fresh next-call receiver.
 Fallible sources may use Result[T,E] as that ordinary item. Lender may index its
 whole item by the receiver origin, including any success or error references.
 A retained error can therefore prevent retry just as a retained successful item can.
-For-loops do not implicitly propagate or discard Result items.
+The forwarding Lender reborrows at the invocation origin, not at the descriptor's
+stored origin: `mut[d] L: origin a` implies `origin d: a`, and formation of
+`mut[d] L` requires `L: origin d`. Thus `L.Item[origin a]` is in domain and no
+variance of the item family is needed. For-loops do not implicitly propagate or
+discard Result items.
 
 The target-bound self names the stored mut I descriptor. Dot lookup selects its
 already matching I receiver before borrowing the wrapper's metadata slot; it does
@@ -3603,8 +3625,9 @@ mut-callable.
 A consuming invocation acquires the environment by the ordinary rule: it may
 invoke a duplicate when Copy is proved. `(move callback)(...)` explicitly invalidates
 even a Copy environment. A callback owns its captures even when never invoked;
-skipping it still destroys those captures. Capture slots clean up in construction
-order after outgoing values are protected; record fields instead keep declaration
+skipping it still destroys those captures. Remaining capture slots clean up in reverse
+construction order after outgoing values are protected. This unwinds acquisitions
+in the same order as interrupted construction. Record fields instead keep declaration
 order even when their initializers were written in another order. Escape analysis cannot
 choose a different source capture policy.
 
@@ -3950,7 +3973,8 @@ Normal exits destroy initialized owners exactly once, excluding transferred valu
 Locals drop in reverse declaration order; owned parameters follow locals in reverse
 parameter order, with each parameter's default auxiliaries immediately afterward
 as specified by [value defaults](#value-defaults-and-call-shape-contracts);
-record/tuple fields and active variant payload fields in declaration order; list/array elements in ascending index order; captures in construction order.
+record/tuple fields and active variant payload fields in declaration order;
+list/array elements in ascending index order; captures in reverse construction order.
 For consuming invocation, the closure environment or nominal callable is the
 distinguished first receiver: after locals, destroy remaining ordinary parameters
 in reverse position order, then the remaining consumed environment. A shared/exclusive
@@ -4222,8 +4246,9 @@ nonfinite input is OutOfRange. For example u8.try_from(-0.5) is OutOfRange while
 try_from_trunc(-0.5) succeeds with zero. u8.try_from(255.5) is OutOfRange, not Inexact.
 Targets unable to preserve these contracts diagnose rather than relax them.
 
-Precedence, high to low: postfix calls/fields/index, prefix, */%, +-, shifts,
-bitwise &, ^, |, comparisons, and, or, range ../..=, pipe, catch clauses. Comparisons do not chain. Formatting
+Precedence, high to low: postfix calls/fields/index, tight prefix (-, ~, deref,
+ref, mut, move), */%, +-, shifts, bitwise &, ^, |, comparisons, not, and, or,
+range ../..=, pipe, catch clauses. Comparisons do not chain. Formatting
 parenthesizes bitwise/comparison mixtures. Plain assignment is a statement with
 RHS-first preparation as in section 2; compound assignment uses section 6's
 place-first mutating-call contract. No result-location optimization may change
@@ -4503,6 +4528,10 @@ an owned valid Text snapshot on success, not a borrowed deferred plan. Literal p
 use ordinary text escapes; {{ and }} denote literal braces. Fields contain expressions, evaluated and rendered with Display left-to-right.
 Each field's formatting use and temporary cleanup complete before the next field.
 The result retains no loans to formatted inputs. Unmatched braces diagnose.
+For output that needs no owned snapshot, render fragments directly with a Display
+implementation or a borrowed `print` pack. A pack prepares all arguments before
+rendering; direct output may expose a prefix on refusal. Neither is an implicit
+lowering of owned interpolation.
 
 Allocating interpolation uses a TextBuilder sink whose Error is AllocationError;
 fragment growth and final freezing propagate that actual cause. Refusal discards the
@@ -4534,7 +4563,7 @@ fields and indexes: read().map_err(.Read)?; read()?.field. It adds no control-he
 cleanup boundary. Prefix try is not an alias in this intended language.
 
 The mechanism is the public standard protocol. Try, FromResidual and ControlFlow
-belong to std.ops; the first two are prelude traits. Elaboration uses those resolved
+belong to std.ops and are not in the prelude. Elaboration uses those resolved
 standard identities independently of imports or shadowing, while dispatch/ownership
 follow their ordinary coherent public implementations:
 
@@ -5257,7 +5286,7 @@ A read-only comparison can print; an unused checked addition can trap. In signed
 arithmetic, `(MAX + 1) - 1` traps whereas `MAX + (1 - 1)` need not. Fusion,
 reassociation and parallel execution require evidence for their actual operations,
 not mathematical laws inferred from an operator name or the absence of writes.
-In particular, Array.from_fn still selects the first failing index, invokes no
+In particular, Array.try_from_fn still selects the first failing index, invokes no
 later factories, and destroys the actual initialized prefix and acquired environment
 in their specified order. Eliminating array storage does not eliminate that protocol.
 
@@ -5355,20 +5384,13 @@ host reference as a universal pointer, narrow native integers silently, or treat
 contiguous Slice as a strided/tensor view. Specialization may choose a supported
 checked representation, not change generic acquisition or redo source acceptance.
 
-For operational restrictions, the selected direction is opt-in, closed ceilings
-for logical backing acquisition, host I/O, waiting and publication/shared mutation,
-with explicit target-operation requirements. Unknown behavior provides no restricted
-guarantee. No-allocation is not a promise of identical physical allocator calls;
-no-wait is not termination or a deadline. This rejects a general effect-row/handler
-system as a prerequisite, not as an impossible later design. The destruction-aware
-calculus, signature syntax, address-space formation and concurrent memory model are
-not yet source facilities; they remain excluded until specified and qualified.
 The four proof dimensions are architectural constraints, not new marker traits that
-users can assert without checking. Only selected omitted initializers contribute
-default-specific operations to a call. An explicit serial/device sink must not
-acquire an unused stdout initializer's hosted operations merely because that default
-is available. Its actual writer, rendering, acquisition and cleanup still need their
-own supported-operation proofs; this rule does not establish target portability.
+users can assert without checking. No source facility for declaring operational
+restrictions is selected; the [extension evaluation](roadmap.md#5-reconsider-excluded-extensions-only-at-their-boundaries)
+must account for acquisition, selected defaults, indirect calls and cleanup, not only
+the invoked body. An explicit sink skips the unused stdout initializer under the
+ordinary call rule; that does not establish portability of the selected writer,
+rendering operations or cleanup.
 
 Scope protection must precede destruction of every borrowed backing owner, including
 an owner captured by a callback that submits work and then returns. Joining only
@@ -5580,7 +5602,7 @@ allocation-reusing origin reset, nested higher-rank polymorphism, general associ
 type-level functions, user-defined indexing,
 arbitrary nominal conversions, casts, foreign exception interoperation/stack unwinding, macros, or implicit
 dynamic objects is part of this baseline. Prefix operators are -, not, ~, deref,
-ref, mut and move; there is no unary plus. Postfix ? uses the public carrier protocol;
+ref, mut and move; `not` binds below comparisons. There is no unary plus. Postfix ? uses the public carrier protocol;
 catch handles returned Result values. No separate throwing channel or try-block is
 included. Text/byte
 strings have no unescaped newline or raw-string alternative; f-strings produce

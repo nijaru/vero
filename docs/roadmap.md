@@ -147,6 +147,8 @@ program benefit or conflict justifies it, not to preserve an obsolete draft.
 | Broader reference transparency | The [selected reference-input contract](core-design.md#reference-inspection) remains the baseline. Broader operator read-through, automatic target snapshots and replacement descriptor syntax are unchosen. Compare concrete remaining friction in nested inspection, generic/helper extraction, captures, stored references and address spaces against explicit target access. Preserve actual leases and ordinary unknown-T ownership; compare complete semantics, not punctuation or a primitive-only exception. The [primary-source comparison](../comparisons/contracts.md#reference-transparency-and-source-clarity) separates current contracts from historical proposals and unfinished directions. |
 | Local type notation | Compare explicit operand annotations, named generics and anonymous bounded parameters through real numeric and callback helpers. Suffixes and expression match arms are already selected; they do not decide every ascription surface. |
 | Overloads | Establish public candidate formation, inference/literal interactions, ambiguity and callable-item identity on complete APIs before adoption. No borrow-failure retry, hidden clone or private-body selection. The baseline still has no overloads. |
+| Value-default scope | Compare fixed constant defaults and named wrappers with the full exact-item contract on [stored reporting policies](specimens/numeric-report/application/README.md#stored-policy-composition) and [default cleanup](design-witnesses.md#default-preparation-callable-shapes-and-everyday-output). Split `summarize`/`summarize_with` and stdout/explicit-sink printing; verify refusal ordering during wrapper extraction and count what mixed omissions still need. |
+| Managed ownership | Compare affine handles with explicit sharing against managed `Copy` on [registry recovery](specimens/stdlib/README.md#shared-registry-and-actual-owner-recovery) and [retained report text](specimens/text-records/README.md). Count explicit transfers versus actual sharing forks, preserve final-release publication, and qualify counter costs before choosing a new representation or concurrent handle. |
 | Rich format specifications | Default Display interpolation is selected. Compare typed presentation adapters with a format-specification DSL on real reports, including evaluation, errors, UTF-8 and allocation. Do not maintain two implicit ownership meanings for interpolation. |
 | Scoped resumable control | Compare a recursive push producer converted to lending pull access by a scoped one-shot handler versus a generator/state machine. Preserve suspended loans, handler reentrancy, yielded-view validity and ordered abandonment whose Drop publishes into a surviving pool. Include actual pending-prefix/completion retry without replaying the body and an explicit foreign callback barrier. General handlers are not the assumed destination; establish source/refactoring benefit and coherent ownership before adoption, then measure native costs. [Assessment](../comparisons/contracts.md#effects-failure-control-and-suspension). |
 
@@ -418,8 +420,8 @@ ordinary slice methods neither extend a temporary owner nor erase incoming ances
 Reference-only generics admit referent types without a Sized opt-out; written value
 positions publish their intrinsic layout requirements. The
 [pattern diagnostics](design-witnesses.md#pattern-binding-diagnostics) must surface
-constant-shadowing bindings and irrefutable conditional heads without changing
-pattern meaning or ordinary shadowing acceptance. The
+bindings shadowing constants or empty variants and irrefutable conditional heads
+without changing pattern meaning or ordinary shadowing acceptance. The
 [bulk-copy witnesses](design-witnesses.md#bulk-copying-and-reservation) and
 [reference-callable forwarding](design-witnesses.md#closures-and-opaque-adapters)
 also precede library stabilization: ordinary generic wrappers must preserve Copy
@@ -742,7 +744,7 @@ source forms or implemented capabilities.
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
 | Dynamic erasure | The [synchronous callback comparison](../comparisons/contracts.md#synchronous-event-composition) shows an application enum and owned erasure both support fresh borrowed events, private resource state, actual capacity refusal and removal through an unchanged generic host. Distinguish unchanged library source from unchanged concrete registration vocabulary. Evaluate assembly burden or genuinely independent runtime providers; compare separately owned backing and owned erasure. Settle allocator refusal, full invocation domains, actual loans and cleanup before selecting an API | A scalar report plan, private provider fields or runtime configuration alone requiring erased owners; universal trait objects or plugins as prerequisites |
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
-| Operational restrictions | Core selects opt-in closed ceilings as the extension direction, separate from access, concurrent sharing and representation. Specify their destruction-aware calculus and signature syntax using a host/restricted numeric scan, including an empty scan whose owned callback logs only on Drop, input acquisition, defaults, indirect calls, error paths and recursive cleanup. Unknown behavior grants no guarantee; no-wait is not a deadline | An already specified source effect facility, general inferred rows/handlers or one universal target execution model |
+| Operational restrictions | Compare opt-in closed ceilings with narrower operation-specific contracts, separate from access, concurrent sharing and representation. Use a host/restricted numeric scan, including an empty scan whose owned callback logs only on Drop, input acquisition, defaults, indirect calls, error paths and recursive cleanup. Unknown behavior grants no guarantee; no-wait is not a deadline | An already specified source effect facility, general inferred rows/handlers or one universal target execution model |
 
 Safe references need a documented operational memory model, not only consistent
 signatures and rejection examples. Start with a bounded single-threaded core that
@@ -786,11 +788,10 @@ The accepted [observable-work constraints](core-design.md#portable-execution-and
 permit routine automatic scheduling while retaining public ownership, failure and
 completion boundaries. Broad hardware intent does not require simultaneous backend
 delivery or lowest-common-denominator semantics.
-Core selects [four independent admission dimensions](core-design.md#portable-execution-and-observable-work)
-and closed operational ceilings as architectural constraints. Address-space source
-formation, the concurrent memory model and destruction-aware ceiling calculus still
-need concrete specifications; no accelerator API, scheduler or backend is delivered
-by choosing that direction.
+Core selects [four independent admission dimensions](core-design.md#portable-execution-and-observable-work).
+Address-space formation, the concurrent memory model and the mechanism for
+restricting operations still need specifications; this architecture does not deliver
+an accelerator API, scheduler or backend.
 
 Before stabilizing parallel/device interfaces, compare complete programs for
 map/reduction, stencils or simulation, structured-data processing, and irregular

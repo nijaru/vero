@@ -45,6 +45,11 @@ fn messages() -> Result[void, MessageError] {
     print(message).map_err(.Output)
 }
 
+# Same count line, without an owned message or an allocation-refusal channel.
+fn print_count(count: int) -> Result[void, io.IoError] {
+    print("count=", count, ", maximum=", u64.max, sep: "")
+}
+
 fn required_fields(document: ref Document) -> Option[(TextView, TextView)] {
     Some((document.find("left")?, document.find("right")?))
 }

@@ -138,7 +138,7 @@ The mutable callback returns snapshots 1 and 2. twice_owned requires Copy and in
 two acquired copies of an empty consuming environment; the caller's original
 remains available until `(move body)()` consumes it. Reusing body afterward rejects.
 An affine receipt environment cannot satisfy that Copy requirement. Captures clean
-up in construction order, including when the body is never invoked.
+up in reverse construction order, including when the body is never invoked.
 
 Reject moving an affine capture before a later argument needs it, reusing an
 exclusive descriptor after ordinary owning transfer, writing an inferred immutable

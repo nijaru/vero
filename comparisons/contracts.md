@@ -265,7 +265,7 @@ annotation was compiled.
   check-once bodies and no overload search. Rust's surrounding hole inference and
   Haskell's generic helpers offer other local/interface boundaries; Bend's tested
   helpers explicitly supply quantities/types. None qualifies Vero's joint competing-
-  default arbitration, default-unlocked contextual cases or reference-operand staging.
+  default arbitration, the boundary between fallback and case identity, or reference-operand staging.
 - **Lexical Result recovery.** Zig's [catch/try contract](https://ziglang.org/documentation/master/#catch)
   and [processing source](zig/processing.zig) keep error-only recovery flat. Its error
   sets are not arbitrary affine payloads, and explicit defer is not Vero head cleanup.
@@ -513,13 +513,13 @@ keep ownership, concurrent access, representation/address accessibility and supp
 operations distinct. Exact APIs, address-space formation and the concurrent memory
 model remain excluded source facilities, not delivered by this selection.
 
-Closed opt-in operational ceilings are preferred to a general effect-row/handler
-system as the initial restriction mechanism. This still costs transitive, generic,
+Closed opt-in operational ceilings are one candidate for restricting operations
+without a general effect-row/handler system. This still costs transitive, generic,
 destruction-aware checking and public bounds. An empty scan can print solely by
 destroying its unused callback; invocation-only purity cannot admit it under a
 no-host-I/O promise. Quiescence protection must also outlive callback captures,
-not just the outer submission helper. These observations select constraints and
-rule out unsound shortcuts; they do not constitute a complete ceiling calculus,
+not just the outer submission helper. These observations establish proof obligations and
+rule out shortcuts that miss cleanup effects; they do not constitute a complete ceiling calculus,
 race-freedom proof, backend run or performance result.
 
 The corrected non-device boundary keeps ordinary descriptor acquisition stable:

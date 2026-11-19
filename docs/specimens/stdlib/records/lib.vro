@@ -55,8 +55,8 @@ fn container_ownership() -> bool {
     var b: int = 0
     var rows = List[watch.Watched[Row]].new()
     # Caller policy: terminate focused fixture setup on allocation refusal.
-    rows.push(watch.Watched.new(Row { key: backing.slice(0, 1), serial: 0 }, mut a)).unwrap()
-    rows.push(watch.Watched.new(Row { key: backing.slice(1, 2), serial: 1 }, mut b)).unwrap()
+    rows.push(watch.Watched.new(Row { key: backing.view().slice(0, 1), serial: 0 }, mut a)).unwrap()
+    rows.push(watch.Watched.new(Row { key: backing.view().slice(1, 2), serial: 1 }, mut b)).unwrap()
     rows.view_mut().swap(0, 0)
     if rows[0].value.serial != 0 or rows[1].value.serial != 1 { return false }
     rows.view_mut().swap(0, 1)
@@ -80,9 +80,9 @@ pub fn check() -> bool {
     var b: int = 0
     var c: int = 0
     var rows = [
-        watch.Watched.new(Row { key: backing.slice(0, 1), serial: 0 }, mut a),
-        watch.Watched.new(Row { key: backing.slice(1, 2), serial: 1 }, mut b),
-        watch.Watched.new(Row { key: backing.slice(1, 2), serial: 2 }, mut c),
+        watch.Watched.new(Row { key: backing.view().slice(0, 1), serial: 0 }, mut a),
+        watch.Watched.new(Row { key: backing.view().slice(1, 2), serial: 1 }, mut b),
+        watch.Watched.new(Row { key: backing.view().slice(1, 2), serial: 2 }, mut c),
     ]
 
     # Fail on the second comparison, after the first initialized exchange.
