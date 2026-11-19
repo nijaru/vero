@@ -180,6 +180,25 @@ impl Elaborator<'_> {
                 .collect(),
             header.ty(&header.signature.result),
         )));
+        // A fixed expected invocation contract supplies the complete type of
+        // a whole generic slot, including its enclosing origins. Do not turn
+        // those origins into unrelated local inference variables. Quantified
+        // destinations are excluded: their invocation regions cannot escape
+        // into a once-selected generic instantiation.
+        if let (Ty::FunctionPointer(source), Some(Ty::FunctionPointer(destination))) =
+            (&ty, expected.map(|expected| self.resolved(expected)))
+            && destination.origin_count == 0
+            && source.params.len() == destination.params.len()
+        {
+            for (formal, actual) in source.params.iter().zip(&destination.params) {
+                if let Ty::TypeVariable(variable) = self.resolved(formal)
+                    && !actual.has_variables()
+                    && !crate::check::callable::free_invocation_origins(actual)
+                {
+                    self.components.bind_fixed(variable, actual)?;
+                }
+            }
+        }
         application.ty = ty.clone();
         let application = TypeUse {
             span,

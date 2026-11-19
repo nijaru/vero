@@ -7,7 +7,7 @@ type Insert['a] = fnptr(Row['a]) -> Result[Row['a], Row['a]]
 fn accept[T](row: T) -> Result[T, T] { Ok(row) }
 fn refuse[T](row: T) -> Result[T, T] { Err(row) }
 fn advance['a](choice: Bool, row: Row['a]) -> Result[Row['a], Row['a]] {
-    let insert: Insert['a] = if choice { accept[Row['a]] } else { refuse[Row['a]] }
+    let insert: Insert['a] = if choice { accept } else { refuse }
     insert(row)
 }
 fn exercise(choice: Bool) {

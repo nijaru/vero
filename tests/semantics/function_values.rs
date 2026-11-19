@@ -18,6 +18,24 @@ fn generic_forwarding_preserves_fixed_pointer_contract_origins() {
 }
 
 #[test]
+fn fixed_pointer_context_infers_an_item_type_without_generalizing_its_origin() {
+    let declarations = "struct Row['a]{field:&'a mut I64}\nfn id[T](x:T)->T{x}\n";
+    check_source(&format!(
+        "{declarations}fn ok['a](row:Row['a])->Row['a]{{let f:fnptr(Row['a])->Row['a]=id;f(row)}}"
+    ))
+    .unwrap();
+    for body in [
+        "fn conflict['a,'b](row:Row['a])->Row['b]{let f:fnptr(Row['a])->Row['b]=id;f(row)}",
+        "fn promoted['a](row:Row['a])->Row['a]{let fixed:fnptr(Row['a])->Row['a]=id;let f:for[origin b]fnptr(Row['b])->Row['b]=fixed;f(row)}",
+    ] {
+        let error = check_source(&format!("{declarations}{body}"))
+            .err()
+            .expect("a fixed origin must not change or become universal");
+        assert_eq!(error.code, "T001", "{error:?}");
+    }
+}
+
+#[test]
 fn function_values_are_structural_copy_values_and_generic_bindings_instantiate_once() {
     for source in [
         "fn plus(x:I64)->I64{x+1}\nfn minus(x:I64)->I64{x-1}\nfn main()->I64{var f:fnptr(I64)->I64=plus;let copy=f;f=minus;copy(f(7))}",

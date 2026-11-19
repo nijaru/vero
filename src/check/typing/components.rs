@@ -105,6 +105,19 @@ impl Components {
     }
 
     pub fn bind(&mut self, variable: TypeVariable, ty: &Ty, function: usize) -> Result<()> {
+        self.bind_component(variable, ty, Some(function))
+    }
+
+    pub fn bind_fixed(&mut self, variable: TypeVariable, ty: &Ty) -> Result<()> {
+        self.bind_component(variable, ty, None)
+    }
+
+    fn bind_component(
+        &mut self,
+        variable: TypeVariable,
+        ty: &Ty,
+        freshen_in: Option<usize>,
+    ) -> Result<()> {
         assert!(
             self.bindings[&variable].is_none(),
             "bind a resolved representative"
@@ -136,7 +149,7 @@ impl Components {
             // A missing component has no rigid origin supplied by its syntax.
             // Give its inferred shape fresh origins; operational checking must
             // still validate every supplier, and anchor invariant applications.
-            let ty = if variable.component() {
+            let ty = if let Some(function) = freshen_in.filter(|_| variable.component()) {
                 let origins = crate::check::types::embedded_origins(ty)
                     .into_iter()
                     .collect::<BTreeSet<_>>();
