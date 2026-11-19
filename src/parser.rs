@@ -1284,6 +1284,11 @@ impl<'a> Parser<'a> {
         if multiline {
             self.newlines();
         }
+        if min_bp > BOOLEAN_NOT_BP && self.at(&Kind::Not) {
+            return Err(
+                self.error("parenthesize 'not' when used as an operand of a tighter operator")
+            );
+        }
         let mut left = self.prefix(records, multiline)?;
         let mut compared = false;
         loop {
@@ -1596,7 +1601,12 @@ impl<'a> Parser<'a> {
                 if multiline {
                     self.newlines();
                 }
-                let value = self.expr(19, records, multiline)?;
+                let operand_bp = if token.kind == Kind::Not {
+                    BOOLEAN_NOT_BP
+                } else {
+                    19
+                };
+                let value = self.expr(operand_bp, records, multiline)?;
                 let span = start.join(value.span);
                 let kind = match token.kind {
                     Kind::Move => ExprKind::Move(Box::new(value)),
@@ -1997,6 +2007,9 @@ fn number(text: &str, floating: bool, span: Span) -> Expr {
         span,
     }
 }
+
+// Between conjunction (3) and comparisons (5).
+const BOOLEAN_NOT_BP: u8 = 4;
 
 fn binary(kind: &Kind<'_>) -> Option<(Binary, u8)> {
     Some(match kind {
@@ -3032,8 +3045,16 @@ pub fn handle(var
     fn symbolic_negation_reports_not_and_inequality_still_parses() {
         let error = parse("fn f(x: Bool) -> Bool { !x }", 0).unwrap_err();
         assert!(error.message.contains("use 'not'"));
-        let expr = body("not (a != b)").tail.unwrap();
-        let ExprKind::Unary(Unary::Not, operand) = expr.kind else {
+        let expr = body("not a != b && not c || d").tail.unwrap();
+        let (conjunction, _) = bin(&expr, Binary::Or);
+        let (expr, right) = bin(conjunction, Binary::And);
+        assert!(matches!(right.kind, ExprKind::Unary(Unary::Not, _)));
+        let error = parse("fn f(a: Bool, b: Bool) -> Bool { a == not b }", 0).unwrap_err();
+        assert!(error.message.contains("parenthesize 'not'"));
+        let block = body("a == (not b)");
+        let (_, grouped) = bin(block.tail.as_ref().unwrap(), Binary::Eq);
+        assert!(matches!(grouped.kind, ExprKind::Unary(Unary::Not, _)));
+        let ExprKind::Unary(Unary::Not, operand) = &expr.kind else {
             panic!("negation");
         };
         assert!(matches!(operand.kind, ExprKind::Binary(Binary::Ne, ..)));

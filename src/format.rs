@@ -37,6 +37,13 @@ mod tests {
     }
 
     #[test]
+    fn negation_layout_preserves_comparison_scope() {
+        let formatted = format("fn f(a:I64,b:I64,c:Bool)->Bool{not a<b&&c}").unwrap();
+        assert!(formatted.contains("not a < b && c"));
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn dereference_spacing_is_distinct_from_multiplication() {
         let formatted = format("fn f(p:&&I64)->I64{deref deref p*2}").unwrap();
         assert!(formatted.contains("deref deref p * 2"));

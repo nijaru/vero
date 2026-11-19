@@ -94,7 +94,7 @@ fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
             "inf<0.0",
             "nan!=nan",
             "not (nan==nan)",
-            "not (nan<0.0)",
+            "not nan < 0.0",
             "not (nan<=0.0)",
             "not (nan>0.0)",
             "not (nan>=0.0)",

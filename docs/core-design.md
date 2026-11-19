@@ -234,7 +234,10 @@ ends after its complete target and bounds. A newline may precede a required body
 or its immediately associated `else`, not an intervening statement.
 
 Calls, ordinary operands, captures, and written initializers evaluate once in
-specified order. Boolean `and` and `or` short-circuit; `not` is Boolean negation.
+specified order. Boolean `and` and `or` short-circuit. Comparisons bind more
+strongly than Boolean `not`, then `and`, then `or`: `not a < b and ready`
+means `(not (a < b)) and ready`. To use a negation as an operand of a tighter
+operator, group it explicitly, as in `a == (not b)`.
 Bitwise operations keep their distinct mathematical symbols. Ref/mut/deref are
 word-delimited prefix operations, so `ref ref T` expresses two reference layers
 without overloading logical-and tokens. Group record
