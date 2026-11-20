@@ -183,8 +183,12 @@ These additional controls cover:
   their mathematical difference meets the adjustment. A threshold above u64-max
   accepts nothing; it neither traps nor silently saturates. Boundary controls cover
   minimum u64-max with adjustment 0/1 and the exact u64-max-1 plus 1 threshold.
-  Affine thresholds retain their actual counter loans and drop once; they are not
-  ranked or destroyed early to simplify construction.
+  In `snapshot_results`, two selectors created under separate maker scopes fit
+  in one array after both makers end. The first accepts 30 at threshold 20;
+  the second rejects 45 and accepts 50 at threshold 40 plus adjustment 10.
+  The affine minimum likewise survives its local maker, retains its actual counter
+  loan and drops once when the saved selector is disposed. Affine thresholds are
+  not ranked or destroyed early to simplify construction.
 - [cache.vro](cache.vro): PolicyCache stores Option[F], producer C and policy P in
   that cleanup order. Its non-failing factory contract is C:fn(T)->F; install first
   constructs F, then install_with runs policy before replacing/destroying the old F.

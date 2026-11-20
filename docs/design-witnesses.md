@@ -2559,17 +2559,14 @@ Do not rerun the method's result elision against the declaration item's invocati
 receiver. A bare method.Output with an unresolved result-relevant origin rejects;
 method brackets cannot apply an origin slot the declaration never exposed.
 
-The application's SnapshotMaker.call[origin a,T] returns opaque[T], so its checked
-public identity H[SnapshotMaker,T] excludes the fresh receiver origin. snapshot_results
-stores two callbacks created under different local maker scopes/configurations in
-one scalar array. Construction snapshots the maker's scalar adjustment, not a
-reference to its slot; thresholds 20 and 40+10 remain distinct runtime behavior
-without becoming different types. The affine minimum also survives its local maker, but retains its own actual counter
-loan and drops exactly once. Changing the return to opaque[origin a,T] publishes
-H[a,T] and cannot implement Maker.Selection[T] when a varies independently.
-Neither absent runtime borrowing nor covariance then proves H[a,T]=H[b,T]. A
-separately declared origin-indexed named family can preserve that distinction;
-it is not the same Maker contract.
+In the [snapshot producer](specimens/numeric-report/application/README.md#additional-abstraction-controls),
+`SnapshotMaker.call[origin a,T]` returns `opaque[T]`, so its identity does not
+vary with the receiver origin. Changing the return to `opaque[origin a,T]` adds
+that index and cannot implement `Maker.Selection[T]` when a varies independently.
+Neither absent runtime borrowing nor covariance proves `H[a,T] = H[b,T]`. An
+origin-indexed named family could preserve that distinction under a different
+contract. Omitting the receiver origin does not erase loans carried by the
+captured T.
 
 Reject a hidden Stamp[origin a] phantom or callable typed-body/domain dependency
 on a when a is unlisted, even with no stored reference. Reject an unlisted T in a
