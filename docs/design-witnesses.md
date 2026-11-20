@@ -3364,32 +3364,18 @@ Their explicit normalizer shares the Result engine without a fabricated failure.
 
 ## Slice algorithms
 
-The [stdlib specimen](specimens/stdlib/README.md) shares complete lower-bound and
-stable insertion-sort bodies with the text index above. Check empty/end/singleton
-and duplicate-first search, sorted/reverse sort paths, and heterogeneous lookup of
-non-Copy borrowed records. Lower-bound returns an insertion position; exact lookup
-must separately establish equality. The scalar position can outlive either input;
-it is not an owner-identity token. A subsequently selected element reference can
-outlive query-key cleanup, not backing-array destruction.
+The stdlib specimen owns the [algorithm contracts](specimens/stdlib/README.md#slice-algorithm-contracts),
+[costs and bounds](specimens/stdlib/README.md#invariants-and-costs), and
+[caller traces](specimens/stdlib/README.md#complete-callers-and-expected-outcomes).
+An insertion position survives both inputs but identifies no owner. A selected
+element reference can outlive the query key, not the array. Popping instead
+transfers the actual element owner and its dependencies without keeping the List
+alive. Neither sorting nor popping may destroy an element that remains live.
 
-Use Slice.swap for adjacent exchange and preserve its ordinary split-based source
-implementation; no index-inequality borrowing privilege or indexed hole is needed. Substitute a
-retained stateful fallible callback for a named comparator: failure after one swap
-must return the actual error, preserve the current permutation and callback count,
-and permit retry. Equal-key serials retain original order. Element Drop counts
-remain zero during sorting and become one each after owner disposal; borrowed
-backing must remain valid through actual cleanup. Algorithmic interval/increment
-bounds must hold at maximum int without relying on build-mode overflow behavior.
-These are design obligations, not evidence that the source has run.
-
-The same records caller's container_ownership uses affine Watched rows with borrowed
-keys. A valid same-index swap changes nothing; swapping 0/1 then popping returns
-serials 0/1. Both returned owners remain usable after disposing the empty List,
-with Drop counts zero; disposing them gives each original counter one and permits
-backing mutation. Initially empty scalar List.pop and pop after draining return None.
-Keep both popped owners' actual dependencies until disposal, without guessing which
-parent counter a generic result retains. Separate future trap modules, not invalid-source rejections or part of the success
-driver, include these named controls:
+`Slice.swap` uses initialized exchange through disjoint regions. Dynamic index
+inequality grants no borrowing privilege. Equal indexes are a no-op only after
+validation. These controls belong in separate trap modules, not the success
+driver or the source-rejection suite:
 
 ```vero
 fn empty_equal_swap() {
@@ -3411,44 +3397,28 @@ duplicate or destroy an element; no execution of these design controls is claime
 
 ### Plain and fallible algorithm refactors
 
-The stdlib callback_outcomes caller uses insertion_sort for a contextual Ordering
-callback and try_insertion_sort for Result with integer-literal error 7. The latter
-infers int, not never. The plain contextual .Less/.Greater/.Equal has an independently
-known Ordering output; the fallible interface supplies a Result shape. An all-Ok
-callback with no error constraint still diagnoses a missing E. Neither a callback
-body nor a desired completion changes the selected entry point.
+Choosing a plain or fallible entry point sets the callback's expected result
+shape. In `try_insertion_sort`, an integer-literal error infers int; all-Ok
+without another constraint cannot infer E. Do not switch entry points based on
+the callback body or on the desired result at the call site.
 
-The ordinary search_and_sort caller stays free of instrumentation machinery. The
-separate composed_sort_and_search and fallible_sort_and_search controls use the
-generic ordered module and a separately authored audit.call. Sort then search
-borrow the same actual comparator; on [9,4,2,7,4], sort takes eight comparisons and
-lower-bound for 4 takes three more, yielding 1. Failure at comparison 10 retains
-the sorted values and actual error, with no second-phase reconstruction or replay.
-The audit's arbitrary R is stored, its completion count incremented, then returned;
-both success and Err record started/completed = 1/1. Propagating before the second
-record is a regression, not an equivalent logging wrapper.
+Sort and search forward the same comparator. Failure preserves its effects, the
+actual error, and the current permutation, which is the retry input. A generic
+audit wrapper must record completion before returning its R, even when R is Err;
+early propagation isn't an equivalent wrapper. A temporary key can drop before
+the scalar search result is used without affecting any stored owner.
 
-The callback_outcomes caller selects Some(Ok(7)) through plain find_map. The separate
-terminal_callbacks control preserves Some(Err(7)) as data and
-Ok(Some(Err(7))) through try_find_map; only the outer Result is interpreted.
-Named items and generic forwarding must preserve that same output contract without
-body specialization. A try_find refusal on call 3 leaves the source ready to yield
-3 through plain find; an exhausted source must not invoke its predicate.
+The [iterator caller](specimens/stdlib/README.md#iterator-caller-outcomes) covers
+the distinction between Result as selected data and Result as the fallible
+callback's outer protocol. Named items and generic forwarding preserve that
+distinction without specializing callback bodies.
 
-The records caller's plain_fold_ownership supplies a void-returning named step and
-receives its affine Watched state directly, with value 3 and Drop count zero. It
-disposes that actual state once, then observes the parent count one. This requires
-public structural emptiness of the normalizer's FoldError[I,S,never], not Copy on S
-or a fake error. Fallible row-store folds still return actual progressed
-iterator/state/error; lending refusal keeps its actual selected candidate. Keep
-callback-before-source cleanup through the plain facade as well as the Result engine.
-
-The affine records also pass through the generic ordered helper and audit: failure
-on comparison 2 preserves serials 1,0,2 and count 2; retry produces 1,2,0 and position
-0. Each temporary query owner is destroyed once before its scalar result is used,
-without destroying any stored element. All three elements remain live until array
-disposal, then each original drop counter becomes one. No custom completion carrier
-or favorable associated-type equation is needed for this generic sequencing.
+Plain fold returns its actual affine state by extracting success from the
+fallible engine's Result: its residual `FoldError[I,S,never]` is publicly
+uninhabited. No Copy bound or fabricated error is needed.
+Keep callback-before-source cleanup in both facades. Fallible row-store folds
+still return the progressed iterator, state and error; lending refusal keeps its
+actual selected candidate.
 
 ## Pipe argument slots
 

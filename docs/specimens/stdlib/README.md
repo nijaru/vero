@@ -145,9 +145,12 @@ returns 0 only if all checks hold.
 | `callback_outcomes` | Comparison error 7 precedes exchange through try_insertion_sort; a plain contextual Ordering comparator then sorts `[2,1]`; find_map returns Some(Ok(7)) as data | Fixed callback shapes, numeric error inference and no implicit peeling of nested Result |
 | `integer_boundaries` | Empty search returns 0; empty/singleton sorts make no comparisons. `[3,1,2,1]` becomes `[1,1,2,3]`; keys 0,1,2,3,4 yield positions 0,0,2,3,4; singleton keys before/at/after yield 0,0,1 | Endpoints, duplicate-first behavior, inferred named function value, unchanged generic API |
 | `sorted_and_reverse` | Four sorted integers need 3 comparisons; reverse order needs 6 and produces the same ascending values | Retained mutable callback state, best/worst paths, no owner replacement |
-| `records.check` | Borrowed keys start as b,a,a with serials 0,1,2. Failure on comparison 2 leaves serials 1,0,2 and call count 2. Retry yields 1,2,0; search with a block-local key selects serial 1 after the key ends | Actual error/state, partial permutation, stable equivalence, heterogeneous key and independent result validity |
+| `records.check` | Borrowed keys start as b,a,a with serials 0,1,2. Failure on comparison 2 leaves serials 1,0,2 and call count 2. Plain retry yields 1,2,0 and position 0. Audit completes both attempts; each temporary key drops once on leaving its block. Heterogeneous lookup selects serial 1 after its block-local key ends | Actual error/state, partial permutation, stable equivalence, independent query cleanup and result validity |
 | Same records, cleanup | Every element reports 0 drops before/after retry; each independent counter is 1 after array disposal; backing can then be changed | No lost/duplicated/destroyed element, borrowed backing retained through actual cleanup, library swap and callback substitution |
 | `container_ownership` | Same-index swap preserves rows; swap 0/1 then pop returns serials 0/1, another pop is None. Both popped owners outlive the empty List, remain undestroyed until disposal, then both counters are 1 | Actual affine extraction, borrowed keys, no element destruction during swap/pop, no false per-counter precision |
+
+`plain_fold_ownership` returns the actual affine state with value 3 and no drops;
+disposing it then records one drop. The scalar fold also returns 3.
 
 Row is nominally affine even before Watched adds custom Drop and an exclusive
 counter reference. Keys share backing bytes; counters are separate local slots.
