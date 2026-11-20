@@ -31,9 +31,9 @@ and unresolved alternatives, not as a second specification.
   runtime and compiler costs still matter.
 - Follow the [baseline review](../../../docs/roadmap.md#language-design-review).
   Derive what is required in the core, expressible as library policy, deferred
-  but constraining, or excluded. Decide source-visible behavior in design; use
-  disposable prototypes for unresolved feasibility or cost questions. Do not
-  switch to compiler delivery without authorization.
+  but constraining, or excluded. Specify source-visible behavior independently
+  of the compiler. Use sketches, semantic models and disposable prototypes when
+  they help decide a question about the internal model or its feasibility.
 - Make ordinary design judgments directly. Seek subjective input only when
   concrete alternatives imply a consequential difference in what Vero should
   prioritize and the constitution and example programs do not resolve it.
@@ -96,6 +96,6 @@ or newly relevant interaction—not another unscoped request to find flaws. Reus
 valid evidence and explain what changed. A coherent baseline is revisable, not a
 promise that further design mistakes are impossible.
 
-When implementation is authorized next, use
+For implementation work, use
 [compiler-implementation](../compiler-implementation/SKILL.md). Design adoption alone
 does not change compiler support or qualification.

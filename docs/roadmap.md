@@ -15,9 +15,9 @@ existing implementation next; add missing implementation parts as needed. Do not
 polish behavior the chosen design replaces. A necessary new dependency may precede
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
-Core records the selected contracts. The active work is to reconcile them as a
-cohesive language through the [example-led design review](#language-design-review),
-not to resume compiler delivery just because an individual contract is written.
+Core records the selected contracts. Use the [example-led design review](#language-design-review)
+to reconcile them as a cohesive language. Design and implementation can overlap:
+settled areas can advance while examples or prototypes inform unsettled areas.
 Keep current runnable examples truthful; candidate syntax and unsupported design
 programs are not implementation claims. Disposable prototypes can answer a named
 design question without becoming compiler features or permanent tests.
@@ -36,7 +36,9 @@ to enumerate obligations, not the current compiler's feature list:
 - **Systems control:** use the row store and streaming pipeline to preserve backing
   storage, return refused owners and retry only unfinished work. Add a fixed-buffer
   parser design probe when the existing examples cannot distinguish caller-supplied
-  storage from a hidden hosted dependency.
+  storage from a hidden hosted dependency. Decode a fixed-width header from a
+  caller-owned page and return a borrowed payload or a precise error, without a
+  heap or host I/O. Then separate byte decoding from page ownership across modules.
 - **Later boundaries:** use a page or buffer handoff and a representative
   host/device operation to expose layout, transfer, synchronization and completion
   constraints. Specify what the core must preserve now; do not select an entire
@@ -68,9 +70,13 @@ implementation. Resolve cross-group conflicts at the semantic owner. A linked
 example or passing docs check is not evidence of composition, and a reviewer
 proposal is not an adopted rule.
 
-Once the bounded baseline is reconciled, explicitly switch to compiler delivery
-before following the dependency paths below. This is not a promise that the
-baseline is final: meaningful safety, usability or cost evidence can reopen it.
+The dependency paths below are for settled contracts, not a separate phase that
+starts at a formal gate. Use implementation evidence to reopen a contract when it
+exposes a concrete safety, usability or cost problem. For a representative program,
+trace the source spelling, the public outcomes, and what checking and lowering
+must preserve: names and types, owner and loan transitions, failure edges and
+cleanup order. Sketch mechanisms only where they help explain or validate a rule;
+choose neither source semantics by implementation accident nor internals by syntax alone.
 The [design skill](../.agents/skills/language-contracts/SKILL.md) owns the review
 method; [comparisons](../comparisons/README.md#select-reference-models) own evidence
 navigation.

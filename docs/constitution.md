@@ -219,7 +219,8 @@ contract, target representation, and trusted runtime must justify them together.
 
 ## Delivery and evidence
 
-Define the bounded language before extending the compiler feature by feature.
+Let a coherent, bounded language definition guide compiler delivery; design and
+implementation can inform each other without a formal phase change.
 Use complete example programs in candidate Vero syntax to connect the goals above
 to the constructs that earn a place in the baseline. Include ordinary use, recovery,
 and a realistic refactor. Ownership, abstraction, mutation, cleanup, and failure
