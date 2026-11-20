@@ -210,11 +210,10 @@ allocation or raw slice formation here:
   an otherwise suspended value. Direct-call reservations retain
   the core's capture/activation/cancellation distinction.
 - Option.as_ref/as_mut borrow a present payload through the receiver. Consuming
-  Option.unwrap returns that actual payload or traps on None. They are ordinary
-  library methods, not privileged ownership mechanisms. The current compiler delivers
-  these three methods and qualifies a [current-spelling Pool/Lease](../../../tests/fixtures/option_resources/pool.vro)
-  with an imported caller. That does not execute this complete pipeline or its
-  accepted-design syntax; the [current reference](../../language.md) owns support.
+  Option.unwrap returns that actual payload or traps on None. These ordinary
+  methods suffice for the [runnable Pool/Lease control](../../../tests/fixtures/option_resources/pool.vro),
+  not for qualification of the complete pipeline. The [language reference](../../language.md)
+  owns current support.
 - Result.map_err consumes the result and prepared callable, invoking it only for Err;
   constructors select explicit error variants. Numeric conversion is explicit.
 

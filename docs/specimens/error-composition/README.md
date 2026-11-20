@@ -4,16 +4,10 @@
 consuming reader, UTF-8 validation, decimal parsing, an application limit and
 optional-input conversion. [diagnostics.vro](diagnostics.vro), in that same directory
 module, extends recovery through partial diagnostic output and retained completion.
-It depends on accepted closures, inference-first generic
-defaults, revised success-transparent handler cleanup and constructor function values
-that the compiler does not yet support. Contextual enum expressions/patterns, early-exit declarations
-and named-function infallible `?` extraction have support in the
-[current reference](../../language.md#expressions-control-flow-and-errors).
-Ordinary Option.ok_or also has a qualified
-[current-spelling caller](../../../tests/fixtures/option_resources/ok-or.vro), including
-affine tickets and eager error cleanup. That does not deliver the deferred closure
-helper or qualify this combined callback program. This is
-not frontend/native, OS-I/O, allocation-refusal or performance qualification.
+The [language reference](../../language.md#expressions-control-flow-and-errors)
+owns current support. The [runnable `ok_or` control](../../../tests/fixtures/option_resources/ok-or.vro)
+is the smaller eager-conversion case; it does not exercise the deferred callback
+or the combined loader.
 
 The [core error contract](../../core-design.md#11-errors-hosted-entry-and-io) owns
 meaning; [design witnesses](../../design-witnesses.md#error-composition-and-infallible-extraction)
