@@ -2404,11 +2404,9 @@ not establish disjoint referents.
 
 ### Whole-environment retry
 
-The standalone admitted/admission_retry pair rejects a two-byte job at budget zero
-by returning its actual anonymous environment, then accepts the same job at budget
-two. It retains an affine captured work callback with a Drop guard across refusal.
-After success, the count is two and the guard's parent drop counter is one; do not
-read that parent while the pending environment still retains its exclusive loan.
+The [admission retry caller](specimens/closures/main.vro) returns the actual
+anonymous environment on refusal. Its captured work holds an exclusive counter
+loan; the caller cannot read the counter while pending work still holds it.
 
 This case uses an explicit owning self because the body returns the whole callback.
 An ordinary consume fn needs no receiver binding when it only extracts captures or
@@ -2419,21 +2417,13 @@ Returning the environment in Result does not require allocation.
 
 ### Callback scope and resource composition
 
-[scoped.vro](specimens/closures/scoped/lib.vro) uses ordinary nested callbacks for
-scratch/output composition. Success writes AB, flushes once and returns the actual
-receipt. Body refusal discards pending A and drops the receipt; completion refusal
-has already written AB, drops produced U and returns the actual failed buffer.
-Parent storage/counters are read only after relevant owners and loans end. Fixed
-U/E cannot retain the fresh scratch loan. These are design-only memory-writer
-outcomes, not OS release or native qualification.
+The [scoped callback specimen](specimens/closures/README.md#explicit-callback-boundaries)
+owns the write, completion and invocation traces. A skipped body still cleans
+up the captures it acquired. Copy permits repeated consuming calls on acquired
+copies, not reuse after a forced move of the original or duplication of an
+affine receipt.
 
-A literal is constructed at its ordinary argument position. Captures acquire values
-or explicitly borrow, while body uses determine environment invocation access.
-The skip case never invokes the consuming body but destroys its receipt once.
-repeat returns snapshots 1,2 from one mutable callback. twice_owned requires Copy
-and invokes two acquired copies of an empty consuming environment; its caller can
-then force-move the original for a final call. Reuse after that move rejects.
-An affine receipt callback cannot satisfy the Copy bound. For a cleanup-order
+For a cleanup-order
 mutation of `skipped`, let two independent owned guards append `A` and `B`,
 respectively, on destruction. Construct them in that order, then add a third
 initializer that can refuse. Both skip and interrupted construction log `BA`.
@@ -2441,13 +2431,11 @@ If a consuming invocation returns the actual `A` guard, only `B` drops inside
 that invocation. A record captured as one guard still drops its fields in declaration
 order.
 
-A callback return or ? targets that callback's WorkError result; the outer helper
-then wraps OutputError. Neither lexical Result recovery nor visual nesting adds
-nonlocal return. There is no use-fn remainder surface or callback-slot marker grammar.
-Name the helper result to continue afterward in the caller. Retaining scratch,
-breaking to an outer loop, acquiring an affine capture also needed by a later
-argument, or writing an inferred immutable scalar capture rejects. Explicit
-mut-target capture is not acquisition of its affine referent.
+The fresh scratch loan cannot escape through fixed U/E. Return and `?` target
+the callback; a loop break cannot cross that function boundary. Ordinary
+argument ordering still rejects acquiring an affine capture needed by a later
+operand. An explicit mut-target capture instead reborrows its target without
+acquiring the referent; inference cannot make an immutable scalar capture writable.
 
 ### Receiver-result defaults and refactoring
 
