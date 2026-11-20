@@ -139,8 +139,8 @@ convention. First-class references remain necessary for storing, replacing, and
 transferring descriptors. Invocation inference, capture defaults, reference inspection,
 and parameter defaults are separate policies, not consequences of place binding.
 [Qualification paths](roadmap.md#qualification-paths-through-existing-programs) connect
-their implementation dependencies; [design witnesses](design-witnesses.md#cohesive-surface-refactors) own the
-required complete-program observations.
+their implementation dependencies. The [design witnesses](design-witnesses.md#cohesive-surface-refactors)
+identify what refactors must preserve and link to specimens for exact outcomes.
 
 
 ### Why this surface and acquisition model

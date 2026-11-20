@@ -153,35 +153,26 @@ retain their existing owners.
 
 ### Storage and staging questions
 
-The [source/research comparison](../comparisons/contracts.md#storage-staging-and-optimization-review)
-separates three concerns:
+These are qualification targets, not alternative core contracts. The
+[storage and staging comparison](../comparisons/contracts.md#storage-staging-and-optimization-review)
+owns the outside evidence.
 
-- **Persistent data:** Core selects affine managed owners with explicit sharing
-  for independent retained claims. Qualify failed reloads, old/new version use,
-  eventual release, actual-owner refusal, full-backing uniqueness and small ranges
-  retaining large allocations. The [native reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls)
-  distinguish compact selected copies, shared slices and whole versions; they do
-  not qualify Vero's managed implementation. The
-  [generic acquisition/capture controls](../comparisons/contracts.md#snapshot-acquisition-through-helpers-and-captures)
-  separate repeated borrowing from an ownership fork and parameter/capture policy.
-  Account for retain traffic, destruction depth, source release and reservations,
-  not merely a renamed marker. Compare further region/version or copy-on-write APIs
-  when a concrete retention or cost problem motivates them, without treating
-  retention as compaction or introducing implicit deep copies.
-- **Static computation:** Core now selects [restricted scalar const functions](core-design.md#reusable-scalar-constant-functions).
-  Qualify the same decimal digit calculation in static storage and runtime use,
-  definition-wide eligibility, executed-path traps, dependency cycles, recursive
-  evaluation limits and source-less checked-body invalidation. Fully closed calls
-  do not admit symbolic f(N) normalization or arbitrary compile-time execution.
-- **Optimization:** [effect and hosted-storage contracts](core-design.md#optimization-effects-and-hosted-storage)
-  distinguish source permission from private optimization facts, physical reclamation
-  from observable destruction, and contingent OOM from deterministic refusal.
-  Qualify allocation elimination/materialization and callback cleanup before claiming
-  that an optimization preserves those contracts. Read-only access is not purity.
-
-Resolve a concrete conflict before implementing the affected behavior, not before
-all independent CPU work. These comparisons are neither a declaration that the
-baseline is frozen nor a reason to design a universal memory/effect/staging system.
+- **Persistent data:** qualify explicit sharing through failed reload, retained
+  versions and actual-owner refusal. Compare compact copies, ranges that keep
+  the whole backing alive, and whole versions using the
+  [reload/cache controls](../comparisons/contracts.md#native-reloadcache-controls).
+  Measure retain traffic and destruction depth as well as copying and allocation.
+  The [acquisition and capture controls](../comparisons/contracts.md#snapshot-acquisition-through-helpers-and-captures)
+  distinguish repeated borrowing from creating an independent claim; preserve
+  source-release and reservation timing. Consider regions or copy-on-write only
+  for a concrete unmet retention or cost need.
+- **Static computation:** use the [constant evaluation witnesses](design-witnesses.md#reusable-constant-calculations)
+  to qualify the same computation through checked dependency artifacts, storage
+  layout and runtime calls.
+- **Optimization:** exercise elimination and later materialization of storage
+  with observable cleanup and deterministic refusal intact. The
+  [core contract](core-design.md#optimization-effects-and-hosted-storage) owns
+  which allocation failures are contingent and what lowering must preserve.
 
 ### Qualification paths through existing programs
 
