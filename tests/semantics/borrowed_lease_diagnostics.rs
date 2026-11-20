@@ -220,6 +220,9 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
             "            message.push(44)\n            let actual=recover(outcome)",
         );
         reject_at(&conflict, "message.push(44)", "message.push(44)");
+        let mut driver = String::new();
+        let mut calls = String::new();
+        let mut expected = Vec::new();
         for (name, attempt, recover) in [
             ("direct", "attempt", "recover"),
             ("nested", "stage", "finish"),
@@ -245,17 +248,26 @@ fn imported_message_views_compose_with_recovery_and_complete_disposal() {
                 main.contains(&format!("messages.{attempt}(good,diagnostic,left,right)"))
                     && main.contains(&format!("messages.{recover}(outcome)"))
             );
-            let file = directory.write("main.vro", main);
-            let binary = directory.build_file(&file, name);
-            let mut expected = if name == "discard" {
-                b"7\n9\n24\nm".to_vec()
-            } else {
-                b"7\n7\n9\n24\nm".to_vec()
-            };
-            expected.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
-            expected = expected.repeat(2);
-            expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
+            // Keep each client in a separate module but link all three routes once.
+            assert_eq!(main.matches("fn main()").count(), 1);
+            let module = main.replace("fn main()", "pub fn run()");
+            directory.write(&format!("{name}.vro"), module);
+            driver.push_str(&format!("import \"{name}.vro\"\n"));
+            calls.push_str(&format!("    assert({name}.run()? == 0)\n"));
+            for _ in 0..2 {
+                expected.extend_from_slice(if name == "discard" {
+                    b"7\n9\n24\nm"
+                } else {
+                    b"7\n7\n9\n24\nm"
+                });
+                expected.extend_from_slice(if text { b"\xff\n" } else { b"!\n" });
+            }
         }
+        driver.push_str(&format!(
+            "fn main() -> Result[I64,IoError] {{\n{calls}    Ok(0)\n}}"
+        ));
+        let binary = directory.build(&driver, "message-recovery");
+        expect(&Command::new(binary).output().unwrap(), 0, &expected, b"");
     }
 }
 

@@ -118,9 +118,14 @@ fn integers_round_directly_to_both_formats_and_report_only_real_precision_loss()
 fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_before_casts() {
     let directory = Directory::new();
     let mut source = String::from(PRELUDE);
+    let mut helpers = String::new();
     let mut lines = 0;
     for float in ["F32", "F64"] {
         for (kind, width, signed) in INTEGERS {
+            // Bound each function's control-flow graph while retaining one native build.
+            let helper = format!("test_{float}_{kind}");
+            source.push_str(&format!("{helper}(zero)?\n"));
+            helpers.push_str(&format!("fn {helper}(zero:I64)->Result[void,IoError]{{\n"));
             let min = if signed { -(1_i128 << (width - 1)) } else { 0 };
             let max = (1_i128 << (width - u32::from(signed))) - 1;
             let values = [
@@ -143,12 +148,18 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
                 f64::NEG_INFINITY,
                 f64::NAN,
             ];
+            let mut seen = std::collections::BTreeSet::new();
             for value in values {
                 let value = if float == "F32" {
                     (value as f32) as f64
                 } else {
                     value
                 };
+                // Boundaries can round to the same source value. Use bits so
+                // positive and negative zero still exercise separate cases.
+                if !seen.insert(value.to_bits()) {
+                    continue;
+                }
                 let literal = if value.is_nan() {
                     format!("{float}.NAN")
                 } else if value.is_infinite() {
@@ -159,7 +170,7 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
                 } else {
                     format!("{value:?}")
                 };
-                source.push_str(&format!("{{let z:{float}=if zero==0{{0.0}}else{{1.0}};let base:{float}={literal};let x=base+z;\n"));
+                helpers.push_str(&format!("{{let z:{float}=if zero==0{{0.0}}else{{1.0}};let base:{float}={literal};let x=base+z;\n"));
                 let truncated = value.trunc();
                 let integer = truncated as i128;
                 let fits = value.is_finite() && (min..=max).contains(&integer);
@@ -170,12 +181,12 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
                     && value.ceil() as i128 <= max;
                 let predicate = format!("n=={integer}");
                 result_check(
-                    &mut source,
+                    &mut helpers,
                     &format!("{kind}.try_from_trunc(x)"),
                     if fits { Ok(predicate.as_str()) } else { Err(2) },
                 );
                 result_check(
-                    &mut source,
+                    &mut helpers,
                     &format!("{kind}.try_from(x)"),
                     if raw_fits && value == truncated {
                         Ok(predicate.as_str())
@@ -185,14 +196,16 @@ fn floating_integer_conversions_check_raw_or_truncated_mathematical_ranges_befor
                 );
                 lines += 2;
                 if fits {
-                    source.push_str(&format!("if {kind}.from_trunc(x)=={integer}{{print_i64(1)?;}}else{{print_i64(0)?;}}\n"));
+                    helpers.push_str(&format!("if {kind}.from_trunc(x)=={integer}{{print_i64(1)?;}}else{{print_i64(0)?;}}\n"));
                     lines += 1;
                 }
-                source.push_str("}\n");
+                helpers.push_str("}\n");
             }
+            helpers.push_str("Ok(())}\n");
         }
     }
-    source.push_str("Ok(0)}");
+    source.push_str("Ok(0)}\n");
+    source.push_str(&helpers);
     let binary = directory.build(&source, "float-to-int");
     expect(
         &Command::new(binary).arg("A").output().unwrap(),
