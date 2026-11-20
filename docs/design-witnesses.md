@@ -1902,25 +1902,16 @@ coincident call origins do not establish an inverse bound or family covariance.
 
 ### Selection and lazy adapters
 
-The [complete iterable algorithms and callers](specimens/stdlib/README.md#iterator-adapters-and-lending-selection)
-combine lazy map/filter with first-match selection. All ordinary adapters/selectors
-acquire iterator instances by value; mut I forwarding retains the caller's cursor
-without a second API. A complete owning pipeline needs no writable temporary solely
-for its terminal selector. Dispose its adapters inside that selector, then use a
-selected mut element and resume a retained cursor, keeping two disjoint results.
-A direct next through an immutable mut I binding must not require a writable metadata
-slot merely because forwarding exists. Generic bodies still resolve under their
-written bounds before substitution.
+The [iterator caller outcomes](specimens/stdlib/README.md#iterator-caller-outcomes)
+cover owned pipelines, borrowed forwarding and Copy snapshots. A by-value adapter
+must not tie a returned ordinary item to its local metadata. Forwarding `mut I`
+keeps the actual cursor and remainder with the caller; direct next through an
+immutable reference binding does not require a writable descriptor slot.
 
-For custom-Drop items, return an actual selected owner or an actual owner in E.
-An owned source and callback must finish cleanup before delivery while protecting
-that value. The source's observing hook and callback guard each report one drop
-while the returned item's count is still zero, on success and error. Passing mut I
-instead preserves the remainder: its source hook stays at zero until caller disposal,
-even while an error item survives and next yields another owner. Rejected, retained,
-and unrequested tail owners each drop once; tail disposal must not invoke map.
-Direct Copy Count input leaves the original position unchanged; mut advances that
-same cursor. Do not read a parent counter while any retainer could still borrow it.
+Replacing borrowed forwarding with an owned pipeline can change cleanup timing
+on both success and refusal. Protect the selected or refused owner through
+source and callback cleanup. Disposing the unrequested tail must not run the map
+callback, and disposing a wrapper is not proof that every backing loan has ended.
 
 The numeric report's [`visit_lending`](specimens/numeric-report/application/lending.vro)
 acquires `mut L` as its loop source. The forwarding implementation yields precisely
@@ -1933,18 +1924,15 @@ no evidence for that index. Ending the loop on a callback error drops
 the forwarding descriptor, not the caller's lender. The caller may resume the
 same lender once the exclusive access has ended.
 
-The lending selector returns a non-Copy invariant family item after rejecting and
-completely cleaning earlier candidates. Its short-lived predicate/configuration can
-end before that result; the source cannot. Preserve the predicate's fresh-family
-L: origin call domain. Reject a mutable predicate that stores a new source view on false;
-cleanup of the original candidate does not end that retained loan. Predicate error
-returns the actual cause and candidate. A caller can copy independent shared data
-from that item and keep reuse blocked after candidate/predicate cleanup. It must
-not borrow the candidate's local slot. Conversely, inspection of an exclusive-inner
-Loan through ref Loan cannot export its longer data origin through that short storage
-borrow. Reject source reuse/destruction before the selected item/error's last use,
-local-slot escape, family shorten/widen, and unconditional/static domain shortcuts.
-The existing PieceSource case separately requires its associated Piece bound.
+The [lending selector](specimens/stdlib/README.md#iterator-adapters-and-lending-selection)
+must keep the full fresh-family `L: origin call` predicate domain. A short inspection
+borrow alone does not stop a predicate from saving carried source data and returning
+false. A selected item can outlive the predicate's configuration, not the source
+storage it borrows. Copying independent shared data from that item can keep reuse
+blocked after candidate disposal; borrowing the candidate's local slot cannot
+escape, and inspection through `ref Loan` cannot export longer exclusive-inner
+access. Neither shortening nor widening an invariant family index repairs these
+cases. The PieceSource control separately requires its associated Piece bound.
 
 ### Lending conversion and collection
 
