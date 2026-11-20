@@ -93,7 +93,7 @@ receiver/result relation once despite its unrelated Limits input.
 Predicate's borrowed factory duplicates its shared input descriptor, not Self or
 the parameter slot. Its output lists `origin view, Self`, retaining the actual
 borrow without imposing Sized Self. The consumer ends the first selector before
-changing threshold from 4 to 8, then observes the new threshold.
+changing threshold from 4 to 8, then observes rejection at 7 and acceptance at 8.
 
 SelectorFactory's owning make returns scalar snapshots. Its default both[G] borrows
 the two captured predicates under their public shared-call bounds; no Copy proof is
@@ -102,9 +102,10 @@ checked once, not against favorable implementations. Its existing result family
 includes G; anonymous environments need no nominal wrapper or erasure.
 
 Two Interval calls share an applied opaque identity despite runtime limits. Their
-branch observations at 5 and 9 are (true,true) or (false,true). Threshold is another
-family with the same call signature. Its implementation explicitly publishes Copy,
-which public_copy and fork use. Interval's private scalar captures do not publish
+branch observations at 5 and 9 are (true,true) or (false,true). A Threshold at 4 tested at 3/4 and an Interval
+of [4,8) tested at 3/7 both yield (false,true), but they belong to distinct opaque
+families with the same call signature. Threshold's implementation explicitly
+publishes Copy, which public_copy and fork use to produce two owned copies. Interval's private scalar captures do not publish
 Copy, and unknown SelectorFactory code cannot assume Threshold's stronger promise.
 Implementation headers inherit omitted contracts; explicit stronger bounds remain
 visible only through the selected public implementation.

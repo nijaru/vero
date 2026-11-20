@@ -2510,15 +2510,12 @@ distinct. Fixed captured origins cannot turn into fresh invocation binders.
 
 ### Trait factory boundaries
 
-The [factory library](specimens/closures/factory/lib.vro) and
-[separate generic consumer](specimens/closures/factory_calls/lib.vro) require anonymous
-trait-method outputs, not a concrete-return refinement or private body privilege.
-Probe threshold 4 at 3/4 and interval [4,8) at 3/7: both yield false/true. The
-inherited both[G] conjunction accepts 4 and 5, not 3 or 6. Its two captured outputs
-need no Copy bound. The inherited borrowed factory preserves a live shared Self
-reference; the caller may change the threshold to 8 after disposing the selector,
-then observe rejection at 7 and acceptance at 8. Predicate stays reference-only;
-SelectorFactory's owning Self positions impose its separate Sized requirement.
+The [trait factory specimen](specimens/closures/README.md#trait-factories) owns
+exact caller outcomes. Check the separate generic consumer using only the public
+anonymous result families, without wrapper types, erasure or private body
+knowledge. The inherited `both[G]` needs no Copy bound on its captured outputs.
+Predicate stays reference-only; SelectorFactory's owning Self positions impose
+its separate Sized requirement.
 
 Required controls:
 
@@ -2549,13 +2546,10 @@ Required controls:
 
 ### Public result families and applied origins
 
-The consumer's Made[F] names the existing make result. Saved retains an Interval
-predicate; generic fork requires Made[F]:Copy and returns two owned Threshold
-copies. Passing Interval to fork rejects for missing public Copy, not inaccessible
-spelling or a private-body decision. combine_exact names both[G]'s existing output;
-repeated applied calls do not mint identities. Projection of a whole Result with
-opaque leaves must preserve its shape and leaves, rather than accept only direct
-opaque results.
+Passing Interval to the specimen's generic `fork` rejects because `Made[F]:Copy`
+is not public, not because the result lacks an accessible spelling. Projection
+of a whole Result with opaque leaves must preserve its shape and those leaves;
+it is not restricted to direct opaque results.
 
 The stored Live predicate retains the actual source borrow and ends before the
 threshold mutation. FieldView explicitly applies ref[a] F to an unbound method
