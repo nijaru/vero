@@ -750,8 +750,9 @@ destruction policy, nor universal transparent target-value acquisition.
 Transparent access does not alone settle ordinary value acquisition:
 
 - **Target-value acquisition** makes a borrowed target name behave like other
-  value names. A scalar snapshot can outlive its source loan; a Copy managed value
-  instead retains backing, and a copied view still carries its original loans.
+  value names. A scalar snapshot can outlive its source loan. In a model with
+  copyable managed owners, a copy instead retains the backing; copying a borrowed
+  view preserves its original loans. Vero's managed owners use explicit sharing.
   Acquiring an affine target through a borrow must reject, not clone it. Reference
   transport and metadata replacement then need an explicit regular route. Otherwise
   simpler scalar code is purchased with accidental copying or awkward forwarding.
