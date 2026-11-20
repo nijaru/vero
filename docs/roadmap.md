@@ -185,55 +185,27 @@ owns exact source/route evidence.
 
 #### Example priorities
 
-Prioritize these readable entry points without leaving other existing specimens
-stale. Align and review affected programs before dependent compiler work, as
-[sequenced above](#design-priority-and-implementation-order):
+1. **Search and sort.** Start with the [ordinary caller](specimens/stdlib/README.md#start-with-ordinary-sort-and-search)
+   and extend the [runnable sort](../examples/basics/sort.vro) from a concrete
+   error and function pointer to arbitrary comparator errors and retained state.
+   Reuse the affine-record retry and cleanup controls. Track exclusive descriptor
+   storage at indexed places; do not expose the split or exchange inside `Slice.swap`.
+2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
+   with the [text index](specimens/text-records/README.md) to load, validate, query,
+   reload and report. Compare borrowed results with retained snapshots through
+   helper extraction and policy substitution. Reuse the parser and keep policy
+   construction, invocation and output completion separate. The
+   [policy comparisons](../comparisons/probes/policies/README.md) do not select
+   an erasure API.
+3. **Graph traversal, if it exposes a distinct gap.** Start with fixed-topology
+   BFS and a retained path across a helper boundary. Compare node IDs with
+   reference-based access through cycles and shared subgraphs before adding
+   mutation or deletion. No graph framework, new container or GC is required.
 
-1. **Search and sort first.** Start with the
-   [ordinary caller](specimens/stdlib/README.md#start-with-ordinary-sort-and-search)
-   before the advanced slice-algorithm controls. Grow from integers to
-   affine records with borrowed keys, then extract a helper and substitute a stateful
-   or fallible comparator across modules. Reuse the existing partial-permutation,
-   retry, stability and cleanup cases instead of writing another sort. Preserve the
-   distinction between lower_bound's insertion position and exact lookup. Keep this
-   progression readable as its relationships are qualified; do not bury it under
-   more edge cases. The [runnable sort](../examples/basics/sort.vro) already covers
-   affine rows, a concrete-error function pointer and stable retry using `Slice.swap`.
-   Extend that route to arbitrary comparator errors and retained callback state.
-   The method keeps split and initialized exchange internal; separate tracking of
-   stored exclusive descriptors at indexed places is still a checker dependency.
-2. **Integrate the records application.** Build on the
-   [everyday report](specimens/numeric-report/application/README.md) and
-   [text index](specimens/text-records/README.md): load, validate, sort/index, query,
-   edit or reload, and report. Show when a borrowed result suffices and when an owned
-   result is worth its copying or retention cost. Reuse the existing loader,
-   algorithms, diagnostic recovery and completion policies; do not concatenate all
-   their controls into main or invent a second parser. Carry helper extraction,
-   callback substitution and retained results through this ordinary application.
-   The [stored-policy progression](specimens/numeric-report/application/README.md#stored-policy-composition)
-   uses a fallible typed plan and carries its computed result through writing and
-   completion. Its [reference kernels](../comparisons/probes/policies/README.md)
-   compare that domain model with stronger open-provider assumptions and shared GC
-   environments; they do not select a Vero erasure API. Keep construction, invocation
-   and completion distinct when extending providers or changing callback results.
-3. **Graph traversal is the next new DSA candidate, not a delivery prerequisite.**
-   Add a bounded BFS/path-reconstruction caller only if it exposes a distinct gap:
-   cycles and shared subgraphs, owned adjacency storage and node IDs, borrowed payload
-   inspection, and a retained path across helper boundaries. Start with fixed topology
-   during traversal; compare ID-based storage with reference-based access before
-   adding mutation or deletion. This does not require a graph framework, new standard
-   containers, GC, concurrency or generational-handle machinery. If the existing
-   records/iteration programs answer the same question, reuse them instead.
-
-Keep normal source readable without hiding costs or invalid operations. Keep deeper
-resource and abstraction pressure in the existing pipeline, closure and shared-registry
-specimens; a basic DSA example need not reproduce them. Compare a credible
-alternative on the same task when a choice matters, including its simpler cases and
-Vero's exclusions, rather than selecting only examples that favor the baseline.
-Update accepted-design specimens to the current contract, but migrate runnable
-examples with the compiler. Design-only source remains labeled until its actual
-entry point is checked and executed; documentation or graph checks are not that
-qualification.
+Keep the everyday paths small; use the existing pipeline, closure and registry
+specimens for deeper pressure. Update design specimens with the contract and
+runnable examples with the compiler. A documentation or source-graph check does
+not qualify an executable route.
 
 | Required flow | Dependencies to qualify together |
 |---|---|
