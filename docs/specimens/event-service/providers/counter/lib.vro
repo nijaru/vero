@@ -1,0 +1,18 @@
+# Design-only provider; private fields are not part of registration.
+
+pub struct Counter[origin audit] { bytes: int, visits: int, audit: mut[audit] int }
+
+impl[origin audit] Counter[origin audit] {
+    pub fn new(audit: mut[audit] int) -> Self { Self { bytes: 0, visits: 0, audit } }
+
+    pub fn observe(mut self: Self, event: ByteView) {
+        self.visits += 1
+        self.bytes += event.len()
+    }
+
+    pub fn totals(ref self: Self) -> (int, int) { (self.visits, self.bytes) }
+}
+
+impl[origin audit] Drop for Counter[origin audit] {
+    fn drop(mut self: Self) { deref self.audit += 1 }
+}

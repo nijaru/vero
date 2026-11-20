@@ -1,0 +1,39 @@
+# Design-only generic synchronous host.
+
+pub trait Handler {
+    type Error
+    fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error]
+}
+
+pub struct Host[H] { slots: Array[Option[H], 2] }
+
+impl[H: Handler] Host[H] {
+    pub fn new() -> Self { Self { slots: [None, None] } }
+
+    pub fn register(mut self: Self, handler: H) -> Result[int, H] {
+        for index in 0..2 {
+            let empty = match ref self.slots[index] {
+                .None => true,
+                Some(_) => false,
+            }
+            if empty {
+                self.slots[index] = Some(handler)
+                return Ok(index)
+            }
+        }
+        Err(handler)
+    }
+
+    pub fn remove(mut self: Self, slot: int) -> Option[H] {
+        replace(mut self.slots[slot], None)
+    }
+
+    pub fn dispatch(mut self: Self, event: ByteView) -> Result[void, H.Error] {
+        for index in 0..2 {
+            if let Some(mut handler) = mut self.slots[index] {
+                handler.handle(event)?
+            }
+        }
+        Ok(())
+    }
+}

@@ -3950,7 +3950,6 @@ referent or a way to retain the referent's temporary owner.
 | For iterable support | After the hidden iterator is destroyed, including early loop exit |
 | Each evaluated `and`/`or` operand | After obtaining its bool, before the short-circuit decision/next operand |
 | Each reached match-arm guard | After freezing its bool, before the next arm or selected-binding acquisition |
-| Root omitted-parameter initializer | After that parameter's cleanup at invocation exit, including early refusal; nested regions remain nested |
 | Interpolation field | After rendering that field, before evaluating the next field |
 
 Boolean if/while conditions, guards and short-circuit operands freeze their result

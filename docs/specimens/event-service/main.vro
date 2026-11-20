@@ -1,0 +1,44 @@
+# Design-only application assembly, not executable qualification.
+
+import "host"
+import "providers/counter"
+import "providers/gate"
+
+enum Route[origin audit] { Count(counter.Counter[origin audit]), Gate(gate.Gate) }
+
+impl[origin audit] host.Handler for Route[origin audit] {
+    type Error = gate.Refusal
+
+    fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error] {
+        match mut self {
+            .Count(mut handler) => { handler.observe(event); Ok(()) },
+            .Gate(mut handler) => handler.check(event),
+        }
+    }
+}
+
+fn exercise() -> bool {
+    var drops: int = 0
+    var routes = host.Host[Route].new()
+    let Ok(0) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
+    let Ok(1) = routes.register(Route.Count(counter.Counter.new(mut drops))) else { return false }
+
+    # Admission refusal returns the actual configured gate. Keep it for retry.
+    let Err(refused) = routes.register(Route.Gate(gate.Gate.new(false))) else { return false }
+    let Err(error) = routes.dispatch(b"") else { return false }
+    if error.length != 0 { return false }
+    if let Err(_) = routes.dispatch(b"ab") { return false }
+
+    let Some(Route.Count(actual)) = routes.remove(1) else { return false }
+    let (visits, bytes) = actual.totals()
+    if visits != 1 or bytes != 2 { return false }
+    let _ = actual
+
+    let _ = routes.remove(0)
+    let Ok(0) = routes.register(refused) else { return false }
+    let resumed = match routes.dispatch(b"") { Ok(_) => true, Err(_) => false }
+    let _ = routes
+    resumed and drops == 1
+}
+
+fn main() -> i64 { if exercise() { 0 } else { 1 } }
