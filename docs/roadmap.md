@@ -575,49 +575,28 @@ abandonment before versus after delivery. Keep new surface tied to the same chec
 
 ## 4. Qualify useful resources, costs, and authoring
 
-Move Bytes/ByteView onto generic containers/slices, preserving native int size/index contracts.
-Preserve byte/text distinctions, explicit conversions, empty no-allocation behavior,
-zero-sized element obligations, and allocation-refusal ownership. Prefer inline
-container metadata; measure allocation counts rather than claiming it zero-cost.
-Build on the [current byte APIs](language.md#bytes-and-builtins) and their
-[allocation evidence](conformance.md#coverage-and-evidence-navigation) while completing
-generic List/Slice forms. The [container contract](core-design.md#4-nominal-data-and-ordinary-containers)
-owns default typed refusal and actual-owner recovery, not a separate roadmap
-definition. Migrate ordinary allocating constructors, growth, compact copies,
-freezing and interpolation together with callers; remove equivalent allocation
-try_X aliases without touching numeric/bounds/uniqueness/callback-failure APIs.
-Qualify full reservation coverage (count/layout/ZST/metadata), unchanged state on
-refusal, and affine constructor-owner return through helpers/recovery/cleanup.
-Fixed callback, Display and Drop interfaces must not gain undeclared allocation
-errors. Result/signature/branch/error-payload ABI costs remain unmeasured.
-
-Migrate immutable managed Text and persistent storage alongside affine TextBuilder,
-not by treating existing structural Copy as a retain/release implementation. The
-[root/claim/lease contract](core-design.md#managed-backing-and-recovery) requires
-conditional payload cleanup, weak-upgrade/extraction ordering and retained loans
-through final release. Current Copy-family shortcuts cannot assume managed cleanup
-is effect-free; resolve those transitions in checked IR before emission. Qualify
-compaction, full-backing recovery and freeze refusal through the existing text
-program before claiming managed storage delivered.
-
-Qualify [checked interior storage](core-design.md#checked-interior-storage) through
-multiple readers, Busy under an active writer child, actual affine extraction,
-reentrant displaced-owner cleanup and Shared nonlast release. Ordinary private
-records do not inherit its published primitive access envelope. Keep guard-storage
-leases and conditional payload readiness in the checked representation.
-
-Implement explicit writers and buffered/scoped completion APIs. Qualify nested
-acceptance accounting, repeated flush after an inner flush failure, success-value
-cleanup when finish fails, and target-correct released-versus-retryable handles.
-The [text report](specimens/text-records/README.md#resumable-text-delivery) also
-requires retry at an interior-scalar byte cursor without Text slicing, replacement,
-rerendering or losing the continuing buffer's accepted bytes.
-The separate [retained-result policy](specimens/streaming-pipeline/retained/lib.vro)
-keeps U across repeated completion failure; retry never reruns the body. Qualify
-abandonment without flush as well as successful delivery. Do not change with_buffer's
-intentional destruction of U to make this alternative pass.
-Drop never certifies completion or durability. Keep ordinary print conveniences
-and a size-printing path; do not discard useful application ergonomics for purity.
+- **Containers:** move Bytes/ByteView onto generic containers without changing
+  native int counts or byte/text distinctions. Migrate callers off redundant
+  allocation `try_` aliases; keep distinct numeric, bounds, uniqueness and callback
+  failure APIs. Qualify reservation coverage and refusal through the
+  [bulk-copy controls](design-witnesses.md#bulk-copying-and-reservation) and
+  [owner recovery controls](design-witnesses.md#fallible-collection-ownership).
+  Prefer inline metadata and measure allocation and Result ABI costs.
+- **Managed storage:** migrate Text with affine TextBuilder. Model root, claim and
+  lease transitions in checked IR before emission; structural Copy is not a
+  retain/release implementation. The [text specimen](specimens/text-records/README.md)
+  exercises compaction, actual-backing recovery and freeze refusal.
+- **Interior storage:** use the [guard and registry controls](design-witnesses.md#checked-interior-storage)
+  to qualify Busy with an active writer child, actual owner extraction and
+  reentrant cleanup. Keep guard leases and payload readiness distinct in checked
+  IR; ordinary records do not gain the primitive's access policy.
+- **Output:** qualify the [buffered completion controls](design-witnesses.md#buffered-completion-and-external-state),
+  including released versus retryable handles, and the
+  [interior-scalar byte cursor](specimens/text-records/README.md#resumable-text-delivery).
+  Exercise abandonment as well as retry. Preserve the difference between
+  `with_buffer`, which destroys U on failed finish, and the application policy
+  that retains it. Keep readable print and size-reporting paths without adding
+  implicit allocation failures to fixed callback, Display or Drop interfaces.
 
 Refine formatter layout once syntax stabilizes, using edited examples to guide
 vertical spacing rather than applying a blanket rule after closing braces.
