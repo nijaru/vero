@@ -1850,24 +1850,19 @@ not reservation formation.
 
 ## Ordinary iteration versus lending
 
-An ordinary mutable iterator must support retaining two successive disjoint items.
-Use owned remainder state plus checked splitting; different runtime indexes alone
-do not prove disjointness. Its Item is independent of this invocation's self loan. The complete
-[row-store cursor and caller](specimens/row-store/README.md) require this through
-generic Iterator-only wrappers, not just a direct concrete next call. Dispose the
-iterator and continue using its first two references; the backing owner must remain
-borrowed until those actual retainers end. Borrowed iterator cleanup destroys no
-referent element.
+The [row-store cursor](specimens/row-store/README.md#why-the-iterator-owns-a-remainder)
+and its [mutations](specimens/row-store/mutations.md) exercise two disjoint
+exclusive items through generic Iterator-only wrappers. The items must remain
+usable after iterator disposal: they borrow the backing data, not the current
+invocation's self or local descriptor slots. Disposing the borrowed cursor does
+not destroy referent elements or end the returned items' loans.
 
-The cursor takes its ready exclusive slice reference out of the remainder slot,
-uses split_at_mut and head.get_mut, and reinstalls only the disjoint tail.
-Equivalent indexing and a free helper with the explicitly long output preserve
-that data origin. Suspended plain references may undergo implicit cleanup;
-acquiring the head or old whole reference while its child is needed rejects.
-Splitting through continuing stored-reference access instead retains that actual
-storage lease. No method or free helper lengthens an incoming short reborrow.
-Checked separation includes empty endpoints and logical zero-sized elements;
-unequal dynamic indexes or numeric addresses are not the proof.
+Taking out the ready remainder enables a checked split; splitting through a
+continuing slot keeps that slot's lease. Neither helper extraction nor indexing
+can lengthen a short reborrow. Implicit cleanup of a suspended plain reference
+is not ordinary acquisition of it. The separation proof must cover empty
+endpoints and logical zero-sized elements, not rely on unequal indexes or
+addresses.
 
 A buffer-reusing lender must instead keep each result tied to that invocation.
 The following generic filter is an accepted relationship, including cleanup of
