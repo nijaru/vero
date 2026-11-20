@@ -664,55 +664,25 @@ than import another language's access conventions piecemeal.
 
 ### Ordinary-code GPU authoring
 
-The [authoring goal](constitution.md#source-and-abstraction) spans CPUs, GPUs,
-TPU-class tensor accelerators and other compute targets using ordinary functions,
-structured data, generics and helper composition, with routine hardware mechanics
-handled where safe. Shared semantics need not force CPU tasks, GPU parallel work
-and tensor/graph compilation into one execution model. Reuse is worthwhile only
-when its semantic, diagnostic and runtime complexity earns its authoring benefit.
-Prefer a bounded portable bulk-operation comparison with optional placement policy,
-not an assumed universal runtime or automatic parallelization of arbitrary loops.
-The accepted [observable-work constraints](core-design.md#portable-execution-and-observable-work)
-permit routine automatic scheduling while retaining public ownership, failure and
-completion boundaries. Broad hardware intent does not require simultaneous backend
-delivery or lowest-common-denominator semantics.
-Core selects [four independent admission dimensions](core-design.md#portable-execution-and-observable-work).
-Address-space formation, the concurrent memory model and the mechanism for
-restricting operations still need specifications; this architecture does not deliver
-an accelerator API, scheduler or backend.
+The [authoring goal](constitution.md#source-and-abstraction) is ordinary-code reuse,
+not a universal execution model. The [core contract](core-design.md#portable-execution-and-observable-work)
+owns the rules for observable work and the four independent admission checks.
+Address-space formation, concurrent memory semantics and operational restrictions
+remain open; missing device syntax does not by itself invalidate a CPU contract.
 
-Before stabilizing parallel/device interfaces, compare complete programs for
-map/reduction, stencils or simulation, structured-data processing, and irregular
-work. The [boundary witnesses](design-witnesses.md#parallel-and-device-boundary-compatibility)
-check the shared core: public generic/callback requirements, actual disjoint access,
-capture and consuming-environment cleanup, reduction/error ordering, and owned or
-scoped external-storage retention. Address-space/layout and numeric capabilities
-must not silently change ordinary source permissions or strict arithmetic.
+Use the [parallel/device witnesses](design-witnesses.md#parallel-and-device-boundary-compatibility)
+to compare a bounded bulk-operation API with other ways to express the same
+map/reduction, stencil, matrix and irregular workloads. Compare actual refactors,
+not just kernel syntax. Vary placement, shape admission, layout, precision and
+reduction grouping. Carry rejection, cleanup and reporting through generic helper
+extraction; distinguish submission refusal, execution failure and synchronization
+rather than assuming every error ends external access.
 
-Include a tensor composition and matrix multiplication with explicit shape/dtype
-requirements alongside these array and irregular workloads. Compare host versus
-device residency, transfer and aliasing, static versus dynamic shape admission,
-layout specialization, and transitive legality through generics and cleanup.
-Specify precision, accumulation, reduction grouping and relaxed arithmetic before
-claiming equivalent results across targets. Compare immediate submission refusal,
-execution failure, synchronization and cancellation while the runtime may still
-retain storage; a Result error is not a quiescence proof. Device error payloads
-need target-legal representations and an explicit host reporting boundary, not
-an assumption that arbitrary Vero resources can travel off-device.
-
-A concrete conflict blocks the affected core decision, not independent CPU work.
-The present bounded assessment finds extension requirements, not such a conflict;
-continue the CPU acquisition/call/cleanup priority above. Missing device syntax or
-an unavailable backend does not establish a flaw in an accepted CPU contract.
-
-Choose the eventual source model through whole-program and refactoring comparisons,
-not by copying a per-thread kernel surface and assuming wrappers will supply the
-ordinary-code experience. Then qualify an end-to-end backend and a materially
-different target before freezing portability interfaces. Keep specialized schedules
-and hardware operations available where justified without making them prerequisites
-for basic programs. Source compatibility, safe external access and measured
-performance portability remain distinct claims; this direction delivers none of
-them merely by being documented.
+Before freezing a portability interface, qualify one end-to-end backend and a
+materially different target. Keep specialized schedules available without making
+them prerequisites for basic programs. Report source compatibility, safe external
+access and measured performance separately. Resolve concrete conflicts in the
+affected contracts without blocking independent CPU work.
 
 ## Decisions deliberately outside the next core
 

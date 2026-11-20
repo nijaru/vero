@@ -3134,7 +3134,7 @@ against the existing core before affected interfaces stabilize:
   establishing external accesses; refusal before submission can return the actual
   unsubmitted owners. After submission, errors cannot return usable buffers without
   proving quiescence or retaining the pending protection. A movable ticket need not
-  be the storage owner; putting a suspended `mut ` in an ordinary guard does not
+  be the storage owner; putting a suspended exclusive reference in a guard does not
   make that descriptor ready. A borrowed scope must not return normally while
   external accesses remain possible, even after completion reports an error.
 
