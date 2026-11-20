@@ -896,8 +896,10 @@ family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
 `fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
-Neither borrowed comparison operand supplies an owned E to forward. This is an
-implementation gap, not a language restriction. Recursive targets use the same
+The shared inputs and inhabited Bool success arm fall outside the current
+relay shapes. A nullary pointer returning `Result[void, E]` can already produce
+a fresh E through a direct relay, without a caller-supplied E. These are
+implementation limits, not language restrictions. Recursive targets use the same
 normal-return contracts as named calls; merely forming an unused function value
 does not constrain unrelated returned data.
 

@@ -257,8 +257,14 @@ this rule. An unused function value cannot gate an unrelated outgoing guarantee.
 Every producer body is checked, including unused targets; no runtime certificate
 or analysis of possible code-pointer targets is needed.
 
-Owned opaque-family producers, writable opaque families, repeated descriptor
-outputs/writable slots and dependent nested invocation binders remain rejected.
+Opaque-family results outside the checked whole-value relay, writable opaque
+families, repeated descriptor outputs/writable slots and dependent nested
+invocation binders remain rejected. A nullary pointer can already produce a
+fresh owner through a direct `Result[void,E]` relay; a caller-supplied E is not
+required. The current relay admits only its enumerated result shapes and checked
+body forms. A pointer accepting shared references and returning `Result[Bool,E]`
+needs broader signature admission and checked result handling through the sort's
+loop, not just removal of the pointer-type diagnostic.
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.
