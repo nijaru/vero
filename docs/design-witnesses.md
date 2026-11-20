@@ -2930,14 +2930,10 @@ observable factory after the first Err, change prefix/environment cleanup order,
 or lose the actual E. Absence of memory writes alone does not prove safe speculation.
 
 The [owned collection continuation](specimens/row-store/README.md#fallible-collection-and-continuation)
-uses the same generic fold with a named insertion step. Accept row 10, refuse actual
-row 20 under the bounded policy, and return prefix/error/tail 30 as jointly owned
-parts. Abandonment destroys all three once. Alternatively transfer the actual List,
-edit the refused row/payload to 21, reserve two places and retry it before resuming
-only the remaining iterator. Require final order 10/21/30, one resumed step and live
-per-owner counters 0 until disposal, then all parent counters 1. Temporary inspection
-references must end before growth. Do not infer which parent counter is free from
-numeric tags or a private helper body.
+owns the abandonment and retry traces. Retry uses the actual List, refused item
+and advanced iterator; it does not replay the accepted prefix. End inspection
+loans before growth. Numeric tags and private helper bodies do not reveal which
+parent counter a returned owner still borrows.
 
 Before the full fold, qualify the refactor of the [native borrowed-row caller](../tests/fixtures/result_recovery/row_step/borrowed_callback.vro)
 that changes only its forwarding helper to the following shape. The
@@ -2971,18 +2967,13 @@ and target can leave them caller-owned while returning just the refusal. A gener
 stateful step also needs an explicit continuation policy: this fold returns I/S/E,
 not its owned F. Policy refusal is not allocator injection or evidence of execution.
 
-Box.new and Shared.new likewise return Result with the actual uninserted T, not
-an AllocError after silently destroying T. The [constructor controls](specimens/error-composition/main.vro)
-forward an affine AllocationTicket with a borrowed drop counter through Box and an
-affine byte buffer through Shared. On refusal, return the actual item for inspection
-and editing; on success, extract it without reconstruction. The ticket cleans up
-once in either case. Shared's payload validity bound applies at formation, not as
-an extra requirement to recover its refused item. These branches specify outcomes but do not force native refusal. No production
-failpoint API is introduced. Text.from_bytes must separately return its actual Bytes
-on UTF-8 or freeze-metadata refusal, and freeze must return its actual builder.
-The [text constructor control](specimens/text-records/main.vro) repairs the UTF-8
-error's actual bytes through a helper, then either publishes valid Text or recovers
-and edits those same bytes on metadata refusal; that latter branch is not forced.
+The [Box and Shared constructor controls](specimens/error-composition/README.md)
+exercise the same owner transfer. Shared's payload validity bound applies at
+formation, not as an extra requirement for recovering the refused item. The
+[text constructor control](specimens/text-records/main.vro) distinguishes return
+of the actual Bytes from `Text.from_bytes` on either UTF-8 or metadata refusal,
+and return of the actual builder from `freeze` on metadata refusal. These paths
+state what must survive; they do not force a native allocation failure.
 
 Reserve must cover all promised insertions, including metadata and zero-sized
 logical elements. A native injected allocator refusal, not only capacity overflow,
