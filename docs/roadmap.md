@@ -305,32 +305,13 @@ not defer the accepted checked-interface inspection contract and its text/JSON v
 
 ## First qualification workload: a file parser/indexer
 
-Keep [examples/records](../examples/README.md) as the runnable baseline: retain
-owned input and offsets, lend key/value views, query without retaining a temporary
-search key, recover input, and re-parse after views end. Existing source uses the
-current compiler's owning headers, explicit reference APIs, and native int counts. Migrate
-it with the compiler, not ahead of it.
-Keep independently specified output/error behavior unless a deliberately reviewed
-application change is required.
-
-The first milestone remains synchronous CPU data processing, not self-hosting,
-networking, packages, hardware, or all sibling projects. Small generic and lending
-witnesses extend its semantic pressure without becoming additional products.
-
-Use runnable programs to qualify ownership, not just isolated checker fixtures. The
-[resource examples](../examples/README.md#borrowed-resources-and-owned-recovery)
-exercise refused-owner retry, checkout, detachment, collection cleanup and backing
-reuse. The [language reference](language.md#generic-functions) owns admitted generic
-transport/disposal and returning-lender bounds; the
-[coverage catalog](conformance.md#coverage-and-evidence-navigation) owns exact tests
-and executable evidence. Neither the examples nor finite routes complete the
-larger design-only specimens.
-
-Extend pressure beyond those bounds while preserving helper parity and actual cleanup.
-The larger hooked lender also exposes substantial checker cost; reducing correlated
-state/position processing remains development-feedback work, not a reason to narrow
-its language contract or infer private fates. Keep the small teaching examples small;
-broader design specimens remain obligations until actually run.
+Keep the [runnable records parser/indexer](../examples/README.md) as the first
+CPU workload. Migrate it with the compiler, preserving query, recovery and reparse
+behavior. Extend it with executable ownership controls, not just isolated checker
+fixtures. The [resource examples](../examples/README.md#borrowed-resources-and-owned-recovery)
+cover smaller handoff and cleanup routes; passing them does not qualify the complete
+design specimens. Measure the larger hooked lender's checker cost without
+narrowing its public contract or inferring private resource fates.
 
 ## Development feedback throughout migration
 
@@ -379,42 +360,27 @@ The [backend reference](backend.md) describes the existing build route.
 
 ## 1. Close the semantic migration boundary
 
-Implement the [accepted contracts](core-design.md) rather than competing source
-spellings or private alternatives. Revisit them for concrete counterexamples or
-material composition costs, not merely because an older compiler behaved differently.
-[Design witnesses](design-witnesses.md) expose required relationships and negatives.
-The [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
-must preserve backing-data origins across Copy descriptor locals, wrappers, and
-function values. Shared/exclusive Slice[T] reference receivers borrow the sequence,
-not independent local reference slots; get_mut therefore composes without a
-consuming lookup API. Keep Array/List owner loans and actual stored-reference leases:
-ordinary slice methods neither extend a temporary owner nor erase incoming ancestry.
-Reference-only generics admit referent types without a Sized opt-out; written value
-positions publish their intrinsic layout requirements. The
-[pattern diagnostics](design-witnesses.md#pattern-binding-diagnostics) must surface
-bindings shadowing constants or empty variants and irrefutable conditional heads
-without changing pattern meaning or ordinary shadowing acceptance. The
-[bulk-copy witnesses](design-witnesses.md#bulk-copying-and-reservation) and
-[reference-callable forwarding](design-witnesses.md#closures-and-opaque-adapters)
-also precede library stabilization: ordinary generic wrappers must preserve Copy
-loans, callback ownership/cleanup, and the full fresh invocation domain. Primitive
-member source/count binders need checked declarations and function-value paths,
-not a later specialized-body reinterpretation.
+Resolve ordinary composition at the shared boundaries before stabilizing the
+dependent library APIs:
 
-Resolve representation and algorithm details against those contracts, not by
-implementing ambiguous source forms and treating the output as their meaning.
-In particular, direct explicit mut argument reservation is a Vero extension that
-needs its own argument/cleanup analysis. Generic Drop must have a conservative
-usable-input contract before abstract callers or collections depend on it. Ordinary
-borrowed-resource destruction starts with the Pool/Lease design witness. Trace a
-composition failure to the contract, API, or checker representation before proposing
-a restriction. Replace an inadequate representation; revise the contract when a
-concrete semantic conflict or a cost comparison with a coherent alternative warrants
-it, before widening the affected slice. The
-[current reference](language.md#generic-functions) owns admitted resource forms and
-[conformance](conformance.md#coverage-and-evidence-navigation) owns Pool/Lease and
-field-publication qualification. Preserve those finite routes without treating them
-as full streaming-pipeline or repeated opaque-family qualification.
+- Qualify [shared-view accessors](design-witnesses.md#shared-view-results-and-descriptor-storage)
+  through helper extraction and function values. Preserve data origins and real
+  storage leases without a consuming lookup API. Publish layout requirements only
+  where the declaration needs them, including in reference-only generic interfaces.
+- Qualify [pattern diagnostics](design-witnesses.md#pattern-binding-diagnostics)
+  without changing binding or shadowing semantics.
+- Qualify [bulk copying](design-witnesses.md#bulk-copying-and-reservation) and
+  [reference-callable forwarding](design-witnesses.md#closures-and-opaque-adapters)
+  before relying on them in library composition. Primitive member binders must
+  check under their public declarations, including through function values.
+- Extend [Pool/Lease and field publication evidence](conformance.md#coverage-and-evidence-navigation)
+  through generic cleanup and actual retained dependencies. Do not extrapolate
+  those finite routes to the full pipeline or opaque-family lending.
+
+Treat direct exclusive argument reservation and generic Drop as separate
+obligations that meet at interruption and cleanup. Diagnose composition failures
+at their source: distinguish a contract conflict, a library API change and a
+checker representation limit before restricting the program.
 
 ## 2. Complete acquisition, calls, and cleanup together
 
@@ -571,37 +537,21 @@ candidate's actual cleanup before reborrowing. Trait syntax without these combin
 programs is not lending support. Related negatives must fail for their real reason,
 not merely because a construct is unimplemented.
 
-Unify named callable records, anonymous capture environments, function pointers,
-and return-position opaque types. Preserve one hidden concrete type per position,
-public dependency/variance properties, demand-inferred capture access in stable
-declaration/path order, explicit writable/shared/exclusive/forced-move entries and initializers
-with an optional value-acquired remainder, inferred shared/exclusive/owning invocation,
-explicit public callable bounds and optional forced consuming cleanup, first-order
-origin binders, full-domain interface adaptation,
-and no hidden heap promotion. Lower selected capture places from the checked
-program and qualify the [capture/helper boundary witnesses](design-witnesses.md#capture-places-and-helper-boundaries),
-not private callee-body precision. Receiver lending uses actual environment storage.
-General opaque returns and associated type equalities must support ordinary library
-adapters, not just closures with fixed scalar signatures. Include the
-[trait factory library and imported consumer](specimens/closures/README.md#trait-factories):
-default-method result families retain published dependency indices and full domains,
-explicit implementation output refinements remain public, and generic clients use
-only requirement guarantees.
-Named associated outputs remain available for extra downstream bounds; anonymous
-method outputs do not imply broader associated-type opacity.
+Use the same checked call boundary for named callable records, anonymous
+environments, pointers and opaque returns. Qualify capture acquisition, forwarding,
+interruption and receiver lending through the
+[capture/helper controls](design-witnesses.md#capture-places-and-helper-boundaries)
+before relying on closure adapters. Preserve the declared call and cleanup
+contracts without private callee knowledge or heap promotion.
 
-Qualify the existing [factory/cache program and expected outcomes](specimens/numeric-report/application/README.md)
-through ordinary inferred helper calls as well as explicit metadata controls.
-Named-family equations, guarded result Copy, fully applied public queries and
-forwarding of affine owners must compose with the same callable/cleanup boundary.
-Qualify the [distinct family/query controls](design-witnesses.md#named-first-order-family-controls):
-full public formation domains, no implementation-only narrowing, rigid fully applied
-heads, unresolved invocation type/const rejection even for constant output, and the
-shared finite normalization budget. Preserve generated opaque families and universal
-known-output contracts. The scalar adapter borrows actual C; the affine adapter
-owns it, preserving selection → producer/environment → policy cleanup. Qualify these
-together rather than expanding the unexecuted corpus. The specimen guide owns exact
-installation and destruction traces; adopted design is not execution evidence.
+Qualify the [trait factory and imported consumer](specimens/closures/README.md#trait-factories)
+and the [factory/cache application](specimens/numeric-report/application/README.md)
+as complete routes. This joins signature inheritance, opaque identity, named
+result equations, guarded public Copy and actual affine input cleanup.
+The [family/query controls](design-witnesses.md#named-first-order-family-controls)
+cover independent formation domains, applied binders and finite normalization.
+Keep fixed-result helpers usable without a universal producer interface. Use the
+existing programs rather than expanding the corpus to qualify each feature in isolation.
 
 Build on the qualified tuple, splitting, optional lookup, mutable cursor and nested
 displacement routes without treating them as delivery of Iterator traits, for-loop
