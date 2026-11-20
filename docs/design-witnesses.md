@@ -2178,35 +2178,22 @@ then destroys it on refusal without running later preparation. Moving preparatio
 into an earlier written argument could instead refuse before the owner exists.
 That refactor changes behavior; it is not a mechanical rewrite of omission.
 
-Printing uses ordinary mapped shared-reference packs. Affine reports and managed
-Text stay caller-owned without per-argument ref; presentation does not acquire a
-managed claim merely to read it. Empty print writes a newline; sep/end have concrete
-TextView defaults. print returns Result; print_or_exit is the explicitly fatal
-convenience. Both target stdout. `print_to` with an explicit Write-only sink keeps
-its actual error type and constructs no stdout handle.
-Written operands finish before rendering, but earlier shared inputs already
-constrain later writes. There is no print-only borrowing or implicit error lifting.
-The [Write-only workflow](specimens/numeric-report/application/workflow.vro) renders
-the same Summary through a generic forwarding helper into a sink with no Output
-implementation. No printing operation has a flush flag; flushing is an explicit
-Output operation. Requiring Output of that nonflushing helper, or adding an
-unconditional flush, breaks this control. Qualifying io.Output.flush selects the
-public trait operation without relying on a module import to activate its methods.
+The [printing contract](core-design.md#ordinary-printing-and-text-presentation)
+owns defaults, sink requirements and hosted exit. In the
+[Write-only workflow](specimens/numeric-report/application/workflow.vro), generic
+forwarding must preserve the sink's error type and the caller's Summary without
+requiring Output, creating a stdout handle or adding a flush. Calling
+`io.Output.flush` explicitly selects the public trait operation; importing its
+module does not activate methods.
 
-Recoverable output retains the actual writer error and computed Summary. A partial
-write's local progress is not a whole-message cursor; rerendering can duplicate bytes.
-Normal hosted exit flushes stdout then stderr after main/error cleanup; both are
-attempted on ordinary refusal. Late failure changes zero to one and preserves an
-already nonzero status. Traps acquire no flush/unwind promise. Display accepts valid
-text fragments; allocation refusal must not leave invalid Text, while byte IO failure
-may accept a prefix inside a scalar. Stored interpolation owns a snapshot, releases
-source loans, renders fields left-to-right with per-field cleanup, and may allocate.
-If formatting the first field in `f"{first()}{second()}"` refuses, `second()` does not
-run. In `print(first(), second(), sep: "")`, both arguments are prepared before
-any formatting; refusal from the writer can also leave a visible prefix. The
-[`print_count` route](specimens/numeric-report/application/calls.vro) needs no owned
-snapshot, unlike the resumable text report. These are distinct contracts, not
-interchangeable lowerings.
+Presentation borrows affine and managed inputs without acquiring another owner.
+Those shared loans can already conflict with writes in later arguments.
+`print(first(), second(), sep: "")` completes both arguments before rendering;
+in `f"{first()}{second()}"`, refusal while formatting the first field prevents the
+second from running. The [direct count output](specimens/numeric-report/application/calls.vro)
+needs no owned snapshot. The [resumable text report](specimens/text-records/README.md#resumable-text-delivery)
+instead retains the encoded owner and byte cursor: rerendering after a partial
+write can duplicate accepted bytes, and the cursor need not be a scalar boundary.
 
 Range controls include inverted ascending bounds (empty), inclusive primitive maximum
 (no maximum+1), a full-domain traversal without an int-sized exact-length promise,
