@@ -1955,24 +1955,16 @@ that invariant family, source loan and candidate through insertion-environment c
 no Copy/static bound, local-slot view or reconstructed frame qualifies this outcome.
 Lexical recovery must not eagerly acquire an item still borrowed by decode success.
 
-On the malformed second frame, require WrongLength, one inserted prefix row 10,
-callback guard count 1 and insertion calls 1 while the candidate survives. Do not
-inspect/reenter the whole source until disposing that candidate. Then continue only
-the tail, yielding owned rows 10/30 with frame counts 2 before and 3 after continuation.
+Parse and Own errors retain the current candidate. That loan blocks reuse of
+the producer even after the insertion callback has cleaned up. Insert carries
+only the fixed E from a callback on an independent owned Row: once that variant
+is selected, there is no candidate loan, but any dependencies in E still count.
+Read carries no candidate and does not promise retry from the same position.
 
-On insertion refusal instead, consume Insert and recover actual independent row 20.
-No candidate payload remains; source access is permitted while the row survives.
-Edit it to 21, transfer the existing List out of its policy wrapper, reserve two
-outer places, insert it and continue to row 30. Require values/payloads 10/21/30 even
-after recycled scratch is overwritten. The callback takes a closed owned Row, not
-a fresh lending-family input; its generic E retains only what that callback promises.
-No rollback or implicit recovery of owned F is required.
-
-Outer reservation does not cover later payload-copy allocation. Inject that native
-refusal before claiming Own qualification: preserve the current candidate and target
-prefix, and retry copying the same frame or explicitly abandon it. Deterministic
-Parse/Policy paths and reference schedules do not qualify this branch. Read errors
-carry no candidate and no protocol retry promise, even when source access is ready.
+Reserving outer List slots does not reserve the payload's storage. The specimen's
+Parse and Policy paths do not qualify Own: native allocation refusal must preserve
+the candidate and accepted prefix so the caller can retry copying the same frame
+or abandon it without another `next`.
 
 ## No-data results and declaration boundaries
 
