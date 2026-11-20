@@ -896,9 +896,10 @@ family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
 `fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
-The shared inputs and inhabited Bool success arm fall outside the current
-relay shapes. A nullary pointer returning `Result[void, E]` can already produce
-a fresh E through a direct relay, without a caller-supplied E. These are
+The borrowed comparison inputs fall outside the current relay shapes, and the
+sort's loop cannot yet propagate an opaque E. A nullary pointer returning
+`Result[void, E]` or `Result[Bool, E]` can produce a fresh E through a direct
+relay, without a caller-supplied E. These are
 implementation limits, not language restrictions. Recursive targets use the same
 normal-return contracts as named calls; merely forming an unused function value
 does not constrain unrelated returned data.

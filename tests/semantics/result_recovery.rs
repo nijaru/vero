@@ -320,6 +320,34 @@ fn imported_policy_returns_owned_success_and_refusal_in_separate_arms() {
 }
 
 #[test]
+fn policy_relay_returns_bool_or_a_fresh_affine_error() {
+    let source = r#"
+struct Ticket { value: int }
+impl Drop for Ticket {
+    fn drop(self: mut Ticket) { let _ = print_int(self.value) }
+}
+fn relay[E](callback: fnptr() -> Result[Bool, E]) -> Result[Bool, E] {
+    callback()
+}
+fn succeed() -> Result[Bool, Ticket] { Ok(true) }
+fn refuse() -> Result[Bool, Ticket] { Err(Ticket { value: 7 }) }
+fn main() {
+    match relay(succeed) {
+        Ok(value) => { assert(value) },
+        Err(_) => { assert(false) },
+    }
+    match relay(refuse) {
+        Err(ticket) => { assert(ticket.value == 7); let _ = ticket },
+        Ok(_) => { assert(false) },
+    }
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "bool-or-affine-error");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n", b"");
+}
+
+#[test]
 fn policy_wrapper_must_keep_the_tag_and_not_run_extra_effects() {
     let source = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
     let reconstruct = "Err(item) => { Err(Refused { item, reason: 9 }) }";

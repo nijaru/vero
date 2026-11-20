@@ -260,11 +260,10 @@ or analysis of possible code-pointer targets is needed.
 Opaque-family results outside the checked whole-value relay, writable opaque
 families, repeated descriptor outputs/writable slots and dependent nested
 invocation binders remain rejected. A nullary pointer can already produce a
-fresh owner through a direct `Result[void,E]` relay; a caller-supplied E is not
-required. The current relay admits only its enumerated result shapes and checked
-body forms. A pointer accepting shared references and returning `Result[Bool,E]`
-needs broader signature admission and checked result handling through the sort's
-loop, not just removal of the pointer-type diagnostic.
+fresh owner through a direct `Result[void,E]` or `Result[Bool,E]` relay; a
+caller-supplied E is not required. A Bool arm carries no owner or loan and uses
+ordinary result lowering. Borrowed inputs and propagation through a loop still
+need broader admission and checked result handling.
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.

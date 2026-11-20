@@ -160,9 +160,9 @@ fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContrac
     // Result arms are exclusive, so each can carry one whole opaque owner.
     // This does not qualify products with coexisting opaque owners.
     match &contract.result {
-        Ty::Result(ok, error) => [ok.as_ref(), error.as_ref()]
-            .into_iter()
-            .all(|arm| matches!(arm, Ty::Unit | Ty::Never) || whole_result_arm(program, arm)),
+        Ty::Result(ok, error) => [ok.as_ref(), error.as_ref()].into_iter().all(|arm| {
+            matches!(arm, Ty::Unit | Ty::Never | Ty::Bool) || whole_result_arm(program, arm)
+        }),
         result => whole_result_arm(program, result),
     }
 }
