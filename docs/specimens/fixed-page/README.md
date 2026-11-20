@@ -23,3 +23,23 @@ indexing; the payload length is compared against the remaining bytes before the
 end offset is added. A lowering may remove redundant bounds checks only if it
 preserves those conditions and the specified refusal paths. This specifies the
 required behavior, not emitted code or a performance measurement.
+
+## External handoff
+
+Use the same page for an external read that may outlast submission. Compare
+transferring an owned page into the pending operation with lending a caller-owned
+page for a scope. No queue, foreign interface, or device API is selected here.
+
+| Event | Transferred page | Scoped borrowed page |
+|---|---|---|
+| Submission refuses before external access | Return the actual page | The caller still owns the page; no external loan escapes |
+| Cancellation is requested while a read may continue | Pending operation keeps the page even if the ticket is discarded | A conflicting page write remains unavailable, even if the ticket is discarded |
+| Read fails | Return the owner only after access stops, or retain pending protection | The scope cannot exit normally or via `Result` while the read can still access the page |
+| Access stops | Return or dispose of the page under the selected policy | Permit reuse once the actual loan ends |
+
+Moving submission into a consuming callback does not make joining in the caller
+safe if cleanup of that callback can destroy the page first. Protection must
+follow the backing owner, not just a ticket or the outer call. Quiescence only
+permits reuse; it does not certify valid output or successful completion. These
+are [constraints on later interfaces](../../core-design.md#portable-execution-and-observable-work),
+not a new source construct.
