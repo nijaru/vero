@@ -3710,19 +3710,12 @@ result permission list. These specify contextual completion, not compiler execut
 
 ## Scalar byte authoring
 
-The complete [decimal parser/formatter](specimens/numeric-report/decimal/lib.vro) and
-[document grammar](specimens/text-records/document/lib.vro) use byte-value spellings for
-encoded ASCII, not for radix, positions or capacities. Preserve their exact accepted
-input, error encounter order and report bytes; a literal refactor must not change
-widths, validation, allocation or ownership. Numerical spelling remains useful for
-non-encoding quantities and wider typed constants.
-
-The [byte_literals driver](specimens/numeric-report/main.vro) combines a u8 const,
-byte input through T = int fallback, mixed byte/numerical range bounds, a borrowed
-pattern constraining a still-unresolved local to u8, and complete 00..FF coverage.
-It checks escaped values against a byte-string fixture, u8 checked overflow, and
-explicit wider arithmetic. The Debug fixture retains numeric `[65, 255]` output
-when its input is `[b'A', b'\xff']`; notation does not create a new character type.
+The [encoded-byte examples](specimens/numeric-report/README.md#encoded-bytes-not-character-arithmetic)
+and [caller outcomes](specimens/numeric-report/README.md#expected-combined-outcomes)
+show where byte literals replace numeric constants in parsing and formatting.
+Preserve accepted input, error encounter order and report bytes. The refactor must
+not change widths, validation, allocation or ownership: byte notation supplies a
+u8 input even in the presence of generic fallback, not a new character type.
 
 Reject byte patterns against selected int/u16 or rigid generic T without retyping
 that input. Keep existing overlap/empty-range behavior and named-constant binding
@@ -3747,11 +3740,10 @@ preflight count/sum algorithm promises unchanged fields, not generic folding or 
 
 ### Reusable constant calculations
 
-The [digit formatter](specimens/numeric-report/decimal/lib.vro) derives its storage
-bound with const fn digit_count(u64.max), while the
-[driver](specimens/numeric-report/main.vro) calls the same function through an ordinary
-runtime pointer. Preserve widths 1 for 0/9, 2 for 10 and 20 for u64-max, and the
-52-byte report bound. This protects reuse, not merely the ability to name 20.
+The [numeric specimen](specimens/numeric-report/README.md#output-and-resident-sizes)
+uses one `digit_count` definition for both a constant storage bound and ordinary
+runtime calls through a function pointer. Preserve that reuse, not just the
+resulting capacity: hardcoding the bound would not exercise const evaluation.
 
 Require these separate design-only controls:
 
