@@ -15,28 +15,40 @@ existing implementation next; add missing implementation parts as needed. Do not
 polish behavior the chosen design replaces. A necessary new dependency may precede
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
-The connected [language-design review](#language-design-review) has selected the
-baseline at its maintained owners. Keep the existing design specimens aligned with
-those contracts and review updated complete programs, including ordinary use and
-realistic growth/refactors. Resolve resulting source, API or contract issues before
-dependent compiler work; an adopted contract or documentation check does not
-establish that its examples compose. Keep current runnable compiler-subset examples
-truthful rather than rewriting them into unsupported syntax.
-
-Alignment and program review are bounded prerequisites for the affected compiler
-route, not a recurring project-wide sign-off gate or a claim that the language is
-perfect. Reuse valid review evidence while pursuing dependency-closed qualification.
-Explicit extension boundaries remain bounded, not silently solved by static APIs. Later scoped corrections can proceed when a
-concrete conflict, composition burden or stronger alternative warrants them;
-compiler limitations alone do not reopen a choice.
+Core records the selected contracts. The active work is to reconcile them as a
+cohesive language through the [example-led design review](#language-design-review),
+not to resume compiler delivery just because an individual contract is written.
+Keep current runnable examples truthful; candidate syntax and unsupported design
+programs are not implementation claims. Disposable prototypes can answer a named
+design question without becoming compiler features or permanent tests.
 
 ### Language-design review
 
-Align information owners and discovery first, preserving semantic outcomes during
-organization-only cleanup. Then review the consequential decisions in the connected
-groups below. Each group starts with complete user tasks and credible contrasting
-reference models, before selecting or reaffirming Vero's policy. The reference
-families are starting points, not required ports or a ranking of languages.
+Start with the [language goals](constitution.md#decision-priorities), then write or
+reuse complete programs in candidate Vero syntax. Compare the same task and refactor
+under credible alternatives before settling the rules it needs. Use the programs
+to enumerate obligations, not the current compiler's feature list:
+
+- **Ordinary hosted code:** load, summarize and deliver a report. Compare a loop
+  with an adapter/fold over the same data; keep the same failure priority, actual
+  surviving owners and visible costs. Extract a policy or split a module without
+  requiring private-body knowledge.
+- **Systems control:** use the row store and streaming pipeline to preserve backing
+  storage, return refused owners and retry only unfinished work. Add a fixed-buffer
+  parser design probe when the existing examples cannot distinguish caller-supplied
+  storage from a hidden hosted dependency.
+- **Later boundaries:** use a page or buffer handoff and a representative
+  host/device operation to expose layout, transfer, synchronization and completion
+  constraints. Specify what the core must preserve now; do not select an entire
+  concurrency, foreign or accelerator API just to complete the CPU baseline.
+- **Human and agent authoring:** use the same examples to judge whether a reader
+  can predict costs and ownership, and make a common edit from the source and public
+  interfaces. Boilerplate that agents can generate is still review cost.
+
+For each obligation, decide whether it belongs in the core, in an ordinary library,
+at a deferred boundary that constrains the core, or outside current goals. Keep
+accepted meaning in Core, exact program outcomes with the specimens, and genuinely
+open alternatives below. Use these connected review groups to check coverage:
 
 | Decision group, in dependency order | Existing program and discriminating change | Contrasting reference models to consult |
 |---|---|---|
@@ -48,17 +60,20 @@ families are starting points, not required ports or a ranking of languages.
 | Source organization, lookup and public interfaces ([Core 1](core-design.md#1-scope-and-source-conventions), [12](core-design.md#checked-interface-inspection)) | Split and rename the existing multi-module application; forward its API without changing identity, defaults or exposed guarantees | OCaml signatures, Go packages, Rust imports, Swift modules, Gleam aliases |
 | External execution, operational restrictions and tool boundaries ([Core 12](core-design.md#12-checked-representation-and-validation), [later boundaries](#5-reconsider-excluded-extensions-only-at-their-boundaries)) | Existing boundary witnesses: empty work with effectful cleanup, retained foreign/task access, cancellation before quiescence and host/device helper reuse | Koka effects, Erlang/Pony transfer, Futhark/Slang capabilities, C/Swift foreign boundaries |
 
-Finish with integration of the affected existing programs, not another unscoped
-whole-language audit. Ensure every included construct has one selected meaning,
-required outcomes, explicit exclusions and named qualification gaps. Resolve a
-cross-group conflict at the relevant semantic owner before declaring that boundary
-settled. The [design skill](../.agents/skills/language-contracts/SKILL.md) owns review
-and reopening procedure; [comparisons](../comparisons/README.md#select-reference-models)
-own evidence navigation. A proposal or reviewer report is not an adopted change.
+The baseline is ready for delivery when these programs and their changes have
+predictable accept/reject behavior, ordered effects, ownership, cleanup and costs
+under one set of rules; each included construct serves an identified program need;
+and remaining questions are either explicit exclusions or matters to qualify through
+implementation. Resolve cross-group conflicts at the semantic owner. A linked
+example or passing docs check is not evidence of composition, and a reviewer
+proposal is not an adopted rule.
 
-Only after reconciling that coherent baseline should broad compiler cleanup and
-delivery resume along the dependency paths below. Boundary research does not require
-delivering packages, foreign APIs, concurrency or hardware as part of CPU-first work.
+Once the bounded baseline is reconciled, explicitly switch to compiler delivery
+before following the dependency paths below. This is not a promise that the
+baseline is final: meaningful safety, usability or cost evidence can reopen it.
+The [design skill](../.agents/skills/language-contracts/SKILL.md) owns the review
+method; [comparisons](../comparisons/README.md#select-reference-models) own evidence
+navigation.
 
 ### Readiness and qualification focus
 

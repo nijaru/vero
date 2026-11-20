@@ -219,22 +219,25 @@ contract, target representation, and trusted runtime must justify them together.
 
 ## Delivery and evidence
 
-Prioritize improving the language design, then aligning and improving the current
-implementation, then adding missing implementation parts. This is a priority order,
-not three project-wide phases: do not polish superseded behavior or wait for a
-perfectly validated language before qualifying useful code. A new implementation
-piece can come earlier when it is a necessary dependency of the chosen correction
-or qualification program.
+Define the bounded language before extending the compiler feature by feature.
+Use complete example programs in candidate Vero syntax to connect the goals above
+to the constructs that earn a place in the baseline. Include ordinary use, recovery,
+and a realistic refactor. Ownership, abstraction, mutation, cleanup, and failure
+must form one model across programs, not separate rules designed for each example.
 
-Choose a complete, bounded language baseline before feature-by-feature compiler
-delivery. Resolve ownership, abstraction, mutation, cleanup, and failure as one model,
-not by independently designing each supported construct. Every included construct
-needs one syntax and semantic contract, resolved interactions, and specified observable
-outcomes; exclusions must be explicit. Implementation can proceed in dependency-closed
-stages, but each stage must obey that same model. Do not wait for compiler support or
-empirical qualification to make those design decisions. Implementation limits belong
-in the current reference, not implicitly in the language. Later counterexamples or
-unacceptable costs can revise the baseline.
+Before delivery, settle source syntax and lookup, public types and inference,
+acquisition and validity, evaluation and cleanup, recoverable failure, and exposed
+numeric, layout and cost guarantees. Separate language rules from library policy
+and say which future boundaries constrain the core without being part of it.
+The [design review](roadmap.md#language-design-review) defines how to tell when a
+bounded baseline is ready; it does not require a complete compiler or every future API.
+
+Use implementation and prototypes to learn whether checking is feasible at scale,
+diagnostics help users recover, source edits read naturally in practice, and
+lowering delivers the promised behavior and expected cost. Checker representation,
+lowering strategy and optimizations are implementation decisions unless exposed to
+programs. If evidence makes a source contract untenable, revise it explicitly;
+unsupported or convenient compiler behavior does not define the language.
 
 Retain one authoritative checked program and the Rust frontend with MLIR/LLVM
 native lowering unless concrete evidence supports replacement. Multiple internal

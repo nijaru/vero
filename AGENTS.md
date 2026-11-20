@@ -9,7 +9,9 @@
   [language-contracts](.agents/skills/language-contracts/SKILL.md).
 - For implementation or qualification of a settled contract, use
   [compiler-implementation](.agents/skills/compiler-implementation/SKILL.md).
-  A mixed task settles the affected contract before implementing it.
+  During the [example-led baseline review](docs/roadmap.md#language-design-review),
+  continue design work by default; do not start compiler delivery without explicit
+  authorization. A mixed task settles the affected contract before implementing it.
 - [Conformance](docs/conformance.md#required-commands) owns toolchain requirements
   and verification commands, including the separate embedded-runtime checks.
 

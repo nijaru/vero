@@ -12,7 +12,10 @@ existing [complete programs](../../../docs/README.md#contract-topics-and-combine
 State the user-visible behavior, permitted costs and abstraction boundaries to
 preserve. Include a realistic change to the program: extracting a helper, storing a
 callback, choosing behavior at runtime, retaining a result or adding recovery.
-Do not start from a favorite feature or make the present API the requirement.
+Write or adapt the task as a complete program in candidate Vero syntax before
+settling the mechanism. Where styles compete, compare the same task and refactor
+in both. Keep alternatives distinct from accepted specimens. Do not start from a
+favorite feature or make the present API the requirement.
 
 Then read the [accepted baseline](../../../docs/core-design.md#0-semantic-invariants-and-design-choices)
 and full affected contracts, including interacting acquisition, inference, origins,
@@ -26,10 +29,14 @@ and unresolved alternatives, not as a second specification.
   burden can justify a correction without an unsafety counterexample. Migration
   effort is not a reason to retain a worse contract; long-term semantic, authoring,
   runtime and compiler costs still matter.
-- Keep the authorized scope and sequencing. A whole-language review examines connected
-  decisions in dependency order, not isolated feature votes. A scoped correction does
-  not require another whole-language sign-off. Do not start deferred implementation
-  merely because an unrelated contract is already accepted.
+- Follow the [baseline review](../../../docs/roadmap.md#language-design-review).
+  Derive what is required in the core, expressible as library policy, deferred
+  but constraining, or excluded. Decide source-visible behavior in design; use
+  disposable prototypes for unresolved feasibility or cost questions. Do not
+  switch to compiler delivery without authorization.
+- Make ordinary design judgments directly. Seek subjective input only when
+  concrete alternatives imply a consequential difference in what Vero should
+  prioritize and the constitution and example programs do not resolve it.
 
 ## Compare coherent alternatives on the same program
 
