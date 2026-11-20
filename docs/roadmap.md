@@ -38,8 +38,8 @@ to enumerate obligations, not the current compiler's feature list:
   storage, return refused owners and retry only unfinished work. Add a fixed-buffer
   parser design probe when the existing examples cannot distinguish caller-supplied
   storage from a hidden hosted dependency. The [page parser](specimens/fixed-page/README.md)
-  decodes a fixed-width header from a caller-owned page and return a borrowed payload or a precise error, without a
-  heap or host I/O. Then separate byte decoding from page ownership across modules.
+  decodes a fixed-width header from a caller-owned page and returns a borrowed
+  payload or a precise error, without a heap or host I/O. Then separate byte decoding from page ownership across modules.
 - **Later boundaries:** use a page or buffer handoff and a representative
   host/device operation to expose layout, transfer, synchronization and completion
   constraints. Specify what the core must preserve now; do not select an entire
@@ -96,44 +96,20 @@ report's named stdout, explicit-writer and policy entry points must preserve
 Write-only sinks, actual errors and refusal cleanup without runtime parameter-default
 work. The design specimens do not establish implementation support.
 
-The owned-fold and lending-collection programs already have chosen acquisition,
-failure and cleanup policies. Their remaining unsupported forms are implementation
-dependencies, not evidence that another collection API must be designed first.
-The owned fold needs ordinary traits, associated types, callable values and loop
-control; the lending variant additionally needs origin-indexed result families and
-retained-candidate loans. The [row-step control](../tests/fixtures/result_recovery/row_step/main.vro)
-packages an already-produced outcome generically. The [imported retry relay](../tests/fixtures/result_recovery/row_step/generic_retry.vro)
-now produces the result through the indirect call, with whole owned inputs and
-one active result family per arm. The [generic forwarding refactor](design-witnesses.md#fallible-collection-ownership)
-exercises ownership-bearing success and refusal before adding the fold loop. Retain every input dependency the instantiated interface can carry
-into that arm, and model cleanup of inputs not retained by the result. A result
-with no caller-owned dependency is not necessarily absent: a concrete target can
-construct a fresh owner. Check function-item adaptation against the same interface
-before lowering; an invocation must not use a selected target's private proof.
-In particular, [the concrete replacement control](../tests/fixtures/result_recovery/row_step/callback_replacement.vro)
-shows that matching input/output types do not promise to return the same owner:
-one target returns the input, and another destroys it and builds a replacement
-borrowing from a separate argument. A model that unions only whole-T suppliers
-would miss that second loan. Do not infer whole-owner transport from type equality
-after specialization. Use the ordinary unrestricted interface first, not a new
-annotation that excludes replacements. Revisit a more precise contract only if a
-real caller needs a guarantee beyond ordinary result usability and origin bounds. The
-[two-input control](../tests/fixtures/result_recovery/row_step/callback_supplier.vro)
-keeps both possible loans live through one concrete pointer type. The generic
-route also needs target adaptation. The two-input control now specializes
-`first[T,U](T,U) -> T` and `second[T,U](T,U) -> U` to the same concrete
-pointer using their checked publication obligations. Both actual argument loans
-remain possible at the indirect call, regardless of which formal type the named
-function returns. A generic helper can match the policy result and add a record
-wrapper and scalar metadata while preserving the tag and owner. The fixed
-[generic row step](../tests/fixtures/result_recovery/row_step/fold.vro) now carries
-its prefix and tail through the same boundary as the callback result. The [owned-loop control](../tests/fixtures/result_recovery/row_step/owned_loop_main.vro)
-now consumes a generic cursor into a List and resumes from its actual remainder.
-The general fold still needs iterator and store traits and a fallible callable
-that acquires the item and mutates the state.
-Keep retry of the original refused owner and abandonment with exact cleanup as
-acceptance controls. Add the full fold and then lending as their dependencies become
-available; do not bypass generic destruction through special collection permissions.
+Extend [row-step forwarding](design-witnesses.md#fallible-collection-ownership)
+into the owned fold before qualifying lending collection. The owned fold needs
+ordinary traits, associated types, callables and loop control; lending adds
+origin-indexed item families and retained-candidate loans. Keep actual refused
+owner retry and abandonment as acceptance controls. The
+[conformance catalog](conformance.md#coverage-and-evidence-navigation) records which
+imported callback, replacement, supplier and owned-cursor routes already run.
+
+Preserve everything the public callable interface lets a result carry. An
+indirect target can return an input, borrow from a separate argument, or
+destroy the input and construct a fresh owner. Type equality and selection of
+a concrete target do not prove which happened. Qualify ordinary unrestricted
+forwarding before considering stronger promises about returned owners; add
+one only if a real caller needs it.
 
 Use an existing required behavior to select a dependency-closed compiler slice.
 Name the exact source and observable success, rejection and cleanup outcomes;
