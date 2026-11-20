@@ -2990,45 +2990,21 @@ is necessary before declaring the native OOM path qualified.
 
 ## Error composition and infallible extraction
 
-The [read/validate/parse program](specimens/error-composition/README.md) combines
-explicit error wrapping with actual input/state recovery. It is design-only, not
-execution evidence. Its consuming reader can return either Input[T] or E; the
-loader wraps E without inventing retained input. UTF-8 and decimal failures return
-the actual input plus their cause; limit failure retains the already parsed document.
-Repair retries revalidate modified bytes; policy retry neither rereads nor reparses.
-Each path preserves actual affine state, and final disposal runs the ticket hook once.
-The private document backing is TextBuilder, validated from the actual Bytes without
-a copy or managed freeze. Parse rejection recovers that buffer directly; changing
-it to shared Text would require a different fallible recovery contract.
+The [error-composition specimen](specimens/error-composition/README.md) owns exact
+read, repair, retry and cleanup outcomes. Its [combined caller](specimens/error-composition/README.md#diagnostics-recovery-and-retained-completion)
+distinguishes the original load error, a partial diagnostic write and a later
+completion failure. Each has its own owners and progress. A reader's error
+cannot be assumed to retain input. A Body error must carry any document that
+survives; Incomplete keeps the successful document and actual failed buffer.
+Completion-only retry does not rerun the body.
 
-Constructor function values keep ordinary wrapping short: `map_err(LoadError.Read)`
-selects an operation's error variant without a capturing callback or new conversion
-rule. When an owner is needed on both outcomes, a consuming match or lexical catch
-keeps the actual owner available until the selected path. Replacing it with an owning map_err capture must reject later use
-on success, not postpone capture acquisition until Err. Library-owned ingress can
-hide this branching behind an ordinary consuming API; callers need not reproduce
-its implementation. Error unions and type-directed conversions do not themselves
-choose operation context or preserve an input absent from their payload.
-
-The numeric report converts a missing field explicitly with
-`doc.find(name).ok_or(ReadError.Missing(name))?`. Keep the error's policy visible,
-without Option-to-Result propagation or implicit conversion. The error-composition program's
-optional_adapter compares eager conversion with a local deferred-body helper over
-affine input/error tickets. Some retains the input and destroys the unused error or
-callback captures before returning; None returns the actual error for later disposal.
-The eager path builds an error on both branches; the deferred body runs once only
-on None, but acquires its ticket on both. No Copy/static bound or caller-side
-reconstruction is justified. Observe retained counters through their ticket; disposal
-of these tickets has no publication destination, unlike a lease returning to a pool.
-
-The [combined diagnostic/recovery caller](specimens/error-composition/README.md#diagnostics-recovery-and-retained-completion)
-then preserves an actual load failure alongside a diagnostic-write refusal, repairs
-its input, and passes the resulting document through retained completion. Distinguish
-Body(E), whose E must own any retained document, from Incomplete, which owns the
-successful value and actual failed buffer. Message-prefix progress does not become
-whole-body progress or a retry receipt. Completion-only retry never reruns loading,
-formatting or the body; explicit abandonment still releases actual owners. The guide
-owns exact bytes, counters and retry observations.
+Use constructor function values such as `map_err(LoadError.Read)` for explicit
+wrapping. If success also needs an owner, leave it outside an owning callback
+and transfer it only in the selected branch. The same distinction governs
+`ok_or` versus the specimen's local deferred helper: deferring the callback
+body does not defer acquiring its captures. Neither adapter implies
+Option-to-Result propagation; `doc.find(name).ok_or(ReadError.Missing(name))?`
+states the missing-field policy explicitly.
 
 Qualify the following independent boundaries:
 
@@ -3071,16 +3047,11 @@ Qualify the following independent boundaries:
 
 ### Lexical handler boundaries
 
-The [handler controls](specimens/error-composition/handlers/lib.vro) require
-failure-checkpoint cleanup and success-transparent expression-local forwarding.
-error_head_cleanup returns 2 using Result[never,void], not a private prediction that
-an inhabited success never occurs. successful_view returns Ok(8): read 7 through a
-borrowed success in the initializer, clean its Guard once, then observe counter 1.
-successful_arguments retains both the borrowed temporary success and the outer
-call's earlier Guard until their ordinary completion points. nested_head retains
-that earlier outer argument while only the failed operand is cleaned: answer 1,
-both counters 1 afterward. A continuing handler cannot mutate an earlier reserved
-place; an exit abandoning the call cancels its reservations before crossed cleanup.
+The [handler specimen](specimens/error-composition/README.md#handler-regions-and-control)
+owns the success and failure traces. When a nested operand fails, its cleanup
+must precede recovery without cleaning already prepared outer arguments.
+A continuing handler cannot mutate an earlier reserved place; an exit abandoning
+the call cancels its reservations before crossed cleanup.
 
 The [temporary Guard](#temporary-regions-and-control-heads) supplies both positive
 spellings: `deref temporary(mut count).checked()?` and
