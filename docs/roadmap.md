@@ -581,35 +581,21 @@ owns meaning; this sequence chooses implementation order, not another specificat
 
 ### Source migration is semantic, not textual
 
-Explicit dereferencing now uses `deref` in the compiler. Borrow types and
-expressions still need the `ref`/`mut` syntax cutover and target-binding work.
+The compiler already uses `ref`, `mut` and `deref`; that does not deliver the
+[place-binding](core-design.md#place-binding-leaves) or
+[reference-input preparation](core-design.md#reference-inspection) contracts.
+Use the [current reference](language.md) for supported forms and Core for the target.
 
-| Earlier construct | Semantic migration |
-|---|---|
-| Unmarked affine `x: T` reads | Choose `x: ref T`, a borrowed view by value, or genuine owned T from intent |
-| Caller-dependent `mut x: T` | Choose a fixed `mut x: T` target binding (normalized input mut T, explicit mut call argument), descriptor value `x: mut T`, or owned `var x: T` from intent; identical text does not preserve the retired protocol |
-| `move x: T` / `move mut x: T` | Owned `x: T` / locally writable `var x: T` |
-| General move expression | Keep when exact-value acquisition rather than implicit preparation is intended; Copy-or-Move and readiness still apply. Remove only redundant uses, not the selected escape hatch |
-| Earlier unbounded free-function adjustment | Use bounded shared-input views and explicit exclusive children or target binders; ordinary descriptor inputs copy under declared Copy evidence or move, including at known exclusive inputs, and no access-failure retry occurs. Do not restore caller-dependent parameter modes |
-| Default read match | `match ref value` or `match mut value`; value match now acquires |
-| Structural nominal Copy / no_copy proposal | Affine default; mark intended structural Copy declarations positively |
-| Lexically retained resource | Keep a named `_guard`; wildcards and remainders now release immediately |
-| u64 resident length/index/capacity | int; preserve fixed widths for file/wire/domain quantities |
-| Private direct-call authority facts | Ordinary interface guarantees; do not leak target-specific permissions |
-| Callable-only opaque types | General opaque return machinery with explicit dependency contracts |
-| Suspended local/aggregate/capture transport | Require the acquired value's promised access everywhere |
-| Storage-only initialized exchange | Check full target readiness at activation; preserve origin invariance |
-| Value-default, first-use-ordered inferred capture | Omitted lists infer shared/exclusive/owned demand in stable declaration/path order; explicit value entries and fn[..] choose snapshots/transfers. No escape-driven policy change |
-| Capture `[move var x]` | `[var x = move x]`; `[move x]` remains forced transfer, while `[x]` acquires ordinarily and `consume fn` controls invocation only |
-| Explicit-only consuming literals and `mut fn` literal prefixes | Plain `fn` infers shared/exclusive/owning environment access from checked capture demands; bounds still publish their invocation contract. Explicit `consume fn` forces owning cleanup even for a read-only body; capture ownership and slot writability remain explicit |
-| Value `Slice`/`SliceMut` descriptors | Shared/exclusive references to one referent type `Slice[T]`; ordinary get_mut/split_at_mut, no consuming aliases |
-| Container `at`/`set` methods | Checked indexing and indexed assignment; preserve method-call effects explicitly when RHS-first replacement changes their order |
+When migrating a caller, preserve which owner transfers, which referent is lent,
+and where cleanup occurs. The same spelling may change meaning: a target binder
+is not the retired caller-dependent parameter mode, and inserting a binding before
+a borrow or pipe can change preparation and cleanup. Likewise, replacing a setter
+with indexed assignment can change evaluation order. Keep explicit moves where
+they change acquisition; remove only redundant ones.
 
-Migrate the standard library, examples, diagnostics, and tests with each change.
-Do not retain aliases, dual modes, runtime fallbacks, or permanently tolerated old
-syntax. Intermediate committed slices must remain honest, runnable subsets; revise
-the implemented reference at the same time. Documentation alone does not deliver
-a source/native change.
+Migrate the standard library, callers, diagnostics and affected qualification
+together. Keep intermediate commits runnable and update the current reference.
+Do not retain compatibility modes for retired syntax or semantics.
 
 ## 3. Complete ordinary abstraction and borrowing
 
