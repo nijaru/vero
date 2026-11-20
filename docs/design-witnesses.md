@@ -3794,16 +3794,13 @@ a slice, and standalone ..=1 is not a value expression. Use slice/try_slice with
 explicit exclusive int bounds; existing text controls retain UTF-8/error ordering.
 No implicit end+1 conversion or overloaded range-indexing surface is adopted.
 
-Formatting owns initialized digit storage with a reusable computed twenty-byte bound
-and a bounded report array;
-views of temporary digit owners last through ordinary append calls. Keep whole data
-values u64 and only resident cursors int. A checked shift/add rewrite must not replace
-checked multiplication: shifts discard high bits even when their count is valid.
-Conversion destinations do not choose source expression widths. Resume the same owned
-report and live two-byte buffered writer after partial acceptance: two report bytes
-accepted, one emitted, one retained. Completion retry with no pending bytes still
-flushes downstream, without rerunning aggregation or resubmitting accepted bytes.
-The source's cross-target size-error table is a requirement, not 32-bit execution.
+The [numeric output specimen](specimens/numeric-report/README.md#output-and-resident-sizes)
+owns the storage bounds, partial-write trace and cross-target conversion outcomes.
+Views of temporary digit owners last through the append that borrows them. Keep
+wire values fixed-width and convert only where resident storage needs an int.
+Destination types do not choose source expression widths. A checked shift/add
+rewrite is not checked multiplication: a valid shift can discard high bits.
+The cross-target expectations do not establish native32 execution.
 
 The [operator caller](specimens/numeric-report/README.md#fixed-operator-interfaces)
 uses the same report route with borrowed checked addition and actual affine owners.
@@ -3820,13 +3817,12 @@ requirement supplies an operation, not checked laws. Overlapping intervals make
 than equality fallback, reversed dispatch or negation. Typed mixed-width shift
 operands remain distinct despite the ordinary Rhs=Self declaration default.
 
-The [compound-update module](specimens/numeric-report/updates/lib.vro) uses every fixed
-in-place family, including a u64 shift count for u8 and ordinary floating arithmetic.
-Its generic accumulate requires only AddAssign[R], not Copy or Add; Counter has no
-owning Add at all. The affine Number receiver stays initialized and keeps its
-borrowed counter through +=, while an owned Number RHS is disposed once after use.
-A separate checked method refuses MAX+1 without changing the target. No implicit
-fallible operator, copying, sentinel, allocation or rollback is justified.
+The [compound-update specimen](specimens/numeric-report/README.md#compound-updates)
+uses the in-place interfaces independently of their value-returning counterparts.
+Generic `accumulate` needs only `AddAssign[R]`, not Copy or Add. The affine
+receiver retains its counter loan and remains initialized while the owned RHS
+is handed off and cleaned up. A separate checked method can refuse; assignment
+syntax does not acquire an implicit Result or rollback contract.
 
 Distinguish place-first updates from replacement: the computed index precedes RHS
 reads and runs once (trace 1,2). Rebinding an independent owned descriptor does not
