@@ -276,21 +276,14 @@ design](core-design.md) remains the eventual-meaning owner.
 | Base value/reference matching, bool/integer literals and ranges, constructors, writable binding leaves, wildcards, whole bindings, contextual enum cases, early-exit declarations and lexical Result recovery | Additional convenience syntax without a complete-program witness |
 | Stable callable labels, named arguments, and explicit argument-slot pipes under ordinary call preparation/cleanup | Additional named-argument or pipeline mechanisms |
 
-These are dependency-closed goals, not independent syntax checkboxes. IntoIterator
-needs ordinary associated equality; reusable callbacks need fresh invocation borrows;
-resource completion needs consuming invocation; and returned anonymous predicates or
-adapters need opacity. The factory/cache program also needs one result identity
-across unrelated receiver borrows, conditional public Copy without excluding affine
-inputs, and a publicly grounded result family for a named producer without requiring
-the producer itself to be Copy. These are reconciled in Core, not default-slot
-reflection or an open unknown-installer family mechanism.
-Named associated families replace structural output signature witnesses; they do
-not automatically adapt unchanged functions or literals. Qualify the zero-state
-provider wrapper and fixed-T closures as well as the family equations. The generic
-lender remains a qualification gate alongside the type/const family controls.
-Pipes select one eager call argument with an explicit marker and add a specified preparation order, not another ownership
-or error model; implement them after the shared call lifecycle
-is coherent, rather than weakening that lifecycle for pipeline syntax.
+Admit each dependency with the program that needs it, not as an isolated syntax
+feature. The [qualification paths above](#qualification-paths-through-existing-programs)
+connect associated equality to iterator conversion, fresh borrows to callback
+reuse, consuming invocation to completion, and opacity to returned adapters.
+Qualify the actual provider wrapper and fixed-T closures in the factory/cache
+route, not just its family equations. Qualify the generic lender alongside
+first-order family controls. Deliver pipes through the shared call lifecycle,
+not through a separate acquisition or error mechanism.
 
 A staged feature may move earlier when its witness becomes a prerequisite for the
 current slice; record that dependency instead of silently widening the core.
