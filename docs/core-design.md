@@ -1380,8 +1380,8 @@ There is no user-defined dereference protocol or automatic owning extraction thr
 Box. Zero-sized payload allocation may be elided, not logical ownership/cleanup.
 Their descriptors do not imply per-element boxing. The exact aliases are
 `type Bytes = List[u8]`, `type ByteView[origin a] = ref[a] Slice[u8]`, and
-`type ByteViewMut[origin a] = mut[a] Slice[u8]`.
-Their actual implementation migration must remove dedicated type-policy exceptions.
+`type ByteViewMut[origin a] = mut[a] Slice[u8]`. These aliases have the same
+semantics as their expansions, with no dedicated byte-container policy.
 `List[T].new()` returns an empty owner without allocating or requiring T:Copy;
 `Bytes.new()` is the same constructor through the alias. Layout, length, capacity,
 and allocation arithmetic are checked before addresses are formed. Zero-sized elements retain logical count
@@ -1392,9 +1392,9 @@ retained allocator lifetime travel with the owner. Hosted construction uses a
 default allocator without plumbing it through unrelated signatures. This baseline uses the hosted default: `List[T]` and `Box[T]` have no exposed
 allocator parameter. Custom allocator traits, policy parameters, and freestanding
 storage are excluded rather than left as unresolved parts of these signatures.
-Prefer inline owner metadata rather than an additional heap allocation for a
-container descriptor; qualify this during runtime migration, not by claiming
-current opaque handles already provide that cost model.
+Prefer inline owner metadata to a second heap allocation for the descriptor.
+The [roadmap](roadmap.md#4-qualify-useful-resources-costs-and-authoring) owns
+qualification of that cost model.
 
 | Operation | Intended contract |
 |---|---|
@@ -2039,8 +2039,8 @@ fields does not restore their owner to its consumed source place.
 retains a resource to lexical cleanup; `drop(value)` explicitly consumes a value
 through the ordinary owning contract. A borrowed
 wildcard never destroys a referent. Discarded-component cleanup must be compatible
-with named extracted results. This changes current anonymous-binding timing and
-requires deliberate caller/test migration.
+with named extracted results. Replacing a wildcard with a named binding can
+change when cleanup runs.
 
 Arms are exhaustive and do not fall through. An arm uses => expression or
 => { statements; tail }; expression arms are comma-separated. Both retain the same
@@ -3011,15 +3011,10 @@ from a favorable body. Ordinary checked opaque variance remains published. Expli
 `opaque Trait` is still closed: its absent dependency list is not an inference hole.
 Default bodies and overrides retain their ordinary family identities/checking rules.
 
-The [numeric library](specimens/numeric-report/operators/lib.vro) combines owning/borrowed
-operators, a target-bound Drop receiver, and a formatter naming its writer binder for
-a local universal-origin function pointer while inheriting other header parts.
-The [factory](specimens/closures/factory/lib.vro) keeps Threshold's explicit Copy result
-but inherits Interval's result without exposing private Copy. The source can retain
-full annotations for local visibility; changing a trait contract can change an
-inherited header even when its body still checks, and requires interface review.
+Full annotations remain available for local visibility. A trait change can alter
+an inherited header even when the body still checks, and requires interface review.
 Header completion introduces no different evaluation, borrowing, cleanup or native
-layout mechanism.
+layout mechanism. See the [inherited implementation witnesses](design-witnesses.md#inherited-implementation-contracts).
 
 ### Specialization, operators, and interface identity
 
@@ -4459,10 +4454,10 @@ Higher-ranked prefix observers may inspect between edits but cannot retain that
 fresh borrow in fixed callback state/error E. Returned errors preserve their actual
 owners before crossed cleanup, not views of destroyed local builder storage.
 
-The [report alternatives](specimens/text-records/README.md#whole-report-alternatives)
-contrast this builder with streaming and byte-oriented output. The seven-byte cache
-must copy independently before recovering/reusing the old 8192-byte document buffer;
-an owning managed range is not a substitute for that storage guarantee.
+An owning managed range retains its backing. Use an independent compact copy
+when the selected bytes must survive without keeping that backing alive. The
+[text specimen](specimens/text-records/README.md#whole-report-alternatives) compares
+builder, streaming and byte-oriented output.
 
 ### Owned text interpolation
 
@@ -4611,14 +4606,9 @@ region, but a handler that changes the error/result or executes effects need not
 behavior-preserving. Ordinary match also retains support in its surrounding expression; owned pattern
 residue and arm-local bindings still have their distinct cleanup.
 
-The [loader and handler controls](specimens/error-composition/README.md),
-[generic fold](specimens/numeric-report/fold/lib.vro) and
-[retained completion policy](specimens/streaming-pipeline/retained/lib.vro) exercise
-path-local ownership. Keep match for two-sided accounting and map_err for simple
-wrappers. This construct requires no additional allocation or dispatch.
-[Conformance](conformance.md#coverage-and-evidence-navigation) identifies qualified
-current-source routes; those do not qualify the complete loader/fold/completion
-specimens or establish runtime costs.
+Lexical recovery requires no additional allocation or dispatch. Use match for
+two-sided accounting and map_err for simple wrappers. The [error composition witnesses](design-witnesses.md#error-composition-and-infallible-extraction)
+connect the path-local ownership controls to complete programs.
 
 Option.as_ref/as_mut return Option[ref T]/Option[mut T] borrowed through their shared/
 exclusive receiver. Consuming Option.unwrap returns the actual T or traps on None;
