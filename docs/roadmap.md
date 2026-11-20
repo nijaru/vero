@@ -18,8 +18,9 @@ improvement of an unrelated existing subsystem; this is not a blanket feature fr
 Core records the selected contracts. Use the [example-led design review](#language-design-review)
 to reconcile them as a cohesive language. Design and implementation can overlap:
 settled areas can advance while examples or prototypes inform unsettled areas.
-Keep current runnable examples truthful; candidate syntax and unsupported design
-programs are not implementation claims. Disposable prototypes can answer a named
+Qualify the selected contract, not competing spellings. Keep runnable examples
+truthful; design-only programs are neither implementation claims nor a soundness
+proof. Disposable prototypes can answer a named
 design question without becoming compiler features or permanent tests.
 
 ### Language-design review
@@ -334,19 +335,6 @@ Causal diagnostics and ordinary authoring checks accompany each affected slice.
 Broader structured diagnostics, fix-its, and origin-elision/capture hints remain a
 separate polish track unless migration exposes a concrete need. Their staging does
 not defer the accepted checked-interface inspection contract and its text/JSON views.
-
-## Chosen design baseline
-
-[Core design](core-design.md) chooses the complete bounded CPU baseline: included
-syntax/meaning, combined contracts, and explicit exclusions. Compiler support and
-empirical qualification are not prerequisites for those decisions. Do not carry
-competing source spellings or conditional feature proposals into implementation.
-
-The delivery track below begins with uniform ready acquisition, ordinary borrowing-
-resource destruction, and relational whole-descriptor transport. Keep the
-[design witnesses](design-witnesses.md) as predetermined outcomes, not observations
-retrofitted to compiler behavior. The language reference stays on actual support.
-Completion claims neither optimality nor a soundness proof.
 
 ## First qualification workload: a file parser/indexer
 

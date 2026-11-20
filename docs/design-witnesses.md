@@ -31,17 +31,17 @@ Evaluate a surface change against the [shared invariants](core-design.md#0-seman
 not just its signature length. These existing complete programs connect the layers;
 reuse their outcomes rather than creating a parallel example or test quota.
 
-| Connected contract | Program and required observation | Refactor risk |
+| Connected contract | Specimen or control | What the refactor must preserve |
 |---|---|---|
-| Value versus place binding and call adaptation | [Closure program](specimens/closures/main.vro): place_bindings reaches count 5 and calls 2, borrowed Some payload 4, and returns affine Limits(7) while installing Limits(9). stateful_callbacks also invokes a place-bound literal by its published slot label | Direct, pointer and generic calls must keep the same reference input; a body alias cannot change its public input's adjustment or select specialization-dependent binding |
-| Capture construction and invocation | The same program's computed alias counter reaches 2; mixed capture initializers select second.end=7 before inference, later pointer rebinding changes only first.end to 1, and an unused captured guard drops once | Explicit construction precedes inferred value acquisition; body names must not be captured twice, upgrade remainder permissions, or prune unused owners |
-| Generic fallback and actual owner recovery | [Error composition](specimens/error-composition/main.vro) forwards unknown affine T through a convenience default, recovers its actual ticket, then disposes it once; contextual cases separate a scalar snapshot from a retained reference | Defaults cannot override determined arguments, merge partial type shapes or change selection with traversal order; generic bodies remain symbolic |
-| Generic algorithms and ownership | [Shared search and mutable sort](specimens/stdlib/README.md#complete-callers-and-expected-outcomes) retain duplicate-first lookup, stable serials, actual comparison error/permutation and exactly-once record cleanup | Place-bound slice access must admit unsized referents, preserve comparator ownership/domain and leave explicit descriptor forwarding available |
-| Reference inspection and scalar access | [Iterator caller](specimens/stdlib/iteration/lib.vro) reads nested references through direct, pointer, generic and pipe inputs; keeps a snapshot at 4 while the target reaches 6; selects and writes original 7 as 70 | Projection must preserve reference transport, shared clamps, real slot leases, evaluation order and the selected generic interface |
-| Stored descriptors and independent items | [Row-store cursor](specimens/row-store/README.md) retains two disjoint mutable results after cursor disposal | Do not turn a stored descriptor into a borrowed-place alias, flatten its slot lease, or infer that ending metadata ends its data loans |
-| Callback control and external completion | [Nested resource composition](specimens/closures/README.md#explicit-callback-boundaries) writes AB and flush once on success; refusal discards pending A; completion failure returns the actual buffer and destroys the receipt once | A callback boundary governs return/propagation, a borrowed writer capture retains actual dependencies, and less indentation cannot select a different flush/recovery policy |
-| Public origins and abstraction | Closure bounded_viewer preserves the receiver relationship beyond short limits; external_view returns data beyond temporary callback metadata. [Lending selection](specimens/stdlib/README.md#iterator-adapters-and-lending-selection) retains its full fresh-family predicate domain | Local type omissions may use an independent expected contract, not private provenance, unconditional static, or family covariance |
-| Evaluation, errors and numbers | [Numeric report mutations](specimens/numeric-report/mutations.md) retain written argument order, pipe preparation/cancellation, actual refused owners and declared arithmetic failures | A named slot, conversion abbreviation or error wrapper must not silently reorder effects, retype prior arithmetic or choose an error route |
+| Value versus place binding and call adaptation | [Closure program](specimens/closures/README.md), `place_bindings` and `stateful_callbacks` | Direct, pointer and generic calls keep the same reference input and published slot label; a body alias cannot change input adjustment or specialize the binding |
+| Capture construction and invocation | [Closure program](specimens/closures/README.md), `capture_remainder` | Explicit construction precedes inferred acquisition; capture each body name once without upgrading permissions or pruning unused owners |
+| Generic fallback and actual owner recovery | [Error composition](specimens/error-composition/README.md) | Defaults neither override determined arguments nor merge partial shapes; generic bodies stay symbolic and recovery returns the actual owner |
+| Generic algorithms and ownership | [Shared search and mutable sort](specimens/stdlib/README.md#complete-callers-and-expected-outcomes) | Place-bound slice inputs admit unsized referents, preserve the comparator's ownership and domain, and permit explicit descriptor forwarding |
+| Reference inspection and scalar access | [Iterator caller outcomes](specimens/stdlib/README.md#iterator-caller-outcomes) | Keep reference transport, shared clamps, slot leases, evaluation order and the selected generic interface |
+| Stored descriptors and independent items | [Row-store cursor](specimens/row-store/README.md#why-the-iterator-owns-a-remainder) | Neither turn stored descriptors into place aliases nor treat metadata cleanup as release of data loans |
+| Callback control and external completion | [Nested resource composition](specimens/closures/README.md#explicit-callback-boundaries) | Preserve return/propagation boundaries, writer capture loans and explicit flush/recovery policy |
+| Public origins and abstraction | [Closure program](specimens/closures/README.md), `bounded_viewer` and `external_view`; [lending selection](specimens/stdlib/README.md#iterator-adapters-and-lending-selection) | Infer omissions from an independent expected contract, not private provenance, unconditional static or family covariance |
+| Evaluation, errors and numbers | [Numeric report mutations](specimens/numeric-report/mutations.md) | Named slots, conversion abbreviations and error wrappers must not reorder effects, retype prior arithmetic or invent an error route |
 
 These are preservation obligations when the operation and public contract are
 intended to stay equivalent. A new owned parameter, capture, reference derivation,
@@ -366,15 +366,13 @@ establishes its loan before outer arguments; lowered temporary storage cannot de
 that source creation. Unknown T, unannotated let saved=parent, explicit [parent] capture
 and pattern transport still acquire ordinarily, with no inference/access-error retry.
 
-The same caller's known_input_storage must return true: explicit children in typed
-locals, a reference field literal and constructor pointer, and direct/pointer Option
-constructors retain their source parent, as do explicit target binders; the scalar
-reaches 7. Explicitly borrowed exclusive Array-to-Slice views modify [1,2] to [3,5]
-without consuming the parent. Immediate literals share the call preparation opportunity, but activate at their own boundary
-before outer delivery. The [closure construction callers](specimens/closures/README.md)
-own the combined literal/capture and assignment observations. A plain local view
-still activates immediately; a completed RHS cannot defer activation until its
-assignment destination is evaluated.
+The [iterator's storage controls](specimens/stdlib/README.md#iterator-caller-outcomes)
+and [closure construction callers](specimens/closures/README.md) give the exact
+observations. Explicit child requests must not consume the parent, including in a
+field literal, through a constructor pointer, or in an Array-to-Slice view. An
+immediate literal can share the preparation opportunity but activates before
+outer delivery. A plain local view activates immediately; a completed RHS
+cannot delay activation until the assignment destination is evaluated.
 
 Important separate controls: let child=parent and let child:mut T=parent both move;
 let mut child:T=parent explicitly requests a child. Returning an owned parameter
@@ -521,24 +519,18 @@ still requires T: Equal on its generated implementation, not on the Pair declara
 
 ## Shared diagnostic derivation
 
-The [numeric diagnostic program](specimens/numeric-report/debug/lib.vro) compares the
-manual and generated Envelope[T] formatters over the same affine Refused/Number,
-then disposes it once. Number's manual implementation deliberately omits the private
-counter; the outer generated implementation cannot inspect Number's layout or acquire
-it. Both share the value under its whole readable envelope. Conditional Debug bounds
-follow actual field implementations, not phantom arguments or Copy, and do not
-restrict constructing a nonformattable Envelope. Known unsupported concrete fields,
-overlapping manual impls, and requirements exposing private identities diagnose.
+The [diagnostic specimen](specimens/numeric-report/README.md#diagnostic-formatting-is-not-the-report-encoder)
+owns the format and refusal traces. Derived Debug shares its fields and uses
+their public implementations, without acquiring them or inspecting private
+layout. Conditional bounds follow actual fields, not phantom arguments or Copy;
+they do not restrict construction. Unsupported fields, overlapping impls and
+exposed private identities still diagnose.
 
-Write is an ordinary associated-error interface, not a finalization capability.
-Exercise short writes/zero progress through the existing memory adapter. The initial
-allowance leaves En in the manual formatter's explicit first fragment; retrying the
-whole format produces EnEnvelope, not a resumable suffix. Generated literal-emission
-chunk boundaries are not fixed, so their per-write counts must not be asserted as
-a whole-format coordinate. An owned error returned by the one-shot sink keeps its actual Number alive
-after the sink is destroyed, then drops exactly once on explicit disposal. No universal
-error, implicit conversion or carrier-ending loan erasure is allowed. A failing UTF-8
-write may stop inside a scalar; success presentation and error atomicity are distinct.
+A write's accepted count is not a format cursor: generated fragment boundaries
+are unspecified, and retrying the formatter can duplicate bytes. A returned error
+can keep its actual Number alive after the sink dies. Sink cleanup does not erase
+that owner's loans. Byte output can fail inside a scalar even when the offered
+fragment is valid.
 
 Aliases must agree: Bytes/List[u8] and ByteView/ref Slice[u8] print numeric elements.
 The explicit fmt.bytes view adapter escapes 255 without copying or text validation,
@@ -1388,22 +1380,15 @@ extra automatic dereference merely because another construct admits decompositio
 
 ## Early-exit declarations and contextual cases
 
-The [owned-recovery program](specimens/error-composition/main.vro) replaces routine
-forward-or-return initializer matches with let/var patterns carrying else. Success
-bindings survive into the following block scope; a failed head disposes the acquired
-whole value before else, whereas a selected ignored payload disposes before the next
-statement. Separate ticket counters distinguish those paths. Borrowed optional
-payloads keep their real slot loan and can mutate the actual value; else sees the
-old outer name rather than a successful binding that was never acquired.
+The [owned-recovery specimen](specimens/error-composition/README.md#flat-extraction-without-losing-recovery)
+compares early-exit bindings and consuming matches. Failed heads and ignored
+successful payloads have different cleanup boundaries; neither implies propagation
+or successful finalization. Borrowed payloads retain their slot loans. The else
+branch sees the outer name, not the unacquired successful binding.
 
-Compare the recovery drivers with finish's consuming matches. A matching Err payload
-can itself be extracted by an early-exit declaration and repaired, but finish needs
-both success and failure payloads and keeps its ordinary match. Deliberate error
-disposal is legal affinity, not a proof of successful finalization or automatic
-propagation. Reject a continuing else (including a possibly successful propagation alone),
-using success names there, borrowing a dead head-local owner, a guard outside match,
-or reusing the container while a lent payload/slot remains live. Or-pattern binding
-contracts and selected-order cleanup stay unchanged.
+Reject a continuing else (including a possibly successful `?` alone), using
+success names there, escaping a head-local borrow, or adding a guard outside
+match. Or-pattern binding and selected-order cleanup rules still apply.
 
 A mutable edit-or-append operation must compose without caller-written bounds
 scaffolding, cloning, or a Copy/static bound on the element. This is accepted-design
@@ -3063,14 +3048,11 @@ Required controls:
   from the first body. Parentheses add no lifetime extension. Pipe markers cannot
   cross a catch boundary, even if its operand is always evaluated.
 
-The generic [fold](specimens/numeric-report/fold/lib.vro) returns the actual post-step
-state and remaining iterator. Its existing mutated-state case requires state 1 and
-failed item 1 in the error, leaving item 2 next; no retry or rollback is implicit.
-The separate fold_recovers_item_in_state case puts item 1 in Option state before
-returning integer error 7: the saved item and next item 2 stay live, then each is
-destroyed once. Failure recovery must not require the item to be inside E or discard
-it from actual progressed state. The buffered writer retains match for two-sided count validation/updates. These
-controls require semantics, not Vero parsing, execution or a soundness proof.
+The [fold outcomes](specimens/numeric-report/README.md#expected-combined-outcomes)
+distinguish returning the failed item in E from storing it in the actual
+progressed state. Neither implies rollback or puts the item back in the remaining
+iterator. The buffered writer uses a match to validate and apply progress on both
+outcomes.
 
 ## Buffered completion and external state
 
@@ -3860,23 +3842,14 @@ versus truncating float conversion order, direct f32 literal rounding, gradual
 underflow, and explicit fused multiply-add. The text witness above preserves exact
 encoding, checked boundaries and actual input loans without implicit normalization.
 
-The [named/piped report callers](specimens/numeric-report/README.md#named-arguments-and-pipes)
-prepare named expressions in written order, then map their public interface labels
-to parameter positions independently of target-local names. Retain actual returned
-owners and use the same report/writer retry path. A pipe's explicit slot chooses
-its receiving argument before ordinary RHS evaluation, including for dot methods
-and callable fields; it neither replaces a written receiver nor creates hidden
-scope/lifetime extension. The [slot witnesses](#pipe-argument-slots) distinguish
-nested receiving calls, argument positions, and invalid marker scopes.
-
-A direct mut pipe input reserves before factory evaluation. Temporary shared scalar
-reads can finish there; activation still waits for callable completion when there
-are no remaining arguments. Stored or returned descriptors are actual values, not
-transported reservations. On later propagation failure, protect the actual error and cancel
-abandoned reservations before a guard's observing cleanup; destroy prepared owners
-once without invoking the abandoned callee. Normal parameter cleanup follows reverse
-position order, then a remaining consumed environment, not reverse named-argument
-preparation. A caller auxiliary must not destroy that transferred environment again.
+The [named/piped report caller](specimens/numeric-report/README.md#named-arguments-and-pipes)
+combines the [slot controls](#pipe-argument-slots) with buffered retry. A pipe may
+choose an argument slot, not replace the written receiver or extend a temporary's
+lifetime. Exclusive activation waits for callable preparation even when there
+are no remaining arguments. Cancel abandoned reservations before observing
+cleanup. After invocation, clean up remaining parameters in reverse position
+order, then the remaining consumed environment. Written argument order does not
+change that order, and the caller must not clean the transferred environment again.
 
 Formatter changes preserve tails,
 explicit disposal, parentheses, and ownership. Unknown attributes fail closed.
