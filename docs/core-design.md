@@ -5301,9 +5301,11 @@ leak or cancellation alone cannot enforce that boundary. Background execution or
 cleanup of host callbacks requires its own transfer/executor contract; it is not an
 implicit consequence of asynchronously executing data computation.
 
-These constraints also apply to host task libraries, FFI and asynchronous I/O. They
-add no static or device restriction to ordinary generic ownership and select no
-new syntax. The extension architecture separates four admission questions:
+These constraints also apply to host task libraries, FFI and asynchronous I/O.
+The [page handoff specimen](specimens/fixed-page/README.md#external-handoff)
+compares the transferred and scoped cases without choosing an API. The constraints
+add no static or device restriction to ordinary generic ownership. The extension
+architecture separates four admission questions:
 
 | Proof | What it must establish; what it does not imply |
 |---|---|
