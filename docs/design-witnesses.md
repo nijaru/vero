@@ -3417,8 +3417,8 @@ that a runtime object is ready. Text and JSON project the same checked facts, no
 independent inference. Check selector ambiguity, byte-span containment, no-node/error
 paths, explicit/inferred/defaulted arguments and competing-fallback failures, erased alias requirements and
 stable binder kinds/scopes; a successful query must not add an explicit origin slot
-or print a solver/loan-ID protocol as a proposed source repair. This specifies the
-unimplemented inspect command, not recorded execution evidence.
+or print a solver/loan-ID protocol as a proposed source repair. These are design
+controls for inspection, not execution evidence.
 
 Artifact qualification additionally compares a same-module file split (identical
 facts) with a canonical-directory rename behind a facade (changed identity). Add
