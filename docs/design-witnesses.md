@@ -2502,6 +2502,16 @@ of callback metadata and can outlive it while its backing survives. Without a
 contextual relationship, an omitted result origin promises the conservative receiver
 relationship, not body-derived provenance. Captured origins are never freshened.
 
+In the report's [stored producer](specimens/numeric-report/application/results.vro),
+`fn(minimum: u64) { make_selector(minimum) }` infers the public result type of
+that call. Adding a return of the same selection type on another branch preserves
+the result and its ownership; returning a bool on that branch conflicts. The
+generic storage helper does not supply the selection type. In contrast, removing
+the result annotation from a literal returning a captured ByteView without an
+expected interface must request a result type rather than silently export the
+captured origin. Writing `-> ByteView` uses normal elision; writing its origin
+can preserve the intended independent data relationship.
+
 In the standalone external_view and external_labeled, both wholly omitted types and
 written ByteView annotations take their omitted origins from the expected callable
 interface. Adding annotations must preserve fixed origin data and label/result correlation.

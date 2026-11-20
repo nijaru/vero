@@ -3452,8 +3452,24 @@ Only remaining origin omissions without contextual information use section 3's d
 defaults. Adding a type annotation that repeats the expected shape must not silently
 replace its origin relationships with new binders or a receiver default.
 
-Do not derive the expectation from the same body's returned provenance, invent
-outlives assumptions, or retry with another policy after a conflict. A literal has one checked contract. Calls instantiate its declared binders, not
+If the result type is unwritten and no independent expectation fixes it, reachable
+tail and explicit return expressions constrain it using ordinary local type
+inference. A bare return or a completing body with no tail supplies void; a
+noncontinuing path supplies no competing value type. Propagation checks against
+the selected carrier and does not by itself choose one. Reject unresolved or
+conflicting result types; do not invent an error union or lift success.
+
+This body inference may select a result type without selecting an output origin.
+If the inferred result would expose an origin in a reference, nominal argument,
+projection index or other public type component, write the result type or supply
+an independent callable expectation. Origins bound inside a nested callable's
+own contract do not count as exposed here.
+A written result type can use ordinary origin elision. Do not copy a private
+returned path's origins into a signature, open nominal fields or opaque
+representations to infer a stronger type, or infer a new origin binder from
+the body. Nested callable contracts retain their own bound origins.
+Do not invent outlives assumptions or retry with another policy after a conflict.
+A literal has one checked contract. Calls instantiate its declared binders, not
 recheck or retarget its source body. Independently declared named
 interfaces retain declaration-time elision; implementation methods inherit omitted
 relationships from their trait instead. A body cannot invent stronger public bounds
