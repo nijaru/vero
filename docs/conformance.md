@@ -517,132 +517,19 @@ Both profiles checked records main and ran main/query with the supplied input:
 remains a design witness, not compiler support. This checkpoint is macOS arm64 only;
 Linux, x86-64 and native32 checkpoints do not advance.
 
-At the prior e2e635e checkpoint, the workspace suites passed 965 tests in each profile: 253 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 649 semantic tests.
-Generated programs used optimization level 2 in both profiles. Latest-stable update,
-workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
-and standalone allocator/I/O tests passed. Relative links and anchors passed across
-nine maintained documents.
+Earlier macOS arm64 checkpoints are listed below for findings that distinguish
+those routes. They did not advance Linux, x86-64 or native32 qualification.
+The [coverage catalog](#coverage-and-evidence-navigation) maps retained source
+routes. For full command, formatting and fixture observations, see the qualification
+notes in Git history (for example, `git show f720a95:docs/conformance.md`).
 
-Both CLI profiles checked and built tests/fixtures/option_resources/ok-or.vro with
-its imported pool.vro, executed the built binary and used run. Whole-output checks
-matched the committed fixture expectations: eager construction and distinct affine
-ticket accounting on both tags; early-return and Result-propagation prefix cleanup;
-borrowed success protection during unused-error publication and later recheckout;
-lookup success/absence conversion; closed method function values with independent
-int/Marker arguments; and actual error transfer from Option[Never]. Both fixture
-files and std/option.vro passed fmt --check; formatter round trips retained the
-import graph and identical native output. The semantic route additionally executed
-a well-typed argument trap, with receiver/error effects before status 70 and no
-unwind. Intended acquisition, backing, slot, escape and argument-site rejections
-remained checker-only.
-Both profiles checked records main and ran main/query with the supplied input:
-3/name/mode/limit and cpu plus LF. This is macOS arm64 evidence only; Linux,
-x86-64 and native32 checkpoints do not advance. Deferred consuming callbacks and
-the complete error-composition specimen remain unqualified.
-
-At the prior 6f9487a checkpoint, the workspace suites passed 961 tests in each profile: 253 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 645 semantic tests.
-Generated programs used optimization level 2 in both profiles. Latest-stable update,
-workspace formatting and strict all-target Clippy, separate runtime rustfmt/clippy-driver,
-and standalone allocator/I/O tests passed. Relative documentation links and anchors
-passed across eight maintained documents. After adding the checker-only Never-unwrap
-case to the existing ghost-publication unit, both complete library suites passed again;
-production code was unchanged. That control publishes no DATA, conditional DATA or
-independently derived facts.
-
-Both CLI profiles checked, built and ran tests/fixtures/option_resources/use.vro with
-its imported pool.vro helper, and separately executed the built binaries. The exact
-output was 11/0/13/42/42/42/1042/0, one number per line: mutations survived Drop and
-recheckout, detachment left the pool empty, and the affine nonstatic-key payload was
-destroyed once. Both source files and std/{core,option}.vro passed fmt --check;
-formatter round trips retained the import and native output. Both profiles also
-checked and ran ordinary assert/unwrap source; false assert and None unwrap exited
-70 with the checked standard-source location. Semantic tests additionally exercised
-ordinary function values, shadowing, eager argument effects and cancellation.
-Intended ownership/lifetime rejections remained checker-only.
-Both profiles checked records main and ran main/query with the supplied input:
-3/name/mode/limit and cpu plus LF. No Linux, x86-64 or native32 checkpoint advances,
-and this does not qualify the complete streaming pipeline or general lending.
-
-At the prior c2d811a checkpoint, the workspace suites passed 952 tests in each profile: 253 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 636 semantic tests.
-Generated programs used optimization level 2 in both profiles. Formatting, strict
-all-target workspace Clippy, separate runtime rustfmt/clippy-driver and allocator/I/O
-checks passed, as did relative documentation links and anchors. The four nested tests
-also passed in debug after fixture formatting.
-
-Both CLI profiles checked and built tests/fixtures/lookup/nested-use.vro with its
-imported nested.vro helper, executed the built binary and used the run command.
-The shared-key, exclusive-key and inner-descriptor-swap cases printed 333, 66 and
-533 respectively. Both sources passed fmt --check; formatter round trips retained
-the import graph and the same native output. Checker-only controls protected old
-inner slots beyond both carriers, non-displacing long export, suspended-parent
-reinstallation and ordinary short receiver leases. Neither a general storage-guard
-waiver nor opaque-family lending is qualified by these finite frontiers.
-Both profiles checked records main and ran main/query with the supplied input:
-3/name/mode/limit and cpu plus LF. No Linux, x86-64 or native32 checkpoint advances.
-
-At the prior 29e8714 checkpoint, the workspace suites passed 948 tests in each profile: 253 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 632 semantic tests.
-Generated programs used optimization level 2 in both profiles. Workspace formatting
-and strict all-target Clippy, separate runtime rustfmt/clippy-driver checks and the
-standalone allocator/I/O launcher passed. Relative documentation links and anchors
-also passed checking.
-
-Both CLI profiles checked, built and ran tests/fixtures/lookup/{cursor-use,
-cursor-elements,preparation,cell-exchange}.vro, separately executed the built binaries,
-and checked and ran formatter round trips with the cursor import preserved.
-The int cursor printed 33/30/103; the borrowing-referent Cell exchange printed 366.
-The varied-element cursor retained exclusive-reference rows across successive calls,
-ran affine and logical-ZST cleanup once per owner, and handled empty Never and tuple
-elements. Lookup preparation retained the selected referent across descriptor
-retargeting, cancelled an unfinished call with exactly-once prefix cleanup, and
-returned None without destroying elements. Native tests separately exercised ordinary
-Option payload cleanup, as_ref/as_mut and lookup bounds/closed function values.
-All intended lifetime/ownership rejections remained checker-only.
-
-Both profiles also checked and ran records main/query, borrowed callbacks, generic
-helpers, search and shared-search. Records printed 3/name/mode/limit; query printed
-cpu plus LF. This is macOS arm64 evidence only, not Linux/native32 qualification,
-full Iterator/lending-specimen support or a soundness proof. General nested lending
-and borrowed repeated/opaque callable ports retain their documented limits.
-
-At the prior 9bc0c70 checkpoint, the workspace suites passed 932 tests in each profile: 251 library,
-28 bounded-model, 34 native, one standalone runtime launcher and 618 semantic tests.
-Native programs used optimization level 2 in both profiles. Formatting, strict
-workspace Clippy and separate runtime rustfmt/clippy-driver checks passed. The prior bbac2ef macOS
-checkpoint passed 893 tests per profile and did not include tuples.
-
-The debug CLI checked the records parser and ran records/query, borrowed callbacks,
-search, shared-search, recursive callable-contract and slice-reference controls.
-Both CLI profiles checked and ran examples/basics/generics.vro and tuple fixtures
-views.vro, borrowed.vro, patterns.vro, resources.vro and ownership.vro. Explicit CLI
-builds and binary execution also covered ownership.vro, discard.vro and identity.vro.
-Unused products warned W001 and cleaned their initialized parts in order; identity.vro
-printed counters 1 through 17 twice, covering both branch paths. patterns.vro and
-identity.vro passed fmt, fmt --check and rechecking of formatted source; the formatted
-identity program also ran. views.vro printed 11/21/12/22; borrowed.vro packed and
-extracted an affine Row with a nonstatic key through imported generic helpers.
-Tuple ownership, ordinal-grammar and descriptor-slot negatives ran through checking
-only. Structural translations of the existing repeated writable Row-Slice pointer
-and borrowed opaque-output pointer controls still reported their
-pre-existing T010 port/adaptation limits; neither was executed. The product-packing
-unit model separately covers 32/64-bit component sizes/alignment, thin/fat reference
-components, coincident zero-sized fields and checked padding overflow.
-
-Both CLI profiles checked, built and ran tests/fixtures/splits/{composition,boundaries,
-preparation}.vro, then separately executed each built binary. The formatted composition
-program retained its imported parts.vro module and passed fmt --check, checking and
-execution. These routes cover nested partitions, tuple transport, finite function-pointer
-calls, affine Drop and nonstatic borrowed-row elements, empty endpoints, logical ZSTs,
-mixed alignment, receiver capture before argument effects and cancelled preparation.
-Native tests additionally cover actual descriptor-slot guards, captured nested-index
-storage, invalid mid traps before child addresses, and empty-half indexing traps.
-Intended lifetime/ownership rejections remained checker-only. Established supplier
-publication and joint-result access have separate authority-unit checks. Borrowed
-repeated callable ports and coarse Element-write precision retain their documented limits.
-This checkpoint does not qualify these changes on Linux or a native32 checker, ABI or runtime.
+| Checkpoint | Tests per profile | Distinct evidence or limit |
+|---|---:|---|
+| `e2e635e` | 965 | Eager Option conversion preserved distinct affine tickets, including borrowed success during unused-error cleanup. An argument trap preserved earlier effects and did not unwind. Deferred consuming callbacks remained unqualified. |
+| `6f9487a` | 961 | Option resource reuse, recheckout and detachment with actual once-only cleanup; ordinary assert and unwrap trapped at the checked standard-source location. The checker-only Never unwrap added no publication facts. |
+| `c2d811a` | 952 | Nested shared/exclusive lookup and inner descriptor exchange; checked rejection of non-displacing long export and suspended-parent reinstallation. No general storage-guard waiver or opaque-family lending. |
+| `29e8714` | 948 | Cursor composition across element types, logical zero-sized cleanup, retained referent through descriptor retargeting, and cancellation of unfinished lookup. General nested lending remained unqualified. |
+| `9bc0c70` | 932 | Tuple ownership, packing and split composition through actual native calls, including bounds traps and cancelled preparation. Borrowed repeated callable ports retained their known limitations. Earlier `bbac2ef` passed 893 tests per profile and did not include tuples. |
 
 Native Linux used the signed llvm-toolchain-trixie-23 repository at
 [apt.llvm.org](https://apt.llvm.org/), clang-23, llvm-23, mlir-23-tools, and
