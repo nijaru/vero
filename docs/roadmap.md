@@ -188,7 +188,9 @@ owns exact source/route evidence.
 1. **Search and sort.** Start with the [ordinary caller](specimens/stdlib/README.md#start-with-ordinary-sort-and-search)
    and extend the [runnable sort](../examples/basics/sort.vro) from a concrete
    error and function pointer to arbitrary comparator errors and retained state.
-   Reuse the affine-record retry and cleanup controls. Track exclusive descriptor
+   First qualify [generic error output](language.md#function-values) with the same
+   pointer-based sort, without making stateful closures a prerequisite. Reuse the
+   affine-record retry and cleanup controls. Track exclusive descriptor
    storage at indexed places; do not expose the split or exchange inside `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,

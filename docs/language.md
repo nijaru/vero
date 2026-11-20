@@ -893,9 +893,13 @@ A result arm may wrap that value in records without custom Drop, alongside
 fields that carry no loans and need no cleanup, as in `Result[void, Refused[T]]`. The compiler checks whole-value publication
 for each used result arm. This does not admit newly exposed writable ports or general
 family-to-descriptor adaptation.
-These are implementation gaps, not additional language restrictions. Recursive
-targets use the same normal-return contracts as named calls; merely forming an
-unused function value does not constrain unrelated returned data.
+For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
+from its concrete refusal type to a fresh `E` in
+`fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
+Neither borrowed comparison operand supplies an owned E to forward. This is an
+implementation gap, not a language restriction. Recursive targets use the same
+normal-return contracts as named calls; merely forming an unused function value
+does not constrain unrelated returned data.
 
 The callee is evaluated and its pointer copied before arguments are prepared
 left to right. Later arguments cannot retarget an already selected call.
