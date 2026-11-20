@@ -1,0 +1,13 @@
+# Design-only page format; no compiler qualification.
+
+pub const size: int = 3
+
+pub enum Error { ShortHeader, BadTag }
+
+pub fn payload_size(input: ByteView) -> Result[int, Error] {
+    if input.len() < size { return Err(.ShortHeader) }
+    if input[0] != b'P' { return Err(.BadTag) }
+    # Decode an unsigned big-endian length, independent of target layout.
+    let length = (u16.from(input[1]) << 8) | u16.from(input[2])
+    Ok(int.from(length))
+}

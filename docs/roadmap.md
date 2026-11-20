@@ -30,14 +30,14 @@ under credible alternatives before settling the rules it needs. Use the programs
 to enumerate obligations, not the current compiler's feature list:
 
 - **Ordinary hosted code:** load, summarize and deliver a report. Compare a loop
-  with an adapter/fold over the same data; keep the same failure priority, actual
-  surviving owners and visible costs. Extract a policy or split a module without
+  with a [fold over the same data](specimens/numeric-report/application/README.md#loop-and-fold-over-the-same-report);
+  keep the same failure priority, actual surviving owners and visible costs. Extract a policy or split a module without
   requiring private-body knowledge.
 - **Systems control:** use the row store and streaming pipeline to preserve backing
   storage, return refused owners and retry only unfinished work. Add a fixed-buffer
   parser design probe when the existing examples cannot distinguish caller-supplied
-  storage from a hidden hosted dependency. Decode a fixed-width header from a
-  caller-owned page and return a borrowed payload or a precise error, without a
+  storage from a hidden hosted dependency. The [page parser](specimens/fixed-page/README.md)
+  decodes a fixed-width header from a caller-owned page and return a borrowed payload or a precise error, without a
   heap or host I/O. Then separate byte decoding from page ownership across modules.
 - **Later boundaries:** use a page or buffer handoff and a representative
   host/device operation to expose layout, transfer, synchronization and completion

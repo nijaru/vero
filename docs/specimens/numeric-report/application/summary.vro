@@ -4,6 +4,7 @@
 import "../../text-records/document" as records
 import records.Document
 import "../decimal" as numbers
+import "../fold"
 
 pub struct Summary { pub count: int, pub sum: u64 }
 
@@ -32,22 +33,41 @@ pub fn summarize(document: ref Document) -> Result[Summary, SummaryFailure] {
     summarize_with(document, keep_all)
 }
 
+struct Scan { partial: Summary, row: int }
+
+fn step[P](mut scan: Scan, row: records.RowView, keep: mut P) -> Result[void, SummaryCause]
+where P: mut fn(u64) -> bool {
+    scan.row += 1
+    let value = numbers.parse(row.value).map_err(.Number)?
+    if keep(value) { add(mut scan.partial, value)? }
+    Ok(())
+}
+
 pub fn summarize_with[P](document: ref Document, var keep: P)
     -> Result[Summary, SummaryFailure]
 where P: mut fn(u64) -> bool {
-    var partial = Summary { count: 0, sum: 0 }
-    var row_number = 0
+    var scan = Scan { partial: Summary { count: 0, sum: 0 }, row: 0 }
     for row in document.rows() {
-        row_number += 1
-        let value = numbers.parse(row.value) catch cause => {
-            return Err(SummaryFailure {
-                partial, row: row_number, cause: .Number(cause)
-            })
-        }
-        if not keep(value) { continue }
-        add(mut partial, value) catch cause => {
-            return Err(SummaryFailure { partial, row: row_number, cause })
+        step(mut scan, row, mut keep) catch cause => {
+            return Err(SummaryFailure { partial: scan.partial, row: scan.row, cause })
         }
     }
-    Ok(partial)
+    Ok(scan.partial)
+}
+
+# Alternative traversal with the same public refusal and survivor policy.
+fn summarize_fold[P](document: ref Document, var keep: P)
+    -> Result[Summary, SummaryFailure]
+where P: mut fn(u64) -> bool {
+    let scan = Scan { partial: Summary { count: 0, sum: 0 }, row: 0 }
+    let finished = fold.try_run(document.rows(), scan,
+        fn[mut keep](mut scan: Scan, row: records.RowView) -> Result[void, SummaryCause] {
+            step(mut scan, row, mut keep)
+        }
+    ) catch failure => {
+        let fold.FoldError { remaining, state, error } = failure
+        let _ = remaining
+        return Err(SummaryFailure { partial: state.partial, row: state.row, cause: error })
+    }
+    Ok(finished.partial)
 }

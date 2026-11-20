@@ -10,6 +10,32 @@ Success prints exactly `count: 2\nsum: 42\n`. Runtime paths use the process work
 directory; this fixture assumes that directory is this one. No current compiler
 invocation is claimed.
 
+## Loop and fold over the same report
+
+[summary.vro](summary.vro) spells the scan both as a loop and as a fold. Both
+use the same extracted step to parse first, call the policy only for a valid
+number, then commit count and sum together. The fold keeps the actual cursor
+on failure; the report deliberately discards it, matching the loop rather than
+quietly adding a resume promise. Neither snapshots the policy or allocates
+a collection of rows.
+
+| Input and policy | Required result in both forms |
+|---|---|
+| `a=10\nb=25\n`, keep values at least 20 | Count 1, sum 25; two policy visits |
+| `a=25\nb=x\nc=40\n`, keep all | Number error at row 2, count 1, sum 25; one policy visit |
+| `a=18446744073709551615\nb=1\n`, keep all | Sum overflow at row 2, count 1, sum u64.max; two policy visits |
+
+Keep the policy behind a borrowed callable when it is stored by the caller:
+the helper must update the original policy, not a snapshot. If a refactor
+adds a requirement to resume from the next row, expose that different API
+explicitly; the cursor does not recover the already-consumed failed row.
+
+Checking and lowering must preserve the same row, prefix and failure edge
+through the generic callback. The adapter's borrowed capture ends before the
+fold error is repackaged; no captured policy claim escapes in that error.
+The document stays caller-owned in both forms. These are source-level
+expectations, not evidence that generated calls are inlined or equally fast.
+
 ## Loading, computation and output are separate operations
 
 - [load.vro](load.vro): load_document returns the actual Document. InputError
@@ -51,7 +77,7 @@ write/flush error rather than pretending that the two writer interfaces are iden
 The controls return Ok(true) under their specified fixtures and produce no process
 stdout. write_only_output also forwards through a separately generic helper to a
 sink that implements Write but deliberately has no Output/flush implementation.
-The same print uses to:mut output, preserving that sink's exact WriteOnlyError rather
+`print_to` borrows the explicit writer, preserving that sink's exact WriteOnlyError rather
 than imposing stdout or IoError:
 
 | Control | Required observations |

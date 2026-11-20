@@ -1,0 +1,30 @@
+# Design-only source; not executable compiler qualification.
+
+import "header"
+
+enum PageError { Header(header.Error), ShortPayload }
+
+fn payload[origin page](input: ByteView[origin page])
+    -> Result[ByteView[origin page], PageError] {
+    let length = header.payload_size(input).map_err(.Header)?
+    if length > input.len() - header.size { return Err(.ShortPayload) }
+    Ok(input.slice(header.size, header.size + length))
+}
+
+fn main() -> i64 {
+    var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
+    let Ok(first) = payload(page.view()) else { return 1 }
+    if first.len() != 2 or first[0] != b'a' or first[1] != b'b' { return 2 }
+
+    # The first view is no longer used. Reuse the actual backing.
+    page[3] = b'c'
+    let Ok(second) = payload(page.view()) else { return 3 }
+    if second[0] != b'c' { return 4 }
+
+    let Err(PageError.Header(header.Error.ShortHeader)) = payload(b"X") else { return 5 }
+    let Err(PageError.Header(header.Error.BadTag)) = payload(b"X\x00\xFF") else { return 6 }
+    let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return 7 }
+    let Ok(empty) = payload(b"P\x00\x00") else { return 8 }
+    if empty.len() != 0 { return 9 }
+    0
+}
