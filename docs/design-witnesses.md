@@ -3171,71 +3171,35 @@ controls require semantics, not Vero parsing, execution or a soundness proof.
 
 ## Buffered completion and external state
 
-For an outer eight-byte buffer, inner acceptance of six followed by error leaves
-two unaccepted bytes in the outer buffer. Accepted pending bytes belong to the inner
-writer. Retrying must not resubmit those six. A later flush retries an inner flush
-failure even when the outer buffer is empty. Counts are bounded by each invocation's
-input and include live buffered acceptance; NoProgress prevents an infinite loop.
+Use the [pipeline's completion scenarios](specimens/streaming-pipeline/README.md#completion-policy)
+for the exact traces. The cross-contract controls are:
 
-After callback success, failed finish ordinarily destroys the success value unless
-the error explicitly returns it. Its destructor and external loans remain real.
-After callback failure, a scoped helper does not initiate flush/commit; earlier
-emission is not rolled back. Preserve primary cause and separately observed release
-failure without requiring allocation. A returned released handle is not retryable.
-For the owned-file helper, a primary Release error has no secondary-release field;
-Body/Drain/Flush can retain a separately observed release failure. The schema cannot
-prove release happened: consuming the handle must disarm later automatic release,
-including after an error, so the helper does not close it twice.
-
-Keep each progress coordinate distinct. An Err may accept a prefix in its own call;
-a failed drain of old buffered bytes accepts zero of a new input. Completion-drain
-counts refer to that attempt's pending input, not the whole callback's production.
-Retry uses the already-retained suffix and does not reapply an old accepted count.
-A nested flush/drain error keeps its own layer's coordinate.
-
-The specimen's with_buffer can propagate both stages with ordinary map_err and ?.
-A Body error protects E while parameter cleanup discards output without calling
-flush. User-defined U/W cleanup still has its ordinary effects; neither policy
-promises an absence of external I/O. A Completion error owns the live failed buffer
-while local cleanup destroys the held U once before delivery. On success, U and W transfer into Completed. Adding
-explicit success/error matches must preserve those owner transfers and cleanup;
-no Copy/static bound or special error effect is needed.
+- A drain's count belongs to its pending input, not the caller's new write or the
+  whole callback's output. A downstream count keeps its layer. After partial
+  acceptance, only the unaccepted suffix stays with the sending buffer.
+- In the owned-file helper, a primary Release error cannot carry a second release
+  error. Earlier Body/Drain/Flush failures can carry the observed release failure
+  without allocation. Consuming the handle must disarm automatic release even on
+  error; the error type alone does not prove that release occurred.
+- Replacing `with_buffer`'s propagation with explicit matches must preserve E
+  during buffer cleanup on body failure, and the actual buffer during U cleanup on
+  completion failure. User-defined destructors still have their ordinary effects.
+  Neither returning the buffer nor finding no pending bytes proves retryability.
 
 ### Completion-only retry with a retained result
 
-with_buffer intentionally destroys U on completion failure. Retrying its live buffer
-cannot recover U; rerunning the body would repeat input consumption, insertion,
-audit and output effects. If an application needs to preserve the actual value,
-ordinary owned records express that different policy. The complete
-[retained-result library](specimens/streaming-pipeline/retained/lib.vro) owns Pending,
-RunError, run and retry; the [existing driver](specimens/streaming-pipeline/main.vro)
-now exercises both repeated failure and abandonment. finish's lexical handler
-packages the actual value and failed buffer only on failure; a consuming match is
-an equivalent ownership choice. This is application policy, not another standard
-buffer API or a change to with_buffer.
+The [retained-result helper](specimens/streaming-pipeline/retained/lib.vro) keeps
+the actual U and failed buffer; `with_buffer` instead destroys U on completion
+failure. Only a sink that permits retry supports another completion attempt.
+The [specimen guide](specimens/streaming-pipeline/README.md#completion-policy) owns
+the repeated-failure and abandonment traces.
 
-Expected: after one body invocation and a failed flush, Pending owns the actual U
-and failed buffer. Retry invokes no body, retransmits no accepted prefix, and retries
-flush even with zero pending bytes. Success returns that same U; another failure
-retains it again. Abandoning Pending destroys U then its failed buffer without
-initiating flush. The complete caller requires one body call, two failed flushes
-then a third successful flush, and one emitted byte 9. Its guard stays live through
-both failures and is destroyed once after delivery. The abandonment path instead
-refuses the first drain with zero acceptance; dropping Pending must leave byte zero,
-although the sink would accept another write. That detects accidental emission on
-Drop rather than relying only on an internal counter. If U observes a counter on
-Drop, that borrowing persists while Pending owns it; reading the parent counter early must reject. Track actual cleanup
-and retained borrowing, not a universal release property.
-
-retained.retry deliberately discards the previous diagnostic. A caller needing history
-must preserve it explicitly; old counts remain historical, not a mutable receipt.
-A map_err closure that owns value to package failure would consume it at callback
-construction even on success, so later use of that value in Completed must reject.
-The lexical handler in retained.finish transfers it into exactly the selected outcome.
-Keep this application-level choice separate from the standard success-gating helper;
-a new standard retry helper requires real reuse, not another language mechanism.
-U/E remaining outside fresh origin w excludes that writer loan, not all dependencies on
-cleanup or completion effects. These must still be checked in either policy.
+A `map_err` closure that owns U acquires it at construction, even when completion
+succeeds, so subsequent use of U in Completed must reject. The lexical handler
+moves U into only the selected outcome. When U's destructor borrows a counter,
+the parent counter remains unavailable while Pending owns U. Keeping U and E
+outside the fresh writer origin excludes that writer loan, not every dependency
+on cleanup or completion.
 
 ### Parallel and device boundary compatibility
 

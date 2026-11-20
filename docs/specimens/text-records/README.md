@@ -146,10 +146,8 @@ it from output introduced an unnecessary self-range problem. Standard TextBuilde
 maintains validated UTF-8 between edits, then freezes into immutable Text. This does
 not itself justify a self-range append API or a trusted application text constructor;
 the generated-output change below supplies a different requirement.
-The former application-specific Bytes builder is retired: continuing inspection
-uses the standard validity abstraction instead of rescanning the prefix at every
-preview. Freeze may allocate managed metadata; its Result keeps that refusal
-recoverable without another validation pass.
+Prefix previews need no rescans. Freeze may allocate managed metadata and reports
+that refusal without another validation pass.
 
 render_with passes borrowed completed prefixes `one=é` and `one=é\ntwo=é` to its
 observer, then appends further text. The driver retains only the totals: two calls, 19 bytes
