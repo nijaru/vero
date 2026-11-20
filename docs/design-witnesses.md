@@ -3316,72 +3316,33 @@ complete GPU design, race freedom, or performance portability.
 
 ## Owned text and byte ranges
 
-The [UTF-8 document/report program](specimens/text-records/README.md) owns a private
-affine TextBuilder and numeric line offsets, never stored views into itself. Its
-public read-only API does not require managed backing: exact Bytes recovery remains
-part of the document contract. Lookup's output origin names the document,
-independently of the Copy key view. Materialize the generic-origin
-function value, pass a temporary owned key, and use the result after that key ends.
-Keep the document borrowed through every copied descendant; disposing one view does
-not release others. The rendered owned report remains usable after Document cleanup.
+The [text specimen](specimens/text-records/README.md) owns the reload, observer,
+output reuse and delivery traces. Its [mutations](specimens/text-records/mutations.md)
+give the boundary cases. Use those paths to check the interactions:
 
-UTF-8 and syntax rejection return the actual input Bytes. Hold a selected pure error
-while repairing those bytes, then load again; no replacement decoding or copied
-placeholder repairs ownership. An unrefined validation Result can still hold a view;
-selecting Err exposes its nonborrowing scalar error. Offsets refer to the checked
-input/view, not an inferred enclosing document coordinate. This program validates
-UTF-8 before grammar, then allocates rows as encountered: a global syntax-before-
-allocation guarantee is not implied by Result or by the ordinary parser interface.
-
-The renderer uses fallible TextBuilder.append and reuses the independent document
-view for both copies. Observe valid growing prefixes through a higher-ranked callback;
-the [specimen guide](specimens/text-records/README.md) owns exact prefix bytes,
-scalar totals and invocation counts. Retain those totals, not borrowed views. The
-no-op observer keeps ordinary rendering.
-A callback may retain independent copies or counts, not an invocation prefix in
-continuing state, fixed error E or delayed cleanup. Invocation-local guards still
-clean before mutation resumes. Prefix views need no revalidation; requested scalar
-counts scan. After editing, freeze publishes immutable Text without a final
-validation scan. Metadata refusal preserves both observer effects; this renderer
-discards the returned actual builder and reports its allocation cause, not a retry
-owner or implicit rollback.
-
-Empty interior-codepoint slices still fail Boundary after bounds checking; selected
-pure errors survive append. The independent builder-copy control retains its explicit
-temporary/two-copy cost. The [generated-output change](specimens/text-records/README.md#generated-output-reuse)
-instead needs a transformed range after one effectful formatter invocation. Use
-append_within's checked offsets without an overlapping view; do not rerun the
-formatter or reinterpret offsets as stable owner identities. Live prefix views still
-block exclusive activation, even with spare capacity. On append refusal, receiver
-contents/capacity are unchanged. On later render failure,
-earlier observer effects remain but local output/acquired callback clean normally;
-partial output is not returned. A fallible observer returns its actual E through
-RenderError.Observe. Transfer a watched error from an Option capture with initialized
-replace: its separate observer guard drops while that error survives, then the error
-drops once. Missing name invokes nothing but still destroys both captured owners.
-The default E=never eliminates only Observe, not Missing/Allocation.
-
-The preview writer accepts the first snapshot's 6 bytes and 5 of the next snapshot's
-13 before refusal: retain accepted=5, physical total=11 and no flush, not a report
-cursor. Earlier bytes remain even though the local builder was destroyed. Raw output may
-end inside a scalar; writer availability does not certify valid text or resumability.
-No final InvalidText branch, unchecked constructor, temporary-invalid Text exception,
-transaction or owner-identity token is required.
-
-Two independently copied and recoverably frozen Text caches retain only the selected
-seven payload bytes, not a claim on the old 8192-byte document input. Failed reload
-returns its actual refused Bytes without changing either cache or current document.
-After successful replacement, recover, mutate and dispose the old actual buffer
-before reading both caches. An owning shared range would not establish that storage
-guarantee. Discarding either cache releases its own claim without making a duplicate.
-
-The same rendered Text then crosses the [byte-output boundary](specimens/text-records/README.md#resumable-text-delivery).
-Retain the owned text and byte cursor after acceptance stops inside a scalar, move
-both, and resume only its byte suffix against the continuing live buffered output.
-Text slicing at that cursor must fail Boundary; rounding or replacement is not an
-ownership repair. A subsequent downstream flush failure returns the actual buffer;
-retry completion without rerendering, replaying accepted bytes or treating empty
-pending storage as a successful flush. The whole Text remains valid throughout.
+- A temporary search key may end while the result still borrows the document.
+  Conversely, discarding one view cannot release the loan of a copied descendant.
+  Returning actual Bytes on rejection is not the same as returning a view of them.
+- UTF-8 validation precedes grammar; row allocation interleaves with the scan.
+  A later syntax error need not win over earlier allocation refusal. An unknown
+  Result tag does not erase a successful view's possible loan; selecting the
+  nonborrowing error allows repair of the input.
+- A fresh observer prefix cannot survive in fixed state or error E, including
+  through delayed cleanup. A detached owned error can survive the callback and
+  the destruction of its other captures. An absent field can skip invocation
+  without skipping capture acquisition or cleanup. E=never excludes only Observe.
+- Offset-based `append_within` preserves the effects of a single formatter call
+  without borrowing the output across growth. It does not turn the offsets into
+  snapshots or owner identities. An overlapping live view still prevents
+  exclusive access. A failed append preserves that call's contents and capacity,
+  not the effects of earlier rendering.
+- Copying into a compact cache makes the selected bytes independent of the old
+  backing; keeping an owning range into that backing does not. Owned Text can
+  transfer to the report without a retain; a second owner requires explicit sharing.
+- A preview's error counts the offered snapshot, not the whole report. Resumable
+  output instead holds the actual encoded owner and a byte cursor, which may split
+  a scalar. Retry the suffix on the same logical output and retry failed completion
+  separately, without reformatting or replacing invalid-looking byte fragments.
 
 The [bounded stable metadata index](specimens/text-records/README.md#stable-metadata-index)
 extends that same document with ordinary row iteration. Retain two document-backed
