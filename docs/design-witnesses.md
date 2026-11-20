@@ -3229,23 +3229,15 @@ give the boundary cases. Use those paths to check the interactions:
   a scalar. Retry the suffix on the same logical output and retry failed completion
   separately, without reformatting or replacing invalid-looking byte fragments.
 
-The [bounded stable metadata index](specimens/text-records/README.md#stable-metadata-index)
-extends that same document with ordinary row iteration. Retain two document-backed
-rows across next/iterator cleanup, sort only their descriptors, and find the first
-original duplicate using a temporary owned key. Copying a selected RowView ends the
-index-slot dependency, not the document dependency; a retained generic ref RowView
-still requires its index. The standard Iterator self-conversion is an ordinary
-IntoIterator blanket, not a per-type exception or another conversion implementation.
-
-Sort affine Drop-bearing elements through shared comparison and disjoint initialized
-exchange, without Copy or indexed holes. Slice.swap uses ordinary split-based
-separation internally; unequal dynamic indexes alone grant no borrowing privilege. Fallible comparison can
-stop after earlier swaps: preserve the actual permutation and E, not rollback.
-Unordered pairs not visited are not certified absent. Inconsistent/stateful callbacks
-must not justify unchecked accesses or implicit compiler laws; ordering/search result
-guarantees require an appropriate consistent comparison policy. Plain Ordering
-callbacks use insertion_sort; Result[Ordering,E] callbacks use try_insertion_sort.
-Their explicit normalizer shares the Result engine without a fabricated failure.
+The [stable metadata index](specimens/text-records/README.md#stable-metadata-index)
+keeps document-backed views across iterator cleanup. Copying a selected RowView
+leaves no index-slot dependency on the copy, but retains the document loan; a
+retained generic `ref RowView` still borrows the index. The ordinary IntoIterator
+blanket suffices; no per-cursor conversion is needed. The same specimen's
+partial-order case checks that a successful sort certifies nothing about
+uncompared pairs. Comparator consistency is a condition for ordering guarantees,
+not for memory safety or an optimizer assumption. See the [slice controls](#slice-algorithms)
+for actual permutation and owner preservation.
 
 ## Slice algorithms
 
