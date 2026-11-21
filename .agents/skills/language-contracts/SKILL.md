@@ -5,9 +5,17 @@ description: Use when developing, revising, or independently reviewing intended 
 
 # Develop and review language contracts
 
-## Frame the user task before choosing a mechanism
+## Choose the scale of the review
 
-Read the [priorities](../../../docs/constitution.md#decision-priorities) and select
+Read the [constitution](../../../docs/constitution.md). For a broad design
+review, start from what an idiomatic project gains by choosing each reference
+language: what it can express, build, optimize and guarantee, what it delegates,
+and which constraints enable or limit those gains. Compare coherent language
+models before narrowing to particular mechanisms. Let their strengths challenge
+Vero's defaults and abstractions. Project examples are evidence, not a list of
+requirements; don't start by porting a Vero specimen or holding its API fixed.
+
+For a specific contract, select
 existing [complete programs](../../../docs/README.md#contract-topics-and-combined-programs).
 State the user-visible behavior, permitted costs and abstraction boundaries to
 preserve. Include a realistic change to the program: extracting a helper, storing a
@@ -38,7 +46,7 @@ and unresolved alternatives, not as a second specification.
   concrete alternatives imply a consequential difference in what Vero should
   prioritize and the constitution and example programs do not resolve it.
 
-## Compare coherent alternatives on the same program
+## Test alternatives on comparable programs
 
 Use the [reference map](../../../comparisons/README.md#select-reference-models)
 and [comparative evidence](../../../comparisons/contracts.md). Select relevant models
@@ -49,7 +57,8 @@ new executable port is required for every decision.
 - Consult primary contracts or source for material claims. Pin the release/revision
   and distinguish historical rationale, a proposal, adopted policy and shipped behavior.
   A tutorial or roadmap is not proof that a facility has the claimed current semantics.
-- Apply each serious alternative to the same complete task and growth/refactor case.
+- When testing a specific choice, use comparable tasks and include a growth or
+  refactor case where it distinguishes the alternatives. Use each model's idioms.
   Account for success, failure/recovery, actual owners and retained state, ordered
   effects and cleanup. Include indirect calls or separately authored modules when
   abstraction is the question. Avoid comparing an idealized alternative to only the

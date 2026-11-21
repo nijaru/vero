@@ -15,7 +15,7 @@ existing implementation next; add missing implementation parts as needed. Do not
 polish behavior the chosen design replaces. A necessary new dependency may precede
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
-Core records the selected contracts. Use the [example-led design review](#language-design-review)
+Core records the selected contracts. Use the [language-design review](#language-design-review)
 to reconcile them as a cohesive language. Design and implementation can overlap:
 settled areas can advance while examples or prototypes inform unsettled areas.
 Qualify the selected contract, not competing spellings. Keep runnable examples
@@ -25,10 +25,9 @@ design question without becoming compiler features or permanent tests.
 
 ### Language-design review
 
-Start with the [language goals](constitution.md#decision-priorities), then write or
-reuse complete programs in candidate Vero syntax. Compare the same task and refactor
-under credible alternatives before settling the rules it needs. Use the programs
-to enumerate obligations, not the current compiler's feature list:
+The [design skill](../.agents/skills/language-contracts/SKILL.md) owns the review
+method. The examples below stress current contracts; they are not the starting
+point for every review or a definition of the projects Vero should serve:
 
 - **Ordinary hosted code:** load, summarize and deliver a report. Compare a loop
   with a [fold over the same data](specimens/numeric-report/application/README.md#loop-and-fold-over-the-same-report);
@@ -63,7 +62,8 @@ open alternatives below. Use these connected review groups to check coverage:
 | Source organization, lookup and public interfaces ([Core 1](core-design.md#1-scope-and-source-conventions), [12](core-design.md#checked-interface-inspection)) | Split and rename the existing multi-module application; forward its API without changing identity, defaults or exposed guarantees | OCaml signatures, Go packages, Rust imports, Swift modules, Gleam aliases |
 | External execution, operational restrictions and tool boundaries ([Core 12](core-design.md#12-checked-representation-and-validation), [later boundaries](#5-reconsider-excluded-extensions-only-at-their-boundaries)) | Existing boundary witnesses: empty work with effectful cleanup, retained foreign/task access, cancellation before quiescence and host/device helper reuse | Koka effects, Erlang/Pony transfer, Futhark/Slang capabilities, C/Swift foreign boundaries |
 
-The baseline is ready for delivery when these programs and their changes have
+The selected contracts need qualification beyond this set of programs. These
+controls should have
 predictable accept/reject behavior, ordered effects, ownership, cleanup and costs
 under one set of rules; each included construct serves an identified program need;
 and remaining questions are either explicit exclusions or matters to qualify through
@@ -78,9 +78,21 @@ trace the source spelling, the public outcomes, and what checking and lowering
 must preserve: names and types, owner and loan transitions, failure edges and
 cleanup order. Sketch mechanisms only where they help explain or validate a rule;
 choose neither source semantics by implementation accident nor internals by syntax alone.
-The [design skill](../.agents/skills/language-contracts/SKILL.md) owns the review
-method; [comparisons](../comparisons/README.md#select-reference-models) own evidence
-navigation.
+The [comparison corpus](../comparisons/README.md#select-reference-models) owns
+evidence navigation.
+
+### Generic code across library boundaries
+
+Compare the project-level consequences of [Rust's native specialization](https://rustc-dev-guide.rust-lang.org/backend/monomorph.html),
+[Go 1.18's shape sharing and dictionaries](https://go.googlesource.com/proposal/+/29340ddf434b1f9e2d5c4df805d27f76ed1f203f/design/generics-implementation-dictionaries-go1.18.md),
+and [Swift's explicit exposure of bodies for client optimization](https://www.swift.org/blog/library-evolution/index.html).
+Vero's finite native instance graph does not require one body per type or imply a
+stable binary interface. Evaluate an independently authored generic library with
+many downstream uses, only a few hot: compare edit/build cost, binary size, hot
+code quality, and what changing the library forces clients to rebuild. Keep
+source checking and public ownership guarantees independent of the choice to
+specialize or share code. Do not impose either a mandatory indirect-call cost or
+cross-package body exposure from the shape of a generic declaration alone.
 
 ### Readiness and qualification focus
 

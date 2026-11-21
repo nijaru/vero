@@ -1,10 +1,9 @@
 # Vero
 
-Vero is an experimental native systems language for humans and agents. It aims to
-make systems code readable and composable while keeping ownership, failure, and
-resource costs predictable. Correctness, safety, performance, and development UX
-shape the design; complexity should solve a concrete problem, not become routine
-ceremony. The [constitution](docs/constitution.md) explains these goals and trade-offs.
+Vero is an experimental general-purpose programming language for humans and agents.
+It aims to combine expressive, readable code with native performance, correctness,
+and safety. High-level abstractions and low-level control belong in the same
+language. The [constitution](docs/constitution.md) explains the design priorities.
 
 **Design and prototype:** the accepted language uses affine values, explicit
 references, and modular interfaces. Its Rust compiler checks a program before
