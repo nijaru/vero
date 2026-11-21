@@ -996,8 +996,16 @@ impl FunctionChecker<'_> {
             );
             let candidate_derivation = candidates.derived();
             let genuine_constant = constant && candidates.supply.is_none();
+            // A result with no captured supplier still obeys its return
+            // origin. If that origin belongs to this caller's public interface,
+            // its untracked backing cannot be owned by a local in this frame.
+            // Do not use this to discard any known candidates or their leases.
+            let shared_caller_origin = access == Access::Shared
+                && matches!(origin, Origin::Parameter {
+                    owner: crate::ir::origins::Owner::Function(function), ..
+                } if function == self.function);
             let opaque = candidates.provenance(
-                family_sources_absent || closed_metadata_sources,
+                family_sources_absent || closed_metadata_sources || shared_caller_origin,
                 genuine_constant,
                 if access == Access::Exclusive {
                     conditional.and(&transport)

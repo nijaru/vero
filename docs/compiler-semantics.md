@@ -295,14 +295,14 @@ confirmed the instantiated route: explicitly fix the comparator's data origin
 while leaving both row-slot origins fresh. Refusal after one exchange leaves
 the partial permutation and carries a key loan past disposal of the row list;
 writing the key backing before the error's last use rejects with B002. Holding
-that same refusal across a retry of the sort currently also rejects at
-`rows.view_mut()`, despite the error promising only a shared reference to key
-backing independent of the row slots. The runnable example therefore still
-uses its scalar error. Qualifying the combined route requires distinguishing a
-loan carried *through* a row from a loan *of* the row, not dropping the error
-before retry to make the checker accept. The probe used a typed pointer and
-explicit sort arguments; direct item inference did not select the fixed-data
-pointer shape. None of this qualifies generic E.
+that same refusal across a retry exposed a false conflict at `rows.view_mut()`.
+The narrow fixed-data exchange route now distinguishes the unknown part of a
+shared result's footprint from local storage when the output origin is a rigid
+parameter of the current function. The result still retains all known suppliers
+and cannot be assumed disjoint from incoming data. The runnable sort still uses
+its scalar error: assembling and returning the borrowed refusal across that
+example's caller boundary remains unqualified. The probe used a typed pointer
+and explicit sort arguments. None of this qualifies generic E.
 
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary

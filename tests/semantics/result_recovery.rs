@@ -417,6 +417,43 @@ fn main() {
 }
 
 #[test]
+fn fixed_data_result_does_not_borrow_local_slice_storage() {
+    let source = r#"
+struct Row['data] { key: ref[data] int }
+fn borrow_key['data](row: ref Row['data]) -> ref[data] int { row.key }
+fn select['data,T](rows: mut Slice[T], callback: fnptr(ref T) -> ref[data] int) -> ref[data] int {
+    callback(ref rows[0])
+}
+fn exchange['data](first: ref[data] int, second: ref[data] int) -> ref[data] int {
+    var rows: List[Row['data]] = list()
+    rows.push(Row { key: first })
+    rows.push(Row { key: second })
+    let callback: fnptr(ref Row['data]) -> ref[data] int = borrow_key
+    let saved = select['data,Row['data]](rows.view_mut(), callback)
+    rows.view_mut().swap(0,1)
+    assert(deref rows[0].key == 9)
+    saved
+}
+fn main() {
+    var first=7; var second=9
+    {
+        let saved=exchange(ref first,ref second)
+        assert(deref saved == 7)
+    }
+    first=8
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "fixed-data-slice-result");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let invalid = source.replace(
+        "assert(deref saved == 7)",
+        "first=99; assert(deref saved == 7)",
+    );
+    crate::rejected_at(&invalid, "B002", "live loan", "first=99");
+}
+
+#[test]
 fn policy_wrapper_must_keep_the_tag_and_not_run_extra_effects() {
     let source = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
     let reconstruct = "Err(item) => { Err(Refused { item, reason: 9 }) }";
