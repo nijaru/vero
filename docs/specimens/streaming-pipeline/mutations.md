@@ -19,10 +19,14 @@ Keep each mutation's intended reason distinct from missing implementation suppor
 - Expand each while-let into an explicit loop/match. Preserve rejection cleanup
   before the backedge, acceptance of the actual item, exhaustion, and function-level
   error propagation. Neither spelling may retain an extra item or silently swallow
-  an error. No scoped-consumer substitution qualifies a returning filter.
+  an error.
 - Invoke process through a named generic wrapper, preserving Source/Message,
-  Store and callback bounds. Both next_selected's rejected branch and accepted
-  family-item return remain valid without inspecting Framed or Lease implementations.
+  Store and callback bounds. Both rejection and acceptance must release the
+  current item before reacquisition, without inspecting Framed or Lease.
+- Try extracting selection into a helper that returns the actual accepted item.
+  This is a separate lending interface: qualify that opaque family-item return
+  independently. Do not claim it preserves the pipeline's effects if the caller
+  must invoke `Message.decode` again to recover the record.
 - Replace account with a named nominal callable having a public inherent
   `call(self: mut Self, ...)` and the same invocation domain. It must work for
   repeated invocation while the payload is still read afterward.

@@ -253,13 +253,19 @@ Do not repair a rejection by adding Copy/static bounds, hidden cloning/boxing,
 replacing the reusable buffer, or inferring permissions from the selected body.
 
 The principal Vero qualification gap is **abstract rejected-item recovery**:
-`next_selected` must check once under Source/Message, not specialize Framed or assume
-that destroying a wrapper releases all its loans. The core's [acquisition/retention
-argument](../../core-design.md#acquisition-retention-and-recovery) distinguishes
-borrowed-current-storage children from long children of detached owners. Its
-implementation must preserve those dependencies through unknown calls and complete
-cleanup, then justify the retry edge. Returning the accepted opaque Item[origin s] is a
-distinct obligation; a count-only loop cannot cover it.
+the processing loop must check once under Source/Message, not specialize Framed or
+assume that destroying a wrapper releases all its loans. The core's
+[acquisition/retention argument](../../core-design.md#acquisition-retention-and-recovery)
+distinguishes borrowed-current-storage children from long children of detached
+owners. `continue` must clean up the current iteration before checking the loop
+condition and acquiring another item.
+
+Selection and processing deliberately share one decoded record. A helper that
+returns only the selected item makes the caller decode it again; `Message.decode`
+does not promise purity or that a second call succeeds. Returning both an item and
+a record that borrows it is not an ordinary tuple return. Keep use of the record
+inside the item’s scope here; a returning filter or a scoped visitor is a different
+interface, not a prerequisite for using this pipeline.
 
 The shorthand F/A bounds introduce independent invocation origins. For covariant
 Record with bool output, and borrow-free Stats/Config with void output, public
