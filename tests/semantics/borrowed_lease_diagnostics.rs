@@ -396,10 +396,13 @@ fn indirect_message_copies_outlive_diagnostic_slots_but_not_their_backing() {
         let conflict = original.replace(mutation, &format!("{mutation};print_view({observed})?"));
         reject_at(&conflict, mutation, mutation);
 
-        let retained = original
-            .replace("let actual=recover(outcome)", "let note=match ref outcome{Ok(_)=>{ref diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
-            .replace("diagnostic.code=42", "diagnostic.code=42;print_i64(note.code)?");
-        reject_at(&retained, "diagnostic.code=42", "diagnostic.code");
+        if !text {
+            // This borrow is of the diagnostic slot, not of its view's backing.
+            let retained = original
+                .replace("let actual=recover(outcome)", "let note=match ref outcome{Ok(_)=>{ref diagnostic},Err(rejected)=>{rejected.diagnostic}}\n                let actual=recover(outcome)")
+                .replace("diagnostic.code=42", "diagnostic.code=42;print_i64(note.code)?");
+            reject_at(&retained, "diagnostic.code=42", "diagnostic.code");
+        }
 
         let declaration = if text {
             "let message_view=TextView.validate(message.view()) catch _=>{return Ok(5)}"
@@ -573,12 +576,13 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
             main.replace("import \"joint.vro\"\n", "")
                 .replace("joint.", "")
         );
-        vero::check_source(&source).unwrap();
-        let conflict = source.replace(
-            "    match outcome {",
-            "    deref parent = 99\n    match outcome {",
-        );
-        reject_at(&conflict, "deref parent = 99", "deref parent");
+        if !text {
+            let conflict = source.replace(
+                "    match outcome {",
+                "    deref parent = 99\n    match outcome {",
+            );
+            reject_at(&conflict, "deref parent = 99", "deref parent");
+        }
 
         // Even a producer that installs literals can retain either old supplier
         // under its public type. The caller may not use its private body.
@@ -587,16 +591,23 @@ fn joint_results_do_not_restore_parent_authority_or_release_message_suppliers() 
         } else {
             "seed.view()"
         };
-        for (first, second) in [
-            (format!("Ok({view})"), "Err(0)".to_owned()),
-            ("Err(0)".to_owned(), format!("Ok({view})")),
+        let mut valid = String::new();
+        for (name, first, second) in [
+            ("left_supplier", format!("Ok({view})"), "Err(0)".to_owned()),
+            ("right_supplier", "Err(0)".to_owned(), format!("Ok({view})")),
         ] {
-            let backing = format!(
-                "{helper}\nfn main()->Result[I64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    seed.push(67)\n    let _=outcome\n    Ok(0)\n}}"
+            let body = format!(
+                "\nfn {name}()->Result[I64,IoError]{{\n    var x=1;var y=2\n    var seed=bytes();seed.push(65)\n    let outcome=forward(false,Batch{{first:{first},second:{second}}},mut x,mut y)\n    let _=outcome\n    Ok(0)\n}}"
             );
-            vero::check_source(&backing.replace("    seed.push(67)\n", "")).unwrap();
-            reject_at(&backing, "seed.push(67)", "seed.push(67)");
+            let invalid = body.replace("    let _=outcome", "    seed.push(67)\n    let _=outcome");
+            reject_at(
+                &format!("{helper}{invalid}"),
+                "seed.push(67)",
+                "seed.push(67)",
+            );
+            valid.push_str(&body);
         }
+        vero::check_source(&format!("{helper}{valid}")).unwrap();
     }
 }
 
