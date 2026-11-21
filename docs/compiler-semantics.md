@@ -262,8 +262,10 @@ families, repeated descriptor outputs/writable slots and dependent nested
 invocation binders remain rejected. A nullary pointer can already produce a
 fresh owner through a direct `Result[void,E]` or `Result[Bool,E]` relay; a
 caller-supplied E is not required. A Bool arm carries no owner or loan and uses
-ordinary result lowering. Borrowed inputs and propagation through a loop still
-need broader admission and checked result handling.
+ordinary result lowering. A direct relay can also forward shared reference
+descriptors with fixed origins and matching operand types. The concrete call
+uses the pointer contract for result loans. Fresh invocation origins and
+propagation through a loop still need broader admission and checked result handling.
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.

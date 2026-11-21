@@ -348,6 +348,42 @@ fn main() {
 }
 
 #[test]
+fn shared_comparator_relay_retains_the_error_backing() {
+    let source = r#"
+struct Refusal['a] { value: ref[a] int }
+fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
+    left: ref[a] int, right: ref[b] int) -> Result[Bool,E] {
+    callback(left,right)
+}
+fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
+    if deref left < deref right { Ok(true) } else { Err(Refusal { value: left }) }
+}
+fn compare['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,Refusal['a]] = before
+    relay['a,'b,Refusal['a]](callback,left,right)
+}
+fn main() {
+    var left=2; var right=1
+    match compare(ref right,ref left) {
+        Ok(value) => { assert(value) }, Err(_) => { assert(false) },
+    }
+    match compare(ref left,ref right) {
+        Err(error) => { assert(deref error.value == 2) }, Ok(_) => { assert(false) },
+    }
+    left=3; right=4
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "shared-comparator-relay");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let invalid = source.replace(
+        "assert(deref error.value == 2)",
+        "left=99; assert(deref error.value == 2)",
+    );
+    crate::rejected_at(&invalid, "B002", "live loan", "left=99");
+}
+
+#[test]
 fn policy_wrapper_must_keep_the_tag_and_not_run_extra_effects() {
     let source = include_str!("../fixtures/result_recovery/row_step/generic_retry.vro");
     let reconstruct = "Err(item) => { Err(Refused { item, reason: 9 }) }";

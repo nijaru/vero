@@ -47,7 +47,7 @@ pub(super) fn has_family_result(program: &CheckedProgram, contract: &PointerCont
             .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
 }
 
-// The first compositional boundary is a relay of owned operands. Its public
+// A relay forwards whole operands, including shared reference descriptors. Its public
 // result admits the same envelope as its callback, never whole-input identity.
 // The body checker separately verifies that the checked body has this effect.
 pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<usize> {
@@ -58,7 +58,7 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
                 return None;
             }
             policy = Some((index, contract));
-        } else if !matches!(param.ty, Ty::Parameter(_)) {
+        } else if !relay_operand(&param.ty) {
             return None;
         }
     }
@@ -148,13 +148,19 @@ pub(super) fn policy_result_wrapping(
     Some([path(ok, out_ok)?, path(error, out_error)?])
 }
 
+fn relay_operand(ty: &Ty) -> bool {
+    matches!(
+        ty,
+        Ty::Parameter(_)
+            | Ty::Reference {
+                access: crate::ir::loans::Access::Shared,
+                ..
+            }
+    )
+}
+
 fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContract) -> bool {
-    if contract.origin_count != 0
-        || contract
-            .params
-            .iter()
-            .any(|ty| !matches!(ty, Ty::Parameter(_)))
-    {
+    if contract.origin_count != 0 || contract.params.iter().any(|ty| !relay_operand(ty)) {
         return false;
     }
     // Result arms are exclusive, so each can carry one whole opaque owner.

@@ -896,8 +896,11 @@ family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
 `fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
-The borrowed comparison inputs fall outside the current relay shapes, and the
-sort's loop cannot yet propagate an opaque E. A nullary pointer returning
+The sort's pointer uses fresh invocation origins and its loop does not directly
+forward the Result. Both are outside the supported relay. A direct relay can
+forward shared reference operands with matching fixed origins supplied by the
+enclosing generic function. Concrete errors can retain loans from those operands.
+A nullary pointer returning
 `Result[void, E]` or `Result[Bool, E]` can produce a fresh E through a direct
 relay, without a caller-supplied E. These are
 implementation limits, not language restrictions. Recursive targets use the same
