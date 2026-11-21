@@ -5,14 +5,15 @@ import "providers/counter"
 import "providers/gate"
 
 enum Route[origin audit] { Count(counter.Counter[origin audit]), Gate(gate.Gate) }
+enum RouteError { Count(counter.Refusal), Gate(gate.Refusal) }
 
 impl[origin audit] host.Handler for Route[origin audit] {
-    type Error = gate.Refusal
+    type Error = RouteError
 
     fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error] {
         match mut self {
-            .Count(mut handler) => { handler.observe(event); Ok(()) },
-            .Gate(mut handler) => handler.check(event),
+            .Count(mut handler) => handler.observe(event).map_err(.Count),
+            .Gate(mut handler) => handler.check(event).map_err(.Gate),
         }
     }
 }
@@ -21,13 +22,18 @@ fn exercise() -> bool {
     var drops: int = 0
     var routes = host.Host[Route].new()
     let Ok(0) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
-    let Ok(1) = routes.register(Route.Count(counter.Counter.new(mut drops))) else { return false }
+    let Ok(1) = routes.register(Route.Count(counter.Counter.new(1, mut drops))) else { return false }
 
     # Admission refusal returns the actual configured gate. Keep it for retry.
     let Err(refused) = routes.register(Route.Gate(gate.Gate.new(false))) else { return false }
     let Err(failure) = routes.dispatch(b"") else { return false }
-    if failure.slot != 0 or failure.cause.length != 0 { return false }
+    let RouteError.Gate(cause) = failure.cause else { return false }
+    if failure.slot != 0 or cause.length != 0 { return false }
     if let Err(_) = routes.dispatch(b"ab") { return false }
+
+    let Err(full) = routes.dispatch(b"xyz") else { return false }
+    let RouteError.Count(counter.Refusal.VisitLimit) = full.cause else { return false }
+    if full.slot != 1 { return false }
 
     let Some(Route.Count(actual)) = routes.remove(1) else { return false }
     let (visits, bytes) = actual.totals()
@@ -44,11 +50,12 @@ fn exercise() -> bool {
 fn failure_after_progress() -> bool {
     var drops = 0
     var routes = host.Host[Route].new()
-    let Ok(0) = routes.register(Route.Count(counter.Counter.new(mut drops))) else { return false }
+    let Ok(0) = routes.register(Route.Count(counter.Counter.new(1, mut drops))) else { return false }
     let Ok(1) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
 
     let Err(failure) = routes.dispatch(b"") else { return false }
-    if failure.slot != 1 or failure.cause.length != 0 { return false }
+    let RouteError.Gate(cause) = failure.cause else { return false }
+    if failure.slot != 1 or cause.length != 0 { return false }
     let Some(Route.Count(actual)) = routes.remove(0) else { return false }
     let (visits, bytes) = actual.totals()
     let _ = actual

@@ -1,13 +1,25 @@
 # Design-only provider; private fields are not part of registration.
 
-pub struct Counter[origin audit] { bytes: int, visits: int, audit: mut[audit] int }
+pub struct Counter[origin audit] {
+    limit: int,
+    bytes: int,
+    visits: int,
+    audit: mut[audit] int,
+}
+pub enum Refusal { VisitLimit, ByteOverflow }
 
 impl[origin audit] Counter[origin audit] {
-    pub fn new(audit: mut[audit] int) -> Self { Self { bytes: 0, visits: 0, audit } }
+    pub fn new(limit: int, audit: mut[audit] int) -> Self {
+        assert(limit >= 0)
+        Self { limit, bytes: 0, visits: 0, audit }
+    }
 
-    pub fn observe(mut self: Self, event: ByteView) {
+    pub fn observe(mut self: Self, event: ByteView) -> Result[void, Refusal] {
+        if self.visits == self.limit { return Err(.VisitLimit) }
+        if event.len() > int.max - self.bytes { return Err(.ByteOverflow) }
         self.visits += 1
         self.bytes += event.len()
+        Ok(())
     }
 
     pub fn totals(ref self: Self) -> (int, int) { (self.visits, self.bytes) }

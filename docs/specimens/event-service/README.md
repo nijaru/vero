@@ -11,8 +11,10 @@ Start with the counter alone; introducing the gate changes application assembly
 and supplies a new dispatch arm, not a new bound or operation in the host. A
 full host returns the actual disabled gate on admission refusal. The enabled
 gate rejects an empty event before the counter runs; dispatching two bytes
-then advances the counter. Removal returns the actual counter with one visit
-and two bytes counted; it does not destroy it. Explicit disposal increments the drop count once.
+then advances the counter. The next nonempty event reaches the counter but
+exceeds its configured visit limit. Removal returns the actual counter with
+one visit and two bytes counted; refusal changed neither total. Explicit disposal
+increments the drop count once.
 Removing the enabled gate and registering the returned disabled gate allows an
 empty event. The design driver returns zero.
 
@@ -24,10 +26,16 @@ prepared exclusive place is the occupied slot's payload, not a moved-out
 handler. A failed dispatch ends that borrow before returning; it neither
 removes the provider nor invokes later slots.
 
-`dispatch` attaches the failing slot to the actual provider error, rather than
-replacing it or requiring a common diagnostic representation. The host uses
-`map_err` and `?`; the provider and the application enum need no new method or
-bound. The error mapper borrows the iteration index only for the immediate call.
+The providers own distinct refusal types. Application assembly names the two
+alternatives in `RouteError` and maps them with `map_err(.Count)` and
+`map_err(.Gate)`. These are ordinary constructor values, not implicit conversions.
+The match supplies the output type; each provider call supplies the constructor's
+input type. The common host needs neither provider knowledge nor an error bound.
+This keeps closed assembly explicit without requiring a closure or a conversion
+implementation for each arm. It does not solve open-ended provider assembly.
+
+`dispatch` attaches the failing slot to the mapped error without losing the
+provider's typed cause. The host uses `map_err` and `?`. The error mapper borrows the iteration index only for the immediate call.
 In `failure_after_progress`, the counter runs before the gate fails at slot 1;
 removing the counter exposes the recorded visit, and disposing of it releases
 its loan. The slot is diagnostic context, not a retry token. Earlier handlers
