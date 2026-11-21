@@ -18,8 +18,9 @@ pub trait Message {
 
 pub trait Source {
     type Item[origin a]: Message where Self: origin a
+    type Error: Sized
 
-    fn next[origin a](mut[a] self: Self) -> Result[Option[Self.Item[origin a]], ReadError]
+    fn next[origin a](mut[a] self: Self) -> Result[Option[Self.Item[origin a]], Self.Error]
 }
 
 pub struct Frame[origin call, origin data] where origin data: call {
@@ -55,6 +56,7 @@ impl[origin input, origin pool, origin data] Framed[origin input, origin pool, o
 impl[origin input, origin pool, origin data] Source for Framed[origin input, origin pool, origin data]
 where origin data: pool {
     type Item[origin a] = Frame[origin a, origin data] where Self: origin a
+    type Error = ReadError
 
     fn next(self) {
         if self.cursor == self.input.len() { return Ok(None) }

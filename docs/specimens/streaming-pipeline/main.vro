@@ -307,7 +307,7 @@ fn completion_failure_destroys_success() -> bool {
     let failed = match io.with_buffer(io.Buffered.new(sink),
         consume fn [guard](writer) {
             let one: Array[u8, 1] = [9]
-            io.write_all(writer, one.view()).map_err(pipeline.Error.Write)?
+            io.write_all(writer, one.view())?
             Ok(guard)
         }
     ) {
@@ -328,7 +328,7 @@ fn retained_completion(abandon: bool) -> bool {
         consume fn [guard, mut body_calls](writer) {
             body_calls += 1
             let one: Array[u8, 1] = [9]
-            io.write_all(writer, one.view()).map_err(pipeline.Error.Write)?
+            io.write_all(writer, one.view())?
             Ok(guard)
         }
     ) else { return false }
@@ -401,12 +401,18 @@ fn truncated_read_keeps_boundary() -> bool {
     var scratch: Array[u8, 4] = [99; 4]
     var buffers = pool.Pool.new(scratch.view_mut())
     var source = stream.Framed.new(b"\x03\x01\x0a", mut buffers)
-    let Err(stream.ReadError.Truncated) = source.next() else { return false }
+    var insert_calls = 0
+    let Err(collection.Error.Read(stream.ReadError.Truncated)) = collection.run(
+        mut source, fn [mut insert_calls](_row) -> Result[void, never] {
+            insert_calls += 1
+            Ok(())
+        },
+    ) else { return false }
     let Err(stream.ReadError.Truncated) = source.next() else { return false }
     let frames = source.frames()
     let _ = source
     let _ = buffers
-    frames == 0 and scratch[0] == 99
+    frames == 0 and insert_calls == 0 and scratch[0] == 99
 }
 
 fn main() -> i64 {

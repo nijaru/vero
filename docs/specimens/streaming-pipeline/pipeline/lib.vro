@@ -8,8 +8,8 @@ import stream.{Message, Source}
 import store.{Store}
 import io.{Writer}
 
-pub enum Error {
-    Read(stream.ReadError),
+pub enum Error[R] {
+    Read(R),
     Parse(stream.ParseError),
     Own(alloc.AllocationError),
     Refused(store.Refused[store.Row]),
@@ -36,7 +36,7 @@ pub fn process[S: stream.Source, B: store.Store[store.Row], W: io.Writer, F, A](
     select: F,
     target: mut B,
     mut output: io.Buffered[W],
-) -> Result[Report, Error]
+) -> Result[Report, Error[S.Error]]
 where F: fn(record: ref stream.Record) -> bool,
       A: mut fn(stats: mut Stats, config: ref Config, phase: Phase, value: u8) -> void {
     var checksum: u64 = 0
@@ -85,7 +85,7 @@ impl[S: stream.Source] Processor[S] {
         mut self: Self,
         target: mut B,
         output: mut io.Buffered[W],
-    ) -> Result[Report, Error] {
+    ) -> Result[Report, Error[S.Error]] {
         let minimum = self.config.minimum
         let select = fn[minimum](ref record: stream.Record) -> bool {
             record.kind == 1 and record.value >= minimum
@@ -122,10 +122,10 @@ impl[S: stream.Source] Processor[S] {
         self: mut Self,
         target: mut B,
         sink: W,
-    ) -> Result[io.Completed[Report, W], io.OutputError[W, Error]] {
+    ) -> Result[io.Completed[Report, W], io.OutputError[W, Error[S.Error]]] {
         io.with_buffer(io.Buffered[W].new(sink),
             consume fn [self, target](output: mut io.Buffered[W])
-                -> Result[Report, Error] {
+                -> Result[Report, Error[S.Error]] {
                 self.process_into(target, output)
             }
         )

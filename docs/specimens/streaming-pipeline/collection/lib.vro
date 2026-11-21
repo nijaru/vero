@@ -4,26 +4,25 @@ import std.alloc
 import "../stream"
 import "../store"
 import stream.{Message, Source}
-import store.{Store}
 
-pub enum Error[I, E] {
-    Read(stream.ReadError),
+pub enum Error[R, I, E] {
+    Read(R),
     Parse { item: I, cause: stream.ParseError },
     Own { item: I, cause: alloc.AllocationError },
     Insert(E),
 }
 
 pub fn run[origin s, S: stream.Source, F, E](source: mut[s] S, var insert: F)
-    -> Result[void, Error[S.Item[origin s], E]]
+    -> Result[void, Error[S.Error, S.Item[origin s], E]]
 where F: mut fn(store.Row) -> Result[void, E] {
-    while let Some(item) = source.next().map_err(Error.Read)? {
+    while let Some(item) = source.next().map_err(.Read)? {
         let record = item.decode() catch cause => {
             return Err(Error.Parse { item, cause })
         }
         let row = store.own(ref record) catch cause => {
             return Err(Error.Own { item, cause })
         }
-        insert(row).map_err(Error.Insert)?
+        insert(row).map_err(.Insert)?
     }
     Ok(())
 }

@@ -37,11 +37,12 @@ The concrete writer and frame/source implementations use
 Their omitted results keep the same error/progress types and origin-indexed item
 families; no body inference chooses a more convenient owning or static result.
 
-The filter and processor use ordinary while-let with explicit Result propagation.
-A rejected item is cleaned up before the next source call; exhaustion falls through
-without conflating None with a ReadError. The accepting filter still returns the
-actual opaque item. A scoped fold can be a useful library alternative when nothing
-must escape, but is not a substitute for that returning contract.
+The processor uses ordinary `while let` with explicit `Result` propagation.
+Rejection cleans up the item before the next source call; exhaustion is distinct
+from a read failure. Each `Source` supplies its own error type. The processor and
+collector preserve it in their `Read` case; only `Framed` selects the scratch
+buffer and truncation errors. Neither consumer needs to know that a source uses
+a buffer.
 
 `Processor.process_into` owns selection/accounting policy but borrows its output;
 it does not decide how successful output is completed. It borrows the audit field
