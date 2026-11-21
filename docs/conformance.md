@@ -116,6 +116,10 @@ keys always matched; 1,099,454 pairs failed the private-column check. Filtering
 by layout key is therefore not a promising fix for this case. Investigate reuse
 of failed pair decisions or a rejection index based on the observations, while
 preserving ordered row factoring. Neither probe changed the checked contract.
+An early rejection when changed rows on either side observe distinct leading
+columns avoids scanning the rest of some incompatible pairs. Two interleaved
+release runs per variant took 21.3–21.9 s before versus 20.3–20.8 s after on the
+same fixture. This check leaves the full private-column test in place.
 
 ### Small-program native build profile
 

@@ -46,6 +46,7 @@ impl Layout {
         // their views again for each atom.
         let mut changed = Vec::new();
         let mut unchanged = Vec::new();
+        let mut leading_columns = [None; 2];
         for ((position, left), (other_position, right)) in self.bindings.iter().zip(&other.bindings)
         {
             if position != other_position {
@@ -54,6 +55,15 @@ impl Layout {
             if left == right {
                 unchanged.push(left);
             } else {
+                // Distinct leading columns already disqualify the pair. Check
+                // before collecting the rest of the rows or walking nested views.
+                for (leading, view) in leading_columns.iter_mut().zip([left, right]) {
+                    if let Some(column) = view.column()
+                        && leading.replace(column).is_some_and(|old| old != column)
+                    {
+                        return None;
+                    }
+                }
                 changed.push((position, [left, right]));
             }
         }
