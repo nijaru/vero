@@ -24,6 +24,16 @@ prepared exclusive place is the occupied slot's payload, not a moved-out
 handler. A failed dispatch ends that borrow before returning; it neither
 removes the provider nor invokes later slots.
 
+`dispatch` attaches the failing slot to the actual provider error, rather than
+replacing it or requiring a common diagnostic representation. The host uses
+`map_err` and `?`; the provider and the application enum need no new method or
+bound. The error mapper borrows the iteration index only for the immediate call.
+In `failure_after_progress`, the counter runs before the gate fails at slot 1;
+removing the counter exposes the recorded visit, and disposing of it releases
+its loan. The slot is diagnostic context, not a retry token. Earlier handlers
+have already run, and the failing handler's contract does not promise rollback,
+so dispatching the entire event again may repeat work.
+
 The enum allocates no separate handler environments and uses inline storage
 large enough for its largest variant. This is a fit for a bounded set assembled
 by the application, not proof that erasure is unnecessary. Adding a provider

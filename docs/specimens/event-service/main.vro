@@ -25,8 +25,8 @@ fn exercise() -> bool {
 
     # Admission refusal returns the actual configured gate. Keep it for retry.
     let Err(refused) = routes.register(Route.Gate(gate.Gate.new(false))) else { return false }
-    let Err(error) = routes.dispatch(b"") else { return false }
-    if error.length != 0 { return false }
+    let Err(failure) = routes.dispatch(b"") else { return false }
+    if failure.slot != 0 or failure.cause.length != 0 { return false }
     if let Err(_) = routes.dispatch(b"ab") { return false }
 
     let Some(Route.Count(actual)) = routes.remove(1) else { return false }
@@ -41,4 +41,22 @@ fn exercise() -> bool {
     resumed and drops == 1
 }
 
-fn main() -> i64 { if exercise() { 0 } else { 1 } }
+fn failure_after_progress() -> bool {
+    var drops = 0
+    var routes = host.Host[Route].new()
+    let Ok(0) = routes.register(Route.Count(counter.Counter.new(mut drops))) else { return false }
+    let Ok(1) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
+
+    let Err(failure) = routes.dispatch(b"") else { return false }
+    if failure.slot != 1 or failure.cause.length != 0 { return false }
+    let Some(Route.Count(actual)) = routes.remove(0) else { return false }
+    let (visits, bytes) = actual.totals()
+    let _ = actual
+    visits == 1 and bytes == 0 and drops == 1
+}
+
+fn main() -> i64 {
+    assert(exercise())
+    assert(failure_after_progress())
+    0
+}
