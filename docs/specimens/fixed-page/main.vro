@@ -4,8 +4,7 @@ import "header"
 
 enum PageError { Header(header.Error), ShortPayload }
 
-fn payload[origin page](input: ByteView[origin page])
-    -> Result[ByteView[origin page], PageError] {
+fn payload(input: ByteView) -> Result[ByteView, PageError] {
     let length = header.payload_size(input).map_err(.Header)?
     if length > input.len() - header.size { return Err(.ShortPayload) }
     Ok(input.slice(header.size, header.size + length))
@@ -16,17 +15,9 @@ struct Page[origin backing] {
     padding: int,
 }
 
-fn decode[origin backing](input: ByteView[origin backing])
-    -> Result[Page[origin backing], PageError] {
+fn decode(input: ByteView) -> Result[Page, PageError] {
     let contents = payload(input)?
     Ok(Page { contents, padding: input.len() - header.size - contents.len() })
-}
-
-fn inspect[origin backing](input: ByteView[origin backing], padding: mut int)
-    -> Result[ByteView[origin backing], PageError] {
-    let decoded = decode(input)?
-    deref padding = decoded.padding
-    Ok(decoded.contents)
 }
 
 const page_size: int = 6
@@ -35,15 +26,14 @@ enum ScanCause { PartialPage, InvalidPage(PageError) }
 struct ScanError { offset: int, cause: ScanCause }
 
 # The first match wins. A malformed page before it is an error, not a miss.
-fn find_page[origin backing](input: ByteView[origin backing], key: u8)
-    -> Result[Option[Page[origin backing]], ScanError] {
+fn find_page(input: ByteView, key: u8) -> Result[Option[Page], ScanError] {
     var offset = 0
     while offset < input.len() {
         if input.len() - offset < page_size {
             return Err(ScanError { offset, cause: .PartialPage })
         }
         let end = offset + page_size
-        let page = decode(input.slice(offset, end)).map_err(fn [offset](cause) {
+        let page = decode(input.slice(offset, end)).map_err(fn(cause) {
             ScanError { offset, cause: .InvalidPage(cause) }
         })?
         if page.contents.len() != 0 and page.contents[0] == key {
@@ -71,25 +61,42 @@ fn scan_cases() -> bool {
     short.offset == page_size
 }
 
-fn main() -> i64 {
+# Separate interface control: the view borrows input, not the output slot.
+fn inspect[origin backing](input: ByteView[origin backing], padding: mut int)
+    -> Result[ByteView[origin backing], PageError] {
+    let Page { contents, padding: count } = decode(input)?
+    deref padding = count
+    Ok(contents)
+}
+
+fn reuse_case() -> bool {
     var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
     var padding = 0
-    let Ok(first) = inspect(page.view(), mut padding) else { return 1 }
-    if padding != 1 { return 10 }
-    if first.len() != 2 or first[0] != b'a' or first[1] != b'b' { return 2 }
+    let Ok(first) = inspect(page.view(), mut padding) else { return false }
+    if padding != 1 or first.len() != 2 or first[0] != b'a' or first[1] != b'b' {
+        return false
+    }
 
     # The first view is no longer used. Reuse the actual backing.
     page[3] = b'c'
-    let Ok(second) = payload(page.view()) else { return 3 }
-    if second[0] != b'c' { return 4 }
+    let Ok(second) = payload(page.view()) else { return false }
+    if second[0] != b'c' { return false }
 
-    let Err(PageError.Header(header.Error.ShortHeader)) = payload(b"X") else { return 5 }
-    let Err(PageError.Header(header.Error.BadTag)) = payload(b"X\x00\xFF") else { return 6 }
-    let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return 7 }
-    let Ok(empty) = payload(b"P\x00\x00") else { return 8 }
-    if empty.len() != 0 { return 9 }
-    let Err(PageError.ShortPayload) = inspect(b"P\x00\x02a", mut padding) else { return 11 }
-    if padding != 1 { return 12 }
-    if not scan_cases() { return 13 }
+    let Err(PageError.ShortPayload) = inspect(b"P\x00\x02a", mut padding) else { return false }
+    padding == 1
+}
+
+fn decode_cases() -> bool {
+    let Err(PageError.Header(header.Error.ShortHeader)) = payload(b"X") else { return false }
+    let Err(PageError.Header(header.Error.BadTag)) = payload(b"X\x00\xFF") else { return false }
+    let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return false }
+    let Ok(empty) = payload(b"P\x00\x00") else { return false }
+    empty.len() == 0
+}
+
+fn main() -> i64 {
+    assert(decode_cases())
+    assert(scan_cases())
+    assert(reuse_case())
     0
 }

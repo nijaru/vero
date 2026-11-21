@@ -11,12 +11,15 @@ split preserves failure priority: missing header before bad tag, bad tag before
 missing payload. It keeps the output origin tied to the page, not the decoder
 or a local descriptor.
 
-The driver also uses `decode` and `inspect`: decoding groups the borrowed bytes
-with a scalar padding count, and inspection returns just the payload while writing
-padding to a separate caller slot. The view must outlive the local decoded record
-and must not keep the padding slot borrowed. A short payload leaves that slot
-unchanged. The driver reads the padding slot before the last use of `first`;
-that read must not depend on ending the payload loan.
+`decode` is the ordinary interface: return the borrowed bytes and a scalar
+padding count together. `payload`, `decode`, and `find_page` take one borrowed
+input, so the written result types need [no repeated origin](../../core-design.md#origin-syntax-and-inference),
+even inside `Result[Option[Page], ScanError]`.
+
+`reuse_case` separately exercises `inspect`, an adapter with two borrowed inputs.
+Here the origin is explicit: the result borrows the page, not the padding slot.
+The view must outlive the local decoded record, and the caller reads the padding
+slot before its last use of that view. A short payload leaves the slot unchanged.
 
 For a refactor control, use the first payload view after the page write. That
 must reject, while a retained header length alone does not block the write.
@@ -42,7 +45,8 @@ short-circuiting search, not validation of the entire image.
 
 The return is one ordinary `Result[Option[Page], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
-offset while `?` carries the successful borrowed page unchanged. The driver
+offset via an inferred shared capture for the immediate call. `?` carries the
+successful borrowed page unchanged. The driver
 opens the returned record with an ordinary destructuring binding. The result
 must borrow the image, not the local sliced descriptor or error mapper. The
 remaining-length check bounds the end offset before addition; no intermediate
