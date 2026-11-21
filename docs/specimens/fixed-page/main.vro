@@ -29,10 +29,53 @@ fn inspect[origin backing](input: ByteView[origin backing], padding: mut int)
     Ok(decoded.contents)
 }
 
+const page_size: int = 6
+
+enum ScanCause { PartialPage, InvalidPage(PageError) }
+struct ScanError { offset: int, cause: ScanCause }
+
+# The first match wins. A malformed page before it is an error, not a miss.
+fn find_page[origin backing](input: ByteView[origin backing], key: u8)
+    -> Result[Option[Page[origin backing]], ScanError] {
+    var offset = 0
+    while offset < input.len() {
+        if input.len() - offset < page_size {
+            return Err(ScanError { offset, cause: .PartialPage })
+        }
+        let end = offset + page_size
+        let page = decode(input.slice(offset, end)).map_err(fn [offset](cause) {
+            ScanError { offset, cause: .InvalidPage(cause) }
+        })?
+        if page.contents.len() != 0 and page.contents[0] == key {
+            return Ok(Some(page))
+        }
+        offset = end
+    }
+    Ok(None)
+}
+
+fn scan_cases() -> bool {
+    let input = b"P\x00\x00...P\x00\x02bc!X\x00\x00..."
+    let Ok(Some(page)) = find_page(input, b'b') else { return false }
+    let Page { contents, padding } = page
+    if contents.len() != 2 or contents[1] != b'c' or padding != 1 { return false }
+
+    # The same bad tag is now encountered because the search does not stop early.
+    let Err(failure) = find_page(input, b'z') else { return false }
+    let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag)) = failure.cause else { return false }
+    if failure.offset != 12 { return false }
+
+    let Ok(None) = find_page(input.slice(0, 12), b'z') else { return false }
+    let Err(short) = find_page(b"P\x00\x00...P", b'z') else { return false }
+    let ScanCause.PartialPage = short.cause else { return false }
+    short.offset == page_size
+}
+
 fn main() -> i64 {
     var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
     var padding = 0
     let Ok(first) = inspect(page.view(), mut padding) else { return 1 }
+    if padding != 1 { return 10 }
     if first.len() != 2 or first[0] != b'a' or first[1] != b'b' { return 2 }
 
     # The first view is no longer used. Reuse the actual backing.
@@ -45,8 +88,8 @@ fn main() -> i64 {
     let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return 7 }
     let Ok(empty) = payload(b"P\x00\x00") else { return 8 }
     if empty.len() != 0 { return 9 }
-    if padding != 1 { return 10 }
     let Err(PageError.ShortPayload) = inspect(b"P\x00\x02a", mut padding) else { return 11 }
     if padding != 1 { return 12 }
+    if not scan_cases() { return 13 }
     0
 }

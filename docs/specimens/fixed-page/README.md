@@ -15,8 +15,8 @@ The driver also uses `decode` and `inspect`: decoding groups the borrowed bytes
 with a scalar padding count, and inspection returns just the payload while writing
 padding to a separate caller slot. The view must outlive the local decoded record
 and must not keep the padding slot borrowed. A short payload leaves that slot
-unchanged. Move `if padding != 1` before the last use of `first` to check that
-reading the slot does not depend on ending the payload loan.
+unchanged. The driver reads the padding slot before the last use of `first`;
+that read must not depend on ending the payload loan.
 
 For a refactor control, use the first payload view after the page write. That
 must reject, while a retained header length alone does not block the write.
@@ -30,6 +30,23 @@ indexing; the payload length is compared against the remaining bytes before the
 end offset is added. A lowering may remove redundant bounds checks only if it
 preserves those conditions and the specified refusal paths. This specifies the
 required behavior, not emitted code or a performance measurement.
+
+## Searching a page image
+
+`find_page` reuses `decode` over consecutive six-byte pages. An empty payload is
+not a match. Return the first matching decoded page, `None` on clean exhaustion,
+or the first encountered failure with its byte offset. An incomplete final page
+is distinct from a malformed full page. The same input succeeds when the match
+precedes a bad page and fails when the search has to reach that page. This is a
+short-circuiting search, not validation of the entire image.
+
+The return is one ordinary `Result[Option[Page], ScanError]`: neither absence nor
+an invalid page is hidden in a sentinel. `map_err` captures the current scalar
+offset while `?` carries the successful borrowed page unchanged. The driver
+opens the returned record with an ordinary destructuring binding. The result
+must borrow the image, not the local sliced descriptor or error mapper. The
+remaining-length check bounds the end offset before addition; no intermediate
+collection, payload copy, or heap allocation is required by the design.
 
 ## Checking the parser contract
 
