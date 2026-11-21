@@ -76,15 +76,9 @@ one preferred style everywhere. A cohesive core does not require every programme
 to structure an application alike; adding synonymous syntax alone does not supply
 that flexibility.
 
-Name things for the scope in which they are read. A loop-local `index` can be
-clear from its use; a public `slot` needs a contract that says whether it is a
-position or a durable identity. Name public operations for what they do to the
-caller’s state. Use a familiar protocol name when the contract matches; do not add a fallibility prefix merely
-to repeat a `Result` in the signature. When two operations differ in a way that
-matters, use names that make the distinction visible. Name failures for the
-condition the caller can act on: a buffer that is unavailable is not a buffer
-that is too small. Document what remains usable or unchanged after failure;
-a name alone cannot promise that retry will succeed.
+Use familiar, consistent names that make code clear at the point of use. Public
+APIs should use the caller’s vocabulary and distinguish behaviors that affect how
+callers use them. Put guarantees in the contract, not in the name alone.
 
 Ordinary code should be understandable through a small, consistent model of values,
 access, validity, and cleanup, without learning checker-internal proof protocols.
