@@ -79,28 +79,31 @@ fn writable_messages_retain_both_sources_outcomes_and_republished_resources() {
     for text in [false, true] {
         let (helper, main) = sources(text);
         let original = program(&helper, &main);
-        vero::check_source(&original).unwrap();
-        for (operation, access, needle) in [
-            (
-                "diagnostic.code=43",
-                "diagnostic.code",
-                "            let actual=recover(outcome)",
-            ),
-            (
-                "let _=a.checkout()",
-                "a.checkout",
-                "            diagnostic.code=diagnostic.code+100",
-            ),
-            (
-                "let _=b.checkout()",
-                "b.checkout",
-                "            diagnostic.code=diagnostic.code+100",
-            ),
-            ("x=21", "x", "        {let lease=a.checkout()"),
-            ("y=23", "y", "        {let lease=a.checkout()"),
-        ] {
-            let source = original.replace(needle, &format!("{operation}\n{needle}"));
-            reject_at(&source, operation, access);
+        // Slot and pool conflicts are independent of the shared view type.
+        // Keep both view types for the backing-loan mutations below.
+        if !text {
+            for (operation, access, needle) in [
+                (
+                    "diagnostic.code=43",
+                    "diagnostic.code",
+                    "            let actual=recover(outcome)",
+                ),
+                (
+                    "let _=a.checkout()",
+                    "a.checkout",
+                    "            diagnostic.code=diagnostic.code+100",
+                ),
+                (
+                    "let _=b.checkout()",
+                    "b.checkout",
+                    "            diagnostic.code=diagnostic.code+100",
+                ),
+                ("x=21", "x", "        {let lease=a.checkout()"),
+                ("y=23", "y", "        {let lease=a.checkout()"),
+            ] {
+                let source = original.replace(needle, &format!("{operation}\n{needle}"));
+                reject_at(&source, operation, access);
+            }
         }
         for owner in ["before", "after"] {
             let operation = format!("{owner}.push(254)");

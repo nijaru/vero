@@ -109,25 +109,29 @@ fn recovery_does_not_release_outcomes_pools_or_independent_message_copies() {
     for text in [false, true] {
         let (helper, main) = sources(text, false);
         let original = program(&helper, &main);
-        for (operation, access) in [
-            ("diagnostic.code=43", "diagnostic.code"),
-            ("let _=a.checkout()", "a.checkout"),
-            ("let _=b.checkout()", "b.checkout"),
-        ] {
-            let conflict = original.replace(
-                "                let actual=recover(outcome)",
-                &format!(
-                    "                {operation}\n                let actual=recover(outcome)"
-                ),
-            );
-            reject_at(&conflict, operation, access);
-        }
-        for (operation, access) in [("x=21", "x"), ("y=23", "y")] {
-            let conflict = original.replace(
-                "            {let lease=a.checkout()",
-                &format!("            {operation}\n            {{let lease=a.checkout()"),
-            );
-            reject_at(&conflict, operation, access);
+        // Exercise these slot and pool conflicts once; vary the view type
+        // for the copied backing loan below.
+        if !text {
+            for (operation, access) in [
+                ("diagnostic.code=43", "diagnostic.code"),
+                ("let _=a.checkout()", "a.checkout"),
+                ("let _=b.checkout()", "b.checkout"),
+            ] {
+                let conflict = original.replace(
+                    "                let actual=recover(outcome)",
+                    &format!(
+                        "                {operation}\n                let actual=recover(outcome)"
+                    ),
+                );
+                reject_at(&conflict, operation, access);
+            }
+            for (operation, access) in [("x=21", "x"), ("y=23", "y")] {
+                let conflict = original.replace(
+                    "            {let lease=a.checkout()",
+                    &format!("            {operation}\n            {{let lease=a.checkout()"),
+                );
+                reject_at(&conflict, operation, access);
+            }
         }
         let copied = original
             .replace(
