@@ -120,6 +120,12 @@ An early rejection when changed rows on either side observe distinct leading
 columns avoids scanning the rest of some incompatible pairs. Two interleaved
 release runs per variant took 21.3–21.9 s before versus 20.3–20.8 s after on the
 same fixture. This check leaves the full private-column test in place.
+At `aa84f6e`, two follow-up probes did not improve the fixture: looking up only
+changed positions when refreshing a small projection, and memoizing failed pairs
+within a single normalization (invalidating entries for each merged layout).
+Each used two interleaved release runs per variant; user CPU stayed near 19 s
+in both the baseline and the variants. Neither change was kept. The memo probe
+does not rule out avoiding repeated work across separate normalizations.
 
 ### Small-program native build profile
 
