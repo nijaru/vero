@@ -294,11 +294,15 @@ A disposable probe of the existing sort loop with a concrete `Refusal['data]`
 confirmed the instantiated route: explicitly fix the comparator's data origin
 while leaving both row-slot origins fresh. Refusal after one exchange leaves
 the partial permutation and carries a key loan past disposal of the row list;
-writing the key backing before the error's last use rejects with B002. Direct
-item inference at that sort call did not select the fixed-data pointer shape;
-the probe used a typed pointer and explicit sort arguments. This does not
-qualify generic E. Its checker must account for the same loan without rechecking
-the generic loop, and the delivered route must also exercise affine cleanup.
+writing the key backing before the error's last use rejects with B002. Holding
+that same refusal across a retry of the sort currently also rejects at
+`rows.view_mut()`, despite the error promising only a shared reference to key
+backing independent of the row slots. The runnable example therefore still
+uses its scalar error. Qualifying the combined route requires distinguishing a
+loan carried *through* a row from a loan *of* the row, not dropping the error
+before retry to make the checker accept. The probe used a typed pointer and
+explicit sort arguments; direct item inference did not select the fixed-data
+pointer shape. None of this qualifies generic E.
 
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
