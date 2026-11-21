@@ -76,6 +76,14 @@ one preferred style everywhere. A cohesive core does not require every programme
 to structure an application alike; adding synonymous syntax alone does not supply
 that flexibility.
 
+Name public operations for what they do to the caller’s state. Use a familiar
+protocol name when the contract matches; do not add a fallibility prefix merely
+to repeat a `Result` in the signature. When two operations differ in a way that
+matters, use names that make the distinction visible. Name failures for the
+condition the caller can act on: a buffer that is unavailable is not a buffer
+that is too small. Document what remains usable or unchanged after failure;
+a name alone cannot promise that retry will succeed.
+
 Ordinary code should be understandable through a small, consistent model of values,
 access, validity, and cleanup, without learning checker-internal proof protocols.
 Explicit operations should reveal consequential behavior or cost, not obscure the

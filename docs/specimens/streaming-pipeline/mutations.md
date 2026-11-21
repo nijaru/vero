@@ -170,7 +170,7 @@ well-formedness constraints, not just the printed input/output shapes or one cal
 
 ## Failure and cleanup pressure
 
-- Supply a complete five-byte payload for the four-byte scratch buffer. `TooLong`
+- Supply a complete five-byte payload for the four-byte scratch buffer. `BufferTooSmall`
   must return the checked-out buffer and leave the cursor at the same prefix.
   A truncated payload is rejected before checkout; the driver calls `next` twice
   to distinguish retaining the prefix from accidentally reading payload as a header.
