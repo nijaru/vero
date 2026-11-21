@@ -159,18 +159,29 @@ fn relay_operand(ty: &Ty) -> bool {
     )
 }
 
-fn abstract_result_supported(program: &CheckedProgram, contract: &PointerContract) -> bool {
-    if contract.origin_count != 0 || contract.params.iter().any(|ty| !relay_operand(ty)) {
-        return false;
+fn abstract_result_limit(
+    program: &CheckedProgram,
+    contract: &PointerContract,
+) -> Option<&'static str> {
+    if contract.origin_count != 0 {
+        return Some(
+            "function-pointer results containing a generic owner do not yet support fresh invocation origins",
+        );
+    }
+    if contract.params.iter().any(|ty| !relay_operand(ty)) {
+        return Some(
+            "function-pointer results containing a generic owner currently require generic value inputs or fixed-origin shared references",
+        );
     }
     // Result arms are exclusive, so each can carry one whole opaque owner.
     // This does not qualify products with coexisting opaque owners.
-    match &contract.result {
+    let supported = match &contract.result {
         Ty::Result(ok, error) => [ok.as_ref(), error.as_ref()].into_iter().all(|arm| {
             matches!(arm, Ty::Unit | Ty::Never | Ty::Bool) || whole_result_arm(program, arm)
         }),
         result => whole_result_arm(program, result),
-    }
+    };
+    (!supported).then_some("unsupported generic owner output shape for a function pointer; the current relay supports one whole owner directly or per Result arm")
 }
 
 fn whole_result_arm(program: &CheckedProgram, result: &Ty) -> bool {
@@ -312,11 +323,10 @@ fn contract_supported(
         return Ok(());
     }
     for (path, leaf) in program.returnable_borrow_leaves(&contract.result) {
-        if matches!(leaf, Leaf::Family(_)) && !abstract_result_supported(program, contract) {
-            return Err(unsupported(
-                span,
-                "the compiler does not yet support a function pointer returning an owned value of a type parameter, even inside a record or variant",
-            ));
+        if matches!(leaf, Leaf::Family(_))
+            && let Some(limit) = abstract_result_limit(program, contract)
+        {
+            return Err(unsupported(span, limit));
         }
         if !Port::Result(path).finite() {
             return Err(unsupported(

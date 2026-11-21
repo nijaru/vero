@@ -374,7 +374,7 @@ fn main() -> I64 { run[Bytes](make[Bytes]) }
         .err()
         .expect("a publicly possible generic result still needs ownership evidence");
     assert_eq!(error.code, "T010", "{error:?}");
-    assert!(error.message.contains("owned value of a type parameter"));
+    assert!(error.message.contains("require generic value inputs"));
 }
 
 #[test]
@@ -386,11 +386,15 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
         ),
         (
             "fn bad[T](first:T,second:T,policy:fnptr(T,T)->Result[(T,T),T])->Result[(T,T),T]{policy(first,second)}",
-            "returning an owned value of a type parameter",
+            "unsupported generic owner output shape",
         ),
         (
             "struct Factory[T]{make:fnptr(I64)->T}",
-            "returning an owned value of a type parameter",
+            "require generic value inputs",
+        ),
+        (
+            "fn sort_step[T,E](before:fnptr(ref T,ref T)->Result[Bool,E]){}",
+            "do not yet support fresh invocation origins",
         ),
         (
             "struct Refused[T]{item:T}\nfn step[T](item:T,insert:fnptr(T)->Result[void,Refused[T]])->Result[void,Refused[T]]{let _ = 1; insert(item)}",
@@ -410,7 +414,7 @@ fn opaque_and_repeated_pointer_outputs_report_precise_support_gaps() {
         ),
         (
             "type Erase[T]=I64\nfn bad[U]()->I64{let n:Erase[fnptr(I64)->U]=0;n}",
-            "returning an owned value of a type parameter",
+            "require generic value inputs",
         ),
         (
             "enum Hidden{Empty,Full(ByteView['static])}\nfn bad(f:fnptr()->List[Hidden])->void{}",

@@ -895,7 +895,9 @@ for each used result arm. This does not admit newly exposed writable ports or ge
 family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
-`fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
+`fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 for fresh invocation
+origins at the generic definition. Unsupported operand and result shapes have
+separate T010 messages.
 A relay can also return `Ok(callback(...)?)` directly or extract Bool with `?`
 and immediately return `Ok` of that same binding. The sort's fresh invocation origins and loop propagation remain
 outside the supported relay. A direct relay can
