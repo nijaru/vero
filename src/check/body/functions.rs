@@ -57,7 +57,6 @@ fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr
 
 impl FunctionChecker<'_> {
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
-        let sig = &self.program.signatures[self.function];
         use crate::check::function_pointers::RelayResult;
         let Some(relay) = self.suppliers.relay(self.function) else {
             return Ok(());
@@ -174,7 +173,7 @@ impl FunctionChecker<'_> {
             else {
                 return false;
             };
-            let inputs = (0..sig.params.len()).filter(|&i| i != policy);
+            let mut inputs = relay.inputs.iter().copied();
             if matches!(relay.result, RelayResult::Carry(_)) {
                 let [arg] = args.as_slice() else {
                     return false;
@@ -182,12 +181,12 @@ impl FunctionChecker<'_> {
                 if !forwarded(callee, policy) || arg.storage != crate::ir::OperandStorage::Owned {
                     return false;
                 }
-                return inputs.into_iter().any(|i| {
+                return inputs.any(|i| {
                     forwarded(&arg.value, i) && self.check_carried_policy_inputs(body, i, policy)
                 });
             }
             forwarded(callee, policy)
-                && args.len() + 1 == sig.params.len()
+                && args.len() == relay.inputs.len()
                 && args.iter().zip(inputs).all(|(arg, i)| {
                     arg.storage == crate::ir::OperandStorage::Owned && forwarded(&arg.value, i)
                 })

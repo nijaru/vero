@@ -49,6 +49,9 @@ pub(super) fn has_family_result(program: &CheckedProgram, contract: &PointerCont
 
 pub(super) struct Relay {
     pub parameter: usize,
+    // Direct relays consume this order; carry relays may select any one of
+    // these enclosing inputs and hold the remaining two across the call.
+    pub inputs: Vec<usize>,
     pub result: RelayResult,
 }
 
@@ -74,15 +77,13 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         }
     }
     let (index, contract) = policy?;
+    let inputs: Vec<_> = (0..sig.params.len()).filter(|&i| i != index).collect();
     let result = if let Some(fields) = policy_carry(program, sig, index) {
         RelayResult::Carry(fields)
     } else {
-        if !sig
-            .params
+        if !inputs
             .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != index)
-            .map(|(_, param)| &param.ty)
+            .map(|&i| &sig.params[i].ty)
             .eq(contract.params.iter())
         {
             return None;
@@ -101,6 +102,7 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
     };
     Some(Relay {
         parameter: index,
+        inputs,
         result,
     })
 }

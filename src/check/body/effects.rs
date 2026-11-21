@@ -141,17 +141,13 @@ impl FunctionChecker<'_> {
                     return self.carried_policy_effects(
                         &projected,
                         values,
-                        policy,
+                        &relay.inputs,
                         fields,
                         &header.ty(&signature.result),
                         span,
                     );
                 }
-                let operands = values
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, value)| (i != policy).then_some(*value))
-                    .collect::<Vec<_>>();
+                let operands = relay.inputs.iter().map(|&i| values[i]).collect::<Vec<_>>();
                 let mut result = self.function_effects(&projected, &operands, site)?;
                 if let function_pointers::RelayResult::Wrap(paths) = &relay.result {
                     for (tag, fields) in paths.iter().enumerate() {
@@ -284,20 +280,17 @@ impl FunctionChecker<'_> {
         &mut self,
         callback: &CallHeader<'_>,
         values: &[super::inputs::Operand<'_>],
-        policy: usize,
+        inputs: &[usize],
         fields: [[usize; 3]; 2],
         result_ty: &Ty,
         span: crate::source::Span,
     ) -> Result<Borrowing> {
         use crate::ir::{Passing, borrowing::Component, capabilities::CallSite};
-        let inputs = (0..values.len())
-            .filter(|i| *i != policy)
-            .collect::<Vec<_>>();
         let before = self.snapshot();
         let held = self.active_values.len();
         let mut states = vec![];
         let mut images = vec![];
-        for &selected in &inputs {
+        for &selected in inputs {
             self.restore(before.clone());
             let carried = inputs
                 .iter()
