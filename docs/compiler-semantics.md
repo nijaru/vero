@@ -290,9 +290,15 @@ edges separate. Protect any loans carried by E through propagation cleanup;
 on success, no E survives and the temporary comparison views can end before
 exchange. Derive the enclosing callable's result projection from the checked
 edges, not from a scan of callback source or from the runtime permutation.
-Qualify this first with a fresh-origin callback whose fixed error carries an
-independent data loan, then exercise partial permutation and exactly-once
-cleanup in the sort. These are implementation obligations, not support claims.
+A disposable probe of the existing sort loop with a concrete `Refusal['data]`
+confirmed the instantiated route: explicitly fix the comparator's data origin
+while leaving both row-slot origins fresh. Refusal after one exchange leaves
+the partial permutation and carries a key loan past disposal of the row list;
+writing the key backing before the error's last use rejects with B002. Direct
+item inference at that sort call did not select the fixed-data pointer shape;
+the probe used a typed pointer and explicit sort arguments. This does not
+qualify generic E. Its checker must account for the same loan without rechecking
+the generic loop, and the delivered route must also exercise affine cleanup.
 
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
