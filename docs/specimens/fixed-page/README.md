@@ -11,6 +11,13 @@ split preserves failure priority: missing header before bad tag, bad tag before
 missing payload. It keeps the output origin tied to the page, not the decoder
 or a local descriptor.
 
+The driver also uses `decode` and `inspect`: decoding groups the borrowed bytes
+with a scalar padding count, and inspection returns just the payload while writing
+padding to a separate caller slot. The view must outlive the local decoded record
+and must not keep the padding slot borrowed. A short payload leaves that slot
+unchanged. Move `if padding != 1` before the last use of `first` to check that
+reading the slot does not depend on ending the payload loan.
+
 For a refactor control, use the first payload view after the page write. That
 must reject, while a retained header length alone does not block the write.
 Returning a payload from a function-local page also rejects. A checked view

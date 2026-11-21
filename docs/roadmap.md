@@ -16,9 +16,11 @@ polish behavior the chosen design replaces. A necessary new dependency may prece
 improvement of an unrelated existing subsystem; this is not a blanket feature freeze.
 
 Core records the selected contracts. Use the [language-design review](#language-design-review)
-to reconcile them as a cohesive language. Design and implementation can overlap:
-settled areas can advance while examples or prototypes inform unsettled areas.
-Qualify the selected contract, not competing spellings. Keep runnable examples
+to reconcile them as a cohesive language. Build and refine complete examples of
+the proposed language now, without waiting for compiler support. Do not start
+implementation of the affected design until the source reads well in practice
+and the interacting contracts are settled. Qualify the selected contract, not
+competing spellings. Keep runnable examples
 truthful; design-only programs are neither implementation claims nor a soundness
 proof. Disposable prototypes can answer a named
 design question without becoming compiler features or permanent tests.

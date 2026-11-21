@@ -11,9 +11,28 @@ fn payload[origin page](input: ByteView[origin page])
     Ok(input.slice(header.size, header.size + length))
 }
 
+struct Page[origin backing] {
+    contents: ByteView[origin backing],
+    padding: int,
+}
+
+fn decode[origin backing](input: ByteView[origin backing])
+    -> Result[Page[origin backing], PageError] {
+    let contents = payload(input)?
+    Ok(Page { contents, padding: input.len() - header.size - contents.len() })
+}
+
+fn inspect[origin backing](input: ByteView[origin backing], padding: mut int)
+    -> Result[ByteView[origin backing], PageError] {
+    let decoded = decode(input)?
+    deref padding = decoded.padding
+    Ok(decoded.contents)
+}
+
 fn main() -> i64 {
     var page: Array[u8, 6] = [b'P', 0, 2, b'a', b'b', b'!']
-    let Ok(first) = payload(page.view()) else { return 1 }
+    var padding = 0
+    let Ok(first) = inspect(page.view(), mut padding) else { return 1 }
     if first.len() != 2 or first[0] != b'a' or first[1] != b'b' { return 2 }
 
     # The first view is no longer used. Reuse the actual backing.
@@ -26,5 +45,8 @@ fn main() -> i64 {
     let Err(PageError.ShortPayload) = payload(b"P\x00\x02a") else { return 7 }
     let Ok(empty) = payload(b"P\x00\x00") else { return 8 }
     if empty.len() != 0 { return 9 }
+    if padding != 1 { return 10 }
+    let Err(PageError.ShortPayload) = inspect(b"P\x00\x02a", mut padding) else { return 11 }
+    if padding != 1 { return 12 }
     0
 }
