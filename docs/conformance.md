@@ -93,6 +93,16 @@ and existing-output preservation on failure. Report latency and storage improvem
 together with runtime or debugging regressions; do not infer a general language-speed
 ranking from one workload.
 
+### Hooked-list lender checker cost
+
+On macOS arm64, a release CLI `check` of the imported
+[hooked-list lender](../tests/fixtures/borrowed_lease_lending/lending.vro) took
+37.1 s before and 20.8 s after changing layout combination to traverse paired
+position maps and reuse borrowed rows (one run each, 34.2 s and 20.4 s user CPU).
+A debug sample implicated position comparisons and layout normalization; the
+check-only command does not invoke LLVM. This is a focused comparison, not a
+workspace test timing or a bound on checker cost.
+
 ### Small-program native build profile
 
 On 2026-11-18 at `fbb6f20`, macOS arm64 / Apple M3 Max, Rust 1.100.0,

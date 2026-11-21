@@ -39,63 +39,67 @@ impl Layout {
     // another alternative. A private row column has no other observers; retaining
     // it would turn independent three-way choices into predecessor partitions.
     pub fn combine(&self, other: &Self, arena: &mut Arena) -> Option<Self> {
-        if self.bindings.keys().ne(other.bindings.keys()) {
+        if self.bindings.len() != other.bindings.len() {
             return None;
         }
-        let changed = self
-            .bindings
-            .iter()
-            .filter_map(|(position, view)| {
-                (view != &other.bindings[position]).then_some(position.clone())
-            })
-            .collect::<BTreeSet<_>>();
+        // Keep borrowed rows rather than cloning positions and looking up
+        // their views again for each atom.
+        let mut changed = Vec::new();
+        let mut unchanged = Vec::new();
+        for ((position, left), (other_position, right)) in self.bindings.iter().zip(&other.bindings)
+        {
+            if position != other_position {
+                return None;
+            }
+            if left == right {
+                unchanged.push(left);
+            } else {
+                changed.push((position, [left, right]));
+            }
+        }
         if changed.is_empty() {
             return Some(Self {
                 root: arena.diagram.either(self.root, other.root),
                 bindings: self.bindings.clone(),
             });
         }
-        fn private_column(
-            layout: &Layout,
-            changed: &BTreeSet<Position>,
+        fn private_column<'a>(
+            changed: impl Iterator<Item = &'a View>,
+            unchanged: &[&View],
         ) -> Option<Option<Variable>> {
-            let columns = changed
-                .iter()
-                .flat_map(|position| layout.bindings[position].support())
-                .collect::<BTreeSet<_>>();
-            if columns.len() > 1 {
-                return None;
+            let mut column = None;
+            for next in changed.flat_map(View::support) {
+                if column.replace(next).is_some_and(|old| old != next) {
+                    return None;
+                }
             }
-            let column = columns.first().copied();
             if let Some(column) = column
-                && layout.bindings.iter().any(|(position, view)| {
-                    !changed.contains(position) && view.support().contains(&column)
-                })
+                && unchanged
+                    .iter()
+                    .any(|view| view.support().contains(&column))
             {
                 return None;
             }
             Some(column)
         }
-        let left = private_column(self, &changed)?;
-        let right = private_column(other, &changed)?;
+        let views = |side: usize| changed.iter().map(move |(_, pair)| pair[side]);
+        let left = private_column(views(0), &unchanged)?;
+        let right = private_column(views(1), &unchanged)?;
         let column = arena.column();
-        fn rebind(
+        fn rebind<'a>(
             arena: &mut Arena,
-            layout: &Layout,
-            changed: &BTreeSet<Position>,
+            root: Id,
+            changed: impl Iterator<Item = &'a View> + Clone,
             old: Option<Variable>,
             new: Variable,
         ) -> (Id, BTreeSet<Atom>) {
             let atoms = old
-                .map(|old| arena.diagram.domains(layout.root)[&old].clone())
+                .map(|old| arena.diagram.domains(root)[&old].clone())
                 .unwrap_or_else(|| [0].into());
             let mapping: BTreeMap<_, _> = atoms
                 .into_iter()
                 .map(|atom| {
-                    let row = changed
-                        .iter()
-                        .map(|position| layout.bindings[position].at(atom))
-                        .collect();
+                    let row = changed.clone().map(|view| view.at(atom)).collect();
                     (atom, arena.tuple(row))
                 })
                 .collect();
@@ -132,25 +136,25 @@ impl Layout {
                 result
             }
             let root = match old {
-                Some(old) => walk(arena, layout.root, old, new, &mapping, &mut BTreeMap::new()),
+                Some(old) => walk(arena, root, old, new, &mapping, &mut BTreeMap::new()),
                 None => {
                     let literal = arena.diagram.literal(new, mapping[&0]);
-                    arena.diagram.both(layout.root, literal)
+                    arena.diagram.both(root, literal)
                 }
             };
             (root, mapping.into_values().collect())
         }
-        let (left, a) = rebind(arena, self, &changed, left, column);
-        let (right, b) = rebind(arena, other, &changed, right, column);
+        let (left, a) = rebind(arena, self.root, views(0), left, column);
+        let (right, b) = rebind(arena, other.root, views(1), right, column);
         let root = arena.diagram.either(left, right);
         let atoms = a.union(&b).copied().collect::<BTreeSet<_>>();
         let mut bindings = self.bindings.clone();
-        for (field, position) in changed.into_iter().enumerate() {
+        for (field, (position, _)) in changed.into_iter().enumerate() {
             let cases = atoms
                 .iter()
                 .map(|&atom| (atom, arena.tuple_field(atom, field)))
                 .collect();
-            bindings.insert(position, View::mapped(column, cases));
+            bindings.insert(position.clone(), View::mapped(column, cases));
         }
         let mut result = Self { root, bindings };
         result.trim(arena);
