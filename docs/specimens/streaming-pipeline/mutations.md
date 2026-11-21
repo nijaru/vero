@@ -170,9 +170,10 @@ well-formedness constraints, not just the printed input/output shapes or one cal
 
 ## Failure and cleanup pressure
 
-- Truncate input after the length prefix, or supply length 5 for the four-byte scratch
-  buffer. Early ReadError must return the checked-out buffer. Input progress already
-  made is not rolled back; these errors do not promise that retry resumes a packet.
+- Supply a complete five-byte payload for the four-byte scratch buffer. `TooLong`
+  must return the checked-out buffer and leave the cursor at the same prefix.
+  A truncated payload is rejected before checkout; the driver calls `next` twice
+  to distinguish retaining the prefix from accidentally reading payload as a header.
 - For collection, refuse the payload copy before calling insertion. Keep the actual
   current candidate and existing target prefix. Retry copying that frame without
   another next call, or abandon it; no partial row or input replay is implied. Native

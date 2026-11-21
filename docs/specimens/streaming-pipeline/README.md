@@ -245,6 +245,16 @@ When PrefixError offers its inner writer one byte, a reported count of two traps
 before translation even if two would fit the outer input. Standard allocation/slice primitives
 are the trusted boundary, not a second interpreter or inferred private-body authority.
 
+## Frame acquisition and decoding are separate
+
+For the in-memory `Framed` source, a read error leaves the cursor at the current
+length prefix and leaves scratch bytes unchanged. An incomplete payload is
+reported before checkout; a complete payload that will not fit returns the
+checked-out lease without writing to it. Retry does not reinterpret a payload
+byte as a header. This is a policy of `Framed`, not a rollback guarantee for
+arbitrary `Source` implementations. Once `next` hands out a complete frame, it has
+advanced the cursor; a later `Message.decode` error does not rewind it.
+
 ## Attempts to break composition
 
 Use [the mutations](mutations.md) with the complete program. Preserve output, order,

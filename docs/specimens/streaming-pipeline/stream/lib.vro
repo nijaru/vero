@@ -60,7 +60,8 @@ where origin data: pool {
         if self.cursor == self.input.len() { return Ok(None) }
 
         let length = int.from(self.input[self.cursor])
-        self.cursor = self.cursor + 1
+        let start = self.cursor + 1
+        if length > self.input.len() - start { return Err(ReadError.Truncated) }
 
         var lease = match self.pool.checkout() {
             Some(value) => { value },
@@ -68,15 +69,14 @@ where origin data: pool {
         }
         let target = lease.get_mut()
         if length > target.len() { return Err(ReadError.TooLong) }
-        if length > self.input.len() - self.cursor { return Err(ReadError.Truncated) }
 
         var index: int = 0
         while index < length {
-            (deref target)[index] = self.input[self.cursor + index]
+            (deref target)[index] = self.input[start + index]
             index = index + 1
         }
 
-        self.cursor = self.cursor + length
+        self.cursor = start + length
         self.frames = self.frames + 1
 
         Ok(Some(Frame { lease, length }))
