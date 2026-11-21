@@ -31,11 +31,18 @@ pub fn reverse[T](keep:Bool,value:T)->Reversed[T]{
 }
 "#;
 
+const POOL: &str = include_str!("../../examples/resources/pool.vro");
+
 fn program(construction: &str, inside: &str, after: &str) -> String {
     format!(
-        r#"{}
-{WRAPPER}
-fn main()->Result[I64,IoError]{{
+        "{POOL}\n{WRAPPER}\n{}",
+        exercise("main", construction, inside, after)
+    )
+}
+
+fn exercise(name: &str, construction: &str, inside: &str, after: &str) -> String {
+    format!(
+        r#"fn {name}()->Result[I64,IoError]{{
     var x=7;var y=9
     {{
         var a=Pool.new(mut x);var b=Pool.new(mut y)
@@ -52,14 +59,14 @@ fn main()->Result[I64,IoError]{{
     }}
     print_i64(x+y)?;Ok(0)
 }}
-"#,
-        include_str!("../../examples/resources/pool.vro")
+"#
     )
 }
 
 #[test]
 fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
-    for construction in [
+    let mut positive = format!("{POOL}\n{WRAPPER}\n");
+    for (index, construction) in [
         "MaybeBox{value:Ok(items)}",
         "WholeBox{value:items}",
         "whole(items)",
@@ -72,10 +79,14 @@ fn helper_and_inline_optional_wrappers_preserve_whole_list_cleanup() {
         "Pool.new(items)",
         "affine(true,items)",
         "affine(false,items)",
-    ] {
-        vero::check_source(&program(construction, "", ""))
-            .unwrap_or_else(|error| panic!("{construction}: {error:?}"));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        positive.push_str(&exercise(&format!("wrapper_{index}"), construction, "", ""));
     }
+    // Share definitions without combining the individual cleanup scopes.
+    vero::check_source(&positive).unwrap();
     for construction in [
         "MaybeBox{value:Ok(items)}",
         "make(false,items)",
