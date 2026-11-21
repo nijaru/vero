@@ -189,8 +189,10 @@ owns exact source/route evidence.
    and extend the [runnable sort](../examples/basics/sort.vro) from a concrete
    error and function pointer to arbitrary comparator errors and retained state.
    First qualify [generic error output](language.md#function-values) with the same
-   pointer-based sort, without making stateful closures a prerequisite. Reuse the
-   affine-record retry and cleanup controls. Track exclusive descriptor
+   pointer-based sort, without making stateful closures a prerequisite. Qualify
+   [fresh shared preparation and retained error loans](compiler-semantics.md#local-typing-and-function-values)
+   before relying on the error projection in a loop. Reuse the affine-record
+   retry and cleanup controls. Track exclusive descriptor
    storage at indexed places; do not expose the split or exchange inside `Slice.swap`.
 2. **Records application.** Combine the [everyday report](specimens/numeric-report/application/README.md)
    with the [text index](specimens/text-records/README.md) to load, validate, query,

@@ -272,6 +272,28 @@ relay's exact descriptor forwarding. Extending the relay requires a checked
 operand-to-port mapping that preserves those adjustments and their loans; copying
 the enclosing signature's origin arguments into the pointer call or accepting
 any checked borrow as a forwarded parameter does not establish that mapping.
+
+For the generic sort route, separate the fresh outer comparison loan from the
+ports reached through the input referent. A fixed E cannot name the chosen
+invocation origin, but can contain data borrowed under an independent origin
+carried by T. For example, a concrete comparator can copy a `Row['data]` key
+through `ref[slot] Row['data]` and return it in `Refusal['data]`. The row slot
+can end first; writing the key's backing before the error's last use still
+rejects. A generic `E` must not be modeled as borrow-free merely because it
+is independent of `slot`.
+
+The existing opaque policy-result marker records whole-owner publication, not
+these loan dependencies. The direct relay is safe to project at its caller
+because its verified body has no intervening access. For a loop, check the
+prepared call with its actual shared views and keep its error and success
+edges separate. Protect any loans carried by E through propagation cleanup;
+on success, no E survives and the temporary comparison views can end before
+exchange. Derive the enclosing callable's result projection from the checked
+edges, not from a scan of callback source or from the runtime permutation.
+Qualify this first with a fresh-origin callback whose fixed error carries an
+independent data loan, then exercise partial permutation and exactly-once
+cleanup in the sort. These are implementation obligations, not support claims.
+
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.
