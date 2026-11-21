@@ -1,14 +1,15 @@
 # Design-only second provider, introduced without changing the host.
 
 pub struct Gate { enabled: bool }
-pub struct Refusal { pub length: int }
+pub struct Refusal[origin input] { pub rejected: ByteView[origin input] }
 
 impl Gate {
     pub fn new(enabled: bool) -> Self { Self { enabled } }
 
-    pub fn check(ref self: Self, event: ByteView) -> Result[void, Refusal] {
-        if self.enabled and event.len() == 0 {
-            return Err(Refusal { length: event.len() })
+    pub fn check[origin input](ref self: Self, event: ByteView[origin input])
+        -> Result[void, Refusal[origin input]] {
+        if self.enabled and (event.len() == 0 or event[0] == b'!') {
+            return Err(Refusal { rejected: event })
         }
         Ok(())
     }

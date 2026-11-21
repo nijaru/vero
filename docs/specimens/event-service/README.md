@@ -34,12 +34,18 @@ Removing the enabled gate and registering the returned disabled gate allows an
 empty event. The design driver returns zero.
 
 The host checks against its public handler contract, not against either
-provider. Each call gets a fresh event origin; no provider can save that view
-in fixed state or return it in its fixed error type. A retained event would
-need a separately owned snapshot or a different interface. At lowering, the
-prepared exclusive place is the occupied slot's payload, not a moved-out
-handler. A failed dispatch ends that borrow before returning; it neither
-removes the provider nor invokes later slots.
+provider. Each call gets a fresh event origin. `Error[origin input]` permits a
+refusal to borrow the event, not the handler slot; the counter's error still
+owns all its data. In `inspect_after_shutdown`, the gate returns rejected bytes
+without copying them, and the caller reads them after the host is destroyed.
+Writing to the backing after that read is valid; moving the write before it
+must reject. A provider still cannot save the event view in its fixed state.
+
+A fixed associated `Error` is simpler when every refusal owns its data or has
+an independent origin. Use the family here because this interface deliberately
+allows errors tied to individual inputs. It does not allow errors to borrow the
+handler. The host's exclusive borrow of the occupied slot ends on failure; it
+neither removes the provider nor invokes later slots.
 
 The providers own distinct refusal types. Application assembly names the two
 alternatives in `RouteError` and maps them with `map_err(.Count)` and

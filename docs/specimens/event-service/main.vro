@@ -5,12 +5,13 @@ import "providers/counter"
 import "providers/gate"
 
 enum Route[origin audit] { Count(counter.Counter[origin audit]), Gate(gate.Gate) }
-enum RouteError { Count(counter.Refusal), Gate(gate.Refusal) }
+enum RouteError[origin input] { Count(counter.Refusal), Gate(gate.Refusal[origin input]) }
 
 impl[origin audit] host.Handler for Route[origin audit] {
-    type Error = RouteError
+    type Error[origin input] = RouteError[origin input]
 
-    fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error] {
+    fn handle[origin input](mut self: Self, event: ByteView[origin input])
+        -> Result[void, Self.Error[origin input]] {
         match mut self {
             .Count(mut handler) => handler.observe(event).map_err(.Count),
             .Gate(mut handler) => handler.check(event).map_err(.Gate),
@@ -28,7 +29,7 @@ fn exercise() -> bool {
     let Err(refused) = routes.register(Route.Gate(gate.Gate.new(false))) else { return false }
     let Err(failure) = routes.dispatch(b"") else { return false }
     let RouteError.Gate(cause) = failure.cause else { return false }
-    if failure.slot != 0 or cause.length != 0 { return false }
+    if failure.slot != 0 or cause.rejected.len() != 0 { return false }
     if let Err(_) = routes.dispatch(b"ab") { return false }
 
     let Err(full) = routes.dispatch(b"xyz") else { return false }
@@ -59,7 +60,7 @@ fn failure_after_progress() -> bool {
 
     let Err(failure) = routes.dispatch(b"") else { return false }
     let RouteError.Gate(cause) = failure.cause else { return false }
-    if failure.slot != 1 or cause.length != 0 { return false }
+    if failure.slot != 1 or cause.rejected.len() != 0 { return false }
     let Some(Route.Count(actual)) = routes.remove(0) else { return false }
     let (visits, bytes) = actual.totals()
     let _ = actual
@@ -78,7 +79,22 @@ fn zero_capacity() -> bool {
     visits == 0 and bytes == 0 and drops == 1
 }
 
+fn inspect_after_shutdown() -> bool {
+    var event: Array[u8, 2] = [b'!', b'x']
+    let rejected = {
+        var routes = host.Host[Route, 1].new()
+        let Ok(0) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
+        let Err(failure) = routes.dispatch(event.view()) else { return false }
+        let RouteError.Gate(cause) = failure.cause else { return false }
+        cause.rejected
+    }
+    if rejected[1] != b'x' { return false }
+    event[0] = b'a'
+    event[0] == b'a'
+}
+
 fn main() -> i64 {
+    assert(inspect_after_shutdown())
     assert(exercise())
     assert(failure_after_progress())
     assert(zero_capacity())

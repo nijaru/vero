@@ -1,8 +1,9 @@
 # Design-only generic synchronous host.
 
 pub trait Handler {
-    type Error
-    fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error]
+    type Error[origin input]: Sized
+    fn handle[origin input](mut self: Self, event: ByteView[origin input])
+        -> Result[void, Self.Error[origin input]]
 }
 
 pub struct Host[H, const N: int] { slots: Array[Option[H], N] }
@@ -29,7 +30,8 @@ impl[H: Handler, const N: int] Host[H, N] {
         replace(entry, None)
     }
 
-    pub fn dispatch(mut self: Self, event: ByteView) -> Result[void, DispatchFailure[H.Error]] {
+    pub fn dispatch[origin input](mut self: Self, event: ByteView[origin input])
+        -> Result[void, DispatchFailure[H.Error[origin input]]] {
         for index in 0..N {
             if let Some(mut handler) = mut self.slots[index] {
                 handler.handle(event).map_err(fn(cause) {
