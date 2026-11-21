@@ -76,8 +76,10 @@ one preferred style everywhere. A cohesive core does not require every programme
 to structure an application alike; adding synonymous syntax alone does not supply
 that flexibility.
 
-Name public operations for what they do to the caller’s state. Use a familiar
-protocol name when the contract matches; do not add a fallibility prefix merely
+Name things for the scope in which they are read. A loop-local `index` can be
+clear from its use; a public `slot` needs a contract that says whether it is a
+position or a durable identity. Name public operations for what they do to the
+caller’s state. Use a familiar protocol name when the contract matches; do not add a fallibility prefix merely
 to repeat a `Result` in the signature. When two operations differ in a way that
 matters, use names that make the distinction visible. Name failures for the
 condition the caller can act on: a buffer that is unavailable is not a buffer
