@@ -35,7 +35,11 @@ fn exercise() -> bool {
     let RouteError.Count(counter.Refusal.VisitLimit) = full.cause else { return false }
     if full.slot != 1 { return false }
 
-    let Some(Route.Count(actual)) = routes.remove(1) else { return false }
+    # Invalid requests leave occupied slots alone.
+    let None = routes.remove(-1) else { return false }
+    let None = routes.remove(2) else { return false }
+    let Some(Route.Count(actual)) = routes.remove(full.slot) else { return false }
+    let None = routes.remove(full.slot) else { return false }
     let (visits, bytes) = actual.totals()
     if visits != 1 or bytes != 2 { return false }
     let _ = actual
@@ -65,6 +69,7 @@ fn failure_after_progress() -> bool {
 fn zero_capacity() -> bool {
     var drops = 0
     var routes = host.Host[Route, 0].new()
+    let None = routes.remove(0) else { return false }
     let Err(Route.Count(actual)) = routes.register(Route.Count(counter.Counter.new(1, mut drops)))
         else { return false }
     if let Err(_) = routes.dispatch(b"ab") { return false }

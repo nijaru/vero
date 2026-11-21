@@ -27,7 +27,9 @@ impl[H: Handler, const N: int] Host[H, N] {
         Err(handler)
     }
 
+    # No handler at this index, whether vacant or outside the slot array.
     pub fn remove(mut self: Self, slot: int) -> Option[H] {
+        if slot < 0 or slot >= N { return None }
         replace(mut self.slots[slot], None)
     }
 

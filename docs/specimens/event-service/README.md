@@ -24,8 +24,12 @@ full host returns the actual disabled gate on admission refusal. The enabled
 gate rejects an empty event before the counter runs; dispatching two bytes
 then advances the counter. The next nonempty event reaches the counter but
 exceeds its configured visit limit. Removal returns the actual counter with
-one visit and two bytes counted; refusal changed neither total. Explicit disposal
-increments the drop count once.
+one visit and two bytes counted; refusal changed neither total. `remove(slot)`
+returns `None` for both an invalid index and a vacant slot, without touching
+other registrations. The caller can use the slot from a dispatch failure without
+first checking bounds. A slot is a position, not a persistent handler identity:
+a later registration can reuse it. Explicit disposal increments the drop count
+once.
 Removing the enabled gate and registering the returned disabled gate allows an
 empty event. The design driver returns zero.
 
