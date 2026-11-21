@@ -47,10 +47,21 @@ pub(super) fn has_family_result(program: &CheckedProgram, contract: &PointerCont
             .any(|(_, leaf)| matches!(leaf, Leaf::Family(_)))
 }
 
-// A relay forwards whole operands, including shared reference descriptors. Its public
-// result admits the same envelope as its callback, never whole-input identity.
-// The body checker separately verifies that the checked body has this effect.
-pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<usize> {
+pub(super) struct Relay {
+    pub parameter: usize,
+    pub result: RelayResult,
+}
+
+pub(super) enum RelayResult {
+    Same,
+    DiscardBool,
+    Wrap([Vec<crate::ir::borrowing::Component>; 2]),
+    Carry([[usize; 3]; 2]),
+}
+
+// The signature supplies a candidate public envelope, never whole-input
+// identity. The body checker must verify this exact projection on checked IR.
+pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<Relay> {
     let mut policy = None;
     for (index, param) in sig.params.iter().enumerate() {
         if let Ty::FunctionPointer(contract) = &param.ty {
@@ -63,26 +74,41 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         }
     }
     let (index, contract) = policy?;
-    if policy_carry(program, sig, index).is_some() {
-        return Some(index);
-    }
-    ((contract.result == sig.result
-        || policy_discards_bool(&contract.result, &sig.result)
-        || policy_result_wrapping(program, &contract.result, &sig.result).is_some())
-        && sig
+    let result = if let Some(fields) = policy_carry(program, sig, index) {
+        RelayResult::Carry(fields)
+    } else {
+        if !sig
             .params
             .iter()
             .enumerate()
             .filter(|(i, _)| *i != index)
             .map(|(_, param)| &param.ty)
-            .eq(contract.params.iter()))
-    .then_some(index)
+            .eq(contract.params.iter())
+        {
+            return None;
+        }
+        if contract.result == sig.result {
+            RelayResult::Same
+        } else if policy_discards_bool(&contract.result, &sig.result) {
+            RelayResult::DiscardBool
+        } else {
+            RelayResult::Wrap(policy_result_wrapping(
+                program,
+                &contract.result,
+                &sig.result,
+            )?)
+        }
+    };
+    Some(Relay {
+        parameter: index,
+        result,
+    })
 }
 
 // One policy operand and two separately held owners of the same family.
 // The interface does not choose which input plays which role, or where each
 // whole owner lands in the returned product.
-pub(super) fn policy_carry(
+fn policy_carry(
     program: &CheckedProgram,
     sig: &Signature,
     policy: usize,
@@ -131,14 +157,14 @@ pub(super) fn policy_carry(
 
 // Bool and Unit carry no ownership or descriptor ports. Discarding Bool on
 // success can preserve the callback's complete borrowing envelope unchanged.
-pub(super) fn policy_discards_bool(source: &Ty, destination: &Ty) -> bool {
+fn policy_discards_bool(source: &Ty, destination: &Ty) -> bool {
     matches!((source, destination), (Ty::Result(ok, error), Ty::Result(out_ok, out_error))
         if **ok == Ty::Bool && **out_ok == Ty::Unit && error == out_error)
 }
 
 // Paths within each Result payload. A wrapper may only add hook-free records
 // around the corresponding whole owner; it cannot move owners across tags.
-pub(super) fn policy_result_wrapping(
+fn policy_result_wrapping(
     program: &CheckedProgram,
     source: &Ty,
     destination: &Ty,

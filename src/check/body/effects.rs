@@ -118,7 +118,8 @@ impl FunctionChecker<'_> {
         );
         use crate::check::function_pointers;
         if header.declaration.is_some() {
-            if let Some(policy) = function_pointers::relay_policy(self.program, signature) {
+            if let Some(relay) = function_pointers::relay_policy(self.program, signature) {
+                let policy = relay.parameter;
                 // Evaluate the relay's public envelope, not its selected target's
                 // body or the type-equal subset of its arguments. In particular
                 // concrete ports in the result can borrow from any input.
@@ -136,9 +137,7 @@ impl FunctionChecker<'_> {
                 function_pointers::validate(self.program, &policy_type, span, true)?;
                 let projected = crate::ir::Signature::pointer(contract);
                 let projected = CallHeader::pointer(&projected, vec![]);
-                if let Some(fields) =
-                    function_pointers::policy_carry(self.program, signature, policy)
-                {
+                if let function_pointers::RelayResult::Carry(fields) = relay.result {
                     return self.carried_policy_effects(
                         &projected,
                         values,
@@ -154,18 +153,7 @@ impl FunctionChecker<'_> {
                     .filter_map(|(i, value)| (i != policy).then_some(*value))
                     .collect::<Vec<_>>();
                 let mut result = self.function_effects(&projected, &operands, site)?;
-                let Ty::FunctionPointer(formal) = &signature.params[policy].ty else {
-                    unreachable!("checked relay parameter");
-                };
-                if formal.result != signature.result
-                    && !function_pointers::policy_discards_bool(&formal.result, &signature.result)
-                {
-                    let paths = function_pointers::policy_result_wrapping(
-                        self.program,
-                        &formal.result,
-                        &signature.result,
-                    )
-                    .expect("checked wrapping relay");
+                if let function_pointers::RelayResult::Wrap(paths) = relay.result {
                     for (tag, fields) in paths.into_iter().enumerate() {
                         if fields.is_empty() {
                             continue;
@@ -194,8 +182,9 @@ impl FunctionChecker<'_> {
         {
             let enclosing = &self.program.signatures[self.function];
             let eligible =
-                function_pointers::relay_policy(self.program, enclosing).is_some_and(|policy| {
-                    let Ty::FunctionPointer(contract) = &enclosing.params[policy].ty else {
+                function_pointers::relay_policy(self.program, enclosing).is_some_and(|relay| {
+                    let Ty::FunctionPointer(contract) = &enclosing.params[relay.parameter].ty
+                    else {
                         unreachable!()
                     };
                     contract.result == signature.result

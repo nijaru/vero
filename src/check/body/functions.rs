@@ -58,17 +58,15 @@ fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr
 impl FunctionChecker<'_> {
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
         let sig = &self.program.signatures[self.function];
-        let Some(policy) = crate::check::function_pointers::relay_policy(self.program, sig) else {
+        use crate::check::function_pointers::{RelayResult, relay_policy};
+        let Some(relay) = relay_policy(self.program, sig) else {
             return Ok(());
         };
+        let policy = relay.parameter;
         fn forwarded(value: &Expr, index: usize) -> bool {
             policy_source(value) == Some(index)
         }
         use crate::ir::Stmt;
-        let Ty::FunctionPointer(contract) = &sig.params[policy].ty else {
-            unreachable!("checked policy parameter");
-        };
-        let carried = crate::check::function_pointers::policy_carry(self.program, sig, policy);
         fn ok_payload(value: &Expr) -> Option<&Expr> {
             match &value.kind {
                 ExprKind::Construct {
@@ -87,22 +85,20 @@ impl FunctionChecker<'_> {
                 _ => value,
             }
         }
-        let call =
-            if crate::check::function_pointers::policy_discards_bool(&contract.result, &sig.result)
-            {
-                match (body.statements.as_slice(), body.tail.as_deref()) {
-                    ([Stmt::Discard { value, .. }], Some(tail))
-                        if ok_payload(tail)
-                            .is_some_and(|payload| matches!(payload.kind, ExprKind::Unit)) =>
-                    {
-                        match &value.kind {
-                            ExprKind::Try(call) => Some(call.as_ref()),
-                            _ => None,
-                        }
+        let call = match &relay.result {
+            RelayResult::DiscardBool => match (body.statements.as_slice(), body.tail.as_deref()) {
+                ([Stmt::Discard { value, .. }], Some(tail))
+                    if ok_payload(tail)
+                        .is_some_and(|payload| matches!(payload.kind, ExprKind::Unit)) =>
+                {
+                    match &value.kind {
+                        ExprKind::Try(call) => Some(call.as_ref()),
+                        _ => None,
                     }
-                    _ => None,
                 }
-            } else if contract.result == sig.result {
+                _ => None,
+            },
+            RelayResult::Same => {
                 match (body.statements.as_slice(), body.tail.as_deref()) {
                     ([], tail) => tail.map(unwrap_bool_propagation),
                     ([Stmt::Return(value)], None) => Some(unwrap_bool_propagation(value)),
@@ -121,61 +117,54 @@ impl FunctionChecker<'_> {
                     }
                     _ => None,
                 }
-            } else {
-                let paths = crate::check::function_pointers::policy_result_wrapping(
-                    self.program,
-                    &contract.result,
-                    &sig.result,
-                );
-                (|| {
-                    let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
-                        ([], Some(tail)) => (None, tail),
-                        ([Stmt::Return(value)], None) => (None, value),
-                        ([Stmt::Let { local, value }], Some(tail)) => (Some((*local, value)), tail),
-                        _ => return None,
-                    };
-                    let ExprKind::Match {
-                        value,
-                        dereferences: 0,
-                        consuming: true,
-                        arms,
-                    } = &matched.kind
-                    else {
-                        return None;
-                    };
-                    if arms.len() != 2
-                        || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
-                            .into_iter()
-                            .all(|tag| {
-                                arms.iter().any(|arm| {
-                                    arm.test == crate::ir::MatchTest::Variant(tag)
-                                        && if let Some(fields) = carried {
-                                            self.verify_carried_policy_arm(
+            }
+            RelayResult::Wrap(_) | RelayResult::Carry(_) => (|| {
+                let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
+                    ([], Some(tail)) => (None, tail),
+                    ([Stmt::Return(value)], None) => (None, value),
+                    ([Stmt::Let { local, value }], Some(tail)) => (Some((*local, value)), tail),
+                    _ => return None,
+                };
+                let ExprKind::Match {
+                    value,
+                    dereferences: 0,
+                    consuming: true,
+                    arms,
+                } = &matched.kind
+                else {
+                    return None;
+                };
+                if arms.len() != 2
+                    || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
+                        .into_iter()
+                        .all(|tag| {
+                            arms.iter().any(|arm| {
+                                arm.test == crate::ir::MatchTest::Variant(tag)
+                                    && match &relay.result {
+                                        RelayResult::Carry(fields) => self
+                                            .verify_carried_policy_arm(
                                                 arm,
                                                 tag,
                                                 fields[tag.number()],
                                                 policy,
-                                            )
-                                        } else {
-                                            self.verify_policy_arm(
-                                                arm,
-                                                tag,
-                                                &paths.as_ref().expect("checked wrapping relay")
-                                                    [tag.number()],
-                                            )
+                                            ),
+                                        RelayResult::Wrap(paths) => {
+                                            self.verify_policy_arm(arm, tag, &paths[tag.number()])
                                         }
-                                })
+                                        _ => unreachable!(),
+                                    }
                             })
-                    {
-                        return None;
-                    }
-                    match seed {
-                        Some((local, call)) if forwarded(value, local) => Some(call),
-                        None => Some(value.as_ref()),
-                        _ => None,
-                    }
-                })()
-            };
+                        })
+                {
+                    return None;
+                }
+                match seed {
+                    Some((local, call)) if forwarded(value, local) => Some(call),
+                    None => Some(value.as_ref()),
+                    _ => None,
+                }
+            })(),
+        };
         let valid = call.is_some_and(|call| {
             let ExprKind::Call {
                 target: Call::Pointer(callee),
@@ -186,7 +175,7 @@ impl FunctionChecker<'_> {
                 return false;
             };
             let inputs = (0..sig.params.len()).filter(|&i| i != policy);
-            if carried.is_some() {
+            if matches!(relay.result, RelayResult::Carry(_)) {
                 let [arg] = args.as_slice() else {
                     return false;
                 };
