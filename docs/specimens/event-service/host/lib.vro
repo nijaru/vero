@@ -15,11 +15,7 @@ impl[H: Handler, const N: int] Host[H, N] {
 
     pub fn register(mut self: Self, handler: H) -> Result[int, H] {
         for index in 0..N {
-            let empty = match ref self.slots[index] {
-                .None => true,
-                Some(_) => false,
-            }
-            if empty {
+            if let .None = ref self.slots[index] {
                 self.slots[index] = Some(handler)
                 return Ok(index)
             }
@@ -29,8 +25,8 @@ impl[H: Handler, const N: int] Host[H, N] {
 
     # No handler at this index, whether vacant or outside the slot array.
     pub fn remove(mut self: Self, slot: int) -> Option[H] {
-        if slot < 0 or slot >= N { return None }
-        replace(mut self.slots[slot], None)
+        let entry = self.slots.get_mut(slot)?
+        replace(entry, None)
     }
 
     pub fn dispatch(mut self: Self, event: ByteView) -> Result[void, DispatchFailure[H.Error]] {
