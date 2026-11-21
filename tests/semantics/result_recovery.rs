@@ -365,7 +365,7 @@ fn shared_comparator_relay_retains_the_error_backing() {
 struct Refusal['a] { value: ref[a] int }
 fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
     left: ref[a] int, right: ref[b] int) -> Result[Bool,E] {
-    callback(left,right)
+    Ok(callback(left,right)?)
 }
 fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
     if deref left < deref right { Ok(true) } else { Err(Refusal { value: left }) }

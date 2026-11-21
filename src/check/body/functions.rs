@@ -69,24 +69,38 @@ impl FunctionChecker<'_> {
             unreachable!("checked policy parameter");
         };
         let carried = crate::check::function_pointers::policy_carry(self.program, sig, policy);
+        fn ok_payload(value: &Expr) -> Option<&Expr> {
+            match &value.kind {
+                ExprKind::Construct {
+                    tag: crate::ir::Tag::Ok,
+                    payload: Some(payload),
+                } => Some(payload.as_ref()),
+                _ => None,
+            }
+        }
+        fn unwrap_bool_propagation(value: &Expr) -> &Expr {
+            match ok_payload(value) {
+                Some(payload) if payload.ty == Ty::Bool => match &payload.kind {
+                    ExprKind::Try(call) => call,
+                    _ => value,
+                },
+                _ => value,
+            }
+        }
         let call = if contract.result == sig.result {
             match (body.statements.as_slice(), body.tail.as_deref()) {
-                ([], tail) => tail,
-                ([Stmt::Return(value)], None) => Some(value),
+                ([], tail) => tail.map(unwrap_bool_propagation),
+                ([Stmt::Return(value)], None) => Some(unwrap_bool_propagation(value)),
                 ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => {
                     Some(value)
                 }
                 // A scalar success can be unpacked with `?` and immediately
                 // rewrapped. Both paths publish exactly the callback result.
                 ([Stmt::Let { local, value }], Some(tail)) if value.ty == Ty::Bool => {
-                    match (&value.kind, &tail.kind) {
-                        (
-                            ExprKind::Try(call),
-                            ExprKind::Construct {
-                                tag: crate::ir::Tag::Ok,
-                                payload: Some(payload),
-                            },
-                        ) if forwarded(payload, *local) => Some(call.as_ref()),
+                    match (&value.kind, ok_payload(tail)) {
+                        (ExprKind::Try(call), Some(payload)) if forwarded(payload, *local) => {
+                            Some(call.as_ref())
+                        }
                         _ => None,
                     }
                 }

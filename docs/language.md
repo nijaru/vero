@@ -896,8 +896,8 @@ family-to-descriptor adaptation.
 For example, generalizing the [runnable sort](../examples/basics/sort_algorithm.vro)
 from its concrete refusal type to a fresh `E` in
 `fnptr(ref T, ref T) -> Result[Bool, E]` diagnoses T010 at the generic definition.
-A relay can also extract Bool with `?` and immediately return `Ok` of that
-same binding. The sort's fresh invocation origins and loop propagation remain
+A relay can also return `Ok(callback(...)?)` directly or extract Bool with `?`
+and immediately return `Ok` of that same binding. The sort's fresh invocation origins and loop propagation remain
 outside the supported relay. A direct relay can
 forward shared reference operands with matching fixed origins supplied by the
 enclosing generic function. Concrete errors can retain loans from those operands.
