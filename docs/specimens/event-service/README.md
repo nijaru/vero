@@ -3,9 +3,20 @@
 **Design-only source, not compiler-qualified.** [The application](main.vro)
 assembles private-state [counter](providers/counter/lib.vro) and
 [gate](providers/gate/lib.vro) providers in a named enum.
-[The generic host](host/lib.vro) owns a fixed pair of registration slots. It
+[The generic host](host/lib.vro) owns an inline array whose capacity is chosen
+by the application as a constant. It
 dispatches synchronously in slot order (not registration-time order); it does
 not allocate, support reentrant removal, or promise independent runtime plugins.
+
+`Host[Route, 2]` and `Host[Route, 0]` use the same implementation. Initialization
+constructs each vacant `Option[H]` independently with `from_fn`. Repeating `None`
+with `[None; N]` would require `Option[H]: Copy` even though this particular value
+has no payload. The factory is the existing way to initialize storage without
+that constraint; the host need not duplicate or default-construct a handler.
+Zero capacity accepts no registrations and dispatches to nobody. The driver
+checks that admission returns the actual counter and that disposing of it records
+one drop. A runtime-chosen capacity would call for a different storage policy,
+not a change to the handler contract.
 
 Start with the counter alone; introducing the gate changes application assembly
 and supplies a new dispatch arm, not a new bound or operation in the host. A

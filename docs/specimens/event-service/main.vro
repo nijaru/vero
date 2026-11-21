@@ -20,7 +20,7 @@ impl[origin audit] host.Handler for Route[origin audit] {
 
 fn exercise() -> bool {
     var drops: int = 0
-    var routes = host.Host[Route].new()
+    var routes = host.Host[Route, 2].new()
     let Ok(0) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
     let Ok(1) = routes.register(Route.Count(counter.Counter.new(1, mut drops))) else { return false }
 
@@ -49,7 +49,7 @@ fn exercise() -> bool {
 
 fn failure_after_progress() -> bool {
     var drops = 0
-    var routes = host.Host[Route].new()
+    var routes = host.Host[Route, 2].new()
     let Ok(0) = routes.register(Route.Count(counter.Counter.new(1, mut drops))) else { return false }
     let Ok(1) = routes.register(Route.Gate(gate.Gate.new(true))) else { return false }
 
@@ -62,8 +62,20 @@ fn failure_after_progress() -> bool {
     visits == 1 and bytes == 0 and drops == 1
 }
 
+fn zero_capacity() -> bool {
+    var drops = 0
+    var routes = host.Host[Route, 0].new()
+    let Err(Route.Count(actual)) = routes.register(Route.Count(counter.Counter.new(1, mut drops)))
+        else { return false }
+    if let Err(_) = routes.dispatch(b"ab") { return false }
+    let (visits, bytes) = actual.totals()
+    let _ = actual
+    visits == 0 and bytes == 0 and drops == 1
+}
+
 fn main() -> i64 {
     assert(exercise())
     assert(failure_after_progress())
+    assert(zero_capacity())
     0
 }

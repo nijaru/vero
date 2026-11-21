@@ -5,14 +5,16 @@ pub trait Handler {
     fn handle(mut self: Self, event: ByteView) -> Result[void, Self.Error]
 }
 
-pub struct Host[H] { slots: Array[Option[H], 2] }
+pub struct Host[H, const N: int] { slots: Array[Option[H], N] }
 pub struct DispatchFailure[E] { pub slot: int, pub cause: E }
 
-impl[H: Handler] Host[H] {
-    pub fn new() -> Self { Self { slots: [None, None] } }
+impl[H: Handler, const N: int] Host[H, N] {
+    pub fn new() -> Self {
+        Self { slots: Array[Option[H], N].from_fn(fn(_) { None }) }
+    }
 
     pub fn register(mut self: Self, handler: H) -> Result[int, H] {
-        for index in 0..2 {
+        for index in 0..N {
             let empty = match ref self.slots[index] {
                 .None => true,
                 Some(_) => false,
@@ -30,7 +32,7 @@ impl[H: Handler] Host[H] {
     }
 
     pub fn dispatch(mut self: Self, event: ByteView) -> Result[void, DispatchFailure[H.Error]] {
-        for index in 0..2 {
+        for index in 0..N {
             if let Some(mut handler) = mut self.slots[index] {
                 handler.handle(event).map_err(fn(cause) {
                     DispatchFailure { slot: index, cause }
