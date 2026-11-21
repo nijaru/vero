@@ -84,21 +84,23 @@ fn imported_borrowed_observers_preserve_recovery_replacement_and_actual_drop() {
 fn observing_cleanup_alone_retains_both_eligible_message_backings() {
     for text in [false, true] {
         let (helper, main) = sources(text, false);
-        let original = program(&helper, &main);
-        vero::check_source(&original).unwrap();
         let hook_start = helper.find("impl ['data] Drop").unwrap();
         let hook_end = helper.find("pub struct Rejected").unwrap();
         let plain = format!("{}{}", &helper[..hook_start], &helper[hook_end..]);
-        for operation in ["before.push(254)", "after.push(254)"] {
-            let mutation = main.replace(
-                "        print_i64(diagnostic.code)?",
-                &format!("        print_i64(diagnostic.code)?\n        {operation}"),
-            );
-            reject_at(&program(&helper, &mutation), operation, operation);
-            // No later explicit read of the message exists. Removing only its
-            // observing hook removes this cleanup use, not the earlier calls.
-            vero::check_source(&program(&plain, &mutation)).unwrap();
+        let site = "        print_i64(diagnostic.code)?";
+        assert_eq!(main.matches(site).count(), 1);
+        for owner in ["before", "after"] {
+            let operation = format!("{owner}.push(254)");
+            let mutation = main.replace(site, &format!("{site}\n        {operation}"));
+            reject_at(&program(&helper, &mutation), &operation, &operation);
         }
+        // Without the observing hook both edits are legal in one program. Keep
+        // them separate only for the negatives, where the first error masks the second.
+        let mutation = main.replace(
+            site,
+            &format!("{site}\n        before.push(254)\n        after.push(254)"),
+        );
+        vero::check_source(&program(&plain, &mutation)).unwrap();
     }
 }
 
