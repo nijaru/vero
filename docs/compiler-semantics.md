@@ -266,6 +266,12 @@ ordinary result lowering. A direct relay can also forward shared reference
 descriptors with fixed origins and matching operand types. The concrete call
 uses the pointer contract for result loans. Fresh invocation origins and
 propagation through a loop still need broader admission and checked result handling.
+With a fresh-origin pointer, even `callback(left, right)` on shared parameters
+prepares shared views at the selected invocation origins. It is not the existing
+relay's exact descriptor forwarding. Extending the relay requires a checked
+operand-to-port mapping that preserves those adjustments and their loans; copying
+the enclosing signature's origin arguments into the pointer call or accepting
+any checked borrow as a forwarded parameter does not establish that mapping.
 Outside the whole-input adaptation above, specializing an owned-family result
 does not establish the missing descriptor-port publication mapping. These gaps do not justify bypassing ordinary
 acquisition, input effects, returned-loan retention or cleanup.
