@@ -157,7 +157,9 @@ impl FunctionChecker<'_> {
                 let Ty::FunctionPointer(formal) = &signature.params[policy].ty else {
                     unreachable!("checked relay parameter");
                 };
-                if formal.result != signature.result {
+                if formal.result != signature.result
+                    && !function_pointers::policy_discards_bool(&formal.result, &signature.result)
+                {
                     let paths = function_pointers::policy_result_wrapping(
                         self.program,
                         &formal.result,

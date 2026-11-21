@@ -87,80 +87,95 @@ impl FunctionChecker<'_> {
                 _ => value,
             }
         }
-        let call = if contract.result == sig.result {
-            match (body.statements.as_slice(), body.tail.as_deref()) {
-                ([], tail) => tail.map(unwrap_bool_propagation),
-                ([Stmt::Return(value)], None) => Some(unwrap_bool_propagation(value)),
-                ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => {
-                    Some(value)
-                }
-                // A scalar success can be unpacked with `?` and immediately
-                // rewrapped. Both paths publish exactly the callback result.
-                ([Stmt::Let { local, value }], Some(tail)) if value.ty == Ty::Bool => {
-                    match (&value.kind, ok_payload(tail)) {
-                        (ExprKind::Try(call), Some(payload)) if forwarded(payload, *local) => {
-                            Some(call.as_ref())
+        let call =
+            if crate::check::function_pointers::policy_discards_bool(&contract.result, &sig.result)
+            {
+                match (body.statements.as_slice(), body.tail.as_deref()) {
+                    ([Stmt::Discard { value, .. }], Some(tail))
+                        if ok_payload(tail)
+                            .is_some_and(|payload| matches!(payload.kind, ExprKind::Unit)) =>
+                    {
+                        match &value.kind {
+                            ExprKind::Try(call) => Some(call.as_ref()),
+                            _ => None,
                         }
-                        _ => None,
                     }
-                }
-                _ => None,
-            }
-        } else {
-            let paths = crate::check::function_pointers::policy_result_wrapping(
-                self.program,
-                &contract.result,
-                &sig.result,
-            );
-            (|| {
-                let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
-                    ([], Some(tail)) => (None, tail),
-                    ([Stmt::Return(value)], None) => (None, value),
-                    ([Stmt::Let { local, value }], Some(tail)) => (Some((*local, value)), tail),
-                    _ => return None,
-                };
-                let ExprKind::Match {
-                    value,
-                    dereferences: 0,
-                    consuming: true,
-                    arms,
-                } = &matched.kind
-                else {
-                    return None;
-                };
-                if arms.len() != 2
-                    || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
-                        .into_iter()
-                        .all(|tag| {
-                            arms.iter().any(|arm| {
-                                arm.test == crate::ir::MatchTest::Variant(tag)
-                                    && if let Some(fields) = carried {
-                                        self.verify_carried_policy_arm(
-                                            arm,
-                                            tag,
-                                            fields[tag.number()],
-                                            policy,
-                                        )
-                                    } else {
-                                        self.verify_policy_arm(
-                                            arm,
-                                            tag,
-                                            &paths.as_ref().expect("checked wrapping relay")
-                                                [tag.number()],
-                                        )
-                                    }
-                            })
-                        })
-                {
-                    return None;
-                }
-                match seed {
-                    Some((local, call)) if forwarded(value, local) => Some(call),
-                    None => Some(value.as_ref()),
                     _ => None,
                 }
-            })()
-        };
+            } else if contract.result == sig.result {
+                match (body.statements.as_slice(), body.tail.as_deref()) {
+                    ([], tail) => tail.map(unwrap_bool_propagation),
+                    ([Stmt::Return(value)], None) => Some(unwrap_bool_propagation(value)),
+                    ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => {
+                        Some(value)
+                    }
+                    // A scalar success can be unpacked with `?` and immediately
+                    // rewrapped. Both paths publish exactly the callback result.
+                    ([Stmt::Let { local, value }], Some(tail)) if value.ty == Ty::Bool => {
+                        match (&value.kind, ok_payload(tail)) {
+                            (ExprKind::Try(call), Some(payload)) if forwarded(payload, *local) => {
+                                Some(call.as_ref())
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            } else {
+                let paths = crate::check::function_pointers::policy_result_wrapping(
+                    self.program,
+                    &contract.result,
+                    &sig.result,
+                );
+                (|| {
+                    let (seed, matched) = match (body.statements.as_slice(), body.tail.as_deref()) {
+                        ([], Some(tail)) => (None, tail),
+                        ([Stmt::Return(value)], None) => (None, value),
+                        ([Stmt::Let { local, value }], Some(tail)) => (Some((*local, value)), tail),
+                        _ => return None,
+                    };
+                    let ExprKind::Match {
+                        value,
+                        dereferences: 0,
+                        consuming: true,
+                        arms,
+                    } = &matched.kind
+                    else {
+                        return None;
+                    };
+                    if arms.len() != 2
+                        || ![crate::ir::Tag::Ok, crate::ir::Tag::Err]
+                            .into_iter()
+                            .all(|tag| {
+                                arms.iter().any(|arm| {
+                                    arm.test == crate::ir::MatchTest::Variant(tag)
+                                        && if let Some(fields) = carried {
+                                            self.verify_carried_policy_arm(
+                                                arm,
+                                                tag,
+                                                fields[tag.number()],
+                                                policy,
+                                            )
+                                        } else {
+                                            self.verify_policy_arm(
+                                                arm,
+                                                tag,
+                                                &paths.as_ref().expect("checked wrapping relay")
+                                                    [tag.number()],
+                                            )
+                                        }
+                                })
+                            })
+                    {
+                        return None;
+                    }
+                    match seed {
+                        Some((local, call)) if forwarded(value, local) => Some(call),
+                        None => Some(value.as_ref()),
+                        _ => None,
+                    }
+                })()
+            };
         let valid = call.is_some_and(|call| {
             let ExprKind::Call {
                 target: Call::Pointer(callee),

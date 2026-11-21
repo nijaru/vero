@@ -67,6 +67,7 @@ pub(super) fn relay_policy(program: &CheckedProgram, sig: &Signature) -> Option<
         return Some(index);
     }
     ((contract.result == sig.result
+        || policy_discards_bool(&contract.result, &sig.result)
         || policy_result_wrapping(program, &contract.result, &sig.result).is_some())
         && sig
             .params
@@ -126,6 +127,13 @@ pub(super) fn policy_carry(
         owners.try_into().ok()
     };
     Some([fields(Tag::Ok)?, fields(Tag::Err)?])
+}
+
+// Bool and Unit carry no ownership or descriptor ports. Discarding Bool on
+// success can preserve the callback's complete borrowing envelope unchanged.
+pub(super) fn policy_discards_bool(source: &Ty, destination: &Ty) -> bool {
+    matches!((source, destination), (Ty::Result(ok, error), Ty::Result(out_ok, out_error))
+        if **ok == Ty::Bool && **out_ok == Ty::Unit && error == out_error)
 }
 
 // Paths within each Result payload. A wrapper may only add hook-free records

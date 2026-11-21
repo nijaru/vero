@@ -899,7 +899,9 @@ from its concrete refusal type to a fresh `E` in
 origins at the generic definition. Unsupported operand and result shapes have
 separate T010 messages.
 A relay can also return `Ok(callback(...)?)` directly or extract Bool with `?`
-and immediately return `Ok` of that same binding. The sort's fresh invocation origins and loop propagation remain
+and immediately return `Ok` of that same binding. For `Result[void, E]`, a
+relay can instead explicitly discard the Bool (`let _ = callback(...)?`) and
+return `Ok(())`, preserving the same error. The sort's fresh invocation origins and loop propagation remain
 outside the supported relay. A direct relay can
 forward shared reference operands with matching fixed origins supplied by the
 enclosing generic function. Concrete errors can retain loans from those operands.

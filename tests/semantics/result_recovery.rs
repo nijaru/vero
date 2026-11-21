@@ -367,12 +367,21 @@ fn relay['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
     left: ref[a] int, right: ref[b] int) -> Result[Bool,E] {
     Ok(callback(left,right)?)
 }
+fn ignore_order['a,'b,E](callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,E],
+    left: ref[a] int, right: ref[b] int) -> Result[void,E] {
+    let _ = callback(left,right)?
+    Ok(())
+}
 fn before['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
     if deref left < deref right { Ok(true) } else { Err(Refusal { value: left }) }
 }
 fn compare['a,'b](left: ref[a] int, right: ref[b] int) -> Result[Bool,Refusal['a]] {
     let callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,Refusal['a]] = before
     relay['a,'b,Refusal['a]](callback,left,right)
+}
+fn check_order['a,'b](left: ref[a] int, right: ref[b] int) -> Result[void,Refusal['a]] {
+    let callback: fnptr(ref[a] int, ref[b] int) -> Result[Bool,Refusal['a]] = before
+    ignore_order['a,'b,Refusal['a]](callback,left,right)
 }
 fn main() {
     var left=2; var right=1
@@ -381,6 +390,13 @@ fn main() {
     }
     match compare(ref left,ref right) {
         Err(error) => { assert(deref error.value == 2) }, Ok(_) => { assert(false) },
+    }
+    match check_order(ref right,ref left) {
+        Ok(()) => {}, Err(_) => { assert(false) },
+    }
+    match check_order(ref left,ref right) {
+        Err(error) => { assert(deref error.value == 2 and deref error.value == left) },
+        Ok(()) => { assert(false) },
     }
     left=3; right=4
 }
@@ -393,6 +409,11 @@ fn main() {
         "left=99; assert(deref error.value == 2)",
     );
     crate::rejected_at(&invalid, "B002", "live loan", "left=99");
+    let invalid = source.replace(
+        "assert(deref error.value == 2 and deref error.value == left)",
+        "left=98; assert(deref error.value == 2 and deref error.value == left)",
+    );
+    crate::rejected_at(&invalid, "B002", "live loan", "left=98");
 }
 
 #[test]
