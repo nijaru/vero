@@ -155,9 +155,10 @@ pairs. That result qualifies only this external experimental route. The independ
 live-frame control tries a second `next` before decoding the first; both checkers
 reject the real retained loan. Neither control executes invalid aliasing.
 
-For Vero, the concrete design pressure is `next_selected` in the public streaming
-specimen: an opaque accepted-item return and rejected-item cleanup/retry must compose
-together, not merely pass an inline processing demo. Rust's successful helper,
+For Vero, the [returning-filter mutation](../../docs/specimens/streaming-pipeline/mutations.md)
+is a separate check: an opaque accepted-item return must compose with rejected-item
+cleanup and retry. The processing loop itself decodes each item once and does not
+need that returning interface. Rust's successful helper,
 field-splitting and nominal-adapter paths also separate ordinary library refactors
 from that checker limitation. Writer progress is another independent contract.
 The writer tests now enumerate every single-attempt schedule for prefixes of one
