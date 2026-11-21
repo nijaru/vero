@@ -101,7 +101,11 @@ On macOS arm64, a release CLI `check` of the imported
 position maps and reuse borrowed rows (one run each, 34.2 s and 20.4 s user CPU).
 A debug sample implicated position comparisons and layout normalization; the
 check-only command does not invoke LLVM. This is a focused comparison, not a
-workspace test timing or a bound on checker cost.
+workspace test timing or a bound on checker cost. A follow-up that bypassed
+support-set construction for single-column choices did not help: two interleaved
+release runs per variant took 21.1–21.7 s unchanged versus 22.4–24.0 s with the
+change. It was discarded. Measure layout and join counts before attributing the
+remaining cost to individual support-set operations.
 
 ### Small-program native build profile
 
