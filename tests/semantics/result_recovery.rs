@@ -320,20 +320,28 @@ fn imported_policy_returns_owned_success_and_refusal_in_separate_arms() {
 }
 
 #[test]
-fn policy_relay_returns_bool_or_a_fresh_affine_error() {
+fn policy_relay_can_propagate_error_and_rewrap_bool() {
     let source = r#"
 struct Ticket { value: int }
 impl Drop for Ticket {
     fn drop(self: mut Ticket) { let _ = print_int(self.value) }
 }
 fn relay[E](callback: fnptr() -> Result[Bool, E]) -> Result[Bool, E] {
+    let accepted = callback()?
+    Ok(accepted)
+}
+fn direct[E](callback: fnptr() -> Result[Bool, E]) -> Result[Bool, E] {
     callback()
 }
-fn succeed() -> Result[Bool, Ticket] { Ok(true) }
+fn succeed() -> Result[Bool, Ticket] { Ok(false) }
 fn refuse() -> Result[Bool, Ticket] { Err(Ticket { value: 7 }) }
 fn main() {
+    match direct(refuse) {
+        Err(ticket) => { assert(ticket.value == 7); let _ = ticket },
+        Ok(_) => { assert(false) },
+    }
     match relay(succeed) {
-        Ok(value) => { assert(value) },
+        Ok(value) => { assert(not value) },
         Err(_) => { assert(false) },
     }
     match relay(refuse) {
@@ -343,8 +351,12 @@ fn main() {
 }
 "#;
     let directory = Directory::new();
-    let binary = directory.build(source, "bool-or-affine-error");
-    expect(&Command::new(binary).output().unwrap(), 0, b"7\n", b"");
+    let binary = directory.build(source, "propagate-affine-error");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n7\n", b"");
+
+    let changed = source.replace("Ok(accepted)", "Ok(not accepted)");
+    let error = check_source(&changed).err().expect("changed success value");
+    assert_eq!(error.code, "T010", "{}", error.message);
 }
 
 #[test]

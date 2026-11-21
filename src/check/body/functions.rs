@@ -76,6 +76,20 @@ impl FunctionChecker<'_> {
                 ([Stmt::Let { local, value }], Some(tail)) if forwarded(tail, *local) => {
                     Some(value)
                 }
+                // A scalar success can be unpacked with `?` and immediately
+                // rewrapped. Both paths publish exactly the callback result.
+                ([Stmt::Let { local, value }], Some(tail)) if value.ty == Ty::Bool => {
+                    match (&value.kind, &tail.kind) {
+                        (
+                            ExprKind::Try(call),
+                            ExprKind::Construct {
+                                tag: crate::ir::Tag::Ok,
+                                payload: Some(payload),
+                            },
+                        ) if forwarded(payload, *local) => Some(call.as_ref()),
+                        _ => None,
+                    }
+                }
                 _ => None,
             }
         } else {
