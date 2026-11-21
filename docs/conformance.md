@@ -126,6 +126,11 @@ within a single normalization (invalidating entries for each merged layout).
 Each used two interleaved release runs per variant; user CPU stayed near 19 s
 in both the baseline and the variants. Neither change was kept. The memo probe
 does not rule out avoiding repeated work across separate normalizations.
+A further probe skipped trimming and pair scans when installing a uniformly
+absent or constant row, which cannot change the layouts' observation support.
+Two interleaved release runs per variant overlapped: 19.4–20.7 s before and
+19.8 s after. The change was discarded. The remaining cost does not justify
+another local shortcut without a profile identifying a larger source of work.
 
 ### Small-program native build profile
 
