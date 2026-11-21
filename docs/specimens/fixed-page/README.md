@@ -24,6 +24,23 @@ end offset is added. A lowering may remove redundant bounds checks only if it
 preserves those conditions and the specified refusal paths. This specifies the
 required behavior, not emitted code or a performance measurement.
 
+## Checking the parser contract
+
+Use an input with both a bad tag and a length larger than the available payload.
+A decoder that validates length first still rejects, so a law about successful
+payloads alone cannot distinguish it. The error must be the bad tag. Conversely,
+with a valid tag and trailing padding, a success law must name the exact byte
+range, not just its length. Even byte-for-byte equality would accept a copy; the
+output-origin control above is separately necessary.
+
+Compare a pure specification over a logical byte sequence with a verified
+implementation that reads the caller's page. The model can state the priority
+and range without owning a buffer. Checking the implementation also needs the
+bounds and machine arithmetic facts at each read and addition. Moving decoding
+behind the existing module boundary must preserve all three pieces: the scalar
+result's meaning, the absence of retained loans from that helper, and any
+published restriction on operational work. None can substitute for another.
+
 ## External handoff
 
 Use the same page for an external read that may outlast submission. Compare

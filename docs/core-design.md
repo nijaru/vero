@@ -5252,6 +5252,48 @@ outside the recoverable allocator-refusal guarantee, not a way to satisfy it.
 Future custom allocator calls need a separate observability contract; these
 permissions concern the hosted default.
 
+### Public operational guarantees and verification
+
+Keep ordinary source checking independent of application proofs. A safe caller
+that supplies no proof must still get defined behavior. Requirements necessary
+for safety belong in the checked input/authority contract or in runtime validation;
+a specification assertion is not an unchecked way to make a reference, discharge
+cleanup, or bypass a bound. Proof terms and logical snapshots, if supported, have
+no executable effects, do not acquire owners or extend loans, and cannot choose
+runtime results. Executable assertions are separate operations with ordinary costs
+and failure behavior. Logical arithmetic must not silently stand in for machine
+arithmetic, including overflow and traps.
+
+A public operational guarantee is an upper bound, checked against the operation
+as invoked, not just its body. Account for selected argument preparation and
+for acquired values, callbacks and cleanup on every covered exit. Keep the
+boundaries explicit: a callee guarantee does not restrict the caller's unrelated
+argument expressions or later destruction of returned owners. Indirect calls use
+the published guarantee of the callable and any applicable bounds on its inputs;
+unknown work grants no guarantee. A generic adapter can preserve a conditional
+guarantee without requiring each ordinary caller to restate it. Infer local
+facts, but add no public privilege from optimized code or inspection of a hidden
+implementation. These requirements do not select clause syntax or a general
+effect system.
+
+State what a guarantee measures. No requested backing allocation is not a claim
+about native stack use; absence of allocator calls after optimization is not a
+source guarantee. No blocking operation is not a deadline or a termination proof.
+Access, placement, and effects remain separate. In particular an empty traversal
+can consume and destroy an owned callable with observable cleanup. A borrowed
+callable can leave that cleanup with the caller, but its body still needs an
+appropriate published guarantee if it can be invoked.
+
+Modular verification reasons from published contracts, including changed and
+preserved state on distinct exits, and uses the checked program rather than a
+second source interpretation. A claim about an output value is not a claim about
+its backing identity or its observable history. A verification target claiming
+success must identify its checked claims and distinguish discharged obligations
+from trusted assumptions or incomplete checks. Changing the claim is different
+from repairing its proof. A source-level proof is not a proof of translation,
+native lowering, foreign behavior or the intent behind the claim. No proof syntax
+or verifier is selected by these rules.
+
 ### Portable execution and observable work
 
 Cross-target reuse is a design objective, not permission to reinterpret ordinary

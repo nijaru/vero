@@ -601,7 +601,7 @@ source forms or implemented capabilities.
 | External/accelerator access | Qualify [ordinary-code composition and completion](#ordinary-code-gpu-authoring) before freezing affected interfaces; retain actual storage until quiescence even if a user handle is discarded | All backends at once; a universal tensor/shape/scheduling language |
 | Dynamic erasure | Use the [event service](specimens/event-service/README.md) as the closed-provider baseline. The [comparison](../comparisons/contracts.md#synchronous-event-composition) contrasts enum assembly with owned erasure and separately owned backing. Test whether independent runtime providers or assembly burden justify a different API, preserving fresh invocation domains, actual-owner refusal, loans and cleanup | A scalar report plan, private provider fields or runtime configuration alone requiring erased owners; universal trait objects or plugins as prerequisites |
 | Editor/package tooling | Shared checked facts, rename/navigation through generated identities, a multi-module library/application test workflow, dependency identity/locking and offline resolution. Stable API artifacts and declared deterministic build inputs are already selected in Core, not delivered | Persistent semantic platform or self-hosting |
-| Operational restrictions | Compare opt-in closed ceilings with narrower operation-specific contracts, separate from access, concurrent sharing and representation. Use a host/restricted numeric scan, including an empty scan whose owned callback logs only on Drop, input acquisition, defaults, indirect calls, error paths and recursive cleanup. Unknown behavior grants no guarantee; no-wait is not a deadline | An already specified source effect facility, general inferred rows/handlers or one universal target execution model |
+| Operational restrictions | Compare a closed set of upper bounds with operation-specific contracts under [Core's public guarantee rules](core-design.md#public-operational-guarantees-and-verification). Use a host/restricted scan with an empty input, owned and borrowed callable variants, defaults, indirect calls and recursive cleanup | An adopted source effect syntax, general inferred rows/handlers or one universal target execution model |
 
 Safe references need a documented operational memory model, not only consistent
 signatures and rejection examples. Start with a bounded single-threaded core that
@@ -615,12 +615,11 @@ Before aggressive aliasing assumptions or public unsafe APIs, additionally settl
 provenance, alignment, interior mutation and foreign access; mut spelling alone is
 not that contract. Keep solver/proof tools optional; source safety cannot rely on
 an unqualified solver.
-Before proposing verification interfaces, select a concrete property and state its
-assumptions, memory model, and trusted lowering/runtime boundary. Reuse authoritative
-checked facts rather than reconstruct semantics in a separate tool. A proof against
-a specification does not establish that the specification matches the user's intent,
-or verify the compiler that lowers it. No proof DSL, plugin framework, or new modeling
-language is required by this core.
+Apply [Core's verification boundary](core-design.md#public-operational-guarantees-and-verification)
+first to the [buffer retry control](specimens/streaming-pipeline/README.md#checking-the-retry-contract),
+then compare the parser's value and origin guarantees and sort's affine permutation
+on refusal. Account for separately authored helpers, failure and cleanup before
+selecting any proof-facing interface.
 
 For a future computed-access proposal under the core's scope boundary, use a
 transformed-value accessor, not only stored-field borrowing. Compare an owned result, callback, and

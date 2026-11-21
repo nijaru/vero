@@ -199,6 +199,25 @@ not the core contract's owned-file `with_output` release policy.
 The source implements these policies. A future native adapter would require its own
 release contract and evidence; replacing Memory with a file is not automatic qualification.
 
+### Checking the retry contract
+
+Use the nested-buffer refusal above as a verification control. Compare two
+candidate specifications: the returned inner buffer contains `[20]`, or the
+sink's accepted trace followed by the pending bytes equals `[10, 20]` in order,
+with each layer counting only against its own input. The first allows a broken
+writer that submits `10` twice while returning the correct inner buffer. The
+second rejects that mutation. The observation point is acceptance by the Memory
+sink, not the attempted-write trace, flush calls, or persistence.
+
+Keep the same claim when extracting the drain loop behind a helper. Its caller
+needs the helper's relation between short acceptance, the trace and pending state
+on *both* results, not its private loop body. A separate ownership control must
+show that a returned buffer is the actual owner, not a reconstructed buffer with
+equal bytes. Neither obligation implies that arbitrary sinks can be retried.
+The [comparison checks](../../../comparisons/contracts.md#writer-progress-invariants-and-native-schedules)
+cover modeled transitions and native schedules separately; they are not a proof
+of this Vero source.
+
 ## Standard-library boundary
 
 The source relies on ordinary accepted standard operations rather than implementing

@@ -161,6 +161,22 @@ key backing. It must cease being used before array disposal. Dropping the array
 destroys its current elements once; each counter stays with its owner through
 swaps. No borrowing is erased by moving a descriptor.
 
+### Checking the sort contract
+
+Sorted keys alone accept both a sorter that duplicates a row and one that
+reverses the two equal-key rows. State permutation over logical row identities
+and stability over the comparator's equivalence classes on successful completion,
+conditional on a consistent ordering. On refusal, require the actual current
+permutation and no exchange for the failed comparison, not sortedness or rollback.
+The comparison count in `records.check` is a control for this algorithm, not a
+law for every stable sort.
+
+Substitute a separately authored comparator that returns a refusal retaining
+independent key backing. A logical permutation does not show that this error can
+survive a retry on the row slots, or that writes to the retained backing reject.
+Use the callable's checked loan and cleanup contracts for those obligations; do
+not infer them from a proof of ordering or from a private comparator body.
+
 ## Shared registry and actual-owner recovery
 
 [registry/lib.vro](registry/lib.vro) stores an affine resource in BorrowCell[Option[T]].
