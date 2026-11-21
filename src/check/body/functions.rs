@@ -58,8 +58,8 @@ fn policy_arm(arm: &crate::ir::Arm, tag: crate::ir::Tag) -> Option<(usize, &Expr
 impl FunctionChecker<'_> {
     pub(super) fn verify_policy_relay(&self, body: &crate::ir::Block, span: Span) -> Result<()> {
         let sig = &self.program.signatures[self.function];
-        use crate::check::function_pointers::{RelayResult, relay_policy};
-        let Some(relay) = relay_policy(self.program, sig) else {
+        use crate::check::function_pointers::RelayResult;
+        let Some(relay) = self.suppliers.relay(self.function) else {
             return Ok(());
         };
         let policy = relay.parameter;

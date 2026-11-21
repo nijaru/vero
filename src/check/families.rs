@@ -141,6 +141,7 @@ pub(super) struct Suppliers<'a> {
     functions: Vec<OnceLock<BTreeMap<TypeParameter, Declaration>>>,
     opaque_effects: Vec<OnceLock<OpaqueEffects>>,
     transports: Vec<OnceLock<Vec<Transport>>>,
+    relays: Vec<OnceLock<Option<super::function_pointers::Relay>>>,
 }
 
 impl<'a> Suppliers<'a> {
@@ -154,6 +155,9 @@ impl<'a> Suppliers<'a> {
                 .map(|_| OnceLock::new())
                 .collect(),
             transports: (0..program.signatures.len())
+                .map(|_| OnceLock::new())
+                .collect(),
+            relays: (0..program.signatures.len())
                 .map(|_| OnceLock::new())
                 .collect(),
         }
@@ -223,6 +227,19 @@ impl<'a> Suppliers<'a> {
             .get_or_init(|| inventory::transports(self.program, &self.program.signatures[function]))
     }
 
+    // This is the signature's candidate projection. Body verification is still
+    // required before publishing a checked program, including for unused relays.
+    pub fn relay(&self, function: usize) -> Option<&super::function_pointers::Relay> {
+        self.relays[function]
+            .get_or_init(|| {
+                super::function_pointers::relay_policy(
+                    self.program,
+                    &self.program.signatures[function],
+                )
+            })
+            .as_ref()
+    }
+
     pub fn graph_ownership(
         &self,
         function: usize,
@@ -248,13 +265,7 @@ impl<'a> Suppliers<'a> {
         {
             return Proof::no();
         }
-        if family.policy_result
-            && super::function_pointers::relay_policy(
-                self.program,
-                &self.program.signatures[function],
-            )
-            .is_none()
-        {
+        if family.policy_result && self.relay(function).is_none() {
             return Proof::no();
         }
         let Some(declaration) = self.declaration(function, expected) else {

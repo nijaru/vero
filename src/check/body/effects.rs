@@ -117,8 +117,8 @@ impl FunctionChecker<'_> {
             "checked call arguments"
         );
         use crate::check::function_pointers;
-        if header.declaration.is_some() {
-            if let Some(relay) = function_pointers::relay_policy(self.program, signature) {
+        if let Some(declaration) = header.declaration {
+            if let Some(relay) = self.suppliers.relay(declaration) {
                 let policy = relay.parameter;
                 // Evaluate the relay's public envelope, not its selected target's
                 // body or the type-equal subset of its arguments. In particular
@@ -153,8 +153,8 @@ impl FunctionChecker<'_> {
                     .filter_map(|(i, value)| (i != policy).then_some(*value))
                     .collect::<Vec<_>>();
                 let mut result = self.function_effects(&projected, &operands, site)?;
-                if let function_pointers::RelayResult::Wrap(paths) = relay.result {
-                    for (tag, fields) in paths.into_iter().enumerate() {
+                if let function_pointers::RelayResult::Wrap(paths) = &relay.result {
+                    for (tag, fields) in paths.iter().enumerate() {
                         if fields.is_empty() {
                             continue;
                         }
@@ -163,9 +163,9 @@ impl FunctionChecker<'_> {
                             continue;
                         }
                         let mut payload = result.project(branch.clone());
-                        for field in fields.into_iter().rev() {
+                        for field in fields.iter().rev() {
                             let mut wrapped = Borrowing::default();
-                            wrapped.embed(field, &payload);
+                            wrapped.embed(field.clone(), &payload);
                             payload = wrapped;
                         }
                         result.replace(&[branch], &payload);
@@ -181,18 +181,16 @@ impl FunctionChecker<'_> {
                 .any(|(_, leaf)| matches!(leaf, crate::ir::borrowing::Leaf::Family(_)))
         {
             let enclosing = &self.program.signatures[self.function];
-            let eligible =
-                function_pointers::relay_policy(self.program, enclosing).is_some_and(|relay| {
-                    let Ty::FunctionPointer(contract) = &enclosing.params[relay.parameter].ty
-                    else {
-                        unreachable!()
-                    };
-                    contract.result == signature.result
-                        && contract
-                            .params
-                            .iter()
-                            .eq(signature.params.iter().map(|p| &p.ty))
-                });
+            let eligible = self.suppliers.relay(self.function).is_some_and(|relay| {
+                let Ty::FunctionPointer(contract) = &enclosing.params[relay.parameter].ty else {
+                    unreachable!()
+                };
+                contract.result == signature.result
+                    && contract
+                        .params
+                        .iter()
+                        .eq(signature.params.iter().map(|p| &p.ty))
+            });
             if !eligible {
                 return Err(Diagnostic::new(
                     span,
