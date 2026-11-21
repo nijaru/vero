@@ -104,8 +104,18 @@ check-only command does not invoke LLVM. This is a focused comparison, not a
 workspace test timing or a bound on checker cost. A follow-up that bypassed
 support-set construction for single-column choices did not help: two interleaved
 release runs per variant took 21.1–21.7 s unchanged versus 22.4–24.0 s with the
-change. It was discarded. Measure layout and join counts before attributing the
-remaining cost to individual support-set operations.
+change. It was discarded.
+
+Disposable counters at `5de3d24` showed that the hooked-list fixture reached
+26,500 normalization calls and 1,167,261 attempted layout combinations, with
+586 successes and at most 70 simultaneous layouts. The empty-payload fixture
+reached 1,700 calls, 158 attempts and 47 successes, with at most eight layouts.
+These are the last reported checkpoints, not exact totals. In a second probe,
+through the first 1.1 million attempts on the hooked-list fixture, the layout
+keys always matched; 1,099,454 pairs failed the private-column check. Filtering
+by layout key is therefore not a promising fix for this case. Investigate reuse
+of failed pair decisions or a rejection index based on the observations, while
+preserving ordered row factoring. Neither probe changed the checked contract.
 
 ### Small-program native build profile
 
