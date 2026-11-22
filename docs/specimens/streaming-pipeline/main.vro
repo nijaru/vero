@@ -114,7 +114,8 @@ fn success() -> bool {
     let flushes = sink.flush_calls()
     let _ = sink
 
-    let valid = (report.accepted == 2 and report.sum == 30 and report.checksum == 32
+    let valid = (report.totals.accepted == 2 and report.totals.sum == 30
+        and report.batch_checksum == 32
         and written == 2 and flushes == 1 and bytes[0] == 10 and bytes[1] == 20
         and rows.items().len() == 2 and rows.items().get(1).unwrap().payload[1] == 20
         and processor.source().frames() == 3 and processor.audit_calls() == 4)
@@ -379,18 +380,19 @@ fn retained_pipeline() -> bool {
         and processor.audit_calls() == 4 and processor.stats().accepted == 2
         and rows.items().len() == 2 and rows.items().get(0).unwrap().value == 10
         and rows.items().get(1).unwrap().payload[1] == 20
-        and pending.value.accepted == 2 and pending.value.sum == 30
-        and pending.value.checksum == 32 and pending.failure.output.pending() == 0
+        and pending.value.totals.accepted == 2 and pending.value.totals.sum == 30
+        and pending.value.batch_checksum == 32 and pending.failure.output.pending() == 0
         and pending.failure.output.sink().written() == 2
         and pending.failure.output.sink().flush_calls() == 1)
 
     let Err(pending) = retained.retry(pending) else { return false }
-    let held = (pending.value.sum == 30 and pending.value.checksum == 32
+    let held = (pending.value.totals.sum == 30 and pending.value.batch_checksum == 32
         and pending.failure.output.pending() == 0
         and pending.failure.output.sink().written() == 2
         and pending.failure.output.sink().flush_calls() == 2)
     let Ok(io.Completed { value: report, sink }) = retained.retry(pending) else { return false }
-    let finished = (report.accepted == 2 and report.sum == 30 and report.checksum == 32
+    let finished = (report.totals.accepted == 2 and report.totals.sum == 30
+        and report.batch_checksum == 32
         and sink.written() == 2 and sink.flush_calls() == 3
         and body_calls == 1 and processor.source().frames() == 3
         and processor.audit_calls() == 4 and rows.items().len() == 2)
@@ -426,14 +428,14 @@ fn process_table() -> bool {
         else { return false }
     let written = sink.written()
     let _ = sink
-    report.accepted == 1 and report.sum == 10 and report.checksum == 11
+    report.totals.accepted == 1 and report.totals.sum == 10 and report.batch_checksum == 11
         and rows.items().len() == 1 and written == 1 and bytes[0] == 10
 }
 
 fn retry_refused_byte_without_reinserting() -> bool {
-    let source = table.Table[3].new([[1, 10], [1, 20], [1, 30]])
+    let source = table.Table[4].new([[1, 10], [1, 20], [1, 30], [1, 40]])
     var processor = pipeline.Processor.new(source, pipeline.Config { minimum: 0, enabled: true })
-    var rows = store.Bounded[store.Row].new(3)
+    var rows = store.Bounded[store.Row].new(4)
     var bytes: Array[u8, 4] = [0; 4]
     var output = io.Buffered.new(io.Memory.new(bytes.view_mut(), Some(0), 0))
 
@@ -446,13 +448,16 @@ fn retry_refused_byte_without_reinserting() -> bool {
     # The sink refuses once. Retry just the byte, through the same buffer.
     let retry = [pending_byte]
     let Ok(()) = io.write_all(mut output, retry.view()) else { return false }
+    if rows.items().len() != 3 or processor.audit_calls() != 5 { return false }
+
+    let Ok(report) = processor.process_into(mut rows, mut output) else { return false }
     let Ok(sink) = output.into_flushed() else { return false }
     let written = sink.written()
     let _ = sink
-    written == 3 and bytes[0] == 10 and bytes[1] == 20 and bytes[2] == 30
-        and rows.items().len() == 3 and rows.items().get(2).unwrap().value == 30
-        and processor.stats().accepted == 2 and processor.stats().sum == 30
-        and processor.audit_calls() == 5
+    written == 4 and bytes[0] == 10 and bytes[1] == 20 and bytes[2] == 30 and bytes[3] == 40
+        and rows.items().len() == 4 and rows.items().get(3).unwrap().value == 40
+        and report.totals.accepted == 3 and report.totals.sum == 70
+        and report.batch_checksum == 41 and processor.audit_calls() == 7
 }
 
 fn main() -> i64 {

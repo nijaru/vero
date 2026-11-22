@@ -26,7 +26,7 @@ pub struct Audit { pub calls: int }
 @derive(Copy)
 pub struct Config { pub minimum: u8, pub enabled: bool }
 
-pub struct Report { pub accepted: int, pub sum: u64, pub checksum: u64 }
+pub struct Report { pub totals: Stats, pub batch_checksum: u64 }
 
 pub fn process[S: stream.Source, B: store.Store[store.Row], W: io.Writer, F, A](
     mut source: S,
@@ -62,7 +62,10 @@ where F: fn(record: ref stream.Record) -> bool,
         }
     }
 
-    Ok(Report { accepted: stats.accepted, sum: stats.sum, checksum })
+    Ok(Report {
+        totals: Stats { accepted: stats.accepted, sum: stats.sum },
+        batch_checksum: checksum,
+    })
 }
 
 pub struct Processor[S: stream.Source] {

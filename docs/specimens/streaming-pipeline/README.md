@@ -64,10 +64,12 @@ rows are stored, two bytes are buffered, and none have reached the sink. On
 refusal, `Write` returns the new byte alongside the cause. `Buffered.write`
 has accepted none of that byte; accepting it would have returned `Ok(1)`.
 The caller using `process_into` still owns the buffer, so it can write the
-returned byte through the same buffer, then flush. The sink receives `[10,20,30]`
-in order without another insertion. This repairs output, not the processing
-report: it does not rerun accounting or reconstruct the checksum. Calling
-`process_into` again is not a retry of the failed row.
+returned byte through the same buffer, then call `process_into` to continue at
+the fourth row. After flush the sink has `[10,20,30,40]` with no duplicate
+insertion. The manual write repairs output but does not rerun accounting.
+The next report distinguishes the running accounting totals (3 rows, sum 70)
+from the checksum for this invocation (41, from `[1,40]`). Calling `process_into`
+again resumes the source; it does not retry or account for the failed row.
 The filter's explicit [minimum] value capture snapshots its local Copy minimum.
 Capture construction and invocation access remain distinct. The run adapter owns
 its acquired descriptors, not Processor storage; no whole-Self acquisition occurs
