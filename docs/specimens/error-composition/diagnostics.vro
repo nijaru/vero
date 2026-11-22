@@ -3,14 +3,15 @@
 import "../streaming-pipeline/io"
 import "../streaming-pipeline/retained"
 
-struct DiagnosticFailure[T, E] { load: LoadError[T, E], write: io.WriteError }
-
-fn diagnose_load[T, E, W: io.Writer](writer: mut W, error: LoadError[T, E])
-    -> Result[LoadError[T, E], DiagnosticFailure[T, E]] {
-    io.write_all(writer, b"load failed\n") catch write => {
-        return Err(DiagnosticFailure { load: error, write })
+fn diagnose_load[T, E, W: io.Writer](writer: mut W, error: ref LoadError[T, E])
+    -> Result[void, io.WriteError] {
+    let message = match error {
+        .Read(_) => b"read failed\n",
+        .Utf8 { input: _, cause: _ } => b"invalid UTF-8\n",
+        .Document(.Parse { source: _, state: _, cause: _ }) => b"decimal parse failed\n",
+        .Document(.Limit(_)) => b"value exceeds limit\n",
     }
-    Ok(error)
+    io.write_all(writer, message)
 }
 
 fn write_loaded[T, W: io.Writer](writer: mut W, document: Document[T])
@@ -43,7 +44,7 @@ fn diagnostic_recovery(abandon: bool) -> bool {
     }
     var log: Array[u8, 16] = [0; 16]
     var diagnostic_sink = io.Memory.new(log.view_mut(), Some(2), 0)
-    let Err(DiagnosticFailure { load: error, write: diagnostic }) = diagnose_load(mut diagnostic_sink, error)
+    let Err(diagnostic) = diagnose_load(mut diagnostic_sink, ref error)
         else { return false }
     let prefix = diagnostic_sink.written() == 2 and diagnostic.accepted == 2
     let _ = diagnostic_sink
@@ -68,7 +69,7 @@ fn diagnostic_recovery(abandon: bool) -> bool {
             and pending.failure.output.sink().flush_calls() == 0)
         let _ = pending
         return (prefix and held and unsent and drops == 1 and body_calls == 1
-            and log[0] == b'l' and log[1] == b'o' and output[0] == 0)
+            and log[0] == b'd' and log[1] == b'e' and output[0] == 0)
     }
     let drained = (pending.failure.output.pending() == 0
         and pending.failure.output.sink().written() == 2
@@ -81,6 +82,6 @@ fn diagnostic_recovery(abandon: bool) -> bool {
     let _ = value
     let _ = sink
     (prefix and held and drained and retained_value and completed and drops == 1
-        and body_calls == 1 and diagnostic.accepted == 2 and log[0] == b'l'
-        and log[1] == b'o' and output[0] == b'O' and output[1] == b'K')
+        and body_calls == 1 and diagnostic.accepted == 2 and log[0] == b'd'
+        and log[1] == b'e' and output[0] == b'O' and output[1] == b'K')
 }

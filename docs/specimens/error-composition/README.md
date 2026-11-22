@@ -20,7 +20,7 @@ own the rejection and refactoring controls.
 | `recover_utf8` | Invalid byte 255 returns its owner; replacing it with ASCII 1 permits retry |
 | `recover_parse` | `4x` reports the digit error at byte 1 and returns its owner; replacing x with 2 permits retry to 42 |
 | `recover_limit` | 99 exceeds limit 42 and returns the already parsed document; policy retry at limit 100 succeeds without rereading or reparsing |
-| `diagnostic_recovery(abandon: false)` | Diagnostic refusal accepts exactly `lo` and retains both the original parse failure/input and its write error. Repair produces 42. The report body runs once; completion fails twice, then returns the actual document and `OK` sink with 3 flush calls. Disposing the document drops its ticket once; diagnostic accepted=2 remains historical |
+| `diagnostic_recovery(abandon: false)` | Diagnostic refusal accepts exactly `de`; the caller still owns the parse failure and separately receives the write error. Repair produces 42. The report body runs once; completion fails twice, then returns the actual document and `OK` sink with 3 flush calls. Disposing the document drops its ticket once; diagnostic accepted=2 remains historical |
 | `diagnostic_recovery(abandon: true)` | Same partial diagnostic and repaired document; report completion refuses before writing, retaining 2 pending bytes and the live document. Abandonment drops its ticket once and leaves report storage unchanged, without another body or flush attempt |
 | `body_failure_retains_document` | `++` is accepted only into the buffer. Its attempted drain refuses before the later `OK` write accepts anything; Body carries the actual document plus accepted=0 for that later write. Buffer cleanup discards `++`; document disposal drops its ticket once |
 | `early_binding_controls` | Failed owned heads drop their ticket before else; ignored successful payloads drop before the next statement; a borrowed binding mutates its actual optional slot; else sees the old outer name, not the unacquired successful binding |
@@ -141,15 +141,13 @@ not infer never. Forwarding/typed wrappers must preserve these boundaries.
 
 ## Diagnostics, recovery and retained completion
 
-diagnose_load borrows a caller-owned writer and acquires the original LoadError.
-Successful logging returns that actual error for recovery; logging refusal packages
-both it and the actual write diagnostic. The lexical handler acquires it only on the
-selected failure path. An owning map_err capture would acquire it on success too,
-breaking this helper's return path. No error union, implicit conversion, copy of the
-rejected input or special completion interface is needed.
+`diagnose_load` borrows both the writer and the existing `LoadError`. Logging
+returns only its own write outcome; on either path the caller still owns the
+original parse failure and its input. There is no need to move the error through
+a wrapper just to inspect its variant.
 
-The diagnostic is deliberately a fixed encoded byte string, not an effectful Debug
-formatter or a whole-message retry receipt. A refused write can leave a prefix;
+The diagnostic selects a static message for each failure stage. It neither
+prints untrusted input nor promises a whole-message retry receipt. A refused write can leave a prefix;
 this caller explicitly abandons its unsent diagnostic suffix. Its write error has no
 writer/input loan and survives subsequent repair and completion. Resuming that
 message instead requires an encoded owner/cursor and the continuing logical writer,
