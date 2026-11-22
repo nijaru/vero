@@ -47,12 +47,12 @@ before else. This is deliberate disposal, not automatic propagation or a rule th
 affine errors cannot be dropped. The recovery drivers instead select the particular
 Err payload they need, then repair/retry its actual owner. In finish,
 [lexical handlers](../../core-design.md#lexical-result-recovery) replace only the
-unchanged success arms: UTF-8 failure owns the rejected bytes and parsing failure
-recovers source.into_bytes(), while success retains state for Document. Its private
-source is an affine TextBuilder: validation acquires the actual Bytes without a
-copy or managed-metadata allocation, and parse rejection can recover them directly.
-It exposes no mutable source API and need not freeze into shared Text merely to
-parse. Managed Text would instead require fallible unique-backing recovery and
+unchanged success arms. UTF-8 failure returns the rejected bytes, but decimal
+parse failure returns the already validated `TextBuilder` and the caller's state.
+A diagnostic can inspect validated text without scanning it again. A repair that
+needs to change raw bytes explicitly calls `into_bytes`, edits the same buffer,
+and revalidates it. Validation acquires the actual `Bytes` without copying or
+allocating managed metadata, and parsing does not require freezing it into `Text`. Managed Text would instead require fallible unique-backing recovery and
 would not preserve this unconditional recovery contract. Neither branch captures
 state before the outcome. An owning map_err callback would acquire
 it even on success; a consuming match remains an equally valid, more explicit

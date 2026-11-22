@@ -47,7 +47,8 @@ fn diagnostic_recovery(abandon: bool) -> bool {
         else { return false }
     let prefix = diagnostic_sink.written() == 2 and diagnostic.accepted == 2
     let _ = diagnostic_sink
-    let .Parse { input: var input, cause: _ } = error else { return false }
+    let .Parse { source, state, cause: _ } = error else { return false }
+    var input = Input { bytes: source.into_bytes(), state }
     input.bytes[1] = b'2'
     let Ok(document) = load_memory(input, 100) else { return false }
     var body_calls: int = 0

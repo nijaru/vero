@@ -34,7 +34,7 @@ where F: consume fn() -> E {
 enum LoadError[T, E] {
     Read(E),
     Utf8 { input: Input[T], cause: Utf8Error },
-    Parse { input: Input[T], cause: decimal.ParseError },
+    Parse { source: text.TextBuilder, state: T, cause: decimal.ParseError },
     Limit(LimitError[T]),
 }
 
@@ -60,7 +60,7 @@ fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T,
         return Err(.Utf8 { input: Input { bytes, state }, cause: error })
     }
     let value = decimal.parse(source.view()) catch cause => {
-        return Err(.Parse { input: Input { bytes: source.into_bytes(), state }, cause })
+        return Err(.Parse { source, state, cause })
     }
     validate(Document { source, state, value }, limit).map_err(.Limit)
 }
@@ -125,11 +125,12 @@ fn recover_utf8() -> bool {
 
 fn recover_parse() -> bool {
     var drops: int = 0
-    let Err(.Parse { input: var input, cause }) = load_memory(make_input(b"4x", mut drops), 100)
+    let Err(.Parse { source, state, cause }) = load_memory(make_input(b"4x", mut drops), 100)
         else { return false }
     let .BadDigit(index) = cause else { return false }
-    if index != 1 { return false }
-    input.bytes[1] = 50
+    if index != 1 or source.as_bytes()[index] != b'x' { return false }
+    var input = Input { bytes: source.into_bytes(), state }
+    input.bytes[index] = b'2'
     let Ok(document) = load_memory(input, 100) else { return false }
     let value = document.value
     let _ = document
