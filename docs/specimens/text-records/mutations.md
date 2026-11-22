@@ -51,7 +51,10 @@ outcomes, not results from the current compiler.
   the actual loan. In reload_with_copied_cache, replace the independent Text copies
   with borrowed lookup views and keep using them after replacement: reject the
   exclusive acquisition by replace(mut current, next). Constructing next does not
-  make the borrowed current owner ready or silently copy the retained data.
+  make the borrowed current owner ready or silently copy the retained data. In
+  the staged retry, replace the preparation and commit with `reload(mut current,
+  refused)` before the last use of `previous`. Reject at exclusive call entry,
+  even if the particular candidate would fail validation without publishing.
 - Return the temporary key's view under the document output origin. The interface
   admits short keys and supplies no key-outlives-document requirement.
 - Return a view into owned input rejected by the loader after disposing that owner.

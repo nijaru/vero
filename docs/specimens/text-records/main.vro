@@ -420,7 +420,11 @@ fn reload_with_copied_cache() -> bool {
     # Repair and submit the buffer returned by the failed reload.
     refused[2] = b'B'
     let Ok(()) = refused.extend_from_slice(b"\nb=fresh\n") else { return false }
-    let Ok(old) = reload(mut current, refused) else { return false }
+    # Staging alone needs no exclusive access to the current document.
+    let previous = current.find("a").unwrap()
+    let Ok(next) = document.Document.from_bytes(refused) else { return false }
+    if not document.equal(previous.as_bytes(), b"old") { return false }
+    let old = replace(mut current, next)
     var recovered = old.into_bytes()
     let old_size = recovered.len() == 8192
     recovered[2] = b'X'

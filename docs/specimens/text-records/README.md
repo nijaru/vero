@@ -75,6 +75,13 @@ Vero execution remain unqualified.
 
 ## Document reload and retained copies
 
+`reload(mut current, bytes)` is convenient when the caller can give exclusive
+access at entry. The caller can also prepare the replacement independently with
+`Document.from_bytes`, keep reading a borrowed old value during preparation, and
+then `replace` after the last old read. The driver uses that split on retry. This
+is ordinary ownership: validation does not need access to the active document,
+and a live view prohibits publication through either spelling.
+
 reload_with_copied_cache anchors the [storage comparison](../../../comparisons/contracts.md#persistent-data-and-document-reload)
 in the same Document API. It copies selected views into separate TextBuilders and
 uses freeze to obtain independent immutable Text values. Freezing may allocate
