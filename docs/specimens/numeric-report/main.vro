@@ -296,6 +296,21 @@ fn buffered_resume() -> bool {
     send_report(report)
 }
 
+fn resume_inside_sum() -> bool {
+    var report = output.Report.new(ref totals.Totals { count: 2, sum: 42 })
+    var storage: Array[u8, output.CAPACITY] = [0; output.CAPACITY]
+    var sink = io.Memory.new(storage.view_mut(), Some(10), 0)
+    let Err(io.WriteError { accepted: 10, kind: io.WriteKind.Refused }) =
+        report.send(mut sink) else { return false }
+    if report.sent() != 10 or sink.written() != 10 { return false }
+
+    let Ok(()) = report.send(mut sink) else { return false }
+    let len = sink.written()
+    let _ = sink
+    report.sent() == report.len() and len == report.len()
+        and document.equal(storage.view().slice(0, len), b"count=2\nsum=42\n")
+}
+
 fn operator_borrowed_report() -> bool {
     var left_drops: int = 0
     var right_drops: int = 0
@@ -573,7 +588,7 @@ fn main() -> i64 {
         and fold_recovers_borrowing_state() and fold_returns_mutated_state()
         and fold_recovers_item_in_state()
         and wire_sizes() and byte_literals() and static_and_runtime_widths()
-        and format_limits() and buffered_resume()
+        and format_limits() and buffered_resume() and resume_inside_sum()
         and operator_borrowed_report() and operator_owned_recovery()
         and partial_operator_results() and updates.check() and debug.check()
         and named_pipe_report() and pipe_argument_slots()

@@ -76,6 +76,13 @@ encoded bytes or a continuation with equivalent state. Returning `Summary`
 preserves the work for inspection or writing to a fresh sink, not for appending
 to a partial report. Flush is not a durability certificate.
 
+For an alternative, the [encoded report](../output/lib.vro) retains a bounded
+inline byte array and a cursor. Its [mid-line retry case](../main.vro) sends only
+the suffix after a refusal. That strategy needs a sink that reports byte progress;
+the intended standard interface is [`io.ProgressWrite`](../../../core-design.md#buffered-writers-and-explicit-completion).
+Use the simpler `Write` interface when a caller needs a diagnostic or a fresh
+output attempt, not in-place resumption.
+
 [workflow.vro](workflow.vro) joins these boundaries using an adapter from the
 existing memory Writer to standard io.Write/io.Output. The adapter preserves each
 write/flush error rather than pretending that the two writer interfaces are identical.
