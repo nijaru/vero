@@ -46,17 +46,20 @@ short-circuiting search, not validation of the entire image.
 The predicate can update caller state without owning the page. It is called once
 per successfully decoded page through the first match, never on a malformed page.
 The search borrows the predicate rather than consuming it, so the caller can reuse
-the same state across searches and keep an earlier match live. That makes `image`
-worth naming: the result borrows only the image, not the predicate or the temporary
-page slot passed to it. Failure offsets are relative to the supplied view, so the
-bad tag at offset 12 in the full image is at offset zero in the suffix. Making
-selection generic does not require erased dispatch or an allocated closure.
+the same state across searches and keep earlier matches live. Each `FoundPage`
+returns the page and the unscanned suffix, so the caller can continue without
+knowing the page width or visiting any page twice. Both views borrow `image`,
+not the predicate or the temporary page slot passed to it. Failure offsets are
+relative to the supplied view: the bad tag at offset 18 in the full image is at
+offset zero after the second match. The suffix is not a promise that the
+remaining pages are valid. Selection needs neither erased dispatch nor an
+allocated closure.
 
-The return is one ordinary `Result[Option[Page], ScanError]`: neither absence nor
+The return is one ordinary `Result[Option[FoundPage], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
 offset via an inferred shared capture for the immediate call. `?` carries the
-successful borrowed page unchanged. The driver
-opens the returned record with an ordinary destructuring binding. The result
+successful borrowed page unchanged. The driver uses the returned suffix and
+later destructures the first page. The result
 must borrow the image, not the local sliced descriptor or error mapper. The
 remaining-length check bounds the end offset before addition; no intermediate
 collection, payload copy, or heap allocation is required by the design.
