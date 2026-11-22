@@ -4,9 +4,9 @@ import std.cell
 
 enum Observation { Busy, Active(int), Empty, Closed, Exhausted }
 struct Cleanup { id: int, observed: Observation }
-struct Events { cleanups: Array[Option[Cleanup], 3], count: int }
-struct Registry { entry: cell.BorrowCell[Option[Retired]] }
-struct Retired { id: int, registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
+struct Events { cleanups: Array[Option[Cleanup], 4], count: int }
+struct Registry { entry: cell.BorrowCell[Option[Registration]] }
+struct Registration { id: int, registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
 
 fn observe(ref registry: Weak[Registry]) -> Observation {
     let Some(root) = registry.upgrade() else { return .Closed }
@@ -21,7 +21,7 @@ fn observe(ref registry: Weak[Registry]) -> Observation {
     }
 }
 
-impl Drop for Retired {
+impl Drop for Registration {
     fn drop(mut self: Self) {
         let observation = observe(ref self.registry)
         var writer = self.events.as_ref().try_write().unwrap()
@@ -32,38 +32,37 @@ impl Drop for Retired {
     }
 }
 
-struct InstallRefused[T] { candidate: T, cause: cell.BorrowError }
+struct ExchangeRefused[T] { replacement: T, cause: cell.BorrowError }
 
-fn install[T](ref owner: cell.BorrowCell[Option[T]], candidate: T)
-    -> Result[Option[T], InstallRefused[T]] {
-    var writer = owner.try_write() catch cause => {
-        return Err(InstallRefused { candidate, cause })
+fn exchange[T](ref target: cell.BorrowCell[T], replacement: T) -> Result[T, ExchangeRefused[T]] {
+    var writer = target.try_write() catch cause => {
+        return Err(ExchangeRefused { replacement, cause })
     }
-    Ok(replace(writer.get_mut(), Some(candidate)))
+    Ok(replace(writer.get_mut(), replacement))
 }
 
-fn entry(ref root: Shared[Registry], id: int, events: Shared[cell.BorrowCell[Events]]) -> Retired {
-    Retired { id, registry: root.downgrade(), events }
+fn entry(ref root: Shared[Registry], id: int, events: Shared[cell.BorrowCell[Events]]) -> Registration {
+    Registration { id, registry: root.downgrade(), events }
 }
 
 pub fn reentrant_cleanup() -> bool {
     # Caller policy: terminate focused fixture setup on allocation refusal.
     let events = Shared.new(cell.BorrowCell.new(Events {
-        cleanups: [None, None, None], count: 0,
+        cleanups: [None, None, None, None], count: 0,
     })).unwrap()
     let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
     let owner = root.as_ref()
-    let Ok(None) = install(ref owner.entry, entry(ref root, 1, events.share()))
+    let Ok(None) = exchange(ref owner.entry, Some(entry(ref root, 1, events.share())))
         else { return false }
     let candidate = {
         let reader = owner.entry.try_read().unwrap()
-        let Err(InstallRefused { candidate, cause: cell.BorrowError.Busy }) =
-            install(ref owner.entry, entry(ref root, 2, events.share())) else { return false }
+        let Err(ExchangeRefused { replacement: Some(candidate), cause: cell.BorrowError.Busy }) =
+            exchange(ref owner.entry, Some(entry(ref root, 2, events.share()))) else { return false }
         let Some(active) = reader.get() else { return false }
         if active.id != 1 or candidate.id != 2 { return false }
         candidate
     }
-    let Ok(Some(previous)) = install(ref owner.entry, candidate) else { return false }
+    let Ok(Some(previous)) = exchange(ref owner.entry, Some(candidate)) else { return false }
     if previous.id != 1 { return false }
     let _ = previous
 
@@ -75,6 +74,11 @@ pub fn reentrant_cleanup() -> bool {
         let _ = previous
         let _ = writer
     }
+    let Ok(Some(removed)) = exchange(ref owner.entry, None) else { return false }
+    if removed.id != 3 { return false }
+    let _ = removed
+    let Ok(None) = exchange(ref owner.entry, Some(entry(ref root, 4, events.share())))
+        else { return false }
     let _ = root
     let reader = events.as_ref().try_read().unwrap()
     let trace = reader.get()
@@ -82,9 +86,11 @@ pub fn reentrant_cleanup() -> bool {
         else { return false }
     let Some(Cleanup { id: 2, observed: Observation.Busy }) = ref trace.cleanups[1]
         else { return false }
-    let Some(Cleanup { id: 3, observed: Observation.Closed }) = ref trace.cleanups[2]
+    let Some(Cleanup { id: 3, observed: Observation.Empty }) = ref trace.cleanups[2]
         else { return false }
-    trace.count == 3
+    let Some(Cleanup { id: 4, observed: Observation.Closed }) = ref trace.cleanups[3]
+        else { return false }
+    trace.count == 4
 }
 
 fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {

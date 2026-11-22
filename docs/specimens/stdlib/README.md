@@ -180,16 +180,17 @@ not infer them from a proof of ordering or from a private comparator body.
 ## Shared registry and actual-owner recovery
 
 [registry/lib.vro](registry/lib.vro) stores an affine resource in BorrowCell[Option[T]].
-Its generic `install` returns the actual candidate on refusal, leaving the entry
-alone. On success it returns any displaced owner without Copy, reconstruction,
-or a reference into guard storage. The caller can dispose of that owner after
+Its generic `exchange` returns the actual replacement on refusal, leaving the
+cell alone. On success it returns the displaced value without Copy,
+reconstruction, or a reference into guard storage. At the registry, exchanging
+`Some(registration)` installs a value; exchanging `None` removes it. The caller can dispose of that owner after
 writer release rather than invoking its destructor inside the critical section.
 The resource's Drop uses an ordinary Weak
 upgrade and another protocol acquisition; it is not given private access privileges.
 
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
-| `registry.reentrant_cleanup` | Installing candidate 2 while a reader holds entry 1 returns Busy and leaves entry 1 readable. Retrying candidate 2 after reader release returns entry 1, whose destructor can already read the newly published entry 2. Directly replacing entry 2 under a writer and disposing of it before releasing the guard observes Busy. Final strong release destroys entry 3 after weak upgrades close, recording Closed. The trace records exactly those three destructor calls in order | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
+| `registry.reentrant_cleanup` | Installing candidate 2 while a reader holds entry 1 returns Busy and leaves entry 1 readable. Retrying candidate 2 after reader release returns entry 1, whose destructor can already read the newly published entry 2. Directly replacing entry 2 under a writer and disposing of it before releasing the guard observes Busy. Explicit removal returns entry 3, whose destructor sees an empty but live registry. Final strong release destroys entry 4 after weak upgrades close. The trace distinguishes all four destructor calls in order | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
 | `registry.recovery_helpers` | Fresh recovery returns 3. An explicitly shared sibling makes recovery refuse with the actual claim; after discarding the sibling the helper recovers 5. Unique extraction returns 9; sharing and keeping the closed weak claim still cannot upgrade | Ordinary consuming calls, explicit fan-out, actual refused owner and weak metadata lifetime |
 
 Allocating Shared.new and collection setup explicitly unwrap their Result as
