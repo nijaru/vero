@@ -3,7 +3,8 @@
 import std.cell
 
 enum Observation { Busy, Active(int), Empty, Closed, Exhausted }
-struct Events { observations: Array[Option[Observation], 3] }
+struct Cleanup { id: int, observed: Observation }
+struct Events { cleanups: Array[Option[Cleanup], 3], count: int }
 struct Registry { entry: cell.BorrowCell[Option[Retired]] }
 struct Retired { id: int, registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
 
@@ -25,7 +26,9 @@ impl Drop for Retired {
         let observation = observe(ref self.registry)
         var writer = self.events.as_ref().try_write().unwrap()
         let events = writer.get_mut()
-        events.observations[self.id - 1] = Some(observation)
+        assert(events.count < events.cleanups.len())
+        events.cleanups[events.count] = Some(Cleanup { id: self.id, observed: observation })
+        events.count += 1
     }
 }
 
@@ -45,7 +48,9 @@ fn entry(ref root: Shared[Registry], id: int, events: Shared[cell.BorrowCell[Eve
 
 pub fn reentrant_cleanup() -> bool {
     # Caller policy: terminate focused fixture setup on allocation refusal.
-    let events = Shared.new(cell.BorrowCell.new(Events { observations: [None, None, None] })).unwrap()
+    let events = Shared.new(cell.BorrowCell.new(Events {
+        cleanups: [None, None, None], count: 0,
+    })).unwrap()
     let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
     let owner = root.as_ref()
     let Ok(None) = install(ref owner.entry, entry(ref root, 1, events.share()))
@@ -72,11 +77,14 @@ pub fn reentrant_cleanup() -> bool {
     }
     let _ = root
     let reader = events.as_ref().try_read().unwrap()
-    let observed = reader.get()
-    let Some(Observation.Active(2)) = ref observed.observations[0] else { return false }
-    let Some(Observation.Busy) = ref observed.observations[1] else { return false }
-    let Some(Observation.Closed) = ref observed.observations[2] else { return false }
-    true
+    let trace = reader.get()
+    let Some(Cleanup { id: 1, observed: Observation.Active(2) }) = ref trace.cleanups[0]
+        else { return false }
+    let Some(Cleanup { id: 2, observed: Observation.Busy }) = ref trace.cleanups[1]
+        else { return false }
+    let Some(Cleanup { id: 3, observed: Observation.Closed }) = ref trace.cleanups[2]
+        else { return false }
+    trace.count == 3
 }
 
 fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {
