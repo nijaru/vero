@@ -4,7 +4,7 @@ import std.cell
 
 struct Events { busy: int, ready: int, closed: int }
 struct Registry { entry: cell.BorrowCell[Option[Retired]] }
-struct Retired { registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
+struct Retired { id: int, registry: Weak[Registry], events: Shared[cell.BorrowCell[Events]] }
 
 fn availability(ref registry: Weak[Registry]) -> int {
     let root = match registry.upgrade() {
@@ -40,8 +40,8 @@ fn install[T](ref owner: cell.BorrowCell[Option[T]], candidate: T)
     Ok(replace(writer.get_mut(), Some(candidate)))
 }
 
-fn entry(ref root: Shared[Registry], events: Shared[cell.BorrowCell[Events]]) -> Retired {
-    Retired { registry: root.downgrade(), events }
+fn entry(ref root: Shared[Registry], id: int, events: Shared[cell.BorrowCell[Events]]) -> Retired {
+    Retired { id, registry: root.downgrade(), events }
 }
 
 pub fn reentrant_cleanup() -> bool {
@@ -49,19 +49,28 @@ pub fn reentrant_cleanup() -> bool {
     let events = Shared.new(cell.BorrowCell.new(Events { busy: 0, ready: 0, closed: 0 })).unwrap()
     let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
     let owner = root.as_ref()
-    let Ok(None) = install(ref owner.entry, entry(ref root, events.share())) else { return false }
+    let Ok(None) = install(ref owner.entry, entry(ref root, 1, events.share()))
+        else { return false }
     let candidate = {
-        var writer = owner.entry.try_write().unwrap()
-        let actual = replace(writer.get_mut(), None)
+        let reader = owner.entry.try_read().unwrap()
         let Err(InstallRefused { candidate, cause: cell.BorrowError.Busy }) =
-            install(ref owner.entry, entry(ref root, events.share())) else { return false }
-        let _ = actual
+            install(ref owner.entry, entry(ref root, 2, events.share())) else { return false }
+        let Some(active) = reader.get() else { return false }
+        if active.id != 1 or candidate.id != 2 { return false }
         candidate
     }
-    let Ok(None) = install(ref owner.entry, candidate) else { return false }
-    let Ok(Some(actual)) = install(ref owner.entry, entry(ref root, events.share()))
-        else { return false }
-    let _ = actual
+    let Ok(Some(previous)) = install(ref owner.entry, candidate) else { return false }
+    if previous.id != 1 { return false }
+    let _ = previous
+
+    {
+        var writer = owner.entry.try_write().unwrap()
+        let Some(previous) = replace(writer.get_mut(), Some(entry(ref root, 3, events.share())))
+            else { return false }
+        if previous.id != 2 { return false }
+        let _ = previous
+        let _ = writer
+    }
     let _ = root
     let reader = events.as_ref().try_read().unwrap()
     let observed = reader.get()

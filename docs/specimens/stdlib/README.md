@@ -189,7 +189,7 @@ upgrade and another protocol acquisition; it is not given private access privile
 
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
-| `registry.reentrant_cleanup` | Installing while the writer is held returns the candidate with Busy; the caller retries that candidate after release. Destroying a displaced resource under the writer records Busy once; destroying the next after `install` returns records ready once. Final strong release destroys the active resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
+| `registry.reentrant_cleanup` | Installing candidate 2 while a reader holds entry 1 returns Busy and leaves entry 1 readable. Retrying candidate 2 after reader release returns entry 1, whose destructor observes Ready. Directly replacing entry 2 under a writer and disposing of it before releasing the guard observes Busy. Final strong release destroys entry 3 after weak upgrades close, recording Closed | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
 | `registry.recovery_helpers` | Fresh recovery returns 3. An explicitly shared sibling makes recovery refuse with the actual claim; after discarding the sibling the helper recovers 5. Unique extraction returns 9; sharing and keeping the closed weak claim still cannot upgrade | Ordinary consuming calls, explicit fan-out, actual refused owner and weak metadata lifetime |
 
 Allocating Shared.new and collection setup explicitly unwrap their Result as
