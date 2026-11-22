@@ -59,6 +59,11 @@ fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T,
     let source = text.TextBuilder.from_bytes(bytes) catch text.InvalidText { bytes, error } => {
         return Err(.Utf8 { input: Input { bytes, state }, cause: error })
     }
+    parse_validated(source, state, limit)
+}
+
+fn parse_validated[T, E = never](source: text.TextBuilder, state: T, limit: u64)
+    -> Result[Document[T], LoadError[T, E]] {
     let value = decimal.parse(source.view()) catch cause => {
         return Err(.Parse { source, state, cause })
     }
@@ -132,6 +137,17 @@ fn recover_parse() -> bool {
     var input = Input { bytes: source.into_bytes(), state }
     input.bytes[index] = b'2'
     let Ok(document) = load_memory(input, 100) else { return false }
+    let value = document.value
+    let _ = document
+    value == 42 and drops == 1
+}
+
+fn recover_without_revalidation() -> bool {
+    var drops = 0
+    let Err(.Parse { source: var source, state, cause: decimal.ParseError.Empty }) =
+        load_memory(make_input(b"", mut drops), 100) else { return false }
+    let Ok(()) = source.append("42") else { return false }
+    let Ok(document) = parse_validated(source, state, 100) else { return false }
     let value = document.value
     let _ = document
     value == 42 and drops == 1
@@ -317,7 +333,8 @@ fn constructor_owner_recovery() -> bool {
 }
 
 fn main() -> i64 {
-    if (success() and recover_read() and recover_utf8() and recover_parse() and recover_limit()
+    if (success() and recover_read() and recover_utf8() and recover_parse()
+        and recover_without_revalidation() and recover_limit()
         and early_binding_controls() and contextual_defaults() and generic_owner_recovery()
         and constructor_owner_recovery()
         and handlers.check() and body_failure_retains_document()

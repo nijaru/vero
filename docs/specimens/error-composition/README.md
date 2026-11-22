@@ -51,7 +51,10 @@ unchanged success arms. UTF-8 failure returns the rejected bytes, but decimal
 parse failure returns the already validated `TextBuilder` and the caller's state.
 A diagnostic can inspect validated text without scanning it again. A repair that
 needs to change raw bytes explicitly calls `into_bytes`, edits the same buffer,
-and revalidates it. Validation acquires the actual `Bytes` without copying or
+and revalidates it. A repair expressible as a text operation need not take that
+route: `recover_without_revalidation` appends a validated literal to an empty
+source and retries just decimal parsing and the limit check. Append can fail
+independently on allocation; the fixture requires its success. Validation acquires the actual `Bytes` without copying or
 allocating managed metadata, and parsing does not require freezing it into `Text`. Managed Text would instead require fallible unique-backing recovery and
 would not preserve this unconditional recovery contract. Neither branch captures
 state before the outcome. An owning map_err callback would acquire
