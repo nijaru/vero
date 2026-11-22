@@ -56,6 +56,15 @@ acceptance while the decoded view is still needed. `Processor.run` is the conven
 adapter: it captures ready Self/target descriptors and invokes that same body under
 with_buffer. A caller can instead choose retained.run without copying the processing
 body or exposing Processor's private fields.
+
+Insertion precedes the write, and `Stats.accepted` counts rows whose output byte
+was accepted by the buffer, not rows inserted or bytes delivered downstream.
+`write_refusal_keeps_inserted_row` makes the difference observable: three rows
+are stored, two bytes are pending, and none have reached the sink. The refusal's
+`accepted == 0` refers to the third byte only. Draining the buffer can deliver the
+first two bytes, but it cannot reconstruct the third or undo its insertion.
+A caller that needs whole-row retry must preserve that unfinished stage explicitly;
+calling `process_into` again is not a retry of the failed row.
 The filter's explicit [minimum] value capture snapshots its local Copy minimum.
 Capture construction and invocation access remain distinct. The run adapter owns
 its acquired descriptors, not Processor storage; no whole-Self acquisition occurs
