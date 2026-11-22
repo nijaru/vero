@@ -26,7 +26,8 @@ enum ScanCause { PartialPage, InvalidPage(PageError) }
 struct ScanError { offset: int, cause: ScanCause }
 
 # The first match wins. A malformed page before it is an error, not a miss.
-fn find_page(input: ByteView, key: u8) -> Result[Option[Page], ScanError] {
+fn find_page[F](input: ByteView, var select: F) -> Result[Option[Page], ScanError]
+where F: mut fn(ref Page) -> bool {
     var offset = 0
     while offset < input.len() {
         if input.len() - offset < page_size {
@@ -36,7 +37,7 @@ fn find_page(input: ByteView, key: u8) -> Result[Option[Page], ScanError] {
         let page = decode(input.slice(offset, end)).map_err(fn(cause) {
             ScanError { offset, cause: .InvalidPage(cause) }
         })?
-        if page.contents.len() != 0 and page.contents[0] == key {
+        if select(ref page) {
             return Ok(Some(page))
         }
         offset = end
@@ -44,19 +45,29 @@ fn find_page(input: ByteView, key: u8) -> Result[Option[Page], ScanError] {
     Ok(None)
 }
 
+fn starts_with(ref page: Page, key: u8) -> bool {
+    page.contents.len() != 0 and page.contents[0] == key
+}
+
 fn scan_cases() -> bool {
     let input = b"P\x00\x00...P\x00\x02bc!X\x00\x00..."
-    let Ok(Some(page)) = find_page(input, b'b') else { return false }
+    var calls = 0
+    let Ok(Some(page)) = find_page(input, fn(ref page: Page) {
+        calls += 1
+        starts_with(ref page, b'b')
+    }) else { return false }
+    if calls != 2 { return false }
     let Page { contents, padding } = page
     if contents.len() != 2 or contents[1] != b'c' or padding != 1 { return false }
 
     # The same bad tag is now encountered because the search does not stop early.
-    let Err(failure) = find_page(input, b'z') else { return false }
+    let miss = fn(ref page: Page) { starts_with(ref page, b'z') }
+    let Err(failure) = find_page(input, miss) else { return false }
     let ScanCause.InvalidPage(PageError.Header(header.Error.BadTag)) = failure.cause else { return false }
     if failure.offset != 12 { return false }
 
-    let Ok(None) = find_page(input.slice(0, 12), b'z') else { return false }
-    let Err(short) = find_page(b"P\x00\x00...P", b'z') else { return false }
+    let Ok(None) = find_page(input.slice(0, 12), miss) else { return false }
+    let Err(short) = find_page(b"P\x00\x00...P", miss) else { return false }
     let ScanCause.PartialPage = short.cause else { return false }
     short.offset == page_size
 }

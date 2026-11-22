@@ -36,12 +36,20 @@ required behavior, not emitted code or a performance measurement.
 
 ## Searching a page image
 
-`find_page` reuses `decode` over consecutive six-byte pages. An empty payload is
-not a match. Return the first matching decoded page, `None` on clean exhaustion,
+`find_page` reuses `decode` over consecutive six-byte pages. The caller supplies
+which pages match; the driver looks for a leading byte, so empty payloads do not
+match there. Return the first matching decoded page, `None` on clean exhaustion,
 or the first encountered failure with its byte offset. An incomplete final page
 is distinct from a malformed full page. The same input succeeds when the match
 precedes a bad page and fails when the search has to reach that page. This is a
 short-circuiting search, not validation of the entire image.
+
+The predicate can update caller state without owning the page. It is called once
+per successfully decoded page through the first match, never on a malformed page.
+The driver counts two visits and reads the count while still holding the returned
+page. Its result borrows only the image, not the predicate or the temporary page
+slot passed to it. Making selection generic does not require erased dispatch or
+an allocated closure.
 
 The return is one ordinary `Result[Option[Page], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
