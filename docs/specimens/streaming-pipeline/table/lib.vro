@@ -1,0 +1,31 @@
+# Design-only source backed by an inline table, with no buffer pool.
+
+import "../stream"
+
+pub struct Pair { bytes: Array[u8, 2] }
+
+impl stream.Message for Pair {
+    fn decode(self) {
+        Ok(stream.Record {
+            kind: self.bytes[0], value: self.bytes[1], payload: self.bytes.view(),
+        })
+    }
+}
+
+pub struct Table[const N: int] { rows: Array[Array[u8, 2], N], next_row: int }
+
+impl[const N: int] Table[N] {
+    pub fn new(rows: Array[Array[u8, 2], N]) -> Self { Self { rows, next_row: 0 } }
+}
+
+impl[const N: int] stream.Source for Table[N] {
+    type Item[origin a] = Pair where Self: origin a
+    type Error = never
+
+    fn next(self) {
+        if self.next_row == N { return Ok(None) }
+        let bytes = self.rows[self.next_row]
+        self.next_row += 1
+        Ok(Some(Pair { bytes }))
+    }
+}

@@ -42,7 +42,11 @@ Rejection cleans up the item before the next source call; exhaustion is distinct
 from a read failure. Each `Source` supplies its own error type. The processor and
 collector preserve it in their `Read` case; only `Framed` selects the scratch
 buffer and truncation errors. Neither consumer needs to know that a source uses
-a buffer.
+a buffer. The [inline table source](table/lib.vro) exercises the other end of that
+interface: it yields owned two-byte records and has `Error = never`. The same
+processor filters the first record and writes the second without an adapter or
+scratch pool. This makes reading from the table infallible, not processing it:
+allocation, insertion, and output can still fail.
 
 `Processor.process_into` owns selection/accounting policy but borrows its output;
 it does not decide how successful output is completed. It borrows the audit field

@@ -8,6 +8,7 @@ import "faults"
 import "pipeline"
 import "retained"
 import "collection"
+import "table"
 import "../row-store/watch"
 import stream.{Message, Source}
 import store.{Store}
@@ -415,8 +416,22 @@ fn truncated_read_keeps_boundary() -> bool {
     frames == 0 and insert_calls == 0 and scratch[0] == 99
 }
 
+fn process_table() -> bool {
+    let source = table.Table[2].new([[0, 9], [1, 10]])
+    var processor = pipeline.Processor.new(source, pipeline.Config { minimum: 0, enabled: true })
+    var rows = store.Bounded[store.Row].new(1)
+    var bytes: Array[u8, 4] = [0; 4]
+    let sink = io.Memory.new(bytes.view_mut(), None, 0)
+    let Ok(io.Completed { value: report, sink }) = processor.run(mut rows, sink)
+        else { return false }
+    let written = sink.written()
+    let _ = sink
+    report.accepted == 1 and report.sum == 10 and report.checksum == 11
+        and rows.items().len() == 1 and written == 1 and bytes[0] == 10
+}
+
 fn main() -> i64 {
-    if (success() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
+    if (success() and process_table() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and truncated_read_keeps_boundary()
         and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
         and completion_failure_destroys_success() and retained_pipeline()
