@@ -430,23 +430,33 @@ fn process_table() -> bool {
         and rows.items().len() == 1 and written == 1 and bytes[0] == 10
 }
 
-fn write_refusal_keeps_inserted_row() -> bool {
+fn retry_refused_byte_without_reinserting() -> bool {
     let source = table.Table[3].new([[1, 10], [1, 20], [1, 30]])
     var processor = pipeline.Processor.new(source, pipeline.Config { minimum: 0, enabled: true })
     var rows = store.Bounded[store.Row].new(3)
     var bytes: Array[u8, 4] = [0; 4]
     var output = io.Buffered.new(io.Memory.new(bytes.view_mut(), Some(0), 0))
 
-    let Err(pipeline.Error.Write(error)) = processor.process_into(mut rows, mut output)
-        else { return false }
-    error.accepted == 0 and output.pending() == 2 and output.sink().written() == 0
+    let Err(pipeline.Error.Write { pending_byte, cause }) =
+        processor.process_into(mut rows, mut output) else { return false }
+    if cause.accepted != 0 or output.pending() != 2 or output.sink().written() != 0 {
+        return false
+    }
+
+    # The sink refuses once. Retry just the byte, through the same buffer.
+    let retry = [pending_byte]
+    let Ok(()) = io.write_all(mut output, retry.view()) else { return false }
+    let Ok(sink) = output.into_flushed() else { return false }
+    let written = sink.written()
+    let _ = sink
+    written == 3 and bytes[0] == 10 and bytes[1] == 20 and bytes[2] == 30
         and rows.items().len() == 3 and rows.items().get(2).unwrap().value == 30
         and processor.stats().accepted == 2 and processor.stats().sum == 30
         and processor.audit_calls() == 5
 }
 
 fn main() -> i64 {
-    if (success() and process_table() and write_refusal_keeps_inserted_row() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
+    if (success() and process_table() and retry_refused_byte_without_reinserting() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and truncated_read_keeps_boundary()
         and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
         and completion_failure_destroys_success() and retained_pipeline()

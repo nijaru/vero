@@ -13,7 +13,7 @@ pub enum Error[R] {
     Parse(stream.ParseError),
     Own(alloc.AllocationError),
     Refused(store.Refused[store.Row]),
-    Write(io.WriteError),
+    Write { pending_byte: u8, cause: io.WriteError },
 }
 
 @derive(Copy)
@@ -50,7 +50,9 @@ where F: fn(record: ref stream.Record) -> bool,
         target.insert(row).map_err(Error.Refused)?
 
         let one: Array[u8, 1] = [record.value]
-        io.write_all(mut output, one.view()).map_err(Error.Write)?
+        io.write_all(mut output, one.view()) catch cause => {
+            return Err(.Write { pending_byte: record.value, cause })
+        }
         account(mut stats, config, Phase.Accepted, record.value)
 
         var index: int = 0

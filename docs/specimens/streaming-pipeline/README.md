@@ -59,12 +59,15 @@ body or exposing Processor's private fields.
 
 Insertion precedes the write, and `Stats.accepted` counts rows whose output byte
 was accepted by the buffer, not rows inserted or bytes delivered downstream.
-`write_refusal_keeps_inserted_row` makes the difference observable: three rows
-are stored, two bytes are pending, and none have reached the sink. The refusal's
-`accepted == 0` refers to the third byte only. Draining the buffer can deliver the
-first two bytes, but it cannot reconstruct the third or undo its insertion.
-A caller that needs whole-row retry must preserve that unfinished stage explicitly;
-calling `process_into` again is not a retry of the failed row.
+`retry_refused_byte_without_reinserting` makes the difference observable: three
+rows are stored, two bytes are buffered, and none have reached the sink. On
+refusal, `Write` returns the new byte alongside the cause. `Buffered.write`
+has accepted none of that byte; accepting it would have returned `Ok(1)`.
+The caller using `process_into` still owns the buffer, so it can write the
+returned byte through the same buffer, then flush. The sink receives `[10,20,30]`
+in order without another insertion. This repairs output, not the processing
+report: it does not rerun accounting or reconstruct the checksum. Calling
+`process_into` again is not a retry of the failed row.
 The filter's explicit [minimum] value capture snapshots its local Copy minimum.
 Capture construction and invocation access remain distinct. The run adapter owns
 its acquired descriptors, not Processor storage; no whole-Self acquisition occurs
