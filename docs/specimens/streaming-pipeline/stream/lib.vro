@@ -2,7 +2,11 @@
 
 import "../pool" as buffers
 
-pub enum ReadError { BufferUnavailable, BufferTooSmall, Truncated }
+pub enum ReadError {
+    BufferUnavailable,
+    BufferTooSmall { needed: int, capacity: int },
+    Truncated { offset: int, expected: int, available: int },
+}
 
 pub enum ParseError { WrongLength }
 
@@ -63,14 +67,18 @@ where origin data: pool {
 
         let length = int.from(self.input[self.cursor])
         let start = self.cursor + 1
-        if length > self.input.len() - start { return Err(ReadError.Truncated) }
+        let available = self.input.len() - start
+        if length > available {
+            return Err(.Truncated { offset: self.cursor, expected: length, available })
+        }
 
         var lease = match self.pool.checkout() {
             Some(value) => { value },
             Option.None => { return Err(.BufferUnavailable) }
         }
         let target = lease.get_mut()
-        if length > target.len() { return Err(.BufferTooSmall) }
+        let capacity = target.len()
+        if length > capacity { return Err(.BufferTooSmall { needed: length, capacity }) }
 
         var index: int = 0
         while index < length {

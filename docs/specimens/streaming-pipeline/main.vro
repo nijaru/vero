@@ -403,19 +403,36 @@ fn retained_pipeline() -> bool {
 fn truncated_read_keeps_boundary() -> bool {
     var scratch: Array[u8, 4] = [99; 4]
     var buffers = pool.Pool.new(scratch.view_mut())
-    var source = stream.Framed.new(b"\x03\x01\x0a", mut buffers)
+    var source = stream.Framed.new(b"\x05\x01\x0a", mut buffers)
     var insert_calls = 0
-    let Err(collection.Error.Read(stream.ReadError.Truncated)) = collection.run(
+    let Err(collection.Error.Read(stream.ReadError.Truncated { offset: 0, expected: 5, available: 2 })) = collection.run(
         mut source, fn [mut insert_calls](_row) -> Result[void, never] {
             insert_calls += 1
             Ok(())
         },
     ) else { return false }
-    let Err(stream.ReadError.Truncated) = source.next() else { return false }
+    let Err(stream.ReadError.Truncated { offset: 0, expected: 5, available: 2 }) =
+        source.next() else { return false }
     let frames = source.frames()
     let _ = source
     let _ = buffers
     frames == 0 and insert_calls == 0 and scratch[0] == 99
+}
+
+fn oversized_frame_keeps_boundary() -> bool {
+    var scratch: Array[u8, 4] = [99; 4]
+    var buffers = pool.Pool.new(scratch.view_mut())
+    var source = stream.Framed.new(b"\x05abcde", mut buffers)
+    for _ in 0..2 {
+        let Err(stream.ReadError.BufferTooSmall { needed: 5, capacity: 4 }) =
+            source.next() else { return false }
+    }
+    let frames = source.frames()
+    let _ = source
+    let Some(lease) = buffers.checkout() else { return false }
+    let _ = lease
+    let _ = buffers
+    frames == 0 and scratch[0] == 99 and scratch[3] == 99
 }
 
 fn process_table() -> bool {
@@ -462,7 +479,7 @@ fn retry_refused_byte_without_reinserting() -> bool {
 
 fn main() -> i64 {
     if (success() and process_table() and retry_refused_byte_without_reinserting() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
-        and truncated_read_keeps_boundary()
+        and truncated_read_keeps_boundary() and oversized_frame_keeps_boundary()
         and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
         and completion_failure_destroys_success() and retained_pipeline()
         and retained_completion(abandon: false) and retained_completion(abandon: true)

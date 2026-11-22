@@ -170,10 +170,10 @@ well-formedness constraints, not just the printed input/output shapes or one cal
 
 ## Failure and cleanup pressure
 
-- Supply a complete five-byte payload for the four-byte scratch buffer. `BufferTooSmall`
-  must return the checked-out buffer and leave the cursor at the same prefix.
-  A truncated payload is rejected before checkout; the driver calls `next` twice
-  to distinguish retaining the prefix from accidentally reading payload as a header.
+- Give the reader an incomplete frame after a valid frame. `Truncated.offset`
+  must identify the second length byte, not the start of its payload or of the
+  entire input. The driver covers rejection at offset zero and checks that a
+  complete oversized frame returns the lease without consuming the prefix.
 - For collection, refuse the payload copy before calling insertion. Keep the actual
   current candidate and existing target prefix. Retry copying that frame without
   another next call, or abandon it; no partial row or input replay is implied. Native

@@ -269,8 +269,10 @@ are the trusted boundary, not a second interpreter or inferred private-body auth
 
 For the in-memory `Framed` source, a read error leaves the cursor at the current
 length prefix and leaves scratch bytes unchanged. An incomplete payload is
-reported before checkout; a complete payload that will not fit returns the
-checked-out lease without writing to it. Retry does not reinterpret a payload
+reported before checkout, with the length-prefix offset and the expected and
+available payload lengths. A complete payload that will not fit reports the
+required and actual scratch capacity and returns the lease without writing to it.
+Retry does not reinterpret a payload
 byte as a header. This is a policy of `Framed`, not a rollback guarantee for
 arbitrary `Source` implementations. Once `next` hands out a complete frame, it has
 advanced the cursor; a later `Message.decode` error does not rewind it.
