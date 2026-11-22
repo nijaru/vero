@@ -96,16 +96,27 @@ fn scan_cases() -> bool {
 
 enum Refusal { BudgetExhausted }
 
-fn selection_failure() -> bool {
+fn retry_selection() -> bool {
+    let input = b"P\x00\x00...P\x00\x01b..X\x00\x00..."
     var budget = 1
-    var select = fn(ref page: Page) -> Result[bool, Refusal] {
+    var choose = fn(ref page: Page) -> Result[bool, Refusal] {
         if budget == 0 { return Err(.BudgetExhausted) }
         budget -= 1
         Ok(starts_with(ref page, b'b'))
     }
-    let Err(ScanError { offset: 6, cause: ScanCause.Selection(Refusal.BudgetExhausted) }) =
-        try_find_page(b"P\x00\x00...P\x00\x01b..X\x00\x00...", mut select) else { return false }
-    budget == 0
+    let Err(ScanError { offset, cause: ScanCause.Selection(Refusal.BudgetExhausted) }) =
+        try_find_page(input, mut choose) else { return false }
+    if offset != page_size or budget != 0 { return false }
+
+    # Switch to an unrestricted policy at the refused page, not at the start.
+    var visits = 0
+    var retry = fn(ref page: Page) {
+        visits += 1
+        starts_with(ref page, b'b')
+    }
+    let Ok(Some(found)) = find_page(input.slice(offset, input.len()), mut retry)
+        else { return false }
+    visits == 1 and found.page.contents.len() == 1 and found.page.contents[0] == b'b'
 }
 
 # Separate interface control: the view borrows input, not the output slot.
@@ -144,7 +155,7 @@ fn decode_cases() -> bool {
 fn main() -> i64 {
     assert(decode_cases())
     assert(scan_cases())
-    assert(selection_failure())
+    assert(retry_selection())
     assert(reuse_case())
     0
 }

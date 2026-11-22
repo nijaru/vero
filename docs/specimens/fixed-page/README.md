@@ -61,7 +61,12 @@ and the offset of the page it was asked to inspect. It is neither a miss nor a
 malformed page. The ordinary `find_page` adapts a Boolean predicate explicitly
 with `Ok`; `ScanError[never]` still permits malformed input but cannot contain a
 selection failure. Both entry points share one traversal implementation, and
-neither rewinds predicate state on error.
+neither rewinds predicate state on error. On budget refusal, the caller keeps
+its input and resumes at the reported offset with an unrestricted predicate.
+The new predicate visits just the refused page. The error carries an offset, not
+a view: it can be kept independently of the image when the predicate's own error
+can. Resuming requires the original, unchanged input view; an offset alone is not
+a continuation for a source that has consumed its input.
 
 The return is one ordinary `Result[Option[FoundPage], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
