@@ -55,10 +55,8 @@ where F: fn(record: ref stream.Record) -> bool,
         }
         account(mut stats, config, Phase.Accepted, record.value)
 
-        var index: int = 0
-        while index < record.payload.len() {
-            checksum = checksum + u64.from(record.payload[index])
-            index = index + 1
+        for index in 0..record.payload.len() {
+            checksum = checksum.wrapping_add(u64.from(record.payload[index]))
         }
     }
 

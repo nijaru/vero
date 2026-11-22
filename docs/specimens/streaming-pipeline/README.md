@@ -29,8 +29,8 @@ disguised as a zero-copy operation. Full preflight replaces incremental payload
 insertion, so allocator/refusal timing is not claimed identical. Both routes return
 an allocation error or the actual independent owned copy; neither returns partial
 payload progress or mutates the borrowed input.
-Each selected value is also written as one output byte. A payload checksum is
-computed after both accounting calls, keeping the actual byte view needed across them.
+Each selected value is also written as one output byte. The payload checksum sums bytes
+modulo 2⁶⁴ after both accounting calls, keeping the actual byte view live across them.
 One four-byte caller-owned scratch buffer is reused for all frames. There are no threads or external I/O.
 The concrete writer and frame/source implementations use
 [inherited method contracts](../../core-design.md#implementation-method-signatures).
@@ -57,8 +57,9 @@ adapter: it captures ready Self/target descriptors and invokes that same body un
 with_buffer. A caller can instead choose retained.run without copying the processing
 body or exposing Processor's private fields.
 
-Insertion precedes the write, and `Stats.accepted` counts rows whose output byte
-was accepted by the buffer, not rows inserted or bytes delivered downstream.
+Insertion precedes the write. With accounting enabled, `Stats.accepted` counts
+rows whose output byte was accepted by the buffer, not rows inserted or bytes
+delivered downstream.
 `retry_refused_byte_without_reinserting` makes the difference observable: three
 rows are stored, two bytes are buffered, and none have reached the sink. On
 refusal, `Write` returns the new byte alongside the cause. `Buffered.write`
