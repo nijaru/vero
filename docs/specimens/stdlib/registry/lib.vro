@@ -30,19 +30,18 @@ impl Drop for Retired {
     }
 }
 
-# Separately checked generic helper: return the actual displaced owner after
-# the writer releases, without a Copy bound or a payload-storage reference.
-fn detach[T](ref owner: cell.BorrowCell[Option[T]]) -> Result[Option[T], cell.BorrowError] {
-    var writer = owner.try_write()?
-    Ok(replace(writer.get_mut(), None))
+struct InstallRefused[T] { candidate: T, cause: cell.BorrowError }
+
+fn install[T](ref owner: cell.BorrowCell[Option[T]], candidate: T)
+    -> Result[Option[T], InstallRefused[T]] {
+    var writer = owner.try_write() catch cause => {
+        return Err(InstallRefused { candidate, cause })
+    }
+    Ok(replace(writer.get_mut(), Some(candidate)))
 }
 
-fn install(ref root: Shared[Registry], events: Shared[cell.BorrowCell[Events]])
-    -> Result[void, cell.BorrowError] {
-    let owner = root.as_ref()
-    var writer = owner.entry.try_write()?
-    deref writer.get_mut() = Some(Retired { registry: root.downgrade(), events })
-    Ok(())
+fn entry(ref root: Shared[Registry], events: Shared[cell.BorrowCell[Events]]) -> Retired {
+    Retired { registry: root.downgrade(), events }
 }
 
 pub fn reentrant_cleanup() -> bool {
@@ -50,25 +49,23 @@ pub fn reentrant_cleanup() -> bool {
     let events = Shared.new(cell.BorrowCell.new(Events { busy: 0, ready: 0, closed: 0 })).unwrap()
     let root = Shared.new(Registry { entry: cell.BorrowCell.new(None) }).unwrap()
     let owner = root.as_ref()
-    if let Err(_) = install(ref root, events.share()) { return false }
-    let busy = {
+    let Ok(None) = install(ref owner.entry, entry(ref root, events.share())) else { return false }
+    let candidate = {
         var writer = owner.entry.try_write().unwrap()
         let actual = replace(writer.get_mut(), None)
-        let refused = match detach(ref owner.entry) {
-            Err(cell.BorrowError.Busy) => { true },
-            _ => { false }
-        }
+        let Err(InstallRefused { candidate, cause: cell.BorrowError.Busy }) =
+            install(ref owner.entry, entry(ref root, events.share())) else { return false }
         let _ = actual
-        refused
+        candidate
     }
-    if let Err(_) = install(ref root, events.share()) { return false }
-    let actual = detach(ref owner.entry).unwrap()
+    let Ok(None) = install(ref owner.entry, candidate) else { return false }
+    let Ok(Some(actual)) = install(ref owner.entry, entry(ref root, events.share()))
+        else { return false }
     let _ = actual
-    if let Err(_) = install(ref root, events.share()) { return false }
     let _ = root
     let reader = events.as_ref().try_read().unwrap()
     let observed = reader.get()
-    busy and observed.busy == 1 and observed.ready == 1 and observed.closed == 1
+    observed.busy == 1 and observed.ready == 1 and observed.closed == 1
 }
 
 fn recover_actual[T: origin static](value: Shared[T]) -> Result[T, Shared[T]] {

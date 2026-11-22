@@ -180,15 +180,16 @@ not infer them from a proof of ordering or from a private comparator body.
 ## Shared registry and actual-owner recovery
 
 [registry/lib.vro](registry/lib.vro) stores an affine resource in BorrowCell[Option[T]].
-Its separately checked generic detach helper returns the actual displaced owner
-without Copy, a reconstructed resource or a reference into guard storage. Successful
-return protects that owner before the helper's writer releases. Busy returns no
-payload and leaves the entry alone. The resource's Drop uses an ordinary Weak
+Its generic `install` returns the actual candidate on refusal, leaving the entry
+alone. On success it returns any displaced owner without Copy, reconstruction,
+or a reference into guard storage. The caller can dispose of that owner after
+writer release rather than invoking its destructor inside the critical section.
+The resource's Drop uses an ordinary Weak
 upgrade and another protocol acquisition; it is not given private access privileges.
 
 | Caller | Expected outcome | Risk exercised |
 |---|---|---|
-| `registry.reentrant_cleanup` | Detaching while the writer is held returns Busy. Destroying one displaced resource under that writer records Busy once; destroying the next after detach returns records ready once. Final strong release destroys the installed resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
+| `registry.reentrant_cleanup` | Installing while the writer is held returns the candidate with Busy; the caller retries that candidate after release. Destroying a displaced resource under the writer records Busy once; destroying the next after `install` returns records ready once. Final strong release destroys the active resource after weak upgrades close, recording closed once | Actual affine owner, helper cleanup boundary, shared protocol through wrappers, weak-backed reentry versus teardown |
 | `registry.recovery_helpers` | Fresh recovery returns 3. An explicitly shared sibling makes recovery refuse with the actual claim; after discarding the sibling the helper recovers 5. Unique extraction returns 9; sharing and keeping the closed weak claim still cannot upgrade | Ordinary consuming calls, explicit fan-out, actual refused owner and weak metadata lifetime |
 
 Allocating Shared.new and collection setup explicitly unwrap their Result as
