@@ -78,7 +78,11 @@ to a partial report. Flush is not a durability certificate.
 
 For an alternative, the [encoded report](../output/lib.vro) retains a bounded
 inline byte array and a cursor. Its [mid-line retry case](../main.vro) sends only
-the suffix after a refusal. That strategy needs a sink that reports byte progress;
+the suffix after a refusal. `Delivery` owns the report and writer together so an
+ordinary retry cannot accidentally send that suffix to a different writer. The
+lower-level `Report.send` still works with a caller-owned writer; the caller must
+keep using the same logical stream. Neither API flushes. Exact retry needs a
+sink that reports byte progress;
 the intended standard interface is [`io.ProgressWrite`](../../../core-design.md#buffered-writers-and-explicit-completion).
 Use the simpler `Write` interface when a caller needs a diagnostic or a fresh
 output attempt, not in-place resumption.

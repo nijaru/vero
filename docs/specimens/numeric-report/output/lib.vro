@@ -33,6 +33,7 @@ impl Report {
 
     pub fn sent(self: ref Self) -> int { self.cursor }
 
+    # After progress, keep using the same logical output stream.
     pub fn send[W: io.Writer](self: mut Self, writer: mut W)
         -> Result[void, io.WriteError] {
         match io.write_all(writer, self.bytes.view().slice(self.cursor, self.length)) {
@@ -45,5 +46,25 @@ impl Report {
                 Err(error)
             }
         }
+    }
+}
+
+# Keep the writer and its report cursor together across retry.
+pub struct Delivery[W: Writer] { report: Report, writer: W }
+
+impl[W: Writer] Delivery[W] {
+    pub fn new(state: ref totals.Totals, writer: W) -> Self {
+        Self { report: Report.new(state), writer }
+    }
+
+    pub fn sent(self: ref Self) -> int { self.report.sent() }
+
+    pub fn send(mut self: Self) -> Result[void, io.WriteError] {
+        self.report.send(mut self.writer)
+    }
+
+    # Explicitly give up the pairing, without writing or flushing.
+    pub fn into_parts(self: Self) -> (Report, W) {
+        (self.report, self.writer)
     }
 }

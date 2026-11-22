@@ -297,14 +297,16 @@ fn buffered_resume() -> bool {
 }
 
 fn resume_inside_sum() -> bool {
-    var report = output.Report.new(ref totals.Totals { count: 2, sum: 42 })
     var storage: Array[u8, output.CAPACITY] = [0; output.CAPACITY]
-    var sink = io.Memory.new(storage.view_mut(), Some(10), 0)
+    let sink = io.Memory.new(storage.view_mut(), Some(10), 0)
+    var delivery = output.Delivery.new(ref totals.Totals { count: 2, sum: 42 }, sink)
     let Err(io.WriteError { accepted: 10, kind: io.WriteKind.Refused }) =
-        report.send(mut sink) else { return false }
-    if report.sent() != 10 or sink.written() != 10 { return false }
+        delivery.send() else { return false }
+    if delivery.sent() != 10 { return false }
 
-    let Ok(()) = report.send(mut sink) else { return false }
+    var pending = delivery
+    let Ok(()) = pending.send() else { return false }
+    let (report, sink) = pending.into_parts()
     let len = sink.written()
     let _ = sink
     report.sent() == report.len() and len == report.len()
