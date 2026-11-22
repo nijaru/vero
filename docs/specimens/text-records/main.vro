@@ -367,6 +367,13 @@ fn recover_syntax() -> bool {
     missing and document.equal(recovered.find("name").unwrap().as_bytes(), b"ok")
 }
 
+# Prepare the next document before replacing the active one.
+fn reload(active: mut document.Document, incoming: Bytes)
+    -> Result[document.Document, document.Rejected] {
+    let next = document.Document.from_bytes(incoming)?
+    Ok(replace(active, next))
+}
+
 fn reload_with_copied_cache() -> bool {
     var input = match copy(b"a=old\nb=keep\npad=") {
         Ok(input) => { input },
@@ -399,11 +406,8 @@ fn reload_with_copied_cache() -> bool {
         Ok(incoming) => { incoming },
         Err(_) => { return false }
     }
-    let rejected = match document.Document.from_bytes(incoming) {
-        Err(rejected) => { rejected },
-        Ok(_) => { return false }
-    }
-    let document.Rejected { bytes: var refused, cause } = rejected
+    let Err(document.Rejected { bytes: var refused, cause }) = reload(mut current, incoming)
+        else { return false }
     let missing = match cause {
         document.Cause.Syntax(document.SyntaxError.MissingNewline(offset)) => { offset == 8 },
         _ => { false }
@@ -413,13 +417,10 @@ fn reload_with_copied_cache() -> bool {
         and document.equal(current.find("b").unwrap().as_bytes(), b"keep")
         and document.equal(first.as_bytes(), b"old")
         and document.equal(second.as_bytes(), b"keep")) { return false }
+    # Repair and submit the buffer returned by the failed reload.
     refused[2] = b'B'
-
-    let next = match load(b"a=new\nb=fresh\n") {
-        Some(next) => { next },
-        Option.None => { return false }
-    }
-    let old = replace(mut current, next)
+    let Ok(()) = refused.extend_from_slice(b"\nb=fresh\n") else { return false }
+    let Ok(old) = reload(mut current, refused) else { return false }
     var recovered = old.into_bytes()
     let old_size = recovered.len() == 8192
     recovered[2] = b'X'
@@ -427,14 +428,13 @@ fn reload_with_copied_cache() -> bool {
 
     let independent = (document.equal(first.as_bytes(), b"old")
         and document.equal(second.as_bytes(), b"keep")
-        and document.equal(current.find("a").unwrap().as_bytes(), b"new")
+        and document.equal(current.find("a").unwrap().as_bytes(), b"Broken")
         and document.equal(current.find("b").unwrap().as_bytes(), b"fresh"))
     let _ = first
     let remaining = document.equal(second.as_bytes(), b"keep")
     let _ = second
     (old_size and independent and remaining
-        and document.equal(current.find("a").unwrap().as_bytes(), b"new")
-        and document.equal(refused.view(), b"a=Broken"))
+        and document.equal(current.find("a").unwrap().as_bytes(), b"Broken"))
 }
 
 fn utf8_precedes_grammar() -> bool {
