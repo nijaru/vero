@@ -245,31 +245,28 @@ fn partial_write_retry() -> bool {
     valid_suffix and written == 2 and bytes[0] == 10 and bytes[1] == 20
 }
 
-fn error_with_prefix_retry() -> bool {
+fn error_with_prefix_retry(length: int) -> bool {
     var bytes: Array[u8, 8] = [0; 8]
     let sink = faults.PrefixError.new(io.Memory.new(bytes.view_mut(), None, 0))
     var output = io.Buffered.new(sink)
     let input: Array[u8, 2] = [10, 20]
 
-    match io.write_all(mut output, input.view()) {
-        Ok(_) => {},
-        Err(_) => { return false }
-    }
-
-    let failure = match output.into_flushed() {
-        Err(error) => { error },
-        Ok(_) => { return false }
-    }
-    let valid_suffix = failure.output.pending() == 1 and failure.output.sink().sink().written() == 1
+    let Ok(()) = io.write_all(mut output, input.view().slice(0, length)) else { return false }
+    let Err(failure) = output.into_flushed() else { return false }
+    let .Drain(io.WriteError { accepted: 1, kind: io.WriteKind.Refused }) = failure.error
+        else { return false }
+    let valid_suffix = failure.output.pending() == length - 1
+        and failure.output.sink().sink().written() == 1
+        and failure.output.sink().sink().flush_calls() == 0
 
     let sink = match failure.output.into_flushed() {
         Ok(value) => { value },
         Err(_) => { return false }
     }
-    let written = sink.sink().written()
+    let finished = sink.sink().written() == length and sink.sink().flush_calls() == 1
     let _ = sink
 
-    valid_suffix and written == 2 and bytes[0] == 10 and bytes[1] == 20
+    valid_suffix and finished and bytes[0] == 10 and bytes[1] == (if length == 2 { 20 } else { 0 })
 }
 
 fn empty_buffer_retries_flush() -> bool {
@@ -480,7 +477,8 @@ fn retry_refused_byte_without_reinserting() -> bool {
 fn main() -> i64 {
     if (success() and process_table() and retry_refused_byte_without_reinserting() and refused_item() and borrowed_refusal() and parse_error_returns_buffer()
         and truncated_read_keeps_boundary() and oversized_frame_keeps_boundary()
-        and partial_write_retry() and error_with_prefix_retry() and empty_buffer_retries_flush()
+        and partial_write_retry() and error_with_prefix_retry(1) and error_with_prefix_retry(2)
+        and empty_buffer_retries_flush()
         and completion_failure_destroys_success() and retained_pipeline()
         and retained_completion(abandon: false) and retained_completion(abandon: true)
         and collection_refusal() and collection_candidate()) {
