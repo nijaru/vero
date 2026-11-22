@@ -55,6 +55,14 @@ offset zero after the second match. The suffix is not a promise that the
 remaining pages are valid. Selection needs neither erased dispatch nor an
 allocated closure.
 
+`try_find_page` also lets the predicate refuse, for example when a caller's
+search budget runs out. The refusal carries the predicate's actual typed cause
+and the offset of the page it was asked to inspect. It is neither a miss nor a
+malformed page. The ordinary `find_page` adapts a Boolean predicate explicitly
+with `Ok`; `ScanError[never]` still permits malformed input but cannot contain a
+selection failure. Both entry points share one traversal implementation, and
+neither rewinds predicate state on error.
+
 The return is one ordinary `Result[Option[FoundPage], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
 offset via an inferred shared capture for the immediate call. `?` carries the

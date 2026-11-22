@@ -22,8 +22,8 @@ fn decode(input: ByteView) -> Result[Page, PageError] {
 
 const page_size: int = 6
 
-enum ScanCause { PartialPage, InvalidPage(PageError) }
-struct ScanError { offset: int, cause: ScanCause }
+enum ScanCause[E] { PartialPage, InvalidPage(PageError), Selection(E) }
+struct ScanError[E = never] { offset: int, cause: ScanCause[E] }
 
 struct FoundPage[origin image] {
     page: Page[origin image],
@@ -31,9 +31,9 @@ struct FoundPage[origin image] {
 }
 
 # The first match wins. A malformed page before it is an error, not a miss.
-fn find_page[origin image, F](input: ByteView[origin image], mut select: F)
-    -> Result[Option[FoundPage[origin image]], ScanError]
-where F: mut fn(ref Page) -> bool {
+fn try_find_page[origin image, F, E](input: ByteView[origin image], mut select: F)
+    -> Result[Option[FoundPage[origin image]], ScanError[E]]
+where F: mut fn(ref Page) -> Result[bool, E] {
     var offset = 0
     while offset < input.len() {
         if input.len() - offset < page_size {
@@ -43,12 +43,24 @@ where F: mut fn(ref Page) -> bool {
         let page = decode(input.slice(offset, end)).map_err(fn(cause) {
             ScanError { offset, cause: .InvalidPage(cause) }
         })?
-        if select(ref page) {
+        let matched = select(ref page).map_err(fn(cause) {
+            ScanError { offset, cause: .Selection(cause) }
+        })?
+        if matched {
             return Ok(Some(FoundPage { page, remaining: input.slice(end, input.len()) }))
         }
         offset = end
     }
     Ok(None)
+}
+
+fn find_page[origin image, F](input: ByteView[origin image], mut select: F)
+    -> Result[Option[FoundPage[origin image]], ScanError]
+where F: mut fn(ref Page) -> bool {
+    var checked = fn(ref page: Page) -> Result[bool, never] {
+        Ok(select(ref page))
+    }
+    try_find_page(input, mut checked)
 }
 
 fn starts_with(ref page: Page, key: u8) -> bool {
@@ -80,6 +92,20 @@ fn scan_cases() -> bool {
     let Err(short) = find_page(b"P\x00\x00...P", mut miss) else { return false }
     let ScanCause.PartialPage = short.cause else { return false }
     short.offset == page_size
+}
+
+enum Refusal { BudgetExhausted }
+
+fn selection_failure() -> bool {
+    var budget = 1
+    var select = fn(ref page: Page) -> Result[bool, Refusal] {
+        if budget == 0 { return Err(.BudgetExhausted) }
+        budget -= 1
+        Ok(starts_with(ref page, b'b'))
+    }
+    let Err(ScanError { offset: 6, cause: ScanCause.Selection(Refusal.BudgetExhausted) }) =
+        try_find_page(b"P\x00\x00...P\x00\x01b..X\x00\x00...", mut select) else { return false }
+    budget == 0
 }
 
 # Separate interface control: the view borrows input, not the output slot.
@@ -118,6 +144,7 @@ fn decode_cases() -> bool {
 fn main() -> i64 {
     assert(decode_cases())
     assert(scan_cases())
+    assert(selection_failure())
     assert(reuse_case())
     0
 }
