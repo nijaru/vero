@@ -12,9 +12,8 @@ missing payload. It keeps the output origin tied to the page, not the decoder
 or a local descriptor.
 
 `decode` is the ordinary interface: return the borrowed bytes and a scalar
-padding count together. `payload`, `decode`, and `find_page` take one borrowed
-input, so the written result types need [no repeated origin](../../core-design.md#origin-syntax-and-inference),
-even inside `Result[Option[Page], ScanError]`.
+padding count together. `payload` and `decode` take one borrowed input, so their
+result types need [no repeated origin](../../core-design.md#origin-syntax-and-inference).
 
 `reuse_case` separately exercises `inspect`, an adapter with two borrowed inputs.
 Here the origin is explicit: the result borrows the page, not the padding slot.
@@ -46,10 +45,12 @@ short-circuiting search, not validation of the entire image.
 
 The predicate can update caller state without owning the page. It is called once
 per successfully decoded page through the first match, never on a malformed page.
-The driver counts two visits and reads the count while still holding the returned
-page. Its result borrows only the image, not the predicate or the temporary page
-slot passed to it. Making selection generic does not require erased dispatch or
-an allocated closure.
+The search borrows the predicate rather than consuming it, so the caller can reuse
+the same state across searches and keep an earlier match live. That makes `image`
+worth naming: the result borrows only the image, not the predicate or the temporary
+page slot passed to it. Failure offsets are relative to the supplied view, so the
+bad tag at offset 12 in the full image is at offset zero in the suffix. Making
+selection generic does not require erased dispatch or an allocated closure.
 
 The return is one ordinary `Result[Option[Page], ScanError]`: neither absence nor
 an invalid page is hidden in a sentinel. `map_err` captures the current scalar
