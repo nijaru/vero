@@ -68,8 +68,13 @@ expectations, not evidence that generated calls are inlined or equally fast.
 
 These are explicit survivor policies, not transaction or replay promises. Count/Sum
 identify where formatting refused; they are not whole-report byte offsets. An
-accepted prefix may already exist. Returning Summary does not make resubmitting
-the whole report safe, and flush is not a durability certificate.
+accepted prefix may end inside the reported stage, so even resubmitting just
+that stage is not safe. `Write.Error` need not expose progress; even when it
+does, that progress can be relative to a single fragment emitted by `print_to`,
+not the whole line. For exact resumption, an API needs to retain the unaccepted
+encoded bytes or a continuation with equivalent state. Returning `Summary`
+preserves the work for inspection or writing to a fresh sink, not for appending
+to a partial report. Flush is not a durability certificate.
 
 [workflow.vro](workflow.vro) joins these boundaries using an adapter from the
 existing memory Writer to standard io.Write/io.Output. The adapter preserves each
@@ -85,7 +90,7 @@ than imposing stdout or IoError:
 | write_only_output | The caller retains Summary `(1,25)` while a Write-only sink receives exactly `count: 1\nsum: 25\n` (17 bytes), through forward_summary and write_summary. No invented flush implementation, allocation or extra error channel is needed |
 | configured_output | Input 10,25; Budget1 then Minimum20 spends its only visit on 10, so output is exactly `count: 0\nsum: 0\n`, not the count 1/sum 25 from a fresh threshold-only computation. Document still answers b=25. First flush refuses; second succeeds, with two flush calls and unchanged accepted bytes. The same plan rejects a later 30 |
 | failed_summary_retains_work | Input u64-max,1 under Budget2 fails Sum at row 2, retaining count 1/sum u64-max and the actual document. Both policy visits occurred; later 30 is rejected. No bytes or flush calls occur |
-| failed_output_retains_work | Minimum20 then Budget1 computes count 1/sum 25. Output accepts exactly `count: 1\n`, then refuses at Sum with accepted 0 for that write attempt. The caller still owns Document; the error owns Summary. No flush occurs. The continuing exhausted plan rejects a later 30 |
+| failed_output_retains_work | Minimum20 then Budget1 computes count 1/sum 25. Output accepts exactly `count: 1\nsu`, then refuses inside Sum. The case does not depend on which formatting fragment carried the refusal. The caller still owns Document; the error owns Summary. No flush occurs. The continuing exhausted plan rejects a later 30 |
 
 The fixture-copy helper is itself fallible; construction failures propagate rather
 than becoming unwrap traps. These source controls do not force allocator refusal

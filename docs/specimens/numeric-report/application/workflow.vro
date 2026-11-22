@@ -142,7 +142,7 @@ fn failed_output_retains_work() -> Result[bool, WorkflowError] {
     ]).map_err(.Configure)?
     var storage: Array[u8, 64] = [0; 64]
     var output = TestOutput {
-        writer: memory.Memory.new(storage.view_mut(), Some(9), 0),
+        writer: memory.Memory.new(storage.view_mut(), Some(11), 0),
     }
     let (summary, failure) = match report_document(ref document, mut keep, mut output) {
         Err(ReportFailure.Output { summary, failure }) => (summary, failure),
@@ -152,7 +152,7 @@ fn failed_output_retains_work() -> Result[bool, WorkflowError] {
     let OutputFailure { stage, error } = failure
     let refused = match (stage, error) {
         (OutputStage.Sum, MemoryFailure.Write(memory.WriteError {
-            accepted: 0, kind: memory.WriteKind.Refused,
+            accepted: _, kind: memory.WriteKind.Refused,
         })) => true,
         _ => false,
     }
@@ -163,5 +163,5 @@ fn failed_output_retains_work() -> Result[bool, WorkflowError] {
     let _ = output
     Ok(refused and has_second_value(ref document) and same_summary(summary, 1, 25)
         and same_summary(selected, 0, 0) and flushes == 0
-        and records.equal(storage.view().slice(0, written), b"count: 1\n"))
+        and records.equal(storage.view().slice(0, written), b"count: 1\nsu"))
 }
