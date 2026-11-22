@@ -34,6 +34,10 @@ where F: consume fn() -> E {
 enum LoadError[T, E] {
     Read(E),
     Utf8 { input: Input[T], cause: Utf8Error },
+    Document(DocumentError[T]),
+}
+
+enum DocumentError[T] {
     Parse { source: text.TextBuilder, state: T, cause: decimal.ParseError },
     Limit(LimitError[T]),
 }
@@ -59,11 +63,11 @@ fn finish[T, E](input: Input[T], limit: u64) -> Result[Document[T], LoadError[T,
     let source = text.TextBuilder.from_bytes(bytes) catch text.InvalidText { bytes, error } => {
         return Err(.Utf8 { input: Input { bytes, state }, cause: error })
     }
-    parse_validated(source, state, limit)
+    parse_validated(source, state, limit).map_err(.Document)
 }
 
-fn parse_validated[T, E = never](source: text.TextBuilder, state: T, limit: u64)
-    -> Result[Document[T], LoadError[T, E]] {
+fn parse_validated[T](source: text.TextBuilder, state: T, limit: u64)
+    -> Result[Document[T], DocumentError[T]] {
     let value = decimal.parse(source.view()) catch cause => {
         return Err(.Parse { source, state, cause })
     }
@@ -130,7 +134,7 @@ fn recover_utf8() -> bool {
 
 fn recover_parse() -> bool {
     var drops: int = 0
-    let Err(.Parse { source, state, cause }) = load_memory(make_input(b"4x", mut drops), 100)
+    let Err(.Document(.Parse { source, state, cause })) = load_memory(make_input(b"4x", mut drops), 100)
         else { return false }
     let .BadDigit(index) = cause else { return false }
     if index != 1 or source.as_bytes()[index] != b'x' { return false }
@@ -144,7 +148,7 @@ fn recover_parse() -> bool {
 
 fn recover_without_revalidation() -> bool {
     var drops = 0
-    let Err(.Parse { source: var source, state, cause: decimal.ParseError.Empty }) =
+    let Err(.Document(.Parse { source: var source, state, cause: decimal.ParseError.Empty })) =
         load_memory(make_input(b"", mut drops), 100) else { return false }
     let Ok(()) = source.append("42") else { return false }
     let Ok(document) = parse_validated(source, state, 100) else { return false }
@@ -155,7 +159,7 @@ fn recover_without_revalidation() -> bool {
 
 fn recover_limit() -> bool {
     var drops: int = 0
-    let Err(.Limit(LimitError { document, limit })) = load_memory(make_input(b"99", mut drops), 42)
+    let Err(.Document(.Limit(LimitError { document, limit }))) = load_memory(make_input(b"99", mut drops), 42)
         else { return false }
     if document.value != 99 or limit != 42 { return false }
     let Ok(document) = validate(document, 100) else { return false }
