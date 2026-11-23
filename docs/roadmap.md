@@ -250,11 +250,20 @@ public fact and its producer/consumer before choosing a representation change.
 
 ### First-delivery admission
 
-The first complete delivery is the ownership/data/abstraction core, not the full
-eventual surface. Staging here is delivery order, not deletion: [core
-design](core-design.md) remains the eventual-meaning owner.
+The first usable delivery lets an author build, test, and change a small project
+without working around unfinished ownership or error semantics. Prioritize modules,
+ordinary data and control flow, safe ownership and borrowing, deterministic cleanup,
+and enough generics, traits, closures, collections, text, and I/O to build reusable
+libraries. Keep source builds reproducible with local dependencies before adding a
+registry. [Core design](core-design.md) still owns the intended language.
 
-| Admit to the first delivery | Later delivery after its prerequisites are qualified |
+The left column identifies work to qualify for the ownership/data/abstraction core,
+not a checklist for the first usable delivery. Bring advanced families, opaque
+results, and other extensions into that delivery only when a project demonstrates a
+need the ordinary core cannot meet well. Evaluate their language contracts early
+without making their implementation a milestone dependency by default.
+
+| Core qualification routes | Beyond those routes |
 |---|---|
 | Ownership, explicit references, loans, unknown-T destruction/replacement, Drop publication | Broader recursive shapes beyond admitted matching |
 | Positive `@derive(Copy)`, `@must_use`, unused-value warning | Operator traits, compound assignment and closed Equal/Debug entries in `@derive` |
@@ -295,6 +304,12 @@ fixtures. The [resource examples](../examples/README.md#borrowed-resources-and-o
 cover smaller handoff and cleanup routes; passing them does not qualify the complete
 design specimens. Measure the larger hooked lender's checker cost without
 narrowing its public contract or inferring private resource fates.
+
+Use the records project to walk first use from a clean source tree: format, check,
+build, run, and extract the parser into a reusable library without changing behavior.
+Check both the library by itself and its callers. Then use an independently authored
+project from another domain to challenge the baseline. Prefer real dependency and
+refactoring demands over another specimen assembled around the feature list.
 
 ## Development feedback throughout migration
 

@@ -174,6 +174,11 @@ views, and temporary-backed cleanup.
 records/main.vro reads a bounded file, transfers input to the parser, and prints the
 count and borrowed keys. records/query.vro looks up a key and prints its value. Both
 use records/rows.vro (owned input and offsets) and records/report.vro (parse failures).
+`vero check examples/records/rows.vro` checks the parser on its own; a library
+root does not need `main`. To move that file into a library subdirectory today,
+update each caller’s relative import to name the `.vro` file explicitly, such as
+`import "lib/rows.vro"`. The compiler does not resolve a directory import to its
+`lib.vro` yet.
 They are the CPU qualification workload; [conformance](../docs/conformance.md) owns
 which exact revisions/routes were run.
 
