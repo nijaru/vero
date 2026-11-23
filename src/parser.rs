@@ -268,8 +268,23 @@ impl<'a> Parser<'a> {
         };
         self.separators();
         while !self.at(&Kind::Eof) {
-            if let Some(start) = self.eat(&Kind::Import) {
-                let (path, path_end) = if matches!(self.peek().kind, Kind::Text(_)) {
+            let reexport = self.at(&Kind::Pub)
+                && self
+                    .tokens
+                    .as_slice()
+                    .get(1)
+                    .is_some_and(|token| token.kind == Kind::Import);
+            if self.at(&Kind::Import) || reexport {
+                let start = self.bump().span;
+                if reexport {
+                    self.bump();
+                }
+                let (path, path_end) = if reexport {
+                    let (module, _) = self.name()?;
+                    self.expect(&Kind::Dot, "expected a member of an imported module")?;
+                    let (member, end) = self.name()?;
+                    (ImportPath::Reexport { module, member }, end)
+                } else if matches!(self.peek().kind, Kind::Text(_)) {
                     let token = self.bump();
                     let Kind::Text(bytes) = token.kind else {
                         unreachable!()

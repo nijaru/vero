@@ -136,6 +136,7 @@ pub enum ImportPath {
     File(String),
     Standard(Vec<String>),
     Dependency(String),
+    Reexport { module: String, member: String },
 }
 
 #[derive(Clone, Debug)]

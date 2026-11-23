@@ -38,7 +38,7 @@ pub(crate) struct Input {
     pub standard: Option<crate::stdlib::Module>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Symbol {
     Alias(usize),
     Record(usize),
@@ -209,6 +209,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
             }
         }
     }
+    resolve_exports(inputs, module_owners, &mut symbols)?;
     for (file, input) in inputs.iter().enumerate() {
         let namespace = &symbols[module_owners[file]];
         if let Some((alias, declaration)) = input
@@ -604,6 +605,100 @@ impl Names<'_> {
         }
         Ok(declaration.symbol)
     }
+}
+
+fn resolve_exports(
+    inputs: &[Input],
+    owners: &[usize],
+    symbols: &mut [BTreeMap<String, Declaration>],
+) -> Result<()> {
+    struct Export<'a> {
+        destination: usize,
+        name: &'a str,
+        source: usize,
+        member: &'a str,
+        span: Span,
+    }
+    let mut ready = std::collections::VecDeque::new();
+    let mut waiting: BTreeMap<(_, _), Vec<_>> = BTreeMap::new();
+    for (file, input) in inputs.iter().enumerate() {
+        for import in &input.syntax.imports {
+            let ast::ImportPath::Reexport { module, member } = &import.path else {
+                continue;
+            };
+            let name = import.alias.as_deref().unwrap_or(member);
+            if reserved_name(name) || name == "main" {
+                return Err(Diagnostic::new(
+                    import.span,
+                    "N001",
+                    format!("reserved export name {name}"),
+                ));
+            }
+            let source = *input.imports.get(module).ok_or_else(|| {
+                Diagnostic::new(import.span, "N002", format!("unknown module {module}"))
+            })?;
+            let export = Export {
+                destination: owners[file],
+                name,
+                source: owners[source],
+                member,
+                span: import.span,
+            };
+            if symbols[export.source].contains_key(export.member) {
+                ready.push_back(export);
+            } else {
+                waiting
+                    .entry((export.source, export.member))
+                    .or_default()
+                    .push(export);
+            }
+        }
+    }
+    // Wake edges when their source binding is installed. No declaration is
+    // copied into a new nominal owner, and each edge is checked at most once.
+    while let Some(export) = ready.pop_front() {
+        let declaration = symbols[export.source][export.member];
+        if !declaration.public {
+            return Err(Diagnostic::new(
+                export.span,
+                "N003",
+                format!("cannot re-export private declaration {}", export.member),
+            ));
+        }
+        match symbols[export.destination].entry(export.name.to_owned()) {
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(Declaration {
+                    span: export.span,
+                    ..declaration
+                });
+                if let Some(edges) = waiting.remove(&(export.destination, export.name)) {
+                    ready.extend(edges);
+                }
+            }
+            std::collections::btree_map::Entry::Occupied(entry)
+                if entry.get().symbol != declaration.symbol =>
+            {
+                return Err(Diagnostic::new(
+                    export.span,
+                    "N001",
+                    format!("conflicting export {}", export.name),
+                )
+                .related(entry.get().span, "previous declaration"));
+            }
+            _ => {}
+        }
+    }
+    if let Some(export) = waiting.into_values().flatten().next() {
+        return Err(Diagnostic::new(
+            export.span,
+            "N002",
+            format!(
+                "cannot resolve exported member {} (missing declaration or cyclic re-export)",
+                export.member
+            ),
+        ));
+    }
+    Ok(())
 }
 
 fn result(ok: Ty, error: Ty) -> Ty {

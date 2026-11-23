@@ -175,8 +175,9 @@ The `list` module reads a bounded file and prints the count and borrowed keys.
 The `lookup` module prints the value for a key. Both use a local `parser` project
 (owned input and offsets) and the sibling `report` module (parse errors). The
 application's `vero.toml` declares the parser dependency, and `import parser`
-uses its public interface. The parser's private key helper lives in a separate
-source file in the same module. Check the library alone with
+uses its public interface. `parser/api.vro` re-exports selected declarations from
+the parser's `index` module without exposing that module's path to callers.
+The key helper is private to `index`, even though it lives in a separate file. Check the library alone with
 `vero check examples/records/parser`. From `examples/records`,
 `vero check` checks the default `list` entry and `vero run -- input.txt` runs it.
 `vero test` runs the parser's integration test through its public API. Run

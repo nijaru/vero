@@ -34,7 +34,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
     let source = records_root().join("list");
     let checked = records_cli("check").arg(&source).output().unwrap();
-    expect(&checked, 0, b"checked 8 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 9 source file(s)\n", b"");
     let binary = build_records(&directory, "list");
     for (name, input, status, expected) in [
         (
@@ -147,9 +147,9 @@ fn records_module(directory: &Directory) {
     directory.write(
         "rows.vro",
         concat!(
-            include_str!("../../examples/records/parser/index.vro"),
+            include_str!("../../examples/records/parser/index/index.vro"),
             "\n",
-            include_str!("../../examples/records/parser/key.vro")
+            include_str!("../../examples/records/parser/index/key.vro")
         ),
     );
 }

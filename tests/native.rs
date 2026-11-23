@@ -1901,6 +1901,46 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     );
 }
 
+#[test]
+fn project_reexports_preserve_canonical_types_and_privacy() {
+    let directory = Directory::new();
+    directory.write("app/vero.toml", "[dependencies]\napi = \"../lib\"\n");
+    directory.write("lib/vero.toml", "name = \"example.lib\"\n");
+    let facade = directory.write("lib/facade.vro", "import \"bridge\"\npub import bridge.Row as Record\npub import bridge.new\npub import bridge.new\n");
+    directory.write("lib/bridge/exports.vro", "import \"../impl\" as implementation\npub import implementation.Row\npub import implementation.new\n");
+    directory.write("lib/impl/row.vro", "pub struct Row { value: I64 }\nimpl Row { pub fn get(self: ref Row) -> I64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> I64 { 1 }");
+    let main = directory.write(
+        "app/main.vro",
+        "import api\nfn main() -> I64 { let row: api.Record = api.new()\nrow.get() - 42 }",
+    );
+    expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
+    fs::write(&main, "import api\nfn main() -> I64 { api.new().value }").unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("private"));
+
+    fs::write(
+        &facade,
+        "import \"impl\" as implementation\npub import implementation.hidden",
+    )
+    .unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr)
+            .contains("cannot re-export private declaration hidden")
+    );
+
+    fs::write(&facade, "import \"bridge\"\npub import bridge.Row\n").unwrap();
+    directory.write(
+        "lib/bridge/exports.vro",
+        "import \"..\" as parent\npub import parent.Row\n",
+    );
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cyclic re-export"));
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn project_selects_only_host_os_sources() {
