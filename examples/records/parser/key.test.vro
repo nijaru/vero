@@ -1,0 +1,6 @@
+fn main() -> I64 {
+    if key_byte(65) and key_byte(95) and not key_byte(61) {
+        return 0
+    }
+    1
+}

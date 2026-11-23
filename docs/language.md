@@ -139,15 +139,18 @@ own `vero.toml`; two loaded projects cannot claim the same name. `import records
 (or `import records as rows`) exposes only the public declarations in the
 dependency's `source-root` module, not its default entry or internal directories.
 Aliases for the same project share type identity. There is no registry, version
-solver, or member import/re-export support yet. Build-specific source selection
-within a module is not implemented. Projects can declare integration tests with
+solver, or member import/re-export support yet. Projects can declare tests with
 `tests = ["tests/parser", "tests/output"]` in `vero.toml`. Each path names a
 separate module directory relative to `source-root`. `vero test` runs the declared
 modules in order, without arguments and with the manifest directory as their
 working directory. Each must have a `main` that exits zero on success. It stops at the first build or execution failure. Use `--project` to
 select the manifest from elsewhere. Declaring a test does not add its files to
-the application graph. Tests have ordinary module visibility; there is no
-in-module test discovery or test-only access privilege. `--source-root` is for source trees
+the application graph. Files ending in `.test.vro` are included only in the
+module selected as a test target, not its imported modules. They share the target
+module's private declarations. A library can supply its test `main` in one of
+these files; an application with an existing `main` should use a separate test
+module. There is no per-function test discovery or platform-source selection.
+`--source-root` is for source trees
 without `vero.toml`; it cannot absorb a declared project. `--source-root` and
 `--project` are mutually exclusive.
 Use `check --list-sources` to print the actual checked input paths instead of a

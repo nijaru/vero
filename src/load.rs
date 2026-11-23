@@ -40,10 +40,15 @@ pub(crate) fn file(path: &Path) -> Result<Graph, String> {
 }
 
 pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
-    load_project(root, target, None)
+    load_project(root, target, None, false)
 }
 
-fn load_project(root: &Path, target: &Path, config: Option<Project>) -> Result<Graph, String> {
+fn load_project(
+    root: &Path,
+    target: &Path,
+    config: Option<Project>,
+    test: bool,
+) -> Result<Graph, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("cannot open source root {}: {error}", root.display()))?;
@@ -65,10 +70,17 @@ fn load_project(root: &Path, target: &Path, config: Option<Project>) -> Result<G
                 target.display()
             ));
         }
+        if is_test_source(&target) {
+            return Err(format!(
+                "{} is a test source; declare its directory in tests and use vero test",
+                target.display()
+            ));
+        }
         target.parent().expect("canonical source parent")
     };
     let mut loader = Loader {
         root: Some(root),
+        test_module: test.then(|| directory.to_owned()),
         ..Loader::default()
     };
     if let Some(config) = config {
@@ -82,6 +94,11 @@ fn load_project(root: &Path, target: &Path, config: Option<Project>) -> Result<G
 }
 
 const MANIFEST: &str = "vero.toml";
+
+fn is_test_source(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.as_encoded_bytes().ends_with(b".test.vro"))
+}
 
 fn find_manifest(directory: &Path) -> Result<Option<PathBuf>, String> {
     for parent in directory.ancestors() {
@@ -159,7 +176,7 @@ pub(crate) fn selected_project(
         })?),
     };
     let root = config.root.clone();
-    let graph = load_project(&root, &target, Some(config))?;
+    let graph = load_project(&root, &target, Some(config), false)?;
     Ok(Some((manifest, graph)))
 }
 
@@ -199,7 +216,7 @@ pub(crate) fn tests(
     Ok(crate::TestPlan {
         working_directory: manifest.parent().unwrap().to_owned(),
         targets: targets.into_iter().map(move |target| {
-            let graph = load_project(&config.root, &target, Some(config.clone()));
+            let graph = load_project(&config.root, &target, Some(config.clone()), true);
             (target, graph)
         }),
     })
@@ -352,6 +369,7 @@ struct Loader {
     project: Option<Project>,
     project_names: BTreeMap<String, PathBuf>,
     directories: BTreeMap<PathBuf, usize>,
+    test_module: Option<PathBuf>,
     standard: BTreeMap<stdlib::Module, usize>,
 }
 
@@ -497,10 +515,13 @@ impl Loader {
             let mut files = Vec::new();
             for entry in fs::read_dir(&path)? {
                 let entry = entry?;
-                if entry.path().extension() == Some(OsStr::new("vro"))
+                let file = entry.path();
+                if file.extension() == Some(OsStr::new("vro"))
                     && entry.file_type()?.is_file()
+                    && (!is_test_source(&file)
+                        || self.test_module.as_deref() == Some(path.as_path()))
                 {
-                    files.push(entry.path());
+                    files.push(file);
                 }
             }
             files.sort();

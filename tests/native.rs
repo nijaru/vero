@@ -1897,7 +1897,18 @@ fn declared_test_modules_run_independently_and_report_failure() {
         "entry = \"app\"\ntests = [\"tests/passes\", \"tests/fails\"]",
     );
     directory.write("project/app/main.vro", "fn main() -> I64 { 0 }");
-    directory.write("project/tests/passes/main.vro", "fn main() -> I64 { 0 }");
+    directory.write(
+        "project/tests/passes/helper.vro",
+        "fn private() -> I64 { 0 }",
+    );
+    let companion = directory.write(
+        "project/tests/passes/main.test.vro",
+        "import \"../../app\"\nfn main() -> I64 { private() }",
+    );
+    directory.write("project/app/never.test.vro", "not valid source");
+    let out = cli().arg("check").arg(&companion).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("is a test source"));
     directory.write("project/tests/fails/main.vro", "fn main() -> I64 { 7 }");
     let unselected = directory.write("project/tests/untargeted/main.vro", "not valid source");
     let out = cli()
