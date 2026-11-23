@@ -21,6 +21,8 @@ enum Commands {
     Build(Build),
     /// Build and run natively; program arguments follow --.
     Run(Run),
+    /// Run the project’s declared executable test modules.
+    Test(Test),
 }
 
 #[derive(Args)]
@@ -76,6 +78,13 @@ struct Run {
     source: Option<PathBuf>,
     #[usage(double_dash = "required")]
     arguments: Vec<OsString>,
+}
+
+#[derive(Args)]
+struct Test {
+    /// Select a vero.toml project instead of discovering one from the working directory.
+    #[usage(long, value_hint = usage::ValueHint::FilePath)]
+    project: Option<PathBuf>,
 }
 
 fn compile(
@@ -144,6 +153,21 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             )?;
             report_warnings(&compilation);
             vero::build(&compilation, &command.out)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Commands::Test(command) => {
+            let plan = vero::compile_tests(command.project.as_deref())?;
+            for (path, compilation) in plan.targets {
+                let compilation =
+                    compilation.map_err(|error| format!("test {}: {error}", path.display()))?;
+                report_warnings(&compilation);
+                let status = vero::run_in(&compilation, &[], Some(&plan.working_directory))
+                    .map_err(|error| format!("test {}: {error}", path.display()))?;
+                if !status.success() {
+                    return Err(format!("test {} failed: {status}", path.display()));
+                }
+                println!("ok {}", path.display());
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Run(command) => {

@@ -1890,6 +1890,41 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn declared_test_modules_run_independently_and_report_failure() {
+    let directory = Directory::new();
+    let manifest = directory.write(
+        "project/vero.toml",
+        "entry = \"app\"\ntests = [\"tests/passes\", \"tests/fails\"]",
+    );
+    directory.write("project/app/main.vro", "fn main() -> I64 { 0 }");
+    directory.write("project/tests/passes/main.vro", "fn main() -> I64 { 0 }");
+    directory.write("project/tests/fails/main.vro", "fn main() -> I64 { 7 }");
+    let unselected = directory.write("project/tests/untargeted/main.vro", "not valid source");
+    let out = cli()
+        .arg("check")
+        .arg("--project")
+        .arg(&manifest)
+        .arg("--list-sources")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("/tests/"));
+
+    let out = cli()
+        .current_dir(unselected.parent().unwrap())
+        .arg("test")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("tests/passes"));
+    let diagnostic = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        diagnostic.contains("tests/fails") && diagnostic.contains('7'),
+        "{diagnostic}"
+    );
+}
+
+#[test]
 fn project_discovery_rejects_invalid_roots_without_falling_back() {
     let directory = Directory::new();
     let target = directory.write("project/main.vro", "fn main() -> I64 { 0 }");

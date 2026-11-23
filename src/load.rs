@@ -95,17 +95,11 @@ fn find_manifest(directory: &Path) -> Result<Option<PathBuf>, String> {
     Ok(None)
 }
 
-pub(crate) fn selected_project(
+fn project_manifest(
     target: Option<&Path>,
     explicit: Option<&Path>,
-) -> Result<Option<(PathBuf, Graph)>, String> {
-    let target = target
-        .map(|path| {
-            path.canonicalize()
-                .map_err(|error| format!("cannot open {}: {error}", path.display()))
-        })
-        .transpose()?;
-    let manifest = if let Some(explicit) = explicit {
+) -> Result<Option<PathBuf>, String> {
+    if let Some(explicit) = explicit {
         if explicit.file_name() != Some(OsStr::new(MANIFEST)) {
             return Err(format!(
                 "expected a {MANIFEST} project file: {}",
@@ -116,13 +110,14 @@ pub(crate) fn selected_project(
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        parent
+        let manifest = parent
             .canonicalize()
             .map_err(|error| format!("cannot open {}: {error}", parent.display()))?
-            .join(MANIFEST)
+            .join(MANIFEST);
+        Ok(Some(manifest))
     } else {
         let cwd;
-        let directory = match target.as_deref() {
+        let directory = match target {
             Some(path) if path.is_dir() => path,
             Some(path) => path.parent().expect("canonical source parent"),
             None => {
@@ -132,11 +127,26 @@ pub(crate) fn selected_project(
                 &cwd
             }
         };
-        match find_manifest(directory)? {
-            Some(manifest) => manifest,
-            None if target.is_some() => return Ok(None),
-            None => return Err("no project found; supply a source target or --project".into()),
-        }
+        find_manifest(directory)
+    }
+}
+
+pub(crate) fn selected_project(
+    target: Option<&Path>,
+    explicit: Option<&Path>,
+) -> Result<Option<(PathBuf, Graph)>, String> {
+    let target = target
+        .map(|path| {
+            path.canonicalize()
+                .map_err(|error| format!("cannot open {}: {error}", path.display()))
+        })
+        .transpose()?;
+    let Some(manifest) = project_manifest(target.as_deref(), explicit)? else {
+        return if target.is_some() {
+            Ok(None)
+        } else {
+            Err("no project found; supply a source target or --project".into())
+        };
     };
     let config = read_project(manifest.clone())?;
     let target = match target {
@@ -153,6 +163,48 @@ pub(crate) fn selected_project(
     Ok(Some((manifest, graph)))
 }
 
+// Each test is an independent executable module, never an input to the
+// application's entry graph merely by being declared here.
+pub(crate) fn tests(
+    explicit: Option<&Path>,
+) -> Result<crate::TestPlan<impl Iterator<Item = crate::TestTarget<Graph>>>, String> {
+    let manifest = project_manifest(None, explicit)?.ok_or("no project found; use --project")?;
+    let config = read_project(manifest.clone())?;
+    if config.tests.is_empty() {
+        return Err(format!("{}: no test targets declared", manifest.display()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut targets = Vec::new();
+    for test in &config.tests {
+        let target = config.root.join(test).canonicalize().map_err(|error| {
+            format!(
+                "{}: cannot open test target {test}: {error}",
+                manifest.display()
+            )
+        })?;
+        if !target.is_dir() {
+            return Err(format!(
+                "{}: test target must be a module directory: {test}",
+                manifest.display()
+            ));
+        }
+        if !seen.insert(target.clone()) {
+            return Err(format!(
+                "{}: duplicate test module: {test}",
+                manifest.display()
+            ));
+        }
+        targets.push(target);
+    }
+    Ok(crate::TestPlan {
+        working_directory: manifest.parent().unwrap().to_owned(),
+        targets: targets.into_iter().map(move |target| {
+            let graph = load_project(&config.root, &target, Some(config.clone()));
+            (target, graph)
+        }),
+    })
+}
+
 #[derive(Clone)]
 struct Project {
     manifest: PathBuf,
@@ -160,6 +212,7 @@ struct Project {
     entry: Option<String>,
     name: Option<String>,
     dependencies: BTreeMap<String, PathBuf>,
+    tests: Vec<String>,
 }
 
 fn read_project(manifest: PathBuf) -> Result<Project, String> {
@@ -180,6 +233,7 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
     let mut entry = None;
     let mut name = None;
     let mut dependencies = BTreeMap::new();
+    let mut tests = Vec::new();
     for (key, value) in document.iter() {
         match key {
             "source-root" => {
@@ -213,6 +267,26 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
                         })?
                         .to_owned(),
                 );
+            }
+            "tests" => {
+                let array = value.as_array().ok_or_else(|| {
+                    format!(
+                        "{}: tests must be an array of relative module paths",
+                        manifest.display()
+                    )
+                })?;
+                for value in array {
+                    let path = value
+                        .as_str()
+                        .filter(|path| !path.is_empty() && !Path::new(path).is_absolute())
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: test target must be a nonempty relative path",
+                                manifest.display()
+                            )
+                        })?;
+                    tests.push(path.to_owned());
+                }
             }
             "dependencies" => {
                 let table = value.as_table_like().ok_or_else(|| {
@@ -265,6 +339,7 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
         entry: entry.map(str::to_owned),
         name,
         dependencies,
+        tests,
     })
 }
 

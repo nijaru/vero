@@ -134,6 +134,26 @@ pub fn compile_target(
     }
 }
 
+pub struct TestPlan<I> {
+    pub working_directory: PathBuf,
+    pub targets: I,
+}
+
+pub type TestTarget<T> = (PathBuf, Result<T, String>);
+
+/// Check each explicitly declared test module as an independent executable target.
+pub fn compile_tests(
+    project: Option<&Path>,
+) -> Result<TestPlan<impl Iterator<Item = TestTarget<Compilation>>>, String> {
+    let plan = load::tests(project)?;
+    Ok(TestPlan {
+        working_directory: plan.working_directory,
+        targets: plan
+            .targets
+            .map(|(path, graph)| (path, graph.and_then(compile_graph))),
+    })
+}
+
 fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {
     let program = check::check_modules(&graph.inputs, &graph.module_owners)
         .map_err(|error| source::render(&graph.sources, &error))?;
@@ -182,10 +202,23 @@ pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
 }
 
 pub fn run(compilation: &Compilation, arguments: &[OsString]) -> Result<ExitStatus, String> {
+    run_in(compilation, arguments, None)
+}
+
+/// Run a native program with an optional child working directory.
+pub fn run_in(
+    compilation: &Compilation,
+    arguments: &[OsString],
+    cwd: Option<&Path>,
+) -> Result<ExitStatus, String> {
     let staging = Temporary::new(&std::env::temp_dir())?;
     let output = staging.0.join("program");
     build(compilation, &output)?;
-    Command::new(&output)
+    let mut command = Command::new(&output);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    command
         .args(arguments)
         .status()
         .map_err(|error| format!("cannot execute native program: {error}"))

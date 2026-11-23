@@ -179,6 +179,7 @@ uses its public interface. The parser's private key helper lives in a separate
 source file in the same module. Check the library alone with
 `vero check examples/records/parser`. From `examples/records`,
 `vero check` checks the default `list` entry and `vero run -- input.txt` runs it.
+`vero test` runs the parser's integration test through its public API.
 
 ```sh
 cargo run --locked -- check examples/records/list

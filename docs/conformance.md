@@ -35,6 +35,7 @@ Exercise the actual records CLI:
 cargo run --locked -- check examples/records/list
 cargo run --locked -- run examples/records/list -- examples/records/input.txt
 cargo run --locked -- run examples/records/lookup -- examples/records/input.txt mode
+cargo run --locked -- test --project examples/records/vero.toml
 ```
 
 The local directory-module route is exercised by

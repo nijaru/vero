@@ -1,0 +1,23 @@
+import parser
+
+fn main() -> Result[I64, IoError] {
+    let input = read_file(b"input.txt", 1048576)?
+    let Ok(records) = parser.parse(input) else {
+        return Ok(1)
+    }
+    let parser.Lookup.Found(entry) = records.find(b"mode") else {
+        return Ok(1)
+    }
+    if records.count() != 3 or entry.value.len() != 3 {
+        return Ok(1)
+    }
+    let expected = b"cpu"
+    var index = 0
+    while index < expected.len() {
+        if entry.value.at(index) != expected.at(index) {
+            return Ok(1)
+        }
+        index = index + 1
+    }
+    Ok(0)
+}

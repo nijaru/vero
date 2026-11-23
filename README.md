@@ -71,6 +71,7 @@ current reference rules, accepted design, and implementation details.
   after successful parsing/staging. Formatting does not load imports.
 - build SOURCE [-o PATH] installs a native binary, default a.out.
 - run SOURCE -- ARGUMENTS builds/runs and forwards arguments and exit status.
+- test runs the executable test modules declared by the project.
 
 Failed checks/builds preserve an existing output. RUSTC selects the compiler used for
 the standalone runtime. The [backend](docs/backend.md) documents installation and
