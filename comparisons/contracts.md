@@ -1297,6 +1297,27 @@ but cannot distinguish tests, mutually exclusive implementations, and stale
 build artifacts. Inspectable membership preserves the useful parts of each.
 These probes do not qualify Vero loading or select its tooling syntax.
 
+#### Project selection without a root flag on every command
+
+A local Cargo 1.100.0 probe found the enclosing `Cargo.toml` from a source
+subdirectory, found no manifest from an unrelated directory, and selected the
+same project from there when given `--manifest-path`. A Go 1.27.4 probe with
+`GOWORK=off` selected different `go.mod` files when run at an outer module and
+at a nested module. See [Cargo's project lookup](https://doc.rust-lang.org/cargo/commands/cargo-locate-project.html)
+and [Go module roots](https://go.dev/ref/mod#modules-overview). Both approaches
+make a declared project cheap to select locally and allow an explicit selection
+when a tool is invoked from elsewhere. Neither requires guessing the project from
+version control or from the files its imports happen to reach.
+
+Vero also has source-path commands. If project discovery always starts at the
+working directory, `check /path/to/project/parser` can pick an unrelated
+project. If discovery starts at the named target, both a terminal and an editor
+can check the same source from any working directory. A project command with no
+source path can still start from the working directory. Explicit project selection
+is needed for alternate build configurations; it must diagnose a target outside
+that project's declared source roots rather than changing ownership. This choice
+concerns tool invocation, not the identity of modules or the spelling of a manifest.
+
 ## Effects, failure control and suspension
 
 **Assessment: 2026-11-15; Result-first direction adopted.** Use ordinary recoverable

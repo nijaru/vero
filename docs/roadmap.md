@@ -325,7 +325,12 @@ follow the local-root route; do not guess or expand the root to resolve an impor
 Qualify build membership separately from module identity. The
 [source-participation comparison](../comparisons/contracts.md#source-participation-is-separate-from-module-identity)
 gives the test, platform, and generated-input cases for evaluating concrete tooling
-syntax against the selected membership contract.
+syntax against the selected membership contract. For project selection, discover
+the enclosing project declaration from an explicit source target, or from the
+working directory for commands without one. Allow explicit project selection and
+report which declaration was used. An unrelated working directory must not change
+which project owns a named source target. See the
+[project-selection comparison](../comparisons/contracts.md#project-selection-without-a-root-flag-on-every-command).
 
 ## Development feedback throughout migration
 
