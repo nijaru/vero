@@ -175,14 +175,14 @@ The `list` module reads a bounded file and prints the count and borrowed keys.
 The `lookup` module prints the value for a key. Both import the `parser` module
 (owned input and offsets) and the `report` module (parse errors). The parser's
 private key helper lives in a separate source file in the same module. Check the
-library alone with `vero check --source-root examples/records examples/records/parser`.
+library alone with `vero check examples/records/parser`.
 
 ```sh
-cargo run --locked -- check --source-root examples/records examples/records/list
-cargo run --locked -- build --source-root examples/records examples/records/list -o target/records
+cargo run --locked -- check examples/records/list
+cargo run --locked -- build examples/records/list -o target/records
 target/records examples/records/input.txt
-cargo run --locked -- run --source-root examples/records examples/records/list -- examples/records/input.txt
-cargo run --locked -- run --source-root examples/records examples/records/lookup -- examples/records/input.txt mode
+cargo run --locked -- run examples/records/list -- examples/records/input.txt
+cargo run --locked -- run examples/records/lookup -- examples/records/input.txt mode
 ```
 
 The query prints cpu followed by LF. Lookup compares exact case-sensitive bytes and

@@ -116,17 +116,25 @@ zero or one payload; use records for multiple payload fields. Public signatures,
 variant payloads, bounds, and aliases cannot expose inaccessible nominal identities.
 Private fields may contain private types. Declaration order does not affect visibility.
 
+`check`, `build`, and `run` look for the nearest `vero.toml` above the canonical
+source target, independent of the working directory. The only project key is
+`source-root`, a relative directory within the project directory (default `"."`).
+Use `--project PATH/vero.toml` to select that declaration explicitly. A nested
+project is a separate boundary; relative imports cannot enter it. With no
+project declaration, the commands retain the standalone file-based route.
+
 With `--source-root ROOT`, `check`, `build`, and `run` select the target directory
 (or the containing directory of a `.vro` target) as the entry module. Each reached
 module includes its immediate regular `.vro` files, with shared declarations and
 privacy but file-local imports. Quoted imports name relative directories within
 `ROOT` after canonicalization. There is no required entry filename. This route
-supports one explicit local root; project discovery, build-specific source
-selection, named dependencies, and member imports are not implemented by it.
+supports one local root; build-specific source selection, named dependencies,
+and member imports are not implemented by it. `--source-root` and `--project`
+are mutually exclusive.
 Use `check --list-sources` to print the actual checked input paths instead of a
 count. On-disk paths are canonical; embedded standard sources are shown as
-`<std/...>`. Without `--source-root`, the legacy file-based route below remains
-available during migration.
+`<std/...>`. When a project declaration was used, the command prints its path
+to stderr.
 
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;

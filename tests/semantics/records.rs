@@ -13,7 +13,7 @@ fn records_root() -> std::path::PathBuf {
 
 fn records_cli(verb: &str) -> Command {
     let mut command = cli();
-    command.arg(verb).arg("--source-root").arg(records_root());
+    command.arg(verb);
     command
 }
 

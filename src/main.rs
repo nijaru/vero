@@ -26,8 +26,11 @@ enum Commands {
 #[derive(Args)]
 struct Check {
     /// Check directory modules within this explicit local source root.
-    #[usage(long, value_hint = usage::ValueHint::DirPath)]
+    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
     source_root: Option<PathBuf>,
+    /// Select a vero.toml project instead of discovering one from the source target.
+    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
+    project: Option<PathBuf>,
     /// List the checked source files, including embedded standard sources.
     #[usage(long)]
     list_sources: bool,
@@ -50,8 +53,11 @@ struct Format {
 #[derive(Args)]
 struct Build {
     /// Check directory modules within this explicit local source root.
-    #[usage(long, value_hint = usage::ValueHint::DirPath)]
+    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
     source_root: Option<PathBuf>,
+    /// Select a vero.toml project instead of discovering one from the source target.
+    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
+    project: Option<PathBuf>,
     #[usage(value_hint = usage::ValueHint::FilePath)]
     source: PathBuf,
     #[usage(short = 'o', long, default = "a.out", value_hint = usage::ValueHint::FilePath)]
@@ -61,8 +67,11 @@ struct Build {
 #[derive(Args)]
 struct Run {
     /// Check directory modules within this explicit local source root.
-    #[usage(long, value_hint = usage::ValueHint::DirPath)]
+    #[usage(long, conflicts("--project"), value_hint = usage::ValueHint::DirPath)]
     source_root: Option<PathBuf>,
+    /// Select a vero.toml project instead of discovering one from the source target.
+    #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
+    project: Option<PathBuf>,
     #[usage(value_hint = usage::ValueHint::FilePath)]
     source: PathBuf,
     #[usage(double_dash = "required")]
@@ -72,10 +81,11 @@ struct Run {
 fn compile(
     source: &std::path::Path,
     root: Option<&std::path::Path>,
-) -> Result<vero::Compilation, String> {
+    project: Option<&std::path::Path>,
+) -> Result<(Option<PathBuf>, vero::Compilation), String> {
     match root {
-        Some(root) => vero::compile_project(root, source),
-        None => vero::compile(source),
+        Some(root) => Ok((None, vero::compile_project(root, source)?)),
+        None => vero::compile_target(source, project),
     }
 }
 
@@ -88,9 +98,16 @@ fn report_warnings(compilation: &vero::Compilation) {
 fn execute(command: Commands) -> Result<ExitCode, String> {
     match command {
         Commands::Check(command) => {
-            let compilation = compile(&command.source, command.source_root.as_deref())?;
+            let (project, compilation) = compile(
+                &command.source,
+                command.source_root.as_deref(),
+                command.project.as_deref(),
+            )?;
             report_warnings(&compilation);
             if command.list_sources {
+                if let Some(project) = project {
+                    eprintln!("project: {}", project.display());
+                }
                 for path in compilation.source_paths() {
                     println!("{}", path.display());
                 }
@@ -114,13 +131,21 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Build(command) => {
-            let compilation = compile(&command.source, command.source_root.as_deref())?;
+            let (_, compilation) = compile(
+                &command.source,
+                command.source_root.as_deref(),
+                command.project.as_deref(),
+            )?;
             report_warnings(&compilation);
             vero::build(&compilation, &command.out)?;
             Ok(ExitCode::SUCCESS)
         }
         Commands::Run(command) => {
-            let compilation = compile(&command.source, command.source_root.as_deref())?;
+            let (_, compilation) = compile(
+                &command.source,
+                command.source_root.as_deref(),
+                command.project.as_deref(),
+            )?;
             report_warnings(&compilation);
             let status = vero::run(&compilation, &command.arguments)?;
             // Native signal termination has no portable integer exit status.

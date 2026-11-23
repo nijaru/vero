@@ -39,7 +39,11 @@ pub(crate) fn file(path: &Path) -> Result<Graph, String> {
     Ok(loader.finish())
 }
 
-pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
+pub(crate) fn project(
+    root: &Path,
+    target: &Path,
+    manifest: Option<PathBuf>,
+) -> Result<Graph, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("cannot open source root {}: {error}", root.display()))?;
@@ -65,6 +69,7 @@ pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
     };
     let mut loader = Loader {
         root: Some(root),
+        manifest,
         ..Loader::default()
     };
     loader.visit_directory(directory, None)?;
@@ -74,12 +79,101 @@ pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
     Ok(loader.finish())
 }
 
+const MANIFEST: &str = "vero.toml";
+
+fn find_manifest(directory: &Path) -> Result<Option<PathBuf>, String> {
+    for parent in directory.ancestors() {
+        let path = parent.join(MANIFEST);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => return Ok(Some(path)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("cannot inspect {}: {error}", path.display())),
+        }
+    }
+    Ok(None)
+}
+
+pub(crate) fn selected_project(
+    target: &Path,
+    explicit: Option<&Path>,
+) -> Result<Option<(PathBuf, Graph)>, String> {
+    let target = target
+        .canonicalize()
+        .map_err(|error| format!("cannot open {}: {error}", target.display()))?;
+    let directory = if target.is_dir() {
+        &target
+    } else {
+        target.parent().expect("canonical source parent")
+    };
+    let manifest = if let Some(explicit) = explicit {
+        if explicit.file_name() != Some(OsStr::new(MANIFEST)) {
+            return Err(format!(
+                "expected a {MANIFEST} project file: {}",
+                explicit.display()
+            ));
+        }
+        let parent = explicit
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        parent
+            .canonicalize()
+            .map_err(|error| format!("cannot open {}: {error}", parent.display()))?
+            .join(MANIFEST)
+    } else if let Some(manifest) = find_manifest(directory)? {
+        manifest
+    } else {
+        return Ok(None);
+    };
+    let text = fs::read_to_string(&manifest)
+        .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
+    let document = text
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|error| format!("{}: {error}", manifest.display()))?;
+    let mut root = ".";
+    for (key, value) in document.iter() {
+        match key {
+            "source-root" => {
+                root = value.as_str().ok_or_else(|| {
+                    format!(
+                        "{}: source-root must be a relative path string",
+                        manifest.display()
+                    )
+                })?
+            }
+            _ => return Err(format!("{}: unknown project key {key}", manifest.display())),
+        }
+    }
+    let base = manifest.parent().expect("absolute project path");
+    if Path::new(root).is_absolute() || root.is_empty() {
+        return Err(format!(
+            "{}: source-root must be a nonempty relative path",
+            manifest.display()
+        ));
+    }
+    let root = base.join(root).canonicalize().map_err(|error| {
+        format!(
+            "{}: cannot open source-root {root}: {error}",
+            manifest.display()
+        )
+    })?;
+    if !root.starts_with(base) {
+        return Err(format!(
+            "{}: source-root escapes the project directory",
+            manifest.display()
+        ));
+    }
+    let graph = project(&root, &target, Some(manifest.clone()))?;
+    Ok(Some((manifest, graph)))
+}
+
 #[derive(Default)]
 struct Loader {
     sources: Vec<source::Source>,
     inputs: Vec<Option<check::Input>>,
     paths: BTreeMap<PathBuf, usize>,
     root: Option<PathBuf>,
+    manifest: Option<PathBuf>,
     directories: BTreeMap<PathBuf, usize>,
     standard: BTreeMap<stdlib::Module, usize>,
 }
@@ -148,6 +242,19 @@ impl Loader {
                 span,
                 format!("expected a module directory: {}", path.display()),
             ));
+        }
+        if let Some(manifest) = &self.manifest {
+            let nearest = find_manifest(&path).map_err(|error| self.error(span, error))?;
+            if nearest.as_deref() != Some(manifest) {
+                return Err(self.error(
+                    span,
+                    format!(
+                        "module {} is not in project {}",
+                        path.display(),
+                        manifest.display()
+                    ),
+                ));
+            }
         }
         if let Some(&owner) = self.directories.get(&path) {
             return Ok(owner);

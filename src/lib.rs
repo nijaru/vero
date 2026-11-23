@@ -119,7 +119,19 @@ pub fn compile(path: &Path) -> Result<Compilation, String> {
 
 /// Check a source target in an explicitly declared local source root.
 pub fn compile_project(root: &Path, target: &Path) -> Result<Compilation, String> {
-    compile_graph(load::project(root, target)?)
+    compile_graph(load::project(root, target, None)?)
+}
+
+/// Check a target in its enclosing project or an explicitly selected project.
+/// With no project declaration, use the legacy file graph.
+pub fn compile_target(
+    path: &Path,
+    project: Option<&Path>,
+) -> Result<(Option<std::path::PathBuf>, Compilation), String> {
+    match load::selected_project(path, project)? {
+        Some((manifest, graph)) => Ok((Some(manifest), compile_graph(graph)?)),
+        None => Ok((None, compile(path)?)),
+    }
 }
 
 fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {

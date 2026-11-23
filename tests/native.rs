@@ -1724,6 +1724,55 @@ fn main() -> I64 { 0 }",
 }
 
 #[test]
+fn project_discovery_follows_target_and_respects_nested_boundaries() {
+    let directory = Directory::new();
+    let manifest = directory.write("outer/vero.toml", "source-root = \"src\"\n");
+    let app = directory.write("outer/src/app/main.vro", "fn main() -> I64 { 0 }");
+    let nested = directory.write("outer/src/nested/vero.toml", "");
+    let client = directory.write("outer/src/nested/main.vro", "pub fn value() -> I64 { 0 }");
+    let other = directory.write("elsewhere/vero.toml", "not valid TOML");
+    let check = || {
+        let mut cmd = cli();
+        cmd.current_dir(other.parent().unwrap()).arg("check");
+        cmd
+    };
+    let out = check().arg("--list-sources").arg(&app).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outer/vero.toml"));
+    let out = check().arg("--list-sources").arg(&client).output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stderr).contains("nested/vero.toml"));
+    let out = check()
+        .arg("--project")
+        .arg(&manifest)
+        .arg(&client)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
+    fs::write(
+        &app,
+        "import \"../nested\"\nfn main() -> I64 { nested.value() }",
+    )
+    .unwrap();
+    let out = check().arg(&app).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
+    fs::write(nested, "source-rooot = \".\"").unwrap();
+    let out = check().arg(&client).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown project key source-rooot"));
+}
+
+#[test]
 fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
     let directory = Directory::new();
     let anchor = directory.write("root/app/anchor.vro", "# Not the entry declaration.\n");

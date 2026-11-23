@@ -39,10 +39,10 @@ This prints `Hello, Vero!` followed by LF. The [example guide](examples/README.m
 adds functions, loops, collections, borrowing and typed errors. For a file parser:
 
 ```sh
-cargo run --locked -- check --source-root examples/records examples/records/list
-cargo run --locked -- build --source-root examples/records examples/records/list -o target/records
+cargo run --locked -- check examples/records/list
+cargo run --locked -- build examples/records/list -o target/records
 target/records examples/records/input.txt
-cargo run --locked -- run --source-root examples/records examples/records/list -- examples/records/input.txt
+cargo run --locked -- run examples/records/list -- examples/records/input.txt
 ```
 
 The parser retains owned input plus record offsets and prints:
