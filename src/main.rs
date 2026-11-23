@@ -28,6 +28,9 @@ struct Check {
     /// Check directory modules within this explicit local source root.
     #[usage(long, value_hint = usage::ValueHint::DirPath)]
     source_root: Option<PathBuf>,
+    /// List the checked source files, including embedded standard sources.
+    #[usage(long)]
+    list_sources: bool,
     #[usage(value_hint = usage::ValueHint::FilePath)]
     source: PathBuf,
 }
@@ -87,7 +90,13 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         Commands::Check(command) => {
             let compilation = compile(&command.source, command.source_root.as_deref())?;
             report_warnings(&compilation);
-            println!("checked {} source file(s)", compilation.source_count());
+            if command.list_sources {
+                for path in compilation.source_paths() {
+                    println!("{}", path.display());
+                }
+            } else {
+                println!("checked {} source file(s)", compilation.source_count());
+            }
             Ok(ExitCode::SUCCESS)
         }
         Commands::Fmt(command) => {

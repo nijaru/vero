@@ -143,6 +143,12 @@ impl Loader {
                 ),
             ));
         }
+        if !path.is_dir() {
+            return Err(self.error(
+                span,
+                format!("expected a module directory: {}", path.display()),
+            ));
+        }
         if let Some(&owner) = self.directories.get(&path) {
             return Ok(owner);
         }
@@ -190,7 +196,7 @@ impl Loader {
             return Err(self.error(
                 import_span,
                 format!(
-                    "directory imports are not supported yet: {}; import a .vro file explicitly",
+                    "directory import requires --source-root: {}; pass an explicit source root or import a .vro file explicitly",
                     path.display()
                 ),
             ));

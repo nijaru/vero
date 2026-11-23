@@ -1664,7 +1664,8 @@ fn project_cli_checks_directory_modules_and_preserves_private_helpers() {
 fn main() -> I64 { parser.parse() }",
     );
     let parser = directory.write("root/parser/index.vro", "pub fn parse() -> I64 { digit() }");
-    directory.write("root/parser/digits.vro", "fn digit() -> I64 { 0 }");
+    let digits = directory.write("root/parser/digits.vro", "fn digit() -> I64 { 0 }");
+    directory.write("root/parser/notes.txt", "not Vero source");
     directory.write("elsewhere/outside.vro", "pub fn value() -> I64 { 1 }");
     let root = app.parent().unwrap().parent().unwrap();
     let outside = root.parent().unwrap().join("elsewhere");
@@ -1678,7 +1679,26 @@ fn main() -> I64 { parser.parse() }",
             .output()
             .unwrap()
     };
-    assert!(invoke("check", parser.parent().unwrap()).status.success());
+    let listed = cli()
+        .current_dir(&outside)
+        .args(["check", "--list-sources", "--source-root"])
+        .arg(root)
+        .arg(&parser)
+        .output()
+        .unwrap();
+    assert!(
+        listed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&listed.stderr)
+    );
+    let listed = String::from_utf8(listed.stdout).unwrap();
+    let files: Vec<_> = listed
+        .lines()
+        .filter(|path| !path.starts_with('<'))
+        .collect();
+    let digits = digits.canonicalize().unwrap();
+    let parser = parser.canonicalize().unwrap();
+    assert_eq!(files, [digits.to_str().unwrap(), parser.to_str().unwrap()]);
     let out = invoke("run", &app);
     assert!(
         out.status.success(),
@@ -1735,7 +1755,7 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
         .err()
         .expect("directory import accepted");
     assert!(
-        error.contains("directory imports are not supported yet"),
+        error.contains("directory import requires --source-root"),
         "{error}"
     );
     assert!(error.contains("import a .vro file explicitly"), "{error}");

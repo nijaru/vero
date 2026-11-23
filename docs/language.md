@@ -123,8 +123,10 @@ privacy but file-local imports. Quoted imports name relative directories within
 `ROOT` after canonicalization. There is no required entry filename. This route
 supports one explicit local root; project discovery, build-specific source
 selection, named dependencies, and member imports are not implemented by it.
-Without the flag, the legacy file-based route below remains available during
-migration.
+Use `check --list-sources` to print the actual checked input paths instead of a
+count. On-disk paths are canonical; embedded standard sources are shown as
+`<std/...>`. Without `--source-root`, the legacy file-based route below remains
+available during migration.
 
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;

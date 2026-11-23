@@ -90,6 +90,11 @@ impl Compilation {
         self.sources.len()
     }
 
+    /// Inputs to the checked program, including embedded standard sources.
+    pub fn source_paths(&self) -> impl ExactSizeIterator<Item = &Path> + '_ {
+        self.sources.iter().map(|source| source.path.as_path())
+    }
+
     /// Render warnings lazily, retaining only shared source indexes between items.
     pub fn warnings(&self) -> impl ExactSizeIterator<Item = String> + '_ {
         self.program
