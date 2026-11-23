@@ -373,5 +373,7 @@ tool versions, qualified routes, and runner failures. Native macOS and Linux
 routes are qualified only at those recorded checkpoints; container evidence is
 not a claim about other distributions, libcs, or bare-metal environments.
 
-Windows and 32-bit runtimes are unsupported. The CLI exposes no cross-target
-flag, source FFI, freestanding route, or device runtime.
+Windows and 32-bit runtimes are unsupported. The native runtime compiler must
+emit the same OS and architecture as the Vero binary. A `RUSTC` override cannot
+change that target after checking has selected the project's source files. The
+CLI exposes no cross-target flag, source FFI, freestanding route, or device runtime.

@@ -53,6 +53,7 @@ pub(crate) fn build(
     let runtime_text = fs::read_to_string(&runtime_ir)
         .map_err(|error| format!("cannot read runtime LLVM IR: {error}"))?;
     let triple = llvm_header(&runtime_text, "target triple")?;
+    validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
     let tools = tools?;
     let source = directory.join("program.mlir");
@@ -127,6 +128,41 @@ fn llvm_header<'a>(source: &'a str, key: &str) -> Result<&'a str, String> {
                 .strip_suffix('"')
         })
         .ok_or_else(|| format!("runtime LLVM IR has no {key}"))
+}
+
+// Checking and source selection are native to the Vero binary. An overridden
+// RUSTC must build that same target, rather than silently changing it at lowering.
+fn validate_native_target(triple: &str, os: &str, arch: &str) -> Result<(), String> {
+    let mut components = triple.split('-');
+    let target_arch = components.next().unwrap_or_default();
+    let same_arch = target_arch == arch || (arch == "aarch64" && target_arch == "arm64");
+    let same_os = match os {
+        "macos" => components.any(|part| part.starts_with("macosx") || part == "darwin"),
+        "linux" => components.any(|part| part == "linux"),
+        _ => false,
+    };
+    if same_os && same_arch {
+        Ok(())
+    } else {
+        Err(format!(
+            "runtime compiler emitted target {triple}, but Vero checked for {arch}-{os}; use a native RUSTC"
+        ))
+    }
+}
+
+#[test]
+fn runtime_target_must_match_the_checked_host() {
+    for (triple, os, arch) in [
+        ("arm64-apple-macosx15.0.0", "macos", "aarch64"),
+        ("x86_64-apple-macosx10.12.0", "macos", "x86_64"),
+        ("aarch64-unknown-linux-gnu", "linux", "aarch64"),
+        ("x86_64-unknown-linux-musl", "linux", "x86_64"),
+    ] {
+        assert!(validate_native_target(triple, os, arch).is_ok());
+    }
+    assert!(validate_native_target("aarch64-unknown-linux-gnu", "macos", "aarch64").is_err());
+    assert!(validate_native_target("arm64-apple-ios18.0.0", "macos", "aarch64").is_err());
+    assert!(validate_native_target("x86_64-apple-macosx15.0.0", "macos", "aarch64").is_err());
 }
 
 fn write(path: &Path, text: &str) -> Result<(), String> {
