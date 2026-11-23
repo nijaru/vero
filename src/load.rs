@@ -94,17 +94,15 @@ fn find_manifest(directory: &Path) -> Result<Option<PathBuf>, String> {
 }
 
 pub(crate) fn selected_project(
-    target: &Path,
+    target: Option<&Path>,
     explicit: Option<&Path>,
 ) -> Result<Option<(PathBuf, Graph)>, String> {
     let target = target
-        .canonicalize()
-        .map_err(|error| format!("cannot open {}: {error}", target.display()))?;
-    let directory = if target.is_dir() {
-        &target
-    } else {
-        target.parent().expect("canonical source parent")
-    };
+        .map(|path| {
+            path.canonicalize()
+                .map_err(|error| format!("cannot open {}: {error}", path.display()))
+        })
+        .transpose()?;
     let manifest = if let Some(explicit) = explicit {
         if explicit.file_name() != Some(OsStr::new(MANIFEST)) {
             return Err(format!(
@@ -120,10 +118,23 @@ pub(crate) fn selected_project(
             .canonicalize()
             .map_err(|error| format!("cannot open {}: {error}", parent.display()))?
             .join(MANIFEST)
-    } else if let Some(manifest) = find_manifest(directory)? {
-        manifest
     } else {
-        return Ok(None);
+        let cwd;
+        let directory = match target.as_deref() {
+            Some(path) if path.is_dir() => path,
+            Some(path) => path.parent().expect("canonical source parent"),
+            None => {
+                cwd = std::env::current_dir()
+                    .and_then(|path| path.canonicalize())
+                    .map_err(|error| format!("cannot resolve working directory: {error}"))?;
+                &cwd
+            }
+        };
+        match find_manifest(directory)? {
+            Some(manifest) => manifest,
+            None if target.is_some() => return Ok(None),
+            None => return Err("no project found; supply a source target or --project".into()),
+        }
     };
     let metadata = fs::metadata(&manifest)
         .map_err(|error| format!("cannot open {}: {error}", manifest.display()))?;
@@ -139,6 +150,7 @@ pub(crate) fn selected_project(
         .parse::<toml_edit::DocumentMut>()
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
     let mut root = ".";
+    let mut entry = None;
     for (key, value) in document.iter() {
         match key {
             "source-root" => {
@@ -148,6 +160,19 @@ pub(crate) fn selected_project(
                         manifest.display()
                     )
                 })?
+            }
+            "entry" => {
+                entry = Some(
+                    value
+                        .as_str()
+                        .filter(|path| !path.is_empty() && !Path::new(path).is_absolute())
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: entry must be a nonempty relative path",
+                                manifest.display()
+                            )
+                        })?,
+                );
             }
             _ => return Err(format!("{}: unknown project key {key}", manifest.display())),
         }
@@ -171,6 +196,15 @@ pub(crate) fn selected_project(
             manifest.display()
         ));
     }
+    let target = match target {
+        Some(target) => target,
+        None => root.join(entry.ok_or_else(|| {
+            format!(
+                "{}: no default entry; supply a source target or set entry",
+                manifest.display()
+            )
+        })?),
+    };
     let graph = project(&root, &target, Some(manifest.clone()))?;
     Ok(Some((manifest, graph)))
 }

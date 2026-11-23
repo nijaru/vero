@@ -117,9 +117,12 @@ variant payloads, bounds, and aliases cannot expose inaccessible nominal identit
 Private fields may contain private types. Declaration order does not affect visibility.
 
 `check`, `build`, and `run` look for the nearest `vero.toml` above the canonical
-source target, independent of the working directory. The only project key is
-`source-root`, a relative directory within the project directory (default `"."`).
-Use `--project PATH/vero.toml` to select that declaration explicitly. A nested
+source target, independent of the working directory. To omit the source target,
+set `entry` to a directory or `.vro` file relative to `source-root` and run the
+command from within the project. `source-root` is relative to `vero.toml` and
+defaults to `"."`. An explicit target replaces the default entry. Use
+`--project PATH/vero.toml` to select the project explicitly, including from an
+unrelated working directory. A nested
 project is a separate boundary; relative imports cannot enter it. With no
 project declaration, the commands retain the standalone file-based route.
 That route cannot import individual files from a declared project.

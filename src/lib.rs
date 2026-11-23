@@ -125,12 +125,12 @@ pub fn compile_project(root: &Path, target: &Path) -> Result<Compilation, String
 /// Check a target in its enclosing project or an explicitly selected project.
 /// With no project declaration, use the legacy file graph.
 pub fn compile_target(
-    path: &Path,
+    path: Option<&Path>,
     project: Option<&Path>,
 ) -> Result<(Option<std::path::PathBuf>, Compilation), String> {
     match load::selected_project(path, project)? {
         Some((manifest, graph)) => Ok((Some(manifest), compile_graph(graph)?)),
-        None => Ok((None, compile(path)?)),
+        None => Ok((None, compile(path.ok_or("expected a source target")?)?)),
     }
 }
 

@@ -1726,7 +1726,10 @@ fn main() -> I64 { 0 }",
 #[test]
 fn project_discovery_follows_target_and_respects_nested_boundaries() {
     let directory = Directory::new();
-    let manifest = directory.write("outer/vero.toml", "source-root = \"src\"\n");
+    let manifest = directory.write(
+        "outer/vero.toml",
+        "source-root = \"src\"\nentry = \"app\"\n",
+    );
     let app = directory.write("outer/src/app/main.vro", "fn main() -> I64 { 0 }");
     let nested = directory.write("outer/src/nested/vero.toml", "");
     let client = directory.write("outer/src/nested/main.vro", "pub fn value() -> I64 { 0 }");
@@ -1747,6 +1750,22 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
         cmd.current_dir(other.parent().unwrap()).arg("check");
         cmd
     };
+    let out = cli()
+        .current_dir(app.parent().unwrap())
+        .arg("check")
+        .output()
+        .unwrap();
+    expect(&out, 0, b"checked 5 source file(s)\n", b"");
+    let out = check().arg("--project").arg(&manifest).output().unwrap();
+    expect(&out, 0, b"checked 5 source file(s)\n", b"");
+    let out = cli()
+        .current_dir(client.parent().unwrap())
+        .arg("check")
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no default entry"));
+
     let out = check().arg("--list-sources").arg(&app).output().unwrap();
     assert!(
         out.status.success(),

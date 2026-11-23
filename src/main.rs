@@ -35,7 +35,7 @@ struct Check {
     #[usage(long)]
     list_sources: bool,
     #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: PathBuf,
+    source: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -59,7 +59,7 @@ struct Build {
     #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
     project: Option<PathBuf>,
     #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: PathBuf,
+    source: Option<PathBuf>,
     #[usage(short = 'o', long, default = "a.out", value_hint = usage::ValueHint::FilePath)]
     out: PathBuf,
 }
@@ -73,18 +73,24 @@ struct Run {
     #[usage(long, conflicts("--source-root"), value_hint = usage::ValueHint::FilePath)]
     project: Option<PathBuf>,
     #[usage(value_hint = usage::ValueHint::FilePath)]
-    source: PathBuf,
+    source: Option<PathBuf>,
     #[usage(double_dash = "required")]
     arguments: Vec<OsString>,
 }
 
 fn compile(
-    source: &std::path::Path,
+    source: Option<&std::path::Path>,
     root: Option<&std::path::Path>,
     project: Option<&std::path::Path>,
 ) -> Result<(Option<PathBuf>, vero::Compilation), String> {
     match root {
-        Some(root) => Ok((None, vero::compile_project(root, source)?)),
+        Some(root) => Ok((
+            None,
+            vero::compile_project(
+                root,
+                source.ok_or("--source-root requires a source target")?,
+            )?,
+        )),
         None => vero::compile_target(source, project),
     }
 }
@@ -99,7 +105,7 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
     match command {
         Commands::Check(command) => {
             let (project, compilation) = compile(
-                &command.source,
+                command.source.as_deref(),
                 command.source_root.as_deref(),
                 command.project.as_deref(),
             )?;
@@ -132,7 +138,7 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         }
         Commands::Build(command) => {
             let (_, compilation) = compile(
-                &command.source,
+                command.source.as_deref(),
                 command.source_root.as_deref(),
                 command.project.as_deref(),
             )?;
@@ -142,7 +148,7 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         }
         Commands::Run(command) => {
             let (_, compilation) = compile(
-                &command.source,
+                command.source.as_deref(),
                 command.source_root.as_deref(),
                 command.project.as_deref(),
             )?;
