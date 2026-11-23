@@ -122,6 +122,7 @@ source target, independent of the working directory. The only project key is
 Use `--project PATH/vero.toml` to select that declaration explicitly. A nested
 project is a separate boundary; relative imports cannot enter it. With no
 project declaration, the commands retain the standalone file-based route.
+That route cannot import individual files from a declared project.
 
 With `--source-root ROOT`, `check`, `build`, and `run` select the target directory
 (or the containing directory of a `.vro` target) as the entry module. Each reached

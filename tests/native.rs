@@ -1731,6 +1731,17 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
     let nested = directory.write("outer/src/nested/vero.toml", "");
     let client = directory.write("outer/src/nested/main.vro", "pub fn value() -> I64 { 0 }");
     let other = directory.write("elsewhere/vero.toml", "not valid TOML");
+    let standalone = directory.write(
+        "adhoc/main.vro",
+        "import \"../outer/src/nested/main.vro\" as nested\nfn main() -> I64 { nested.value() }",
+    );
+    let out = cli().arg("check").arg(&standalone).output().unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("standalone file imports cannot enter a declared project"),
+        "{error}"
+    );
     let check = || {
         let mut cmd = cli();
         cmd.current_dir(other.parent().unwrap()).arg("check");

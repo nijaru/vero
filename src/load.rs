@@ -315,6 +315,28 @@ impl Loader {
         if let Some(&id) = self.paths.get(&path) {
             return Ok(id);
         }
+        if self.root.is_none()
+            && let Some(project) = path
+                .parent()
+                .map(find_manifest)
+                .transpose()
+                .map_err(|error| self.error(import_span, error))?
+                .flatten()
+        {
+            let detail = if import_span.is_some() {
+                "standalone file imports cannot enter a declared project"
+            } else {
+                "check this source using its project declaration"
+            };
+            return Err(self.error(
+                import_span,
+                format!(
+                    "{} belongs to project {}: {detail}",
+                    path.display(),
+                    project.display()
+                ),
+            ));
+        }
         let bytes = fs::read(&path).map_err(|error| {
             self.error(
                 import_span,
