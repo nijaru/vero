@@ -1906,7 +1906,10 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     let directory = Directory::new();
     directory.write("app/vero.toml", "[dependencies]\napi = \"../lib\"\n");
     directory.write("lib/vero.toml", "name = \"example.lib\"\n");
-    let facade = directory.write("lib/facade.vro", "import \"bridge\"\npub import bridge.Row as Record\npub import bridge.new\npub import bridge.new\n");
+    let facade = directory.write(
+        "lib/facade.vro",
+        "import \"bridge\"\npub import bridge.{Row as Record, new, new,}\n",
+    );
     directory.write("lib/bridge/exports.vro", "import \"../impl\" as implementation\npub import implementation.Row\npub import implementation.new\n");
     directory.write("lib/impl/row.vro", "pub struct Row { value: I64 }\nimpl Row { pub fn get(self: ref Row) -> I64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> I64 { 1 }");
     let main = directory.write(

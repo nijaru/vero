@@ -129,6 +129,7 @@ pub struct Import {
     pub path: ImportPath,
     pub alias: Option<String>,
     pub span: Span,
+    pub statement_start: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

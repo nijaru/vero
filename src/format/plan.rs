@@ -16,7 +16,7 @@ impl Plan {
     pub fn new(module: &Module, tokens: &Tokens) -> Self {
         let mut plan = Self::default();
         for import in &module.imports {
-            plan.before.insert(import.span.start);
+            plan.before.insert(import.statement_start);
         }
         for declaration in &module.declarations {
             plan.declaration(declaration, tokens);

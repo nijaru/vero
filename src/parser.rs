@@ -261,6 +261,45 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    fn reexports(&mut self, start: Span, imports: &mut Vec<Import>) -> Result<()> {
+        let (module, _) = self.name()?;
+        self.expect(&Kind::Dot, "expected a member of an imported module")?;
+        let group = self.eat(&Kind::LBrace).is_some();
+        if group {
+            self.newlines();
+        }
+        loop {
+            let (member, span) = self.name()?;
+            let (alias, end) = if self.eat(&Kind::Ident("as")).is_some() {
+                let (alias, end) = self.name()?;
+                (Some(alias), end)
+            } else {
+                (None, span)
+            };
+            imports.push(Import {
+                path: ImportPath::Reexport {
+                    module: module.clone(),
+                    member,
+                },
+                alias,
+                span: if group { span } else { start }.join(end),
+                statement_start: start.start,
+            });
+            if !group {
+                return Ok(());
+            }
+            self.newlines();
+            let comma = self.eat(&Kind::Comma).is_some();
+            self.newlines();
+            if self.eat(&Kind::RBrace).is_some() {
+                return Ok(());
+            }
+            if !comma {
+                return Err(self.error("expected ',' or '}' after exported member"));
+            }
+        }
+    }
+
     fn module(&mut self) -> Result<Module> {
         let mut module = Module {
             imports: Vec::new(),
@@ -278,13 +317,11 @@ impl<'a> Parser<'a> {
                 let start = self.bump().span;
                 if reexport {
                     self.bump();
+                    self.reexports(start, &mut module.imports)?;
+                    self.statement_end(&Kind::Eof)?;
+                    continue;
                 }
-                let (path, path_end) = if reexport {
-                    let (module, _) = self.name()?;
-                    self.expect(&Kind::Dot, "expected a member of an imported module")?;
-                    let (member, end) = self.name()?;
-                    (ImportPath::Reexport { module, member }, end)
-                } else if matches!(self.peek().kind, Kind::Text(_)) {
+                let (path, path_end) = if matches!(self.peek().kind, Kind::Text(_)) {
                     let token = self.bump();
                     let Kind::Text(bytes) = token.kind else {
                         unreachable!()
@@ -319,6 +356,7 @@ impl<'a> Parser<'a> {
                     path,
                     alias,
                     span: start.join(end),
+                    statement_start: start.start,
                 });
             } else {
                 let start = self.peek().span;
