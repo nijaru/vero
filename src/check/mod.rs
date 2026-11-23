@@ -50,6 +50,7 @@ enum Symbol {
 struct Declaration {
     symbol: Symbol,
     public: bool,
+    span: Span,
 }
 
 struct FunctionDefinition<'a> {
@@ -59,6 +60,13 @@ struct FunctionDefinition<'a> {
 }
 
 pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
+    let module_owners: Vec<_> = (0..inputs.len()).collect();
+    check_modules(inputs, &module_owners)
+}
+
+// Each input retains its lexical import scope. The owner table maps it to the
+// representative input of its declaration namespace and privacy boundary.
+fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result<CheckedProgram> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
         implementations: vec![],
@@ -177,22 +185,47 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
                     )
                 }
             };
-            if reserved_name(name)
-                || input.imports.contains_key(name)
-                || symbols[module]
-                    .insert(name.clone(), Declaration { symbol, public })
-                    .is_some()
-            {
+            if reserved_name(name) {
                 return Err(Diagnostic::new(
                     span,
                     "N001",
                     format!("duplicate or reserved declaration {name}"),
                 ));
             }
+            if let Some(previous) = symbols[module_owners[module]].insert(
+                name.clone(),
+                Declaration {
+                    symbol,
+                    public,
+                    span,
+                },
+            ) {
+                return Err(Diagnostic::new(
+                    span,
+                    "N001",
+                    format!("duplicate or reserved declaration {name}"),
+                )
+                .related(previous.span, "previous declaration"));
+            }
+        }
+    }
+    for (file, input) in inputs.iter().enumerate() {
+        let namespace = &symbols[module_owners[file]];
+        if let Some((alias, declaration)) = input
+            .imports
+            .keys()
+            .find_map(|alias| namespace.get(alias).map(|declaration| (alias, declaration)))
+        {
+            return Err(Diagnostic::new(
+                declaration.span,
+                "N001",
+                format!("duplicate or reserved declaration {alias}"),
+            ));
         }
     }
     let mut names = Names {
         inputs,
+        module_owners,
         symbols,
         methods: BTreeMap::new(),
         aliases: aliases::Aliases::new(alias_defs),
@@ -384,7 +417,8 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
     }
     headers::check(&mut program, &names, &functions)?;
     names.check_receivers(&program, &functions)?;
-    program.entry = match names.symbols[0]
+    program.entry = match names
+        .namespace(0)
         .get("main")
         .map(|declaration| declaration.symbol)
     {
@@ -440,6 +474,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
         )
 }
 struct Names<'a> {
+    module_owners: &'a [usize],
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,
     aliases: aliases::Aliases<'a>,
@@ -447,6 +482,14 @@ struct Names<'a> {
 }
 
 impl Names<'_> {
+    fn namespace(&self, file: usize) -> &BTreeMap<String, Declaration> {
+        &self.symbols[self.module_owners[file]]
+    }
+
+    fn same_module(&self, left: usize, right: usize) -> bool {
+        self.module_owners[left] == self.module_owners[right]
+    }
+
     fn prelude_symbol(&self, name: &str) -> Option<Symbol> {
         let standard = match name {
             "Option" => crate::stdlib::Module::Option,
@@ -463,7 +506,8 @@ impl Names<'_> {
     }
 
     fn prelude_constructor(&self, module: usize, name: &str) -> Option<usize> {
-        if self.symbols[module].contains_key(name) || self.inputs[module].imports.contains_key(name)
+        if self.namespace(module).contains_key(name)
+            || self.inputs[module].imports.contains_key(name)
         {
             return None;
         }
@@ -477,7 +521,7 @@ impl Names<'_> {
     }
 
     fn is_public(&self, module: usize, name: &str) -> bool {
-        self.symbols[module][name].public
+        self.namespace(module)[name].public
     }
 
     fn public_type(&self, program: &CheckedProgram, ty: &Ty, span: Span) -> Result<()> {
@@ -538,20 +582,20 @@ impl Names<'_> {
             }
         };
         if path.len() == 1
-            && !self.symbols[owner].contains_key(name)
+            && !self.namespace(owner).contains_key(name)
             && !self.inputs[module].imports.contains_key(name)
             && let Some(symbol) = self.prelude_symbol(name)
         {
             return Ok(symbol);
         }
-        let declaration = self.symbols[owner].get(name).ok_or_else(|| {
+        let declaration = self.namespace(owner).get(name).ok_or_else(|| {
             Diagnostic::new(
                 span,
                 "N002",
                 format!("unknown declaration {}", path.join(".")),
             )
         })?;
-        if owner != module && !declaration.public {
+        if !self.same_module(owner, module) && !declaration.public {
             return Err(Diagnostic::new(
                 span,
                 "N003",
@@ -564,4 +608,40 @@ impl Names<'_> {
 
 fn result(ok: Ty, error: Ty) -> Ty {
     Ty::Result(Box::new(ok), Box::new(error))
+}
+
+#[cfg(test)]
+mod module_tests {
+    use super::*;
+
+    #[test]
+    fn sibling_files_share_private_declarations_but_not_import_aliases() {
+        let sources = [
+            ("fn main() -> I64 { helper() + dep.left() }", Some(2)),
+            ("fn helper() -> I64 { dep.right() }", Some(3)),
+            ("pub fn left() -> I64 { 1 }", None),
+            ("pub fn right() -> I64 { 2 }", None),
+        ];
+        let mut inputs: Vec<_> = sources
+            .into_iter()
+            .enumerate()
+            .map(|(id, (source, dep))| Input {
+                name: format!("file{id}"),
+                syntax: crate::parser::parse(source, id).unwrap(),
+                imports: dep
+                    .into_iter()
+                    .map(|target| ("dep".into(), target))
+                    .collect(),
+                standard: None,
+            })
+            .collect();
+        assert!(check_modules(&inputs, &[0, 0, 2, 3]).is_ok());
+        inputs[2].imports.insert("app".into(), 0);
+        inputs[2].syntax =
+            crate::parser::parse("pub fn left() -> I64 { app.helper() }", 2).unwrap();
+        let error = check_modules(&inputs, &[0, 0, 2, 3])
+            .err()
+            .expect("private helper leaked");
+        assert_eq!(error.code, "N003");
+    }
 }

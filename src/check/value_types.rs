@@ -143,7 +143,7 @@ impl ValueTypes<'_> {
 
     pub fn symbol(&self, prefix: &[String]) -> Option<Symbol> {
         let declaration = if prefix.len() == 1 {
-            if let Some(declaration) = self.names.symbols[self.module].get(&prefix[0]) {
+            if let Some(declaration) = self.names.namespace(self.module).get(&prefix[0]) {
                 return Some(declaration.symbol);
             }
             if !self.names.inputs[self.module]
@@ -157,7 +157,7 @@ impl ValueTypes<'_> {
             self.names.inputs[self.module]
                 .imports
                 .get(&prefix[0])
-                .and_then(|module| self.names.symbols[*module].get(&prefix[1]))
+                .and_then(|module| self.names.namespace(*module).get(&prefix[1]))
                 .copied()
         } else {
             None
@@ -599,7 +599,7 @@ impl ValueTypes<'_> {
     pub fn field_access(&self, record: usize, field: usize, span: Span) -> Result<()> {
         let record = &self.program.records[record];
         let field = &record.fields[field];
-        if record.module != self.module && !field.public {
+        if !self.names.same_module(record.module, self.module) && !field.public {
             return Err(Diagnostic::new(
                 span,
                 "N003",

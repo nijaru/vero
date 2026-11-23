@@ -141,6 +141,7 @@ mod tests {
         };
         let names = Names {
             inputs: &[],
+            module_owners: &[],
             symbols: vec![],
             methods: Default::default(),
             aliases: Aliases::new(vec![]),

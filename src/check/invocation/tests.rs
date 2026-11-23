@@ -34,6 +34,11 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
             record.name.clone(),
             Declaration {
                 symbol: Symbol::Record(id),
+                span: Span {
+                    source: 0,
+                    start: 0,
+                    end: 0,
+                },
                 public: false,
             },
         );
@@ -64,6 +69,11 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
                     name.clone(),
                     Declaration {
                         symbol: Symbol::Alias(id),
+                        span: Span {
+                            source: 0,
+                            start: 0,
+                            end: 0,
+                        },
                         public: false,
                     },
                 );
@@ -74,6 +84,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
     }
     let names = Names {
         inputs: &inputs,
+        module_owners: &[0],
         symbols: vec![symbols],
         methods: BTreeMap::new(),
         aliases: aliases::Aliases::new(definitions),

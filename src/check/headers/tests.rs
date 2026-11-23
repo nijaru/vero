@@ -74,10 +74,22 @@ fn front_end(
             }
             _ => panic!("function/alias fixture"),
         };
-        symbols.insert(name.clone(), Declaration { symbol, public });
+        symbols.insert(
+            name.clone(),
+            Declaration {
+                symbol,
+                public,
+                span: crate::source::Span {
+                    source: 0,
+                    start: 0,
+                    end: 0,
+                },
+            },
+        );
     }
     let names = Names {
         inputs: &inputs,
+        module_owners: &[0],
         symbols: vec![symbols],
         methods: Default::default(),
         aliases: aliases::Aliases::new(definitions),
@@ -410,6 +422,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
     let caller = program.entry.as_ref().unwrap().function;
     let names = Names {
         inputs: &[],
+        module_owners: &[],
         symbols: vec![],
         methods: Default::default(),
         aliases: aliases::Aliases::new(vec![]),

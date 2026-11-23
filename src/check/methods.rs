@@ -128,7 +128,7 @@ impl<'a> Names<'a> {
                         .position(|input| input.standard == Some(crate::stdlib::Module::Slice))
                         .expect("prelude sequence defining module"),
                 };
-                if defining_module != module {
+                if !self.same_module(defining_module, module) {
                     return Err(Diagnostic::new(
                         *span,
                         "N003",
@@ -316,7 +316,7 @@ impl<'a> Names<'a> {
                 "Drop cannot be called explicitly",
             ));
         }
-        if module != member.module && !member.public {
+        if !self.same_module(module, member.module) && !member.public {
             return Err(Diagnostic::new(
                 span,
                 "N003",
