@@ -1839,9 +1839,9 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
         "lib/vero.toml",
         "name = \"example.parser\"\nsource-root = \"src\"\n[dependencies]\nvalues = \"../values\"\n",
     );
-    directory.write("lib/src/api.vro", "import \"internal\"\npub struct Row { pub value: I64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> I64 { row.value }");
+    directory.write("lib/src/api.vro", "import \"internal\"\nimport values\npub struct Row { pub value: I64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> I64 { row.value }\npub fn read_token(token: values.Token) -> I64 { token.value }");
     directory.write("values/vero.toml", "name = \"example.values\"\n");
-    directory.write("values/api.vro", "pub fn answer() -> I64 { 42 }");
+    directory.write("values/api.vro", "pub struct Token { pub value: I64 }\npub fn token() -> Token { Token { value: 42 } }\npub fn answer() -> I64 { 42 }");
     directory.write(
         "lib/src/internal/implementation.vro",
         "import values\npub fn value() -> I64 { values.answer() }",
@@ -1863,6 +1863,18 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown project dependency values"));
+
+    // A direct edge and the parser's transitive edge must agree on Token.
+    directory.write(
+        "app/vero.toml",
+        "[dependencies]\nparser = \"../lib\"\nvalues = \"../values\"\n",
+    );
+    fs::write(
+        &main,
+        "import parser\nimport values\nfn main() -> I64 { parser.read_token(values.token()) - 42 }",
+    )
+    .unwrap();
+    expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
 
     fs::write(
         &main,

@@ -6,6 +6,7 @@ use std::{
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
+    rc::Rc,
 };
 
 pub(crate) struct Graph {
@@ -95,7 +96,8 @@ fn load_project(
         ..Loader::default()
     };
     if let Some(config) = config {
-        loader.use_project(config)?;
+        let project = loader.register_project(config)?;
+        loader.use_project(project);
     }
     loader.visit_directory(directory, None)?;
     loader
@@ -438,7 +440,8 @@ struct Loader {
     inputs: Vec<Option<check::Input>>,
     paths: BTreeMap<PathBuf, usize>,
     root: Option<PathBuf>,
-    project: Option<Project>,
+    project: Option<Rc<Project>>,
+    projects: BTreeMap<PathBuf, Rc<Project>>,
     project_names: BTreeMap<String, PathBuf>,
     directories: BTreeMap<PathBuf, usize>,
     test_module: Option<PathBuf>,
@@ -446,7 +449,7 @@ struct Loader {
 }
 
 impl Loader {
-    fn use_project(&mut self, project: Project) -> Result<(), String> {
+    fn register_project(&mut self, project: Project) -> Result<Rc<Project>, String> {
         if let Some(name) = &project.name {
             if let Some(previous) = self.project_names.get(name)
                 && previous != &project.manifest
@@ -460,9 +463,15 @@ impl Loader {
             self.project_names
                 .insert(name.clone(), project.manifest.clone());
         }
+        let project = Rc::new(project);
+        self.projects
+            .insert(project.manifest.clone(), Rc::clone(&project));
+        Ok(project)
+    }
+
+    fn use_project(&mut self, project: Rc<Project>) {
         self.root = Some(project.root.clone());
         self.project = Some(project);
-        Ok(())
     }
 
     fn dependency(&mut self, name: &str, span: Span) -> Result<usize, String> {
@@ -480,7 +489,13 @@ impl Loader {
                 )
             })?
             .join(MANIFEST);
-        let project = read_project(manifest).map_err(|error| self.error(Some(span), error))?;
+        let project = if let Some(project) = self.projects.get(&manifest) {
+            Rc::clone(project)
+        } else {
+            let project = read_project(manifest).map_err(|error| self.error(Some(span), error))?;
+            self.register_project(project)
+                .map_err(|error| self.error(Some(span), error))?
+        };
         if project.name.is_none() {
             return Err(self.error(
                 Some(span),
@@ -490,8 +505,7 @@ impl Loader {
         let root = project.root.clone();
         let previous_project = self.project.take();
         let previous_root = self.root.take();
-        self.use_project(project)
-            .map_err(|error| self.error(Some(span), error))?;
+        self.use_project(project);
         let result = self.visit_directory(&root, Some(span));
         self.project = previous_project;
         self.root = previous_root;
