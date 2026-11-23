@@ -1914,7 +1914,7 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     directory.write("lib/impl/row.vro", "pub struct Row { value: I64 }\nimpl Row { pub fn get(self: ref Row) -> I64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> I64 { 1 }");
     let main = directory.write(
         "app/main.vro",
-        "import api\nimport api.{Record as Row, new as make}\nfn main() -> I64 { let row: Row = make()\nrow.get() - 42 }",
+        "import api.{Record as Row, new as make}\nfn main() -> I64 { let row: Row = make()\nrow.get() - 42 }",
     );
     expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
     let sibling = directory.write("app/sibling.vro", "fn unrelated() -> I64 { make().get() }");
@@ -1922,6 +1922,15 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration make"));
     fs::remove_file(sibling).unwrap();
+
+    fs::write(
+        &main,
+        "import api.Record\nfn main() -> I64 { api.new().get() }",
+    )
+    .unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration api"));
 
     fs::write(&main, "import api\nfn main() -> I64 { api.new().value }").unwrap();
     let out = cli().arg("check").arg(&main).output().unwrap();

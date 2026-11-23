@@ -1,4 +1,3 @@
-import parser
 import parser.ParseError
 
 pub fn parse_error(error: ParseError) -> Result[I64, IoError] {

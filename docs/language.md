@@ -146,8 +146,9 @@ module and to its callers. This does not change the declaration's identity,
 visibility of its fields or methods, or the private module's accessibility.
 Group members with `pub import implementation.{Row as Record, parse}`.
 Without `pub`, `import implementation.Row` and `import implementation.{Row, parse}`
-bind members only in the importing file. Neither spelling binds the module name;
-import that module separately. `main`
+bind members only in the importing file. The prefix can be a file-local module
+alias or a declared dependency name. A file-local alias takes precedence.
+Selecting members does not bind the module name for use in expressions or types. `main`
 cannot be the export name.
 There is no registry or version solver. Projects can declare tests with
 `tests = ["tests/parser", "tests/output"]` in `vero.toml`. Each path names a

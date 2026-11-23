@@ -16,6 +16,7 @@ fn lending_candidate_queries_do_not_anchor_flexible_origins() {
         name: "test".into(),
         syntax: crate::parser::parse(source, 0).unwrap(),
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }];
     let names = Names {

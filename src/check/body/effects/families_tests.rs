@@ -20,6 +20,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
         name: "main".into(),
         syntax: crate::parser::parse(source, 0).unwrap(),
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }];
     let names = Names {

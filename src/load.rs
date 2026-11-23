@@ -25,6 +25,7 @@ pub(crate) fn memory(text: &str) -> source::Result<Graph> {
         name: "main".into(),
         syntax,
         imports,
+        member_roots: BTreeMap::new(),
         standard: None,
     });
     loader.prelude()?;
@@ -756,6 +757,21 @@ impl Loader {
                 );
             }
         }
+        let mut member_roots = BTreeMap::new();
+        for import in &syntax.imports {
+            let ast::ImportPath::Member { module, .. } = &import.path else {
+                continue;
+            };
+            if !imports.contains_key(module)
+                && !member_roots.contains_key(module)
+                && self
+                    .project
+                    .as_ref()
+                    .is_some_and(|project| project.dependencies.contains_key(module))
+            {
+                member_roots.insert(module.clone(), self.dependency(module, import.span)?);
+            }
+        }
         // Diagnostic qualification follows canonical files, not the alias used
         // by a particular importer. Preserve nested folders in that identity.
         let base = self.sources[0].path.parent().expect("entry file parent");
@@ -791,6 +807,7 @@ impl Loader {
             name,
             syntax,
             imports,
+            member_roots,
             standard: None,
         });
         Ok(id)
@@ -810,6 +827,7 @@ impl Loader {
             name: module.name().into(),
             syntax,
             imports,
+            member_roots: BTreeMap::new(),
             standard: Some(module),
         });
         Ok(id)

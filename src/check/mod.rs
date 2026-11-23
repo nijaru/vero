@@ -35,7 +35,17 @@ pub(crate) struct Input {
     pub name: String,
     pub syntax: ast::Module,
     pub imports: BTreeMap<String, usize>,
+    pub member_roots: BTreeMap<String, usize>,
     pub standard: Option<crate::stdlib::Module>,
+}
+
+impl Input {
+    fn member_module(&self, name: &str) -> Option<usize> {
+        self.imports
+            .get(name)
+            .or_else(|| self.member_roots.get(name))
+            .copied()
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -646,7 +656,7 @@ fn resolve_local_members(
                     format!("conflicting or reserved import name {name}"),
                 ));
             }
-            let owner = *input.imports.get(module).ok_or_else(|| {
+            let owner = input.member_module(module).ok_or_else(|| {
                 Diagnostic::new(import.span, "N002", format!("unknown module {module}"))
             })?;
             let declaration = symbols[owners[owner]].get(member).copied().ok_or_else(|| {
@@ -719,7 +729,7 @@ fn resolve_exports(
                     format!("reserved export name {name}"),
                 ));
             }
-            let source = *input.imports.get(module).ok_or_else(|| {
+            let source = input.member_module(module).ok_or_else(|| {
                 Diagnostic::new(import.span, "N002", format!("unknown module {module}"))
             })?;
             let export = Export {
@@ -812,6 +822,7 @@ mod module_tests {
                     .into_iter()
                     .map(|target| ("dep".into(), target))
                     .collect(),
+                member_roots: BTreeMap::new(),
                 standard: None,
             })
             .collect();

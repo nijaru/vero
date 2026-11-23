@@ -537,6 +537,7 @@ mod tests {
                 name: "main".into(),
                 syntax,
                 imports: BTreeMap::new(),
+                member_roots: Default::default(),
                 standard: None,
             }])
             .unwrap();
@@ -576,6 +577,7 @@ mod tests {
             name: "main".into(),
             syntax,
             imports: BTreeMap::new(),
+            member_roots: Default::default(),
             standard: None,
         }])
         .unwrap();

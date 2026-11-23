@@ -8,6 +8,7 @@ fn checked(source: &str) -> Result<CheckedProgram> {
         name: "test".into(),
         syntax: crate::parser::parse(source, 0)?,
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }])
 }
@@ -19,6 +20,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
         name: "base".into(),
         syntax: crate::parser::parse(base, 0)?,
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     };
     let mut program = crate::check::check(&[base])?;
@@ -26,6 +28,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
         name: "test".into(),
         syntax: crate::parser::parse(source, 1)?,
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }];
     let mut symbols = BTreeMap::new();
@@ -516,6 +519,7 @@ fn pointer_is_copy_and_outlives_independently_of_signature_dependencies() {
         name: "empty".into(),
         syntax: crate::parser::parse("", 0).unwrap(),
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }])
     .unwrap();

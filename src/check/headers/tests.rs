@@ -25,6 +25,7 @@ fn front_end(
         name: "main".into(),
         syntax: crate::parser::parse(source, 0)?,
         imports: BTreeMap::new(),
+        member_roots: Default::default(),
         standard: None,
     }];
     let mut program = CheckedProgram {
