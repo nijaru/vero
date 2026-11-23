@@ -125,6 +125,14 @@ pub(crate) fn selected_project(
     } else {
         return Ok(None);
     };
+    let metadata = fs::metadata(&manifest)
+        .map_err(|error| format!("cannot open {}: {error}", manifest.display()))?;
+    if !metadata.is_file() {
+        return Err(format!(
+            "expected a regular project file: {}",
+            manifest.display()
+        ));
+    }
     let text = fs::read_to_string(&manifest)
         .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
     let document = text
@@ -335,6 +343,12 @@ impl Loader {
                     path.display(),
                     project.display()
                 ),
+            ));
+        }
+        if !path.is_file() {
+            return Err(self.error(
+                import_span,
+                format!("expected a regular source file: {}", path.display()),
             ));
         }
         let bytes = fs::read(&path).map_err(|error| {

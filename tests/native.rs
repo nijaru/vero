@@ -1810,6 +1810,56 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
 }
 
 #[test]
+fn project_discovery_rejects_invalid_roots_without_falling_back() {
+    let directory = Directory::new();
+    let target = directory.write("project/main.vro", "fn main() -> I64 { 0 }");
+    directory.write("project/src/lib.vro", "pub fn value() -> I64 { 0 }");
+    let foreign = directory.write("foreign/lib.vro", "pub fn value() -> I64 { 0 }");
+    let manifest = target.with_file_name("vero.toml");
+    let check = || cli().arg("check").arg(&target).output().unwrap();
+    assert!(check().status.success());
+
+    for (config, diagnostic) in [
+        ("source-root = \"src\"", "outside source root"),
+        (
+            "source-root = \"../foreign\"",
+            "source-root escapes the project directory",
+        ),
+        (
+            "source-root = \"missing\"",
+            "cannot open source-root missing",
+        ),
+        ("source-root = \"\"", "must be a nonempty relative path"),
+        ("source-root = false", "must be a relative path string"),
+    ] {
+        fs::write(&manifest, config).unwrap();
+        let out = check();
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains(diagnostic), "{error}");
+    }
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(foreign.parent().unwrap(), target.with_file_name("linked"))
+            .unwrap();
+        fs::write(&manifest, "source-root = \"linked\"").unwrap();
+        let out = check();
+        assert!(!out.status.success());
+        assert!(
+            String::from_utf8_lossy(&out.stderr)
+                .contains("source-root escapes the project directory")
+        );
+    }
+
+    fs::remove_file(&manifest).unwrap();
+    fs::create_dir(&manifest).unwrap();
+    let out = check();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("expected a regular project file"));
+}
+
+#[test]
 fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
     let directory = Directory::new();
     let anchor = directory.write("root/app/anchor.vro", "# Not the entry declaration.\n");
