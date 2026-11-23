@@ -1837,12 +1837,14 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     );
     directory.write(
         "lib/vero.toml",
-        "name = \"example.parser\"\nsource-root = \"src\"\n",
+        "name = \"example.parser\"\nsource-root = \"src\"\n[dependencies]\nvalues = \"../values\"\n",
     );
     directory.write("lib/src/api.vro", "import \"internal\"\npub struct Row { pub value: I64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> I64 { row.value }");
+    directory.write("values/vero.toml", "name = \"example.values\"\n");
+    directory.write("values/api.vro", "pub fn answer() -> I64 { 42 }");
     directory.write(
         "lib/src/internal/implementation.vro",
-        "pub fn value() -> I64 { 42 }",
+        "import values\npub fn value() -> I64 { values.answer() }",
     );
     let main = directory.write("app/app/main.vro", "import parser\nimport other as second\nfn main() -> I64 { second.read(parser.parse()) - 42 }");
     let out = cli().arg("run").arg(&main).output().unwrap();
@@ -1852,6 +1854,15 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration parser.value"));
+
+    fs::write(
+        &main,
+        "import parser\nimport values\nfn main() -> I64 { 0 }",
+    )
+    .unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown project dependency values"));
 
     fs::write(
         &main,

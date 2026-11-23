@@ -1,4 +1,4 @@
-import "../parser" as rows
+import parser as rows
 import "../report"
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?

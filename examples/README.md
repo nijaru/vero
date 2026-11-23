@@ -172,10 +172,12 @@ views, and temporary-backed cleanup.
 ## Records parser and queries
 
 The `list` module reads a bounded file and prints the count and borrowed keys.
-The `lookup` module prints the value for a key. Both import the `parser` module
-(owned input and offsets) and the `report` module (parse errors). The parser's
-private key helper lives in a separate source file in the same module. Check the
-library alone with `vero check examples/records/parser`. From `examples/records`,
+The `lookup` module prints the value for a key. Both use a local `parser` project
+(owned input and offsets) and the sibling `report` module (parse errors). The
+application's `vero.toml` declares the parser dependency, and `import parser`
+uses its public interface. The parser's private key helper lives in a separate
+source file in the same module. Check the library alone with
+`vero check examples/records/parser`. From `examples/records`,
 `vero check` checks the default `list` entry and `vero run -- input.txt` runs it.
 
 ```sh

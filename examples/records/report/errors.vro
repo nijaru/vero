@@ -1,4 +1,4 @@
-import "../parser" as rows
+import parser as rows
 
 pub fn parse_error(error: rows.ParseError) -> Result[I64, IoError] {
     match error {

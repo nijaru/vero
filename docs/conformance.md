@@ -44,8 +44,8 @@ directory, then rejects external access to a private helper and an import outsid
 the explicit source root. The `project_discovery_` CLI tests cover target-based
 manifest lookup, nested boundaries, invalid roots and symlink escapes, and verify
 that bad project configuration does not fall back to standalone checking. The
-records workload uses separate entry modules and splits its private parser helper
-into a second file.
+records workload uses separate entry modules and consumes the parser as a named
+local project dependency. Its private key helper lives in a second file.
 
 The supplied input exits zero and prints 3, name, mode, limit on separate lines.
 The query exits zero and prints cpu plus LF. [The example guide](../examples/README.md)

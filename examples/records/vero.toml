@@ -1,3 +1,4 @@
-# All source modules in this example live under this directory.
-source-root = "."
 entry = "list"
+
+[dependencies]
+parser = "parser"
