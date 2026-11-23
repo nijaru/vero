@@ -1902,6 +1902,24 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn standalone_standard_member_imports_bind_only_public_selected_names() {
+    let directory = Directory::new();
+    let source = "import std.text.{Text as OwnedText, InvalidText}\nimport std.text as words\nimport words.Text\nfn main() -> I64 { let value: OwnedText = Text.new()\nif value.len() == 0 { 0 } else { 1 } }";
+    assert!(vero::check_source(source).is_ok());
+    let main = directory.write("main.vro", source);
+    expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
+
+    fs::write(
+        &main,
+        "import std.text.Text\nfn main() -> I64 { text.Text.new().len() }",
+    )
+    .unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration text"));
+}
+
+#[test]
 fn project_reexports_preserve_canonical_types_and_privacy() {
     let directory = Directory::new();
     directory.write("app/vero.toml", "[dependencies]\napi = \"../lib\"\n");

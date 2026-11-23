@@ -21,11 +21,12 @@ pub(crate) fn memory(text: &str) -> source::Result<Graph> {
     loader.sources.push(source::Source::new("<main>", text));
     loader.inputs.push(None);
     let imports = loader.standard_imports(&syntax)?;
+    let member_roots = loader.standard_member_roots(&syntax)?;
     loader.inputs[0] = Some(check::Input {
         name: "main".into(),
         syntax,
         imports,
-        member_roots: BTreeMap::new(),
+        member_roots,
         standard: None,
     });
     loader.prelude()?;
@@ -710,12 +711,6 @@ impl Loader {
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
             if matches!(import.path, ast::ImportPath::Member { .. }) {
-                if self.root.is_none() {
-                    return Err(self.error(
-                        Some(import.span),
-                        "member imports require a project or --source-root".into(),
-                    ));
-                }
                 continue;
             }
             let alias = import_alias(import, self.root.is_some())
@@ -757,7 +752,9 @@ impl Loader {
                 );
             }
         }
-        let mut member_roots = BTreeMap::new();
+        let mut member_roots = self
+            .standard_member_roots(&syntax)
+            .map_err(|error| source::render(&self.sources, &error))?;
         for import in &syntax.imports {
             let ast::ImportPath::Member { module, .. } = &import.path else {
                 continue;
@@ -823,14 +820,34 @@ impl Loader {
         self.inputs.push(None);
         let syntax = parser::parse(self.sources[id].text(), id)?;
         let imports = self.standard_imports(&syntax)?;
+        let member_roots = self.standard_member_roots(&syntax)?;
         self.inputs[id] = Some(check::Input {
             name: module.name().into(),
             syntax,
             imports,
-            member_roots: BTreeMap::new(),
+            member_roots,
             standard: Some(module),
         });
         Ok(id)
+    }
+
+    fn standard_member_roots(
+        &mut self,
+        syntax: &ast::Module,
+    ) -> source::Result<BTreeMap<String, usize>> {
+        let mut roots = BTreeMap::new();
+        for import in &syntax.imports {
+            let ast::ImportPath::Member { module, .. } = &import.path else {
+                continue;
+            };
+            if let Some(name) = module.strip_prefix("std.")
+                && !roots.contains_key(module)
+            {
+                let target = self.standard(standard_module(&[name.to_owned()], import.span)?)?;
+                roots.insert(module.clone(), target);
+            }
+        }
+        Ok(roots)
     }
 
     fn standard_imports(
@@ -839,6 +856,9 @@ impl Loader {
     ) -> source::Result<BTreeMap<String, usize>> {
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
+            if matches!(import.path, ast::ImportPath::Member { .. }) {
+                continue;
+            }
             let ast::ImportPath::Standard(names) = &import.path else {
                 return Err(Diagnostic::new(
                     import.span,

@@ -147,8 +147,10 @@ visibility of its fields or methods, or the private module's accessibility.
 Group members with `pub import implementation.{Row as Record, parse}`.
 Without `pub`, `import implementation.Row` and `import implementation.{Row, parse}`
 bind members only in the importing file. The prefix can be a file-local module
-alias or a declared dependency name. A file-local alias takes precedence.
-Selecting members does not bind the module name for use in expressions or types. `main`
+alias, a declared dependency name, or a standard module such as `std.text`.
+A file-local alias takes precedence over a dependency name. Selecting members
+does not bind the module name for use in expressions or types. Standalone sources
+can use standard member imports such as `import std.text.Text`. `main`
 cannot be the export name.
 There is no registry or version solver. Projects can declare tests with
 `tests = ["tests/parser", "tests/output"]` in `vero.toml`. Each path names a

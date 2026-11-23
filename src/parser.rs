@@ -305,6 +305,17 @@ impl<'a> Parser<'a> {
         }
     }
 
+    fn import_prefix(&mut self) -> Result<(String, Span)> {
+        let (first, end) = self.name()?;
+        if first == "std" {
+            self.expect(&Kind::Dot, "expected a standard module after std.")?;
+            let (module, end) = self.name()?;
+            Ok((format!("std.{module}"), end))
+        } else {
+            Ok((first, end))
+        }
+    }
+
     fn module(&mut self) -> Result<Module> {
         let mut module = Module {
             imports: Vec::new(),
@@ -322,7 +333,7 @@ impl<'a> Parser<'a> {
                 let start = self.bump().span;
                 if reexport {
                     self.bump();
-                    let (alias, _) = self.name()?;
+                    let (alias, _) = self.import_prefix()?;
                     self.expect(&Kind::Dot, "expected a member of an imported module")?;
                     self.member_imports(start, alias, true, &mut module.imports)?;
                     self.statement_end(&Kind::Eof)?;
@@ -337,25 +348,18 @@ impl<'a> Parser<'a> {
                         Diagnostic::new(token.span, "parse", "import path must be UTF-8")
                     })?;
                     (ImportPath::File(path), token.span)
-                } else if self.at(&Kind::Ident("std")) {
-                    self.bump();
-                    self.expect(&Kind::Dot, "expected a standard module after std.")?;
-                    let (first, mut end) = self.name()?;
-                    let mut names = vec![first];
-                    while self.eat(&Kind::Dot).is_some() {
-                        let (name, span) = self.name()?;
-                        names.push(name);
-                        end = span;
-                    }
-                    (ImportPath::Standard(names), end)
                 } else {
-                    let (name, end) = self.name()?;
+                    let (name, end) = self.import_prefix()?;
                     if self.eat(&Kind::Dot).is_some() {
                         self.member_imports(start, name, false, &mut module.imports)?;
                         self.statement_end(&Kind::Eof)?;
                         continue;
                     }
-                    (ImportPath::Dependency(name), end)
+                    let path = match name.strip_prefix("std.") {
+                        Some(module) => ImportPath::Standard(vec![module.into()]),
+                        None => ImportPath::Dependency(name),
+                    };
+                    (path, end)
                 };
                 let (alias, end) = if self.at(&Kind::Ident("as")) {
                     self.bump();
