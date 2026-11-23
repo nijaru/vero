@@ -1,0 +1,4 @@
+fn key_byte(byte: U8) -> Bool {
+    ((byte >= 65 and byte <= 90) or (byte >= 97 and byte <= 122)
+        or (byte >= 48 and byte <= 57) or byte == 95)
+}

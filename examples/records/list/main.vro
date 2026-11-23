@@ -1,5 +1,5 @@
-import "rows.vro"
-import "report.vro"
+import "../parser" as rows
+import "../report"
 
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?

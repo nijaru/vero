@@ -7,13 +7,35 @@ fn cli() -> Command {
     Command::new(env!("CARGO_BIN_EXE_vero"))
 }
 
+fn records_root() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records")
+}
+
+fn records_cli(verb: &str) -> Command {
+    let mut command = cli();
+    command.arg(verb).arg("--source-root").arg(records_root());
+    command
+}
+
+fn build_records(directory: &Directory, module: &str) -> std::path::PathBuf {
+    let binary = directory.write("records-bin", "");
+    let output = records_cli("build")
+        .arg(records_root().join(module))
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    expect(&output, 0, b"", b"");
+    binary
+}
+
 #[test]
 fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/main.vro");
-    let checked = cli().arg("check").arg(&source).output().unwrap();
-    expect(&checked, 0, b"checked 7 source file(s)\n", b"");
-    let binary = directory.build_file(&source, "records");
+    let source = records_root().join("list");
+    let checked = records_cli("check").arg(&source).output().unwrap();
+    expect(&checked, 0, b"checked 8 source file(s)\n", b"");
+    let binary = build_records(&directory, "list");
     for (name, input, status, expected) in [
         (
             "valid",
@@ -111,8 +133,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
             b"invalid byte at 0\n".as_slice(),
         ),
     ] {
-        let output = cli()
-            .arg("run")
+        let output = records_cli("run")
             .arg(&source)
             .arg("--")
             .arg(path)
@@ -123,7 +144,14 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
 }
 
 fn records_module(directory: &Directory) {
-    directory.write("rows.vro", include_str!("../../examples/records/rows.vro"));
+    directory.write(
+        "rows.vro",
+        concat!(
+            include_str!("../../examples/records/parser/index.vro"),
+            "\n",
+            include_str!("../../examples/records/parser/key.vro")
+        ),
+    );
 }
 
 #[test]
@@ -296,8 +324,8 @@ fn reference_records(input: &[u8]) -> Result<ReferenceRows<'_>, (&'static str, u
 #[test]
 fn query_cli_agrees_with_independent_input_and_lookup_contracts() {
     let directory = Directory::new();
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/records/query.vro");
-    let binary = directory.build_file(&source, "query");
+    let source = records_root().join("lookup");
+    let binary = build_records(&directory, "lookup");
     let mut corpus = vec![
         b"".to_vec(),
         b"k=\nk=a=b\nK=upper\n".to_vec(),
@@ -365,8 +393,7 @@ fn query_cli_agrees_with_independent_input_and_lookup_contracts() {
         b"",
         b"IoError.Argument\n",
     );
-    let output = cli()
-        .arg("run")
+    let output = records_cli("run")
         .arg(source)
         .arg("--")
         .arg(valid)

@@ -32,9 +32,9 @@ compiles and executes its allocator/I/O tests.
 Exercise the actual records CLI:
 
 ```sh
-cargo run --locked -- check examples/records/main.vro
-cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
-cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
+cargo run --locked -- check --source-root examples/records examples/records/list
+cargo run --locked -- run --source-root examples/records examples/records/list -- examples/records/input.txt
+cargo run --locked -- run --source-root examples/records examples/records/lookup -- examples/records/input.txt mode
 ```
 
 The local directory-module route is exercised by

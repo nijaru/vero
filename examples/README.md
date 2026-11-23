@@ -171,21 +171,18 @@ views, and temporary-backed cleanup.
 
 ## Records parser and queries
 
-records/main.vro reads a bounded file, transfers input to the parser, and prints the
-count and borrowed keys. records/query.vro looks up a key and prints its value. Both
-use records/rows.vro (owned input and offsets) and records/report.vro (parse failures).
-`vero check examples/records/rows.vro` checks the parser on its own. These examples
-still use explicit file imports. To try the directory-module route, put the two
-entry points in separate directories, put the shared sources in their own module
-directories, and use `--source-root` with directory imports (for example,
-`import "../parser"`). No `lib.vro` is required.
+The `list` module reads a bounded file and prints the count and borrowed keys.
+The `lookup` module prints the value for a key. Both import the `parser` module
+(owned input and offsets) and the `report` module (parse errors). The parser's
+private key helper lives in a separate source file in the same module. Check the
+library alone with `vero check --source-root examples/records examples/records/parser`.
 
 ```sh
-cargo run --locked -- check examples/records/main.vro
-cargo run --locked -- build examples/records/main.vro -o target/records
+cargo run --locked -- check --source-root examples/records examples/records/list
+cargo run --locked -- build --source-root examples/records examples/records/list -o target/records
 target/records examples/records/input.txt
-cargo run --locked -- run examples/records/main.vro -- examples/records/input.txt
-cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
+cargo run --locked -- run --source-root examples/records examples/records/list -- examples/records/input.txt
+cargo run --locked -- run --source-root examples/records examples/records/lookup -- examples/records/input.txt mode
 ```
 
 The query prints cpu followed by LF. Lookup compares exact case-sensitive bytes and
