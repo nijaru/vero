@@ -1829,6 +1829,56 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
 }
 
 #[test]
+fn local_dependencies_share_nominal_identity_without_exposing_internal_modules() {
+    let directory = Directory::new();
+    directory.write(
+        "app/vero.toml",
+        "entry = \"app\"\n[dependencies]\nparser = \"../lib\"\nother = \"../lib\"\n",
+    );
+    directory.write(
+        "lib/vero.toml",
+        "name = \"example.parser\"\nsource-root = \"src\"\n",
+    );
+    directory.write("lib/src/api.vro", "import \"internal\"\npub struct Row { pub value: I64 }\npub fn parse() -> Row { Row { value: internal.value() } }\npub fn read(row: Row) -> I64 { row.value }");
+    directory.write(
+        "lib/src/internal/implementation.vro",
+        "pub fn value() -> I64 { 42 }",
+    );
+    let main = directory.write("app/app/main.vro", "import parser\nimport other as second\nfn main() -> I64 { second.read(parser.parse()) - 42 }");
+    let out = cli().arg("run").arg(&main).output().unwrap();
+    expect(&out, 0, b"", b"");
+
+    fs::write(&main, "import parser\nfn main() -> I64 { parser.value() }").unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown declaration parser.value"));
+
+    fs::write(
+        &main,
+        "import \"../../lib/src/internal\"\nfn main() -> I64 { internal.value() }",
+    )
+    .unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outside source root"));
+
+    directory.write("collision/vero.toml", "name = \"example.parser\"");
+    directory.write("collision/value.vro", "pub fn value() -> I64 { 1 }");
+    directory.write(
+        "app/vero.toml",
+        "[dependencies]\nparser = \"../lib\"\nother = \"../collision\"\n",
+    );
+    fs::write(&main, "import parser\nimport other\nfn main() -> I64 { 0 }").unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("project identity example.parser has two declarations"),
+        "{error}"
+    );
+}
+
+#[test]
 fn project_discovery_rejects_invalid_roots_without_falling_back() {
     let directory = Directory::new();
     let target = directory.write("project/main.vro", "fn main() -> I64 { 0 }");

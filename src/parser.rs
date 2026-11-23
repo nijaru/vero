@@ -290,7 +290,8 @@ impl<'a> Parser<'a> {
                     }
                     (ImportPath::Standard(names), end)
                 } else {
-                    return Err(self.error("expected a quoted file path or std.module"));
+                    let (name, end) = self.name()?;
+                    (ImportPath::Dependency(name), end)
                 };
                 let (alias, end) = if self.at(&Kind::Ident("as")) {
                     self.bump();

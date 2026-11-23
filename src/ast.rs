@@ -135,6 +135,7 @@ pub struct Import {
 pub enum ImportPath {
     File(String),
     Standard(Vec<String>),
+    Dependency(String),
 }
 
 #[derive(Clone, Debug)]

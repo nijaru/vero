@@ -119,7 +119,7 @@ pub fn compile(path: &Path) -> Result<Compilation, String> {
 
 /// Check a source target in an explicitly declared local source root.
 pub fn compile_project(root: &Path, target: &Path) -> Result<Compilation, String> {
-    compile_graph(load::project(root, target, None)?)
+    compile_graph(load::project(root, target)?)
 }
 
 /// Check a target in its enclosing project or an explicitly selected project.

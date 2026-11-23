@@ -132,8 +132,15 @@ With `--source-root ROOT`, `check`, `build`, and `run` select the target directo
 module includes its immediate regular `.vro` files, with shared declarations and
 privacy but file-local imports. Quoted imports name relative directories within
 `ROOT` after canonicalization. There is no required entry filename. This route
-supports one local root; build-specific source selection, named dependencies,
-and member imports are not implemented by it. `--source-root` is for source trees
+supports build-time local source dependencies. In `vero.toml`, `[dependencies]`
+entries such as `records = "../records"` map a local import name to a project
+folder, relative to the manifest. The dependency must declare a `name` in its
+own `vero.toml`; two loaded projects cannot claim the same name. `import records`
+(or `import records as rows`) exposes only the public declarations in the
+dependency's `source-root` module, not its default entry or internal directories.
+Aliases for the same project share type identity. There is no registry, version
+solver, or member import/re-export support yet. Build-specific source selection
+is not implemented. `--source-root` is for source trees
 without `vero.toml`; it cannot absorb a declared project. `--source-root` and
 `--project` are mutually exclusive.
 Use `check --list-sources` to print the actual checked input paths instead of a

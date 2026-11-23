@@ -39,11 +39,11 @@ pub(crate) fn file(path: &Path) -> Result<Graph, String> {
     Ok(loader.finish())
 }
 
-pub(crate) fn project(
-    root: &Path,
-    target: &Path,
-    manifest: Option<PathBuf>,
-) -> Result<Graph, String> {
+pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
+    load_project(root, target, None)
+}
+
+fn load_project(root: &Path, target: &Path, config: Option<Project>) -> Result<Graph, String> {
     let root = root
         .canonicalize()
         .map_err(|error| format!("cannot open source root {}: {error}", root.display()))?;
@@ -69,9 +69,11 @@ pub(crate) fn project(
     };
     let mut loader = Loader {
         root: Some(root),
-        manifest,
         ..Loader::default()
     };
+    if let Some(config) = config {
+        loader.use_project(config)?;
+    }
     loader.visit_directory(directory, None)?;
     loader
         .prelude()
@@ -136,6 +138,31 @@ pub(crate) fn selected_project(
             None => return Err("no project found; supply a source target or --project".into()),
         }
     };
+    let config = read_project(manifest.clone())?;
+    let target = match target {
+        Some(target) => target,
+        None => config.root.join(config.entry.as_deref().ok_or_else(|| {
+            format!(
+                "{}: no default entry; supply a source target or set entry",
+                manifest.display()
+            )
+        })?),
+    };
+    let root = config.root.clone();
+    let graph = load_project(&root, &target, Some(config))?;
+    Ok(Some((manifest, graph)))
+}
+
+#[derive(Clone)]
+struct Project {
+    manifest: PathBuf,
+    root: PathBuf,
+    entry: Option<String>,
+    name: Option<String>,
+    dependencies: BTreeMap<String, PathBuf>,
+}
+
+fn read_project(manifest: PathBuf) -> Result<Project, String> {
     let metadata = fs::metadata(&manifest)
         .map_err(|error| format!("cannot open {}: {error}", manifest.display()))?;
     if !metadata.is_file() {
@@ -151,6 +178,8 @@ pub(crate) fn selected_project(
         .map_err(|error| format!("{}: {error}", manifest.display()))?;
     let mut root = ".";
     let mut entry = None;
+    let mut name = None;
+    let mut dependencies = BTreeMap::new();
     for (key, value) in document.iter() {
         match key {
             "source-root" => {
@@ -174,6 +203,40 @@ pub(crate) fn selected_project(
                         })?,
                 );
             }
+            "name" => {
+                name = Some(
+                    value
+                        .as_str()
+                        .filter(|name| !name.is_empty())
+                        .ok_or_else(|| {
+                            format!("{}: name must be a nonempty string", manifest.display())
+                        })?
+                        .to_owned(),
+                );
+            }
+            "dependencies" => {
+                let table = value.as_table_like().ok_or_else(|| {
+                    format!("{}: dependencies must be a table", manifest.display())
+                })?;
+                for (alias, path) in table.iter() {
+                    if alias == "std" || !valid_identifier(alias) || check::reserved_name(alias) {
+                        return Err(format!(
+                            "{}: invalid dependency name {alias}",
+                            manifest.display()
+                        ));
+                    }
+                    let path = path
+                        .as_str()
+                        .filter(|path| !path.is_empty() && !Path::new(path).is_absolute())
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: dependency {alias} must name a relative project directory",
+                                manifest.display()
+                            )
+                        })?;
+                    dependencies.insert(alias.to_owned(), manifest.parent().unwrap().join(path));
+                }
+            }
             _ => return Err(format!("{}: unknown project key {key}", manifest.display())),
         }
     }
@@ -196,17 +259,13 @@ pub(crate) fn selected_project(
             manifest.display()
         ));
     }
-    let target = match target {
-        Some(target) => target,
-        None => root.join(entry.ok_or_else(|| {
-            format!(
-                "{}: no default entry; supply a source target or set entry",
-                manifest.display()
-            )
-        })?),
-    };
-    let graph = project(&root, &target, Some(manifest.clone()))?;
-    Ok(Some((manifest, graph)))
+    Ok(Project {
+        manifest,
+        root,
+        entry: entry.map(str::to_owned),
+        name,
+        dependencies,
+    })
 }
 
 #[derive(Default)]
@@ -215,12 +274,65 @@ struct Loader {
     inputs: Vec<Option<check::Input>>,
     paths: BTreeMap<PathBuf, usize>,
     root: Option<PathBuf>,
-    manifest: Option<PathBuf>,
+    project: Option<Project>,
+    project_names: BTreeMap<String, PathBuf>,
     directories: BTreeMap<PathBuf, usize>,
     standard: BTreeMap<stdlib::Module, usize>,
 }
 
 impl Loader {
+    fn use_project(&mut self, project: Project) -> Result<(), String> {
+        if let Some(name) = &project.name {
+            if let Some(previous) = self.project_names.get(name)
+                && previous != &project.manifest
+            {
+                return Err(format!(
+                    "project identity {name} has two declarations: {} and {}",
+                    previous.display(),
+                    project.manifest.display()
+                ));
+            }
+            self.project_names
+                .insert(name.clone(), project.manifest.clone());
+        }
+        self.root = Some(project.root.clone());
+        self.project = Some(project);
+        Ok(())
+    }
+
+    fn dependency(&mut self, name: &str, span: Span) -> Result<usize, String> {
+        let directory = self
+            .project
+            .as_ref()
+            .and_then(|project| project.dependencies.get(name))
+            .ok_or_else(|| self.error(Some(span), format!("unknown project dependency {name}")))?;
+        let manifest = directory
+            .canonicalize()
+            .map_err(|error| {
+                self.error(
+                    Some(span),
+                    format!("cannot open dependency {name}: {error}"),
+                )
+            })?
+            .join(MANIFEST);
+        let project = read_project(manifest).map_err(|error| self.error(Some(span), error))?;
+        if project.name.is_none() {
+            return Err(self.error(
+                Some(span),
+                format!("dependency {name} must declare its project name"),
+            ));
+        }
+        let root = project.root.clone();
+        let previous_project = self.project.take();
+        let previous_root = self.root.take();
+        self.use_project(project)
+            .map_err(|error| self.error(Some(span), error))?;
+        let result = self.visit_directory(&root, Some(span));
+        self.project = previous_project;
+        self.root = previous_root;
+        result
+    }
+
     fn prelude(&mut self) -> source::Result<()> {
         self.standard(stdlib::Module::Core)?;
         self.standard(stdlib::Module::Alloc)?;
@@ -285,9 +397,10 @@ impl Loader {
                 format!("expected a module directory: {}", path.display()),
             ));
         }
+        let manifest = self.project.as_ref().map(|project| &project.manifest);
         let nearest = find_manifest(&path).map_err(|error| self.error(span, error))?;
-        if nearest != self.manifest {
-            let message = match (&self.manifest, nearest) {
+        if nearest.as_ref() != manifest {
+            let message = match (manifest, nearest) {
                 (Some(project), _) => format!(
                     "module {} is not in project {}",
                     path.display(),
@@ -428,6 +541,7 @@ impl Loader {
                     &path.parent().expect("canonical file parent").join(relative),
                     Some(import.span),
                 )?,
+                ast::ImportPath::Dependency(name) => self.dependency(name, import.span)?,
                 ast::ImportPath::Standard(names) => {
                     let module = standard_module(names, import.span)
                         .map_err(|error| source::render(&self.sources, &error))?;
@@ -456,12 +570,18 @@ impl Loader {
                 .unwrap()
                 .strip_prefix(root)
                 .expect("module within source root");
-            if relative.as_os_str().is_empty() {
-                ".".into()
-            } else {
-                relative
-                    .to_string_lossy()
-                    .replace(std::path::MAIN_SEPARATOR, "::")
+            let path = relative
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "::");
+            match self
+                .project
+                .as_ref()
+                .and_then(|project| project.name.as_deref())
+            {
+                Some(name) if path.is_empty() => name.to_owned(),
+                Some(name) => format!("{name}::{path}"),
+                None if path.is_empty() => ".".into(),
+                None => path,
             }
         } else {
             name
@@ -538,6 +658,7 @@ fn import_alias(import: &ast::Import, directories: bool) -> source::Result<&str>
         }
         ast::ImportPath::File(path) => Path::new(path).file_stem().and_then(OsStr::to_str),
         ast::ImportPath::Standard(names) => names.last().map(String::as_str),
+        ast::ImportPath::Dependency(name) => Some(name.as_str()),
     };
     let alias = import
         .alias
