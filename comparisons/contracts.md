@@ -1274,15 +1274,28 @@ selection and staleness. [TypeScript file modules](https://www.typescriptlang.or
 make per-file dependencies visible; they do not give two files one private
 namespace by default.
 
-These contracts favor retaining Vero's directory identity and investigating build
-membership separately. Compare automatic discovery with explicit additions or
-exclusions on the same project: split a private parser helper, add a private test
-and an external-client test, select one of two OS implementations of the same API,
-and build with a generated source present, absent, and stale. A normal split
-should need no manifest edit. The selected source set should be inspectable;
-excluded test code and stale generated outputs should not silently alter a normal
-build. These are review criteria, not a selected suffix, configuration format,
-generator protocol, or execution result.
+Disposable parser probes on macOS arm64 (Go 1.27.4, Rust/Cargo 1.100.0)
+checked these distinctions. Go discovered a split private helper without a
+manifest edit; `go list` separated ordinary, private-test and external-test
+files and selected different implementations under `GOOS=darwin` and `linux`.
+Both tests ran on macOS only. Removing a required generated declaration failed
+compilation; replacing it with a stale but well-typed value built successfully
+and failed the behavioral tests. Rust ran a private unit test and an integration
+test using an explicitly selected platform module; an undeclared scratch file
+containing `compile_error!` did not participate. In a separate Cargo probe, a
+fresh build without generator input failed because the included output was
+absent. A build with the input passed; removing it again still passed because
+that build script left its previous `OUT_DIR` output in place. This is a bug in
+the probe generator, not a claim that Cargo always serves stale source. It
+shows why a separate output directory alone is insufficient.
+
+The [selected Vero contract](../docs/core-design.md#declarations-modules-and-lookup)
+keeps automatic discovery for ordinary files and treats build-selected inputs
+separately. An all-explicit source list avoids accidental inclusion but taxes
+routine file splitting. Treating every on-disk source as active avoids that edit
+but cannot distinguish tests, mutually exclusive implementations, and stale
+build artifacts. Inspectable membership preserves the useful parts of each.
+These probes do not qualify Vero loading or select its tooling syntax.
 
 ## Effects, failure control and suspension
 

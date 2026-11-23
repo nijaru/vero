@@ -322,9 +322,10 @@ an alias. This route needs directory membership and a distinction between a file
 lookup scope and its module's declaration ownership; resolving a directory to a
 single entry file would not exercise it. Named dependencies and re-exports can
 follow the local-root route; do not guess or expand the root to resolve an import.
-Before adopting test, platform, or generated-source selection, use the
+Qualify build membership separately from module identity. The
 [source-participation comparison](../comparisons/contracts.md#source-participation-is-separate-from-module-identity)
-to distinguish build membership from module identity.
+gives the test, platform, and generated-input cases for evaluating concrete tooling
+syntax against the selected membership contract.
 
 ## Development feedback throughout migration
 

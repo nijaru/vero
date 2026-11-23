@@ -276,8 +276,22 @@ constant-expression rules in section 6, not arbitrary compile-time execution.
 
 ### Declarations, modules, and lookup
 
-A canonical directory is one module. Its immediate .vro files share declarations,
-nominal ownership and privacy; subdirectories are separate modules. File splitting within that directory preserves identity and visibility when the
+A canonical directory is one module. Its participating immediate .vro files
+share declarations, nominal ownership and privacy; subdirectories are separate
+modules. Ordinary source files participate without a per-file manifest entry.
+Membership is selected for a build before name lookup, not inferred from which
+declarations are used. Tests, target-specific sources and generated build outputs
+need explicit selection rules; they must not join a normal build merely because
+they were emitted or copied into its source tree. An in-module test may extend
+that module in its test build; an external test uses the ordinary import and
+visibility rules. Generated outputs of a build step are explicit build inputs,
+not ambient directory contents. Missing required inputs diagnose, and stale
+outputs are not a fallback for failed generation. Checked-in generated source
+can instead be maintained as ordinary source. Tools must be able to report the
+selected files for a target. This does not prescribe a file suffix, manifest
+format or generator interface.
+
+File splitting within that directory preserves identity and visibility when the
 moved declarations retain their effective imports, aliases and trait scope. Source filenames/spans
 are diagnostic locations, not another nominal owner; derived anonymous identities
 remain associated with their canonical enclosing declaration. There is no part
