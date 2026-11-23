@@ -305,6 +305,37 @@ impl<'a> Parser<'a> {
         }
     }
 
+    // The braces delimit a relative module path unambiguously. Ungrouped
+    // relative paths need module/member disambiguation and are not lowered here.
+    fn relative_member_group(
+        &mut self,
+        start: Span,
+        public: bool,
+        imports: &mut Vec<Import>,
+    ) -> Result<()> {
+        let mut prefix = String::new();
+        while self.at(&Kind::Dot) || self.at(&Kind::DotDot) {
+            let token = self.bump();
+            prefix.push_str(if token.kind == Kind::DotDot {
+                ".."
+            } else {
+                "."
+            });
+        }
+        while !self.at(&Kind::LBrace) {
+            let (name, _) = self.name()?;
+            prefix.push_str(&name);
+            self.expect(
+                &Kind::Dot,
+                "expected '.{' before the relative import's member list",
+            )?;
+            if !self.at(&Kind::LBrace) {
+                prefix.push('.');
+            }
+        }
+        self.member_imports(start, prefix, public, imports)
+    }
+
     fn import_prefix(&mut self) -> Result<(String, Span)> {
         let (first, end) = self.name()?;
         if first == "std" {
@@ -333,6 +364,13 @@ impl<'a> Parser<'a> {
                 let start = self.bump().span;
                 if reexport {
                     self.bump();
+                }
+                if self.at(&Kind::Dot) || self.at(&Kind::DotDot) {
+                    self.relative_member_group(start, reexport, &mut module.imports)?;
+                    self.statement_end(&Kind::Eof)?;
+                    continue;
+                }
+                if reexport {
                     let (alias, _) = self.import_prefix()?;
                     self.expect(&Kind::Dot, "expected a member of an imported module")?;
                     self.member_imports(start, alias, true, &mut module.imports)?;

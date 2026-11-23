@@ -761,12 +761,30 @@ impl Loader {
             let ast::ImportPath::Member { module, .. } = &import.path else {
                 continue;
             };
-            if !imports.contains_key(module)
-                && !member_roots.contains_key(module)
-                && self
-                    .project
-                    .as_ref()
-                    .is_some_and(|project| project.dependencies.contains_key(module))
+            if imports.contains_key(module) || member_roots.contains_key(module) {
+                continue;
+            }
+            if module.starts_with('.') {
+                if self.root.is_none() {
+                    return Err(self.error(
+                        Some(import.span),
+                        "relative module imports require a project or --source-root".into(),
+                    ));
+                }
+                let suffix = module.trim_start_matches('.');
+                let mut directory = path.parent().expect("canonical source parent").to_owned();
+                for _ in 1..module.len() - suffix.len() {
+                    directory.push("..");
+                }
+                directory.extend(suffix.split('.').filter(|part| !part.is_empty()));
+                member_roots.insert(
+                    module.clone(),
+                    self.visit_directory(&directory, Some(import.span))?,
+                );
+            } else if self
+                .project
+                .as_ref()
+                .is_some_and(|project| project.dependencies.contains_key(module))
             {
                 member_roots.insert(module.clone(), self.dependency(module, import.span)?);
             }

@@ -122,6 +122,8 @@ impl Tokens {
         let mut comments = comments.iter().peekable();
         // Layout-inserted breaks must not become blank lines on the next pass.
         let mut source_newlines: usize = 0;
+        let mut import_prefix = false;
+        let mut relative_dots = false;
         for token in &self.tokens {
             while comments
                 .peek()
@@ -148,11 +150,20 @@ impl Tokens {
             for _ in 0..plan.open.get(&token.span.start).copied().unwrap_or(0) {
                 writer.token(Class::Open('('), "(", false);
             }
+            let spelling = &text[token.span.start..token.span.end];
+            let is_relative_dot =
+                (import_prefix || relative_dots) && matches!(spelling, "." | "..");
             writer.token(
-                token.class,
-                &text[token.span.start..token.span.end],
-                plan.prefix.contains(&token.span.start),
+                if is_relative_dot {
+                    Class::Dot
+                } else {
+                    token.class
+                },
+                spelling,
+                (is_relative_dot && import_prefix) || plan.prefix.contains(&token.span.start),
             );
+            import_prefix = spelling == "import";
+            relative_dots = is_relative_dot;
             for _ in 0..plan.close.get(&token.span.end).copied().unwrap_or(0) {
                 writer.token(Class::Close(')'), ")", false);
             }

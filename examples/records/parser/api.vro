@@ -1,3 +1,1 @@
-import "index"
-
-pub import index.{Entry, Index, Lookup, ParseError, parse}
+pub import .index.{Entry, Index, Lookup, ParseError, parse}

@@ -1926,7 +1926,7 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     directory.write("lib/vero.toml", "name = \"example.lib\"\n");
     let facade = directory.write(
         "lib/facade.vro",
-        "import \"bridge\"\npub import bridge.{Row as Record, new, new,}\n",
+        "pub import .bridge.{Row as Record, new, new,}\n",
     );
     directory.write("lib/bridge/exports.vro", "import \"../impl\" as implementation\npub import implementation.Row\npub import implementation.new\n");
     directory.write("lib/impl/row.vro", "pub struct Row { value: I64 }\nimpl Row { pub fn get(self: ref Row) -> I64 { self.value } }\npub fn new() -> Row { Row { value: 42 } }\nfn hidden() -> I64 { 1 }");
@@ -1968,13 +1968,15 @@ fn project_reexports_preserve_canonical_types_and_privacy() {
     );
 
     fs::write(&facade, "import \"bridge\"\npub import bridge.Row\n").unwrap();
-    directory.write(
-        "lib/bridge/exports.vro",
-        "import \"..\" as parent\npub import parent.Row\n",
-    );
+    directory.write("lib/bridge/exports.vro", "pub import ..{Row}\n");
     let out = cli().arg("check").arg(&main).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("cyclic re-export"));
+
+    fs::write(&main, "import ..lib.{Row}\nfn main() -> I64 { 0 }").unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outside source root"));
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
