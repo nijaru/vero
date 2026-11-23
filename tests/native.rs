@@ -2127,7 +2127,7 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
     let anchor = directory.write("root/app/anchor.vro", "# Not the entry declaration.\n");
     let main = directory.write(
         "root/app/run.vro",
-        "import \"../parser\" as parser\nimport \"../parser/../parser\" as alias\npub fn seed() -> I64 { 2 }\nfn main() -> I64 { parser.parse() + alias.parse() - 4 }",
+        "import \"../parser\" as parser\nimport \"../parser/../parser\" as parser\npub fn seed() -> I64 { 2 }\nfn main() -> I64 { parser.parse() - 2 }",
     );
     directory.write(
         "root/parser/parse.vro",
@@ -2159,6 +2159,17 @@ fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
         error.contains("anchor.vro:1:") && error.contains("run.vro:3:"),
         "{error}"
     );
+
+    directory.write("root/other/lib.vro", "pub fn parse() -> I64 { 0 }");
+    fs::write(
+        &main,
+        "import \"../parser\" as parser\nimport \"../other\" as parser\nfn main() -> I64 { 0 }",
+    )
+    .unwrap();
+    let error = vero::compile_project(root, &main)
+        .err()
+        .expect("accepted two different modules under one alias");
+    assert!(error.contains("duplicate import alias parser"), "{error}");
 }
 
 #[test]

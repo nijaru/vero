@@ -547,6 +547,13 @@ SSH connection timed out during that qualification; the expanded workload was no
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+A focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
+and the source at `7a9a5d1` plus the canonical-import deduplication change. All
+264 library tests passed, the records project checked, and `check --list-sources`
+selected a Linux implementation without parsing an invalid macOS counterpart.
+No LLVM tools were used for this check; it does not advance the native Linux
+checkpoint.
+
 At 72ea8d8, the workspace suites passed 970 tests in each profile: 255 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 652 semantic tests.
 Generated programs used optimization level 2 in both profiles. Latest-stable update,

@@ -746,7 +746,9 @@ impl Loader {
                         .map_err(|error| source::render(&self.sources, &error))?
                 }
             };
-            if imports.insert(alias.to_owned(), target).is_some() {
+            if let Some(previous) = imports.insert(alias.to_owned(), target)
+                && (previous != target || self.root.is_none())
+            {
                 return Err(
                     self.error(Some(import.span), format!("duplicate import alias {alias}"))
                 );
