@@ -1724,6 +1724,46 @@ fn main() -> I64 { 0 }",
 }
 
 #[test]
+fn directory_graph_canonicalizes_cycle_and_reports_both_duplicate_sites() {
+    let directory = Directory::new();
+    let anchor = directory.write("root/app/anchor.vro", "# Not the entry declaration.\n");
+    let main = directory.write(
+        "root/app/run.vro",
+        "import \"../parser\" as parser\nimport \"../parser/../parser\" as alias\npub fn seed() -> I64 { 2 }\nfn main() -> I64 { parser.parse() + alias.parse() - 4 }",
+    );
+    directory.write(
+        "root/parser/parse.vro",
+        "import \"../app\"\npub fn parse() -> I64 { app.seed() }",
+    );
+    let root = anchor.parent().unwrap().parent().unwrap();
+    let output = cli()
+        .arg("run")
+        .arg("--source-root")
+        .arg(root)
+        .arg(&anchor)
+        .output()
+        .unwrap();
+    expect(&output, 0, b"", b"");
+    assert_eq!(
+        vero::compile_project(root, &anchor).unwrap().source_count(),
+        7
+    );
+
+    fs::write(&anchor, "pub fn seed() -> I64 { 3 }").unwrap();
+    let error = vero::compile_project(root, &main)
+        .err()
+        .expect("accepted duplicate declaration");
+    assert!(
+        error.contains("N001") && error.contains("previous declaration"),
+        "{error}"
+    );
+    assert!(
+        error.contains("anchor.vro:1:") && error.contains("run.vro:3:"),
+        "{error}"
+    );
+}
+
+#[test]
 fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     let directory = Directory::new();
     directory.write("shared.vro", "pub fn value() -> I64 { 4 }");
