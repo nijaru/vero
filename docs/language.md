@@ -129,8 +129,9 @@ module includes its immediate regular `.vro` files, with shared declarations and
 privacy but file-local imports. Quoted imports name relative directories within
 `ROOT` after canonicalization. There is no required entry filename. This route
 supports one local root; build-specific source selection, named dependencies,
-and member imports are not implemented by it. `--source-root` and `--project`
-are mutually exclusive.
+and member imports are not implemented by it. `--source-root` is for source trees
+without `vero.toml`; it cannot absorb a declared project. `--source-root` and
+`--project` are mutually exclusive.
 Use `check --list-sources` to print the actual checked input paths instead of a
 count. On-disk paths are canonical; embedded standard sources are shown as
 `<std/...>`. When a project declaration was used, the command prints its path

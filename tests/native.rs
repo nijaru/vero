@@ -1766,6 +1766,32 @@ fn project_discovery_follows_target_and_respects_nested_boundaries() {
     let out = check().arg(&app).output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
+    let out = check()
+        .arg("--source-root")
+        .arg(manifest.parent().unwrap())
+        .arg(&client)
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("belongs to project") && error.contains("nested/vero.toml"),
+        "{error}"
+    );
+
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            client.parent().unwrap(),
+            app.parent().unwrap().join("alias"),
+        )
+        .unwrap();
+        fs::write(&app, "import \"alias\"\nfn main() -> I64 { alias.value() }").unwrap();
+        let out = check().arg(&app).output().unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("is not in project"));
+    }
+
     fs::write(nested, "source-rooot = \".\"").unwrap();
     let out = check().arg(&client).output().unwrap();
     assert!(!out.status.success());

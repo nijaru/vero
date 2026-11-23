@@ -243,18 +243,22 @@ impl Loader {
                 format!("expected a module directory: {}", path.display()),
             ));
         }
-        if let Some(manifest) = &self.manifest {
-            let nearest = find_manifest(&path).map_err(|error| self.error(span, error))?;
-            if nearest.as_deref() != Some(manifest) {
-                return Err(self.error(
-                    span,
-                    format!(
-                        "module {} is not in project {}",
-                        path.display(),
-                        manifest.display()
-                    ),
-                ));
-            }
+        let nearest = find_manifest(&path).map_err(|error| self.error(span, error))?;
+        if nearest != self.manifest {
+            let message = match (&self.manifest, nearest) {
+                (Some(project), _) => format!(
+                    "module {} is not in project {}",
+                    path.display(),
+                    project.display()
+                ),
+                (None, Some(project)) => format!(
+                    "module {} belongs to project {}; use its project declaration instead of --source-root",
+                    path.display(),
+                    project.display()
+                ),
+                (None, None) => unreachable!("both project declarations are absent"),
+            };
+            return Err(self.error(span, message));
         }
         if let Some(&owner) = self.directories.get(&path) {
             return Ok(owner);
