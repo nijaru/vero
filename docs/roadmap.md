@@ -311,6 +311,18 @@ Check both the library by itself and its callers. Then use an independently auth
 project from another domain to challenge the baseline. Prefer real dependency and
 refactoring demands over another specimen assembled around the feature list.
 
+For the module migration, the records acceptance case is to move `rows.vro` into
+`parser/`, extract a private helper into another file in that directory, and use
+`import "parser"` from both callers. Neither the import spelling nor the helper's
+visibility should change when declarations move within `parser/`. Check from a
+different working directory using the same explicitly supplied source root. A
+caller outside `parser/` must still be unable to name the private helper. File-local
+aliases must stay local, so files in the same module can use different meanings for
+an alias. This route needs directory membership and a distinction between a file's
+lookup scope and its module's declaration ownership; resolving a directory to a
+single entry file would not exercise it. Named dependencies and re-exports can
+follow the local-root route; do not guess or expand the root to resolve an import.
+
 ## Development feedback throughout migration
 
 Compiler costs and authoring friction are checked alongside each semantic slice,
