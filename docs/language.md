@@ -149,7 +149,17 @@ the application graph. Files ending in `.test.vro` are included only in the
 module selected as a test target, not its imported modules. They share the target
 module's private declarations. A library can supply its test `main` in one of
 these files; an application with an existing `main` should use a separate test
-module. There is no per-function test discovery or platform-source selection.
+module. There is no per-function test discovery.
+
+For native macOS and Linux builds, `[source-os]` selects ordinary or test source
+files by host OS. For example, `"app/macos.vro" = "macos"` includes that file
+only on macOS. Keys are existing `.vro` files relative to `source-root`; filenames
+have no platform meaning on their own. A listed path must belong to the declaring
+project and cannot traverse symlinks. Unselected files are not parsed, even if
+their declarations conflict with selected files. Unlisted files follow ordinary
+discovery; the `.test.vro` rule still applies. `check --list-sources` shows the
+result. This is host selection, not cross-compilation.
+
 `--source-root` is for source trees
 without `vero.toml`; it cannot absorb a declared project. `--source-root` and
 `--project` are mutually exclusive.

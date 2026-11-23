@@ -1889,6 +1889,54 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
     );
 }
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[test]
+fn project_selects_only_host_os_sources() {
+    let directory = Directory::new();
+    let manifest = directory.write("project/vero.toml", "entry = \"app\"\n[source-os]\n\"app/darwin.vro\" = \"macos\"\n\"app/linux.vro\" = \"linux\"\n");
+    let main = directory.write(
+        "project/app/main.vro",
+        "fn main() -> I64 { platform() - 42 }",
+    );
+    let (active, inactive) = if cfg!(target_os = "macos") {
+        ("darwin", "linux")
+    } else {
+        ("linux", "darwin")
+    };
+    directory.write(
+        &format!("project/app/{active}.vro"),
+        "fn platform() -> I64 { 42 }",
+    );
+    let inactive_file = directory.write(&format!("project/app/{inactive}.vro"), "not valid source");
+    let out = cli()
+        .args(["check", "--list-sources"])
+        .arg(&main)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let listed = String::from_utf8_lossy(&out.stdout);
+    assert!(listed.contains(&format!("/{active}.vro")));
+    assert!(!listed.contains(&format!("/{inactive}.vro")));
+    expect(&cli().arg("run").arg(&main).output().unwrap(), 0, b"", b"");
+    let out = cli().arg("check").arg(&inactive_file).output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("not selected for host OS"));
+
+    fs::remove_file(inactive_file).unwrap();
+    let out = cli().arg("check").arg(&main).output().unwrap();
+    assert!(!out.status.success());
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        error.contains("cannot open source-os file")
+            && error.contains(manifest.to_str().unwrap().rsplit('/').next().unwrap()),
+        "{error}"
+    );
+}
+
 #[test]
 fn declared_test_modules_run_independently_and_report_failure() {
     let directory = Directory::new();

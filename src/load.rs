@@ -78,6 +78,17 @@ fn load_project(
         }
         target.parent().expect("canonical source parent")
     };
+    if target.is_file()
+        && config
+            .as_ref()
+            .is_some_and(|project| !project.includes(&target))
+    {
+        return Err(format!(
+            "{} is not selected for host OS {}",
+            target.display(),
+            std::env::consts::OS
+        ));
+    }
     let mut loader = Loader {
         root: Some(root),
         test_module: test.then(|| directory.to_owned()),
@@ -230,6 +241,15 @@ struct Project {
     name: Option<String>,
     dependencies: BTreeMap<String, PathBuf>,
     tests: Vec<String>,
+    source_os: BTreeMap<PathBuf, String>,
+}
+
+impl Project {
+    fn includes(&self, file: &Path) -> bool {
+        self.source_os
+            .get(file)
+            .is_none_or(|os| os == std::env::consts::OS)
+    }
 }
 
 fn read_project(manifest: PathBuf) -> Result<Project, String> {
@@ -251,6 +271,7 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
     let mut name = None;
     let mut dependencies = BTreeMap::new();
     let mut tests = Vec::new();
+    let mut source_os = BTreeMap::new();
     for (key, value) in document.iter() {
         match key {
             "source-root" => {
@@ -305,6 +326,34 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
                     tests.push(path.to_owned());
                 }
             }
+            "source-os" => {
+                let table = value
+                    .as_table_like()
+                    .ok_or_else(|| format!("{}: source-os must be a table", manifest.display()))?;
+                for (file, os) in table.iter() {
+                    let os = os
+                        .as_str()
+                        .filter(|os| matches!(*os, "macos" | "linux"))
+                        .ok_or_else(|| {
+                            format!(
+                                "{}: source-os for {file} must be macos or linux",
+                                manifest.display()
+                            )
+                        })?;
+                    let path = Path::new(file);
+                    if path.extension() != Some(OsStr::new("vro"))
+                        || path
+                            .components()
+                            .any(|part| !matches!(part, std::path::Component::Normal(_)))
+                    {
+                        return Err(format!(
+                            "{}: source-os key must name a relative .vro file below source-root: {file}",
+                            manifest.display()
+                        ));
+                    }
+                    source_os.insert(path.to_owned(), os.to_owned());
+                }
+            }
             "dependencies" => {
                 let table = value.as_table_like().ok_or_else(|| {
                     format!("{}: dependencies must be a table", manifest.display())
@@ -350,6 +399,28 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
             manifest.display()
         ));
     }
+    let mut selected = BTreeMap::new();
+    for (relative, os) in source_os {
+        let file = root.join(relative);
+        let canonical = file.canonicalize().map_err(|error| {
+            format!(
+                "{}: cannot open source-os file {}: {error}",
+                manifest.display(),
+                file.display()
+            )
+        })?;
+        if file != canonical
+            || !canonical.is_file()
+            || find_manifest(canonical.parent().unwrap())?.as_ref() != Some(&manifest)
+        {
+            return Err(format!(
+                "{}: source-os must name a regular source file in this project without symlinks: {}",
+                manifest.display(),
+                file.display()
+            ));
+        }
+        selected.insert(canonical, os);
+    }
     Ok(Project {
         manifest,
         root,
@@ -357,6 +428,7 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
         name,
         dependencies,
         tests,
+        source_os: selected,
     })
 }
 
@@ -518,6 +590,10 @@ impl Loader {
                 let file = entry.path();
                 if file.extension() == Some(OsStr::new("vro"))
                     && entry.file_type()?.is_file()
+                    && self
+                        .project
+                        .as_ref()
+                        .is_none_or(|project| project.includes(&file))
                     && (!is_test_source(&file)
                         || self.test_module.as_deref() == Some(path.as_path()))
                 {
@@ -536,7 +612,10 @@ impl Loader {
         if files.is_empty() {
             return Err(self.error(
                 span,
-                format!("module directory has no .vro files: {}", path.display()),
+                format!(
+                    "module directory has no selected .vro files: {}",
+                    path.display()
+                ),
             ));
         }
         let owner = self.sources.len();
