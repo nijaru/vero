@@ -86,6 +86,7 @@ fn exact_current_holders_waive_only_the_loaded_descriptor() {
     let names = Names {
         inputs: &[],
         module_owners: &[],
+        local_members: &[],
         symbols: vec![],
         methods: Default::default(),
         aliases: crate::check::aliases::Aliases::new(vec![]),

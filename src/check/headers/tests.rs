@@ -90,6 +90,7 @@ fn front_end(
     let names = Names {
         inputs: &inputs,
         module_owners: &[0],
+        local_members: &[BTreeMap::new()],
         symbols: vec![symbols],
         methods: Default::default(),
         aliases: aliases::Aliases::new(definitions),
@@ -423,6 +424,7 @@ fn methods_expose_only_written_slots_and_keep_internal_origins_distinct() {
     let names = Names {
         inputs: &[],
         module_owners: &[],
+        local_members: &[],
         symbols: vec![],
         methods: Default::default(),
         aliases: aliases::Aliases::new(vec![]),

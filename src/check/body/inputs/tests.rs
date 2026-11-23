@@ -21,6 +21,7 @@ fn lending_candidate_queries_do_not_anchor_flexible_origins() {
     let names = Names {
         inputs: &inputs,
         module_owners: &[0],
+        local_members: &[BTreeMap::new()],
         symbols: vec![BTreeMap::new()],
         aliases: Aliases::new(vec![]),
         methods: BTreeMap::new(),

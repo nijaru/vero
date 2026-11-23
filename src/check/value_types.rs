@@ -143,7 +143,7 @@ impl ValueTypes<'_> {
 
     pub fn symbol(&self, prefix: &[String]) -> Option<Symbol> {
         let declaration = if prefix.len() == 1 {
-            if let Some(declaration) = self.names.namespace(self.module).get(&prefix[0]) {
+            if let Some(declaration) = self.names.local_symbol(self.module, &prefix[0]) {
                 return Some(declaration.symbol);
             }
             if !self.names.inputs[self.module]

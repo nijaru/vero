@@ -1,16 +1,17 @@
-import parser as rows
+import parser
+import parser.ParseError
 
-pub fn parse_error(error: rows.ParseError) -> Result[I64, IoError] {
+pub fn parse_error(error: ParseError) -> Result[I64, IoError] {
     match error {
-        rows.ParseError.InvalidByte(offset) => {
+        ParseError.InvalidByte(offset) => {
             print_view(b"invalid byte at ")?
             print_int(offset)?
         },
-        rows.ParseError.MissingEquals(offset) => {
+        ParseError.MissingEquals(offset) => {
             print_view(b"missing equals at ")?
             print_int(offset)?
         },
-        rows.ParseError.MissingNewline(offset) => {
+        ParseError.MissingNewline(offset) => {
             print_view(b"missing newline at ")?
             print_int(offset)?
         }

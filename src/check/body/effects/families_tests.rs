@@ -25,6 +25,7 @@ fn with_checker(test: impl FnOnce(&mut FunctionChecker<'_>, crate::source::Span)
     let names = Names {
         inputs: &inputs,
         module_owners: &[0],
+        local_members: &[BTreeMap::new()],
         symbols: vec![BTreeMap::new()],
         aliases: Aliases::new(vec![]),
         methods: BTreeMap::new(),

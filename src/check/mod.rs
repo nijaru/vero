@@ -210,6 +210,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
         }
     }
     resolve_exports(inputs, module_owners, &mut symbols)?;
+    let local_members = resolve_local_members(inputs, module_owners, &symbols)?;
     for (file, input) in inputs.iter().enumerate() {
         let namespace = &symbols[module_owners[file]];
         if let Some((alias, declaration)) = input
@@ -227,6 +228,7 @@ pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result
     let mut names = Names {
         inputs,
         module_owners,
+        local_members: &local_members,
         symbols,
         methods: BTreeMap::new(),
         aliases: aliases::Aliases::new(alias_defs),
@@ -476,6 +478,7 @@ pub(crate) fn reserved_name(name: &str) -> bool {
 }
 struct Names<'a> {
     module_owners: &'a [usize],
+    local_members: &'a [BTreeMap<String, Declaration>],
     inputs: &'a [Input],
     symbols: Vec<BTreeMap<String, Declaration>>,
     aliases: aliases::Aliases<'a>,
@@ -485,6 +488,13 @@ struct Names<'a> {
 impl Names<'_> {
     fn namespace(&self, file: usize) -> &BTreeMap<String, Declaration> {
         &self.symbols[self.module_owners[file]]
+    }
+
+    fn local_symbol(&self, file: usize, name: &str) -> Option<Declaration> {
+        self.local_members[file]
+            .get(name)
+            .or_else(|| self.namespace(file).get(name))
+            .copied()
     }
 
     fn same_module(&self, left: usize, right: usize) -> bool {
@@ -507,7 +517,7 @@ impl Names<'_> {
     }
 
     fn prelude_constructor(&self, module: usize, name: &str) -> Option<usize> {
-        if self.namespace(module).contains_key(name)
+        if self.local_symbol(module, name).is_some()
             || self.inputs[module].imports.contains_key(name)
         {
             return None;
@@ -583,13 +593,18 @@ impl Names<'_> {
             }
         };
         if path.len() == 1
-            && !self.namespace(owner).contains_key(name)
+            && self.local_symbol(module, name).is_none()
             && !self.inputs[module].imports.contains_key(name)
             && let Some(symbol) = self.prelude_symbol(name)
         {
             return Ok(symbol);
         }
-        let declaration = self.namespace(owner).get(name).ok_or_else(|| {
+        let declaration = if path.len() == 1 {
+            self.local_symbol(module, name)
+        } else {
+            self.namespace(owner).get(name).copied()
+        }
+        .ok_or_else(|| {
             Diagnostic::new(
                 span,
                 "N002",
@@ -605,6 +620,71 @@ impl Names<'_> {
         }
         Ok(declaration.symbol)
     }
+}
+
+fn resolve_local_members(
+    inputs: &[Input],
+    owners: &[usize],
+    symbols: &[BTreeMap<String, Declaration>],
+) -> Result<Vec<BTreeMap<String, Declaration>>> {
+    let mut members = vec![BTreeMap::<String, Declaration>::new(); inputs.len()];
+    for (file, input) in inputs.iter().enumerate() {
+        for import in &input.syntax.imports {
+            let ast::ImportPath::Member {
+                module,
+                member,
+                public: false,
+            } = &import.path
+            else {
+                continue;
+            };
+            let name = import.alias.as_deref().unwrap_or(member);
+            if reserved_name(name) || input.imports.contains_key(name) {
+                return Err(Diagnostic::new(
+                    import.span,
+                    "N001",
+                    format!("conflicting or reserved import name {name}"),
+                ));
+            }
+            let owner = *input.imports.get(module).ok_or_else(|| {
+                Diagnostic::new(import.span, "N002", format!("unknown module {module}"))
+            })?;
+            let declaration = symbols[owners[owner]].get(member).copied().ok_or_else(|| {
+                Diagnostic::new(
+                    import.span,
+                    "N002",
+                    format!("unknown declaration {module}.{member}"),
+                )
+            })?;
+            if !declaration.public && owners[file] != owners[owner] {
+                return Err(Diagnostic::new(
+                    import.span,
+                    "N003",
+                    format!("{module}.{member} is private"),
+                ));
+            }
+            if let Some(previous) = members[file]
+                .get(name)
+                .or_else(|| symbols[owners[file]].get(name))
+                && previous.symbol != declaration.symbol
+            {
+                return Err(Diagnostic::new(
+                    import.span,
+                    "N001",
+                    format!("conflicting import {name}"),
+                )
+                .related(previous.span, "previous declaration or import"));
+            }
+            members[file].insert(
+                name.to_owned(),
+                Declaration {
+                    span: import.span,
+                    ..declaration
+                },
+            );
+        }
+    }
+    Ok(members)
 }
 
 fn resolve_exports(
@@ -623,7 +703,12 @@ fn resolve_exports(
     let mut waiting: BTreeMap<(_, _), Vec<_>> = BTreeMap::new();
     for (file, input) in inputs.iter().enumerate() {
         for import in &input.syntax.imports {
-            let ast::ImportPath::Reexport { module, member } = &import.path else {
+            let ast::ImportPath::Member {
+                module,
+                member,
+                public: true,
+            } = &import.path
+            else {
                 continue;
             };
             let name = import.alias.as_deref().unwrap_or(member);

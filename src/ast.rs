@@ -137,7 +137,11 @@ pub enum ImportPath {
     File(String),
     Standard(Vec<String>),
     Dependency(String),
-    Reexport { module: String, member: String },
+    Member {
+        module: String,
+        member: String,
+        public: bool,
+    },
 }
 
 #[derive(Clone, Debug)]

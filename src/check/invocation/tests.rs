@@ -85,6 +85,7 @@ fn interface(base: &str, source: &str) -> Result<(Vec<Ty>, Bounds, Vec<TypeRequi
     let names = Names {
         inputs: &inputs,
         module_owners: &[0],
+        local_members: &[BTreeMap::new()],
         symbols: vec![symbols],
         methods: BTreeMap::new(),
         aliases: aliases::Aliases::new(definitions),

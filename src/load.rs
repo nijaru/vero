@@ -708,11 +708,11 @@ impl Loader {
             .map_err(|error| source::render(&self.sources, &error))?;
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
-            if matches!(import.path, ast::ImportPath::Reexport { .. }) {
+            if matches!(import.path, ast::ImportPath::Member { .. }) {
                 if self.root.is_none() {
                     return Err(self.error(
                         Some(import.span),
-                        "re-exports require a project or --source-root".into(),
+                        "member imports require a project or --source-root".into(),
                     ));
                 }
                 continue;
@@ -740,8 +740,8 @@ impl Loader {
                     Some(import.span),
                 )?,
                 ast::ImportPath::Dependency(name) => self.dependency(name, import.span)?,
-                ast::ImportPath::Reexport { .. } => {
-                    unreachable!("re-exports are resolved by the checker")
+                ast::ImportPath::Member { .. } => {
+                    unreachable!("member imports are resolved by the checker")
                 }
                 ast::ImportPath::Standard(names) => {
                     let module = standard_module(names, import.span)
@@ -860,7 +860,7 @@ fn import_alias(import: &ast::Import, directories: bool) -> source::Result<&str>
         ast::ImportPath::File(path) => Path::new(path).file_stem().and_then(OsStr::to_str),
         ast::ImportPath::Standard(names) => names.last().map(String::as_str),
         ast::ImportPath::Dependency(name) => Some(name.as_str()),
-        ast::ImportPath::Reexport { member, .. } => Some(member.as_str()),
+        ast::ImportPath::Member { member, .. } => Some(member.as_str()),
     };
     let alias = import
         .alias

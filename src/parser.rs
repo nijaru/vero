@@ -261,9 +261,13 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    fn reexports(&mut self, start: Span, imports: &mut Vec<Import>) -> Result<()> {
-        let (module, _) = self.name()?;
-        self.expect(&Kind::Dot, "expected a member of an imported module")?;
+    fn member_imports(
+        &mut self,
+        start: Span,
+        module: String,
+        public: bool,
+        imports: &mut Vec<Import>,
+    ) -> Result<()> {
         let group = self.eat(&Kind::LBrace).is_some();
         if group {
             self.newlines();
@@ -277,9 +281,10 @@ impl<'a> Parser<'a> {
                 (None, span)
             };
             imports.push(Import {
-                path: ImportPath::Reexport {
+                path: ImportPath::Member {
                     module: module.clone(),
                     member,
+                    public,
                 },
                 alias,
                 span: if group { span } else { start }.join(end),
@@ -295,7 +300,7 @@ impl<'a> Parser<'a> {
                 return Ok(());
             }
             if !comma {
-                return Err(self.error("expected ',' or '}' after exported member"));
+                return Err(self.error("expected ',' or '}' after imported member"));
             }
         }
     }
@@ -317,7 +322,9 @@ impl<'a> Parser<'a> {
                 let start = self.bump().span;
                 if reexport {
                     self.bump();
-                    self.reexports(start, &mut module.imports)?;
+                    let (alias, _) = self.name()?;
+                    self.expect(&Kind::Dot, "expected a member of an imported module")?;
+                    self.member_imports(start, alias, true, &mut module.imports)?;
                     self.statement_end(&Kind::Eof)?;
                     continue;
                 }
@@ -343,6 +350,11 @@ impl<'a> Parser<'a> {
                     (ImportPath::Standard(names), end)
                 } else {
                     let (name, end) = self.name()?;
+                    if self.eat(&Kind::Dot).is_some() {
+                        self.member_imports(start, name, false, &mut module.imports)?;
+                        self.statement_end(&Kind::Eof)?;
+                        continue;
+                    }
                     (ImportPath::Dependency(name), end)
                 };
                 let (alias, end) = if self.at(&Kind::Ident("as")) {
