@@ -1676,6 +1676,28 @@ fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     .unwrap();
     let error = vero::compile(&main).err().expect("invalid graph accepted");
     assert!(error.contains("duplicate import alias"), "{error}");
+    fs::create_dir(main.parent().unwrap().join("library")).unwrap();
+    directory.write("library/lib.vro", "pub fn value() -> I64 { 4 }");
+    fs::write(
+        &main,
+        "import \"library\"\nfn main() -> I64 { library.value() }",
+    )
+    .unwrap();
+    let error = vero::compile(&main)
+        .err()
+        .expect("directory import accepted");
+    assert!(
+        error.contains("directory imports are not supported yet"),
+        "{error}"
+    );
+    assert!(error.contains("import a .vro file explicitly"), "{error}");
+    fs::write(
+        &main,
+        "import \"library/lib.vro\" as library\nfn main() -> I64 { library.value() }",
+    )
+    .unwrap();
+    assert!(vero::compile(&main).is_ok());
+
     directory.write("IoError.vro", "pub fn value() -> I64 { 4 }");
     fs::write(&main, "import \"IoError.vro\"\nfn main() -> I64 { 0 }").unwrap();
     assert!(

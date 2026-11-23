@@ -177,8 +177,9 @@ use records/rows.vro (owned input and offsets) and records/report.vro (parse fai
 `vero check examples/records/rows.vro` checks the parser on its own; a library
 root does not need `main`. To move that file into a library subdirectory today,
 update each caller’s relative import to name the `.vro` file explicitly, such as
-`import "lib/rows.vro"`. The compiler does not resolve a directory import to its
-`lib.vro` yet.
+`import "lib/rows.vro"`. Directory imports are not implemented; the accepted
+[module design](../docs/core-design.md#declarations-modules-and-lookup) groups source
+files by directory, without a required `lib.vro`.
 They are the CPU qualification workload; [conformance](../docs/conformance.md) owns
 which exact revisions/routes were run.
 

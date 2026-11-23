@@ -80,6 +80,15 @@ impl Loader {
                 format!("cannot open {}: {error}", path.display()),
             )
         })?;
+        if import_span.is_some() && path.is_dir() {
+            return Err(self.error(
+                import_span,
+                format!(
+                    "directory imports are not supported yet: {}; import a .vro file explicitly",
+                    path.display()
+                ),
+            ));
+        }
         if let Some(&id) = self.paths.get(&path) {
             return Ok(id);
         }
