@@ -1255,6 +1255,35 @@ incomplete account of nameable exports. Explicit root membership/export graphs c
 build metadata and facade maintenance. They do not require package distribution,
 stable ABI, or permission to access private fields through an alias.
 
+#### Source participation is separate from module identity
+
+[Go's build and test commands](https://pkg.go.dev/cmd/go#hdr-Test_packages)
+select a different set of files for tests: `_test.go` can extend the package
+under test or exercise only its exported API from a separate test package.
+[Build constraints](https://pkg.go.dev/cmd/go#hdr-Build_constraints) also select
+sources by target, via filename conventions or `//go:build` conditions. Ordinary
+file splitting stays cheap; to understand a nondefault build, a reader must know
+both the selection rules and the active configuration.
+
+[Rust's module declarations](https://doc.rust-lang.org/reference/items/modules.html)
+make inclusion explicit, with `cfg` for conditional modules. [Cargo build
+scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html) put generated
+outputs in `OUT_DIR`, which can persist across builds. Rust separates generated
+outputs from hand-edited files, but the build logic must account for their inputs,
+selection and staleness. [TypeScript file modules](https://www.typescriptlang.org/docs/handbook/2/modules.html)
+make per-file dependencies visible; they do not give two files one private
+namespace by default.
+
+These contracts favor retaining Vero's directory identity and investigating build
+membership separately. Compare automatic discovery with explicit additions or
+exclusions on the same project: split a private parser helper, add a private test
+and an external-client test, select one of two OS implementations of the same API,
+and build with a generated source present, absent, and stale. A normal split
+should need no manifest edit. The selected source set should be inspectable;
+excluded test code and stale generated outputs should not silently alter a normal
+build. These are review criteria, not a selected suffix, configuration format,
+generator protocol, or execution result.
+
 ## Effects, failure control and suspension
 
 **Assessment: 2026-11-15; Result-first direction adopted.** Use ordinary recoverable
