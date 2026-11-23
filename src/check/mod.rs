@@ -66,7 +66,7 @@ pub(crate) fn check(inputs: &[Input]) -> Result<CheckedProgram> {
 
 // Each input retains its lexical import scope. The owner table maps it to the
 // representative input of its declaration namespace and privacy boundary.
-fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result<CheckedProgram> {
+pub(crate) fn check_modules(inputs: &[Input], module_owners: &[usize]) -> Result<CheckedProgram> {
     let mut symbols = vec![BTreeMap::new(); inputs.len()];
     let mut program = CheckedProgram {
         implementations: vec![],

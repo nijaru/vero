@@ -1656,6 +1656,54 @@ fn checking_is_toolchain_independent_and_failed_builds_preserve_artifacts() {
 }
 
 #[test]
+fn project_cli_checks_directory_modules_and_preserves_private_helpers() {
+    let directory = Directory::new();
+    let app = directory.write(
+        "root/app/main.vro",
+        "import \"../parser\"
+fn main() -> I64 { parser.parse() }",
+    );
+    let parser = directory.write("root/parser/index.vro", "pub fn parse() -> I64 { digit() }");
+    directory.write("root/parser/digits.vro", "fn digit() -> I64 { 0 }");
+    directory.write("elsewhere/outside.vro", "pub fn value() -> I64 { 1 }");
+    let root = app.parent().unwrap().parent().unwrap();
+    let outside = root.parent().unwrap().join("elsewhere");
+    let invoke = |verb: &str, target: &std::path::Path| {
+        cli()
+            .current_dir(&outside)
+            .arg(verb)
+            .arg("--source-root")
+            .arg(root)
+            .arg(target)
+            .output()
+            .unwrap()
+    };
+    assert!(invoke("check", parser.parent().unwrap()).status.success());
+    let out = invoke("run", &app);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    fs::write(
+        &app,
+        "import \"../parser\"
+fn main() -> I64 { parser.digit() }",
+    )
+    .unwrap();
+    let out = invoke("check", &app);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("parser.digit is private"));
+    fs::write(
+        &app,
+        "import \"../../elsewhere\"
+fn main() -> I64 { 0 }",
+    )
+    .unwrap();
+    let out = invoke("check", &app);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("outside source root"));
+}
+
+#[test]
 fn file_graph_resolves_public_symbols_deduplicates_and_rejects_invalid_edges() {
     let directory = Directory::new();
     directory.write("shared.vro", "pub fn value() -> I64 { 4 }");

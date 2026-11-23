@@ -11,6 +11,7 @@ use std::{
 pub(crate) struct Graph {
     pub inputs: Vec<check::Input>,
     pub sources: Vec<source::Source>,
+    pub module_owners: Vec<usize>,
 }
 
 pub(crate) fn memory(text: &str) -> source::Result<Graph> {
@@ -38,11 +39,48 @@ pub(crate) fn file(path: &Path) -> Result<Graph, String> {
     Ok(loader.finish())
 }
 
+pub(crate) fn project(root: &Path, target: &Path) -> Result<Graph, String> {
+    let root = root
+        .canonicalize()
+        .map_err(|error| format!("cannot open source root {}: {error}", root.display()))?;
+    if !root.is_dir() {
+        return Err(format!(
+            "source root is not a directory: {}",
+            root.display()
+        ));
+    }
+    let target = target
+        .canonicalize()
+        .map_err(|error| format!("cannot open source target {}: {error}", target.display()))?;
+    let directory = if target.is_dir() {
+        &target
+    } else {
+        if target.extension() != Some(OsStr::new("vro")) || !target.is_file() {
+            return Err(format!(
+                "expected a source directory or .vro file: {}",
+                target.display()
+            ));
+        }
+        target.parent().expect("canonical source parent")
+    };
+    let mut loader = Loader {
+        root: Some(root),
+        ..Loader::default()
+    };
+    loader.visit_directory(directory, None)?;
+    loader
+        .prelude()
+        .map_err(|error| source::render(&loader.sources, &error))?;
+    Ok(loader.finish())
+}
+
 #[derive(Default)]
 struct Loader {
     sources: Vec<source::Source>,
     inputs: Vec<Option<check::Input>>,
     paths: BTreeMap<PathBuf, usize>,
+    root: Option<PathBuf>,
+    directories: BTreeMap<PathBuf, usize>,
     standard: BTreeMap<stdlib::Module, usize>,
 }
 
@@ -56,7 +94,21 @@ impl Loader {
     }
 
     fn finish(self) -> Graph {
+        let module_owners = self
+            .sources
+            .iter()
+            .enumerate()
+            .map(|(id, source)| {
+                source
+                    .path
+                    .parent()
+                    .and_then(|parent| self.directories.get(parent))
+                    .copied()
+                    .unwrap_or(id)
+            })
+            .collect();
         Graph {
+            module_owners,
             inputs: self
                 .inputs
                 .into_iter()
@@ -71,6 +123,60 @@ impl Loader {
             Some(span) => source::render(&self.sources, &Diagnostic::new(span, "N004", message)),
             None => message,
         }
+    }
+
+    fn visit_directory(&mut self, path: &Path, span: Option<Span>) -> Result<usize, String> {
+        let path = path.canonicalize().map_err(|error| {
+            self.error(
+                span,
+                format!("cannot open module {}: {error}", path.display()),
+            )
+        })?;
+        let root = self.root.as_ref().expect("directory build has a root");
+        if !path.starts_with(root) {
+            return Err(self.error(
+                span,
+                format!(
+                    "module {} is outside source root {}",
+                    path.display(),
+                    root.display()
+                ),
+            ));
+        }
+        if let Some(&owner) = self.directories.get(&path) {
+            return Ok(owner);
+        }
+        let files = (|| -> std::io::Result<Vec<_>> {
+            let mut files = Vec::new();
+            for entry in fs::read_dir(&path)? {
+                let entry = entry?;
+                if entry.path().extension() == Some(OsStr::new("vro"))
+                    && entry.file_type()?.is_file()
+                {
+                    files.push(entry.path());
+                }
+            }
+            files.sort();
+            Ok(files)
+        })()
+        .map_err(|error| {
+            self.error(
+                span,
+                format!("cannot read module directory {}: {error}", path.display()),
+            )
+        })?;
+        if files.is_empty() {
+            return Err(self.error(
+                span,
+                format!("module directory has no .vro files: {}", path.display()),
+            ));
+        }
+        let owner = self.sources.len();
+        self.directories.insert(path, owner);
+        for file in files {
+            self.visit(&file, None)?;
+        }
+        Ok(owner)
     }
 
     fn visit(&mut self, path: &Path, import_span: Option<Span>) -> Result<usize, String> {
@@ -113,9 +219,24 @@ impl Loader {
             .map_err(|error| source::render(&self.sources, &error))?;
         let mut imports = BTreeMap::new();
         for import in &syntax.imports {
-            let alias =
-                import_alias(import).map_err(|error| source::render(&self.sources, &error))?;
+            let alias = import_alias(import, self.root.is_some())
+                .map_err(|error| source::render(&self.sources, &error))?;
             let target = match &import.path {
+                ast::ImportPath::File(relative) if self.root.is_some() => {
+                    if Path::new(relative).is_absolute() {
+                        return Err(self.error(
+                            Some(import.span),
+                            "module imports must use a relative directory path".into(),
+                        ));
+                    }
+                    self.visit_directory(
+                        &path
+                            .parent()
+                            .expect("canonical source parent")
+                            .join(relative),
+                        Some(import.span),
+                    )?
+                }
                 ast::ImportPath::File(relative) => self.visit(
                     &path.parent().expect("canonical file parent").join(relative),
                     Some(import.span),
@@ -142,6 +263,22 @@ impl Loader {
             .with_extension("")
             .to_string_lossy()
             .replace(std::path::MAIN_SEPARATOR, "::");
+        let name = if let Some(root) = &self.root {
+            let relative = path
+                .parent()
+                .unwrap()
+                .strip_prefix(root)
+                .expect("module within source root");
+            if relative.as_os_str().is_empty() {
+                ".".into()
+            } else {
+                relative
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "::")
+            }
+        } else {
+            name
+        };
         self.inputs[id] = Some(check::Input {
             name,
             syntax,
@@ -183,7 +320,7 @@ impl Loader {
                     "file imports require a project source path",
                 ));
             };
-            let alias = import_alias(import)?;
+            let alias = import_alias(import, false)?;
             let target = self.standard(standard_module(names, import.span)?)?;
             if imports.insert(alias.to_owned(), target).is_some() {
                 return Err(Diagnostic::new(
@@ -207,8 +344,11 @@ fn standard_module(names: &[String], span: Span) -> source::Result<stdlib::Modul
     })
 }
 
-fn import_alias(import: &ast::Import) -> source::Result<&str> {
+fn import_alias(import: &ast::Import, directories: bool) -> source::Result<&str> {
     let default = match &import.path {
+        ast::ImportPath::File(path) if directories => {
+            Path::new(path).file_name().and_then(OsStr::to_str)
+        }
         ast::ImportPath::File(path) => Path::new(path).file_stem().and_then(OsStr::to_str),
         ast::ImportPath::Standard(names) => names.last().map(String::as_str),
     };

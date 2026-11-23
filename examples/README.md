@@ -174,14 +174,11 @@ views, and temporary-backed cleanup.
 records/main.vro reads a bounded file, transfers input to the parser, and prints the
 count and borrowed keys. records/query.vro looks up a key and prints its value. Both
 use records/rows.vro (owned input and offsets) and records/report.vro (parse failures).
-`vero check examples/records/rows.vro` checks the parser on its own; a library
-root does not need `main`. To move that file into a library subdirectory today,
-update each caller’s relative import to name the `.vro` file explicitly, such as
-`import "lib/rows.vro"`. Directory imports are not implemented; the accepted
-[module design](../docs/core-design.md#declarations-modules-and-lookup) groups source
-files by directory, without a required `lib.vro`.
-They are the CPU qualification workload; [conformance](../docs/conformance.md) owns
-which exact revisions/routes were run.
+`vero check examples/records/rows.vro` checks the parser on its own. These examples
+still use explicit file imports. To try the directory-module route, put the two
+entry points in separate directories, put the shared sources in their own module
+directories, and use `--source-root` with directory imports (for example,
+`import "../parser"`). No `lib.vro` is required.
 
 ```sh
 cargo run --locked -- check examples/records/main.vro

@@ -116,6 +116,16 @@ zero or one payload; use records for multiple payload fields. Public signatures,
 variant payloads, bounds, and aliases cannot expose inaccessible nominal identities.
 Private fields may contain private types. Declaration order does not affect visibility.
 
+With `--source-root ROOT`, `check`, `build`, and `run` select the target directory
+(or the containing directory of a `.vro` target) as the entry module. Each reached
+module includes its immediate regular `.vro` files, with shared declarations and
+privacy but file-local imports. Quoted imports name relative directories within
+`ROOT` after canonicalization. There is no required entry filename. This route
+supports one explicit local root; project discovery, build-specific source
+selection, named dependencies, and member imports are not implemented by it.
+Without the flag, the legacy file-based route below remains available during
+migration.
+
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
@@ -2012,7 +2022,7 @@ reconciliation adds no checking, native refusal injection or cost evidence.
 | Generic ownership | General resource-bearing Exclusive member recovery beyond concrete hook composition, Element/coarse hidden descriptor effects, source-less opaque/repeated proof cycles |
 | Borrowing | General recursive/opaque storage-validity routes, origin variance/domain checks, general disjoint element partitioning and conditional lending |
 | Abstraction | Parameterized inherent impls with Copy/Sized/outlives bounds and generic Drop with type/origin binders are implemented; generic Drop supports finite variant publication and whole-family member slots; general resource-bearing Exclusive member recovery, Element/coarse hidden descriptor effects, and source-less opaque/repeated proof cycles remain restricted. Coherent traits/associated types and named first-order origin/type/const families with public formation domains, demand-inferred borrowed/owned captures in stable declaration/path order, explicit value/borrowed/forced-transfer/private-writable entries and an optional value remainder, inferred shared/exclusive/owning literal invocation with explicit public bounds and optional forced consuming cleanup, full-domain function values, reachable private type identities with canonical constructor privacy, general opaque returns with precise dependency indices (including anonymous trait-method result families), [guarded public bounds](core-design.md#guarded-bounds), [fully applied public invocation-result queries and named producer families](core-design.md#public-invocation-results), and [trait implementation header inheritance](core-design.md#implementation-method-signatures) remain |
-| Source/library | Directory modules, member/group/block imports and identity-preserving re-exports with named-trait lookup; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges, expression match arms and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
+| Source/library | Project discovery, build-specific source selection, member/group/block imports and identity-preserving re-exports with named-trait lookup; declaration-owned constant parameter defaults, typed packs, static generic function items/literals and conditional callable contracts; numeric suffixes/lowercase bounds, ranges, expression match arms and owned interpolation; shared-pack recoverable print/print_to and explicitly fatal stdout print_or_exit, text-typed Display and normal-exit standard-stream flushing. Named constants, payloads/arrays/const subset, operators, full iteration, named arguments, explicit-slot pipes, contextual constructor values and Debug/bytes also remain incomplete |
 | Sizes/resources | Generic byte/slice aliases, List lookup wrappers and further Option adapters; managed immutable Text and persistent data, affine TextBuilder/Bytes/List storage, strong/weak leases and conditional payload cleanup, checked BorrowCell guard protocols, checked unique-backing recovery and recoverable freeze metadata allocation; buffered/scoped completion and static descriptor entry errors |
 | Tooling | Source excerpts and related move/borrow locations are implemented; [checked-interface inspection](core-design.md#checked-interface-inspection), stable API artifacts/diff and declared build inputs, structured/JSON diagnostics, fix-its, origin-elision/capture hints, and authoring/native qualification remain |
 

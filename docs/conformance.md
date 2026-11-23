@@ -37,6 +37,13 @@ cargo run --locked -- run examples/records/main.vro -- examples/records/input.tx
 cargo run --locked -- run examples/records/query.vro -- examples/records/input.txt mode
 ```
 
+The local directory-module route is exercised by
+`cargo test --locked --test native project_cli_checks_directory_modules_and_preserves_private_helpers`.
+It checks a library directory and runs a separate caller from an unrelated working
+directory, then rejects external access to a private helper and an import outside
+the explicit source root. The records workload was also run with separate entry
+modules and its private parser helper split into a second file.
+
 The supplied input exits zero and prints 3, name, mode, limit on separate lines.
 The query exits zero and prints cpu plus LF. [The example guide](../examples/README.md)
 owns malformed input, limits, lookup, and statuses. Use independent expected results,

@@ -109,9 +109,17 @@ pub fn check_source(text: &str) -> source::Result<CheckedProgram> {
 
 /// Check a file and its imports, including library roots without main.
 pub fn compile(path: &Path) -> Result<Compilation, String> {
-    let graph = load::file(path)?;
-    let program =
-        check::check(&graph.inputs).map_err(|error| source::render(&graph.sources, &error))?;
+    compile_graph(load::file(path)?)
+}
+
+/// Check a source target in an explicitly declared local source root.
+pub fn compile_project(root: &Path, target: &Path) -> Result<Compilation, String> {
+    compile_graph(load::project(root, target)?)
+}
+
+fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {
+    let program = check::check_modules(&graph.inputs, &graph.module_owners)
+        .map_err(|error| source::render(&graph.sources, &error))?;
     Ok(Compilation {
         program,
         sources: graph.sources,
