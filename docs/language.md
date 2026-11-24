@@ -191,7 +191,7 @@ to stderr.
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.core`, `std.alloc`, `std.io`, `std.num`, `std.option` and `std.slice` select keyed embedded source,
+`std.core`, `std.alloc`, `std.io`, `std.num`, `std.option`, `std.process` and `std.slice` select keyed embedded source,
 not package search. The prelude loads core, alloc, option and slice once; explicit
 imports reuse those identities. Ordinary filenames or aliases cannot gain the
 standard module's trusted primitives. In-memory checking
@@ -1665,6 +1665,15 @@ with zero. `U8.try_from(255.5)` is OutOfRange, 1.5 is Inexact. Source literals i
 Float printing is not implemented. Numeric operations lower with guarded casts and
 without silently accepting LLVM poison/undefined arithmetic as source behavior.
 
+## Process arguments
+
+`std.process.args()` returns an `Args` value for the user arguments, excluding
+the invocation name. Construction and `args.len()` do not copy argument bytes
+or allocate. `args.get(index)` uses a zero-based `int` index and returns
+`Option[Bytes]`: `None` for a negative or out-of-range index, otherwise an owned
+copy of the selected argument's exact Unix bytes. The older `argument(index)`
+builtin still includes the invocation name at index zero.
+
 ## Decimal integer input
 
 `std.num.parse_int(input: ByteView) -> Result[int, ParseIntError]` parses the
@@ -1726,7 +1735,6 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | assert(condition) | Bool input, void on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
-| argument_count() | int count including the executable slot, without copying arguments |
 | argument(index) | Result[Bytes,IoError], int index, executable at zero |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |

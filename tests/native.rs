@@ -2061,6 +2061,44 @@ fn main() -> Result[I64, AllocationError] {
 }
 
 #[test]
+fn process_args_exclude_invocation_name_and_preserve_unix_bytes() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let directory = Directory::new();
+    let main = directory.write(
+        "main.vro",
+        r#"import std.process
+fn main() -> Result[I64, IoError] {
+    let args = process.args()
+    print_int(args.len())?
+    assert(match args.get(-1) { .None => { true }, Some(_) => { false } })
+    assert(match args.get(args.len()) { .None => { true }, Some(_) => { false } })
+    match move args.get(0) {
+        Some(value) => { print_view(value.view())? },
+        .None => {}
+    }
+    Ok(0)
+}"#,
+    );
+    let binary = directory.as_ref().join("args-check");
+    let built = cli()
+        .arg("build")
+        .arg(main)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    expect(&built, 0, b"", b"");
+    expect(&Command::new(&binary).output().unwrap(), 0, b"0\n", b"");
+    let raw = std::ffi::OsStr::from_bytes(b"\xffname");
+    let output = Command::new(&binary)
+        .args([raw, std::ffi::OsStr::new("second")])
+        .output()
+        .unwrap();
+    expect(&output, 0, b"2\n\xffname", b"");
+}
+
+#[test]
 fn bounded_stdin_preserves_bytes_and_does_not_read_past_detection_byte() {
     let directory = Directory::new();
     let main = directory.write(

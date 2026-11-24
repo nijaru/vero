@@ -8,6 +8,7 @@ pub(crate) enum Module {
     Io,
     Num,
     Option,
+    Process,
     Slice,
     Text,
 }
@@ -20,6 +21,7 @@ impl Module {
             [name] if name == "io" => Some(Self::Io),
             [name] if name == "num" => Some(Self::Num),
             [name] if name == "option" => Some(Self::Option),
+            [name] if name == "process" => Some(Self::Process),
             [name] if name == "slice" => Some(Self::Slice),
             [name] if name == "text" => Some(Self::Text),
             _ => None,
@@ -33,6 +35,7 @@ impl Module {
             Self::Io => "std::io",
             Self::Num => "std::num",
             Self::Option => "std::option",
+            Self::Process => "std::process",
             Self::Slice => "std::slice",
             Self::Text => "std::text",
         }
@@ -45,6 +48,7 @@ impl Module {
             Self::Io => Source::new("<std/io.vro>", include_str!("../std/io.vro")),
             Self::Num => Source::new("<std/num.vro>", include_str!("../std/num.vro")),
             Self::Option => Source::new("<std/option.vro>", include_str!("../std/option.vro")),
+            Self::Process => Source::new("<std/process.vro>", include_str!("../std/process.vro")),
             Self::Slice => Source::new("<std/slice.vro>", include_str!("../std/slice.vro")),
             Self::Text => Source::new("<std/text.vro>", include_str!("../std/text.vro")),
         }
@@ -55,6 +59,7 @@ impl Module {
     pub fn intrinsic(self, name: &str) -> Option<Builtin> {
         match (self, name) {
             (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
+            (Self::Process, "_argument_count") => Some(Builtin::ArgumentCount),
             (Self::Io, "_read_stdin") => Some(Builtin::ReadStdin),
             (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
             (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),

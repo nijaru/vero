@@ -1,0 +1,33 @@
+pub struct Args {
+    count: int
+}
+
+# User arguments only; the invocation name is not an element.
+pub fn args() -> Args {
+    let count = _argument_count()
+    Args {count: if count == 0 {
+            0
+        } else {
+            count - 1
+        }}
+}
+
+impl Args {
+    pub fn len(self: ref Args) -> int {
+        self.count
+    }
+
+    pub fn get(self: ref Args, index: int) -> Option[Bytes] {
+        if index < 0 or index >= self.count {
+            return None
+        }
+        match argument(index + 1) {
+            Ok(value) => {
+                Some(value)
+            },
+            Err(_) => {
+                None
+            }
+        }
+    }
+}

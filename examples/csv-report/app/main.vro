@@ -3,6 +3,7 @@ import byte_map.ByteMap
 import std.io.{Stderr, read_stdin, stderr, stdout}
 import std.alloc.AllocationError
 import std.num.parse_int
+import std.process
 
 enum ReportError {
     Syntax(InvalidField),
@@ -204,23 +205,25 @@ fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> 
 }
 
 fn main() -> Result[I64, IoError] {
-    let argc = argument_count()
-    if argc != 3 and argc != 4 {
+    let args = process.args()
+    if args.len() != 2 and args.len() != 3 {
         var output = stderr()
         output.write_all(b"usage: csv-report INPUT|- GROUP_COLUMN [SUM_COLUMN]\n")?
         return Ok(2)
     }
-    let path = argument(1)?
-    let column = argument(2)?
+    let path = args.get(0).ok_or(IoError.Argument)?
+    let column = args.get(1).ok_or(IoError.Argument)?
     let input = if path.len() == 1 and path.at(0) == b'-' {
         read_stdin(1048576)?
     } else {
         read_file(path.view(), 1048576)?
     }
-    if argc == 4 {
-        let name = argument(3)?
-        report(input.view(), column.view(), Some(name.view()))
-    } else {
-        report(input.view(), column.view(), None)
+    match move args.get(2) {
+        Some(name) => {
+            report(input.view(), column.view(), Some(name.view()))
+        },
+        .None => {
+            report(input.view(), column.view(), None)
+        }
     }
 }

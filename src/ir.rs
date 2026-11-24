@@ -1000,7 +1000,6 @@ impl Builtin {
             "bytes" => Self::Bytes,
             "list" => Self::List,
             "argument" => Self::Argument,
-            "argument_count" => Self::ArgumentCount,
             "read_file" => Self::ReadFile,
             "print_view" => Self::PrintView,
             "print_i64" => Self::PrintI64,
