@@ -1,4 +1,5 @@
 import csv.{Field, InvalidField, Separator, field}
+import ..key_index.{KeyIndex}
 import std.io.{Stderr, stderr}
 
 struct Group['a] {
@@ -60,6 +61,7 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], R
     var offset = start
     var row: int = 2
     var groups: List[Group['a]] = list()
+    var keys: KeyIndex['a] = KeyIndex.empty()
     while offset < input.len() {
         var index: int = 0
         var key: ByteView['a] = b""
@@ -81,10 +83,7 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], R
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
-        var group: int = 0
-        while group < groups.len() and not same_bytes(groups[group].key, key) {
-            group = group + 1
-        }
+        let group = keys.intern(key)
         if group == groups.len() {
             groups.push(Group {key: key, count: 1})
         } else {
@@ -93,21 +92,6 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], R
         row = row + 1
     }
     Ok(groups)
-}
-
-# A field body has one encoding for each decoded value: quotes are always doubled.
-fn same_bytes(left: ByteView, right: ByteView) -> Bool {
-    if left.len() != right.len() {
-        return false
-    }
-    var index: int = 0
-    while index < left.len() {
-        if left.at(index) != right.at(index) {
-            return false
-        }
-        index = index + 1
-    }
-    true
 }
 
 # These positions are nonnegative. The recursive call writes the higher digits first.

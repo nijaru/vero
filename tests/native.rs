@@ -1928,6 +1928,19 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         b"value,count\n\"Red\",2\n\"Blue, Green\",2\n\"A \"\"quoted\"\"\nname\",1\n\"\",1\n",
         b"",
     );
+    // Force collisions and repeated resizes, then look up all old IDs in reverse order.
+    let mut many = String::from("team\n");
+    let mut expected = String::from("value,count\n");
+    for id in 0..128 {
+        many.push_str(&format!("key-{id}\n"));
+        expected.push_str(&format!("\"key-{id}\",2\n"));
+    }
+    for id in (0..128).rev() {
+        many.push_str(&format!("\"key-{id}\"\n"));
+    }
+    let many = directory.write("many.csv", &many);
+    expect(&report(&many, "team"), 0, expected.as_bytes(), b"");
+
     let malformed = directory.write("ragged.csv", "team,region\nRed,west\nBlue\n");
     expect(
         &report(&malformed, "team"),
