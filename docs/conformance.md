@@ -572,6 +572,14 @@ projects, and checked, tested, and built the [reservations project](../examples/
 from outside its source tree. The built reservations executables produced the
 expected output byte for byte.
 
+A separate macOS arm64 install-to-executable check at `efc6552` installed
+`vero` with `cargo install --locked --offline --path` into a temporary prefix.
+With the compiler source removed, the installed CLI checked, tested, and built
+an external copy of the reservations project. Its relocated binary produced
+exact output with a cleared environment and only `/usr/bin:/bin` on `PATH`.
+`otool -L` reported only the system `libSystem` dependency for that binary;
+this does not establish compatibility with earlier macOS versions or other hosts.
+
 An earlier focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
 and the source at `7a9a5d1` plus the canonical-import deduplication change. All
 264 library tests passed, the records project checked, and `check --list-sources`

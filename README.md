@@ -12,12 +12,12 @@ lowering through MLIR/LLVM, but has not completed the migration to that design.
 [language reference](docs/language.md) owns what actually works. The commands and
 example source below target the current compiler. The language and APIs are unstable.
 
-## Build and run
+## Install and run
 
-Use the latest stable Rust and LLVM 23 with MLIR tools. Run rustup update stable before
-qualification; older Rust compatibility is not maintained. Native execution supports
-64-bit Unix hosts. [Conformance](docs/conformance.md#platform-evidence) records exact
-qualified source/routes and gaps; a documentation revision is not a native checkpoint.
+Use the latest stable Rust. Checking and formatting do not need LLVM; building,
+running, and testing Vero programs also require LLVM 23 with MLIR tools. See the
+[macOS and Linux checkpoints](docs/conformance.md#platform-evidence) for the hosts
+and toolchain versions actually tested.
 
 On macOS with Homebrew:
 
@@ -29,10 +29,13 @@ export LLVM_BIN_DIR="$(brew --prefix llvm@23)/bin"
 Elsewhere set LLVM_BIN_DIR to the LLVM 23 tool directory or place it on PATH. See
 [backend requirements](docs/backend.md) for required tools.
 
+From the compiler checkout, install `vero` (ensure Cargo's bin directory is on
+`PATH`):
+
 ```sh
-cargo build --locked
-cargo run --locked -- check examples/basics/hello.vro
-cargo run --locked -- run examples/basics/hello.vro
+cargo install --locked --path .
+vero check examples/basics/hello.vro
+vero run examples/basics/hello.vro
 ```
 
 This prints `Hello, Vero!` followed by LF. The [example guide](examples/README.md#start-small)
@@ -63,6 +66,26 @@ and flush on success; errors can follow partial output.
 The [ownership walkthrough](docs/learn.md) explains values, borrowing, and cleanup
 with a small runnable program. [Documentation](docs/README.md) separates learning,
 current reference rules, accepted design, and implementation details.
+
+## Work outside the compiler checkout
+
+Copy the [room reservations project](examples/README.md#room-reservations) to a
+new directory. It includes its local library and a test of the public API:
+
+```sh
+cp -R examples/reservations ../vero-reservations
+cd ../vero-reservations
+vero check --list-sources
+vero test
+mkdir -p out
+vero build -o out/reservations
+./out/reservations
+```
+
+The manifest supplies the default application and test modules. After building,
+you can move the executable and run it without the Vero compiler, project source,
+Rust, or LLVM. It still needs a compatible host OS, architecture, and system
+libraries; this is not a cross-compilation or portable binary packaging workflow.
 
 ## CLI
 

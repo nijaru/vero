@@ -16,7 +16,7 @@ cargo run --locked -- run examples/basics/hello.vro
 cargo run --locked -- fmt examples/basics/hello.vro --check
 ```
 
-Native execution needs the [build toolchain](../README.md#build-and-run).
+Native execution needs the [build toolchain](../README.md#install-and-run).
 After hello, follow the [ownership walkthrough](../docs/learn.md) or replace
 `hello.vro` in the commands above with one of these examples.
 
@@ -177,7 +177,7 @@ with private, fixed-size storage and typed refusals. Intervals are half-open:
 09:00–12:00 overlaps 11:00–13:00, but not 12:00–13:00. An invalid or overlapping
 request leaves the existing bookings unchanged.
 
-From the repository root, with the [native toolchain](../README.md#build-and-run):
+From the repository root, with the [native toolchain](../README.md#install-and-run):
 
 ```sh
 cargo run --locked -- test --project examples/reservations/vero.toml

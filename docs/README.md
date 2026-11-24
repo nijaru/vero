@@ -43,7 +43,7 @@ the implemented reference together.
 
 ### Run, learn or look up supported behavior
 
-Start with [build and run](../README.md#build-and-run),
+Start with [install and run](../README.md#install-and-run),
 [standalone basics](../examples/README.md#start-small) and the
 [ownership walkthrough](learn.md). The [example guide](../examples/README.md)
 includes borrowed resources/retry, collections of checked-out buffers and shared
