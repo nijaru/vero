@@ -1,3 +1,40 @@
+# A cache builds owned data only on a miss, without a generic callback.
+fn check_cache() -> I64 {
+    var cache: ByteMap['static, Bytes] = ByteMap.empty()
+    var builds: I64 = 0
+    let keys = (b"red", b"blue")
+    var index: int = 0
+    while index < 3 {
+        let key = if index == 2 {
+            keys.1
+        } else {
+            keys.0
+        }
+        let value = match cache.entry(key) {
+            .Occupied(value) => {
+                value
+            },
+            .Vacant(slot) => {
+                builds = builds + 1
+                var data = bytes()
+                data.push(key.at(0))
+                match slot.try_insert(data) {
+                    Ok(value) => {
+                        value
+                    },
+                    Err(_) => {
+                        return -1
+                    }
+                }
+            }
+        }
+        assert(value.at(0) == key.at(0))
+        index = index + 1
+    }
+    assert(cache.len() == 2)
+    builds
+}
+
 fn main() -> I64 {
     var table: ByteMap['static, Bytes] = ByteMap.empty()
     var initial = bytes()
@@ -69,5 +106,6 @@ fn main() -> I64 {
     assert(table.len() == 2)
     assert(table.value_at(0).at(2) == 8)
     assert(table.value_at(1).at(0) == 13)
+    assert(check_cache() == 2)
     0
 }

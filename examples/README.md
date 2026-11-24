@@ -198,7 +198,11 @@ and fallible insertion for arbitrary owned values `V`. Replacement returns
 the old value; allocation refusal returns the uninserted value.
 `try_get_or_insert(key, default)` lends the value for an in-place update. It
 acquires the default eagerly, drops it on a hit, and returns it on allocation
-refusal. This example
+refusal. Use `entry(key)` when constructing the default only on a miss matters:
+match `.Occupied(value)` to use the existing value or `.Vacant(slot)` to prepare
+and insert an owned value without repeating the lookup. The entry keeps an
+exclusive map loan until used or discarded. See the [cache test](byte-map/map.test.vro).
+This example
 does not provide deletion or a standard-library hashing interface.
 
 ```sh

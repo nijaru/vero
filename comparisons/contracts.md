@@ -1919,6 +1919,32 @@ it is not a performance ranking or a mandate for every graph to use BorrowCell.
 Managed-root/claim/lease checks, weak-upgrade ordering, allocation refusal, deep
 destruction and cycle retention remain unqualified Vero routes.
 
+### Map lookup and miss-only initialization
+
+Compare a counter (`red`, `red`, `blue`) with a cache that constructs an
+owned buffer from each missing key. In Rust 1.100.0, a native control used
+`*counts.entry(key).or_insert(0) += 1` and `cache.entry(key).or_insert_with_key(...)`;
+`red` counted twice, and the cache factory ran twice for three lookups. The
+[documented Entry contract](https://doc.rust-lang.org/1.96.0/std/collections/hash_map/enum.Entry.html)
+separates eager insertion, lazy/key-derived initialization, and explicit
+occupied/vacant handling. This control did not test typed allocation refusal.
+
+The [Vero CSV counter](../examples/csv-report/app/main.vro) keeps the eager
+operation for the cheap `0`. The [owned-buffer cache](../examples/byte-map/map.test.vro)
+uses an explicit entry instead: prepare a value only in the vacant arm, then
+insert with the already-computed hash. This avoids replaying key equality and
+lets ordinary caller control flow handle initialization errors. In exchange,
+the entry holds an exclusive map loan across initialization, and the call site
+is longer. Vacant insertion is fallible and returns the uninserted owner; the
+caller may already have paid to construct it.
+
+A direct lazy method could reserve before invoking the factory and offer a
+shorter happy path. A checker probe with `fnptr() -> V` failed with `T010` at
+local acquisition of the arbitrary owned result: it is not a supported
+whole-value relay. Do not repair that by assuming values cannot carry loans.
+The working entry is an example-library API, not a decision about the future
+standard map or what its lazy convenience should be called.
+
 ### Default allocation refusal
 
 The same [configured report](../docs/specimens/numeric-report/application/README.md)

@@ -12,7 +12,38 @@ pub struct ByteMap['a, V] {
     slots: List[int]
 }
 
+pub enum EntryState['s, 'a, V] where 'a: 's, V: 's {
+    Occupied(mut[s] V),
+    Vacant(Vacant['s, 'a, V])
+}
+
+pub struct Vacant['s, 'a, V] where 'a: 's, V: 's {
+    map: mut[s] ByteMap['a, V],
+    key: ByteView['a],
+    hash: U64
+}
+
+impl ['s, 'a, V] Vacant['s, 'a, V] where 'a: 's, V: 's {
+    pub fn try_insert(self: Vacant['s, 'a, V], value: V) -> Result[mut[s] V, PushError[V]] {
+        let Vacant {map, key, hash} = self
+        let id = map.insert_new(key, hash, value)?
+        Ok(mut map.entries[id].value)
+    }
+}
+
 impl ['a, V] ByteMap['a, V] {
+    # Probe once without allocating. Either case keeps an exclusive map loan.
+    pub fn entry['s](self: mut[s] ByteMap['a, V], key: ByteView['a]) -> EntryState['s, 'a, V]
+    where 'a: 's, V: 's {
+        let hash = hash_bytes(key)
+        let id = self.find(key, hash)
+        if id < 0 {
+            EntryState.Vacant(Vacant {map: self, key: key, hash: hash})
+        } else {
+            EntryState.Occupied(mut self.entries[id].value)
+        }
+    }
+
     pub fn empty() -> ByteMap['a, V] {
         ByteMap {entries: list(), slots: list()}
     }
@@ -57,16 +88,7 @@ impl ['a, V] ByteMap['a, V] {
             let _ = value
             return Ok(mut self.entries[existing].value)
         }
-        match self.reserve_entry() {
-            Ok(()) => {
-            },
-            Err(error) => {
-                return Err(PushError {item: value, error: error})
-            }
-        }
-        let id = self.entries.len()
-        place(mut self.slots, hash, id)
-        self.entries.push(Entry {key: key, hash: hash, value: value})
+        let id = self.insert_new(key, hash, value)?
         Ok(mut self.entries[id].value)
     }
 
@@ -80,6 +102,13 @@ impl ['a, V] ByteMap['a, V] {
             swap(mut self.entries[id].value, mut value)
             return Ok(Some(value))
         }
+        let _ = self.insert_new(key, hash, value)?
+        Ok(None)
+    }
+
+    # The caller has already established that this key is absent.
+    fn insert_new(self: mut ByteMap['a, V], key: ByteView['a], hash: U64, value: V)
+    -> Result[int, PushError[V]] {
         match self.reserve_entry() {
             Ok(()) => {
             },
@@ -90,7 +119,7 @@ impl ['a, V] ByteMap['a, V] {
         let id = self.entries.len()
         place(mut self.slots, hash, id)
         self.entries.push(Entry {key: key, hash: hash, value: value})
-        Ok(None)
+        Ok(id)
     }
 
     fn find(self: ref ByteMap['a, V], key: ByteView, hash: U64) -> int {
