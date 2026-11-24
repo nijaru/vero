@@ -197,11 +197,13 @@ pub extern "C" fn k_rt_init() {
 }
 
 fn stdout() -> Result<std::fs::File, IoError> {
-    // Rust's global Stdout treats EBADF as a successful sink. Direct File I/O
-    // on a duplicate preserves write/flush failures and closes it on every exit.
-    std::io::stdout()
-        .as_fd()
-        .try_clone_to_owned()
+    standard_output(std::io::stdout().as_fd())
+}
+
+fn standard_output(fd: std::os::fd::BorrowedFd<'_>) -> Result<std::fs::File, IoError> {
+    // Rust's global streams treat EBADF as a successful sink. Direct File I/O
+    // on a duplicate preserves failures and closes the duplicate on every exit.
+    fd.try_clone_to_owned()
         .map(std::fs::File::from)
         .map_err(|_| IoError::Write)
 }
@@ -289,6 +291,27 @@ pub unsafe extern "C" fn k_rt_print_view(data: *const c_void, len: i64) -> i64 {
         stdout.flush().map_err(|_| IoError::Write)
     })();
     result.err().map_or(0, IoError::status)
+}
+
+/// Write all bytes to a process stream without userspace buffering.
+///
+/// # Safety
+/// data/len lend a live read-only byte view through this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_write_standard(stream: i64, data: *const c_void, len: i64) -> i64 {
+    // SAFETY: the checked caller lends this byte view for the operation.
+    let bytes = unsafe { view(data, len) };
+    if bytes.is_empty() {
+        return 0;
+    }
+    let file = match stream {
+        0 => stdout(),
+        1 => standard_output(std::io::stderr().as_fd()),
+        _ => trap(6),
+    };
+    file.and_then(|mut file| file.write_all(bytes).map_err(|_| IoError::Write))
+        .err()
+        .map_or(0, IoError::status)
 }
 
 #[unsafe(no_mangle)]

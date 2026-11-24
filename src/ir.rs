@@ -806,6 +806,8 @@ impl Expr {
                     | Builtin::Argument
                     | Builtin::ReadFile
                     | Builtin::PrintView
+                    | Builtin::StdoutWriteAll
+                    | Builtin::StderrWriteAll
                     | Builtin::PrintI64
                     | Builtin::PrintU64
                     | Builtin::PrintInt
@@ -946,6 +948,8 @@ pub(crate) enum Builtin {
     Argument,
     ReadFile,
     PrintView,
+    StdoutWriteAll,
+    StderrWriteAll,
     PrintI64,
     PrintU64,
     PrintInt,

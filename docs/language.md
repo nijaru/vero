@@ -191,7 +191,7 @@ to stderr.
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.core`, `std.alloc`, `std.option` and `std.slice` select keyed embedded source,
+`std.core`, `std.alloc`, `std.io`, `std.option` and `std.slice` select keyed embedded source,
 not package search. The prelude loads core, alloc, option and slice once; explicit
 imports reuse those identities. Ordinary filenames or aliases cannot gain the
 standard module's trusted primitives. In-memory checking
@@ -1664,6 +1664,18 @@ with zero. `U8.try_from(255.5)` is OutOfRange, 1.5 is Inexact. Source literals i
 `F32.round_from(0.1)` default to F64; an F32-typed literal rounds directly to F32.
 Float printing is not implemented. Numeric operations lower with guarded casts and
 without silently accepting LLVM poison/undefined arithmetic as source behavior.
+
+## Standard output and error
+
+`std.io.stdout()` and `std.io.stderr()` produce separate affine handles
+(`Stdout` and `Stderr`). Constructing or dropping a handle performs no I/O. On a
+mutable handle, `write_all(input: ByteView) -> Result[void, IoError]` writes exact
+bytes to the selected process stream without adding a newline or formatting.
+Empty input succeeds without I/O. A nonempty write returns `IoError.Write` on
+refusal, which can follow a written prefix; it does not report a retry cursor.
+The implementation has no userspace buffer for these handles, and success does
+not imply durability. There is no shared `Write` trait or generic formatting
+for these handles yet.
 
 ## Bytes and builtins
 

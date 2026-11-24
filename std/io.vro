@@ -1,0 +1,27 @@
+pub struct Stdout {
+    token: void
+}
+
+pub struct Stderr {
+    token: void
+}
+
+pub fn stdout() -> Stdout {
+    Stdout {token: ()}
+}
+
+pub fn stderr() -> Stderr {
+    Stderr {token: ()}
+}
+
+impl Stdout {
+    pub fn write_all(self: mut Stdout, input: ByteView) -> Result[void, IoError] {
+        _stdout_write_all(input)
+    }
+}
+
+impl Stderr {
+    pub fn write_all(self: mut Stderr, input: ByteView) -> Result[void, IoError] {
+        _stderr_write_all(input)
+    }
+}

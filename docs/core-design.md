@@ -4815,11 +4815,13 @@ AllocationError: prepare owned state before formatting, handle refusal locally o
 explicitly terminate, or choose a different interface. Byte output may accept a
 prefix inside a scalar.
 
-std.io publishes the nominal Stdout and stdout()->Stdout. Construction is
-allocation-free and performs no write or flush; it does not hold a process-wide
-output lock across user Display calls. Stdout implements Write[Error=IoError] and
-Output. IoError is Sized and outlives origin static: it can own error information,
-but contains no loan into a temporary stdout handle. Neither type is implicitly Copy.
+std.io publishes nominal Stdout and Stderr handles, constructed by
+stdout()->Stdout and stderr()->Stderr. Construction is allocation-free and
+performs no write or flush; it does not hold a process-wide output lock across
+user Display calls. Both handles implement Write[Error=IoError] and Output.
+IoError is Sized and outlives origin static: it can own error information but
+contains no loan into a temporary output handle. The handles are not Copy.
+Use stderr for diagnostics when stdout carries application data.
 
 The stdout wrappers create their ordinary local handle after argument preparation,
 then borrow it into the writer operation. Process-owned buffering does not give the

@@ -174,7 +174,7 @@ impl BuiltinHeader {
                     Ty::Integer(ir::IntegerType::Int),
                 ],
             ),
-            Builtin::PrintView => (
+            Builtin::PrintView | Builtin::StdoutWriteAll | Builtin::StderrWriteAll => (
                 result(Ty::Unit, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![Ty::ByteView(Origin::inferred(function, span, 0))],
             ),

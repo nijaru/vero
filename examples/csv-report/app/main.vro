@@ -1,4 +1,5 @@
 import csv.{Field, InvalidField, Separator, field}
+import std.io.{Stderr, stderr}
 
 struct Group['a] {
     key: ByteView['a],
@@ -109,6 +110,21 @@ fn same_bytes(left: ByteView, right: ByteView) -> Bool {
     true
 }
 
+# These positions are nonnegative. The recursive call writes the higher digits first.
+fn write_position(output: mut Stderr, value: int) -> Result[void, IoError] {
+    if value >= 10 {
+        write_position(mut deref output, value / 10)?
+    }
+    let digit = value % 10
+    output.write_all(b"0123456789".slice(digit, digit + 1))
+}
+
+fn position_error(output: mut Stderr, label: ByteView, position: int) -> Result[void, IoError] {
+    output.write_all(label)?
+    write_position(mut deref output, position)?
+    output.write_all(b"\n")
+}
+
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?
     let column = argument(2)?
@@ -127,32 +143,29 @@ fn main() -> Result[I64, IoError] {
             Ok(0)
         },
         Err(error) => {
+            var output = stderr()
             match error {
                 ReportError.Syntax(syntax) => {
                     match syntax {
                         InvalidField.UnexpectedQuote(offset) => {
-                            print_view(b"unexpected quote at byte ")?;
-                            print_int(offset)?
+                            position_error(mut output, b"unexpected quote at byte ", offset)?
                         },
                         InvalidField.UnclosedQuote(offset) => {
-                            print_view(b"unclosed quote at byte ")?;
-                            print_int(offset)?
+                            position_error(mut output, b"unclosed quote at byte ", offset)?
                         },
                         InvalidField.ExpectedSeparator(offset) => {
-                            print_view(b"expected separator at byte ")?;
-                            print_int(offset)?
+                            position_error(mut output, b"expected separator at byte ", offset)?
                         }
                     }
                 },
                 ReportError.MissingColumn => {
-                    print_view(b"column not found\n")?
+                    output.write_all(b"column not found\n")?
                 },
                 ReportError.DuplicateColumn => {
-                    print_view(b"duplicate column\n")?
+                    output.write_all(b"duplicate column\n")?
                 },
                 ReportError.WrongWidth(row) => {
-                    print_view(b"wrong number of fields on record ")?;
-                    print_int(row)?
+                    position_error(mut output, b"wrong number of fields on record ", row)?
                 }
             }
             Ok(2)

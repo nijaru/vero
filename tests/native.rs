@@ -1932,17 +1932,56 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
     expect(
         &report(&malformed, "team"),
         2,
-        b"wrong number of fields on record 3\n",
         b"",
+        b"wrong number of fields on record 3\n",
     );
     let duplicate = directory.write("duplicate.csv", "\"team\",team\n");
-    expect(&report(&duplicate, "team"), 2, b"duplicate column\n", b"");
+    expect(&report(&duplicate, "team"), 2, b"", b"duplicate column\n");
     expect(
         &report(&root.join("sample.csv"), "missing"),
         2,
-        b"column not found\n",
         b"",
+        b"column not found\n",
     );
+}
+
+#[test]
+fn standard_writers_route_exact_bytes_and_propagate_refusal() {
+    let directory = Directory::new();
+    let main = directory.write(
+        "main.vro",
+        r#"import std.io.{stdout, stderr}
+fn main() -> I64 {
+    var out = stdout()
+    var err = stderr()
+    assert(match err.write_all(b"") { Ok(()) => { true }, Err(_) => { false } })
+    assert(match out.write_all(b"data\0") { Ok(()) => { true }, Err(_) => { false } })
+    match err.write_all(b"warning\0") {
+        Ok(()) => { 0 },
+        Err(IoError.Write) => { 17 },
+        Err(_) => { 18 }
+    }
+}
+"#,
+    );
+    let binary = directory.as_ref().join("writer");
+    let built = cli()
+        .arg("build")
+        .arg(&main)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    expect(&built, 0, b"", b"");
+    expect(
+        &Command::new(&binary).output().unwrap(),
+        0,
+        b"data\0",
+        b"warning\0",
+    );
+    let read_only = fs::File::open("/dev/null").unwrap();
+    let failed = Command::new(binary).stderr(read_only).output().unwrap();
+    expect(&failed, 17, b"data\0", b"");
 }
 
 #[test]

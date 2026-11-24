@@ -5,6 +5,7 @@ use crate::{ir::Builtin, source::Source};
 pub(crate) enum Module {
     Alloc,
     Core,
+    Io,
     Option,
     Slice,
     Text,
@@ -15,6 +16,7 @@ impl Module {
         match path {
             [name] if name == "alloc" => Some(Self::Alloc),
             [name] if name == "core" => Some(Self::Core),
+            [name] if name == "io" => Some(Self::Io),
             [name] if name == "option" => Some(Self::Option),
             [name] if name == "slice" => Some(Self::Slice),
             [name] if name == "text" => Some(Self::Text),
@@ -26,6 +28,7 @@ impl Module {
         match self {
             Self::Alloc => "std::alloc",
             Self::Core => "std::core",
+            Self::Io => "std::io",
             Self::Option => "std::option",
             Self::Slice => "std::slice",
             Self::Text => "std::text",
@@ -36,6 +39,7 @@ impl Module {
         match self {
             Self::Alloc => Source::new("<std/alloc.vro>", include_str!("../std/alloc.vro")),
             Self::Core => Source::new("<std/core.vro>", include_str!("../std/core.vro")),
+            Self::Io => Source::new("<std/io.vro>", include_str!("../std/io.vro")),
             Self::Option => Source::new("<std/option.vro>", include_str!("../std/option.vro")),
             Self::Slice => Source::new("<std/slice.vro>", include_str!("../std/slice.vro")),
             Self::Text => Source::new("<std/text.vro>", include_str!("../std/text.vro")),
@@ -47,6 +51,8 @@ impl Module {
     pub fn intrinsic(self, name: &str) -> Option<Builtin> {
         match (self, name) {
             (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
+            (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
+            (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),
             (Self::Alloc, "_bytes_try_reserve") => Some(Builtin::TryReserveBytes),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
             (Self::Text, "_text_copy") => Some(Builtin::CopyTextBytes),

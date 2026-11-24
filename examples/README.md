@@ -185,8 +185,8 @@ target/csv-report examples/csv-report/sample.csv team
 
 The program reads at most 1 MiB into memory and looks up each key in a list, so
 high-cardinality inputs are not its intended use. It validates all rows before
-printing a report. A CSV or column error prints a diagnostic to stdout instead
-and exits with status 2; check the exit status before using redirected output.
+printing a report. A CSV or column error leaves stdout empty, writes a diagnostic
+to stderr, and exits with status 2 if the diagnostic write succeeds.
 
 ## Room reservations
 
