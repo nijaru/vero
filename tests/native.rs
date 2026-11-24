@@ -1941,6 +1941,42 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
     let many = directory.write("many.csv", &many);
     expect(&report(&many, "team"), 0, expected.as_bytes(), b"");
 
+    let sum = |input: &str| {
+        let file = directory.write("amounts.csv", input);
+        Command::new(&executable)
+            .arg(file)
+            .args(["team", "amount"])
+            .output()
+            .unwrap()
+    };
+    expect(
+        &sum("team,amount\na,\"-9223372036854775808\"\nb,+2\na,3\nc,9223372036854775807\n"),
+        0,
+        b"value,sum\n\"a\",-9223372036854775805\n\"b\",2\n\"c\",9223372036854775807\n",
+        b"",
+    );
+    for invalid in [
+        "9223372036854775808",
+        "-9223372036854775809",
+        "-",
+        "",
+        " 2",
+        "2e3",
+    ] {
+        expect(
+            &sum(&format!("team,amount\na,1\na,{invalid}\n")),
+            2,
+            b"",
+            b"invalid integer on record 3\n",
+        );
+    }
+    expect(
+        &sum("team,amount\na,9223372036854775807\na,1\n"),
+        2,
+        b"",
+        b"sum overflow on record 3\n",
+    );
+
     let malformed = directory.write("ragged.csv", "team,region\nRed,west\nBlue\n");
     expect(
         &report(&malformed, "team"),

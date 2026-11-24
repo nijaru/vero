@@ -191,7 +191,7 @@ to stderr.
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.core`, `std.alloc`, `std.io`, `std.option` and `std.slice` select keyed embedded source,
+`std.core`, `std.alloc`, `std.io`, `std.num`, `std.option` and `std.slice` select keyed embedded source,
 not package search. The prelude loads core, alloc, option and slice once; explicit
 imports reuse those identities. Ordinary filenames or aliases cannot gain the
 standard module's trusted primitives. In-memory checking
@@ -1664,6 +1664,16 @@ with zero. `U8.try_from(255.5)` is OutOfRange, 1.5 is Inexact. Source literals i
 `F32.round_from(0.1)` default to F64; an F32-typed literal rounds directly to F32.
 Float printing is not implemented. Numeric operations lower with guarded casts and
 without silently accepting LLVM poison/undefined arithmetic as source behavior.
+
+## Decimal integer input
+
+`std.num.parse_int(input: ByteView) -> Result[int, ParseIntError]` parses the
+whole byte view without allocation. It accepts an optional ASCII `+` or `-`
+followed by one or more ASCII decimal digits, including leading zeroes. It
+rejects whitespace, prefixes, separators, and other bytes. Empty and sign-only
+inputs return `MissingDigits`. Otherwise the first invalid byte or first digit
+that overflows the signed range returns `InvalidDigit(offset)` or
+`Overflow(offset)`, respectively. Offsets are zero-based byte offsets into input.
 
 ## Standard output and error
 

@@ -183,6 +183,11 @@ vero build --project examples/csv-report/vero.toml -o target/csv-report
 target/csv-report examples/csv-report/sample.csv team
 ```
 
+Pass a third argument to sum an integer column instead of counting rows:
+`csv-report sales.csv team amount`. The same reader and grouping code serve
+both reports. The sum uses signed decimal `int` values and diagnoses invalid
+numbers or overflow without emitting a partial report.
+
 The program reads at most 1 MiB into memory and uses the [ByteMap library](byte-map/map.vro)
 for its counts. The map borrows keys without copying and keeps entries in
 insertion order, including when an existing value is replaced. It uses a

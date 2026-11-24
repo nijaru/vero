@@ -2,12 +2,15 @@ import csv.{Field, InvalidField, Separator, field}
 import byte_map.ByteMap
 import std.io.{Stderr, stderr, stdout}
 import std.alloc.AllocationError
+import std.num.parse_int
 
 enum ReportError {
     Syntax(InvalidField),
     MissingColumn,
     DuplicateColumn,
     WrongWidth(int),
+    InvalidNumber(int),
+    SumOverflow(int),
     Allocation(AllocationError)
 }
 
@@ -53,18 +56,22 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
     Ok((offset, width, selected))
 }
 
-fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], ReportError] {
-    let (start, width, selected) = header(input, column)?
+# A negative value index selects the row count instead of a sum.
+fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, value_index: int) -> Result[ByteMap['a, int], ReportError] {
     var offset = start
     var row: int = 2
     var groups: ByteMap['a, int] = ByteMap.empty()
     while offset < input.len() {
         var index: int = 0
         var key: ByteView['a] = b""
+        var number: ByteView = b""
         loop {
             let value = read_field(input, offset)?
             if index == selected {
                 key = value.quoted_body()
+            }
+            if index == value_index {
+                number = value.quoted_body()
             }
             offset = value.next
             index = index + 1
@@ -79,6 +86,18 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], 
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
+        let amount = if value_index < 0 {
+            1
+        } else {
+            match parse_int(number) {
+                Ok(n) => {
+                    n
+                },
+                Err(_) => {
+                    return Err(ReportError.InvalidNumber(row))
+                }
+            }
+        }
         let total = match groups.try_get_or_insert(key, 0) {
             Ok(total) => {
                 total
@@ -87,7 +106,14 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], 
                 return Err(ReportError.Allocation(refusal.error))
             }
         }
-        deref total = deref total + 1
+        deref total = match (deref total).try_add(amount) {
+            Ok(sum) => {
+                sum
+            },
+            Err(_) => {
+                return Err(ReportError.SumOverflow(row))
+            }
+        }
         row = row + 1
     }
     Ok(groups)
@@ -99,14 +125,19 @@ fn position_error(output: mut Stderr, label: ByteView, position: int) -> Result[
     output.write_all(b"\n")
 }
 
-fn main() -> Result[I64, IoError] {
-    let path = argument(1)?
-    let column = argument(2)?
-    let input = read_file(path.view(), 1048576)?
-    match count(input.view(), column.view()) {
+fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[I64, IoError] {
+    let result = prepare(input, column, sum)
+    match result {
         Ok(groups) => {
             var output = stdout()
-            output.write_all(b"value,count\n")?
+            match sum {
+                Some(_) => {
+                    output.write_all(b"value,sum\n")?
+                },
+                .None => {
+                    output.write_all(b"value,count\n")?
+                }
+            }
             var index: int = 0
             while index < groups.len() {
                 output.write_all(b"\"")?
@@ -143,11 +174,48 @@ fn main() -> Result[I64, IoError] {
                 ReportError.DuplicateColumn => {
                     output.write_all(b"duplicate column\n")?
                 },
+                ReportError.InvalidNumber(row) => {
+                    position_error(mut output, b"invalid integer on record ", row)?
+                },
+                ReportError.SumOverflow(row) => {
+                    position_error(mut output, b"sum overflow on record ", row)?
+                },
                 ReportError.WrongWidth(row) => {
                     position_error(mut output, b"wrong number of fields on record ", row)?
                 }
             }
             Ok(2)
+        }
+    }
+}
+
+fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> Result[ByteMap['a, int], ReportError] {
+    let (start, width, selected) = header(input, column)?
+    let value_index = match sum {
+        Some(name) => {
+            let (_, _, index) = header(input, name)?
+            index
+        },
+        .None => {
+            -1
+        }
+    }
+    summarize(input, start, width, selected, value_index)
+}
+
+fn main() -> Result[I64, IoError] {
+    let path = argument(1)?
+    let column = argument(2)?
+    let input = read_file(path.view(), 1048576)?
+    match move argument(3) {
+        Ok(name) => {
+            report(input.view(), column.view(), Some(name.view()))
+        },
+        Err(IoError.Argument) => {
+            report(input.view(), column.view(), None)
+        },
+        Err(error) => {
+            Err(error)
         }
     }
 }
