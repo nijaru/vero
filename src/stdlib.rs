@@ -4,6 +4,7 @@ use crate::{ir::Builtin, source::Source};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Module {
     Alloc,
+    Bytes,
     Core,
     Io,
     Num,
@@ -17,6 +18,7 @@ impl Module {
     pub fn named(path: &[String]) -> Option<Self> {
         match path {
             [name] if name == "alloc" => Some(Self::Alloc),
+            [name] if name == "bytes" => Some(Self::Bytes),
             [name] if name == "core" => Some(Self::Core),
             [name] if name == "io" => Some(Self::Io),
             [name] if name == "num" => Some(Self::Num),
@@ -31,6 +33,7 @@ impl Module {
     pub fn name(self) -> &'static str {
         match self {
             Self::Alloc => "std::alloc",
+            Self::Bytes => "std::bytes",
             Self::Core => "std::core",
             Self::Io => "std::io",
             Self::Num => "std::num",
@@ -44,6 +47,7 @@ impl Module {
     pub fn source(self) -> Source {
         match self {
             Self::Alloc => Source::new("<std/alloc.vro>", include_str!("../std/alloc.vro")),
+            Self::Bytes => Source::new("<std/bytes.vro>", include_str!("../std/bytes.vro")),
             Self::Core => Source::new("<std/core.vro>", include_str!("../std/core.vro")),
             Self::Io => Source::new("<std/io.vro>", include_str!("../std/io.vro")),
             Self::Num => Source::new("<std/num.vro>", include_str!("../std/num.vro")),

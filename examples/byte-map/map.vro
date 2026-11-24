@@ -1,3 +1,4 @@
+import std.bytes.equal
 import std.alloc.{AllocationError, PushError}
 
 struct Entry['a, V] {
@@ -130,7 +131,7 @@ impl ['a, V] ByteMap['a, V] {
         var slot = bucket(hash, capacity)
         while self.slots[slot] != 0 {
             let id = self.slots[slot] - 1
-            if self.entries[id].hash == hash and same_bytes(self.entries[id].key, key) {
+            if self.entries[id].hash == hash and equal(self.entries[id].key, key) {
                 return id
             }
             slot = (slot + 1) % capacity
@@ -183,18 +184,4 @@ fn hash_bytes(key: ByteView) -> U64 {
         offset = offset + 1
     }
     hash
-}
-
-fn same_bytes(left: ByteView, right: ByteView) -> Bool {
-    if left.len() != right.len() {
-        return false
-    }
-    var index: int = 0
-    while index < left.len() {
-        if left.at(index) != right.at(index) {
-            return false
-        }
-        index = index + 1
-    }
-    true
 }

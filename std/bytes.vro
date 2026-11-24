@@ -1,0 +1,15 @@
+# Compare byte contents, not backing identity. No decoding or allocation.
+pub fn equal(left: ByteView, right: ByteView) -> Bool {
+    let len = left.len()
+    if len != right.len() {
+        return false
+    }
+    var i: int = 0
+    while i < len {
+        if left.at(i) != right.at(i) {
+            return false
+        }
+        i = i + 1
+    }
+    true
+}

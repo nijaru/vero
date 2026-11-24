@@ -2061,6 +2061,29 @@ fn main() -> Result[I64, AllocationError] {
 }
 
 #[test]
+fn byte_equality_compares_contents_of_independent_views() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "main.vro",
+        r#"import std.bytes as byte
+fn main() -> I64 {
+    var data = bytes()
+    data.push(0xff)
+    data.push(0)
+    data.push(0x41)
+    let view = data.view()
+    assert(byte.equal(view.slice(0, 2), b"\xff\0"))
+    assert(not byte.equal(view.slice(0, 2), b"\xffA"))
+    assert(not byte.equal(view.slice(0, 2), view))
+    assert(byte.equal(view.slice(2, 2), b""))
+    0
+}
+"#,
+    );
+    expect(&cli().arg("run").arg(source).output().unwrap(), 0, b"", b"");
+}
+
+#[test]
 fn process_args_exclude_invocation_name_and_preserve_unix_bytes() {
     use std::os::unix::ffi::OsStrExt as _;
 

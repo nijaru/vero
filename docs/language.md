@@ -191,7 +191,8 @@ to stderr.
 Imports use quoted relative paths and filename-stem aliases, optionally `as name`.
 The loader canonicalizes/deduplicates and registers the graph before body checking;
 cycles are allowed because imports run no initialization. `import std.text`,
-`std.core`, `std.alloc`, `std.io`, `std.num`, `std.option`, `std.process` and `std.slice` select keyed embedded source,
+`std.core`, `std.alloc`, `std.bytes`, `std.io`, `std.num`, `std.option`,
+`std.process` and `std.slice` select keyed embedded source,
 not package search. The prelude loads core, alloc, option and slice once; explicit
 imports reuse those identities. Ordinary filenames or aliases cannot gain the
 standard module's trusted primitives. In-memory checking
@@ -1708,6 +1709,11 @@ stream and supplies any separator. There is no shared `Write` trait or generic
 formatting for these handles yet.
 
 ## Bytes and builtins
+
+`std.bytes.equal(left: ByteView, right: ByteView) -> Bool` compares exact byte
+contents. It does not require shared backing storage, decode UTF-8, or allocate.
+Unequal lengths reject immediately; otherwise comparison stops at the first
+unequal byte. It is not a constant-time comparison.
 
 Double-quoted text literals are static UTF-8 TextView; `b"..."` literals are static
 ByteView. Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,

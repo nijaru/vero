@@ -34,7 +34,7 @@ fn owned_record_parser_cli_handles_real_files_and_typed_failures() {
     let directory = Directory::new();
     let source = records_root().join("list");
     let checked = records_cli("check").arg(&source).output().unwrap();
-    expect(&checked, 0, b"checked 9 source file(s)\n", b"");
+    expect(&checked, 0, b"checked 10 source file(s)\n", b"");
     let binary = build_records(&directory, "list");
     for (name, input, status, expected) in [
         (

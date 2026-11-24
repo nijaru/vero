@@ -1,3 +1,5 @@
+import std.bytes.equal
+
 #[copy]
 struct Row {
     key_start: int
@@ -33,21 +35,6 @@ fn paired[T](key: T, value: T) -> Entry[T] {
     Entry[T] {key: key, value: value}
 }
 
-fn same_bytes(left: ByteView, right: ByteView) -> Bool {
-    if left.len() != right.len() {
-        return false
-    }
-
-    var cursor = 0
-    while cursor < left.len() {
-        if left.at(cursor) != right.at(cursor) {
-            return false
-        }
-        cursor = cursor + 1
-    }
-    true
-}
-
 impl Index {
     pub fn count(self: ref Index) -> int {
         self.rows.len()
@@ -65,7 +52,7 @@ impl Index {
         var row = 0
         while row < self.count() {
             let entry = self.entry(row)
-            if same_bytes(entry.key, key) {
+            if equal(entry.key, key) {
                 return Lookup.Found(entry)
             }
             row = row + 1
