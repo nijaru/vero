@@ -547,6 +547,15 @@ SSH connection timed out during that qualification; the expanded workload was no
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `e3ed636` on macOS arm64, all 1,032 workspace tests passed in each profile
+(264 library, 29 bounded-model, 44 native, one runtime launcher, and 694 semantic).
+Rust 1.100.0 and Homebrew LLVM 23.1.6 were used. Workspace Clippy and formatting,
+plus separate runtime Clippy and rustfmt, passed. Both CLI profiles also checked
+and ran the records project from a clean source archive, including its named
+parser dependency, both executable targets, the public integration test, and
+in-module parser tests. This is a project-workflow checkpoint, not qualification
+of unimplemented module features.
+
 A focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
 and the source at `7a9a5d1` plus the canonical-import deduplication change. All
 264 library tests passed, the records project checked, and `check --list-sources`
