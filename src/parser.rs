@@ -336,6 +336,47 @@ impl<'a> Parser<'a> {
         self.member_imports(start, prefix, public, imports)
     }
 
+    fn standard_import_group(&mut self, start: Span, imports: &mut Vec<Import>) -> Result<()> {
+        self.expect(&Kind::LBrace, "expected '{' after std.")?;
+        self.newlines();
+        loop {
+            let (module, span) = self.name()?;
+            if self.eat(&Kind::Dot).is_some() {
+                let location = Span {
+                    start: span.start,
+                    ..start
+                };
+                let first = imports.len();
+                self.member_imports(location, format!("std.{module}"), false, imports)?;
+                for import in &mut imports[first..] {
+                    import.statement_start = start.start;
+                }
+            } else {
+                let (alias, end) = if self.eat(&Kind::Ident("as")).is_some() {
+                    let (alias, end) = self.name()?;
+                    (Some(alias), end)
+                } else {
+                    (None, span)
+                };
+                imports.push(Import {
+                    path: ImportPath::Standard(vec![module]),
+                    alias,
+                    span: span.join(end),
+                    statement_start: start.start,
+                });
+            }
+            self.newlines();
+            let comma = self.eat(&Kind::Comma).is_some();
+            self.newlines();
+            if self.eat(&Kind::RBrace).is_some() {
+                return Ok(());
+            }
+            if !comma {
+                return Err(self.error("expected ',' or '}' after standard import"));
+            }
+        }
+    }
+
     fn import_prefix(&mut self) -> Result<(String, Span)> {
         let (first, end) = self.name()?;
         if first == "std" {
@@ -367,6 +408,32 @@ impl<'a> Parser<'a> {
                 }
                 if self.at(&Kind::Dot) || self.at(&Kind::DotDot) {
                     self.relative_member_group(start, reexport, &mut module.imports)?;
+                    self.statement_end(&Kind::Eof)?;
+                    continue;
+                }
+                if !reexport
+                    && matches!(
+                        self.tokens.as_slice(),
+                        [
+                            Token {
+                                kind: Kind::Ident("std"),
+                                ..
+                            },
+                            Token {
+                                kind: Kind::Dot,
+                                ..
+                            },
+                            Token {
+                                kind: Kind::LBrace,
+                                ..
+                            },
+                            ..
+                        ]
+                    )
+                {
+                    self.bump();
+                    self.bump();
+                    self.standard_import_group(start, &mut module.imports)?;
                     self.statement_end(&Kind::Eof)?;
                     continue;
                 }
