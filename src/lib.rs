@@ -83,6 +83,7 @@ pub fn format_file(path: &Path, write: bool) -> Result<(String, bool), String> {
 pub struct Compilation {
     program: CheckedProgram,
     sources: Vec<source::Source>,
+    manifests: Vec<PathBuf>,
 }
 
 impl Compilation {
@@ -160,6 +161,7 @@ fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {
     Ok(Compilation {
         program,
         sources: graph.sources,
+        manifests: graph.manifests,
     })
 }
 
@@ -180,13 +182,20 @@ pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
             ),
         ));
     }
-    if let Ok(path) = output.canonicalize()
-        && compilation.sources.iter().any(|source| source.path == path)
-    {
-        return Err(format!(
-            "native output would overwrite a source file: {}",
-            output.display()
-        ));
+    if let Ok(path) = output.canonicalize() {
+        let input = if compilation.sources.iter().any(|source| source.path == path) {
+            Some("source file")
+        } else if compilation.manifests.contains(&path) {
+            Some("project manifest")
+        } else {
+            None
+        };
+        if let Some(input) = input {
+            return Err(format!(
+                "native output would overwrite a {input}: {}",
+                output.display()
+            ));
+        }
     }
     let parent = output
         .parent()

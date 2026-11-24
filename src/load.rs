@@ -12,6 +12,7 @@ use std::{
 pub(crate) struct Graph {
     pub inputs: Vec<check::Input>,
     pub sources: Vec<source::Source>,
+    pub manifests: Vec<PathBuf>,
     pub module_owners: Vec<usize>,
 }
 
@@ -240,6 +241,7 @@ pub(crate) fn tests(
 #[derive(Clone)]
 struct Project {
     manifest: PathBuf,
+    manifest_file: PathBuf,
     root: PathBuf,
     entry: Option<String>,
     name: Option<String>,
@@ -265,7 +267,10 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
             manifest.display()
         ));
     }
-    let text = fs::read_to_string(&manifest)
+    let manifest_file = manifest
+        .canonicalize()
+        .map_err(|error| format!("cannot resolve {}: {error}", manifest.display()))?;
+    let text = fs::read_to_string(&manifest_file)
         .map_err(|error| format!("cannot read {}: {error}", manifest.display()))?;
     let document = text
         .parse::<toml_edit::DocumentMut>()
@@ -427,6 +432,7 @@ fn read_project(manifest: PathBuf) -> Result<Project, String> {
     }
     Ok(Project {
         manifest,
+        manifest_file,
         root,
         entry: entry.map(str::to_owned),
         name,
@@ -538,6 +544,11 @@ impl Loader {
             .collect();
         Graph {
             module_owners,
+            manifests: self
+                .projects
+                .into_values()
+                .map(|project| project.manifest_file.clone())
+                .collect(),
             inputs: self
                 .inputs
                 .into_iter()

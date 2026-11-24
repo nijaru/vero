@@ -1902,6 +1902,40 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn build_cannot_replace_project_manifests() {
+    let directory = Directory::new();
+    let config = "entry = \"app\"\n[dependencies]\nschedule = \"schedule\"\n";
+    let manifest = directory.write("vero.toml", config);
+    let dependency_config = "name = \"schedule\"\n";
+    let dependency = directory.write("schedule/vero.toml", dependency_config);
+    directory.write("schedule/api.vro", "pub fn answer() -> I64 { 0 }");
+    directory.write(
+        "app/main.vro",
+        "import schedule.answer\nfn main() -> I64 { answer() }",
+    );
+    let alias = directory.as_ref().join("alias.toml");
+    std::os::unix::fs::symlink(&dependency, &alias).unwrap();
+
+    for output in [&manifest, &dependency, &alias] {
+        let out = cli()
+            .env("RUSTC", directory.as_ref().join("no-rustc"))
+            .arg("build")
+            .arg("--project")
+            .arg(&manifest)
+            .arg("-o")
+            .arg(output)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(1));
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains("overwrite a project manifest"), "{error}");
+    }
+    assert_eq!(fs::read_to_string(manifest).unwrap(), config);
+    assert_eq!(fs::read_to_string(dependency).unwrap(), dependency_config);
+    assert!(alias.is_symlink());
+}
+
+#[test]
 fn standalone_standard_member_imports_bind_only_public_selected_names() {
     let directory = Directory::new();
     let source = "import std.{text.{Text as OwnedText, InvalidText}, text as words, alloc.AllocationError,}\nimport words.Text\nfn main() -> I64 { let value: OwnedText = Text.new()\nif value.len() == 0 { 0 } else { 1 } }";

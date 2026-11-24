@@ -67,7 +67,8 @@ an exclusive private staging directory in the output parent. The pipeline is:
 6. Atomically rename the successful staged executable to the requested path.
 
 Checking, tool invocation, compilation, and installation failures do not replace
-an existing artifact. Outputs cannot overwrite loaded sources. Scratch removal
+an existing artifact. Outputs cannot overwrite loaded sources or a manifest used
+by the build, including a loaded dependency's manifest. Scratch removal
 is best-effort. There is no persistent cache or public artifact wire format.
 
 `run SOURCE -- ARGUMENTS` uses that same route with a temporary executable,
