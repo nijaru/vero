@@ -1,6 +1,7 @@
 import csv.{Field, InvalidField, Separator, field}
 import ..key_index.{KeyIndex}
 import std.io.{Stderr, stderr}
+import std.alloc.AllocationError
 
 struct Group['a] {
     key: ByteView['a],
@@ -11,7 +12,8 @@ enum ReportError {
     Syntax(InvalidField),
     MissingColumn,
     DuplicateColumn,
-    WrongWidth(int)
+    WrongWidth(int),
+    Allocation(AllocationError)
 }
 
 fn read_field['a](input: ByteView['a], offset: int) -> Result[Field['a], ReportError] {
@@ -83,7 +85,22 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], R
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
-        let group = keys.intern(key)
+        # Reserve report storage before interning a new key.
+        match groups.try_reserve(1) {
+            Ok(()) => {
+            },
+            Err(error) => {
+                return Err(ReportError.Allocation(error))
+            }
+        }
+        let group = match keys.intern(key) {
+            Ok(id) => {
+                id
+            },
+            Err(error) => {
+                return Err(ReportError.Allocation(error))
+            }
+        }
         if group == groups.len() {
             groups.push(Group {key: key, count: 1})
         } else {
@@ -144,6 +161,9 @@ fn main() -> Result[I64, IoError] {
                 },
                 ReportError.MissingColumn => {
                     output.write_all(b"column not found\n")?
+                },
+                ReportError.Allocation(_) => {
+                    output.write_all(b"cannot allocate report storage\n")?
                 },
                 ReportError.DuplicateColumn => {
                     output.write_all(b"duplicate column\n")?

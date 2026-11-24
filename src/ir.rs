@@ -821,6 +821,7 @@ impl Expr {
                     | Builtin::CopyTextBytes
                     | Builtin::AppendTextBytes
                     | Builtin::TryReserveBytes
+                    | Builtin::TryReserveList
                     | Builtin::Trap
                     | Builtin::Slice
                     | Builtin::TrySlice
@@ -963,6 +964,7 @@ pub(crate) enum Builtin {
     CopyTextBytes,
     AppendTextBytes,
     TryReserveBytes,
+    TryReserveList,
     Trap,
     Slice,
     TrySlice,

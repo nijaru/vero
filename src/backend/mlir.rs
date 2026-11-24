@@ -1776,7 +1776,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
             Builtin::Slice | Builtin::TrySlice => {
                 self.slice_view(args, ty, matches!(builtin, Builtin::TrySlice))
             }
-            Builtin::Push => {
+            Builtin::Push | Builtin::TryReserveList => {
                 let (site, length) = self.location();
                 if args[0].ty == Ty::Bytes {
                     let byte = self.load(&args[1]);
@@ -1804,6 +1804,26 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     } else {
                         self.op(format!("llvm.mlir.addressof @k_drop_{id} : {PTR}"))
                     };
+                    if matches!(builtin, Builtin::TryReserveList) {
+                        let additional = self.load(&args[1]);
+                        let status = self
+                            .rt(
+                                "k_rt_list_try_reserve",
+                                &[
+                                    (&args[0].ptr, PTR),
+                                    ("%ctx", PTR),
+                                    (&size, "i64"),
+                                    (&align, "i64"),
+                                    (&drop, PTR),
+                                    (&additional, "i64"),
+                                    (&site, PTR),
+                                    (&length, "i64"),
+                                ],
+                                Some("i64"),
+                            )
+                            .unwrap();
+                        return Some(self.materialize(ty, &status));
+                    }
                     self.rt(
                         "k_rt_list_push",
                         &[
@@ -1970,6 +1990,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_text_slice_status(!llvm.ptr, i64, i64, i64) -> i64
   llvm.func @k_rt_list_new() -> !llvm.ptr
   llvm.func @k_rt_list_push(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, !llvm.ptr, !llvm.ptr, i64)
+  llvm.func @k_rt_list_try_reserve(!llvm.ptr, !llvm.ptr, i64, i64, !llvm.ptr, i64, !llvm.ptr, i64) -> i64
   llvm.func @k_rt_list_at(!llvm.ptr, i64, !llvm.ptr, i64) -> !llvm.ptr
   llvm.func @k_rt_list_len(!llvm.ptr) -> i64
   llvm.func @k_rt_list_data(!llvm.ptr, i64) -> !llvm.ptr

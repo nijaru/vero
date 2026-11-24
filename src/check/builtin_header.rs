@@ -305,6 +305,10 @@ impl BuiltinHeader {
                             vec![Ty::Integer(ir::IntegerType::Int)],
                         )
                     }
+                    Builtin::TryReserveList if matches!(receiver, Ty::List(_)) => (
+                        Ty::Integer(ir::IntegerType::I64),
+                        vec![Ty::Integer(ir::IntegerType::Int)],
+                    ),
                     Builtin::Push if matches!(*receiver, Ty::Bytes | Ty::List(_)) => (
                         Ty::Unit,
                         vec![match receiver {
@@ -332,7 +336,11 @@ impl BuiltinHeader {
         let receiver = receiver.map(|ty| {
             let access = if matches!(
                 builtin,
-                Builtin::Push | Builtin::Set | Builtin::ViewMut | Builtin::SplitAtMut
+                Builtin::Push
+                    | Builtin::Set
+                    | Builtin::ViewMut
+                    | Builtin::SplitAtMut
+                    | Builtin::TryReserveList
             ) {
                 ir::loans::Access::Exclusive
             } else if program.copyable(ty) {

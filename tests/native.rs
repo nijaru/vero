@@ -1959,6 +1959,42 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
 }
 
 #[test]
+fn fallible_list_growth_preserves_contents_and_accepts_affine_items() {
+    let directory = Directory::new();
+    let source = directory.write(
+        "main.vro",
+        r#"import std.alloc.{AllocationError, PushError}
+fn insert[T](target: mut List[T], item: T) -> Result[void, PushError[T]] {
+    target.try_push(item)
+}
+fn main() -> Result[I64, AllocationError] {
+    var values: List[Bytes] = list()
+    var item = bytes()
+    item.push(77)
+    match insert(mut values, item) {
+        Ok(()) => {},
+        Err(refusal) => { return Err(refusal.error) }
+    }
+    let maximum: int = 9223372036854775807
+    match values.try_reserve(maximum) {
+        Err(AllocationError.CapacityOverflow) => {},
+        _ => { return Ok(1) }
+    }
+    values.try_reserve(8)?
+    assert(values.len() == 1 and values[0].at(0) == 77)
+    Ok(0)
+}
+"#,
+    );
+    expect(
+        &cli().arg("run").arg(&source).output().unwrap(),
+        0,
+        b"",
+        b"",
+    );
+}
+
+#[test]
 fn standard_writers_route_exact_bytes_and_propagate_refusal() {
     let directory = Directory::new();
     let main = directory.write(

@@ -651,36 +651,39 @@ impl RawList {
             .unwrap_or_else(|_| report_trap(1, location))
     }
 
-    fn reserve_one(&mut self, location: &[u8]) {
-        if self.len == i64::MAX as usize {
-            report_trap(1, location);
-        }
+    // Err(None) is count/layout overflow; Err(Some(layout)) is allocation refusal.
+    fn try_reserve(&mut self, additional: usize) -> Result<(), Option<Layout>> {
         let size = self.element.size();
-        if size == 0 || self.len < self.capacity {
-            return;
+        let maximum = (isize::MAX as usize) / size.max(1);
+        let required = self
+            .len
+            .checked_add(additional)
+            .filter(|&n| n <= maximum)
+            .ok_or(None)?;
+        if size == 0 || required <= self.capacity {
+            return Ok(());
         }
-        let maximum = isize::MAX as usize / size;
-        if self.len >= maximum {
-            report_trap(1, location);
-        }
-        // Clamp geometric growth to the addressable maximum rather than
-        // trapping while a smaller, valid growth could still accommodate push.
-        let capacity = self.capacity.saturating_mul(2).max(4).min(maximum);
-        let layout = self.allocation(capacity, location);
+        let capacity = self
+            .capacity
+            .saturating_mul(2)
+            .max(4)
+            .max(required)
+            .min(maximum);
+        // Element size is a multiple of its alignment, so no layout rounding
+        // can push this product above isize::MAX.
+        let layout = self.allocation(capacity, &[]);
         let data = if self.capacity == 0 {
             // SAFETY: layout has nonzero size and a valid, checked alignment.
             unsafe { alloc(layout) }
         } else {
-            let old_layout = self.allocation(self.capacity, location);
+            let old_layout = self.allocation(self.capacity, &[]);
             // SAFETY: data owns the old allocation with exactly old_layout;
             // the new size is checked and alignment is unchanged. No loans live.
             unsafe { realloc(self.data.as_ptr(), old_layout, layout.size()) }
         };
-        let Some(data) = NonNull::new(data) else {
-            handle_alloc_error(layout);
-        };
-        self.data = data;
+        self.data = NonNull::new(data).ok_or(Some(layout))?;
         self.capacity = capacity;
+        Ok(())
     }
 
     fn slot(&self, at: usize) -> *mut u8 {
@@ -701,9 +704,13 @@ impl RawList {
         if self.element.size() != 0 && value.is_null() {
             trap(6);
         }
-        self.reserve_one(location);
+        match self.try_reserve(1) {
+            Ok(()) => {}
+            Err(None) => report_trap(1, location),
+            Err(Some(layout)) => handle_alloc_error(layout),
+        }
         if self.element.size() != 0 {
-            // SAFETY: reserve_one provides aligned destination storage, and the
+            // SAFETY: reservation provides aligned destination storage, and the
             // caller provides a disjoint valid source representation. Raw copying
             // preserves padding and ownership without reading fields or cloning.
             unsafe {
@@ -773,6 +780,53 @@ pub unsafe extern "C" fn k_rt_list_push(
     let list = unsafe { &mut *slot.cast::<RawList>() };
     // SAFETY: the initialized source and absence of loans satisfy push's contract.
     unsafe { list.push(value, location) };
+}
+
+/// # Safety
+/// The handle, element layout, Drop callback, context and location obey the
+/// list-push contract. No element loans remain during reservation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_list_try_reserve(
+    handle: *mut *mut c_void,
+    context: *mut c_void,
+    size: i64,
+    align: i64,
+    drop_element: Option<DropElement>,
+    additional: i64,
+    location: *const c_void,
+    len: i64,
+) -> i64 {
+    if additional < 0 {
+        // SAFETY: the checked caller lends a static diagnostic literal.
+        report_trap(11, unsafe { view(location, len) });
+    }
+    if additional == 0 {
+        return 0;
+    }
+    let status = |error: Option<Layout>| if error.is_some() { 1 } else { 2 };
+    // SAFETY: the caller lends exclusive initialized handle storage.
+    let slot = unsafe { &mut *handle };
+    if !slot.is_null() {
+        // SAFETY: this initialized owner remains exclusively borrowed.
+        let list = unsafe { &mut *slot.cast::<RawList>() };
+        return list
+            .try_reserve(additional as usize)
+            .err()
+            .map_or(0, status);
+    }
+    let mut list = RawList::new(context, size, align, drop_element);
+    if let Err(error) = list.try_reserve(additional as usize) {
+        return status(error);
+    }
+    // SAFETY: the nonzero layout is suitable for a Box-compatible RawList.
+    let owner = unsafe { alloc(Layout::new::<RawList>()) }.cast::<RawList>();
+    if owner.is_null() {
+        return 1; // The unpublished list frees any reserved payload here.
+    }
+    // SAFETY: initialize the exclusive owner before publishing its address.
+    unsafe { owner.write(list) };
+    *slot = owner.cast();
+    0
 }
 
 /// # Safety
@@ -905,6 +959,68 @@ mod tests {
             }
             // SAFETY: the caller supplies the original allocation and valid new size.
             unsafe { std::alloc::GlobalAlloc::realloc(&std::alloc::System, pointer, layout, size) }
+        }
+    }
+
+    #[test]
+    fn list_reservation_preserves_the_owner_on_each_allocation_failure() {
+        let mut handle = ptr::null_mut();
+        // SAFETY: handle is an exclusive, initially empty List[i64] owner with
+        // no loans or Drop callback. The pushed scalar is disjoint.
+        unsafe {
+            let reserve = |handle: &mut *mut c_void, count| {
+                k_rt_list_try_reserve(handle, ptr::null_mut(), 8, 8, None, count, ptr::null(), 0)
+            };
+            for after in [0, 1] {
+                assert_eq!(refuse_allocation(after, || reserve(&mut handle, 8)), 1);
+                assert!(handle.is_null());
+            }
+            assert_eq!(reserve(&mut handle, i64::MAX), 2);
+            assert!(handle.is_null());
+            assert_eq!(reserve(&mut handle, 8), 0);
+            let value = 77_i64;
+            let before = ALLOCATIONS.with(Cell::get);
+            k_rt_list_push(
+                &mut handle,
+                ptr::null_mut(),
+                8,
+                8,
+                None,
+                (&raw const value).cast(),
+                ptr::null(),
+                0,
+            );
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            let owner = handle;
+            let data = k_rt_list_data(handle, 8);
+            assert_eq!(refuse_allocation(0, || reserve(&mut handle, 16)), 1);
+            assert_eq!(handle, owner);
+            assert_eq!(k_rt_list_data(handle, 8), data);
+            assert_eq!(k_rt_list_len(handle), 1);
+            assert_eq!(*data.cast::<i64>(), value);
+            k_rt_list_drop(handle);
+
+            let mut zst = ptr::null_mut();
+            let reserve_zst = |slot: &mut *mut c_void| {
+                k_rt_list_try_reserve(slot, ptr::null_mut(), 0, 1, None, 1, ptr::null(), 0)
+            };
+            assert_eq!(refuse_allocation(0, || reserve_zst(&mut zst)), 1);
+            assert!(zst.is_null());
+            assert_eq!(reserve_zst(&mut zst), 0);
+            let before = ALLOCATIONS.with(Cell::get);
+            k_rt_list_push(
+                &mut zst,
+                ptr::null_mut(),
+                0,
+                1,
+                None,
+                ptr::null(),
+                ptr::null(),
+                0,
+            );
+            assert_eq!(ALLOCATIONS.with(Cell::get), before);
+            assert_eq!(k_rt_list_len(zst), 1);
+            k_rt_list_drop(zst);
         }
     }
 

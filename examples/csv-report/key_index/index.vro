@@ -1,3 +1,5 @@
+import std.alloc.AllocationError
+
 #[copy]
 struct Entry['a] {
     key: ByteView['a],
@@ -16,7 +18,7 @@ impl ['a] KeyIndex['a] {
         KeyIndex {entries: list(), slots: list()}
     }
 
-    pub fn intern(self: mut KeyIndex['a], key: ByteView['a]) -> int {
+    pub fn intern(self: mut KeyIndex['a], key: ByteView['a]) -> Result[int, AllocationError] {
         let hash = hash_bytes(key)
         if self.slots.len() != 0 {
             var slot = bucket(hash, self.slots.len())
@@ -24,7 +26,7 @@ impl ['a] KeyIndex['a] {
                 let id = self.slots[slot] - 1
                 let entry = self.entries[id]
                 if entry.hash == hash and same_bytes(entry.key, key) {
-                    return id
+                    return Ok(id)
                 }
                 slot = (slot + 1) % self.slots.len()
             }
@@ -36,6 +38,7 @@ impl ['a] KeyIndex['a] {
                 self.slots.len() * 2
             }
             var replacement: List[int] = list()
+            replacement.try_reserve(capacity)?
             while replacement.len() < capacity {
                 replacement.push(0)
             }
@@ -44,12 +47,15 @@ impl ['a] KeyIndex['a] {
                 place(mut replacement, self.entries[id].hash, id)
                 id = id + 1
             }
+            self.entries.try_reserve(1)?
             self.slots = replacement
+        } else {
+            self.entries.try_reserve(1)?
         }
         let id = self.entries.len()
         place(mut self.slots, hash, id)
         self.entries.push(Entry {key: key, hash: hash})
-        id
+        Ok(id)
     }
 }
 

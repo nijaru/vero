@@ -1,4 +1,31 @@
-impl[T] List[T] {
+import std.alloc.{AllocationError, PushError}
+
+impl [T] List[T] {
+    pub fn try_reserve(self: mut List[T], additional: int) -> Result[void, AllocationError] {
+        let status = self._list_try_reserve(additional)
+        if status == 0 {
+            Ok(())
+        } else {
+            if status == 1 {
+                Err(AllocationError.OutOfMemory)
+            } else {
+                Err(AllocationError.CapacityOverflow)
+            }
+        }
+    }
+
+    pub fn try_push(self: mut List[T], value: T) -> Result[void, PushError[T]] {
+        match self.try_reserve(1) {
+            Ok(_) => {
+            },
+            Err(error) => {
+                return Err(PushError {item: value, error: error})
+            }
+        }
+        self.push(value)
+        Ok(())
+    }
+
     pub fn get['s](self: ref[s] List[T], index: int) -> Option[ref[s] T] {
         self.view().get(index)
     }
@@ -9,14 +36,18 @@ impl[T] List[T] {
 }
 
 # A named call keeps each acquired element slot distinct for opaque T.
-fn exchange_slots[T: Sized](left: mut T, right: mut T) { swap(left, right) }
+fn exchange_slots[T: Sized](left: mut T, right: mut T) {
+    swap(left, right)
+}
 
-impl[T] Slice[T] {
+impl [T] Slice[T] {
     pub fn swap(self: mut Slice[T], left: int, right: int) {
         let length = self.len()
         assert(0 <= left and left < length)
         assert(0 <= right and right < length)
-        if left == right { return }
+        if left == right {
+            return
+        }
         if left < right {
             let (low, high) = self.split_at_mut(right)
             exchange_slots(mut low[left], mut high[0])

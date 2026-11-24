@@ -375,7 +375,14 @@ impl Elaborator<'_> {
                 while let Ty::Reference { referent, .. } = receiver_ty {
                     receiver_ty = *referent;
                 }
-                let builtin = BuiltinHeader::method(method, span)?;
+                let builtin = if method == "_list_try_reserve"
+                    && self.values.names.inputs[self.values.module].standard
+                        == Some(crate::stdlib::Module::Slice)
+                {
+                    Builtin::TryReserveList
+                } else {
+                    BuiltinHeader::method(method, span)?
+                };
                 return self.builtin(builtin, Some(receiver_ty), args, span, expected, admitted);
             }
         }

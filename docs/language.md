@@ -1742,9 +1742,9 @@ original input may duplicate it. Structured native causes/writers are not delive
 | split_at_mut(mid) | Exclusive Slice[T] referent -> (mut Slice[T], mut Slice[T]) |
 | push(value) | Mutable Bytes/List; acquire item, may grow |
 | set(index,byte) | Mutable Bytes only, bounds-checked U8 replacement |
-| try_reserve(additional) | Mutable Bytes only, int additional count -> Result[void,alloc.AllocationError] |
+| try_reserve(additional) | Mutable Bytes or List[T], int additional count -> Result[void,alloc.AllocationError] |
 | try_extend_from_slice(source) | Mutable Bytes only, ByteView source -> Result[void,alloc.AllocationError] |
-| try_push(value) | Mutable Bytes only -> Result[void,alloc.PushError[U8]], carrying the uninserted byte on refusal |
+| try_push(value) | Mutable Bytes or List[T] -> Result[void,alloc.PushError[U8 or T]], returning the uninserted item on refusal |
 
 List views borrow the owning sequence storage. Slice `.len()` reborrows through
 the reference, not its local descriptor slot; an immutable binding holding
@@ -1877,6 +1877,13 @@ refusal preserves owner/content/capacity. Success changes no length and guarante
 room for the requested additional byte insertions without another allocation,
 including metadata. Zero reservation allocates nothing but still
 requires exclusive receiver access. OS process termination is not recoverable refusal.
+
+List.try_reserve(additional) uses the same typed errors, bounds the logical count
+and element layout, and reserves any owner metadata as well as element storage.
+It leaves length unchanged and preserves contents and capacity on failure.
+Successful reservation admits that many additional pushes without another allocation,
+including zero-sized elements. List.try_push reserves before transferring the item;
+on refusal it returns the original item, including affine values.
 
 Bytes.try_extend_from_slice reserves the complete addition, then copies source bytes in
 order; refusal inserts no prefix and preserves the old owner, length, contents, and
