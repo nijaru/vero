@@ -76,9 +76,10 @@ one preferred style everywhere. A cohesive core does not require every programme
 to structure an application alike; adding synonymous syntax alone does not supply
 that flexibility.
 
-Use familiar, consistent names that make code clear at the point of use. Public
-APIs should use the caller’s vocabulary and distinguish behaviors that affect how
-callers use them. Put guarantees in the contract, not in the name alone.
+Let context carry what it can; put the rest in the name. Public APIs should
+use the caller’s vocabulary and make comparable operations predictable in both
+spelling and behavior. Put guarantees in the contract, not in the name alone.
+See [naming and API conventions](api-style.md).
 
 Ordinary code should be understandable through a small, consistent model of values,
 access, validity, and cleanup, without learning checker-internal proof protocols.

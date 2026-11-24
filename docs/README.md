@@ -61,6 +61,7 @@ Walkthroughs explain that subset; they are not another capability inventory.
 | Question | Owner | Status |
 |---|---|---|
 | What should Vero optimize for? | [Constitution](constitution.md) | Accepted priorities and constraints |
+| How should I name things and design consistent APIs? | [Naming and API conventions](api-style.md) | Style and API review guidance, not language rules |
 | What does the intended language mean? | [Core design](core-design.md) | Accepted source contract with CPU-first delivery, revisable through explicit reconciliation |
 | Which interactions must hold or reject? | [Design witnesses](design-witnesses.md) | Standalone controls and cross-program obligations, not a second definition of language rules |
 | What must a complete design program do? | Linked [specimen source and guides](#contract-topics-and-combined-programs) | Exact program outcomes, traces and mutations; witnesses link here rather than copying them |
