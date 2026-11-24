@@ -1675,7 +1675,15 @@ inputs return `MissingDigits`. Otherwise the first invalid byte or first digit
 that overflows the signed range returns `InvalidDigit(offset)` or
 `Overflow(offset)`, respectively. Offsets are zero-based byte offsets into input.
 
-## Standard output and error
+## Standard input and output
+
+`std.io.read_stdin(limit: int) -> Result[Bytes, IoError]` reads from the
+current position of standard input through EOF, returning exact bytes. It
+uses the same length bound as `read_file`: a negative or unaddressable
+limit returns `IoError.TooLarge` before I/O. If input exceeds the limit, it
+consumes at most `limit + 1` bytes, discards them, and returns `TooLarge`.
+A read failure returns `IoError.Read`; consumed bytes are not rewound.
+This is a bounded whole-input convenience, not a streaming reader.
 
 `std.io.stdout()` and `std.io.stderr()` produce separate affine handles
 (`Stdout` and `Stderr`). Constructing or dropping a handle performs no I/O. On a

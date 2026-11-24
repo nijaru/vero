@@ -147,20 +147,38 @@ unsafe fn view<'a>(data: *const c_void, len: i64) -> &'a [u8] {
 }
 
 fn read_file(path: &[u8], limit: i64) -> Result<Vec<u8>, IoError> {
-    // Validate addressable storage for the detection byte before opening. The
-    // cap bounds accepted bytes, not Vec capacity or peak allocation.
-    let limit = usize::try_from(limit).map_err(|_| IoError::TooLarge)?;
-    let detection_size = limit.checked_add(1).ok_or(IoError::TooLarge)?;
-    if detection_size > isize::MAX as usize {
-        return Err(IoError::TooLarge);
-    }
+    let detection_size = detection_size(limit)?;
     let file = std::fs::File::open(std::path::Path::new(OsStr::from_bytes(path)))
         .map_err(|_| IoError::Open)?;
+    read_bounded(file, detection_size)
+}
+
+fn detection_size(limit: i64) -> Result<usize, IoError> {
+    usize::try_from(limit)
+        .ok()
+        .and_then(|limit| limit.checked_add(1))
+        .filter(|&size| size <= isize::MAX as usize)
+        .ok_or(IoError::TooLarge)
+}
+
+fn read_stdin(limit: i64) -> Result<Vec<u8>, IoError> {
+    let detection_size = detection_size(limit)?;
+    // Read the descriptor directly: buffered read-ahead could consume beyond
+    // the detection byte, and Rust's global stdin masks EBADF as EOF.
+    let fd = std::io::stdin()
+        .as_fd()
+        .try_clone_to_owned()
+        .map_err(|_| IoError::Read)?;
+    read_bounded(std::fs::File::from(fd), detection_size)
+}
+
+fn read_bounded(reader: impl Read, detection_size: usize) -> Result<Vec<u8>, IoError> {
     let mut bytes = Vec::new();
-    file.take(detection_size as u64)
+    reader
+        .take(detection_size as u64)
         .read_to_end(&mut bytes)
         .map_err(|_| IoError::Read)?;
-    if bytes.len() > limit {
+    if bytes.len() == detection_size {
         return Err(IoError::TooLarge);
     }
     Ok(bytes)
@@ -264,11 +282,29 @@ pub unsafe extern "C" fn k_rt_read_file(
     if out.is_null() {
         trap(6);
     }
-    // SAFETY: the caller supplies exclusive writable output storage.
-    unsafe { out.write(ptr::null_mut()) };
     // SAFETY: the caller lends its path view for the duration of this call.
     let path = unsafe { view(data, len) };
-    match read_file(path, limit) {
+    // SAFETY: the caller supplies exclusive writable output storage.
+    unsafe { read_result(out, read_file(path, limit)) }
+}
+
+/// # Safety
+/// out is an exclusive writable pointer slot for the returned Bytes owner.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_read_stdin(limit: i64, out: *mut *mut c_void) -> i64 {
+    // SAFETY: the caller supplies the output slot specified above.
+    unsafe { read_result(out, read_stdin(limit)) }
+}
+
+/// # Safety
+/// out is an exclusive writable pointer slot.
+unsafe fn read_result(out: *mut *mut c_void, result: Result<Vec<u8>, IoError>) -> i64 {
+    if out.is_null() {
+        trap(6);
+    }
+    // SAFETY: the caller supplies exclusive writable output storage.
+    unsafe { out.write(ptr::null_mut()) };
+    match result {
         Ok(bytes) => {
             // SAFETY: same output slot; transfer the sole new owner.
             unsafe { out.write(bytes_owner(bytes)) };

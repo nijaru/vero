@@ -1622,7 +1622,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let handle = self.rt("k_rt_list_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)
             }
-            Builtin::Argument | Builtin::ReadFile => {
+            Builtin::Argument | Builtin::ReadFile | Builtin::ReadStdin => {
                 // Raw ABI output storage: ownership enters the Result only on
                 // success. There is no independent owner or cleanup flag here.
                 let out = self.alloca(PTR, 8);
@@ -1631,6 +1631,14 @@ impl<'m, 'p> Emitter<'m, 'p> {
                     self.rt(
                         "k_rt_argument",
                         &[("%ctx", PTR), (&index, "i64"), (&out, PTR)],
+                        Some("i64"),
+                    )
+                    .unwrap()
+                } else if matches!(builtin, Builtin::ReadStdin) {
+                    let limit = self.load(&args[0]);
+                    self.rt(
+                        "k_rt_read_stdin",
+                        &[(&limit, "i64"), (&out, PTR)],
                         Some("i64"),
                     )
                     .unwrap()
@@ -1980,6 +1988,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
 
 const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_argument(!llvm.ptr, i64, !llvm.ptr) -> i64
+  llvm.func @k_rt_read_stdin(i64, !llvm.ptr) -> i64
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_write_standard(i64, !llvm.ptr, i64) -> i64

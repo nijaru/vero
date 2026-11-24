@@ -55,6 +55,7 @@ impl Module {
     pub fn intrinsic(self, name: &str) -> Option<Builtin> {
         match (self, name) {
             (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
+            (Self::Io, "_read_stdin") => Some(Builtin::ReadStdin),
             (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
             (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),
             (Self::Io, "_stdout_write_int") => Some(Builtin::StdoutWriteInt),

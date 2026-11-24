@@ -1915,6 +1915,27 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         .output()
         .unwrap();
     expect(&built, 0, b"", b"");
+    let mut child = Command::new(&executable)
+        .args(["-", "team", "amount"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    use std::io::Write as _;
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"team,amount\na,2\na,3\n")
+        .unwrap();
+    expect(
+        &child.wait_with_output().unwrap(),
+        0,
+        b"value,sum\n\"a\",5\n",
+        b"",
+    );
+
     let report = |path: &std::path::Path, column: &str| {
         Command::new(&executable)
             .arg(path)
@@ -2028,6 +2049,71 @@ fn main() -> Result[I64, AllocationError] {
         b"",
         b"",
     );
+}
+
+#[test]
+fn bounded_stdin_preserves_bytes_and_does_not_read_past_detection_byte() {
+    let directory = Directory::new();
+    let main = directory.write(
+        "main.vro",
+        r#"import std.io.read_stdin
+fn main() -> Result[I64, IoError] {
+    let args = argument(1)?
+    let limit = if args.at(0) == b'0' { 0 } else { 2 }
+    match read_stdin(-1) {
+        Err(IoError.TooLarge) => {},
+        _ => { return Ok(9) }
+    }
+    match move read_stdin(limit) {
+        Ok(data) => {
+            print_view(data.view())?
+            Ok(0)
+        },
+        Err(IoError.TooLarge) => {
+            let tail = read_stdin(2)?
+            print_view(tail.view())?
+            Ok(2)
+        },
+        Err(error) => { Err(error) }
+    }
+}"#,
+    );
+    let binary = directory.as_ref().join("stdin-reader");
+    let built = cli()
+        .arg("build")
+        .arg(&main)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    expect(&built, 0, b"", b"");
+    for (limit, input, status, stdout) in [
+        ("2", b"\0\xff".as_slice(), 0, b"\0\xff".as_slice()),
+        ("2", b"abcde", 2, b"de"),
+        ("0", b"", 0, b""),
+        ("0", b"x", 2, b""),
+    ] {
+        let mut child = Command::new(&binary)
+            .arg(limit)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        use std::io::Write as _;
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        expect(&child.wait_with_output().unwrap(), status, stdout, b"");
+    }
+    let write_only = fs::OpenOptions::new()
+        .write(true)
+        .open("/dev/null")
+        .unwrap();
+    let failed = Command::new(binary)
+        .arg("2")
+        .stdin(write_only)
+        .output()
+        .unwrap();
+    expect(&failed, 1, b"", b"IoError.Read\n");
 }
 
 #[test]

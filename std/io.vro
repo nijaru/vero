@@ -6,6 +6,10 @@ pub struct Stderr {
     token: void
 }
 
+pub fn read_stdin(limit: int) -> Result[Bytes, IoError] {
+    _read_stdin(limit)
+}
+
 pub fn stdout() -> Stdout {
     Stdout {token: ()}
 }

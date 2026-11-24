@@ -167,6 +167,10 @@ impl BuiltinHeader {
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![Ty::Integer(ir::IntegerType::Int)],
             ),
+            Builtin::ReadStdin => (
+                result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
+                vec![Ty::Integer(ir::IntegerType::Int)],
+            ),
             Builtin::ReadFile => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![

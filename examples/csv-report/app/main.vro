@@ -1,6 +1,6 @@
 import csv.{Field, InvalidField, Separator, field}
 import byte_map.ByteMap
-import std.io.{Stderr, stderr, stdout}
+import std.io.{Stderr, read_stdin, stderr, stdout}
 import std.alloc.AllocationError
 import std.num.parse_int
 
@@ -206,7 +206,11 @@ fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> 
 fn main() -> Result[I64, IoError] {
     let path = argument(1)?
     let column = argument(2)?
-    let input = read_file(path.view(), 1048576)?
+    let input = if path.len() == 1 and path.at(0) == b'-' {
+        read_stdin(1048576)?
+    } else {
+        read_file(path.view(), 1048576)?
+    }
     match move argument(3) {
         Ok(name) => {
             report(input.view(), column.view(), Some(name.view()))

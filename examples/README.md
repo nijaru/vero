@@ -183,6 +183,9 @@ vero build --project examples/csv-report/vero.toml -o target/csv-report
 target/csv-report examples/csv-report/sample.csv team
 ```
 
+Use `-` as the input path to read from a pipe, for example
+`cat sales.csv | target/csv-report - team`. The same 1 MiB limit applies.
+
 Pass a third argument to sum an integer column instead of counting rows:
 `csv-report sales.csv team amount`. The same reader and grouping code serve
 both reports. The sum uses signed decimal `int` values and diagnoses invalid
