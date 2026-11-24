@@ -1646,6 +1646,18 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 };
                 self.runtime_result(&status, Some(&out), ty)
             }
+            Builtin::StdoutWriteInt | Builtin::StderrWriteInt => {
+                let stream = self.constant(i64::from(matches!(builtin, Builtin::StderrWriteInt)));
+                let value = self.load(&args[0]);
+                let status = self
+                    .rt(
+                        "k_rt_write_standard_int",
+                        &[(&stream, "i64"), (&value, "i64")],
+                        Some("i64"),
+                    )
+                    .unwrap();
+                self.runtime_result(&status, None, ty)
+            }
             Builtin::StdoutWriteAll | Builtin::StderrWriteAll => {
                 let (data, length) = self.descriptor(&args[0]);
                 let stream = self.constant(i64::from(matches!(builtin, Builtin::StderrWriteAll)));
@@ -1971,6 +1983,7 @@ const RUNTIME: &str = "  llvm.func @k_rt_init()
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_print_view(!llvm.ptr, i64) -> i64
   llvm.func @k_rt_write_standard(i64, !llvm.ptr, i64) -> i64
+  llvm.func @k_rt_write_standard_int(i64, i64) -> i64
   llvm.func @k_rt_print_i64(i64) -> i64
   llvm.func @k_rt_print_u64(i64) -> i64
   llvm.func @k_rt_entry_error(!llvm.ptr, i64)

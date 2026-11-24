@@ -304,12 +304,24 @@ pub unsafe extern "C" fn k_rt_write_standard(stream: i64, data: *const c_void, l
     if bytes.is_empty() {
         return 0;
     }
+    write_standard(stream, |file| file.write_all(bytes))
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn k_rt_write_standard_int(stream: i64, value: i64) -> i64 {
+    write_standard(stream, |file| write!(file, "{value}"))
+}
+
+fn write_standard(
+    stream: i64,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> i64 {
     let file = match stream {
         0 => stdout(),
         1 => standard_output(std::io::stderr().as_fd()),
         _ => trap(6),
     };
-    file.and_then(|mut file| file.write_all(bytes).map_err(|_| IoError::Write))
+    file.and_then(|mut file| write(&mut file).map_err(|_| IoError::Write))
         .err()
         .map_or(0, IoError::status)
 }

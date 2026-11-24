@@ -1,6 +1,6 @@
 import csv.{Field, InvalidField, Separator, field}
 import byte_map.ByteMap
-import std.io.{Stderr, stderr}
+import std.io.{Stderr, stderr, stdout}
 import std.alloc.AllocationError
 
 enum ReportError {
@@ -93,18 +93,9 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], 
     Ok(groups)
 }
 
-# These positions are nonnegative. The recursive call writes the higher digits first.
-fn write_position(output: mut Stderr, value: int) -> Result[void, IoError] {
-    if value >= 10 {
-        write_position(mut deref output, value / 10)?
-    }
-    let digit = value % 10
-    output.write_all(b"0123456789".slice(digit, digit + 1))
-}
-
 fn position_error(output: mut Stderr, label: ByteView, position: int) -> Result[void, IoError] {
     output.write_all(label)?
-    write_position(mut deref output, position)?
+    output.write_int(position)?
     output.write_all(b"\n")
 }
 
@@ -114,13 +105,15 @@ fn main() -> Result[I64, IoError] {
     let input = read_file(path.view(), 1048576)?
     match count(input.view(), column.view()) {
         Ok(groups) => {
-            print_view(b"value,count\n")?
+            var output = stdout()
+            output.write_all(b"value,count\n")?
             var index: int = 0
             while index < groups.len() {
-                print_view(b"\"")?
-                print_view(groups.key_at(index))?
-                print_view(b"\",")?
-                print_int(deref groups.value_at(index))?
+                output.write_all(b"\"")?
+                output.write_all(groups.key_at(index))?
+                output.write_all(b"\",")?
+                output.write_int(deref groups.value_at(index))?
+                output.write_all(b"\n")?
                 index = index + 1
             }
             Ok(0)

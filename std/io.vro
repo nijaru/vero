@@ -18,10 +18,18 @@ impl Stdout {
     pub fn write_all(self: mut Stdout, input: ByteView) -> Result[void, IoError] {
         _stdout_write_all(input)
     }
+
+    pub fn write_int(self: mut Stdout, value: int) -> Result[void, IoError] {
+        _stdout_write_int(value)
+    }
 }
 
 impl Stderr {
     pub fn write_all(self: mut Stderr, input: ByteView) -> Result[void, IoError] {
         _stderr_write_all(input)
+    }
+
+    pub fn write_int(self: mut Stderr, value: int) -> Result[void, IoError] {
+        _stderr_write_int(value)
     }
 }

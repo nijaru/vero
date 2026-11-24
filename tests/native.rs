@@ -2005,8 +2005,12 @@ fn main() -> I64 {
     var err = stderr()
     assert(match err.write_all(b"") { Ok(()) => { true }, Err(_) => { false } })
     assert(match out.write_all(b"data\0") { Ok(()) => { true }, Err(_) => { false } })
-    match err.write_all(b"warning\0") {
-        Ok(()) => { 0 },
+    assert(match out.write_int(9223372036854775807) { Ok(()) => { true }, Err(_) => { false } })
+    match err.write_int(-9223372036854775808) {
+        Ok(()) => {
+            assert(match err.write_all(b"\0warning") { Ok(()) => { true }, Err(_) => { false } })
+            0
+        },
         Err(IoError.Write) => { 17 },
         Err(_) => { 18 }
     }
@@ -2025,12 +2029,12 @@ fn main() -> I64 {
     expect(
         &Command::new(&binary).output().unwrap(),
         0,
-        b"data\0",
-        b"warning\0",
+        b"data\x009223372036854775807",
+        b"-9223372036854775808\0warning",
     );
     let read_only = fs::File::open("/dev/null").unwrap();
     let failed = Command::new(binary).stderr(read_only).output().unwrap();
-    expect(&failed, 17, b"data\0", b"");
+    expect(&failed, 17, b"data\x009223372036854775807", b"");
 }
 
 #[test]

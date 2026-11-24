@@ -53,6 +53,8 @@ impl Module {
             (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
             (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
             (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),
+            (Self::Io, "_stdout_write_int") => Some(Builtin::StdoutWriteInt),
+            (Self::Io, "_stderr_write_int") => Some(Builtin::StderrWriteInt),
             (Self::Alloc, "_bytes_try_reserve") => Some(Builtin::TryReserveBytes),
             (Self::Text, "_text_view") => Some(Builtin::TrustedTextView),
             (Self::Text, "_text_copy") => Some(Builtin::CopyTextBytes),

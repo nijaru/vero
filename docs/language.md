@@ -1674,8 +1674,11 @@ bytes to the selected process stream without adding a newline or formatting.
 Empty input succeeds without I/O. A nonempty write returns `IoError.Write` on
 refusal, which can follow a written prefix; it does not report a retry cursor.
 The implementation has no userspace buffer for these handles, and success does
-not imply durability. There is no shared `Write` trait or generic formatting
-for these handles yet.
+not imply durability. Both handles also provide
+`write_int(value: int) -> Result[void, IoError]` for signed decimal with no
+added newline. Unlike the standalone `print_int`, the caller chooses the
+stream and supplies any separator. There is no shared `Write` trait or generic
+formatting for these handles yet.
 
 ## Bytes and builtins
 
