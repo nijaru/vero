@@ -543,7 +543,7 @@ SSH connection timed out during that qualification; the expanded workload was no
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
 | macOS arm64 | 72ea8d8 | Stable 1.99.1 / 23.1.5 | Required gates, void/result-omission and records/query CLIs; prior eager Option conversion, preconditions, resources, displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
-| Linux arm64 | 6ce0209 | Stable 1.99 / 23.1.2 | Required gates and parser/query CLIs in Debian 13 on OrbStack ARM VM |
+| Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
 | Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
@@ -556,12 +556,19 @@ parser dependency, both executable targets, the public integration test, and
 in-module parser tests. This is a project-workflow checkpoint, not qualification
 of unimplemented module features.
 
-A focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
+At `cc3e8b5` on Linux arm64, all 1,032 workspace tests passed in each profile
+on the default thread stack. Before the checker fix, the bounded nested-match
+case in `excessive_syntax_nesting_is_a_diagnostic_not_a_stack_abort` aborted in
+debug checking on that stack. The clean Debian 12 container used Rust 1.100.0
+and LLVM 23.1.6 (`clang-23`, `llvm-23`, and `mlir-23-tools` from apt.llvm.org).
+Both CLI profiles checked the records project, produced the expected list and
+lookup output, and passed the public integration and in-module parser tests.
+
+An earlier focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
 and the source at `7a9a5d1` plus the canonical-import deduplication change. All
 264 library tests passed, the records project checked, and `check --list-sources`
 selected a Linux implementation without parsing an invalid macOS counterpart.
-No LLVM tools were used for this check; it does not advance the native Linux
-checkpoint.
+No LLVM tools were used for that check.
 
 At 72ea8d8, the workspace suites passed 970 tests in each profile: 255 library,
 28 bounded-model, 34 native, one standalone runtime launcher and 652 semantic tests.
