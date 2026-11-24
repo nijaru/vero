@@ -169,6 +169,34 @@ is written once, and both original buffers become reusable. Other cases exercise
 post-hook variant swaps, nested lists, whole opaque owners, retained independent
 views, and temporary-backed cleanup.
 
+## Room reservations
+
+The [reservations project](reservations/vero.toml) models a room's hourly
+bookings for one day. It uses a local [schedule library](reservations/schedule/day.vro)
+with private, fixed-size storage and typed refusals. Intervals are half-open:
+09:00–12:00 overlaps 11:00–13:00, but not 12:00–13:00. An invalid or overlapping
+request leaves the existing bookings unchanged.
+
+From the repository root, with the [native toolchain](../README.md#build-and-run):
+
+```sh
+cargo run --locked -- test --project examples/reservations/vero.toml
+cargo run --locked -- build --project examples/reservations/vero.toml -o target/reservations
+./target/reservations
+```
+
+```text
+09:00-12:00 reserved
+11:00-13:00 overlaps
+12:00-13:00 reserved
+```
+
+The [public API test](reservations/tests/main.vro) checks invalid hours, both
+ends of the day, and that a refused overlap doesn't book the free part of the
+request. The library's private mask calculation lives in a
+[separate file](reservations/schedule/hours.vro) in the same module; extracting
+it needs no import or manifest change.
+
 ## Records parser and queries
 
 The `list` module reads a bounded file and prints the count and borrowed keys.

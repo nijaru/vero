@@ -1,0 +1,48 @@
+import schedule.{Day, Refusal}
+
+fn main() -> I64 {
+    var day = Day.empty()
+    match day.reserve(-1, 1) {
+        Err(Refusal.InvalidHours) => {
+        },
+        _ => {
+            return 1
+        }
+    }
+    match day.reserve(23, 25) {
+        Err(Refusal.InvalidHours) => {
+        },
+        _ => {
+            return 2
+        }
+    }
+    match day.reserve(24, 24) {
+        Err(Refusal.InvalidHours) => {
+        },
+        _ => {
+            return 3
+        }
+    }
+    match day.reserve(0, 23) {
+        Ok(()) => {
+        },
+        _ => {
+            return 4
+        }
+    }
+    match day.reserve(22, 24) {
+        Err(Refusal.Overlap) => {
+        },
+        _ => {
+            return 5
+        }
+    }
+    match day.reserve(23, 24) {
+        Ok(()) => {
+            0
+        },
+        _ => {
+            6
+        }
+    }
+}

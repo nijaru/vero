@@ -1,0 +1,27 @@
+pub enum Refusal {
+    InvalidHours,
+    Overlap,
+}
+
+pub struct Day {
+    booked: U32
+}
+
+impl Day {
+    pub fn empty() -> Day {
+        Day {booked: 0}
+    }
+
+    # Reserve [start, end) in a 24-hour day. Refusal leaves all slots unchanged.
+    pub fn reserve(self: mut Day, start: I64, end: I64) -> Result[void, Refusal] {
+        if start < 0 or end > 24 or start >= end {
+            return Err(Refusal.InvalidHours)
+        }
+        let requested = hours(start, end)
+        if (self.booked & requested) != 0 {
+            return Err(Refusal.Overlap)
+        }
+        self.booked = self.booked | requested
+        Ok(())
+    }
+}
