@@ -1902,6 +1902,50 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/csv-report");
+    let directory = Directory::new();
+    let executable = directory.as_ref().join("csv-report");
+    let built = cli()
+        .arg("build")
+        .arg("--project")
+        .arg(root.join("vero.toml"))
+        .arg("-o")
+        .arg(&executable)
+        .output()
+        .unwrap();
+    expect(&built, 0, b"", b"");
+    let report = |path: &std::path::Path, column: &str| {
+        Command::new(&executable)
+            .arg(path)
+            .arg(column)
+            .output()
+            .unwrap()
+    };
+    expect(
+        &report(&root.join("sample.csv"), "team"),
+        0,
+        b"value,count\n\"Red\",2\n\"Blue, Green\",2\n\"A \"\"quoted\"\"\nname\",1\n\"\",1\n",
+        b"",
+    );
+    let malformed = directory.write("ragged.csv", "team,region\nRed,west\nBlue\n");
+    expect(
+        &report(&malformed, "team"),
+        2,
+        b"wrong number of fields on record 3\n",
+        b"",
+    );
+    let duplicate = directory.write("duplicate.csv", "\"team\",team\n");
+    expect(&report(&duplicate, "team"), 2, b"duplicate column\n", b"");
+    expect(
+        &report(&root.join("sample.csv"), "missing"),
+        2,
+        b"column not found\n",
+        b"",
+    );
+}
+
+#[test]
 fn build_cannot_replace_project_manifests() {
     let directory = Directory::new();
     let config = "entry = \"app\"\n[dependencies]\nschedule = \"schedule\"\n";

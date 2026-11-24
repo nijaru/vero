@@ -1,0 +1,111 @@
+#[copy]
+pub enum Separator {
+    Comma,
+    Line,
+    End
+}
+
+pub enum InvalidField {
+    UnexpectedQuote(int),
+    UnclosedQuote(int),
+    ExpectedSeparator(int)
+}
+
+#[copy]
+pub struct Field['a] {
+    body: ByteView['a],
+    pub next: int,
+    pub separator: Separator
+}
+
+impl ['a] Field['a] {
+    # This body can be emitted between double quotes without any further escaping.
+    pub fn quoted_body(self: Field['a]) -> ByteView['a] {
+        self.body
+    }
+
+    # Compare decoded bytes without allocating, including doubled quotes.
+    pub fn equals(self: ref Field['a], needle: ByteView) -> Bool {
+        var cursor: int = 0
+        var index: int = 0
+        while cursor < self.body.len() {
+            let byte = self.body.at(cursor)
+            if index == needle.len() or byte != needle.at(index) {
+                return false
+            }
+            cursor = cursor + if byte == b'"' {
+                2
+            } else {
+                1
+            }
+            index = index + 1
+        }
+        index == needle.len()
+    }
+}
+
+# A quoted body excludes outer quotes and retains doubled quotes.
+# Start must be in 0..=input.len(). At EOF an empty field is valid after a comma.
+# Callers do not start a new row at EOF.
+pub fn field['a](input: ByteView['a], start: int) -> Result[Field['a], InvalidField] {
+    if start == input.len() {
+        return finish(input, start, start, start)
+    }
+    if input.at(start) == b'"' {
+        let body_start = start + 1
+        var cursor = body_start
+        while cursor < input.len() {
+            if input.at(cursor) == b'"' {
+                let after = cursor + 1
+                if after == input.len() or input.at(after) != b'"' {
+                    return finish(input, body_start, cursor, after)
+                }
+                cursor = after + 1
+            } else {
+                cursor = cursor + 1
+            }
+        }
+        return Err(InvalidField.UnclosedQuote(start))
+    }
+    var cursor = start
+    while cursor < input.len() {
+        match input.at(cursor) {
+            b'"' => {
+                return Err(InvalidField.UnexpectedQuote(cursor))
+            },
+            b',' | b'\n' | b'\r' => {
+                return finish(input, start, cursor, cursor)
+            },
+            _ => {
+                cursor = cursor + 1
+            }
+        }
+    }
+    finish(input, start, cursor, cursor)
+}
+
+fn finish['a](input: ByteView['a], start: int, end: int, cursor: int) -> Result[Field['a], InvalidField] {
+    let body = input.slice(start, end)
+    if cursor == input.len() {
+        return Ok(Field {body: body, next: cursor, separator: Separator.End})
+    }
+    match input.at(cursor) {
+        b',' => {
+            Ok(Field {body: body, next: cursor + 1, separator: Separator.Comma})
+        },
+        b'\n' => {
+            Ok(Field {body: body, next: cursor + 1, separator: Separator.Line})
+        },
+        b'\r' => {
+            let after = cursor + 1
+            if after < input.len() and input.at(after) == b'\n' {
+                Ok(Field {body: body, next: after + 1, separator: Separator.Line})
+            } else {
+                Err(InvalidField.ExpectedSeparator(cursor))
+            }
+        },
+        _ => {
+            Err(InvalidField.ExpectedSeparator(cursor))
+        }
+    }
+}

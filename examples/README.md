@@ -169,6 +169,25 @@ is written once, and both original buffers become reusable. Other cases exercise
 post-hook variant swaps, nested lists, whole opaque owners, retained independent
 views, and temporary-backed cleanup.
 
+## Count CSV rows by column
+
+The [CSV report](csv-report/app/main.vro) reads a CSV with a header and counts
+rows by the value of a named column. Groups appear in first-seen order; quoting
+a value does not create a separate group. The [reader](csv-report/csv/field.vro)
+borrows field bodies from the input and handles LF, CRLF, quoted newlines, and
+doubled quotes. Input is treated as bytes, with no encoding conversion.
+
+```sh
+vero test --project examples/csv-report/csv/vero.toml
+vero build --project examples/csv-report/vero.toml -o target/csv-report
+target/csv-report examples/csv-report/sample.csv team
+```
+
+The program reads at most 1 MiB into memory and looks up each key in a list, so
+high-cardinality inputs are not its intended use. It validates all rows before
+printing a report. A CSV or column error prints a diagnostic to stdout instead
+and exits with status 2; check the exit status before using redirected output.
+
 ## Room reservations
 
 The [reservations project](reservations/vero.toml) models a room's hourly

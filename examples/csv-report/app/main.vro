@@ -1,0 +1,161 @@
+import csv.{Field, InvalidField, Separator, field}
+
+struct Group['a] {
+    key: ByteView['a],
+    count: int
+}
+
+enum ReportError {
+    Syntax(InvalidField),
+    MissingColumn,
+    DuplicateColumn,
+    WrongWidth(int)
+}
+
+fn read_field['a](input: ByteView['a], offset: int) -> Result[Field['a], ReportError] {
+    match field(input, offset) {
+        Ok(value) => {
+            Ok(value)
+        },
+        Err(error) => {
+            Err(ReportError.Syntax(error))
+        }
+    }
+}
+
+fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportError] {
+    var offset: int = 0
+    var width: int = 0
+    var selected: int = -1
+    if input.len() == 0 {
+        return Err(ReportError.MissingColumn)
+    }
+    loop {
+        let value = read_field(input, offset)?
+        if value.equals(column) {
+            if selected >= 0 {
+                return Err(ReportError.DuplicateColumn)
+            }
+            selected = width
+        }
+        width = width + 1
+        offset = value.next
+        match value.separator {
+            Separator.Comma => {
+            },
+            _ => {
+                break
+            }
+        }
+    }
+    if selected < 0 {
+        return Err(ReportError.MissingColumn)
+    }
+    Ok((offset, width, selected))
+}
+
+fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], ReportError] {
+    let (start, width, selected) = header(input, column)?
+    var offset = start
+    var row: int = 2
+    var groups: List[Group['a]] = list()
+    while offset < input.len() {
+        var index: int = 0
+        var key: ByteView['a] = b""
+        loop {
+            let value = read_field(input, offset)?
+            if index == selected {
+                key = value.quoted_body()
+            }
+            offset = value.next
+            index = index + 1
+            match value.separator {
+                Separator.Comma => {
+                },
+                _ => {
+                    break
+                }
+            }
+        }
+        if index != width {
+            return Err(ReportError.WrongWidth(row))
+        }
+        var group: int = 0
+        while group < groups.len() and not same_bytes(groups[group].key, key) {
+            group = group + 1
+        }
+        if group == groups.len() {
+            groups.push(Group {key: key, count: 1})
+        } else {
+            groups[group].count = groups[group].count + 1
+        }
+        row = row + 1
+    }
+    Ok(groups)
+}
+
+# A field body has one encoding for each decoded value: quotes are always doubled.
+fn same_bytes(left: ByteView, right: ByteView) -> Bool {
+    if left.len() != right.len() {
+        return false
+    }
+    var index: int = 0
+    while index < left.len() {
+        if left.at(index) != right.at(index) {
+            return false
+        }
+        index = index + 1
+    }
+    true
+}
+
+fn main() -> Result[I64, IoError] {
+    let path = argument(1)?
+    let column = argument(2)?
+    let input = read_file(path.view(), 1048576)?
+    match count(input.view(), column.view()) {
+        Ok(groups) => {
+            print_view(b"value,count\n")?
+            var index: int = 0
+            while index < groups.len() {
+                print_view(b"\"")?
+                print_view(groups[index].key)?
+                print_view(b"\",")?
+                print_int(groups[index].count)?
+                index = index + 1
+            }
+            Ok(0)
+        },
+        Err(error) => {
+            match error {
+                ReportError.Syntax(syntax) => {
+                    match syntax {
+                        InvalidField.UnexpectedQuote(offset) => {
+                            print_view(b"unexpected quote at byte ")?;
+                            print_int(offset)?
+                        },
+                        InvalidField.UnclosedQuote(offset) => {
+                            print_view(b"unclosed quote at byte ")?;
+                            print_int(offset)?
+                        },
+                        InvalidField.ExpectedSeparator(offset) => {
+                            print_view(b"expected separator at byte ")?;
+                            print_int(offset)?
+                        }
+                    }
+                },
+                ReportError.MissingColumn => {
+                    print_view(b"column not found\n")?
+                },
+                ReportError.DuplicateColumn => {
+                    print_view(b"duplicate column\n")?
+                },
+                ReportError.WrongWidth(row) => {
+                    print_view(b"wrong number of fields on record ")?;
+                    print_int(row)?
+                }
+            }
+            Ok(2)
+        }
+    }
+}
