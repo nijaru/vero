@@ -3,7 +3,7 @@ fn main() -> I64 {
     var initial = bytes()
     initial.push(42)
     match move table.try_insert(b"first", initial) {
-        Ok(None) => {
+        Ok(.None) => {
         },
         _ => {
             return 1
@@ -23,7 +23,7 @@ fn main() -> I64 {
         Some(value) => {
             value.push(7)
         },
-        None => {
+        .None => {
             return 3
         }
     }
@@ -31,15 +31,15 @@ fn main() -> I64 {
         Some(value) => {
             assert(value.at(1) == 7)
         },
-        None => {
+        .None => {
             return 4
         }
     }
     match table.get(b"missing") {
-        Some(value) => {
-            return 5
+        .None => {
         },
-        None => {
+        Some(_) => {
+            return 5
         }
     }
     assert(table.len() == 1)

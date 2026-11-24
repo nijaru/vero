@@ -83,7 +83,7 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], 
             Some(total) => {
                 deref total = deref total + 1
             },
-            None => {
+            .None => {
                 match groups.try_insert(key, 1) {
                     Ok(_) => {
                     },

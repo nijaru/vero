@@ -342,15 +342,29 @@ impl Elaborator<'_> {
         self.input_patterns_pending |= uncertain;
         let mut contexts = std::collections::BTreeMap::<_, Vec<Ty>>::new();
         let mut seen = std::collections::BTreeMap::new();
-        let mut catchall = false;
+        let mut covering_pattern: Option<&ast::Pattern> = None;
         let mut ty = Ty::Never;
         for (group_index, (arm, group)) in arms.iter().zip(prepared).enumerate() {
-            if catchall {
-                return Err(Diagnostic::new(
+            if let Some(previous) = covering_pattern {
+                let error = Diagnostic::new(
                     arm.pattern.span,
                     "T004",
                     "a catchall must be the final match arm",
-                ));
+                );
+                let note = match &previous.kind {
+                    ast::PatternKind::Binding { name, .. }
+                        if self
+                            .values
+                            .contextual_constructor(name, &self.resolved(&value_ty), previous.span)
+                            .is_ok_and(|case| case.payload.is_none()) =>
+                    {
+                        format!(
+                            "`{name}` binds a variable here; write `.{name}` to match the variant"
+                        )
+                    }
+                    _ => "this pattern matches all remaining values".into(),
+                };
+                return Err(error.related(previous.span, note));
             }
             let mut checked = Vec::new();
             let mut group_reachable = false;
@@ -361,11 +375,11 @@ impl Elaborator<'_> {
                     for product in products.values() {
                         product.charge_clone(&mut budget, arm.pattern.span)?;
                     }
-                    Some((coverage.clone(), products.clone(), catchall))
+                    Some((coverage.clone(), products.clone(), covering_pattern))
                 } else {
                     None
                 };
-                let was_catchall = catchall;
+                let was_catchall = covering_pattern.is_some();
                 uncertain |= self.refresh_products(
                     &mut products,
                     &mut coverage,
@@ -462,7 +476,7 @@ impl Elaborator<'_> {
                         coverage.take(test)
                     }
                 } else if test == MatchTest::Catchall {
-                    catchall = true;
+                    covering_pattern = Some(&arm.pattern);
                     selection_ready = !structural;
                     let numeric_ready = matches!(value_ty, Ty::NumericVariable(_))
                         && !coverage.0.is_empty()
@@ -532,10 +546,10 @@ impl Elaborator<'_> {
                         product.clear();
                     }
                 }
-                if let Some((previous_coverage, previous_products, previous_catchall)) = residual {
+                if let Some((previous_coverage, previous_products, previous_pattern)) = residual {
                     coverage = previous_coverage;
                     products = previous_products;
-                    catchall = previous_catchall;
+                    covering_pattern = previous_pattern;
                 }
             }
             let candidate_count = checked.len();
@@ -599,7 +613,7 @@ impl Elaborator<'_> {
             }
         }
         if !uncertain
-            && !catchall
+            && covering_pattern.is_none()
             && (!coverage.0.is_empty()
                 || (!structural && self.inhabited(&value_ty) != Some(false))
                 || !self.portable_match_covered(&value_ty, arms, &mut budget, span)?)

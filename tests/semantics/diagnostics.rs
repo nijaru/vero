@@ -6,6 +6,20 @@ use support::{Directory, compiler, expect};
 use vero::check_source;
 
 #[test]
+fn bare_variant_like_binding_points_to_the_covering_pattern() {
+    let source =
+        "fn f(value: Option[int]) -> I64 { match value { None => { 0 }, Some(_) => { 1 } } }";
+    let error = check_source(source)
+        .err()
+        .expect("bare name silently became a variant");
+    assert_eq!(error.code, "T004");
+    let note = &error.related[0];
+    assert_eq!(&source[note.span.start..note.span.end], "None");
+    assert!(note.message.contains("write `.None`"), "{error:?}");
+    assert!(check_source(&source.replace("None =>", ".None =>")).is_ok());
+}
+
+#[test]
 fn loop_replays_warn_once_per_source_statement() {
     for (source, expected) in [
         (
