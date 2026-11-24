@@ -47,6 +47,29 @@ impl ['a, V] ByteMap['a, V] {
         }
     }
 
+    # The default is eager. On a hit it is dropped before lending the existing
+    # value; on allocation refusal it is returned unchanged.
+    pub fn try_get_or_insert['s](self: mut[s] ByteMap['a, V], key: ByteView['a], value: V)
+    -> Result[mut[s] V, PushError[V]] {
+        let hash = hash_bytes(key)
+        let existing = self.find(key, hash)
+        if existing >= 0 {
+            let _ = value
+            return Ok(mut self.entries[existing].value)
+        }
+        match self.reserve_entry() {
+            Ok(()) => {
+            },
+            Err(error) => {
+                return Err(PushError {item: value, error: error})
+            }
+        }
+        let id = self.entries.len()
+        place(mut self.slots, hash, id)
+        self.entries.push(Entry {key: key, hash: hash, value: value})
+        Ok(mut self.entries[id].value)
+    }
+
     # Replace an existing value and return its actual owner, or insert a new
     # entry. Refusal returns the supplied value without changing the mapping.
     pub fn try_insert(self: mut ByteMap['a, V], key: ByteView['a], var value: V)

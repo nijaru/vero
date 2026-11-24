@@ -195,7 +195,10 @@ to stderr, and exits with status 2 if the diagnostic write succeeds.
 
 `ByteMap['keys, V]` is a local library with borrowed lookup, mutable lookup,
 and fallible insertion for arbitrary owned values `V`. Replacement returns
-the old value; allocation refusal returns the uninserted value. This example
+the old value; allocation refusal returns the uninserted value.
+`try_get_or_insert(key, default)` lends the value for an in-place update. It
+acquires the default eagerly, drops it on a hit, and returns it on allocation
+refusal. This example
 does not provide deletion or a standard-library hashing interface.
 
 ```sh

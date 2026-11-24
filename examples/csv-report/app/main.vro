@@ -79,20 +79,15 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], 
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
-        match move groups.get_mut(key) {
-            Some(total) => {
-                deref total = deref total + 1
+        let total = match groups.try_get_or_insert(key, 0) {
+            Ok(total) => {
+                total
             },
-            .None => {
-                match groups.try_insert(key, 1) {
-                    Ok(_) => {
-                    },
-                    Err(refusal) => {
-                        return Err(ReportError.Allocation(refusal.error))
-                    }
-                }
+            Err(refusal) => {
+                return Err(ReportError.Allocation(refusal.error))
             }
         }
+        deref total = deref total + 1
         row = row + 1
     }
     Ok(groups)

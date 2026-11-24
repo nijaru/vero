@@ -45,5 +45,29 @@ fn main() -> I64 {
     assert(table.len() == 1)
     assert(table.value_at(0).at(0) == 99)
     assert(table.value_at(0).at(1) == 7)
+
+    let existing = match table.try_get_or_insert(b"first", bytes()) {
+        Ok(value) => {
+            value
+        },
+        Err(_) => {
+            return 6
+        }
+    }
+    assert(existing.at(0) == 99)
+    existing.push(8)
+    let inserted = match table.try_get_or_insert(b"second", bytes()) {
+        Ok(value) => {
+            value
+        },
+        Err(_) => {
+            return 7
+        }
+    }
+    assert(inserted.len() == 0)
+    inserted.push(13)
+    assert(table.len() == 2)
+    assert(table.value_at(0).at(2) == 8)
+    assert(table.value_at(1).at(0) == 13)
     0
 }
