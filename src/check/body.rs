@@ -1042,7 +1042,12 @@ impl<'a> FunctionChecker<'a> {
                 syntax.span,
             );
         }
-        let checked = self.nonfield_expression(syntax, expected, reading, required)?;
+        // Nested match bodies likewise must not retain the large dispatcher frame.
+        let checked = if matches!(syntax.kind, ast::ExprKind::Match { .. }) {
+            self.matching(syntax, expected, required)?
+        } else {
+            self.nonfield_expression(syntax, expected, reading, required)?
+        };
         self.finish_expression(checked, expected.filter(|_| required), reading, syntax.span)
     }
 
@@ -1359,7 +1364,7 @@ impl<'a> FunctionChecker<'a> {
                 expression.borrowing = borrowing;
                 expression
             }
-            ast::ExprKind::Match { .. } => self.matching(syntax, expected, required)?,
+            ast::ExprKind::Match { .. } => unreachable!("match dispatched separately"),
             ast::ExprKind::Loop { body, .. } => {
                 self.check_unconditional_loop(span, body, expected, required)?
             }
