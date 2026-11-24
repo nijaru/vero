@@ -1,0 +1,49 @@
+fn main() -> I64 {
+    var table: ByteMap['static, Bytes] = ByteMap.empty()
+    var initial = bytes()
+    initial.push(42)
+    match move table.try_insert(b"first", initial) {
+        Ok(None) => {
+        },
+        _ => {
+            return 1
+        }
+    }
+    var replacement = bytes()
+    replacement.push(99)
+    match move table.try_insert(b"first", replacement) {
+        Ok(Some(old)) => {
+            assert(old.at(0) == 42)
+        },
+        _ => {
+            return 2
+        }
+    }
+    match move table.get_mut(b"first") {
+        Some(value) => {
+            value.push(7)
+        },
+        None => {
+            return 3
+        }
+    }
+    match table.get(b"first") {
+        Some(value) => {
+            assert(value.at(1) == 7)
+        },
+        None => {
+            return 4
+        }
+    }
+    match table.get(b"missing") {
+        Some(value) => {
+            return 5
+        },
+        None => {
+        }
+    }
+    assert(table.len() == 1)
+    assert(table.value_at(0).at(0) == 99)
+    assert(table.value_at(0).at(1) == 7)
+    0
+}

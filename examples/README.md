@@ -183,12 +183,24 @@ vero build --project examples/csv-report/vero.toml -o target/csv-report
 target/csv-report examples/csv-report/sample.csv team
 ```
 
-The program reads at most 1 MiB into memory. A [borrowed-key index](csv-report/key_index/index.vro)
-assigns stable group IDs without copying field bytes. It uses a deterministic
-hash with linear probing; it is an example collection, not a hardened map for
-adversarial keys. It validates all rows before
+The program reads at most 1 MiB into memory and uses the [ByteMap library](byte-map/map.vro)
+for its counts. The map borrows keys without copying and keeps entries in
+insertion order, including when an existing value is replaced. It uses a
+fixed hash with linear probing; it is not hardened against adversarial keys.
+The report validates all rows before
 printing a report. A CSV or column error leaves stdout empty, writes a diagnostic
 to stderr, and exits with status 2 if the diagnostic write succeeds.
+
+### Reuse the byte-key map
+
+`ByteMap['keys, V]` is a local library with borrowed lookup, mutable lookup,
+and fallible insertion for arbitrary owned values `V`. Replacement returns
+the old value; allocation refusal returns the uninserted value. This example
+does not provide deletion or a standard-library hashing interface.
+
+```sh
+vero test --project examples/byte-map/vero.toml
+```
 
 ## Room reservations
 

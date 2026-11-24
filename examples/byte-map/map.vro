@@ -1,0 +1,148 @@
+import std.alloc.{AllocationError, PushError}
+
+struct Entry['a, V] {
+    key: ByteView['a],
+    hash: U64,
+    value: V
+}
+
+# Entries are stored in insertion order; the hash table only stores their IDs.
+pub struct ByteMap['a, V] {
+    entries: List[Entry['a, V]],
+    slots: List[int]
+}
+
+impl ['a, V] ByteMap['a, V] {
+    pub fn empty() -> ByteMap['a, V] {
+        ByteMap {entries: list(), slots: list()}
+    }
+
+    pub fn len(self: ref ByteMap['a, V]) -> int {
+        self.entries.len()
+    }
+
+    pub fn key_at(self: ref ByteMap['a, V], index: int) -> ByteView['a] {
+        self.entries[index].key
+    }
+
+    pub fn value_at['s](self: ref[s] ByteMap['a, V], index: int) -> ref[s] V {
+        ref self.entries[index].value
+    }
+
+    pub fn get['s](self: ref[s] ByteMap['a, V], key: ByteView) -> Option[ref[s] V] {
+        let id = self.find(key, hash_bytes(key))
+        if id < 0 {
+            None
+        } else {
+            Some(ref self.entries[id].value)
+        }
+    }
+
+    pub fn get_mut['s](self: mut[s] ByteMap['a, V], key: ByteView) -> Option[mut[s] V] {
+        let id = self.find(key, hash_bytes(key))
+        if id < 0 {
+            None
+        } else {
+            Some(mut self.entries[id].value)
+        }
+    }
+
+    # Replace an existing value and return its actual owner, or insert a new
+    # entry. Refusal returns the supplied value without changing the mapping.
+    pub fn try_insert(self: mut ByteMap['a, V], key: ByteView['a], var value: V)
+    -> Result[Option[V], PushError[V]] {
+        let hash = hash_bytes(key)
+        let id = self.find(key, hash)
+        if id >= 0 {
+            swap(mut self.entries[id].value, mut value)
+            return Ok(Some(value))
+        }
+        match self.reserve_entry() {
+            Ok(()) => {
+            },
+            Err(error) => {
+                return Err(PushError {item: value, error: error})
+            }
+        }
+        let id = self.entries.len()
+        place(mut self.slots, hash, id)
+        self.entries.push(Entry {key: key, hash: hash, value: value})
+        Ok(None)
+    }
+
+    fn find(self: ref ByteMap['a, V], key: ByteView, hash: U64) -> int {
+        let capacity = self.slots.len()
+        if capacity == 0 {
+            return -1
+        }
+        var slot = bucket(hash, capacity)
+        while self.slots[slot] != 0 {
+            let id = self.slots[slot] - 1
+            if self.entries[id].hash == hash and same_bytes(self.entries[id].key, key) {
+                return id
+            }
+            slot = (slot + 1) % capacity
+        }
+        -1
+    }
+
+    fn reserve_entry(self: mut ByteMap['a, V]) -> Result[void, AllocationError] {
+        if self.entries.len() < self.slots.len() / 2 {
+            return self.entries.try_reserve(1)
+        }
+        let capacity = if self.slots.len() == 0 {
+            8
+        } else {
+            self.slots.len() * 2
+        }
+        var replacement: List[int] = list()
+        replacement.try_reserve(capacity)?
+        while replacement.len() < capacity {
+            replacement.push(0)
+        }
+        var id: int = 0
+        while id < self.entries.len() {
+            place(mut replacement, self.entries[id].hash, id)
+            id = id + 1
+        }
+        self.entries.try_reserve(1)?
+        self.slots = replacement
+        Ok(())
+    }
+}
+
+fn bucket(hash: U64, capacity: int) -> int {
+    int.from(hash % U64.from(capacity))
+}
+
+fn place(slots: mut List[int], hash: U64, id: int) {
+    var slot = bucket(hash, slots.len())
+    while slots[slot] != 0 {
+        slot = (slot + 1) % slots.len()
+    }
+    slots[slot] = id + 1
+}
+
+fn hash_bytes(key: ByteView) -> U64 {
+    var hash: U64 = 14695981039346656037
+    var offset: int = 0
+    while offset < key.len() {
+        hash = (hash ^ U64.from(key.at(offset))).wrapping_mul(1099511628211)
+        offset = offset + 1
+    }
+    hash
+}
+
+fn same_bytes(left: ByteView, right: ByteView) -> Bool {
+    if left.len() != right.len() {
+        return false
+    }
+    var index: int = 0
+    while index < left.len() {
+        if left.at(index) != right.at(index) {
+            return false
+        }
+        index = index + 1
+    }
+    true
+}

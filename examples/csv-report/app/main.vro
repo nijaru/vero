@@ -1,12 +1,7 @@
 import csv.{Field, InvalidField, Separator, field}
-import ..key_index.{KeyIndex}
+import byte_map.ByteMap
 import std.io.{Stderr, stderr}
 import std.alloc.AllocationError
-
-struct Group['a] {
-    key: ByteView['a],
-    count: int
-}
 
 enum ReportError {
     Syntax(InvalidField),
@@ -58,12 +53,11 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
     Ok((offset, width, selected))
 }
 
-fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], ReportError] {
+fn count['a](input: ByteView['a], column: ByteView) -> Result[ByteMap['a, int], ReportError] {
     let (start, width, selected) = header(input, column)?
     var offset = start
     var row: int = 2
-    var groups: List[Group['a]] = list()
-    var keys: KeyIndex['a] = KeyIndex.empty()
+    var groups: ByteMap['a, int] = ByteMap.empty()
     while offset < input.len() {
         var index: int = 0
         var key: ByteView['a] = b""
@@ -85,26 +79,19 @@ fn count['a](input: ByteView['a], column: ByteView) -> Result[List[Group['a]], R
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
-        # Reserve report storage before interning a new key.
-        match groups.try_reserve(1) {
-            Ok(()) => {
+        match move groups.get_mut(key) {
+            Some(total) => {
+                deref total = deref total + 1
             },
-            Err(error) => {
-                return Err(ReportError.Allocation(error))
+            None => {
+                match groups.try_insert(key, 1) {
+                    Ok(_) => {
+                    },
+                    Err(refusal) => {
+                        return Err(ReportError.Allocation(refusal.error))
+                    }
+                }
             }
-        }
-        let group = match keys.intern(key) {
-            Ok(id) => {
-                id
-            },
-            Err(error) => {
-                return Err(ReportError.Allocation(error))
-            }
-        }
-        if group == groups.len() {
-            groups.push(Group {key: key, count: 1})
-        } else {
-            groups[group].count = groups[group].count + 1
         }
         row = row + 1
     }
@@ -136,9 +123,9 @@ fn main() -> Result[I64, IoError] {
             var index: int = 0
             while index < groups.len() {
                 print_view(b"\"")?
-                print_view(groups[index].key)?
+                print_view(groups.key_at(index))?
                 print_view(b"\",")?
-                print_int(groups[index].count)?
+                print_int(deref groups.value_at(index))?
                 index = index + 1
             }
             Ok(0)

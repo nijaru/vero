@@ -1,4 +1,5 @@
 entry = "app"
 
 [dependencies]
+byte_map = "../byte-map"
 csv = "csv"
