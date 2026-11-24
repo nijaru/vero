@@ -537,14 +537,14 @@ These are frozen committed-source checkpoints, not the latest working tree or re
 language. All required debug/release, formatting, strict workspace/standalone Clippy,
 and applicable CLI gates passed without skips at the named native checkpoints, including
 supported generic templates/instances. Expanded query/composition cases at 6ce0209 passed
-on macOS/Linux arm64. Native x86-64 stayed at its earlier checkpoint because the desktop
-SSH connection timed out during that qualification; the expanded workload was not rerun.
+on macOS/Linux arm64. The subsequent native x86-64 run exercised the full suite
+and both project workflows listed below.
 
 | Route | Source checkpoint | Rust / LLVM | Evidence |
 |---|---|---|---|
 | macOS arm64 | 72ea8d8 | Stable 1.99.1 / 23.1.5 | Required gates, void/result-omission and records/query CLIs; prior eager Option conversion, preconditions, resources, displacement, lookup/cursor, callback/search, tuple and splitting evidence retained below |
 | Linux arm64 | cc3e8b5 | Stable 1.100.0 / 23.1.6 | Required gates and records project CLI in Debian 12 on OrbStack ARM VM; earlier Debian 13 parser/query checkpoint at 6ce0209 |
-| Native Linux x86-64 | 5b706fb | Stable 1.99 / 23.1.2 | Required gates and records CLI in Debian 13/Podman on Fedora 44 x86-64 |
+| Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
 At `e3ed636` on macOS arm64, all 1,032 workspace tests passed in each profile
@@ -563,6 +563,14 @@ debug checking on that stack. The clean Debian 12 container used Rust 1.100.0
 and LLVM 23.1.6 (`clang-23`, `llvm-23`, and `mlir-23-tools` from apt.llvm.org).
 Both CLI profiles checked the records project, produced the expected list and
 lookup output, and passed the public integration and in-module parser tests.
+
+At `cc4900c` on native Linux x86-64, all 1,032 workspace tests passed in each
+profile, including the nested-match regression and platform source selection.
+The clean Debian 13 container used Rust 1.100.0 and LLVM 23.1.6 from apt.llvm.org.
+Both CLI profiles checked and ran the records targets, passed both records test
+projects, and checked, tested, and built the [reservations project](../examples/README.md#room-reservations)
+from outside its source tree. The built reservations executables produced the
+expected output byte for byte.
 
 An earlier focused Linux arm64 check used the `rust:1.99.1-bookworm` container on OrbStack
 and the source at `7a9a5d1` plus the canonical-import deduplication change. All
