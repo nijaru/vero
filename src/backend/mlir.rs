@@ -1622,6 +1622,12 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 let handle = self.rt("k_rt_list_new", &[], Some(PTR)).unwrap();
                 self.materialize(ty, &handle)
             }
+            Builtin::ArgumentCount => {
+                let count = self
+                    .rt("k_rt_argument_count", &[("%ctx", PTR)], Some("i64"))
+                    .unwrap();
+                self.materialize(ty, &count)
+            }
             Builtin::Argument | Builtin::ReadFile | Builtin::ReadStdin => {
                 // Raw ABI output storage: ownership enters the Result only on
                 // success. There is no independent owner or cleanup flag here.
@@ -1987,6 +1993,7 @@ impl<'m, 'p> Emitter<'m, 'p> {
 }
 
 const RUNTIME: &str = "  llvm.func @k_rt_init()
+  llvm.func @k_rt_argument_count(!llvm.ptr) -> i64
   llvm.func @k_rt_argument(!llvm.ptr, i64, !llvm.ptr) -> i64
   llvm.func @k_rt_read_stdin(i64, !llvm.ptr) -> i64
   llvm.func @k_rt_read_file(!llvm.ptr, i64, i64, !llvm.ptr) -> i64

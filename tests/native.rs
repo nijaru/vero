@@ -1915,6 +1915,15 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         .output()
         .unwrap();
     expect(&built, 0, b"", b"");
+    for args in [&[][..], &["-", "team", "amount", "extra"][..]] {
+        let output = Command::new(&executable).args(args).output().unwrap();
+        expect(
+            &output,
+            2,
+            b"",
+            b"usage: csv-report INPUT|- GROUP_COLUMN [SUM_COLUMN]\n",
+        );
+    }
     let mut child = Command::new(&executable)
         .args(["-", "team", "amount"])
         .stdin(std::process::Stdio::piped())

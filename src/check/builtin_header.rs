@@ -163,6 +163,7 @@ impl BuiltinHeader {
                 Some(ty @ Ty::List(_)) => (ty.clone(), vec![]),
                 _ => unreachable!("lexical elaboration supplies the List component"),
             },
+            Builtin::ArgumentCount => (Ty::Integer(ir::IntegerType::Int), vec![]),
             Builtin::Argument => (
                 result(Ty::Bytes, Ty::BuiltinEnum(ir::BuiltinEnum::Io)),
                 vec![Ty::Integer(ir::IntegerType::Int)],

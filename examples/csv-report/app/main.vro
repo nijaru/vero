@@ -204,6 +204,12 @@ fn prepare['a](input: ByteView['a], column: ByteView, sum: Option[ByteView]) -> 
 }
 
 fn main() -> Result[I64, IoError] {
+    let argc = argument_count()
+    if argc != 3 and argc != 4 {
+        var output = stderr()
+        output.write_all(b"usage: csv-report INPUT|- GROUP_COLUMN [SUM_COLUMN]\n")?
+        return Ok(2)
+    }
     let path = argument(1)?
     let column = argument(2)?
     let input = if path.len() == 1 and path.at(0) == b'-' {
@@ -211,15 +217,10 @@ fn main() -> Result[I64, IoError] {
     } else {
         read_file(path.view(), 1048576)?
     }
-    match move argument(3) {
-        Ok(name) => {
-            report(input.view(), column.view(), Some(name.view()))
-        },
-        Err(IoError.Argument) => {
-            report(input.view(), column.view(), None)
-        },
-        Err(error) => {
-            Err(error)
-        }
+    if argc == 4 {
+        let name = argument(3)?
+        report(input.view(), column.view(), Some(name.view()))
+    } else {
+        report(input.view(), column.view(), None)
     }
 }

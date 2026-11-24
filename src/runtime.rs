@@ -226,6 +226,21 @@ fn standard_output(fd: std::os::fd::BorrowedFd<'_>) -> Result<std::fs::File, IoE
         .map_err(|_| IoError::Write)
 }
 
+/// # Safety
+/// ctx points to a live, initialized Context borrowed through this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn k_rt_argument_count(ctx: *const c_void) -> i64 {
+    if ctx.is_null() {
+        trap(6);
+    }
+    // SAFETY: the caller lends an initialized context.
+    let count = unsafe { (*ctx.cast::<Context>()).argc };
+    if count < 0 {
+        trap(6);
+    }
+    count
+}
+
 /// Copy only the selected Unix argument, including executable index zero.
 ///
 /// # Safety

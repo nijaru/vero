@@ -1726,6 +1726,7 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | assert(condition) | Bool input, void on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
+| argument_count() | int count including the executable slot, without copying arguments |
 | argument(index) | Result[Bytes,IoError], int index, executable at zero |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |
