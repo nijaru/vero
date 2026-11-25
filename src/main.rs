@@ -1,5 +1,5 @@
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use usage::{Args, Cli, Subcommands};
 
@@ -15,7 +15,7 @@ struct Vero {
 enum Commands {
     /// Parse, resolve, and type/access-check a source graph; main is optional.
     Check(Check),
-    /// Format one parsed source; print it unless --write or --check is given.
+    /// Format a source file, or check or rewrite a directory tree.
     Fmt(Format),
     /// Build a native executable from the checked program.
     Build(Build),
@@ -42,12 +42,12 @@ struct Check {
 
 #[derive(Args)]
 struct Format {
-    #[usage(value_hint = usage::ValueHint::FilePath)]
+    /// A source file or a directory to scan for .vro files.
     source: PathBuf,
-    /// Replace this file after successful formatting.
+    /// Replace changed files after successful formatting.
     #[usage(long, conflicts("--check"))]
     write: bool,
-    /// Exit unsuccessfully if formatting would change this file.
+    /// List files that need formatting and exit unsuccessfully if any changed.
     #[usage(long, conflicts("--write"))]
     check: bool,
 }
@@ -110,6 +110,48 @@ fn compile(
     }
 }
 
+fn format_directory(root: &Path, write: bool) -> Result<ExitCode, String> {
+    let mut pending = vec![root.to_owned()];
+    let mut files = Vec::new();
+    while let Some(directory) = pending.pop() {
+        let entries = std::fs::read_dir(&directory)
+            .map_err(|error| format!("cannot read {}: {error}", directory.display()))?;
+        for entry in entries {
+            let entry =
+                entry.map_err(|error| format!("cannot read {}: {error}", directory.display()))?;
+            let path = entry.path();
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file() && path.extension().is_some_and(|ext| ext == "vro") {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_unstable();
+    let mut failed = false;
+    for path in files {
+        match vero::format_file(&path, write) {
+            Ok((_, true)) if !write => {
+                eprintln!("needs formatting: {}", path.display());
+                failed = true;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                eprintln!("{error}");
+                failed = true;
+            }
+        }
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn report_warnings(compilation: &vero::Compilation) {
     for warning in compilation.warnings() {
         eprintln!("{warning}");
@@ -138,6 +180,12 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Fmt(command) => {
+            if command.source.is_dir() {
+                if !command.check && !command.write {
+                    return Err("formatting a directory requires --check or --write".into());
+                }
+                return format_directory(&command.source, command.write);
+            }
             let (formatted, changed) = vero::format_file(&command.source, command.write)?;
             if command.check && changed {
                 return Err(format!("needs formatting: {}", command.source.display()));

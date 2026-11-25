@@ -81,6 +81,12 @@ bitwise/comparison mixtures without reordering expressions. Replacement follows
 symlinks to a regular file, preserves permissions, and detects changed contents before
 installation, but is not a concurrent-editor lock. No line-width wrapping is promised.
 
+`vero fmt DIRECTORY --check` and `vero fmt DIRECTORY --write` recursively process
+regular `.vro` files, including `.test.vro`, in path order. They do not consult
+manifests or follow symlinks found in the tree. `--check` lists files that need
+formatting; `--write` replaces each valid changed file independently, even if
+another file fails to format. A directory requires one of these two flags.
+
 ```vero
 fn write(input: ByteView) -> Result[void, IoError] { print_view(input) }
 fn main() -> Result[I64, IoError] {

@@ -4,6 +4,61 @@ use std::{fs, process::Command};
 use support::Directory;
 
 #[test]
+fn cli_formats_directory_sources_in_order_without_following_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let directory = Directory::new();
+    let input = "fn main()->I64{0}";
+    let nested = directory.write("project/nested/example.test.vro", input);
+    let first = directory.write("project/a.vro", input);
+    let ignored = directory.write("project/not-source.txt", input);
+    let external = directory.write("external/external.vro", input);
+    let root = first.parent().unwrap();
+    symlink(&external, root.join("linked.vro")).unwrap();
+    symlink(external.parent().unwrap(), root.join("linked-directory")).unwrap();
+    let fmt = |flag: Option<&str>| {
+        Command::new(env!("CARGO_BIN_EXE_vero"))
+            .arg("fmt")
+            .arg(root)
+            .args(flag)
+            .output()
+            .unwrap()
+    };
+    let missing = fmt(None);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("requires --check or --write"));
+    let check = fmt(Some("--check"));
+    support::expect(
+        &check,
+        1,
+        b"",
+        format!(
+            "needs formatting: {}\nneeds formatting: {}\n",
+            first.display(),
+            nested.display()
+        )
+        .as_bytes(),
+    );
+    assert_eq!(fs::read_to_string(&first).unwrap(), input);
+    let broken = directory.write("project/broken.vro", "fn broken(");
+    let rewritten = fmt(Some("--write"));
+    assert_eq!(rewritten.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rewritten.stderr).contains("broken.vro:"));
+    assert_eq!(fs::read_to_string(&broken).unwrap(), "fn broken(");
+    fs::remove_file(broken).unwrap();
+    support::expect(&fmt(Some("--check")), 0, b"", b"");
+    for file in [first, nested] {
+        assert_eq!(
+            fs::read_to_string(file).unwrap(),
+            "fn main() -> I64 {\n    0\n}\n"
+        );
+    }
+    for file in [external, ignored] {
+        assert_eq!(fs::read_to_string(file).unwrap(), input);
+    }
+}
+
+#[test]
 fn formatting_preserves_comments_literal_spelling_boundaries_and_grouping() {
     let source = concat!(
         "# UTF-8 é; #[must_use] in a comment\r\n",
