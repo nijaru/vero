@@ -355,26 +355,52 @@ pub unsafe extern "C" fn k_rt_write_standard(stream: i64, data: *const c_void, l
     if bytes.is_empty() {
         return 0;
     }
-    write_standard(stream, |file| file.write_all(bytes))
+    write_standard(stream, |output| output.write_all(bytes))
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn k_rt_write_standard_int(stream: i64, value: i64) -> i64 {
-    write_standard(stream, |file| write!(file, "{value}"))
+    write_standard(stream, |output| write!(output, "{value}"))
+}
+
+// A stream number is not an owned descriptor, and it may be closed. Go
+// directly to the OS rather than hiding EBADF in Rust's global streams or
+// requiring a free descriptor for dup(). No descriptor is retained or closed.
+struct ProcessOutput(i32);
+
+impl Write for ProcessOutput {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        unsafe extern "C" {
+            fn write(fd: i32, buf: *const c_void, len: usize) -> isize;
+        }
+        // SAFETY: bytes are readable for len bytes through this call; write
+        // neither retains the buffer nor requires an open fd for memory safety.
+        let written = unsafe { write(self.0, bytes.as_ptr().cast(), bytes.len()) };
+        if written < 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(written as usize)
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(()) // No userspace buffer.
+    }
 }
 
 fn write_standard(
     stream: i64,
-    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+    write: impl FnOnce(&mut ProcessOutput) -> std::io::Result<()>,
 ) -> i64 {
-    let file = match stream {
-        0 => stdout(),
-        1 => standard_output(std::io::stderr().as_fd()),
+    let fd = match stream {
+        0 => 1,
+        1 => 2,
         _ => trap(6),
     };
-    file.and_then(|mut file| write(&mut file).map_err(|_| IoError::Write))
+    // Write's write_all/write_fmt retry interrupted and partial writes.
+    write(&mut ProcessOutput(fd))
         .err()
-        .map_or(0, IoError::status)
+        .map_or(0, |_| IoError::Write.status())
 }
 
 #[unsafe(no_mangle)]
@@ -1814,6 +1840,9 @@ mod tests {
                     assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
                     assert_eq!(k_rt_print_i64(42), 5);
                     assert_eq!(k_rt_print_u64(u64::MAX), 5);
+                    assert_eq!(k_rt_write_standard(0, ptr::null(), 0), 0);
+                    assert_eq!(k_rt_write_standard(0, b"x".as_ptr().cast(), 1), 5);
+                    assert_eq!(k_rt_write_standard_int(0, 42), 5);
                 }
                 "stdout_broken_pipe" => {
                     break_pipe(1);
@@ -1822,6 +1851,12 @@ mod tests {
                     assert_eq!(k_rt_print_view(b"x".as_ptr().cast(), 1), 5);
                     assert_eq!(k_rt_print_i64(42), 5);
                     assert_eq!(k_rt_print_u64(u64::MAX), 5);
+                }
+                "stderr_broken_pipe_write" => {
+                    break_pipe(2);
+                    k_rt_init();
+                    assert_eq!(k_rt_write_standard(1, b"x".as_ptr().cast(), 1), 5);
+                    assert_eq!(k_rt_write_standard_int(1, i64::MIN), 5);
                 }
                 "stderr_broken_pipe_trap" => {
                     break_pipe(2);
@@ -1875,6 +1910,11 @@ mod tests {
         assert!(closed.status.success(), "{closed:?}");
         let broken_pipe = probe("stdout_broken_pipe");
         assert!(broken_pipe.status.success(), "{broken_pipe:?}");
+        let broken_stderr_write = probe("stderr_broken_pipe_write");
+        assert!(
+            broken_stderr_write.status.success(),
+            "{broken_stderr_write:?}"
+        );
         let broken_stderr_trap = probe("stderr_broken_pipe_trap");
         assert_eq!(broken_stderr_trap.status.code(), Some(70));
         let broken_stderr_entry = probe("stderr_broken_pipe_entry");

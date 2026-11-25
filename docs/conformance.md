@@ -210,6 +210,21 @@ absolute times noisy. The regression test counts runtime compilations separately
 from this timing probe. The change does not cache anything between invocations
 or avoid lowering and linking each target.
 
+### Direct standard-stream writes
+
+On macOS arm64 (Apple M3 Max, Rust 1.100.0, Homebrew LLVM 23.1.6), the native
+CSV report grouped 10,000 distinct keys and wrote its report to a pipe. Both
+executables used the normal native `-O2` pipeline. After one warmup per binary,
+nine alternating pairs compared `8bfee27` with direct descriptor writes. Each
+invocation checked exit status, exact stdout, and empty stderr. Execution only
+(no build) took a median of 36.1 ms (34.6–40.7) before and 21.3 ms (20.3–24.0)
+after; the median paired saving was 14.8 ms. This measures a write-heavy report,
+not terminal rendering or every output workload.
+
+`standalone_runtime_allocator_and_io_contracts` checks empty writes, closed
+stdout, and broken stderr in isolated processes. The native writer fixture
+checks exact stream routing and propagation of `IoError.Write`.
+
 ### Native optimization-level probes
 
 On the same host and toolchain at `7b5584b`, temporary LLVM wrappers changed
