@@ -198,7 +198,7 @@ fn ordered(p:Pair)->void{
     let _=print_i64(n)
 }
 fn choose(v:Result[I64,I64],n:mut I64)->I64{
-    match v{Ok(x)|Err(x) if {deref n=deref n+1;x>0}=>{x},_=>{-1}}
+    match v{Ok(x)|Err(x) if {deref n=deref n+1;x>0}=>x,_=>-1}
 }
 fn increment(v:mut Result[I64,I64])->void{
     match v{Ok(var x)|Err(var x) if deref x>0=>{deref x=deref x+1},_=>{}}
@@ -250,7 +250,7 @@ fn looped()->I64{
     }
 }
 fn inspect[T](v:ref T)->Bool{true}
-fn generic[T](v:Result[T,T])->T{match v{Ok(x)|Err(x) if inspect(ref x)=>{x},Ok(x)|Err(x)=>{x}}}
+fn generic[T](v:Result[T,T])->T{match v{Ok(x)|Err(x) if inspect(ref x)=>x,Ok(x)|Err(x)=>x}}
 fn byte_guard(v:Bytes)->I64{match v{var word if word.len()>0=>{word.push(67);I64.from(word.len())},_=>{0}}}
 fn main()->Result[I64,IoError]{
     ordered(Pair{a:Trace{n:1},b:Trace{n:2},tag:true})

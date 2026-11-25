@@ -121,8 +121,8 @@ impl Plan {
 
     fn block(&mut self, block: &Block, tokens: &Tokens) {
         if !tokens.braced(block.span) {
-            // An else-if's implicit else block has no source braces.
-            self.expr(block.tail.as_ref().expect("implicit else-if tail"), tokens);
+            // Implicit scopes (else-if and expression arms) have only a tail.
+            self.expr(block.tail.as_ref().expect("implicit block tail"), tokens);
             return;
         }
         self.after.insert(block.span.start + 1);

@@ -63,6 +63,18 @@ mod tests {
     }
 
     #[test]
+    fn expression_match_arms_stay_compact() {
+        let source = "fn f(x:Option[I64])->I64{match x{Some(n) if n>0=>n, # positive\n_=>{0}}}";
+        let formatted = format(source).unwrap();
+        assert!(
+            formatted.contains("Some(n) if n > 0 => n, # positive\n"),
+            "{formatted}"
+        );
+        assert!(formatted.contains("_ => {\n"), "{formatted}");
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn parsed_value_boundaries_and_binary_grouping_survive_layout() {
         for (body, statements, tail) in [
             ("1\n(2)", 1, true),

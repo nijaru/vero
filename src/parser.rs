@@ -1878,15 +1878,33 @@ impl<'a> Parser<'a> {
             } else {
                 None
             };
-            self.expect(&Kind::FatArrow, "'=>' after pattern")?;
+            let arrow = self.expect(&Kind::FatArrow, "'=>' after pattern")?;
             self.newlines();
-            let body = self.block()?;
+            let body = if self.at(&Kind::LBrace) {
+                let body = self.block()?;
+                self.member_end()?;
+                body
+            } else {
+                let tail = self.expr(0, true, false)?;
+                // Give the implicit arm scope its own identity for flow and
+                // cleanup, distinct from the tail's expression boundary.
+                let span = arrow.join(tail.span);
+                self.newlines();
+                if !self.at(&Kind::RBrace) {
+                    self.expect(&Kind::Comma, "',' after match arm expression")?;
+                    self.newlines();
+                }
+                Block {
+                    statements: vec![],
+                    tail: Some(Box::new(tail)),
+                    span,
+                }
+            };
             arms.push(Arm {
                 pattern,
                 guard,
                 body,
             });
-            self.member_end()?;
         }
         let end = self.expect(&Kind::RBrace, "'}' after match arms")?;
         Ok(Expr {
@@ -3742,7 +3760,7 @@ pub fn handle(var
             "struct X { a: Int b: Int }",
             "enum E { A(Int, Int) }",
             "fn f() -> Int { match x { Ok(x,y) => { 1 } } }",
-            "fn f() -> Int { match x { Ok(x) => 1 } }",
+            "fn f() -> Int { match x { Ok(x) => 1\n Err(_) => 0 } }",
             "fn f() -> Int { 1 = 2 }",
             "fn f() -> Int { 1 2 }",
             "fn f() -> Int { if X{value: true} { 1 } }",

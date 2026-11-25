@@ -37,7 +37,7 @@ fn main() -> I64 {
     match (Trace { n: 30 }) { owner => { let _ = print_i64(31); let _ = owner } }
     match (ref Trace { n: 40 }) { Trace { .. } => { let _ = print_i64(41) } }
     let result = match (Trace { n: 60 }).flag() {
-        true => { Trace { n: 61 } }, false => { Trace { n: 62 } }
+        true => Trace { n: 61 }, false => Trace { n: 62 }
     }
     let _ = print_i64(63)
     let _ = result
@@ -47,7 +47,7 @@ fn main() -> I64 {
     let _ = print_i64(early())
     let _ = print_i64(match guard_error() { Ok(n) | Err(n) => { n } })
     var n = 5
-    set_to(mut n, match (Trace { n: 110 }).flag() { true => { n + 1 }, false => { 0 } })
+    set_to(mut n, match (Trace { n: 110 }).flag() { true => n + 1, false => 0 })
     let _ = print_i64(n)
     let _ = print_i64(head_return(true))
     let _ = print_i64(match head_error() { Ok(n) | Err(n) => { n } })

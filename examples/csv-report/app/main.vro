@@ -91,26 +91,20 @@ fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, val
             1
         } else {
             match parse_int(number) {
-                Ok(n) => {
-                    n
-                },
+                Ok(n) => n,
                 Err(_) => {
                     return Err(ReportError.InvalidNumber(row))
                 }
             }
         }
         let total = match groups.try_get_or_insert(key, 0) {
-            Ok(total) => {
-                total
-            },
+            Ok(total) => total,
             Err(refusal) => {
                 return Err(ReportError.Allocation(refusal.error))
             }
         }
         deref total = match (deref total).try_add(amount) {
-            Ok(sum) => {
-                sum
-            },
+            Ok(sum) => sum,
             Err(_) => {
                 return Err(ReportError.SumOverflow(row))
             }
@@ -132,12 +126,8 @@ fn report(input: ByteView, column: ByteView, sum: Option[ByteView]) -> Result[I6
         Ok(groups) => {
             var output = stdout()
             match sum {
-                Some(_) => {
-                    output.write_all(b"value,sum\n")?
-                },
-                .None => {
-                    output.write_all(b"value,count\n")?
-                }
+                Some(_) => output.write_all(b"value,sum\n")?,
+                .None => output.write_all(b"value,count\n")?,
             }
             var index: int = 0
             while index < groups.len() {
