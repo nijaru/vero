@@ -62,8 +62,8 @@ instantiations do not establish irrefutability; uninhabited heads do not warn.
 The warning preserves acceptance and checking of the unreachable else, and appears
 once per written pattern through loop replay or alternative continuations.
 Constant-shadowing diagnostics remain unimplemented with named constants and const
-parameters. `if let` also reports W002 for a proved irrefutable pattern;
-`while let` is not yet supported.
+parameters. `if let` and `while let` also report W002 for a proved
+irrefutable pattern.
 
 Diagnostics include bounded source excerpts and causal move/loan notes. When a
 conflicting loan is directly retained by a local's live value, the checker can
@@ -1420,6 +1420,13 @@ A successful pattern disposes ignored owned parts before the body but keeps
 supporting temporaries through the surrounding expression. An omitted else
 requires a continuing then block to return void. A proved irrefutable pattern
 warns and the written else is still checked.
+
+`while let PATTERN = VALUE { ... }` evaluates and matches `VALUE` at the start
+of each iteration. A failed pattern cleans the head before leaving the loop.
+On success, bindings are scoped to the body; they clean up before the head's
+remaining support on fallthrough, `continue`, `break`, or return. As with `while`,
+a continuing body must be void, `break` takes no value, and loop labels work.
+An irrefutable pattern warns and cannot itself end the loop.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

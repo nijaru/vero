@@ -10,6 +10,65 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn while_let_cleans_support_on_every_iteration_exit() {
+    let source = r#"
+struct Guard['a] { count: mut[a] I64, value: I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Guard['a]) {
+        deref self.count = deref self.count + 1
+        let _ = print_i64(9)
+    }
+}
+impl['a] Guard['a] {
+    fn peek(self: ref Guard['a], present: Bool) -> Option[ref I64] {
+        if present { Some(ref self.value) } else { None }
+    }
+}
+fn run(stop: Bool) -> Result[void, IoError] {
+    var count: I64 = 0
+    var i: I64 = 0
+    'next: while let Some(view) = (Guard { count: mut count, value: i }).peek(i < 2) {
+        print_i64(deref view)?
+        i = i + 1
+        if i == 1 { continue 'next }
+        if stop { break 'next }
+    }
+    print_i64(count)
+}
+fn main() -> Result[I64, IoError] { run(false)?; run(true)?; Ok(0) }
+"#;
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    let directory = Directory::new();
+    let binary = directory.build(&formatted, "while-let-support");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"0\n9\n1\n9\n9\n3\n0\n9\n1\n9\n2\n",
+        b"",
+    );
+    rejects(
+        &source.replace("print_i64(deref view)?", "print_i64(count)?"),
+        "B002",
+    );
+    rejects(
+        "fn f(v:Option[I64])->void{while let Some(n)=v{break n}}",
+        "T001",
+    );
+    rejects(
+        "fn f(v:Option[I64])->I64{while let Some(n)=v{()};n}",
+        "N002",
+    );
+    rejects("fn f(v:Option[I64])->void{while let Some(n)=v{n}}", "T001");
+    let irrefutable = check_source("fn f(v:Bool)->void{while let _=v{break}}").unwrap();
+    let [warning] = irrefutable.warnings() else {
+        panic!("expected a single coverage warning")
+    };
+    assert_eq!(warning.code, "W002");
+    assert!(warning.message.contains("irrefutable while let"));
+}
+
+#[test]
 fn if_let_scopes_bindings_and_warns_from_public_coverage() {
     for (source, warnings) in [
         (

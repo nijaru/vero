@@ -7,7 +7,6 @@ use crate::source::{Diagnostic, Result, Span};
 #[derive(Clone)]
 pub(super) struct Target {
     id: Span,
-    while_loop: bool,
     pub(super) hypothetical: bool,
     entry: Snapshot,
     depth: usize,
@@ -104,13 +103,6 @@ impl FunctionChecker<'_> {
             .iter()
             .position(|target| target.id == id)
             .expect("resolved loop target");
-        if self.controls[index].while_loop && syntax.is_some() {
-            return Err(Diagnostic::new(
-                span,
-                "T001",
-                "break in a while cannot carry a value",
-            ));
-        }
         let expected = self.controls[index]
             .ty
             .clone()
@@ -320,7 +312,6 @@ impl FunctionChecker<'_> {
             self.controls = enclosing.clone();
             self.controls.push(Target {
                 id,
-                while_loop: syntax_condition.is_some(),
                 hypothetical: false,
                 entry: entry.clone(),
                 depth: self.depth,

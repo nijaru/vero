@@ -492,6 +492,7 @@ pub enum ExprKind {
     Loop {
         label: Option<OriginExpr>,
         body: Block,
+        while_let: bool,
     },
     Block(Block),
 }
@@ -501,6 +502,7 @@ pub enum MatchStyle {
     Arms,
     Catch,
     IfLet { has_else: bool },
+    WhileLet,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

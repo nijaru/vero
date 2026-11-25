@@ -121,7 +121,7 @@ impl Plan {
 
     fn block(&mut self, block: &Block, tokens: &Tokens) {
         if !tokens.braced(block.span) {
-            // Implicit scopes (else-if and expression arms) have only a tail.
+            // Implicit scopes (else-if, expression arms and while-let iterations) have only a tail.
             self.expr(block.tail.as_ref().expect("implicit block tail"), tokens);
             return;
         }
@@ -341,6 +341,11 @@ impl Plan {
                     if *has_else {
                         self.block(&arms[1].body, tokens);
                     }
+                    return;
+                }
+                if *style == MatchStyle::WhileLet {
+                    self.match_pattern(&arms[0].pattern, tokens);
+                    self.block(&arms[0].body, tokens);
                     return;
                 }
                 if *style == MatchStyle::Catch {

@@ -1410,6 +1410,69 @@ impl<'a> Parser<'a> {
         let start = self.peek().span;
         let label = self.loop_label()?;
         self.expect(&Kind::While, "while after loop label")?;
+        if let Some(keyword) = self.eat(&Kind::Let) {
+            let pattern = self.conditional_pattern("'=' after while let pattern")?;
+            let value = self.expr(0, false, false)?;
+            self.newlines();
+            let body = self.block()?;
+            let span = start.join(body.span);
+            // Use distinct reserved-token spans for the implicit control nodes.
+            let exit = |offset| Span {
+                start: keyword.start + offset,
+                end: keyword.end,
+                ..keyword
+            };
+            let selection = Expr {
+                span: keyword.join(body.span),
+                kind: ExprKind::Match {
+                    value: Box::new(value),
+                    style: MatchStyle::WhileLet,
+                    arms: vec![
+                        Arm {
+                            pattern,
+                            guard: None,
+                            body,
+                        },
+                        Arm {
+                            pattern: Pattern {
+                                kind: PatternKind::Wildcard,
+                                span: exit(0),
+                            },
+                            guard: None,
+                            body: Block {
+                                span: exit(1),
+                                statements: vec![Stmt {
+                                    span: exit(2),
+                                    kind: StmtKind::Break {
+                                        label: None,
+                                        value: None,
+                                    },
+                                }],
+                                tail: None,
+                            },
+                        },
+                    ],
+                },
+            };
+            return Ok(Stmt {
+                span,
+                kind: StmtKind::Expr(Expr {
+                    span,
+                    kind: ExprKind::Loop {
+                        label,
+                        while_let: true,
+                        body: Block {
+                            span: Span {
+                                end: keyword.start,
+                                ..start
+                            },
+                            statements: vec![],
+                            tail: Some(Box::new(selection)),
+                        },
+                    },
+                }),
+            });
+        }
         let condition = self.expr(0, false, false)?;
         self.newlines();
         let body = self.block()?;
@@ -1431,7 +1494,11 @@ impl<'a> Parser<'a> {
         let body = self.block()?;
         Ok(Expr {
             span: start.join(body.span),
-            kind: ExprKind::Loop { label, body },
+            kind: ExprKind::Loop {
+                label,
+                body,
+                while_let: false,
+            },
         })
     }
 
@@ -1822,13 +1889,20 @@ impl<'a> Parser<'a> {
         Ok(expr)
     }
 
+    fn conditional_pattern(&mut self, expected: &str) -> Result<Pattern> {
+        let pattern = self.match_pattern()?;
+        self.expect(&Kind::Assign, expected)?;
+        self.newlines();
+        Ok(pattern)
+    }
+
     fn if_expression_inner(&mut self, multiline: bool) -> Result<Expr> {
         let start = self.bump().span;
         let pattern = if let Some(keyword) = self.eat(&Kind::Let) {
-            let pattern = self.match_pattern()?;
-            self.expect(&Kind::Assign, "'=' after if let pattern")?;
-            self.newlines();
-            Some((keyword, pattern))
+            Some((
+                keyword,
+                self.conditional_pattern("'=' after if let pattern")?,
+            ))
         } else {
             None
         };
@@ -2517,6 +2591,7 @@ mod tests {
         let ExprKind::Loop {
             label: Some(label),
             body: loop_body,
+            ..
         } = &right.kind
         else {
             panic!()

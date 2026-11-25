@@ -272,7 +272,9 @@ impl FunctionChecker<'_> {
                 let retain_support = match style {
                     ast::MatchStyle::Arms => false,
                     ast::MatchStyle::Catch => candidate.test == MatchTest::Variant(ir::Tag::Ok),
-                    ast::MatchStyle::IfLet { .. } => arm.pattern.span == arms[0].pattern.span,
+                    ast::MatchStyle::IfLet { .. } | ast::MatchStyle::WhileLet => {
+                        arm.pattern.span == arms[0].pattern.span
+                    }
                 };
                 plans.push(Plan {
                     retain_support,
@@ -388,8 +390,10 @@ impl FunctionChecker<'_> {
             self.loans.leave_candidate();
             decisions.nodes[task.node] = Some(checked);
         }
-        if matches!(style, ast::MatchStyle::IfLet { .. })
-            && self.program.inhabited(&head.value.ty)
+        if matches!(
+            style,
+            ast::MatchStyle::IfLet { .. } | ast::MatchStyle::WhileLet
+        ) && self.program.inhabited(&head.value.ty)
             && !decisions
                 .plans
                 .iter()
@@ -399,7 +403,11 @@ impl FunctionChecker<'_> {
             self.warnings.push(Diagnostic::new(
                 arms[0].pattern.span,
                 "W002",
-                "irrefutable if let pattern; the pattern cannot fail",
+                if *style == ast::MatchStyle::WhileLet {
+                    "irrefutable while let pattern; the pattern cannot end the loop"
+                } else {
+                    "irrefutable if let pattern; the pattern cannot fail"
+                },
             ));
         }
         // A source-impossible plan still checks its guard/body and all static

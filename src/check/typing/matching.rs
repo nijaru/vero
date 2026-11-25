@@ -137,8 +137,14 @@ impl Elaborator<'_> {
             unreachable!("match syntax")
         };
         let span = syntax.span;
-        let conditional = matches!(style, ast::MatchStyle::IfLet { .. });
-        let no_else = *style == (ast::MatchStyle::IfLet { has_else: false });
+        let conditional = matches!(
+            style,
+            ast::MatchStyle::IfLet { .. } | ast::MatchStyle::WhileLet
+        );
+        let no_else = matches!(
+            style,
+            ast::MatchStyle::IfLet { has_else: false } | ast::MatchStyle::WhileLet
+        );
         let unit = Ty::Unit;
         let expected = if no_else { Some(&unit) } else { expected };
         let required = required || no_else;

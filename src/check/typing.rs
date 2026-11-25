@@ -428,7 +428,6 @@ impl Typing {
 
 struct Loop {
     constraint_scope: usize,
-    while_loop: bool,
     expected: Option<Ty>,
     required: bool,
     ty: Option<Ty>,
@@ -689,13 +688,6 @@ impl Elaborator<'_> {
                 ast::StmtKind::Break { value, .. } => {
                     let target = self.flow.targets[&statement.span];
                     let control = &self.loops[&target];
-                    if control.while_loop && value.is_some() {
-                        return Err(Diagnostic::new(
-                            statement.span,
-                            "T001",
-                            "break in a while cannot carry a value",
-                        ));
-                    }
                     let expected = control.ty.as_ref().or(control.expected.as_ref()).cloned();
                     let admitted = control.constraint_scope == self.constraint_scope;
                     let required = admitted && (control.ty.is_some() || control.required);
@@ -823,7 +815,6 @@ impl Elaborator<'_> {
             span,
             Loop {
                 constraint_scope: self.constraint_scope,
-                while_loop: condition.is_some(),
                 expected: expected.cloned(),
                 required,
                 ty: None,

@@ -421,7 +421,7 @@ impl Flow {
 struct Resolver {
     flow: Flow,
     scopes: Vec<BTreeMap<String, usize>>,
-    loops: Vec<(Span, Option<String>)>,
+    loops: Vec<(Span, Option<String>, bool)>,
     next: usize,
     pattern_bindings: BTreeMap<String, usize>,
 }
@@ -636,12 +636,12 @@ impl Resolver {
                 }
                 StmtKind::Return(value) | StmtKind::Expr(value) => self.expression(value)?,
                 StmtKind::Break { label, value } => {
-                    self.jump(statement.span, label.as_ref())?;
+                    self.jump(statement.span, label.as_ref(), value.is_some())?;
                     if let Some(value) = value {
                         self.expression(value)?;
                     }
                 }
-                StmtKind::Continue { label } => self.jump(statement.span, label.as_ref())?,
+                StmtKind::Continue { label } => self.jump(statement.span, label.as_ref(), false)?,
                 StmtKind::While {
                     label,
                     condition,
@@ -650,6 +650,7 @@ impl Resolver {
                     self.loops.push((
                         statement.span,
                         label.as_ref().map(|label| label.name.clone()),
+                        true,
                     ));
                     self.expression(condition)?;
                     self.block(body)?;
@@ -664,7 +665,12 @@ impl Resolver {
         Ok(())
     }
 
-    fn jump(&mut self, span: Span, label: Option<&ast::OriginExpr>) -> Result<()> {
+    fn jump(
+        &mut self,
+        span: Span,
+        label: Option<&ast::OriginExpr>,
+        carries_value: bool,
+    ) -> Result<()> {
         if self.loops.is_empty() {
             return Err(Diagnostic::new(
                 span,
@@ -672,10 +678,10 @@ impl Resolver {
                 "jump needs an enclosing loop",
             ));
         }
-        let target = self.loops.iter().rev().find(|(_, name)| {
+        let target = self.loops.iter().rev().find(|(_, name, _)| {
             label.is_none_or(|label| name.as_deref() == Some(label.name.as_str()))
         });
-        let Some((target, _)) = target else {
+        let Some((target, _, while_loop)) = target else {
             return Err(Diagnostic::new(
                 label
                     .expect("unlabeled jump selects the enclosing loop")
@@ -684,6 +690,13 @@ impl Resolver {
                 "unknown loop label",
             ));
         };
+        if *while_loop && carries_value {
+            return Err(Diagnostic::new(
+                span,
+                "T001",
+                "break in a while cannot carry a value",
+            ));
+        }
         self.flow.targets.insert(span, *target);
         Ok(())
     }
@@ -799,10 +812,15 @@ impl Resolver {
                     self.scopes.pop();
                 }
             }
-            ExprKind::Loop { label, body } => {
+            ExprKind::Loop {
+                label,
+                body,
+                while_let,
+            } => {
                 self.loops.push((
                     expression.span,
                     label.as_ref().map(|label| label.name.clone()),
+                    *while_let,
                 ));
                 self.block(body)?;
                 self.loops.pop();
