@@ -1066,12 +1066,12 @@ mod tests {
 
     #[test]
     fn nested_outer_jumps_use_enclosing_fixed_points_and_preserve_binding_ids() {
-        let text = "fn f(seed:I64, exit:I64)->void{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}}; use(exit)}";
+        let text = "fn f(seed:I64, exit:I64)->void{var x=seed; 'outer: while ready(x) {let Pair{left:borrowed,right:_}=make(x); loop {if choose {continue 'outer} else {use(borrowed); break 'outer}; use(exit)}}; use(exit)}";
         let flow = resolve(&function(text)).unwrap();
         let outer = target(&flow, text, "continue 'outer", "'outer: while");
         let inner = span(
             text,
-            "loop {if choose {continue 'outer} else {break 'outer borrowed}; use(exit)}",
+            "loop {if choose {continue 'outer} else {use(borrowed); break 'outer}; use(exit)}",
         );
         assert_eq!(flow.bindings[&span(text, "var x=seed")], 2);
         let borrowed = span(text, "borrowed,right");
@@ -1098,11 +1098,8 @@ mod tests {
             flow.headers[&outer]
         );
         assert_eq!(flow.headers[&inner], Live::from([1, 2, 3]));
-        assert_eq!(
-            target(&flow, text, "break 'outer borrowed", "'outer: while"),
-            outer
-        );
-        let payload = span(text, "borrowed}; use");
+        assert_eq!(target(&flow, text, "break 'outer", "'outer: while"), outer);
+        let payload = span(text, "borrowed); break");
         assert_eq!(
             flow.after[&Span {
                 end: payload.start + "borrowed".len(),
