@@ -62,7 +62,8 @@ instantiations do not establish irrefutability; uninhabited heads do not warn.
 The warning preserves acceptance and checking of the unreachable else, and appears
 once per written pattern through loop replay or alternative continuations.
 Constant-shadowing diagnostics remain unimplemented with named constants and const
-parameters; if-let/while-let and their warnings are also not supported.
+parameters. `if let` also reports W002 for a proved irrefutable pattern;
+`while let` is not yet supported.
 
 Diagnostics include bounded source excerpts and causal move/loan notes. When a
 conflicting loan is directly retained by a local's live value, the checker can
@@ -1411,6 +1412,14 @@ outer loops; break/continue unwind only crossed lexical/expression regions. Cons
 branches still check: `while true` remains void and an `if false { break 1 }` still
 contributes a structurally possible loop result. Diverging operands skip the unfinished
 operation while preserving earlier completed effects. Never uses no dummy value.
+
+`if let PATTERN = VALUE { ... } else { ... }` uses ordinary match pattern
+selection, with bindings visible only in the then block. A failed pattern
+cleans the acquired value and supporting temporaries before the else block.
+A successful pattern disposes ignored owned parts before the body but keeps
+supporting temporaries through the surrounding expression. An omitted else
+requires a continuing then block to return void. A proved irrefutable pattern
+warns and the written else is still checked.
 
 An arm body is an expression or a braced block. A comma separates an expression
 arm from the next arm; it is optional before the closing brace of the match.

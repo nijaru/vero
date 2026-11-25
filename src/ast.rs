@@ -500,6 +500,7 @@ pub enum ExprKind {
 pub enum MatchStyle {
     Arms,
     Catch,
+    IfLet { has_else: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

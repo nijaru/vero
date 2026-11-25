@@ -137,6 +137,11 @@ impl Elaborator<'_> {
             unreachable!("match syntax")
         };
         let span = syntax.span;
+        let conditional = matches!(style, ast::MatchStyle::IfLet { .. });
+        let no_else = *style == (ast::MatchStyle::IfLet { has_else: false });
+        let unit = Ty::Unit;
+        let expected = if no_else { Some(&unit) } else { expected };
+        let required = required || no_else;
         let mut value_ty = self.expr(value, None, true, admitted)?;
         if *style == ast::MatchStyle::Catch {
             if matches!(value_ty, Ty::TypeVariable(_)) {
@@ -345,7 +350,9 @@ impl Elaborator<'_> {
         let mut covering_pattern: Option<&ast::Pattern> = None;
         let mut ty = Ty::Never;
         for (group_index, (arm, group)) in arms.iter().zip(prepared).enumerate() {
-            if let Some(previous) = covering_pattern {
+            if let Some(previous) = covering_pattern
+                && !conditional
+            {
                 let error = Diagnostic::new(
                     arm.pattern.span,
                     "T004",
@@ -609,6 +616,9 @@ impl Elaborator<'_> {
                 }
             }
             if reachable {
+                if no_else {
+                    self.constrain(&body, &Ty::Unit, arm.body.span)?;
+                }
                 ty = self.joined(&ty, &body, span)?;
             }
         }

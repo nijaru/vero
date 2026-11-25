@@ -208,12 +208,9 @@ fn main() -> Result[I64, IoError] {
     } else {
         read_file(path.view(), 1048576)?
     }
-    match move args.get(2) {
-        Some(name) => {
-            report(input.view(), column.view(), Some(name.view()))
-        },
-        .None => {
-            report(input.view(), column.view(), None)
-        }
+    if let Some(name) = move args.get(2) {
+        report(input.view(), column.view(), Some(name.view()))
+    } else {
+        report(input.view(), column.view(), None)
     }
 }

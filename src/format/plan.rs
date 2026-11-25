@@ -335,7 +335,15 @@ impl Plan {
             }
             ExprKind::Match { value, arms, style } => {
                 self.expr(value, tokens);
-                if *style == crate::ast::MatchStyle::Catch {
+                if let MatchStyle::IfLet { has_else } = style {
+                    self.match_pattern(&arms[0].pattern, tokens);
+                    self.block(&arms[0].body, tokens);
+                    if *has_else {
+                        self.block(&arms[1].body, tokens);
+                    }
+                    return;
+                }
+                if *style == MatchStyle::Catch {
                     let PatternKind::Constructor {
                         payload: Some(pattern),
                         ..

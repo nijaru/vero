@@ -1824,6 +1824,14 @@ impl<'a> Parser<'a> {
 
     fn if_expression_inner(&mut self, multiline: bool) -> Result<Expr> {
         let start = self.bump().span;
+        let pattern = if let Some(keyword) = self.eat(&Kind::Let) {
+            let pattern = self.match_pattern()?;
+            self.expect(&Kind::Assign, "'=' after if let pattern")?;
+            self.newlines();
+            Some((keyword, pattern))
+        } else {
+            None
+        };
         let condition = self.expr(0, false, multiline)?;
         self.newlines();
         let then_block = self.block()?;
@@ -1857,6 +1865,38 @@ impl<'a> Parser<'a> {
         let end = else_block
             .as_ref()
             .map_or(then_block.span, |block| block.span);
+        if let Some((keyword, pattern)) = pattern {
+            let has_else = else_block.is_some();
+            return Ok(Expr {
+                span: start.join(end),
+                kind: ExprKind::Match {
+                    value: Box::new(condition),
+                    style: MatchStyle::IfLet { has_else },
+                    arms: vec![
+                        Arm {
+                            pattern,
+                            guard: None,
+                            body: then_block,
+                        },
+                        Arm {
+                            pattern: Pattern {
+                                kind: PatternKind::Wildcard,
+                                span: keyword,
+                            },
+                            guard: None,
+                            body: else_block.unwrap_or_else(|| Block {
+                                statements: vec![],
+                                tail: None,
+                                span: Span {
+                                    start: keyword.end,
+                                    ..keyword
+                                },
+                            }),
+                        },
+                    ],
+                },
+            });
+        }
         Ok(Expr {
             span: start.join(end),
             kind: ExprKind::If {

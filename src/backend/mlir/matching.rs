@@ -150,7 +150,7 @@ impl Emitter<'_, '_> {
             self.discard_pattern(&arm.bindings);
             let outer = head_region - 1;
             let saved = self.regions.owner_count(outer);
-            if arm.retain_catch_support {
+            if arm.retain_selected_support {
                 self.regions
                     .promote_support(head_region, |owner| owner.ptr == scrutinee.ptr);
             }
@@ -164,10 +164,9 @@ impl Emitter<'_, '_> {
             self.pop_region(result.is_some());
             let support = self.regions.split_owners(outer, saved);
             if result.is_some() {
-                if arm.retain_catch_support {
-                    // Catch has one synthesized success arm. On failure these
-                    // same owners were dropped and their live flags cleared.
-                    assert!(continuing_support.is_empty());
+                if arm.retain_selected_support {
+                    // Every selected support path starts with the same operand
+                    // owners. Failure paths have cleared their live flags.
                     continuing_support = support;
                 }
                 any = true;

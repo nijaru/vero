@@ -16,6 +16,7 @@ struct Plan<'a> {
     syntax: &'a ast::Arm,
     candidate: MatchCandidate,
     tests: Vec<PatternTest>,
+    retain_support: bool,
 }
 
 struct Head {
@@ -24,7 +25,7 @@ struct Head {
     whole: Place,
     place: Option<Place>,
     consuming: bool,
-    retain_support: bool,
+    style: ast::MatchStyle,
     depth: usize,
     region: usize,
     result_region: usize,
@@ -211,7 +212,7 @@ impl FunctionChecker<'_> {
             whole,
             place,
             consuming: !reference,
-            retain_support,
+            style: *style,
             depth: self.depth,
             region: self.cleanup_regions.len() - 1,
             result_region,
@@ -268,7 +269,13 @@ impl FunctionChecker<'_> {
                         },
                     );
                 }
+                let retain_support = match style {
+                    ast::MatchStyle::Arms => false,
+                    ast::MatchStyle::Catch => candidate.test == MatchTest::Variant(ir::Tag::Ok),
+                    ast::MatchStyle::IfLet { .. } => arm.pattern.span == arms[0].pattern.span,
+                };
                 plans.push(Plan {
+                    retain_support,
                     syntax: arm,
                     candidate,
                     tests,
@@ -381,6 +388,20 @@ impl FunctionChecker<'_> {
             self.loans.leave_candidate();
             decisions.nodes[task.node] = Some(checked);
         }
+        if matches!(style, ast::MatchStyle::IfLet { .. })
+            && self.program.inhabited(&head.value.ty)
+            && !decisions
+                .plans
+                .iter()
+                .zip(&decisions.seen)
+                .any(|(plan, seen)| *seen && !plan.retain_support)
+        {
+            self.warnings.push(Diagnostic::new(
+                arms[0].pattern.span,
+                "W002",
+                "irrefutable if let pattern; the pattern cannot fail",
+            ));
+        }
         // A source-impossible plan still checks its guard/body and all static
         // obligations, but must not publish hypothetical control exits.
         for (index, plan) in decisions.plans.iter().enumerate() {
@@ -452,6 +473,7 @@ impl FunctionChecker<'_> {
         plan: &Plan<'_>,
         reachable: bool,
     ) -> Result<(ir::Arm, Option<Snapshot>)> {
+        let retain_selected_support = plan.retain_support;
         let candidate = &plan.candidate;
         let current = self.contents(
             head.place.as_ref().unwrap_or(&head.whole),
@@ -541,9 +563,7 @@ impl FunctionChecker<'_> {
         self.active_values.truncate(head.values);
         self.live = self.flow.after[&plan.syntax.pattern.span].clone();
         self.discard_pattern(&bindings, candidate.span, reachable && continuing)?;
-        let retain_catch_support =
-            !head.retain_support && candidate.test == MatchTest::Variant(ir::Tag::Ok);
-        if retain_catch_support {
+        if retain_selected_support {
             let ir::PlaceRoot::Temporary(slot) = head.whole.root else {
                 unreachable!("retained catch head");
             };
@@ -571,7 +591,7 @@ impl FunctionChecker<'_> {
                         ir::PlaceRoot::Temporary(span) => span,
                         _ => unreachable!("match head storage"),
                     },
-                    if head.retain_support {
+                    if head.style == ast::MatchStyle::Arms || retain_selected_support {
                         "the acquired scrutinee is disposed before the selected arm; borrow a named owner to retain it"
                     } else {
                         "match-head temporaries are destroyed before the selected arm; bind an owner outside the match to retain it"
@@ -633,7 +653,7 @@ impl FunctionChecker<'_> {
                 test: candidate.test,
                 tests: plan.tests.clone(),
                 reachable,
-                retain_catch_support,
+                retain_selected_support,
                 bindings,
                 guard,
                 next_pattern: vec![],

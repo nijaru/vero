@@ -235,7 +235,7 @@ impl Substitute<'_> {
                 arms: arms
                     .iter()
                     .map(|arm| Arm {
-                        retain_catch_support: arm.retain_catch_support,
+                        retain_selected_support: arm.retain_selected_support,
                         test: arm.test,
                         tests: arm
                             .tests

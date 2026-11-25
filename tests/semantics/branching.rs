@@ -10,6 +10,79 @@ fn rejects(source: &str, code: &str) {
 }
 
 #[test]
+fn if_let_scopes_bindings_and_warns_from_public_coverage() {
+    for (source, warnings) in [
+        (
+            "fn f(x:Option[I64])->I64{if let Some(n)=x{n}else if false{9}else{0}}",
+            0,
+        ),
+        ("fn f(x:Bool)->void{if let true=x{()}}", 0),
+        ("fn f(x:Bool)->I64{if let n=x{if n{1}else{2}}else{3}}", 1),
+        ("fn f(x:Bool)->I64{if let true|false=x{1}else{2}}", 1),
+    ] {
+        let formatted = vero::format_source(source).unwrap();
+        assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+        let program =
+            check_source(&formatted).unwrap_or_else(|error| panic!("{source}: {error:?}"));
+        assert_eq!(
+            program
+                .warnings()
+                .iter()
+                .filter(|w| w.code == "W002")
+                .count(),
+            warnings
+        );
+    }
+    rejects(
+        "fn f(x:Option[I64])->I64{if let Some(n)=x{n}else{n}}",
+        "N002",
+    );
+    rejects("fn f(x:Bool)->void{if let n=x{1}}", "T001");
+    rejects("fn f(x:Bool)->I64{if let n=x{1}else{missing}}", "N002");
+}
+
+#[test]
+fn if_let_keeps_support_on_success_and_cleans_before_else() {
+    let source = r#"
+struct Guard['a] { count: mut[a] I64, value: I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Guard['a]) { deref self.count = deref self.count + 1 }
+}
+impl['a] Guard['a] {
+    fn peek(self: ref Guard['a], present: Bool) -> Option[ref I64] {
+        if present { Some(ref self.value) } else { None }
+    }
+}
+fn read(value: ref I64) -> I64 { deref value }
+fn run(present: Bool) -> Result[void, IoError] {
+    var count: I64 = 0
+    let fallback: I64 = 42
+    let result = read(if let Some(view) = (Guard { count: mut count, value: 7 }).peek(present) {
+        view
+    } else {
+        print_i64(count)?
+        ref fallback
+    })
+    print_i64(result)?
+    print_i64(count)
+}
+fn main() -> Result[I64, IoError] { run(true)?; run(false)?; Ok(0) }
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "if-let-support");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n1\n1\n42\n1\n",
+        b"",
+    );
+    rejects(
+        &source.replace("        view\n", "        ref count\n"),
+        "B002",
+    );
+}
+
+#[test]
 fn branch_sugar_preserves_types_coverage_and_owner_permissions() {
     for source in [
         "fn f(n:I64)->I64{if n==0{1}else if n==1{2}else if n==2{3}else{4}}\nfn main()->I64{f(2)}",
