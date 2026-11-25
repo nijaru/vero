@@ -64,6 +64,34 @@ impl FunctionChecker<'_> {
         true
     }
 
+    // Check a conditional dependency only in worlds where a required node
+    // is not initialized. The caller must prove that no such world selects
+    // the dependency, including frozen validity requirements when relevant.
+    pub(super) fn available_when_selected(
+        &self,
+        target: &Place,
+        whole: bool,
+        span: Span,
+        selected: impl Fn(&super::capabilities::Frame) -> bool,
+    ) -> Result<()> {
+        let available = self.available_owned(target, whole, span);
+        if available.is_ok() || !matches!(target.root, PlaceRoot::Temporary(_)) {
+            return available;
+        }
+        for (node, state) in self.capabilities.owner_initialization_nodes(&target.root) {
+            if (target.fields.starts_with(&node.fields)
+                || (whole && node.fields.starts_with(&target.fields)))
+                && !state.is_initialized()
+            {
+                let mut absent = self.capabilities.clone();
+                if absent.restrict_node_initialized(node, false) && selected(&absent) {
+                    return available;
+                }
+            }
+        }
+        Ok(())
+    }
+
     // Selecting an address requires present ancestors, not every sibling ready.
     // Reading/acquiring it additionally requires all of its descendants ready.
     pub(super) fn available_owned(&self, place: &Place, whole: bool, span: Span) -> Result<()> {

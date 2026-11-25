@@ -48,9 +48,6 @@ impl FunctionChecker<'_> {
         }
         // Hooks may have written a surviving caller slot. Follow its current
         // contents after expiration, not only the sources seen before cleanup.
-        for place in self.retained_places(positions) {
-            self.available(&place, exit)?;
-        }
-        Ok(())
+        self.available_retained(positions, exit)
     }
 }

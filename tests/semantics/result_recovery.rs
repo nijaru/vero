@@ -688,9 +688,10 @@ fn observe(value: ref I64) -> Result[I64, IoError] {
 }
 fn run(good: Bool) -> Result[I64, IoError] {
     var count: I64 = 0
+    let fallback: I64 = 42
     let result = observe((Guard { count: mut count, value: 7 }).attempt(good) catch _ => {
         print_i64(count)?
-        return Ok(42)
+        ref fallback
     })?
     print_i64(count)?
     Ok(result)
@@ -718,7 +719,7 @@ fn main() -> Result[I64, IoError] {
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"7\n9\n1\n9\n1\n9\n7\n1\n9\n1\n42\n1\n",
+        b"7\n9\n1\n9\n1\n42\n1\n9\n7\n1\n9\n1\n42\n1\n",
         b"",
     );
     let conflict = source.replace(
@@ -726,6 +727,15 @@ fn main() -> Result[I64, IoError] {
         "})? + count\n    print_i64(count)?",
     );
     assert_eq!(check_source(&conflict).err().unwrap().code, "B002");
+    let direct = source
+        .replace("observe((Guard", "deref ((Guard")
+        .replace("})?\n    print_i64(count)?", "})\n    print_i64(count)?");
+    check_source(&direct).unwrap();
+    let escape = source.replace("observe((Guard", "((Guard").replace(
+        "})?\n    print_i64(count)?\n    Ok(result)",
+        "})\n    Ok(deref result)",
+    );
+    assert_eq!(check_source(&escape).err().unwrap().code, "B003");
 }
 
 #[test]

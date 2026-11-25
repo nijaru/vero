@@ -485,13 +485,21 @@ impl FunctionChecker<'_> {
         &self,
         positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
     ) -> BTreeSet<crate::ir::capabilities::Position> {
+        self.retained_positions_in(&self.capabilities, positions)
+    }
+
+    fn retained_positions_in(
+        &self,
+        frame: &super::capabilities::Frame,
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+    ) -> BTreeSet<crate::ir::capabilities::Position> {
         let mut pending = positions.into_iter().collect::<Vec<_>>();
         let mut retained = BTreeSet::new();
         while let Some(position) = pending.pop() {
             if !retained.insert(position.clone()) {
                 continue;
             }
-            let value = self.capabilities.value(&position);
+            let value = frame.value(&position);
             if value.supply.is_absent() {
                 continue;
             }
@@ -515,6 +523,32 @@ impl FunctionChecker<'_> {
             .filter(|value| !value.supply.is_absent())
             .flat_map(|value| value.places.iter().cloned().chain(value.validity.places()))
             .collect()
+    }
+
+    pub(super) fn available_retained(
+        &self,
+        positions: impl IntoIterator<Item = crate::ir::capabilities::Position>,
+        span: Span,
+    ) -> Result<()> {
+        let roots = positions.into_iter().collect::<Vec<_>>();
+        for place in self.retained_places(roots.iter().cloned()) {
+            if !matches!(place.root, PlaceRoot::Temporary(_)) {
+                self.available(&place, span)?;
+                continue;
+            }
+            self.available_storage_lifetime(&place, span)?;
+            self.available_when_selected(&place, true, span, |frame| {
+                self.retained_positions_in(frame, roots.iter().cloned())
+                    .iter()
+                    .map(|position| frame.value(position))
+                    .filter(|value| !value.supply.is_absent())
+                    .any(|value| {
+                        value.places.contains(&place)
+                            || value.validity.places().any(|required| required == place)
+                    })
+            })?;
+        }
+        Ok(())
     }
 
     // A pending store has not acquired a current descriptor position yet.

@@ -399,7 +399,9 @@ impl<'a> FunctionChecker<'a> {
     fn available(&self, place: &Place, span: Span) -> Result<()> {
         self.available_storage_lifetime(place, span)?;
         for target in self.physical(place) {
-            self.available_owned(&target, true, span)?;
+            self.available_when_selected(&target, true, span, |frame| {
+                frame.physical(place).contains(&target)
+            })?;
         }
         Ok(())
     }
@@ -1457,9 +1459,7 @@ impl<'a> FunctionChecker<'a> {
             ));
         }
         if reading {
-            for place in self.retained_places(checked.borrowing.positions().cloned()) {
-                self.available(&place, span)?;
-            }
+            self.available_retained(checked.borrowing.positions().cloned(), span)?;
         }
         self.retain_origin_evidence(&checked.ty, &checked.borrowing, false);
         self.require_type(&checked.ty, span)?;

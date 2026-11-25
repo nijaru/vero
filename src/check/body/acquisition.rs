@@ -126,14 +126,13 @@ impl FunctionChecker<'_> {
         for input in &inputs {
             self.require_input_data(input, value.span);
         }
-        for place in self.retained_places(
+        self.available_retained(
             inputs
                 .iter()
                 .filter(|input| !input.inactive)
                 .flat_map(|input| input.positions.iter().cloned()),
-        ) {
-            self.available(&place, value.span)?;
-        }
+            value.span,
+        )?;
         let leaves = inputs
             .iter()
             .filter(|input| {
