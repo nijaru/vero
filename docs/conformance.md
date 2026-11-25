@@ -42,7 +42,11 @@ The local directory-module route is exercised by
 `cargo test --locked --test native project_cli_checks_directory_modules_and_preserves_private_helpers`.
 It checks a library directory and runs a separate caller from an unrelated working
 directory, then rejects external access to a private helper and an import outside
-the explicit source root. The `project_discovery_` CLI tests cover target-based
+the explicit source root. `declared_test_modules_run_independently_and_report_failure`
+forwards to real `rustc` and counts one runtime compilation for two executed test
+targets. It also checks that a later target's failure is attributed to that target
+and leaves neither executable nor runtime staging behind. The `project_discovery_`
+CLI tests cover target-based
 manifest lookup, nested boundaries, invalid roots and symlink escapes, and verify
 that bad project configuration does not fall back to standalone checking. The
 records workload uses separate entry modules and consumes the parser as a named
@@ -193,6 +197,18 @@ noisy absolute times are not an idle-host baseline. This was a fixed-input
 reuse probe, not a cache: it did not measure compiler identity checks, cache
 misses, artifact invalidation, or concurrent cache access. No reuse behavior
 ships on this evidence.
+
+### Reusing the runtime within `vero test`
+
+On macOS arm64 (Apple M3 Max, Rust 1.100.0, Homebrew LLVM 23.1.6), a temporary
+project declared four independent test modules, each returning zero. Release
+CLIs at `67e016c` and with invocation-local reuse ran seven alternating pairs
+after one warmup per binary. Each run checked exit status, all four `ok` lines,
+and empty stderr. Median wall time fell from 3,668 ms (2,654–16,914) to 2,888 ms
+(1,920–6,263), with a median paired saving of 920 ms. Host contention made the
+absolute times noisy. The regression test counts runtime compilations separately
+from this timing probe. The change does not cache anything between invocations
+or avoid lowering and linking each target.
 
 ### Native optimization-level probes
 

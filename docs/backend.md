@@ -73,7 +73,11 @@ is best-effort. There is no persistent cache or public artifact wire format.
 
 `run SOURCE -- ARGUMENTS` uses that same route with a temporary executable,
 forwards OS-string arguments, and propagates its exit status. Signal termination
-maps to CLI status 1. Source checking invokes no backend tools or build scripts.
+maps to CLI status 1. `test --project PATH` lazily prepares one runtime and
+validates the native toolchain once per invocation. Each checked target gets its
+own lowering, optimization, link, and executable stage. The private runtime
+stage is removed when the invocation ends, including on a target failure.
+Source checking invokes no backend tools or build scripts.
 
 ## Internal runtime boundary
 

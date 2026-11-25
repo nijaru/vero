@@ -157,11 +157,13 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         }
         Commands::Test(command) => {
             let plan = vero::compile_tests(command.project.as_deref())?;
+            let mut runner = vero::NativeRunner::default();
             for (path, compilation) in plan.targets {
                 let compilation =
                     compilation.map_err(|error| format!("test {}: {error}", path.display()))?;
                 report_warnings(&compilation);
-                let status = vero::run_in(&compilation, &[], Some(&plan.working_directory))
+                let status = runner
+                    .run_in(&compilation, &[], Some(&plan.working_directory))
                     .map_err(|error| format!("test {}: {error}", path.display()))?;
                 if !status.success() {
                     return Err(format!("test {} failed: {status}", path.display()));

@@ -168,6 +168,14 @@ fn compile_graph(graph: load::Graph) -> Result<Compilation, String> {
 /// Emit only from a checked program. Compile to a staging file, then replace the
 /// output: failed checking/code generation never destroys an existing binary.
 pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
+    build_with(compilation, output, &mut NativeRunner::default())
+}
+
+fn build_with(
+    compilation: &Compilation,
+    output: &Path,
+    runner: &mut NativeRunner,
+) -> Result<(), String> {
     if compilation.program.entry.is_none() {
         return Err(source::render(
             &compilation.sources,
@@ -204,7 +212,16 @@ pub fn build(compilation: &Compilation, output: &Path) -> Result<(), String> {
     fs::create_dir_all(parent)
         .map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
     let staging = Temporary::new(parent)?;
-    let executable = backend::build(&compilation.program, &compilation.sources, &staging.0)?;
+    let runtime = match &mut runner.runtime {
+        Some(runtime) => runtime,
+        slot @ None => slot.insert(backend::prepare_runtime()?),
+    };
+    let executable = backend::build(
+        runtime,
+        &compilation.program,
+        &compilation.sources,
+        &staging.0,
+    )?;
     fs::rename(&executable, output)
         .map_err(|error| format!("cannot install {}: {error}", output.display()))?;
     Ok(())
@@ -220,17 +237,36 @@ pub fn run_in(
     arguments: &[OsString],
     cwd: Option<&Path>,
 ) -> Result<ExitStatus, String> {
-    let staging = Temporary::new(&std::env::temp_dir())?;
-    let output = staging.0.join("program");
-    build(compilation, &output)?;
-    let mut command = Command::new(&output);
-    if let Some(cwd) = cwd {
-        command.current_dir(cwd);
+    NativeRunner::default().run_in(compilation, arguments, cwd)
+}
+
+/// Runs a batch of checked programs with one lazily prepared native runtime.
+/// The first build selects the toolchain. Dropping the runner removes its private
+/// runtime staging directory; each executable has its own short-lived stage.
+#[derive(Default)]
+pub struct NativeRunner {
+    runtime: Option<backend::Runtime>,
+}
+
+impl NativeRunner {
+    pub fn run_in(
+        &mut self,
+        compilation: &Compilation,
+        arguments: &[OsString],
+        cwd: Option<&Path>,
+    ) -> Result<ExitStatus, String> {
+        let staging = Temporary::new(&std::env::temp_dir())?;
+        let output = staging.0.join("program");
+        build_with(compilation, &output, self)?;
+        let mut command = Command::new(&output);
+        if let Some(cwd) = cwd {
+            command.current_dir(cwd);
+        }
+        command
+            .args(arguments)
+            .status()
+            .map_err(|error| format!("cannot execute native program: {error}"))
     }
-    command
-        .args(arguments)
-        .status()
-        .map_err(|error| format!("cannot execute native program: {error}"))
 }
 
 static TEMPORARY_ID: AtomicU64 = AtomicU64::new(0);

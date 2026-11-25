@@ -7,18 +7,21 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-/// Build in the caller's private staging directory; installation is its owner.
-pub(crate) fn build(
-    program: &CheckedProgram,
-    sources: &[crate::source::Source],
-    directory: &Path,
-) -> Result<PathBuf, String> {
+pub(crate) struct Runtime {
+    directory: crate::Temporary,
+    tools: Tools,
+    triple: String,
+    data_layout: String,
+    native_libraries: String,
+}
+
+pub(crate) fn prepare_runtime() -> Result<Runtime, String> {
     if !cfg!(unix) {
         return Err("native output requires a 64-bit Unix runtime".into());
     }
-    let runtime_source = directory.join("runtime.rs");
-    let runtime_ir = directory.join("vero_runtime.ll");
-    let runtime_archive = directory.join("libvero_runtime.a");
+    let directory = crate::Temporary::new(&std::env::temp_dir())?;
+    let runtime_source = directory.0.join("runtime.rs");
+    let runtime_ir = directory.0.join("vero_runtime.ll");
     write(&runtime_source, include_str!("runtime.rs"))?;
     let mut rustc = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()));
     let runtime = rustc
@@ -34,7 +37,7 @@ pub(crate) fn build(
             "--emit=llvm-ir,link",
         ])
         .arg("--out-dir")
-        .arg(directory)
+        .arg(&directory.0)
         .arg(&runtime_source)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -55,14 +58,35 @@ pub(crate) fn build(
     let triple = llvm_header(&runtime_text, "target triple")?;
     validate_native_target(triple, std::env::consts::OS, std::env::consts::ARCH)?;
     let data_layout = llvm_header(&runtime_text, "target datalayout")?;
-    let tools = tools?;
+    Ok(Runtime {
+        directory,
+        tools: tools?,
+        triple: triple.into(),
+        data_layout: data_layout.into(),
+        native_libraries: native_libraries.into(),
+    })
+}
+
+/// Build in the caller's private staging directory; installation is its owner.
+pub(crate) fn build(
+    runtime: &Runtime,
+    program: &CheckedProgram,
+    sources: &[crate::source::Source],
+    directory: &Path,
+) -> Result<PathBuf, String> {
+    let tools = &runtime.tools;
+    let runtime_ir = runtime.directory.0.join("vero_runtime.ll");
+    let runtime_archive = runtime.directory.0.join("libvero_runtime.a");
     let source = directory.join("program.mlir");
     let lowered = directory.join("program.lowered.mlir");
     let translated = directory.join("program.ll");
     let linked = directory.join("program.bc");
     let optimized = directory.join("program.opt.bc");
     let executable = directory.join("program");
-    write(&source, &mlir::emit(program, sources, triple, data_layout)?)?;
+    write(
+        &source,
+        &mlir::emit(program, sources, &runtime.triple, &runtime.data_layout)?,
+    )?;
     execute(
         tools
             .command("mlir-opt")
@@ -108,10 +132,10 @@ pub(crate) fn build(
             .command("clang")
             .arg("-O2")
             .arg("-target")
-            .arg(triple)
+            .arg(&runtime.triple)
             .arg(&optimized)
             .arg(&runtime_archive)
-            .args(native_libraries.split_ascii_whitespace())
+            .args(runtime.native_libraries.split_ascii_whitespace())
             .arg("-o")
             .arg(&executable),
         "native linker",

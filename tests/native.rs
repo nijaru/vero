@@ -2429,8 +2429,24 @@ fn declared_test_modules_run_independently_and_report_failure() {
     assert!(out.status.success());
     assert!(!String::from_utf8_lossy(&out.stdout).contains("/tests/"));
 
+    use std::os::unix::fs::PermissionsExt;
+    let runtime_calls = directory.as_ref().join("runtime-calls");
+    let wrapper = directory.write(
+        "count-rustc",
+        "#!/bin/sh\nset -eu\nprintf '%s\\n' runtime >> \"$RUNTIME_CALLS\"\nexec \"$REAL_RUSTC\" \"$@\"\n",
+    );
+    fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+    let scratch = directory.as_ref().join("scratch");
+    fs::create_dir(&scratch).unwrap();
     let out = cli()
         .current_dir(unselected.parent().unwrap())
+        .env(
+            "REAL_RUSTC",
+            std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()),
+        )
+        .env("RUSTC", wrapper)
+        .env("RUNTIME_CALLS", &runtime_calls)
+        .env("TMPDIR", &scratch)
         .arg("test")
         .output()
         .unwrap();
@@ -2441,6 +2457,14 @@ fn declared_test_modules_run_independently_and_report_failure() {
         diagnostic.contains("tests/fails") && diagnostic.contains('7'),
         "{diagnostic}"
     );
+    assert_eq!(fs::read_to_string(runtime_calls).unwrap(), "runtime\n");
+    assert!(fs::read_dir(scratch).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".vero-")
+    }));
 }
 
 #[test]
