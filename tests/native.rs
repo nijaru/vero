@@ -2487,6 +2487,38 @@ fn declared_test_modules_run_independently_and_report_failure() {
         stderr.contains("tests/fails failed:") && stderr.contains("tests/broken:"),
         "{stderr}"
     );
+    let filtered = |filter| {
+        cli()
+            .arg("test")
+            .arg("--project")
+            .arg(&manifest)
+            .args(["--filter", filter, "--keep-going"])
+            .output()
+            .unwrap()
+    };
+    let selected = filtered("ts/last");
+    expect(
+        &selected,
+        0,
+        format!(
+            "ok {}\ntest modules: 1 passed, 0 failed\n",
+            manifest
+                .parent()
+                .unwrap()
+                .join("tests/last")
+                .canonicalize()
+                .unwrap()
+                .display()
+        )
+        .as_bytes(),
+        b"",
+    );
+    let no_match = filtered("LAST");
+    assert_eq!(no_match.status.code(), Some(1));
+    assert!(no_match.stdout.is_empty());
+    assert!(
+        String::from_utf8_lossy(&no_match.stderr).contains("no test modules match filter \"LAST\"")
+    );
     assert!(fs::read_dir(scratch).unwrap().all(|entry| {
         !entry
             .unwrap()

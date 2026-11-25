@@ -200,6 +200,7 @@ pub(crate) fn selected_project(
 // application's entry graph merely by being declared here.
 pub(crate) fn tests(
     explicit: Option<&Path>,
+    filter: Option<&str>,
 ) -> Result<crate::TestPlan<impl Iterator<Item = crate::TestTarget<Graph>>>, String> {
     let manifest = project_manifest(None, explicit)?.ok_or("no project found; use --project")?;
     let config = read_project(manifest.clone())?;
@@ -227,7 +228,17 @@ pub(crate) fn tests(
                 manifest.display()
             ));
         }
-        targets.push(target);
+        if filter.is_none_or(|filter| test.contains(filter)) {
+            targets.push(target);
+        }
+    }
+    if let Some(filter) = filter
+        && targets.is_empty()
+    {
+        return Err(format!(
+            "{}: no test modules match filter {filter:?}",
+            manifest.display()
+        ));
     }
     Ok(crate::TestPlan {
         working_directory: manifest.parent().unwrap().to_owned(),

@@ -146,7 +146,16 @@ pub type TestTarget<T> = (PathBuf, Result<T, String>);
 pub fn compile_tests(
     project: Option<&Path>,
 ) -> Result<TestPlan<impl Iterator<Item = TestTarget<Compilation>>>, String> {
-    let plan = load::tests(project)?;
+    compile_filtered_tests(project, None)
+}
+
+/// Like `compile_tests`, optionally selecting manifest test paths that contain
+/// the given case-sensitive substring. Unselected graphs are not loaded.
+pub fn compile_filtered_tests(
+    project: Option<&Path>,
+    filter: Option<&str>,
+) -> Result<TestPlan<impl Iterator<Item = TestTarget<Compilation>>>, String> {
+    let plan = load::tests(project, filter)?;
     Ok(TestPlan {
         working_directory: plan.working_directory,
         targets: plan

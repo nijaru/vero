@@ -88,6 +88,9 @@ struct Test {
     /// Run remaining test modules after a failure and report totals.
     #[usage(long)]
     keep_going: bool,
+    /// Run only test modules whose declared path contains this case-sensitive substring.
+    #[usage(long)]
+    filter: Option<String>,
 }
 
 fn compile(
@@ -159,7 +162,10 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Commands::Test(command) => {
-            let plan = vero::compile_tests(command.project.as_deref())?;
+            let plan = vero::compile_filtered_tests(
+                command.project.as_deref(),
+                command.filter.as_deref(),
+            )?;
             let mut runner = vero::NativeRunner::default();
             let mut passed = 0;
             let mut failed = 0;

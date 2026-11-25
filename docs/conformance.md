@@ -48,7 +48,9 @@ targets. It also checks that a later target's failure is attributed to that targ
 and leaves neither executable nor runtime staging behind. The same fixture
 checks that default execution stops after a failed module and that `--keep-going`
 reports both execution and source failures, runs later modules, and exits nonzero
-with the correct totals. The `project_discovery_` CLI tests cover target-based
+with the correct totals. A substring filter skips the broken source and a
+case-mismatched filter fails without running a target. The `project_discovery_`
+CLI tests cover target-based
 manifest lookup, nested boundaries, invalid roots and symlink escapes, and verify
 that bad project configuration does not fall back to standalone checking. The
 records workload uses separate entry modules and consumes the parser as a named
