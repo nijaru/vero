@@ -1970,7 +1970,10 @@ warning: it binds a new local, never tests that value or case. For a case test, 
 `.Case` or the qualified variant path. Resolve the nearest visible declaration before
 introducing the pattern's bindings; do not use capitalization or search hidden outer
 declarations. Apply this to explicit, shorthand and writable binding leaves in every
-pattern context. Named-constant
+pattern context. A whole match-arm binding also warns if its name is an empty
+variant of the scrutinee's enum, even if the case is not visible as a bare name.
+Inspect the enum type reached by structural matching, including through reference
+shells, without changing the binding's acquisition or coverage. Named-constant
 patterns are not included; use an ordinary equality condition or a match guard with
 a differently named binding when a constant comparison is intended.
 

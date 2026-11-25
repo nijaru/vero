@@ -169,6 +169,31 @@ does not establish the net benefit of caching it. Compare cache misses and hits,
 including toolchain validation and artifact access. This sample does not cover
 edit invalidation, memory, or release-CLI latency.
 
+### CSV runtime reuse probe
+
+On 2026-11-24 local time, the release CLI at `129a3eb` ran the CSV report on
+`sample.csv team` on macOS arm64 (Apple M3 Max, Rust 1.100.0, Homebrew LLVM
+23.1.6). After warmup, seven rotated rounds compared the unwrapped CLI, a
+forwarding `RUSTC` wrapper, and the same wrapper replaying previously compiled
+runtime IR, archive, and native library requirements into each private build
+stage. Every run checked exit status, empty stderr, and output counted
+independently using Python's CSV reader. LLVM discovery, optimization and
+linking were unchanged.
+
+| Route | Median wall time (ms) | Range (ms) |
+| --- | ---: | ---: |
+| `vero check` | 455 | 249–520 |
+| `vero run`, unwrapped | 2,732 | 2,374–4,041 |
+| `vero run`, wrapper compiling runtime | 3,467 | 2,268–3,706 |
+| `vero run`, wrapper reusing runtime | 2,349 | 1,841–4,251 |
+
+The median paired saving was 703 ms, with one reversal; the wrapped Rust child
+alone took a median of 730 ms. A workspace test run shared the host, so the
+noisy absolute times are not an idle-host baseline. This was a fixed-input
+reuse probe, not a cache: it did not measure compiler identity checks, cache
+misses, artifact invalidation, or concurrent cache access. No reuse behavior
+ships on this evidence.
+
 ### Native optimization-level probes
 
 On the same host and toolchain at `7b5584b`, temporary LLVM wrappers changed
@@ -372,6 +397,7 @@ of the unused function-pointer case at depth 12 and no timing assertions.
 | Syntax/formatting | src/lexer.rs, src/parser.rs; tests/semantics/checking.rs, tests/semantics/format.rs, tests/semantics/branching.rs, tests/semantics/nested_references.rs | Fail-closed positive Copy/must-use attributes in checking/formatting, nested reference spans, word-led Boolean precedence and rejected symbolic Boolean infixes, `deref` precedence and formatting, rejected prefix `*` with unchanged infix multiplication, unchanged temporary/access restrictions, multiline headers, tails/semicolons, else-if, patterns, record-initializer shorthand/spans, comments, idempotence, CLI replacement |
 | Accepted-core transition model | tests/core_model.rs; tests/core_model/ | Bounded ownership/loan/slot/call/cleanup relationships and custom-Drop borrowed-resource publication only; no production source or native qualification |
 | Diagnostic context | src/source.rs; tests/semantics/diagnostics.rs; tests/semantics/checking.rs; tests/semantics/entry.rs | Bounded/tab-aware Unicode excerpts, byte-based labels, causal move/loan origins across branches, generic Copy-proof versus known-affine pattern explanations, implicit pattern-completion Drop conflicts, one warning per source expression/pattern through loop and alternative replay, public-type irrefutable declaration-else coverage rather than known values or generic specialization, unchanged native cleanup with exact warning forwarding (tests/semantics/early_declarations.rs), strict runtime stderr; twenty nested ordinary/alternative matches reject T010 on ordinary Rust test-thread stacks after a historical 2 MiB embedding-thread abort; no structured/JSON output or fix-its |
+| Variant-like catchalls | tests/semantics/diagnostics.rs | A final `Green` binding warns even when `Color.Green` is not visible as a bare name. The binding still covers `Blue`; an explicit `.Green` alone is nonexhaustive. Borrowed `Option` matching warns once through loop replay. |
 | Parameterized inherent impls | tests/semantics/generic_impls.rs; src/check/methods.rs; src/check/headers.rs | Type/origin binders, inline/where Copy/Sized/outlives bounds, target-formation facts inherited by associated members, and independent member binders. Native dot/qualified/unbound-pointer calls copy scalars while an unbounded affine container transfers Token 42 with exactly-once cleanup. Checker-only cases protect phantom/erased-target requirements, structural type/origin closure before pointer validation, malformed pointer-output diagnostics, missing public proof, nested pointer-domain isolation, cross-impl fact isolation, nominal affinity, unsized arguments, and stronger Drop bounds; formatting roundtrips preserve the bounds |
 | Generic Drop | tests/semantics/generic_drop_headers.rs; tests/semantics/generic_drop.rs; src/check/drop.rs | Nominal-only resolved alias requirements, complete kind-correct binder coverage, structural/mixed bounds, per-instantiation hook mapping and permutations; Drop-bearing Exclusive member envelopes, Element/coarse hidden effects, and ungrounded publication remain restricted |
 | Native instance/layout closure | src/ir/instances/; src/backend/mlir/layout.rs; tests/semantics/generic_drop.rs | Entry-only roots, shared cleanup/layout closure, finite cleanup cycles/permutations/resets, selected growth versus implementation budgets, nominal substitution preflight and deep declaration-order-independent layouts |

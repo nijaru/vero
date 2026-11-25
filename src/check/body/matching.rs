@@ -83,6 +83,38 @@ impl Decisions<'_> {
 }
 
 impl FunctionChecker<'_> {
+    fn warn_case_like_match_binding(&mut self, pattern: &ast::Pattern, head: &Ty) {
+        match &pattern.kind {
+            ast::PatternKind::Alternatives(alternatives) => {
+                for alternative in alternatives {
+                    self.warn_case_like_match_binding(alternative, head);
+                }
+            }
+            ast::PatternKind::Binding { name, .. } => {
+                let empty_case = match head {
+                    Ty::Enum(id, _) => self.program.enums[*id]
+                        .variants
+                        .iter()
+                        .any(|(case, payload)| case == name && payload.is_none()),
+                    Ty::BuiltinEnum(kind) => kind
+                        .variant(name)
+                        .is_some_and(|case| case.payload().is_none()),
+                    _ => false,
+                };
+                if empty_case {
+                    self.warnings.push(Diagnostic::new(
+                        pattern.span,
+                        "W003",
+                        format!(
+                            "`{name}` binds a variable here; write `.{name}` to match the variant"
+                        ),
+                    ));
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn matching(
         &mut self,
         syntax: &ast::Expr,
@@ -110,6 +142,15 @@ impl FunctionChecker<'_> {
         let reference = matches!(value.ty, Ty::Reference { .. });
         value = self.own(value)?;
         let original_ty = value.ty.clone();
+        // Look through the same reference shells a case test would inspect.
+        // A binding itself still acquires the whole descriptor.
+        let mut case_ty = &original_ty;
+        while let Ty::Reference { referent, .. } = case_ty {
+            case_ty = referent;
+        }
+        for arm in arms {
+            self.warn_case_like_match_binding(&arm.pattern, case_ty);
+        }
         // Retain actual head storage even when it has no Drop. A guard can
         // borrow it or leave the match before any binding is acquired.
         let whole = self.materialize_temporary(&mut value);

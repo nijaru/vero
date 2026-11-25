@@ -1394,7 +1394,11 @@ operation while preserving earlier completed effects. Never uses no dummy value.
 
 Arms are braced/exhaustive, with an optional last catchall. Duplicate variants, multiple
 catchalls, or arms after a catchall diagnose. Without catchall every inhabited variant
-must appear. Impossible written arms still check but add no continuing edge/result.
+must appear. A whole binding whose name matches an empty variant of the
+scrutinee's enum reports W003, including in a final arm and through borrowed
+scrutinees. It still binds and catches all remaining values; write `.Case` to
+match only that variant. Impossible written arms still check but add no
+continuing edge/result.
 Records and tuples need inhabited components, enums an inhabited alternative,
 references an inhabited referent; empty lists are inhabited. Empty match requires a proved uninhabited value.
 

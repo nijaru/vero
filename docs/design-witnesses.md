@@ -1164,7 +1164,11 @@ shadowing does not trigger this warning. In a match on `Option`, a bare `None`
 after `Some(_)` is still a binding and warns about the visible empty variant;
 before `Some(_)` it also makes that arm unreachable. Neither `.None` nor
 `Option.None` introduces a binding or triggers this warning. An imported empty
-variant behaves like the prelude variant, not like a special keyword. Independently, irrefutable
+variant behaves like the prelude variant, not like a special keyword. For
+`enum Color { Red, Green, Blue }`, a bare final `Green` after `.Red` warns even
+without a bare constructor in scope: the binding still covers both Green and
+Blue. Replacing it with `.Green` alone is nonexhaustive; `.Green | .Blue` tests
+both cases without warning. Independently, irrefutable
 if-let/while-let/let-else heads still warn, including jointly exhaustive alternatives
 and fixed-integer full ranges. The irrefutable-head warning does not apply to
 declarations without else, for patterns, or a proved-uninhabited scrutinee.

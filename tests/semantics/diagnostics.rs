@@ -20,6 +20,40 @@ fn bare_variant_like_binding_points_to_the_covering_pattern() {
 }
 
 #[test]
+fn final_variant_like_binding_warns_without_changing_coverage() {
+    let source =
+        "enum Color{Red,Green,Blue};fn f(c:Color)->I64{match c{Color.Red=>{1},Green=>{2}}}";
+    let program = check_source(source).unwrap();
+    let [warning] = program.warnings() else {
+        panic!("expected one warning, got {:?}", program.warnings());
+    };
+    assert_eq!(warning.code, "W003");
+    assert_eq!(&source[warning.span.start..warning.span.end], "Green");
+    assert!(warning.message.contains("write `.Green`"));
+    let explicit = source.replace("Green=>", ".Green=>");
+    assert_eq!(check_source(&explicit).err().unwrap().code, "T004");
+    let exhaustive = explicit.replace(".Green=>{2}", ".Green|.Blue=>{2}");
+    assert!(check_source(&exhaustive).unwrap().warnings().is_empty());
+    assert!(
+        check_source(&source.replace("Green=>", "other=>"))
+            .unwrap()
+            .warnings()
+            .is_empty()
+    );
+}
+
+#[test]
+fn variant_binding_warns_in_borrowed_matches_and_loop_replays() {
+    let source = "fn f(v:Option[I64])->void{while false{let _=match ref v{Some(n)=>{deref n},None=>{0}}};()}";
+    let program = check_source(source).unwrap();
+    let [warning] = program.warnings() else {
+        panic!("expected one warning, got {:?}", program.warnings());
+    };
+    assert_eq!(warning.code, "W003");
+    assert_eq!(&source[warning.span.start..warning.span.end], "None");
+}
+
+#[test]
 fn loop_replays_warn_once_per_source_statement() {
     for (source, expected) in [
         (
