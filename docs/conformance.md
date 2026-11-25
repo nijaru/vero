@@ -547,6 +547,14 @@ and both project workflows listed below.
 | Native Linux x86-64 | cc4900c | Stable 1.100.0 / 23.1.6 | Required gates and records/reservations CLIs in Debian 13/Podman on Fedora 44 x86-64 |
 | Translated Linux x86-64 | Historical backend subset | 1.91 and baseline toolchain | Partial execution; workspace fails missing-runtime-compiler assertion |
 
+At `b25db37` on macOS arm64, all 1,040 workspace tests passed in debug and
+release (264 library, 29 bounded-model, 51 native, one runtime launcher, and
+695 semantic), with Rust 1.100.0 and Homebrew LLVM 23.1.6. Workspace formatting,
+strict Clippy, and docs checks passed. The native suite exercised the CSV count
+and sum reports, bounded stdin, and exact Unix argument bytes. Focused records
+runs passed in both profiles after the final caller refactor. This run did not
+repeat the standalone lint gates or advance the Linux checkpoints.
+
 At `e3ed636` on macOS arm64, all 1,032 workspace tests passed in each profile
 (264 library, 29 bounded-model, 44 native, one runtime launcher, and 694 semantic).
 Rust 1.100.0 and Homebrew LLVM 23.1.6 were used. Workspace Clippy and formatting,
