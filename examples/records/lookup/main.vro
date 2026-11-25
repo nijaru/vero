@@ -1,8 +1,10 @@
+import std.process
 import parser as rows
 import "../report"
 fn main() -> Result[I64, IoError] {
-    let path = argument(1)?
-    let key = argument(2)?
+    let args = process.args()
+    let path = args.get(0).ok_or(IoError.Argument)?
+    let key = args.get(1).ok_or(IoError.Argument)?
     let input = read_file(path.view(), 1048576)?
     match move rows.parse(input) {
         Ok(index) => {

@@ -392,8 +392,9 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
         pub type Wrapped=Wrapper
     "#,
     );
-    let mut text =
-        String::from("import \"numbers.vro\" as numbers\nfn main()->Result[I64,IoError]{\n");
+    let mut text = String::from(
+        "import std.process\nimport \"numbers.vro\" as numbers\nfn main()->Result[I64,IoError]{\n",
+    );
     let mut expected = String::new();
     for value in [i64::MIN, -1, 0, 1, i64::MAX] {
         for method in ["from", "wrapping_from", "saturating_from"] {
@@ -404,12 +405,13 @@ fn explicit_i64_conversions_preserve_values_effects_and_typed_success() {
         expected.push_str(&format!("{value}\n"));
     }
     text.push_str(r#"
+
         var number=1
         print_i64(I64.from({print_i64(2)?;number=3;number}))?
         print_i64(number)?
         match I64.try_from({print_i64(4)?;5}){Ok(n)=>{print_i64(n)?;()},Err(e)=>{print_i64(999)?;()}}
         match numbers.Wrapped.from(6){numbers.Wrapped.from(n)=>{print_i64(n)?;()}}
-        let dynamic=I64.from(argument(1)?.len())-1
+        let dynamic=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
         print_i64(I64.from(dynamic))?
         print_i64(I64.wrapping_from(dynamic))?
         print_i64(I64.saturating_from(dynamic))?
@@ -847,7 +849,7 @@ fn cli_forwards_non_utf8_program_arguments_without_parsing_them() {
     use std::ffi::OsString;
     use std::os::unix::ffi::OsStringExt;
     let directory = Directory::new();
-    let source = directory.write("main.vro", "fn main() -> Result[I64, IoError] { let data = argument(1)?\nprint_view(data.view())?\nOk(0) }");
+    let source = directory.write("main.vro", "import std.process\nfn main() -> Result[I64, IoError] { let data = process.args().get(0).ok_or(IoError.Argument)?\nprint_view(data.view())?\nOk(0) }");
     let argument = OsString::from_vec(b"-\xff".to_vec());
     let binary = directory.build_file(&source, "arguments");
     expect(
@@ -1039,9 +1041,10 @@ fn modular_shifts_and_rotations_reduce_only_nonnegative_counts() {
         let source = directory.write(
             &format!("{method}.vro"),
             format!(
-                r#"
+                r#"import std.process
+
             fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775807)}}
-            fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(argument(1)?.len())-1)}}
+            fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
             fn main()->Result[I64,IoError]{{
                 print_i64(left()?.{method}(right()?))?
                 print_i64(999)?
@@ -1204,9 +1207,10 @@ fn fallible_integer_operations_return_errors_without_poison_or_skipped_effects()
     );
 
     let mut source = format!(
-        r#"{HELPERS}
+        r#"import std.process
+{HELPERS}
         fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(-9223372036854775808)}}
-        fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(argument(1)?.len())-1)}}
+        fn right()->Result[I64,IoError]{{print_i64(2)?;Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1)}}
         fn main()->Result[I64,IoError]{{
     "#
     );
@@ -1310,9 +1314,10 @@ fn integer_arithmetic_policies_match_fixed_width_reference_and_preserve_evaluati
         let source = directory.write(
             &format!("{policy}-division.vro"),
             format!(
-                r#"
+                r#"import std.process
+
             fn left()->Result[I64,IoError]{{ print_i64(1)?; Ok(-9223372036854775808) }}
-            fn right()->Result[I64,IoError]{{ print_i64(2)?; Ok(I64.from(argument(1)?.len())-3) }}
+            fn right()->Result[I64,IoError]{{ print_i64(2)?; Ok(I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-3) }}
             fn main()->Result[I64,IoError]{{
                 print_i64(left()?.{policy}_div(right()?))?
                 print_i64(999)?
@@ -1420,11 +1425,12 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
         let source = directory.write(
             "shift.vro",
             format!(
-                r#"
+                r#"import std.process
+
             fn left()->Result[I64,IoError]{{print_i64(1)?;Ok(1)}}
             fn right(count:I64)->Result[I64,IoError]{{print_i64(2)?;Ok(count)}}
             fn main()->Result[I64,IoError]{{
-                let count=I64.from(argument(1)?.len())-1
+                let count=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1
                 print_i64(left()? {operator} right(count)?)?
                 Ok(0)
             }}
@@ -1469,9 +1475,10 @@ fn optimized_native_numeric_and_bounds_failures_are_defined_traps() {
     let directory = Directory::new();
     let source = directory.write(
         "remainder.vro",
-        r#"
+        r#"import std.process
+
         fn main()->Result[I64,IoError] {
-            let minus_one = if argument(0)?.len() > 0 {-1} else {-2}
+            let minus_one = if process.args().len() == 0 {-1} else {-2}
             print_i64(-9223372036854775808 % minus_one)?
             print_i64(9223372036854775807 % minus_one)?
             print_i64(-7 % 3)?
@@ -2126,9 +2133,10 @@ fn bounded_stdin_preserves_bytes_and_does_not_read_past_detection_byte() {
     let directory = Directory::new();
     let main = directory.write(
         "main.vro",
-        r#"import std.io.read_stdin
+        r#"import std.process
+import std.io.read_stdin
 fn main() -> Result[I64, IoError] {
-    let args = argument(1)?
+    let args = process.args().get(0).ok_or(IoError.Argument)?
     let limit = if args.at(0) == b'0' { 0 } else { 2 }
     match read_stdin(-1) {
         Err(IoError.TooLarge) => {},

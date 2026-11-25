@@ -1672,8 +1672,8 @@ without silently accepting LLVM poison/undefined arithmetic as source behavior.
 the invocation name. Construction and `args.len()` do not copy argument bytes
 or allocate. `args.get(index)` uses a zero-based `int` index and returns
 `Option[Bytes]`: `None` for a negative or out-of-range index, otherwise an owned
-copy of the selected argument's exact Unix bytes. The older `argument(index)`
-builtin still includes the invocation name at index zero.
+copy of the selected argument's exact Unix bytes. The invocation name is not
+exposed by this API.
 
 ## Decimal integer input
 
@@ -1741,7 +1741,6 @@ formed on error and no intermediate text scan, allocation, or borrow erasure occ
 | assert(condition) | Bool input, void on true; defined trap on false |
 | bytes() | Empty owned Bytes |
 | list() | Empty owned List[T], inferred from local constraints |
-| argument(index) | Result[Bytes,IoError], int index, executable at zero |
 | read_file(path,limit) | Result[Bytes,IoError], byte-view path/int limit |
 | print_view(view) | Result[void,IoError], exact bytes then flush |
 | print_i64(value) | Result[void,IoError], signed decimal plus LF then flush |
@@ -1756,8 +1755,9 @@ replace that surface, not add compatibility spellings. The accepted prelude's
 unqualified `print` exact-byte convenience is not implemented; the compiler exposes
 `print_view` and the typed decimal printers listed above.
 
-IoError variants are Argument, Open, Read, TooLarge, Write. Argument/path bytes are
-preserved on Unix. A negative or out-of-range argument index returns Argument.
+IoError variants are Argument, Open, Read, TooLarge, Write. Callers can use
+Argument when a required process argument is absent. Path bytes are preserved
+on Unix.
 File limits detect an excess byte rather than silently truncate. A negative limit,
 or limit+1 exceeding int.MAX or addressable storage, returns TooLarge before opening.
 An empty file succeeds with zero limit. The cap bounds accepted bytes, not peak memory.

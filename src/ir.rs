@@ -999,7 +999,6 @@ impl Builtin {
             "swap" => Self::Swap,
             "bytes" => Self::Bytes,
             "list" => Self::List,
-            "argument" => Self::Argument,
             "read_file" => Self::ReadFile,
             "print_view" => Self::PrintView,
             "print_i64" => Self::PrintI64,

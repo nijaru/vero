@@ -509,13 +509,14 @@ fn replacement_destroys_initialized_caller_subtrees_without_owning_the_slot() {
 #[test]
 fn native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context() {
     let directory = Directory::new();
-    directory.write("resource.vro",r#"
+    directory.write("resource.vro",r#"import std.process
+
 pub struct Resource{n:I64}
 impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
 impl Drop for Resource{fn drop(self:mut Resource)->void{let _=print_i64(self.n)}}
 pub struct Context{n:I64}
 impl Context{pub fn new()->Context{Context{n:0}}}
-impl Drop for Context{fn drop(self:mut Context)->void{match argument(1){Ok(b)=>{let _=print_view(b.view())},Err(_)=>{let _=print_view(b"missing")}}}}
+impl Drop for Context{fn drop(self:mut Context)->void{match process.args().get(0){Some(b)=>{let _=print_view(b.view())},.None=>{let _=print_view(b"missing")}}}}
 "#);
     let binary = directory.build(
         include_str!("../fixtures/drop/native_drop_crosses_errors_jumps_and_runtime_callbacks_with_context.vro"),

@@ -1,9 +1,11 @@
+import std.process
+
 
 struct Buffers{data:Bytes,items:List[I64]}
 fn grow(value:mut Buffers)->void{value.data.push(65);value.items.push(7)}
 fn through(target:mut Buffers)->void{grow(mut deref target)}
 fn main()->Result[I64,IoError]{
-    let empty=argument(1)?
+    let empty=process.args().get(0).ok_or(IoError.Argument)?
     print_i64(I64.from(empty.len()))?
     var value=Buffers{data:bytes(),items:list()}
     print_i64(I64.from(value.data.len()))?

@@ -78,11 +78,11 @@ fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
 #[test]
 fn integer_widths_execute_policies_inference_layouts_and_count_types() {
     let directory = Directory::new();
-    let mut source = String::new();
+    let mut source = String::from("import std.process\n");
     for (name, _, _) in TYPES {
         source.push_str(&format!("fn echo_{name}(n:{name})->{name}{{n}}\nfn bump_{name}(n:mut {name})->void{{deref n=n.wrapping_add(1)}}\nfn result_{name}(r:Result[{name},NumericError])->I64{{match r{{Ok(n)=>{{I64.wrapping_from(n)}},Err(e)=>{{match e{{NumericError.Overflow=>{{-101}},NumericError.ZeroDivisor=>{{-102}},NumericError.InvalidShift=>{{-103}},NumericError.OutOfRange=>{{-104}},NumericError.Inexact=>{{-105}}}}}}}}}}\n"));
     }
-    source.push_str("fn constrain(n:U8)->void{()}\nfn main()->Result[I64,IoError]{\nlet n=255\nlet sum=n.wrapping_add(1)\nif false{constrain(n)}\nprint_i64(I64.from(sum))?\nlet zero=I64.from(argument(1)?.len())-1\n");
+    source.push_str("fn constrain(n:U8)->void{()}\nfn main()->Result[I64,IoError]{\nlet n=255\nlet sum=n.wrapping_add(1)\nif false{constrain(n)}\nprint_i64(I64.from(sum))?\nlet zero=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1\n");
     let mut expected = String::from("0\n");
     macro_rules! cases {
         ($ty:ty, $name:literal) => {{
@@ -161,7 +161,7 @@ fn integer_widths_execute_policies_inference_layouts_and_count_types() {
 fn integer_conversions_check_mathematical_ranges_across_signedness_and_width() {
     let directory = Directory::new();
     let mut source = String::from(
-        "type Byte=U8\nfn main()->Result[I64,IoError]{let zero=I64.from(argument(1)?.len())-1\n",
+        "import std.process\ntype Byte=U8\nfn main()->Result[I64,IoError]{let zero=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1\n",
     );
     let mut expected = String::new();
     for (from, width, signed) in TYPES {
@@ -220,7 +220,7 @@ fn integer_conversions_check_mathematical_ranges_across_signedness_and_width() {
 #[test]
 fn integer_failures_trap_after_evaluation_without_backend_poison() {
     let directory = Directory::new();
-    let binary = directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(b\"A\")?;if mode==1{let n:I8=I8.from(127+mode-1);let _=n+1};if mode==2{let n:U8=U8.from(mode-2);let _=n-1};if mode==3{let n:I16=I16.from(-32768+mode-3);let _=-n};if mode==4{let n:I8=1;let count:I16=I16.from(mode+4);let _=n<<count};if mode==5{let n:U32=1;let count:I8=I8.from(4-mode);let _=n>>count};if mode==6{let n:U64=1;let divisor:U64=U64.from(mode-6);let _=n/divisor};if mode==7{let _=U8.from(249+mode)};if mode==8{let n:I8=1;let count:I16=I16.from(7-mode);let _=n.rotate_left(count)};Ok(0)}", "traps");
+    let binary = directory.build("import std.process\nfn main()->Result[I64,IoError]{let mode=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len());print_view(b\"A\")?;if mode==1{let n:I8=I8.from(127+mode-1);let _=n+1};if mode==2{let n:U8=U8.from(mode-2);let _=n-1};if mode==3{let n:I16=I16.from(-32768+mode-3);let _=-n};if mode==4{let n:I8=1;let count:I16=I16.from(mode+4);let _=n<<count};if mode==5{let n:U32=1;let count:I8=I8.from(4-mode);let _=n>>count};if mode==6{let n:U64=1;let divisor:U64=U64.from(mode-6);let _=n/divisor};if mode==7{let _=U8.from(249+mode)};if mode==8{let n:I8=1;let count:I16=I16.from(7-mode);let _=n.rotate_left(count)};Ok(0)}", "traps");
     for mode in 1..=8 {
         let output = Command::new(&binary)
             .arg("x".repeat(mode))

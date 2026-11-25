@@ -1,3 +1,5 @@
+import std.process
+
 
 struct Packet { data: Bytes, count: I64 }
 fn grow(var data: Bytes) -> Bytes {
@@ -37,7 +39,7 @@ fn rewrite(var view: ByteView) -> I64 {
 }
 fn fail(var data: Bytes) -> Result[Bytes, IoError] {
     data.push(1)
-    let unused = argument(9)?
+    let unused = process.args().get(8).ok_or(IoError.Argument)?
     Ok(move data)
 }
 fn main() -> Result[I64, IoError] {

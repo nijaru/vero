@@ -1,7 +1,9 @@
+import std.process
+
 fn left(value:F32)->F32{value+1.0}
 fn right(value:F32)->F32{value+2.0}
 fn main()->Result[I64,IoError]{
-    let mode=argument(1)?
+    let mode=process.args().get(0).ok_or(IoError.Argument)?
     let callback:fnptr(F32)->F32=if mode.len()>3{left}else{right}
     var value:F32=1.0
     var i=0

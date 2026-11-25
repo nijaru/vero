@@ -64,6 +64,7 @@ impl Module {
         match (self, name) {
             (Self::Core | Self::Option, "_trap") => Some(Builtin::Trap),
             (Self::Process, "_argument_count") => Some(Builtin::ArgumentCount),
+            (Self::Process, "_argument") => Some(Builtin::Argument),
             (Self::Io, "_read_stdin") => Some(Builtin::ReadStdin),
             (Self::Io, "_stdout_write_all") => Some(Builtin::StdoutWriteAll),
             (Self::Io, "_stderr_write_all") => Some(Builtin::StderrWriteAll),

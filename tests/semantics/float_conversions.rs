@@ -16,7 +16,7 @@ const INTEGERS: [(&str, u32, bool); 10] = [
     ("int", 64, true),
     ("uint", 64, false),
 ];
-const PRELUDE: &str = "fn code(e:NumericError)->I64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[I64,IoError]{let zero=I64.from(argument(1)?.len())-1\n";
+const PRELUDE: &str = "import std.process\nfn code(e:NumericError)->I64{match e{NumericError.OutOfRange=>{2},NumericError.Inexact=>{3},NumericError.Overflow=>{9},NumericError.ZeroDivisor=>{9},NumericError.InvalidShift=>{9}}}\nfn main()->Result[I64,IoError]{let zero=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len())-1\n";
 
 fn result_check(source: &mut String, operation: &str, expected: Result<&str, i64>) {
     let (ok, err) = match expected {
@@ -306,7 +306,7 @@ fn float_format_conversions_preserve_signed_values_errors_cleanup_and_operand_ef
     );
     let error = vero::compile(&hidden).err().expect("private numeric alias");
     assert!(error.contains("N003"), "{error}");
-    let binary=directory.build("fn main()->Result[I64,IoError]{let mode=I64.from(argument(1)?.len());print_view(b\"A\")?;let _=I8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(b\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
+    let binary=directory.build("import std.process\nfn main()->Result[I64,IoError]{let mode=I64.from(process.args().get(0).ok_or(IoError.Argument)?.len());print_view(b\"A\")?;let _=I8.from_trunc(effect(mode));print_view(b\"B\")?;Ok(0)}\nfn effect(mode:I64)->F64{let _=print_view(b\"E\");if mode==1{F64.NAN}else{if mode==2{128.0}else{-129.0}}}","float-trap");
     for argument in ["A", "AA", "AAA"] {
         expect(
             &Command::new(&binary).arg(argument).output().unwrap(),

@@ -8,7 +8,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn index(values:ref List[U8],data:ref Bytes,view:ByteView,index:int)->U8{let _=values[index];let _=data.at(index);view.at(index)}",
         "fn update(data:mut Bytes,index:int)->void{data.set(index,b'A')}",
         "fn slices(data:ref Bytes,view:ByteView,text:TextView,owned:ref Text,start:int,end:int)->void{let _=data.slice(start,end);let _=view.try_slice(start,end);let _=text.try_slice(start,end);let _=owned.try_slice(start,end)}",
-        "fn io(index:int,limit:int)->Result[void,IoError]{let path=argument(index)?;let _=read_file(path.view(),limit)?;Ok(())}",
+        "import std.process\nfn io(index:int,limit:int)->Result[void,IoError]{let path=process.args().get(index).ok_or(IoError.Argument)?;let _=read_file(path.view(),limit)?;Ok(())}",
         "fn reserve(data:mut Bytes,additional:int)->Result[void,AllocationError]{data.try_reserve(additional)}",
         "fn offset(error:Utf8Error)->int{match error{Utf8Error.InvalidSequence(offset)=>{offset}}}",
     ] {
@@ -22,7 +22,7 @@ fn collection_and_hosted_size_interfaces_use_native_int() {
         "fn wrong(data:ref List[U8],index:U64)->U8{data[index]}",
         "fn wrong(data:mut Bytes,index:U64)->void{data.set(index,0)}",
         "fn wrong(data:ByteView,start:U64)->void{let _=data.slice(start,start)}",
-        "fn wrong(index:U64)->void{let _=argument(index)}",
+        "import std.process\nfn wrong(index:U64)->void{let _=process.args().get(index)}",
         "fn wrong(limit:U64)->void{let _=read_file(b\"missing\",limit)}",
         "fn wrong(data:mut Bytes,additional:U64)->void{let _=data.try_reserve(additional)}",
     ] {

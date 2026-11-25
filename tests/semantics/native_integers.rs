@@ -128,9 +128,10 @@ fn main()->Result[void,IoError]{
 fn native_integer_traps_are_checked_before_poison_or_later_effects() {
     let directory = Directory::new();
     let binary = directory.build(
-        r#"
+        r#"import std.process
+
 fn main()->Result[void,IoError]{
-    let mode=int.from(argument(1)?.len())
+    let mode=int.from(process.args().get(0).ok_or(IoError.Argument)?.len())
     print_view(b"A")?
     if mode==1{let _=int.MAX+mode}
     if mode==2{let _=uint.MAX+uint.from(mode-1)}

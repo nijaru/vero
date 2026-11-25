@@ -252,15 +252,16 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     let directory = Directory::new();
     directory.write(
         "errors/failure-file.vro",
-        r#"
+        r#"import std.process
+
         pub struct Resource{n:I64}
         impl Resource{pub fn new(n:I64)->Resource{Resource{n:n}}}
         impl Drop for Resource{
             fn drop(self:mut Resource)->void{
                 let _=print_i64(self.n);
                 if self.n==1{
-                    match argument(1){
-                        Ok(b)=>{let _=print_view(b.view())},Err(e)=>{()}
+                    match process.args().get(0){
+                        Some(b)=>{let _=print_view(b.view())},.None=>{()}
                     }
                 }
             }
@@ -274,12 +275,13 @@ fn returned_errors_report_before_drop_with_the_hosted_context() {
     "#,
     );
     let binary = directory.build(
-        r#"
+        r#"import std.process
+
         import "errors/failure-file.vro" as application
         import "errors/failure-file.vro" as same
         fn main()->Result[void,application.Fault]{
             let local=application.Resource.new(0);
-            let count=match argument(1){Ok(b)=>{b.len()},Err(e)=>{0}};
+            let count=match process.args().get(0){Some(b)=>{b.len()},.None=>{0}};
             if count==0{Ok(())}else{Err(same.fail(count==2))}
         }
     "#,

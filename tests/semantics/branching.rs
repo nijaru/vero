@@ -108,7 +108,6 @@ fn public_builtin_names_have_one_reservation_and_resolution_contract() {
         "list",
         "replace",
         "swap",
-        "argument",
         "read_file",
         "print_view",
         "print_i64",
@@ -124,6 +123,9 @@ fn public_builtin_names_have_one_reservation_and_resolution_contract() {
         );
         check_source(&format!("fn main()->I64{{let {name}=7;{name}}}")).unwrap();
     }
+    check_source("fn argument()->I64{7}\nfn main()->I64{argument()}").unwrap();
+    rejects("fn main()->I64{let _=argument(0);0}", "N002");
+    rejects("fn main()->I64{let _=_argument(0);0}", "N002");
 }
 
 #[test]

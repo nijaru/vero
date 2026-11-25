@@ -10,10 +10,11 @@ fn native_traps_keep_the_operation_site_across_operands_and_imported_calls() {
         "math.vro",
         "pub fn add(left:I64,right:I64)->I64{\n    left+right\n}\n",
     );
-    let text = r#"import "math.vro" as math
+    let text = r#"import std.process
+import "math.vro" as math
 fn number(mark:I64,value:I64)->I64{let _=print_i64(mark);value}
 fn main()->Result[I64,IoError]{
-    let mode=argument(1)?.len()
+    let mode=process.args().get(0).ok_or(IoError.Argument)?.len()
     if mode==1{let _=math.add(number(1,9223372036854775807),number(2,1))}
     else{let _=number(1,9223372036854775807)+number(2,1)}
     Ok(0)

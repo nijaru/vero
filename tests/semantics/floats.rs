@@ -54,7 +54,7 @@ fn floating_literals_share_whole_function_constraints_without_runtime_casts() {
 fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
     let directory = Directory::new();
     let mut source = String::from(
-        "fn main()->Result[I64,IoError]{\nlet delta:F32=if argument(1)?.len()==1{0.0}else{1.0}\n",
+        "import std.process\nfn main()->Result[I64,IoError]{\nlet delta:F32=if process.args().get(0).ok_or(IoError.Argument)?.len()==1{0.0}else{1.0}\n",
     );
     let mut assertions = Vec::new();
     source.push_str("let halfway:F32=1.0000000596046448+delta\nlet even:F32=1.000000059604644775390625\nlet below:F32=1.0000000596046447\nlet large:F32=0x10000000000000000000000000+delta\n");
@@ -84,7 +84,7 @@ fn selected_formats_round_directly_and_execute_ieee_values_without_fusion() {
             "0.9999999999999997779553950749686919152736663818359375",
         ),
     ] {
-        source.push_str(&format!("{{let zero:{kind}=if argument(1)?.len()==1{{0.0}}else{{1.0}}\nlet x:{kind}=1.25+zero\nlet y:{kind}=-2.5\nlet negative_zero:{kind}=-(1e-9999)\nlet inf:{kind}=1.0/negative_zero\nlet nan:{kind}=0.0/zero\nlet tiny:{kind}={normal}/2.0\nlet a:{kind}={a}+zero\nlet b:{kind}={b}\nlet unfused=a*b-1.0\nlet fused=a.mul_add(b,-1.0)\n"));
+        source.push_str(&format!("{{let zero:{kind}=if process.args().get(0).ok_or(IoError.Argument)?.len()==1{{0.0}}else{{1.0}}\nlet x:{kind}=1.25+zero\nlet y:{kind}=-2.5\nlet negative_zero:{kind}=-(1e-9999)\nlet inf:{kind}=1.0/negative_zero\nlet nan:{kind}=0.0/zero\nlet tiny:{kind}={normal}/2.0\nlet a:{kind}={a}+zero\nlet b:{kind}={b}\nlet unfused=a*b-1.0\nlet fused=a.mul_add(b,-1.0)\n"));
         for condition in [
             "x+y == -1.25",
             "x-y == 3.75",

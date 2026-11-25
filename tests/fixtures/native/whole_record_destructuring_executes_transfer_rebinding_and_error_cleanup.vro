@@ -1,10 +1,12 @@
+import std.process
+
 
 struct Packet{bytes:Bytes,rows:List[Bytes],count:I64}
 struct Both['a]{p:mut[a] I64,c:mut[a] I64}
 struct Handle['a]{p:mut[a] I64}
 fn packet()->Packet{var buffer=bytes();buffer.push(65);var rows:List[Bytes]=list();var row=bytes();row.push(66);rows.push(move row);Packet{bytes:move buffer,rows:move rows,count:5}}
 fn split(packet:Packet)->Bytes{let Packet{count:_,rows:_,bytes}=move packet;bytes}
-fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=argument(999)?;Ok(count+I64.from(arg.len()))}
+fn early(packet:Packet)->Result[I64,IoError]{let Packet{rows:_,bytes:_,count}=move packet;let arg=process.args().get(998).ok_or(IoError.Argument)?;Ok(count+I64.from(arg.len()))}
 fn rebind['a](h:Handle['a])->I64{var Handle{p}=move h;var n=7;p=mut n;deref p}
 fn main()->Result[I64,IoError]{
     let bytes=split(packet())

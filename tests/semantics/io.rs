@@ -6,25 +6,26 @@ use support::{Directory, expect};
 #[test]
 fn io_numeric_signatures_distinguish_native_counts_from_fixed_widths() {
     for body in [
-        "let index:int=-1;let _=argument(index)",
+        "let index:int=-1;let _=process.args().get(index)",
         "let limit:int=-1;let _=read_file(b\"missing\",limit)",
         "let _=print_u64(18446744073709551615)",
-        "let source:I64=-1;let _=argument(int.from(source))",
+        "let source:I64=-1;let _=process.args().get(int.from(source))",
         "let source:I64=-1;let _=read_file(b\"missing\",int.from(source))",
     ] {
-        vero::check_source(&format!("fn main()->void{{{body};()}}")).unwrap();
+        vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}")).unwrap();
     }
     for body in [
-        "let index:U64=1;let _=argument(index)",
+        "let index:U64=1;let _=process.args().get(index)",
         "let limit:U64=1;let _=read_file(b\"missing\",limit)",
-        "let source:I64=1;let _=argument(source)",
+        "let source:I64=1;let _=process.args().get(source)",
         "let source:I64=1;let _=read_file(b\"missing\",source)",
         "let source:I64=1;let _=print_u64(source)",
         "let source:U64=1;let _=print_i64(source)",
     ] {
-        let error = vero::check_source(&format!("fn main()->void{{{body};()}}"))
-            .err()
-            .unwrap_or_else(|| panic!("accepted: {body}"));
+        let error =
+            vero::check_source(&format!("import std.process\nfn main()->void{{{body};()}}"))
+                .err()
+                .unwrap_or_else(|| panic!("accepted: {body}"));
         assert_eq!(error.code, "T001", "{}: {body}", error.message);
     }
 }
@@ -61,7 +62,10 @@ fn native_negative_dynamic_io_counts_return_typed_errors() {
     let directory = Directory::new();
     let empty = directory.write("empty.txt", "");
     for (operation, negative) in [
-        ("argument(index)".to_owned(), b"argument".as_slice()),
+        (
+            "process.args().get(index).ok_or(IoError.Argument)".to_owned(),
+            b"argument".as_slice(),
+        ),
         (
             format!("read_file(b\"{}\",index)", empty.display()),
             b"limit".as_slice(),
@@ -69,13 +73,14 @@ fn native_negative_dynamic_io_counts_return_typed_errors() {
     ] {
         let binary = directory.build(
             &format!(
-                r#"
+                r#"import std.process
+
 fn checked(index:int)->Result[void,IoError]{{
     let _={operation}?
     Ok(())
 }}
 fn main()->Result[I64,IoError]{{
-    let index=argument(1)?.len()-1
+    let index=process.args().get(0).ok_or(IoError.Argument)?.len()-1
     match checked(index){{Ok(_)=>{{print_view(b"accepted")?}},Err(error)=>{{
         match error{{
             IoError.Argument=>{{print_view(b"argument")?}},

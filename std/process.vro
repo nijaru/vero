@@ -21,7 +21,7 @@ impl Args {
         if index < 0 or index >= self.count {
             return None
         }
-        match argument(index + 1) {
+        match _argument(index + 1) {
             Ok(value) => {
                 Some(value)
             },
