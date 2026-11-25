@@ -13,3 +13,15 @@ pub fn equal(left: ByteView, right: ByteView) -> Bool {
     }
     true
 }
+
+# Split at the first separator byte, excluding it from both views.
+pub fn split_once['a](input: ByteView['a], separator: U8) -> Option[(ByteView['a], ByteView['a])] {
+    var offset: int = 0
+    while offset < input.len() {
+        if input.at(offset) == separator {
+            return Some((input.slice(0, offset), input.slice(offset + 1, input.len())))
+        }
+        offset = offset + 1
+    }
+    None
+}

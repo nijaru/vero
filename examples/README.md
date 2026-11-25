@@ -169,6 +169,22 @@ is written once, and both original buffers become reusable. Other cases exercise
 post-hook variant swaps, nested lists, whole opaque owners, retained independent
 views, and temporary-backed cleanup.
 
+## Summarize a log by level
+
+[`log-summary`](log-summary/app/main.vro) counts log records by level in order of
+first occurrence. Each line starts with a nonempty uppercase ASCII level and one
+space; the remaining bytes may be empty. The final line need not end in LF.
+
+```sh
+printf 'INFO connected\nWARN slow request\nINFO disconnected\n' |
+  vero run --project examples/log-summary/vero.toml -- -
+```
+
+This prints `INFO` then `WARN`, with counts 2 and 1 separated from the levels by tabs.
+Pass a file path instead of `-` to read a file. The input limit is 1 MiB. Malformed
+records report a one-based line number on stderr and exit 2 without a partial report.
+The map's keys borrow from the input; neither splitting nor grouping copies the keys.
+
 ## Count CSV rows by column
 
 The [CSV report](csv-report/app/main.vro) reads a CSV with a header and counts

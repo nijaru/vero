@@ -1911,6 +1911,52 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn log_summary_counts_levels_and_reports_invalid_lines() {
+    let project =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/log-summary/vero.toml");
+    let directory = Directory::new();
+    let executable = directory.as_ref().join("log-summary");
+    expect(
+        &cli()
+            .args(["build", "--project"])
+            .arg(project)
+            .arg("-o")
+            .arg(&executable)
+            .output()
+            .unwrap(),
+        0,
+        b"",
+        b"",
+    );
+    let run = |input: &str| {
+        let path = directory.write("input.log", input);
+        Command::new(&executable).arg(path).output().unwrap()
+    };
+    expect(
+        &run("INFO one\nWARN two\nINFO \nERROR no final LF"),
+        0,
+        b"INFO\t2\nWARN\t1\nERROR\t1\n",
+        b"",
+    );
+    expect(&run(""), 0, b"", b"");
+    for record in ["", "WARN", " WARN", "bad message", "IN\tFO message"] {
+        expect(
+            &run(&format!("INFO one\n{record}\n")),
+            2,
+            b"",
+            b"invalid log record on line 2\n",
+        );
+    }
+    let input = directory.write("stdin.log", "WARN a\nWARN b\n");
+    let pipe = Command::new(executable)
+        .arg("-")
+        .stdin(fs::File::open(input).unwrap())
+        .output()
+        .unwrap();
+    expect(&pipe, 0, b"WARN\t2\n", b"");
+}
+
+#[test]
 fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/csv-report");
     let directory = Directory::new();

@@ -1764,6 +1764,11 @@ contents. It does not require shared backing storage, decode UTF-8, or allocate.
 Unequal lengths reject immediately; otherwise comparison stops at the first
 unequal byte. It is not a constant-time comparison.
 
+`std.bytes.split_once(input, separator)` returns `Some((before, after))` at the
+first matching byte or `None` if absent. It excludes the separator, allows empty
+parts, and scans at most the input length. Both views borrow from `input` with
+its origin; there is no allocation, copying, or UTF-8 decoding.
+
 Double-quoted text literals are static UTF-8 TextView; `b"..."` literals are static
 ByteView. Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,
 and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byte
