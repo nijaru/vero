@@ -282,7 +282,7 @@ impl Flow {
             ExprKind::Bracket { base, arguments } if self.indices.contains(&expression.span) => {
                 let metadata = self.index_metadata_places.get(&expression.span);
                 if let Some(place) = metadata {
-                    live.demand(place.local, &place.fields);
+                    live.demand_at(place.local, &place.fields, expression.span);
                 }
                 let current_slot = metadata.is_some();
                 for arg in arguments.terms.iter().rev() {
@@ -317,7 +317,7 @@ impl Flow {
         match &expression.kind {
             ExprKind::Name(_) => {
                 if let Some(id) = self.local(expression) {
-                    live.use_local(id);
+                    live.demand_at(id, &[], expression.span);
                 }
                 live
             }
@@ -328,7 +328,7 @@ impl Flow {
             | ExprKind::Try(inner) => self.expression(inner, live),
             ExprKind::Field(inner, _) => {
                 if let Some(place) = self.local_places.get(&expression.span) {
-                    live.demand(place.local, &place.fields);
+                    live.demand_at(place.local, &place.fields, expression.span);
                     self.address(expression, live)
                 } else {
                     self.expression(inner, live)
@@ -337,7 +337,7 @@ impl Flow {
             ExprKind::Bracket { base, .. } => {
                 if self.indices.contains(&expression.span) {
                     if let Some(place) = self.local_places.get(&expression.span) {
-                        live.demand(place.local, &place.fields);
+                        live.demand_at(place.local, &place.fields, expression.span);
                     }
                     self.address(expression, live)
                 } else {
@@ -840,6 +840,14 @@ mod tests {
             BTreeMap::new(),
             BTreeMap::new(),
         );
+        for live in flow
+            .after
+            .values_mut()
+            .chain(flow.headers.values_mut())
+            .chain(flow.exits.values_mut())
+        {
+            live.erase_witnesses();
+        }
         Ok(flow)
     }
 

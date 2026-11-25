@@ -643,19 +643,45 @@ impl<'a> FunctionChecker<'a> {
                     "B002",
                     "live loan prevents conflicting storage access; end the conflicting loan before this use",
                 );
-                return Err(
-                    match value.loans.iter().find_map(|&loan| {
-                        self.loans
-                            .places([loan])
-                            .iter()
-                            .any(|target| places.iter().any(|place| target.overlaps(place)))
-                            .then(|| self.loans.origin(loan))
-                            .flatten()
-                    }) {
-                        Some(origin) => diagnostic.related(origin, "conflicting loan created here"),
-                        None => diagnostic,
-                    },
-                );
+                let diagnostic = match value.loans.iter().find_map(|&loan| {
+                    self.loans
+                        .places([loan])
+                        .iter()
+                        .any(|target| places.iter().any(|place| target.overlaps(place)))
+                        .then(|| self.loans.origin(loan))
+                        .flatten()
+                }) {
+                    Some(origin) => diagnostic.related(origin, "conflicting loan created here"),
+                    None => diagnostic,
+                };
+                let use_site = self.live.locals().find_map(|&local| {
+                    let state = self.states.get(&local)?;
+                    if !state.may_own(local, &self.capabilities) {
+                        return None;
+                    }
+                    state.borrowing.components().find_map(|(path, _)| {
+                        let site = self.live.site(local, path)?;
+                        // E.g. an indexed write can also use its own descriptor;
+                        // do not label the conflicting operation as a later use.
+                        if site.source == span.source
+                            && site.start >= span.start
+                            && site.end <= span.end
+                        {
+                            return None;
+                        }
+                        state
+                            .borrowing
+                            .positions_at(path)
+                            .any(|held| held == &position)
+                            .then_some(site)
+                    })
+                });
+                return Err(match use_site {
+                    Some(site) => {
+                        diagnostic.related(site, "this use keeps the conflicting loan live")
+                    }
+                    None => diagnostic,
+                });
             }
             self.proofs.accesses.push(authority::Access {
                 kind: authority::Requirement::Authority,

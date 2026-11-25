@@ -171,9 +171,40 @@ fn loan_note_selects_an_overlapping_candidate() {
     let error = check_source(source).err().unwrap();
     assert_eq!(error.code, "B002");
     assert_eq!(error.span.start, source.find("b=1").unwrap());
-    assert_eq!(error.related.len(), 1, "{error:?}");
+    assert_eq!(error.related.len(), 2, "{error:?}");
     assert_eq!(error.related[0].message, "conflicting loan created here");
     assert_eq!(error.related[0].span.start, source.find("mut b").unwrap());
+    assert_eq!(
+        error.related[1].span.start,
+        source.find("deref p").unwrap() + "deref ".len()
+    );
+}
+
+#[test]
+fn loan_note_points_to_the_demanded_view_not_a_later_sibling_use() {
+    let source = "struct Views['a,'b]{first:ByteView['a],other:ByteView['b]};fn f()->int{var data=bytes();let other=bytes();let v=Views{first:data.view(),other:other.view()};data.push(66);v.first.len()+v.other.len()}";
+    let error = check_source(source).err().unwrap();
+    assert_eq!(error.code, "B002");
+    let use_note = error
+        .related
+        .iter()
+        .find(|note| note.message.contains("this use keeps"))
+        .unwrap();
+    assert_eq!(&source[use_note.span.start..use_note.span.end], "v.first");
+}
+
+#[test]
+fn loan_note_can_point_back_to_a_use_on_the_next_iteration() {
+    let source = "fn f(flag:Bool)->void{var data=bytes();let v=data.view();while flag{let _=v.len();data.push(66)}}";
+    let error = check_source(source).err().unwrap();
+    assert_eq!(error.code, "B002");
+    let note = error
+        .related
+        .iter()
+        .find(|note| note.message.contains("this use keeps"))
+        .unwrap();
+    assert_eq!(note.span.start, source.find("v.len()").unwrap());
+    assert!(note.span.start < error.span.start);
 }
 
 #[test]

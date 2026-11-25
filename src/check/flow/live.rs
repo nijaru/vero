@@ -3,18 +3,37 @@ use crate::ir::{
     borrowing::{Borrowing, Component},
     capabilities::Position,
 };
+use crate::source::Span;
 use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Need {
+    #[default]
+    Dead,
+    #[cfg(test)]
+    Synthetic,
+    Use(Span),
+}
+
+impl Need {
+    fn site(self) -> Option<Span> {
+        match self {
+            Self::Use(span) => Some(span),
+            _ => None,
+        }
+    }
+}
 
 // Unmentioned children inherit the default. Overrides represent both selected
 // subtrees and whole-value demand minus overwritten fields without type expansion.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Demand {
-    default: bool,
+    default: Need,
     children: BTreeMap<Component, Demand>,
 }
 
 impl Demand {
-    fn uniform(default: bool) -> Self {
+    fn uniform(default: Need) -> Self {
         Self {
             default,
             children: BTreeMap::new(),
@@ -22,7 +41,7 @@ impl Demand {
     }
 
     fn any(&self) -> bool {
-        self.default || self.children.values().any(Self::any)
+        self.default != Need::Dead || self.children.values().any(Self::any)
     }
 
     fn wants(&self, path: &[Component]) -> bool {
@@ -32,10 +51,23 @@ impl Demand {
         };
         self.children
             .get(head)
-            .map_or(self.default, |child| child.wants(tail))
+            .map_or(self.default != Need::Dead, |child| child.wants(tail))
     }
 
-    fn set(&mut self, path: &[Component], wanted: bool) {
+    fn site(&self, path: &[Component]) -> Option<Span> {
+        let Some((head, tail)) = path.split_first() else {
+            return self
+                .default
+                .site()
+                .or_else(|| self.children.values().find_map(|child| child.site(&[])));
+        };
+        match self.children.get(head) {
+            Some(child) => child.site(tail),
+            None => self.default.site(),
+        }
+    }
+
+    fn set(&mut self, path: &[Component], wanted: Need) {
         let Some((head, tail)) = path.split_first() else {
             *self = Self::uniform(wanted);
             return;
@@ -52,7 +84,8 @@ impl Demand {
 
     fn union(&mut self, other: &Self) {
         let old_default = self.default;
-        self.default |= other.default;
+        // Select a deterministic representative at control-flow joins.
+        self.default = self.default.max(other.default);
         let keys = self
             .children
             .keys()
@@ -84,12 +117,31 @@ impl Live {
         Self::default()
     }
 
-    pub fn demand(&mut self, local: usize, path: &[Component]) {
-        self.0.entry(local).or_default().set(path, true);
+    pub fn demand_at(&mut self, local: usize, path: &[Component], span: Span) {
+        self.0.entry(local).or_default().set(path, Need::Use(span));
     }
 
+    #[cfg(test)]
     pub fn use_local(&mut self, local: usize) {
-        self.demand(local, &[]);
+        self.0.entry(local).or_default().set(&[], Need::Synthetic);
+    }
+
+    pub fn site(&self, local: usize, path: &[Component]) -> Option<Span> {
+        self.0.get(&local)?.site(path)
+    }
+
+    #[cfg(test)]
+    pub fn erase_witnesses(&mut self) {
+        fn erase(demand: &mut Demand) {
+            if demand.default != Need::Dead {
+                demand.default = Need::Synthetic;
+            }
+            demand.children.retain(|_, child| {
+                erase(child);
+                !child.children.is_empty() || child.default != demand.default
+            });
+        }
+        self.0.values_mut().for_each(erase);
     }
 
     pub fn remove(&mut self, local: &usize) {
@@ -101,7 +153,7 @@ impl Live {
         // Reference/unknown addresses are never represented as local field paths.
         assert!(path.iter().all(|part| matches!(part, Component::Field(_))));
         if let Some(demand) = self.0.get_mut(&local) {
-            demand.set(path, false);
+            demand.set(path, Need::Dead);
             if !demand.any() {
                 self.0.remove(&local);
             }
@@ -143,6 +195,7 @@ impl Live {
     }
 }
 
+#[cfg(test)]
 impl<const N: usize> From<[usize; N]> for Live {
     fn from(locals: [usize; N]) -> Self {
         let mut live = Self::new();
@@ -168,8 +221,11 @@ mod tests {
         assert!(demand.wants(&[Field(0)]));
         assert!(demand.wants(&[]));
         live.kill(0, &[Field(1)]);
-        assert_eq!(live.0[&0].children[&Field(1)], Demand::uniform(false));
-        live.demand(0, &[Field(1)]);
+        assert_eq!(live.0[&0].children[&Field(1)], Demand::uniform(Need::Dead));
+        live.0
+            .get_mut(&0)
+            .unwrap()
+            .set(&[Field(1)], Need::Synthetic);
         assert_eq!(live, Live::from([0]));
         live.kill(0, &[]);
         assert!(live.is_empty());
@@ -180,7 +236,10 @@ mod tests {
         let mut all_but_left = Live::from([0]);
         all_but_left.kill(0, &[Field(0)]);
         let mut left = Live::new();
-        left.demand(0, &[Field(0), Element]);
+        left.0
+            .entry(0)
+            .or_default()
+            .set(&[Field(0), Element], Need::Synthetic);
         let mut forward = all_but_left.clone();
         forward.union(&left);
         left.union(&all_but_left);
@@ -191,7 +250,11 @@ mod tests {
         let stable = forward.clone();
         forward.union(&stable);
         assert_eq!(forward, stable);
-        forward.demand(0, &[Field(0)]);
+        forward
+            .0
+            .get_mut(&0)
+            .unwrap()
+            .set(&[Field(0)], Need::Synthetic);
         assert_eq!(forward, Live::from([0]));
     }
 }

@@ -64,7 +64,9 @@ once per written pattern through loop replay or alternative continuations.
 Constant-shadowing diagnostics remain unimplemented with named constants and const
 parameters; if-let/while-let and their warnings are also not supported.
 
-Diagnostics include bounded source excerpts and causal move/loan notes. Loops report
+Diagnostics include bounded source excerpts and causal move/loan notes. When a
+conflicting loan is directly retained by a local's live value, the checker can
+also point to a use that keeps it live, including across a loop backedge. Loops report
 an unused source expression once, not once per checker replay. Location labels retain
 byte columns; caret padding expands tabs at four-column stops and uses Unicode scalar
 cell widths. This display policy does not change byte-based source spans.
