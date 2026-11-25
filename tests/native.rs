@@ -2016,6 +2016,8 @@ fn csv_report_groups_equivalent_fields_and_rejects_ragged_rows() {
         b"sum overflow on record 3\n",
     );
 
+    let trailing = directory.write("trailing-empty.csv", "id,team\n1,\n2,");
+    expect(&report(&trailing, "team"), 0, b"value,count\n\"\",2\n", b"");
     let invalid_field = directory.write("bad-quote.csv", "team,amount\na\"b,1\n");
     expect(
         &report(&invalid_field, "team"),

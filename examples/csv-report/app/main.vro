@@ -15,21 +15,38 @@ enum ReportError {
     Allocation(AllocationError)
 }
 
-fn read_field['a](input: ByteView['a], offset: int) -> Result[Field['a], ReportError] {
-    Ok(field(input, offset) catch error => {
+struct RowFields['a] {
+    input: ByteView['a],
+    offset: int,
+    pending: Bool,
+}
+
+impl ['a] RowFields['a] {
+    fn next(self: mut RowFields['a]) -> Result[Option[Field['a]], ReportError] {
+        if not self.pending {
+            return Ok(None)
+        }
+        let value = field(self.input, self.offset) catch error => {
             return Err(ReportError.Syntax(error))
-        })
+        }
+        self.offset = value.next
+        # A comma promises another field, even at end of input.
+        self.pending = match value.separator {
+            Separator.Comma => true,
+            _ => false,
+        }
+        Ok(Some(value))
+    }
 }
 
 fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportError] {
-    var offset: int = 0
     var width: int = 0
     var selected: int = -1
     if input.len() == 0 {
         return Err(ReportError.MissingColumn)
     }
-    loop {
-        let value = read_field(input, offset)?
+    var fields = RowFields {input, offset: 0, pending: true}
+    while let Some(value) = fields.next()? {
         if value.equals(column) {
             if selected >= 0 {
                 return Err(ReportError.DuplicateColumn)
@@ -37,16 +54,11 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
             selected = width
         }
         width = width + 1
-        offset = value.next
-        if let Separator.Comma = value.separator {
-            continue
-        }
-        break
     }
     if selected < 0 {
         return Err(ReportError.MissingColumn)
     }
-    Ok((offset, width, selected))
+    Ok((fields.offset, width, selected))
 }
 
 # A negative value index selects the row count instead of a sum.
@@ -58,21 +70,17 @@ fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, val
         var index: int = 0
         var key: ByteView['a] = b""
         var number: ByteView = b""
-        loop {
-            let value = read_field(input, offset)?
+        var fields = RowFields {input, offset, pending: true}
+        while let Some(value) = fields.next()? {
             if index == selected {
                 key = value.quoted_body()
             }
             if index == value_index {
                 number = value.quoted_body()
             }
-            offset = value.next
             index = index + 1
-            if let Separator.Comma = value.separator {
-                continue
-            }
-            break
         }
+        offset = fields.offset
         if index != width {
             return Err(ReportError.WrongWidth(row))
         }
