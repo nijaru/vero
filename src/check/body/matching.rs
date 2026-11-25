@@ -165,7 +165,9 @@ impl FunctionChecker<'_> {
                 unreachable!("retained match head");
             };
             self.cleanup_regions
-                .promote_support(|owner| *owner == super::cleanup::Owner::Temporary(slot));
+                .promote_support(result_region + 1, |owner| {
+                    *owner == super::cleanup::Owner::Temporary(slot)
+                });
         }
         value.place = Some(whole.clone());
         let mut borrow = None;
@@ -415,6 +417,11 @@ impl FunctionChecker<'_> {
             })
             .map(|arm| arm.body.tail.as_ref().map(|tail| &tail.borrowing))
             .collect::<Vec<_>>();
+        // Every continuing candidate completed the head checkpoint. Do not seed
+        // the join with its former owners: catch success promoted support,
+        // while failure destroyed it.
+        let mut before = before;
+        before.cleanup_regions.take(head.region);
         let borrowing = self.join(&before, &paths, span, &results, Some(&ty));
         // Selected paths already completed the head; a noncontinuing join
         // only retires its bookkeeping, without running hypothetical cleanup.
@@ -534,6 +541,16 @@ impl FunctionChecker<'_> {
         self.active_values.truncate(head.values);
         self.live = self.flow.after[&plan.syntax.pattern.span].clone();
         self.discard_pattern(&bindings, candidate.span, reachable && continuing)?;
+        let retain_catch_support =
+            !head.retain_support && candidate.test == MatchTest::Variant(ir::Tag::Ok);
+        if retain_catch_support {
+            let ir::PlaceRoot::Temporary(slot) = head.whole.root else {
+                unreachable!("retained catch head");
+            };
+            self.cleanup_regions.promote_support(head.region, |owner| {
+                *owner == super::cleanup::Owner::Temporary(slot)
+            });
+        }
         // Bindings belong to the arm above this head region. Failed tests and
         // false guards retain the whole head; only selection completes it.
         let owners = self.cleanup_regions.take(head.region);
@@ -616,6 +633,7 @@ impl FunctionChecker<'_> {
                 test: candidate.test,
                 tests: plan.tests.clone(),
                 reachable,
+                retain_catch_support,
                 bindings,
                 guard,
                 next_pattern: vec![],

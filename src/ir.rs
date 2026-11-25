@@ -1152,6 +1152,8 @@ pub(crate) struct DeclarationCandidate {
 }
 
 pub(crate) struct Arm {
+    // Success of a catch retains operand support; failure completes the checkpoint.
+    pub retain_catch_support: bool,
     pub test: MatchTest,
     pub tests: Vec<PatternTest>,
     pub reachable: bool,

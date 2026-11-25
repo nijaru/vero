@@ -131,8 +131,7 @@ impl<T> Regions<T> {
 
     // Move supporting owners into the enclosing expression, retaining the
     // acquired head in its checkpoint. Preserve registration order in both.
-    pub fn promote_support(&mut self, mut is_head: impl FnMut(&T) -> bool) {
-        let head_region = self.len() - 1;
+    pub fn promote_support(&mut self, head_region: usize, mut is_head: impl FnMut(&T) -> bool) {
         for owner in self.take(head_region) {
             let region = if is_head(&owner) {
                 head_region
@@ -141,6 +140,14 @@ impl<T> Regions<T> {
             };
             self.register_in(region, owner);
         }
+    }
+
+    pub fn owner_count(&self, region: usize) -> usize {
+        self.regions[region].len()
+    }
+
+    pub fn split_owners(&mut self, region: usize, at: usize) -> Vec<T> {
+        self.regions[region].split_off(at)
     }
 
     pub fn pop(&mut self) -> Vec<T> {

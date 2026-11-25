@@ -403,6 +403,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
             retain_support: true,
             arms: vec![
                 Arm {
+                    retain_catch_support: false,
                     test: crate::ir::MatchTest::Variant(Tag::Ok),
                     tests: vec![],
                     guard: None,
@@ -419,6 +420,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
                     body: body(vec![]),
                 },
                 Arm {
+                    retain_catch_support: false,
                     test: crate::ir::MatchTest::Variant(Tag::Err),
                     tests: vec![],
                     guard: None,

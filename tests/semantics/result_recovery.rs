@@ -646,7 +646,7 @@ fn catch_rejects_selective_patterns_unknown_components_and_implicit_extraction()
 }
 
 #[test]
-fn catch_does_not_extend_head_owners_to_preserve_forwarded_views() {
+fn successful_catch_retains_support_but_cannot_extend_the_expression() {
     let prefix = "struct Holder{n:I64};impl Holder{fn read(self:ref Holder)->Result[ref I64,Never]{Ok(ref self.n)}}";
     check_source(&format!(
         "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read()?)}}"
@@ -654,12 +654,78 @@ fn catch_does_not_extend_head_owners_to_preserve_forwarded_views() {
     .unwrap_or_else(|error| {
         panic!("ordinary extraction should keep its expression region: {error:?}")
     });
-    let error = check_source(&format!(
+    check_source(&format!(
         "{prefix}\nfn main()->I64{{deref ((Holder{{n:1}}).read() catch _=>{{loop{{}}}})}}"
     ))
-    .err()
-    .expect("catch must destroy the unnamed owner before forwarding its view");
+    .unwrap();
+    let error = check_source(&format!(
+        "{prefix}\nfn main()->I64{{let view=(Holder{{n:1}}).read() catch _=>{{loop{{}}}};deref view}}"
+    )).err().expect("catch must not extend the initializer's backing owner");
     assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
+}
+
+#[test]
+fn native_catch_cleans_failure_before_recovery_and_success_after_consumption() {
+    let source = r#"
+struct Guard['a] { count: mut[a] I64, value: I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Guard['a]) {
+        deref self.count = deref self.count + 1
+        let _ = print_i64(9)
+    }
+}
+impl['a] Guard['a] {
+    fn attempt(self: ref Guard['a], good: Bool) -> Result[ref I64, void] {
+        if good { Ok(ref self.value) } else { Err(()) }
+    }
+    fn ready(self: ref Guard['a], good: Bool) -> Result[I64, void] {
+        if good { Ok(self.value) } else { Err(()) }
+    }
+}
+fn observe(value: ref I64) -> Result[I64, IoError] {
+    print_i64(deref value)?
+    Ok(deref value)
+}
+fn run(good: Bool) -> Result[I64, IoError] {
+    var count: I64 = 0
+    let result = observe((Guard { count: mut count, value: 7 }).attempt(good) catch _ => {
+        print_i64(count)?
+        return Ok(42)
+    })?
+    print_i64(count)?
+    Ok(result)
+}
+fn continuing_recovery(good: Bool) -> Result[I64, IoError] {
+    var count: I64 = 0
+    let result = (Guard { count: mut count, value: 7 }).ready(good) catch _ => {
+        print_i64(count)?
+        42
+    }
+    print_i64(result)?
+    print_i64(count)?
+    Ok(result)
+}
+fn main() -> Result[I64, IoError] {
+    let _ = run(true)?
+    let _ = run(false)?
+    let _ = continuing_recovery(true)?
+    let _ = continuing_recovery(false)?
+    Ok(0)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "catch-support");
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"7\n9\n1\n9\n1\n9\n7\n1\n9\n1\n42\n1\n",
+        b"",
+    );
+    let conflict = source.replace(
+        "})?\n    print_i64(count)?",
+        "})? + count\n    print_i64(count)?",
+    );
+    assert_eq!(check_source(&conflict).err().unwrap().code, "B002");
 }
 
 #[test]

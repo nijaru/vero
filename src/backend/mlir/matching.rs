@@ -13,13 +13,12 @@ impl Emitter<'_, '_> {
         ty: &Ty,
     ) -> Option<Value> {
         // The result outlives the head, including when it owns a Drop value.
-        let output = (ty != &Ty::Never).then(|| self.slot(ty, !retain_support));
+        let output = (ty != &Ty::Never).then(|| self.slot(ty, false));
         self.push_region();
         let result =
             self.matching_head(value, dereferences, consuming, arms, output, retain_support);
         self.pop_region(false);
-        if retain_support
-            && let Some(output) = &result
+        if let Some(output) = &result
             && output.needs_cleanup()
         {
             self.regions.register(output.clone());
@@ -47,7 +46,7 @@ impl Emitter<'_, '_> {
         let scrutinee = self.expr(input)?;
         if retain_support {
             self.regions
-                .promote_support(|owner| owner.ptr == scrutinee.ptr);
+                .promote_support(head_region, |owner| owner.ptr == scrutinee.ptr);
         }
         if !arms.iter().any(|arm| arm.reachable) {
             self.line("llvm.unreachable");
@@ -74,6 +73,7 @@ impl Emitter<'_, '_> {
         let head_owners = self.regions.take(head_region);
         self.br(&labels[0]);
         let mut any = false;
+        let mut continuing_support = Vec::new();
         for (index, arm) in arms.iter().enumerate().filter(|(_, arm)| arm.reachable) {
             // Each decision node starts with the still-initialized head. Native
             // flags preserve actual ownership along failure and retry edges.
@@ -148,6 +148,12 @@ impl Emitter<'_, '_> {
                 self.initialized(&scrutinee, false);
             }
             self.discard_pattern(&arm.bindings);
+            let outer = head_region - 1;
+            let saved = self.regions.owner_count(outer);
+            if arm.retain_catch_support {
+                self.regions
+                    .promote_support(head_region, |owner| owner.ptr == scrutinee.ptr);
+            }
             for owner in self.regions.take(head_region).iter().rev() {
                 self.drop_value(owner);
             }
@@ -156,7 +162,14 @@ impl Emitter<'_, '_> {
                 self.transfer(output.as_ref().expect("continuing match output"), result);
             }
             self.pop_region(result.is_some());
+            let support = self.regions.split_owners(outer, saved);
             if result.is_some() {
+                if arm.retain_catch_support {
+                    // Catch has one synthesized success arm. On failure these
+                    // same owners were dropped and their live flags cleared.
+                    assert!(continuing_support.is_empty());
+                    continuing_support = support;
+                }
                 any = true;
                 self.br(&join);
             }
@@ -167,6 +180,9 @@ impl Emitter<'_, '_> {
             return None;
         }
         self.mark(&join);
+        for owner in continuing_support {
+            self.regions.register_in(head_region - 1, owner);
+        }
         output
     }
 }

@@ -1567,9 +1567,12 @@ fn recover[T](value: Result[T, T]) -> T {
 }
 ```
 
-Catch disposes ignored error components and ends its head auxiliaries
-before entering the handler or forwarding success. It cannot extend an unnamed
-owner to keep a returned view alive. Earlier prepared outer arguments and
+On failure, catch disposes ignored error components and cleans operand
+auxiliaries before entering the handler. On success, supporting temporaries
+remain in the surrounding expression, allowing immediate use of a borrowed
+payload when recovery does not continue. A join with a continuing handler may
+still reject a payload whose backing owner exists only on the success path.
+Neither path extends a temporary beyond the surrounding expression. Earlier prepared outer arguments and
 reservations remain until their ordinary call or abandonment. The handler is not
 a callback: it acquires outer owners only along its executed path. Return, `?`,
 break and continue retain their enclosing targets, including exits inside the
