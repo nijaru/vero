@@ -16,14 +16,9 @@ enum ReportError {
 }
 
 fn read_field['a](input: ByteView['a], offset: int) -> Result[Field['a], ReportError] {
-    match field(input, offset) {
-        Ok(value) => {
-            Ok(value)
-        },
-        Err(error) => {
-            Err(ReportError.Syntax(error))
-        }
-    }
+    Ok(field(input, offset) catch error => {
+            return Err(ReportError.Syntax(error))
+        })
 }
 
 fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportError] {
@@ -43,13 +38,10 @@ fn header(input: ByteView, column: ByteView) -> Result[(int, int, int), ReportEr
         }
         width = width + 1
         offset = value.next
-        match value.separator {
-            Separator.Comma => {
-            },
-            _ => {
-                break
-            }
+        if let Separator.Comma = value.separator {
+            continue
         }
+        break
     }
     if selected < 0 {
         return Err(ReportError.MissingColumn)
@@ -76,13 +68,10 @@ fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, val
             }
             offset = value.next
             index = index + 1
-            match value.separator {
-                Separator.Comma => {
-                },
-                _ => {
-                    break
-                }
+            if let Separator.Comma = value.separator {
+                continue
             }
+            break
         }
         if index != width {
             return Err(ReportError.WrongWidth(row))
@@ -90,24 +79,15 @@ fn summarize['a](input: ByteView['a], start: int, width: int, selected: int, val
         let amount = if value_index < 0 {
             1
         } else {
-            match parse_int(number) {
-                Ok(n) => n,
-                Err(_) => {
-                    return Err(ReportError.InvalidNumber(row))
-                }
+            parse_int(number) catch _ => {
+                return Err(ReportError.InvalidNumber(row))
             }
         }
-        let total = match groups.try_get_or_insert(key, 0) {
-            Ok(total) => total,
-            Err(refusal) => {
-                return Err(ReportError.Allocation(refusal.error))
-            }
+        let total = groups.try_get_or_insert(key, 0) catch refusal => {
+            return Err(ReportError.Allocation(refusal.error))
         }
-        deref total = match (deref total).try_add(amount) {
-            Ok(sum) => sum,
-            Err(_) => {
-                return Err(ReportError.SumOverflow(row))
-            }
+        deref total = (deref total).try_add(amount) catch _ => {
+            return Err(ReportError.SumOverflow(row))
         }
         row = row + 1
     }
