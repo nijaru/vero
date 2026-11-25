@@ -1211,6 +1211,8 @@ fn reset['a](slot:mut Choice['a])->ByteView['static]{match mut deref slot{Choice
         "match factory(){Packet.Data(data)=>{consume(move data)}}",
         "let packet=factory();inspect(match ref packet{Packet.Data(data)=>{data}})",
         "let packet=factory();read_view(match ref packet{Packet.Data(data)=>{data.view()}})",
+        "inspect(match ref factory(){Packet.Data(data)=>data})",
+        "read_view(match ref factory(){Packet.Data(data)=>data.view()})",
         "var n:Result[I64,void]=Ok(7);match mut n{Ok(value)=>{deref value=9},Err(unit)=>{()}};match n{Ok(value)=>{value},Err(unit)=>{0}}",
         "let a=bytes();let view=match copied(a.view()){Ok(view)=>{view},Err(unit)=>{b\"\"}};I64.from(view.len())",
         "var a=bytes();var value=Choice.Left(a.view());match mut value{Choice.Left(view)=>{deref view=b\"fixed\"},Choice.Right(view)=>{deref view=b\"fixed\"}};a.push(65);match value{Choice.Left(view)=>{I64.from(view.len())},Choice.Right(view)=>{I64.from(view.len())}}",
@@ -1225,11 +1227,11 @@ fn reset['a](slot:mut Choice['a])->ByteView['static]{match mut deref slot{Choice
     }
     for (body, code) in [
         (
-            "inspect(match ref factory(){Packet.Data(data)=>{data}})",
+            "let escaped=match ref factory(){Packet.Data(data)=>data};inspect(escaped)",
             "B003",
         ),
         (
-            "read_view(match ref factory(){Packet.Data(data)=>{data.view()}})",
+            "let escaped=match ref factory(){Packet.Data(data)=>data.view()};read_view(escaped)",
             "B003",
         ),
         (
