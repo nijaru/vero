@@ -1570,6 +1570,9 @@ impl<'a> Parser<'a> {
                 compared = true;
             }
             self.bump();
+            // A consumed infix operator makes the expression incomplete;
+            // only a newline after a completed operand can end a statement.
+            self.newlines();
             let right = self.expr(bp + 1, records, multiline)?;
             left = Expr {
                 span: left.span.join(right.span),
@@ -2692,6 +2695,24 @@ mod tests {
         };
         assert_eq!(name, "field");
         assert!(matches!(call.kind, ExprKind::Call { .. }));
+    }
+
+    #[test]
+    fn infix_continuations_do_not_consume_the_next_statement() {
+        let block = body("let x = 1 +\n# continuation\n2 *\n3\nx");
+        let [statement] = block.statements.as_slice() else {
+            panic!("expected one declaration");
+        };
+        let StmtKind::Let { value, .. } = &statement.kind else {
+            panic!("expected a binding");
+        };
+        assert!(
+            matches!(&value.kind, ExprKind::Binary(Binary::Add, _, right)
+            if matches!(right.kind, ExprKind::Binary(Binary::Mul, ..)))
+        );
+        assert!(matches!(block.tail.unwrap().kind, ExprKind::Name(name) if name == "x"));
+        assert!(parse("fn f()->I64 { 1\n+ 2 }", 0).is_err());
+        assert!(parse("fn f()->I64 { 1 +;\n2 }", 0).is_err());
     }
 
     #[test]

@@ -75,6 +75,14 @@ mod tests {
     }
 
     #[test]
+    fn infix_continuation_preserves_statement_boundaries_and_trivia() {
+        let formatted = format("fn f()->I64{let n=1+ # keep\n2*\n3\nn}").unwrap();
+        assert!(formatted.contains("let n = 1 + # keep\n"), "{formatted}");
+        assert!(formatted.contains("2 *\n"), "{formatted}");
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn parsed_value_boundaries_and_binary_grouping_survive_layout() {
         for (body, statements, tail) in [
             ("1\n(2)", 1, true),

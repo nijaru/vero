@@ -1409,8 +1409,10 @@ fn integer_bits_and_comparisons_execute_with_fixed_width_and_checked_counts() {
             print_i64(if (1<2)!=false {1} else {0})?
             print_i64(left()? & right()?)?
             print_i64(if flag(5,false)?==flag(6,false)? {7} else {8})?
-            if false and 1<<64==0 {return Ok(99)}
-            if true or 1>>-1==0 {print_i64(4)?}
+            if false and
+                1<<64==0 {return Ok(99)}
+            if true or # The RHS would trap if evaluated.
+                1>>-1==0 {print_i64(4)?}
             Ok(0)
         }
     "#,

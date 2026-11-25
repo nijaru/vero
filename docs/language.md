@@ -36,9 +36,11 @@ compiler phase.
 Source is UTF-8; identifiers use ASCII letters/digits/underscores with no leading
 digit. Braces delimit blocks; indentation is formatting. Newlines or semicolons
 separate statements. A final expression remains the block result with a trailing
-newline; a semicolon discards it subject to must-use checking. Parenthesize multiline
-expressions in the current parser; this is an implementation limitation, not a
-semantic or formatting requirement. Headers permit newlines through types/bounds to the body. Alias targets
+newline; a semicolon discards it subject to must-use checking. A newline after a
+binary operator continues its right-hand operand; a new line beginning with an
+operator does not continue a completed expression outside a multiline context
+such as parentheses or call arguments. Headers permit newlines through types/bounds
+to the body. Alias targets
 may start on the next line and terminate after their complete target and bounds.
 A required block or immediately associated else may start on the next line.
 
