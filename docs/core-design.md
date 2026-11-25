@@ -4635,6 +4635,13 @@ These are ordinary methods, not descriptor-extraction privileges. A present borr
 payload retains its slot lease; copying shared contents follows the usual data-origin
 rule. Result.map_err below is likewise an ordinary consuming operation.
 
+`Option.unwrap_or(self: Self, fallback: T) -> T` eagerly acquires both inputs
+under ordinary call preparation. Some returns its actual T and destroys the
+unused fallback before returning; None returns the actual fallback. Protect the
+outgoing value through cleanup, including any loans it carries. No Copy or static
+bound, cloning, or allocation is added. Use a match when computing the fallback
+must be conditional.
+
 Option.ok_or is an ordinary owning method, not another propagation mode:
 
 ```vero

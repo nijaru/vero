@@ -159,6 +159,47 @@ fn native_none_unwrap_traps_without_unwinding_or_inventing_a_payload() {
 }
 
 #[test]
+fn unwrap_or_eagerly_acquires_and_drops_only_the_unused_owner() {
+    let directory = Directory::new();
+    let binary = directory.build(
+        r#"
+struct Token { n: I64 }
+impl Drop for Token {
+    fn drop(self: mut Token) { let _ = print_i64(self.n) }
+}
+fn fallback(n: I64) -> Token {
+    let _ = print_i64(1)
+    Token { n }
+}
+fn main() -> Result[I64, IoError] {
+    let present = Some(Token { n: 20 }).unwrap_or(fallback(99))
+    print_i64(2)?
+    print_i64(present.n)?
+    let _ = present
+    let absent = None[Token].unwrap_or(fallback(30))
+    print_i64(3)?
+    print_i64(absent.n)?
+    let _ = absent
+    Ok(0)
+}
+"#,
+        "option-fallback",
+    );
+    expect(
+        &Command::new(binary).output().unwrap(),
+        0,
+        b"1\n99\n2\n20\n20\n1\n3\n30\n30\n",
+        b"",
+    );
+    for selection in ["Some(ref value)", "None[ref I64]"] {
+        let source = format!(
+            "fn f()->I64{{var value=7;let selected={selection}.unwrap_or(ref value);value=8;deref selected}}"
+        );
+        assert_eq!(check_source(&source).err().unwrap().code, "B002");
+    }
+}
+
+#[test]
 fn native_option_uses_ordinary_enum_payload_cleanup() {
     let directory = Directory::new();
     let binary = directory.build(

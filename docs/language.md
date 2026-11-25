@@ -713,6 +713,11 @@ actual Some payload or invokes a defined trap on None, without unwinding. It gra
 no descriptor-extraction privilege and adds no Copy or static bound. Option has no
 special propagation or catch protocol; choose an absence policy explicitly.
 
+`unwrap_or(self: Option[T], fallback: T) -> T` acquires both inputs. It returns
+the Some payload and drops the unused fallback, or returns the fallback for None.
+The fallback expression runs on both paths; use `match` to defer it. The adapter
+adds no Copy bound, cloning, or allocation.
+
 Ordinary `ok_or[E](self: Option[T], error: E) -> Result[T, E]` acquires both inputs.
 The error expression runs eagerly even for Some. Some returns its actual T in Ok
 and destroys the unused E before returning; None returns the actual E in Err.
@@ -1577,7 +1582,7 @@ full expression. Copy sources remain initialized; affine sources transfer and ca
 be reused. Borrowed affine storage still cannot transfer. Marking a Copy type changes
 neither copying nor cleanup; directly marked generic nominals retain their marker.
 Whole-value generic cleanup follows the same disposal rules within the limits above.
-Beyond Option.as_ref/as_mut/unwrap/ok_or, ordinary Option/Result adapters and
+Beyond Option.as_ref/as_mut/unwrap/unwrap_or/ok_or, ordinary Option/Result adapters and
 conveniences, including Result.map_err and Result.unwrap, are future work.
 
 ## Numbers and conversions
