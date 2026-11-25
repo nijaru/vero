@@ -45,8 +45,10 @@ directory, then rejects external access to a private helper and an import outsid
 the explicit source root. `declared_test_modules_run_independently_and_report_failure`
 forwards to real `rustc` and counts one runtime compilation for two executed test
 targets. It also checks that a later target's failure is attributed to that target
-and leaves neither executable nor runtime staging behind. The `project_discovery_`
-CLI tests cover target-based
+and leaves neither executable nor runtime staging behind. The same fixture
+checks that default execution stops after a failed module and that `--keep-going`
+reports both execution and source failures, runs later modules, and exits nonzero
+with the correct totals. The `project_discovery_` CLI tests cover target-based
 manifest lookup, nested boundaries, invalid roots and symlink escapes, and verify
 that bad project configuration does not fall back to standalone checking. The
 records workload uses separate entry modules and consumes the parser as a named

@@ -85,6 +85,9 @@ struct Test {
     /// Select a vero.toml project instead of discovering one from the working directory.
     #[usage(long, value_hint = usage::ValueHint::FilePath)]
     project: Option<PathBuf>,
+    /// Run remaining test modules after a failure and report totals.
+    #[usage(long)]
+    keep_going: bool,
 }
 
 fn compile(
@@ -158,19 +161,36 @@ fn execute(command: Commands) -> Result<ExitCode, String> {
         Commands::Test(command) => {
             let plan = vero::compile_tests(command.project.as_deref())?;
             let mut runner = vero::NativeRunner::default();
+            let mut passed = 0;
+            let mut failed = 0;
             for (path, compilation) in plan.targets {
-                let compilation =
-                    compilation.map_err(|error| format!("test {}: {error}", path.display()))?;
-                report_warnings(&compilation);
-                let status = runner
-                    .run_in(&compilation, &[], Some(&plan.working_directory))
-                    .map_err(|error| format!("test {}: {error}", path.display()))?;
-                if !status.success() {
-                    return Err(format!("test {} failed: {status}", path.display()));
+                let result = compilation.and_then(|compilation| {
+                    report_warnings(&compilation);
+                    runner.run_in(&compilation, &[], Some(&plan.working_directory))
+                });
+                let error = match result {
+                    Ok(status) if status.success() => {
+                        println!("ok {}", path.display());
+                        passed += 1;
+                        continue;
+                    }
+                    Ok(status) => format!("test {} failed: {status}", path.display()),
+                    Err(error) => format!("test {}: {error}", path.display()),
+                };
+                if !command.keep_going {
+                    return Err(error);
                 }
-                println!("ok {}", path.display());
+                eprintln!("{error}");
+                failed += 1;
             }
-            Ok(ExitCode::SUCCESS)
+            if command.keep_going {
+                println!("test modules: {passed} passed, {failed} failed");
+            }
+            Ok(if failed == 0 {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
         }
         Commands::Run(command) => {
             let (_, compilation) = compile(

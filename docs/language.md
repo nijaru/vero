@@ -165,7 +165,10 @@ There is no registry or version solver. Projects can declare tests with
 `tests = ["tests/parser", "tests/output"]` in `vero.toml`. Each path names a
 separate module directory relative to `source-root`. `vero test` runs the declared
 modules in order, without arguments and with the manifest directory as their
-working directory. Each must have a `main` that exits zero on success. It stops at the first build or execution failure. Use `--project` to
+working directory. Each must have a `main` that exits zero on success. By default
+it stops at the first target failure. With `--keep-going`, it reports each target
+failure, runs the remaining modules, and prints pass/fail totals. The command
+exits nonzero if any target failed. Use `--project` to
 select the manifest from elsewhere. Declaring a test does not add its files to
 the application graph. Files ending in `.test.vro` are included only in the
 module selected as a test target, not its imported modules. They share the target

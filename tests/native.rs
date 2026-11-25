@@ -2404,7 +2404,7 @@ fn declared_test_modules_run_independently_and_report_failure() {
     let directory = Directory::new();
     let manifest = directory.write(
         "project/vero.toml",
-        "entry = \"app\"\ntests = [\"tests/passes\", \"tests/fails\"]",
+        "entry = \"app\"\ntests = [\"tests/passes\", \"tests/fails\", \"tests/broken\", \"tests/last\"]",
     );
     directory.write("project/app/main.vro", "fn main() -> I64 { 0 }");
     directory.write(
@@ -2420,6 +2420,8 @@ fn declared_test_modules_run_independently_and_report_failure() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("is a test source"));
     directory.write("project/tests/fails/main.vro", "fn main() -> I64 { 7 }");
+    directory.write("project/tests/broken/main.vro", "not valid source");
+    directory.write("project/tests/last/main.vro", "fn main() -> I64 { 0 }");
     let unselected = directory.write("project/tests/untargeted/main.vro", "not valid source");
     let out = cli()
         .arg("check")
@@ -2460,6 +2462,31 @@ fn declared_test_modules_run_independently_and_report_failure() {
         "{diagnostic}"
     );
     assert_eq!(fs::read_to_string(runtime_calls).unwrap(), "runtime\n");
+    assert!(!diagnostic.contains("tests/broken"), "{diagnostic}");
+    assert!(!String::from_utf8_lossy(&out.stdout).contains("tests/last"));
+
+    let kept = cli()
+        .arg("test")
+        .arg("--project")
+        .arg(&manifest)
+        .arg("--keep-going")
+        .output()
+        .unwrap();
+    assert_eq!(kept.status.code(), Some(1));
+    let stdout = String::from_utf8(kept.stdout).unwrap();
+    assert!(
+        stdout.contains("tests/passes\n") && stdout.contains("tests/last\n"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.ends_with("test modules: 2 passed, 2 failed\n"),
+        "{stdout}"
+    );
+    let stderr = String::from_utf8(kept.stderr).unwrap();
+    assert!(
+        stderr.contains("tests/fails failed:") && stderr.contains("tests/broken:"),
+        "{stderr}"
+    );
     assert!(fs::read_dir(scratch).unwrap().all(|entry| {
         !entry
             .unwrap()

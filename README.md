@@ -94,7 +94,8 @@ libraries; this is not a cross-compilation or portable binary packaging workflow
   after successful parsing/staging. Formatting does not load imports.
 - build SOURCE [-o PATH] installs a native binary, default a.out.
 - run SOURCE -- ARGUMENTS builds/runs and forwards arguments and exit status.
-- test runs the executable test modules declared by the project.
+- test runs the executable test modules declared by the project. Use
+  `vero test --keep-going` to run all modules and see pass/fail totals.
 
 Failed checks/builds preserve an existing output. RUSTC selects the compiler used for
 the standalone runtime. The [backend](docs/backend.md) documents installation and
