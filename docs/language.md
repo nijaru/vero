@@ -1769,6 +1769,14 @@ first matching byte or `None` if absent. It excludes the separator, allows empty
 parts, and scans at most the input length. Both views borrow from `input` with
 its origin; there is no allocation, copying, or UTF-8 decoding.
 
+`std.bytes.lines(input)` returns an affine `Lines` cursor. Calling `next()` on
+a mutable cursor returns the next `ByteView` without the terminating LF, or
+`None` once exhausted. It yields an empty view for a blank line, includes an
+unterminated final line, and does not add an extra empty line after a final LF.
+All other bytes, including CR, are unchanged. Each call scans at most one line
+and allocates nothing. Returned views retain the input's origin, not the cursor's
+mutable borrow, so they can coexist and outlive the cursor.
+
 Double-quoted text literals are static UTF-8 TextView; `b"..."` literals are static
 ByteView. Neither allocates. Escapes are newline, carriage return, tab, zero, backslash, quote,
 and two-digit hexadecimal bytes. Decoded text must be valid UTF-8; arbitrary byte

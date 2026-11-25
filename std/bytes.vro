@@ -25,3 +25,22 @@ pub fn split_once['a](input: ByteView['a], separator: U8) -> Option[(ByteView['a
     }
     None
 }
+
+pub struct Lines['a] {
+    remaining: ByteView['a]
+}
+
+pub fn lines['a](input: ByteView['a]) -> Lines['a] {
+    Lines {remaining: input}
+}
+
+impl ['a] Lines['a] {
+    pub fn next(self: mut Lines['a]) -> Option[ByteView['a]] {
+        if self.remaining.len() == 0 {
+            return None
+        }
+        let (line, rest) = split_once(self.remaining, b'\n').unwrap_or((self.remaining, b""))
+        self.remaining = rest
+        Some(line)
+    }
+}

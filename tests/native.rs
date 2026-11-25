@@ -1911,6 +1911,48 @@ fn local_dependencies_share_nominal_identity_without_exposing_internal_modules()
 }
 
 #[test]
+fn byte_lines_views_outlive_the_cursor_and_preserve_exact_delimiters() {
+    let directory = Directory::new();
+    let source = r#"
+import std.bytes.{equal, lines}
+fn main() -> I64 {
+    var data = bytes()
+    data.push(65)
+    data.push(13)
+    data.push(10)
+    data.push(10)
+    data.push(66)
+    let (first, last) = {
+        var cursor = lines(data.view())
+        let first = cursor.next().unwrap()
+        let blank = cursor.next().unwrap()
+        let last = cursor.next().unwrap()
+        assert(equal(blank, b""))
+        assert(match cursor.next() { .None => true, _ => false })
+        assert(match cursor.next() { .None => true, _ => false })
+        (first, last)
+    }
+    assert(equal(first, b"A\r"))
+    assert(equal(last, b"B"))
+    var terminal = lines(b"\n")
+    assert(equal(terminal.next().unwrap(), b""))
+    assert(match terminal.next() { .None => true, _ => false })
+    0
+}
+"#;
+    let binary = directory.build(source, "byte-lines");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+    let conflict = source.replace(
+        "    assert(equal(first,",
+        "    data.push(67)\n    assert(equal(first,",
+    );
+    let diagnostic = vero::check_source(&conflict)
+        .err()
+        .expect("line must retain the input loan");
+    assert_eq!(diagnostic.code, "B002", "{diagnostic:?}");
+}
+
+#[test]
 fn log_summary_counts_levels_and_reports_invalid_lines() {
     let project =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/log-summary/vero.toml");

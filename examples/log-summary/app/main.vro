@@ -1,6 +1,6 @@
 import byte_map.ByteMap
 import std.alloc.AllocationError
-import std.bytes.{equal, split_once}
+import std.bytes.{equal, lines, split_once}
 import std.io.{read_stdin, stderr, stdout}
 import std.process
 
@@ -26,10 +26,9 @@ fn valid_level(level: ByteView) -> Bool {
 
 fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] {
     var counts: ByteMap['a, int] = ByteMap.empty()
-    var remaining = input
+    var rows = lines(input)
     var line_number: int = 1
-    while remaining.len() != 0 {
-        let (line, tail) = split_once(remaining, b'\n').unwrap_or((remaining, b""))
+    while let Some(line) = rows.next() {
         let (level, _) = split_once(line, b' ').ok_or(SummaryError.InvalidLine(line_number))?
         if not valid_level(level) {
             return Err(SummaryError.InvalidLine(line_number))
@@ -38,7 +37,6 @@ fn summarize['a](input: ByteView['a]) -> Result[ByteMap['a, int], SummaryError] 
             return Err(SummaryError.Allocation(refusal.error))
         }
         deref count = deref count + 1
-        remaining = tail
         line_number = line_number + 1
     }
     Ok(counts)
