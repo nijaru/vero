@@ -9,13 +9,15 @@ impl['a] Flip['a] { fn read(self: ref Flip['a]) -> Bool { deref self.flag } }
 fn main() -> I64 {
     let value = 7
     var count = 0
-    match ((ViewGuard { value: ref value, count: mut count }).value) {
-        view => { let _ = print_i64(deref view + count) }
+    let copied = match ((ViewGuard { value: ref value, count: mut count }).value) {
+        view => view,
     }
+    let _ = print_i64(deref copied + count)
     var flag = true
-    match (Flip { flag: mut flag }).read() {
-        true => { let _ = print_i64(if flag { 100 } else { 200 }) },
-        false => { let _ = print_i64(300) }
+    let selected = match (Flip { flag: mut flag }).read() {
+        true => 100,
+        false => 300,
     }
+    let _ = print_i64(if flag { selected } else { selected + 100 })
     0
 }

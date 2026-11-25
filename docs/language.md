@@ -1515,12 +1515,12 @@ candidate in the same arm, then later arms, without acquiring bindings or discar
 residue. Real side effects, outer-owner moves and loans surviving cleanup remain and
 constrain those attempts. Overlapping alternatives can therefore run the guard again;
 a repeated move must be valid on each actual path. True acquires bindings and disposes
-residue, then cleans remaining head auxiliaries before the body, even when the match
-is nested in a larger expression or call argument. Earlier prepared outer arguments
-remain alive. A view depending on a head-local owner cannot survive into the arm;
-name that owner outside the match instead. Independently valid copied descriptors
-may survive head cleanup. Returning, propagating an error, breaking or continuing
-from a guard cleans the still-whole head, not uninstalled binding owners.
+residue before the body. Supporting temporaries from the scrutinee stay alive
+through the surrounding full expression, including an immediate outer consumer
+of a borrowed match result. They cannot back a view that escapes that expression.
+Earlier prepared outer arguments remain independent of the match. Returning,
+propagating an error, breaking or continuing from a guard cleans the still-whole
+scrutinee, not uninstalled binding owners, and cleans support on the crossed exit.
 
 Guarded arms contribute no exhaustiveness, even for a literal true condition. An
 unguarded arm must cover each remaining case. Guards belong only to match arms, not
@@ -1567,7 +1567,7 @@ fn recover[T](value: Result[T, T]) -> T {
 }
 ```
 
-Like match, catch disposes ignored error components and ends its head auxiliaries
+Catch disposes ignored error components and ends its head auxiliaries
 before entering the handler or forwarding success. It cannot extend an unnamed
 owner to keep a returned view alive. Earlier prepared outer arguments and
 reservations remain until their ordinary call or abandonment. The handler is not

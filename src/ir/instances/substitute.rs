@@ -225,11 +225,13 @@ impl Substitute<'_> {
                 value,
                 dereferences,
                 consuming,
+                retain_support,
                 arms,
             } => ExprKind::Match {
                 value: Box::new(self.expr(value)),
                 dereferences: *dereferences,
                 consuming: *consuming,
+                retain_support: *retain_support,
                 arms: arms
                     .iter()
                     .map(|arm| Arm {

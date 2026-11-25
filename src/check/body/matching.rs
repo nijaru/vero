@@ -24,6 +24,7 @@ struct Head {
     whole: Place,
     place: Option<Place>,
     consuming: bool,
+    retain_support: bool,
     depth: usize,
     region: usize,
     result_region: usize,
@@ -124,7 +125,7 @@ impl FunctionChecker<'_> {
         let ast::ExprKind::Match {
             value: syntax_value,
             arms,
-            ..
+            style,
         } = &syntax.kind
         else {
             unreachable!("match syntax")
@@ -158,6 +159,14 @@ impl FunctionChecker<'_> {
             .get_mut(&value.temporary.expect("retained head identity"))
             .expect("retained head")
             .kind = super::cleanup::TemporaryKind::MatchHead;
+        let retain_support = *style == ast::MatchStyle::Arms;
+        if retain_support {
+            let ir::PlaceRoot::Temporary(slot) = whole.root else {
+                unreachable!("retained match head");
+            };
+            self.cleanup_regions
+                .promote_support(|owner| *owner == super::cleanup::Owner::Temporary(slot));
+        }
         value.place = Some(whole.clone());
         let mut borrow = None;
         let mut dereferences = 0;
@@ -200,6 +209,7 @@ impl FunctionChecker<'_> {
             whole,
             place,
             consuming: !reference,
+            retain_support,
             depth: self.depth,
             region: self.cleanup_regions.len() - 1,
             result_region,
@@ -419,6 +429,7 @@ impl FunctionChecker<'_> {
                 value: Box::new(head.value),
                 dereferences,
                 consuming: head.consuming,
+                retain_support,
                 arms: checked_arms,
             },
             span,
@@ -543,7 +554,11 @@ impl FunctionChecker<'_> {
                         ir::PlaceRoot::Temporary(span) => span,
                         _ => unreachable!("match head storage"),
                     },
-                    "match-head temporaries are destroyed before the selected arm; bind an owner outside the match to retain it",
+                    if head.retain_support {
+                        "the acquired scrutinee is disposed before the selected arm; borrow a named owner to retain it"
+                    } else {
+                        "match-head temporaries are destroyed before the selected arm; bind an owner outside the match to retain it"
+                    },
                 )
             })?;
         let mut body = self.block_context(

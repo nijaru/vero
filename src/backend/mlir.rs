@@ -1134,9 +1134,17 @@ impl<'m, 'p> Emitter<'m, 'p> {
                 value,
                 dereferences,
                 consuming,
+                retain_support,
                 arms,
             } => {
-                return self.matching(value, *dereferences, *consuming, arms, &expr.ty);
+                return self.matching(
+                    value,
+                    *dereferences,
+                    *consuming,
+                    *retain_support,
+                    arms,
+                    &expr.ty,
+                );
             }
             ExprKind::Declaration {
                 value,

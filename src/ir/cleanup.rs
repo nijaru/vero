@@ -129,6 +129,20 @@ impl<T> Regions<T> {
         std::mem::take(&mut self.regions[region])
     }
 
+    // Move supporting owners into the enclosing expression, retaining the
+    // acquired head in its checkpoint. Preserve registration order in both.
+    pub fn promote_support(&mut self, mut is_head: impl FnMut(&T) -> bool) {
+        let head_region = self.len() - 1;
+        for owner in self.take(head_region) {
+            let region = if is_head(&owner) {
+                head_region
+            } else {
+                head_region - 1
+            };
+            self.register_in(region, owner);
+        }
+    }
+
     pub fn pop(&mut self) -> Vec<T> {
         assert!(
             self.regions.len() > 1,

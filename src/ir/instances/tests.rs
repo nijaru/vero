@@ -400,6 +400,7 @@ fn specialization_preserves_symbolic_match_binding_and_reachability() {
             value: Box::new(expression(result, ExprKind::Local(0))),
             dereferences: 0,
             consuming: false,
+            retain_support: true,
             arms: vec![
                 Arm {
                     test: crate::ir::MatchTest::Variant(Tag::Ok),

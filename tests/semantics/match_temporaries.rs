@@ -5,7 +5,7 @@ use support::{Directory, expect};
 use vero::check_source;
 
 #[test]
-fn selected_heads_finish_before_bodies_without_dropping_outer_or_named_owners() {
+fn selected_heads_dispose_residue_but_keep_support_through_the_expression() {
     let directory = Directory::new();
     let binary = directory.build(
         include_str!("../fixtures/match_temporaries/selected_heads_finish_before_bodies_without_dropping_outer_or_named_owners.vro"),
@@ -14,7 +14,7 @@ fn selected_heads_finish_before_bodies_without_dropping_outer_or_named_owners() 
     expect(
         &Command::new(binary).output().unwrap(),
         0,
-        b"10\n11\n24\n20\n22\n31\n30\n40\n41\n60\n63\n61\n71\n72\n1000\n70\n80\n9\n90\n91\n110\n6\n120\n10\n130\n91\n140\n141\n142\n101\n102\n",
+        b"11\n10\n24\n22\n20\n31\n30\n41\n40\n60\n63\n61\n72\n1000\n70\n71\n80\n9\n90\n91\n110\n6\n120\n10\n130\n91\n142\n141\n140\n101\n102\n",
         b"",
     );
 }
@@ -30,21 +30,39 @@ fn independent_copies_survive_head_cleanup_and_cleanup_does_not_reselect() {
 }
 
 #[test]
-fn retained_views_cannot_keep_match_head_temporaries_alive() {
-    for source in [
-        "struct Pair{left:I64};fn f()->I64{match (ref Pair{left:1}){Pair{left}=>{deref left}}}",
-        "struct Pair{left:I64};struct Guard['a]{pair:mut[a] Pair};impl['a] Drop for Guard['a]{fn drop(self:mut Guard['a])->void{self.pair.left=2}};fn f()->I64{var pair=Pair{left:1};match (ref Guard{pair:mut pair}){Guard{pair:Pair{left}}=>{deref left}}}",
-    ] {
-        let error = check_source(source)
-            .err()
-            .expect("temporary owner survived into arm");
-        assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
-        assert!(
-            error
-                .related
-                .iter()
-                .any(|note| note.message.contains("before the selected arm")),
-            "{error:?}"
-        );
-    }
+fn match_support_expires_at_the_surrounding_expression() {
+    let source = "struct Pair{left:I64};fn f()->I64{let value=match (ref Pair{left:1}){Pair{left}=>left};deref value}";
+    let error = check_source(source)
+        .err()
+        .expect("temporary escaped initializer");
+    assert!(matches!(error.code, "B002" | "B003"), "{error:?}");
+}
+
+#[test]
+fn borrowed_match_result_reaches_an_immediate_consumer_before_support_drops() {
+    let source = r#"
+struct Guard['a] { count: mut[a] I64, value: I64 }
+impl['a] Drop for Guard['a] {
+    fn drop(self: mut Guard['a]) { deref self.count = deref self.count + 1 }
+}
+impl['a] Guard['a] {
+    fn peek(self: ref Guard['a]) -> Option[ref I64] { Some(ref self.value) }
+}
+fn read(value: ref I64) -> I64 { deref value }
+fn main() -> Result[I64, IoError] {
+    var count: I64 = 0
+    let result = read(match (Guard { count: mut count, value: 7 }).peek() {
+        Some(view) => view,
+        .None => { return Ok(1) }
+    })
+    print_i64(result)?
+    print_i64(count)?
+    Ok(0)
+}
+"#;
+    let directory = Directory::new();
+    let binary = directory.build(source, "match-support");
+    expect(&Command::new(binary).output().unwrap(), 0, b"7\n1\n", b"");
+    let conflict = source.replace("Some(view) => view,", "Some(_) => ref count,");
+    assert_eq!(check_source(&conflict).err().unwrap().code, "B002");
 }

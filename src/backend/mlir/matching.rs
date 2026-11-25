@@ -8,14 +8,22 @@ impl Emitter<'_, '_> {
         value: &Expr,
         dereferences: usize,
         consuming: bool,
+        retain_support: bool,
         arms: &[ir::Arm],
         ty: &Ty,
     ) -> Option<Value> {
         // The result outlives the head, including when it owns a Drop value.
-        let output = (ty != &Ty::Never).then(|| self.slot(ty, true));
+        let output = (ty != &Ty::Never).then(|| self.slot(ty, !retain_support));
         self.push_region();
-        let result = self.matching_head(value, dereferences, consuming, arms, output);
+        let result =
+            self.matching_head(value, dereferences, consuming, arms, output, retain_support);
         self.pop_region(false);
+        if retain_support
+            && let Some(output) = &result
+            && output.needs_cleanup()
+        {
+            self.regions.register(output.clone());
+        }
         result
     }
 
@@ -26,6 +34,7 @@ impl Emitter<'_, '_> {
         consuming: bool,
         arms: &[ir::Arm],
         output: Option<Value>,
+        retain_support: bool,
     ) -> Option<Value> {
         let head_region = self.regions.len() - 1;
         let mut input = value;
@@ -36,6 +45,10 @@ impl Emitter<'_, '_> {
             input = inner;
         }
         let scrutinee = self.expr(input)?;
+        if retain_support {
+            self.regions
+                .promote_support(|owner| owner.ptr == scrutinee.ptr);
+        }
         if !arms.iter().any(|arm| arm.reachable) {
             self.line("llvm.unreachable");
             return None;

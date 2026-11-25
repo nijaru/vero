@@ -129,6 +129,7 @@ impl FunctionChecker<'_> {
                     dereferences: 0,
                     consuming: true,
                     arms,
+                    ..
                 } = &matched.kind
                 else {
                     return None;

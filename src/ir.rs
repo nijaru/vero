@@ -922,6 +922,7 @@ pub(crate) enum ExprKind {
         value: Box<Expr>,
         dereferences: usize,
         consuming: bool,
+        retain_support: bool,
         arms: Vec<Arm>,
     },
     // Scope-completing declaration choice. This checked control expression is
