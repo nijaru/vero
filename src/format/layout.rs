@@ -197,6 +197,7 @@ fn class(kind: &Kind<'_>) -> Class {
         | Kind::Int(_)
         | Kind::Byte(_)
         | Kind::Float(_)
+        | Kind::Suffixed(..)
         | Kind::Bytes(_)
         | Kind::Text(_)
         | Kind::True

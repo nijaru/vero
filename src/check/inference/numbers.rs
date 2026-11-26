@@ -1,7 +1,7 @@
 use super::literals::{Literal, Value};
 use crate::{
     ast::NumberKind,
-    ir::{FloatType, IntegerType, Ty},
+    ir::{FloatType, IntegerType, NumericType, Ty},
     source::{Diagnostic, Result, Span},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,6 +78,12 @@ impl Numbers {
 
     fn literal(&mut self, site: Span, value: Literal) -> Result<Ty> {
         let kind = value.kind;
+        let fixed = match value.suffix {
+            Some(NumericType::Integer(kind)) => Some(Ty::Integer(kind)),
+            Some(NumericType::Float(kind)) => Some(Ty::Float(kind)),
+            None if kind == NumberKind::Byte => Some(Ty::Integer(IntegerType::U8)),
+            None => None,
+        };
         match self.literals.entry(site) {
             std::collections::btree_map::Entry::Vacant(entry) => {
                 entry.insert(LiteralState::Source(value));
@@ -97,16 +103,19 @@ impl Numbers {
                 "floating literal requires a floating type",
             ));
         }
-        if kind == NumberKind::Byte {
-            let byte = Ty::Integer(IntegerType::U8);
-            if !self.equate(&ty, &byte) {
+        if let Some(fixed) = fixed {
+            if !self.equate(&ty, &fixed) {
                 return Err(Diagnostic::new(
                     site,
                     "T001",
-                    "scalar byte literal has type u8",
+                    if kind == NumberKind::Byte {
+                        "scalar byte literal has type u8"
+                    } else {
+                        "numeric literal type is fixed by its suffix"
+                    },
                 ));
             }
-            Ok(byte)
+            Ok(fixed)
         } else {
             Ok(ty)
         }
@@ -123,8 +132,12 @@ impl Numbers {
         })?;
         let ty = self.literal(bound.span, literal)?;
         assert!(self.integer(&ty), "integer literal pattern domain");
-        if bound.negative {
-            assert!(self.negatable(&ty), "signed literal pattern domain");
+        if bound.negative && !self.negatable(&ty) {
+            return Err(Diagnostic::new(
+                bound.span,
+                "T001",
+                "negative pattern bound requires a signed integer",
+            ));
         }
         Ok((ty, value))
     }

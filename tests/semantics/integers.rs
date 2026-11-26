@@ -18,6 +18,69 @@ const TYPES: [(&str, u32, bool); 10] = [
 ];
 
 #[test]
+fn numeric_suffixes_select_types_before_context_and_lower_exact_values() {
+    let source = r#"
+fn value[T](input: T) -> T { input }
+fn low(input: i8) -> bool {
+    match input { -128i8..=-120i8 => true, _ => false }
+}
+fn main() {
+    let seed = value(14695981039346656037u64)
+    assert(seed == u64.from(14695981039346656037u64))
+    assert(low(-(128i8)))
+    assert((-128i8).wrapping_add(1) == -127i8)
+    assert(0xffu8 == 0b1111_1111u8)
+    assert(0x1f32 == 7986)
+    assert((1u64 << 63int) == 0x8000_0000_0000_0000u64)
+    assert(1uint == uint.from(1))
+    assert(1f32 == 1.0)
+    assert(1.0000000596046448f32 == 1.00000011920928955078125)
+    assert(1f32 / -0f32 == -f32.INFINITY)
+    assert(1.2_5e1f64 == 12.5)
+}
+"#;
+    let formatted = vero::format_source(source).unwrap();
+    assert_eq!(vero::format_source(&formatted).unwrap(), formatted);
+    for literal in ["-128i8", "0xffu8", "1.0000000596046448f32", "1.2_5e1f64"] {
+        assert!(
+            formatted.contains(literal),
+            "missing {literal}: {formatted}"
+        );
+    }
+    let directory = Directory::new();
+    let binary = directory.build(&formatted, "numeric-suffixes");
+    expect(&Command::new(binary).output().unwrap(), 0, b"", b"");
+
+    for (source, code, detail) in [
+        ("fn f()->u16{1u8}", "T001", "expected u16"),
+        ("fn f()->f64{1f32}", "T001", "expected f64"),
+        ("fn f()->i8{128i8}", "T001", "outside the i8 range"),
+        ("fn f(){let _=-0u8}", "T001", "unary negation"),
+        ("fn f()->f32{1e70f32}", "T001", "rounds to infinity in f32"),
+        (
+            "fn f(x:u8)->bool{match x{-1u8=>true,_=>false}}",
+            "T001",
+            "negative pattern bound",
+        ),
+        (
+            "fn f(x:u8)->bool{if let 1u16=x{true}else{false}}",
+            "T001",
+            "",
+        ),
+        ("fn f(){let _=(1,2).0u8}", "parse", "tuple selector"),
+        ("fn f(){let _=1.0u8}", "lex", "suffix"),
+        ("fn f(){let _=1_i8}", "lex", "separators"),
+        ("fn f(){let _=0b1f32}", "lex", "suffix"),
+        ("fn f(){let _=1u8more}", "lex", "suffix"),
+    ] {
+        let program = format!("{source}\nfn main(){{}}");
+        let error = vero::check_source(&program).err().expect(source);
+        assert_eq!(error.code, code, "{source}: {error:?}");
+        assert!(error.message.contains(detail), "{source}: {error:?}");
+    }
+}
+
+#[test]
 fn integer_constraints_precede_defaulting_and_preserve_one_binding_type() {
     for (name, width, signed) in TYPES {
         let min = if signed { -(1_i128 << (width - 1)) } else { 0 };

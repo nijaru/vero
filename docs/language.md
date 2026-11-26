@@ -1709,12 +1709,15 @@ means `(not (a < b)) and ready`. Group a negation used as an operand of a tighte
 operator: `a == (not b)`. `!=` remains inequality. Postfix binds before minus; use `(-1).method()` for a negative
 receiver. The formatter groups bitwise/comparison mixtures.
 
-Integer literals support decimal, 0x, 0b, separators between digits, no suffixes.
-Literal negation is considered before selection/range checking; i8 minimum is valid
-as `-(128)`, but negating an already typed minimum traps. Negative unsigned literals,
-including negative zero, diagnose. Local constraints are solved before defaulting
-integers to int and floats to f64. Later uses may infer u8, for example, but cannot give one
-binding different types. Integer literals may select a float without a runtime cast.
+Integer literals support decimal, 0x, 0b, and separators between digits. An
+adjacent integer type suffix, as in `1u64` or `0xffu8`, fixes the literal's type
+in expressions and integer patterns. A suffixed literal cannot change type to
+match a caller. Literal negation is considered before range checking: `-128i8`
+and `-(128i8)` denote the i8 minimum, but negating an already stored minimum
+traps. Negative unsigned literals, including negative zero, diagnose. Local
+constraints are solved before defaulting unsuffixed integers to int and
+unsuffixed floats to f64. Unsuffixed integer literals may select a float
+without a runtime cast.
 
 `int` and `uint` are distinct from i64 and u64, even where their layouts coincide.
 The current hosted target is 64-bit: int has bounds -2^63 through 2^63-1, and uint
@@ -1772,9 +1775,12 @@ infinity, NaN, and ordinary IEEE comparisons; these values do not trap. No impli
 reassociation, fusion, or fast-math. `mul_add` explicitly fuses. NaN payloads are not
 portable. `%`/bitwise are integer-only. INFINITY/NAN constants use type prefixes.
 
-Floating literals require digits around the decimal point or a decimal exponent;
-`.5` and `1.` are not float literals. Round directly to the selected format, not
-through a wider intermediate. Finite literal overflow diagnoses; underflow to signed
+Floating literals require digits around the decimal point, a decimal exponent,
+or an adjacent f32/f64 suffix on a decimal whole number. Examples are `0.5f32`,
+`12e-3f64`, and `1f32`; `.5` and `1.` are not float literals. An integer suffix
+cannot follow a fraction or exponent. In a hexadecimal literal, `f` is a digit,
+so `0x1f32` is an unsuffixed integer. Round directly to the selected format,
+not through a wider intermediate. Finite literal overflow diagnoses; underflow to signed
 zero is valid. Large mathematical integer literals can select float without clipping
 to a machine-integer intermediate.
 

@@ -1,6 +1,7 @@
 mod nesting;
 
 use crate::ast::*;
+use crate::ir::NumericType;
 use crate::lexer::{Kind, Token, lex};
 use crate::source::{Diagnostic, Result, Span};
 
@@ -1252,7 +1253,7 @@ impl<'a> Parser<'a> {
                 span: token.span,
             });
         }
-        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus | Kind::Byte(_)) {
+        if self.at_integer_pattern() {
             let integer = self.integer_pattern()?;
             return Ok(BindingPattern {
                 span: integer.span(),
@@ -1732,7 +1733,7 @@ impl<'a> Parser<'a> {
                             let end = self.bump().span;
                             (digits.to_owned(), end)
                         }
-                        Kind::Int(_) | Kind::Float(_) => {
+                        Kind::Int(_) | Kind::Float(_) | Kind::Suffixed(..) => {
                             return Err(
                                 self.error("tuple selector must contain decimal digits only")
                             );
@@ -1867,14 +1868,17 @@ impl<'a> Parser<'a> {
     fn prefix(&mut self, records: bool, multiline: bool) -> Result<Expr> {
         let start = self.peek().span;
         let kind = match &self.peek().kind {
-            Kind::Int(_) | Kind::Float(_) => {
+            Kind::Int(_) | Kind::Float(_) | Kind::Suffixed(..) => {
                 let token = self.bump();
-                let (digits, floating) = match token.kind {
-                    Kind::Int(digits) => (digits, false),
-                    Kind::Float(digits) => (digits, true),
+                let (digits, floating, suffix) = match token.kind {
+                    Kind::Int(digits) => (digits, false, None),
+                    Kind::Float(digits) => (digits, true, None),
+                    Kind::Suffixed(digits, ty) => {
+                        (digits, matches!(ty, NumericType::Float(_)), Some(ty))
+                    }
                     _ => unreachable!(),
                 };
-                return Ok(number(digits, floating, token.span));
+                return Ok(number(digits, floating, suffix, token.span));
             }
             Kind::Byte(value) => {
                 let value = *value;
@@ -2171,11 +2175,21 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn at_integer_pattern(&self) -> bool {
+        matches!(
+            self.peek().kind,
+            Kind::Int(_) | Kind::Suffixed(_, NumericType::Integer(_)) | Kind::Minus | Kind::Byte(_)
+        )
+    }
+
     fn integer_bound(&mut self) -> Result<IntegerBound> {
         let minus = self.eat(&Kind::Minus);
         let token = self.bump();
         let expression = match token.kind {
-            Kind::Int(text) => number(text, false, token.span),
+            Kind::Int(text) => number(text, false, None, token.span),
+            Kind::Suffixed(text, ty @ NumericType::Integer(_)) => {
+                number(text, false, Some(ty), token.span)
+            }
             Kind::Byte(value) if minus.is_none() => byte_number(value, token.span),
             _ => {
                 return Err(Diagnostic::new(
@@ -2259,7 +2273,7 @@ impl<'a> Parser<'a> {
             let binding = self.binding_pattern()?;
             return Ok(match_binding(binding));
         }
-        if matches!(self.peek().kind, Kind::Int(_) | Kind::Minus | Kind::Byte(_)) {
+        if self.at_integer_pattern() {
             let integer = self.integer_pattern()?;
             return Ok(Pattern {
                 span: integer.span(),
@@ -2384,6 +2398,7 @@ fn byte_number(value: u8, span: Span) -> Expr {
     Expr {
         kind: ExprKind::Number(NumberLiteral {
             kind: NumberKind::Byte,
+            suffix: None,
             digits: value.to_string(),
             radix: 10,
         }),
@@ -2408,7 +2423,7 @@ fn is_path(expr: &Expr) -> bool {
     }
 }
 
-fn number(text: &str, floating: bool, span: Span) -> Expr {
+fn number(text: &str, floating: bool, suffix: Option<NumericType>, span: Span) -> Expr {
     let (radix, digits) = if let Some(digits) = text.strip_prefix("0x") {
         (16, digits)
     } else if let Some(digits) = text.strip_prefix("0b") {
@@ -2423,6 +2438,7 @@ fn number(text: &str, floating: bool, span: Span) -> Expr {
             } else {
                 NumberKind::Integer
             },
+            suffix,
             digits: digits.into(),
             radix,
         }),

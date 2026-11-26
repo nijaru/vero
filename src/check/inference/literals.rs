@@ -9,6 +9,7 @@ pub(super) struct Literal {
     radix: u32,
     negative: bool,
     pub kind: ast::NumberKind,
+    pub suffix: Option<crate::ir::NumericType>,
 }
 
 #[derive(Clone, Copy)]
@@ -24,6 +25,7 @@ impl Literal {
             radix: source.radix,
             negative,
             kind: source.kind,
+            suffix: source.suffix,
         }
     }
 
@@ -176,6 +178,7 @@ mod tests {
                     radix,
                     negative: false,
                     kind: ast::NumberKind::Integer,
+                    suffix: None,
                 };
                 for negative in [false, true] {
                     literal.negative = negative;

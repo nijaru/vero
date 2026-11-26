@@ -1,5 +1,6 @@
 use crate::{
     ast::Binary,
+    ir::{FloatType, IntegerType, NumericType},
     source::{Diagnostic, Result, Span},
 };
 
@@ -9,6 +10,7 @@ pub(crate) enum Kind<'a> {
     Origin(&'a str),
     Int(&'a str),
     Float(&'a str),
+    Suffixed(&'a str, NumericType),
     Byte(u8),
     Bytes(Vec<u8>),
     Text(Vec<u8>),
@@ -344,7 +346,7 @@ impl<'a> Lexer<'a> {
             self.text.as_bytes().get(start..start + 2),
             Some(b"0x" | b"0b")
         ) {
-            return self.integer().map(Kind::Int);
+            return self.radix_integer();
         }
         self.decimal_digits()?;
         let mut floating = false;
@@ -368,24 +370,7 @@ impl<'a> Lexer<'a> {
             }
             self.decimal_digits()?;
         }
-        if self
-            .text
-            .as_bytes()
-            .get(self.offset)
-            .is_some_and(|ch| ch.is_ascii_alphanumeric() || *ch == b'_')
-        {
-            return Err(self.error(
-                start,
-                self.offset + 1,
-                "invalid digit or suffix in numeric literal",
-            ));
-        }
-        let text = &self.text[start..self.offset];
-        Ok(if floating {
-            Kind::Float(text)
-        } else {
-            Kind::Int(text)
-        })
+        self.number_suffix(start, floating, true)
     }
 
     fn decimal_digits(&mut self) -> Result<()> {
@@ -418,15 +403,47 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    fn integer(&mut self) -> Result<&'a str> {
+    fn radix_integer(&mut self) -> Result<Kind<'a>> {
         let start = self.offset;
-        let (radix, prefix) = match self.text.as_bytes().get(start..start + 2) {
-            Some(b"0x") => (16, 2),
-            Some(b"0b") => (2, 2),
-            _ => (10, 0),
+        let radix = match &self.text.as_bytes()[start..start + 2] {
+            b"0x" => 16,
+            b"0b" => 2,
+            _ => unreachable!("validated radix prefix"),
         };
-        self.offset += prefix;
+        self.offset += 2;
         let digits_start = self.offset;
+        let digit = |byte: u8| char::from(byte).is_digit(radix);
+        while self
+            .text
+            .as_bytes()
+            .get(self.offset)
+            .is_some_and(|&byte| digit(byte) || byte == b'_')
+        {
+            self.offset += 1;
+        }
+        let digits = &self.text.as_bytes()[digits_start..self.offset];
+        if digits.is_empty() {
+            return Err(self.error(start, self.offset, "integer prefix needs digits"));
+        }
+        for (index, &byte) in digits.iter().enumerate() {
+            if byte == b'_'
+                && (index == 0
+                    || !digit(digits[index - 1])
+                    || !digits.get(index + 1).is_some_and(|&next| digit(next)))
+            {
+                return Err(self.error(
+                    digits_start + index,
+                    digits_start + index + 1,
+                    "integer separators must occur between digits",
+                ));
+            }
+        }
+        self.number_suffix(start, false, false)
+    }
+
+    fn number_suffix(&mut self, start: usize, floating: bool, decimal: bool) -> Result<Kind<'a>> {
+        let suffix_start = self.offset;
+        let digits = &self.text[start..suffix_start];
         while self
             .text
             .as_bytes()
@@ -435,32 +452,25 @@ impl<'a> Lexer<'a> {
         {
             self.offset += 1;
         }
-        let digits = &self.text.as_bytes()[digits_start..self.offset];
-        if digits.is_empty() {
-            return Err(self.error(start, self.offset, "integer prefix needs digits"));
+        let suffix = &self.text[suffix_start..self.offset];
+        if suffix.is_empty() {
+            return Ok(if floating {
+                Kind::Float(digits)
+            } else {
+                Kind::Int(digits)
+            });
         }
-        let digit = |byte: u8| (byte as char).is_digit(radix);
-        for (index, &byte) in digits.iter().enumerate() {
-            if byte == b'_' {
-                if index == 0
-                    || !digit(digits[index - 1])
-                    || !digits.get(index + 1).is_some_and(|&next| digit(next))
-                {
-                    return Err(self.error(
-                        digits_start + index,
-                        digits_start + index + 1,
-                        "integer separators must occur between digits",
-                    ));
-                }
-            } else if !digit(byte) {
-                return Err(self.error(
-                    digits_start + index,
-                    digits_start + index + 1,
-                    "invalid digit or suffix in integer literal",
-                ));
-            }
+        if !floating && let Some(ty) = IntegerType::named(suffix) {
+            return Ok(Kind::Suffixed(digits, NumericType::Integer(ty)));
         }
-        Ok(&self.text[start..self.offset])
+        if decimal && let Some(ty) = FloatType::named(suffix) {
+            return Ok(Kind::Suffixed(digits, NumericType::Float(ty)));
+        }
+        Err(self.error(
+            suffix_start,
+            self.offset,
+            "invalid digit or suffix in numeric literal",
+        ))
     }
 
     fn span(&self, start: usize, end: usize) -> Span {
@@ -824,7 +834,7 @@ mod tests {
             assert_eq!(&text[token.span.start..token.span.end], expected);
         }
         for text in [
-            "0x", "0b", "0x_1", "0b2", "0b1_2", "1__0", "1_", "0x1_", "0xG", "1u8", "0XFF",
+            "0x", "0b", "0x_1", "0b2", "0b1_2", "1__0", "1_", "0x1_", "0xG", "1u8extra", "0XFF",
         ] {
             let error = lex(text, 1).unwrap_err();
             assert_eq!(error.code, "lex", "{text}");

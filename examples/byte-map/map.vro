@@ -177,7 +177,7 @@ fn place(slots: mut List[int], hash: u64, id: int) {
 }
 
 fn hash_bytes(key: ByteView) -> u64 {
-    var hash: u64 = 14695981039346656037
+    var hash = 14695981039346656037u64
     var offset: int = 0
     while offset < key.len() {
         hash = (hash ^ u64.from(key.at(offset))).wrapping_mul(1099511628211)

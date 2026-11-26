@@ -1059,7 +1059,7 @@ impl ConversionPolicy {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NumericType {
     Integer(IntegerType),
     Float(FloatType),

@@ -451,6 +451,7 @@ pub enum NumberKind {
 #[derive(Clone, Debug)]
 pub struct NumberLiteral {
     pub kind: NumberKind,
+    pub(crate) suffix: Option<crate::ir::NumericType>,
     pub digits: String,
     pub radix: u32,
 }
